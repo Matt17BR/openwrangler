@@ -15,6 +15,26 @@ const lock = JSON.parse(readFileSync(resolve(root, "package-lock.json"), "utf8")
 const notices = readFileSync(resolve(root, "THIRD_PARTY_NOTICES.md"), "utf8");
 const jsYamlPackageJsonSource = readFileSync(resolve(root, "node_modules/js-yaml/package.json"), "utf8");
 const jsYamlLicenseBytes = readFileSync(resolve(root, "node_modules/js-yaml/LICENSE"));
+const vendoredPackagingManifestSource = readFileSync(resolve(root, "python/openwrangler_vendor/VENDORED.json"), "utf8");
+const vendoredPackagingLicenseBytes = readFileSync(resolve(root, "python/openwrangler_vendor/packaging/LICENSE"));
+const vendoredPackagingApacheLicenseBytes = readFileSync(
+  resolve(root, "python/openwrangler_vendor/packaging/LICENSE.APACHE")
+);
+const vendoredPackagingBsdLicenseBytes = readFileSync(
+  resolve(root, "python/openwrangler_vendor/packaging/LICENSE.BSD")
+);
+
+const vendoredRuntimeInput = {
+  packageJsonSource,
+  lock,
+  notices,
+  jsYamlPackageJsonSource,
+  jsYamlLicenseBytes,
+  vendoredPackagingManifestSource,
+  vendoredPackagingLicenseBytes,
+  vendoredPackagingApacheLicenseBytes,
+  vendoredPackagingBsdLicenseBytes
+};
 
 function nextCompatibleVersion(version) {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?$/u.exec(version);
@@ -74,8 +94,7 @@ test("classifies linked packages from their lockfile-owned target", () => {
 });
 
 test("accepts a lockfile-owned js-yaml development dependency and its complete MIT notice", () => {
-  const input = { packageJsonSource, lock, notices, jsYamlPackageJsonSource, jsYamlLicenseBytes };
-  assert.deepEqual(inspectVendoredRuntimeLicensePolicy(input), []);
+  assert.deepEqual(inspectVendoredRuntimeLicensePolicy(vendoredRuntimeInput), []);
 
   const productionManifest = JSON.parse(packageJsonSource);
   productionManifest.dependencies = {
@@ -83,13 +102,16 @@ test("accepts a lockfile-owned js-yaml development dependency and its complete M
     "js-yaml": productionManifest.devDependencies["js-yaml"]
   };
   assert.deepEqual(
-    inspectVendoredRuntimeLicensePolicy({ ...input, packageJsonSource: JSON.stringify(productionManifest) }),
+    inspectVendoredRuntimeLicensePolicy({
+      ...vendoredRuntimeInput,
+      packageJsonSource: JSON.stringify(productionManifest)
+    }),
     ["js-yaml must remain a development dependency because only its CommonJS runtime is bundled."]
   );
 
   const unlocked = structuredClone(lock);
   unlocked.packages["node_modules/js-yaml"].dev = false;
-  assert.deepEqual(inspectVendoredRuntimeLicensePolicy({ ...input, lock: unlocked }), [
+  assert.deepEqual(inspectVendoredRuntimeLicensePolicy({ ...vendoredRuntimeInput, lock: unlocked }), [
     "package.json and package-lock.json must agree on one MIT js-yaml development dependency."
   ]);
 
@@ -103,7 +125,7 @@ test("accepts a lockfile-owned js-yaml development dependency and its complete M
   const updatedPackage = { ...installedPackage, version: compatibleVersion };
   assert.deepEqual(
     inspectVendoredRuntimeLicensePolicy({
-      ...input,
+      ...vendoredRuntimeInput,
       packageJsonSource: JSON.stringify(updatedManifest),
       lock: updatedLock,
       jsYamlPackageJsonSource: JSON.stringify(updatedPackage)
@@ -114,27 +136,45 @@ test("accepts a lockfile-owned js-yaml development dependency and its complete M
   const wrongLicense = { ...JSON.parse(jsYamlPackageJsonSource), license: "Apache-2.0" };
   assert.deepEqual(
     inspectVendoredRuntimeLicensePolicy({
-      ...input,
+      ...vendoredRuntimeInput,
       jsYamlPackageJsonSource: JSON.stringify(wrongLicense)
     }),
     ["The installed js-yaml package must match the lockfile and declare the MIT license."]
   );
   assert.deepEqual(
     inspectVendoredRuntimeLicensePolicy({
-      ...input,
+      ...vendoredRuntimeInput,
       jsYamlLicenseBytes: Buffer.concat([jsYamlLicenseBytes, Buffer.from("drift")])
     }),
     ["THIRD_PARTY_NOTICES.md must include js-yaml's complete installed MIT notice."]
   );
 });
 
+test("pins the vendored packaging manifest and shipped license files", () => {
+  const manifest = JSON.parse(vendoredPackagingManifestSource);
+  manifest.packages[0].version = "0.0.0";
+  assert.deepEqual(
+    inspectVendoredRuntimeLicensePolicy({
+      ...vendoredRuntimeInput,
+      vendoredPackagingManifestSource: JSON.stringify(manifest)
+    }),
+    ["The vendored packaging manifest must pin packaging 26.3, its source, record and license files."]
+  );
+  assert.deepEqual(
+    inspectVendoredRuntimeLicensePolicy({
+      ...vendoredRuntimeInput,
+      vendoredPackagingBsdLicenseBytes: Buffer.alloc(0)
+    }),
+    ["The vendored packaging LICENSE.BSD file must not be empty."]
+  );
+});
+
 test("fails closed on malformed vendored-runtime license inputs", () => {
-  const input = { packageJsonSource, lock, notices, jsYamlPackageJsonSource, jsYamlLicenseBytes };
-  assert.deepEqual(inspectVendoredRuntimeLicensePolicy({ ...input, packageJsonSource: "{" }), [
+  assert.deepEqual(inspectVendoredRuntimeLicensePolicy({ ...vendoredRuntimeInput, packageJsonSource: "{" }), [
     "Package metadata must contain valid JSON before the vendored runtime can be checked."
   ]);
   assert.throws(
-    () => inspectVendoredRuntimeLicensePolicy({ ...input, jsYamlLicenseBytes: "MIT" }),
+    () => inspectVendoredRuntimeLicensePolicy({ ...vendoredRuntimeInput, jsYamlLicenseBytes: "MIT" }),
     /requires package metadata, license text, and notices text/u
   );
 });

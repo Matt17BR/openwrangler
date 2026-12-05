@@ -203,6 +203,29 @@ def test_dependency_validation_matches_pep440_contract(
                 dependency_guard._validate_dependencies([dependency])
 
 
+def test_dependency_validation_uses_vendored_packaging_without_environment_authorities(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contract = json.loads((ROOT / "fixtures" / "dependency-version-contract.json").read_text(encoding="utf-8"))
+    dependency = contract["dependency"]
+    _install_owned_distribution(tmp_path, monkeypatch, dependency, "1.5.4")
+    import_module = dependency_guard.importlib.import_module
+    attempted_external = False
+
+    def import_without_external_authorities(module: str, package: str | None = None) -> object:
+        nonlocal attempted_external
+        if module == "packaging" or module.startswith(("packaging.", "pip._vendor.packaging.")):
+            attempted_external = True
+            raise ModuleNotFoundError(module)
+        return import_module(module, package)
+
+    monkeypatch.setattr(dependency_guard.importlib, "import_module", import_without_external_authorities)
+    dependency_guard._validate_dependencies([dependency])
+    assert not attempted_external
+    assert dependency_guard._pep440_version("1.5.4").__class__.__module__ == "openwrangler_vendor.packaging.version"
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX module identity reads use descriptor-relative open")
 def test_dependency_validation_rejects_link_change_during_module_identity_read(
     tmp_path: Path,

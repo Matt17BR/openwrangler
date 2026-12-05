@@ -169,7 +169,8 @@ Use these owners to choose a focused source check:
 - **Python dependency admission:** [native package provenance](../src/test/pythonDependencyPep440.unit.test.ts),
   [guard checks](../python/tests/test_dependency_guard_exact_version.py),
   [process ownership](../src/test/dependencyInstaller.unit.test.ts) and
-  [probe caching](../src/test/pythonDependencyState.unit.test.ts).
+  [probe caching](../src/test/pythonDependencyState.unit.test.ts). Guard checks cover environments without pip or
+  packaging.
 - **R file dependency repair:** [kernel dependency checks](../src/test/rKernelTransport.unit.test.ts),
   [managed process](../src/test/rProcessTransport.cross.test.ts), [bridge](../src/test/rKernelBridge.unit.test.ts),
   [coordinator](../src/test/sessionCoordinator.unit.test.ts) and

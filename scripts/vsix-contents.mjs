@@ -28,6 +28,12 @@ export const allowedVsixEntryPatterns = [
   /^extension\/python\/openwrangler_runtime\/[^/]+\.py$/u,
   /^extension\/python\/openwrangler_runtime\/engines\/$/u,
   /^extension\/python\/openwrangler_runtime\/engines\/[^/]+\.py$/u,
+  /^extension\/python\/openwrangler_vendor\/$/u,
+  /^extension\/python\/openwrangler_vendor\/(?:VENDORED\.json|__init__\.py)$/u,
+  /^extension\/python\/openwrangler_vendor\/packaging\/$/u,
+  /^extension\/python\/openwrangler_vendor\/packaging\/(?:[a-z_]+\.py|py\.typed|RECORD|LICENSE(?:\.APACHE|\.BSD)?)$/u,
+  /^extension\/python\/openwrangler_vendor\/packaging\/licenses\/$/u,
+  /^extension\/python\/openwrangler_vendor\/packaging\/licenses\/[a-z_]+\.py$/u,
   /^extension\/r\/$/u,
   /^extension\/r\/openwrangler_runtime\/$/u,
   /^extension\/r\/openwrangler_runtime\/(?:frame_contract|interactive_agent|kernel_agent|kernel_exports|process_agent)\.R$/u,
@@ -40,6 +46,37 @@ const rKernelAgentEntry = "extension/r/openwrangler_runtime/kernel_agent.R";
 const rKernelExportsEntry = "extension/r/openwrangler_runtime/kernel_exports.R";
 const rProcessAgentEntry = "extension/r/openwrangler_runtime/process_agent.R";
 const rWindowsJobSupervisorEntry = "extension/r/openwrangler_runtime/windows-job-supervisor.ps1";
+
+export const VENDORED_PACKAGING_ENTRIES = Object.freeze([
+  "extension/python/openwrangler_vendor/VENDORED.json",
+  "extension/python/openwrangler_vendor/__init__.py",
+  "extension/python/openwrangler_vendor/packaging/LICENSE",
+  "extension/python/openwrangler_vendor/packaging/LICENSE.APACHE",
+  "extension/python/openwrangler_vendor/packaging/LICENSE.BSD",
+  "extension/python/openwrangler_vendor/packaging/RECORD",
+  "extension/python/openwrangler_vendor/packaging/__init__.py",
+  "extension/python/openwrangler_vendor/packaging/_elffile.py",
+  "extension/python/openwrangler_vendor/packaging/_manylinux.py",
+  "extension/python/openwrangler_vendor/packaging/_musllinux.py",
+  "extension/python/openwrangler_vendor/packaging/_parser.py",
+  "extension/python/openwrangler_vendor/packaging/_ranges.py",
+  "extension/python/openwrangler_vendor/packaging/_structures.py",
+  "extension/python/openwrangler_vendor/packaging/_tokenizer.py",
+  "extension/python/openwrangler_vendor/packaging/dependency_groups.py",
+  "extension/python/openwrangler_vendor/packaging/direct_url.py",
+  "extension/python/openwrangler_vendor/packaging/errors.py",
+  "extension/python/openwrangler_vendor/packaging/licenses/__init__.py",
+  "extension/python/openwrangler_vendor/packaging/licenses/_spdx.py",
+  "extension/python/openwrangler_vendor/packaging/markers.py",
+  "extension/python/openwrangler_vendor/packaging/metadata.py",
+  "extension/python/openwrangler_vendor/packaging/pylock.py",
+  "extension/python/openwrangler_vendor/packaging/ranges.py",
+  "extension/python/openwrangler_vendor/packaging/requirements.py",
+  "extension/python/openwrangler_vendor/packaging/specifiers.py",
+  "extension/python/openwrangler_vendor/packaging/tags.py",
+  "extension/python/openwrangler_vendor/packaging/utils.py",
+  "extension/python/openwrangler_vendor/packaging/version.py"
+]);
 
 const requiredVsixEntriesBeforeR = Object.freeze([
   "[Content_Types].xml",
@@ -64,7 +101,8 @@ const requiredVsixEntriesBeforeR = Object.freeze([
   "extension/python/openwrangler_runtime/dependency_integrity.py",
   "extension/python/openwrangler_runtime/trusted_pickle_to_parquet.py",
   "extension/python/openwrangler_runtime/server.py",
-  "extension/python/openwrangler_runtime/version.py"
+  "extension/python/openwrangler_runtime/version.py",
+  ...VENDORED_PACKAGING_ENTRIES
 ]);
 
 export const requiredVsixEntries = Object.freeze([

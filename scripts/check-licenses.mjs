@@ -97,7 +97,11 @@ export function inspectVendoredRuntimeLicensePolicy({
   lock,
   notices,
   jsYamlPackageJsonSource,
-  jsYamlLicenseBytes
+  jsYamlLicenseBytes,
+  vendoredPackagingManifestSource,
+  vendoredPackagingLicenseBytes,
+  vendoredPackagingApacheLicenseBytes,
+  vendoredPackagingBsdLicenseBytes
 }) {
   if (
     typeof packageJsonSource !== "string" ||
@@ -105,16 +109,22 @@ export function inspectVendoredRuntimeLicensePolicy({
     lock === null ||
     typeof notices !== "string" ||
     typeof jsYamlPackageJsonSource !== "string" ||
-    !Buffer.isBuffer(jsYamlLicenseBytes)
+    !Buffer.isBuffer(jsYamlLicenseBytes) ||
+    typeof vendoredPackagingManifestSource !== "string" ||
+    !Buffer.isBuffer(vendoredPackagingLicenseBytes) ||
+    !Buffer.isBuffer(vendoredPackagingApacheLicenseBytes) ||
+    !Buffer.isBuffer(vendoredPackagingBsdLicenseBytes)
   ) {
     throw new TypeError("Vendored runtime license policy requires package metadata, license text, and notices text.");
   }
 
   let packageJson;
   let jsYamlPackageJson;
+  let vendoredPackagingManifest;
   try {
     packageJson = JSON.parse(packageJsonSource);
     jsYamlPackageJson = JSON.parse(jsYamlPackageJsonSource);
+    vendoredPackagingManifest = JSON.parse(vendoredPackagingManifestSource);
   } catch {
     return ["Package metadata must contain valid JSON before the vendored runtime can be checked."];
   }
@@ -143,6 +153,34 @@ export function inspectVendoredRuntimeLicensePolicy({
   if (exactLicense.length === 0 || !notices.includes("js-yaml") || !notices.includes(exactLicense)) {
     errors.push("THIRD_PARTY_NOTICES.md must include js-yaml's complete installed MIT notice.");
   }
+  const packages = Array.isArray(vendoredPackagingManifest?.packages) ? vendoredPackagingManifest.packages : [];
+  const packaging = packages.find((item) => item?.name === "packaging");
+  if (
+    packaging?.version !== "26.3" ||
+    packaging?.license !== "Apache-2.0 OR BSD-2-Clause" ||
+    packaging?.source !== "https://github.com/pypa/packaging/archive/refs/tags/26.3.tar.gz" ||
+    packaging?.directory !== "packaging" ||
+    packaging?.record !== "packaging/RECORD" ||
+    JSON.stringify(packaging?.licenseFiles) !== JSON.stringify(["LICENSE", "LICENSE.APACHE", "LICENSE.BSD"])
+  ) {
+    errors.push("The vendored packaging manifest must pin packaging 26.3, its source, record and license files.");
+  }
+  for (const [label, bytes] of [
+    ["LICENSE", vendoredPackagingLicenseBytes],
+    ["LICENSE.APACHE", vendoredPackagingApacheLicenseBytes],
+    ["LICENSE.BSD", vendoredPackagingBsdLicenseBytes]
+  ]) {
+    if (bytes.length === 0) errors.push(`The vendored packaging ${label} file must not be empty.`);
+  }
+  for (const required of [
+    "packaging` 26.3",
+    "Apache-2.0 OR BSD-2-Clause",
+    "python/openwrangler_vendor/packaging/LICENSE",
+    "LICENSE.APACHE",
+    "LICENSE.BSD"
+  ]) {
+    if (!notices.includes(required)) errors.push(`THIRD_PARTY_NOTICES.md is missing ${required}.`);
+  }
   return errors;
 }
 
@@ -162,7 +200,13 @@ export function runLicenseCheck(root = resolve(import.meta.dirname, "..")) {
       lock,
       notices,
       jsYamlPackageJsonSource: readFileSync(resolve(root, "node_modules/js-yaml/package.json"), "utf8"),
-      jsYamlLicenseBytes: readFileSync(resolve(root, "node_modules/js-yaml/LICENSE"))
+      jsYamlLicenseBytes: readFileSync(resolve(root, "node_modules/js-yaml/LICENSE")),
+      vendoredPackagingManifestSource: readFileSync(resolve(root, "python/openwrangler_vendor/VENDORED.json"), "utf8"),
+      vendoredPackagingLicenseBytes: readFileSync(resolve(root, "python/openwrangler_vendor/packaging/LICENSE")),
+      vendoredPackagingApacheLicenseBytes: readFileSync(
+        resolve(root, "python/openwrangler_vendor/packaging/LICENSE.APACHE")
+      ),
+      vendoredPackagingBsdLicenseBytes: readFileSync(resolve(root, "python/openwrangler_vendor/packaging/LICENSE.BSD"))
     })
   );
 
@@ -172,7 +216,7 @@ export function runLicenseCheck(root = resolve(import.meta.dirname, "..")) {
   for (const dependency of dependencyPolicy.productionPackages) {
     counts.set(dependency.license, (counts.get(dependency.license) ?? 0) + 1);
   }
-  return `Verified the ${APPROVED_PROJECT_LICENSE.spdx} project license, js-yaml's bundled MIT notice, and ${
+  return `Verified the ${APPROVED_PROJECT_LICENSE.spdx} project license, js-yaml's bundled MIT notice, packaging 26.3's bundled license, and ${
     dependencyPolicy.productionPackages.length
   } bundled production packages: ${[...counts.entries()].map(([license, count]) => `${count} ${license}`).join(", ")}.`;
 }

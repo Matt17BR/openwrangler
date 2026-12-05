@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any, cast
 
-from pip._vendor import packaging
+from openwrangler_vendor import packaging
 
 
 def _stop_guard_process(process: subprocess.Popen[bytes], timeout: float) -> None:

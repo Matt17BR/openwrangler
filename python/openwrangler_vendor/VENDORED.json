@@ -1,0 +1,13 @@
+{
+  "packages": [
+    {
+      "name": "packaging",
+      "version": "26.3",
+      "license": "Apache-2.0 OR BSD-2-Clause",
+      "source": "https://github.com/pypa/packaging/archive/refs/tags/26.3.tar.gz",
+      "directory": "packaging",
+      "record": "packaging/RECORD",
+      "licenseFiles": ["LICENSE", "LICENSE.APACHE", "LICENSE.BSD"]
+    }
+  ]
+}

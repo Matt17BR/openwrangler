@@ -88,6 +88,11 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ### Fixed
 
+- Reopening a source after installing its missing Python packages now checks the environment again instead of reusing
+  the earlier missing-dependency result.
+- Python dependency checks use a bundled PEP 440 implementation, so uv environments do not need pip or packaging before
+  Open Wrangler can inspect their installed packages.
+- Pandas 3 opens legacy `.xls` files without pyarrow when their text columns use Python-backed string storage.
 - With Pandas 2, generated Python · Pandas code no longer prints a FutureWarning when **Replace** in the find bar edits a number or Boolean column, or when Filter Rows, Conditional Column, **Replace**, **Look up columns** or Pivot wider checks a column of Python dates.
 - Python · DuckDB opens Duration columns in Parquet files written by Pandas, Polars, R or pyarrow as durations, as the other engines do. Previously it showed them as integers, so switching engines changed the column's type. DuckDB keeps microseconds, so nanosecond durations lose their last three digits.
 - Python · DuckDB exports durations to Parquet in the format Pandas, Polars and R read as durations. Previously it wrote Parquet intervals, which Pandas opened as binary, Polars couldn't open, and DuckDB refused to write for negative values. Plain DuckDB reads these columns as microseconds. Intervals with months still can't be exported to Parquet.

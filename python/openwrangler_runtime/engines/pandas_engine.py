@@ -583,7 +583,6 @@ def _pandas_copy_on_write() -> bool:
 
 def _pandas_contiguous_text(frame: Any) -> Any:
     import pandas as pd
-    import pyarrow as pa
 
     chunked: list[tuple[int, Any, Any]] = []
     for position in range(frame.shape[1]):
@@ -591,16 +590,20 @@ def _pandas_contiguous_text(frame: Any) -> Any:
         if isinstance(dtype, pd.StringDtype):
             if dtype.storage not in {"pyarrow", "pyarrow_numpy"}:
                 continue
-        elif not (
-            isinstance(dtype, pd.ArrowDtype)
-            and (pa.types.is_string(dtype.pyarrow_dtype) or pa.types.is_large_string(dtype.pyarrow_dtype))
-        ):
+        elif isinstance(dtype, pd.ArrowDtype):
+            import pyarrow as pa
+
+            if not (pa.types.is_string(dtype.pyarrow_dtype) or pa.types.is_large_string(dtype.pyarrow_dtype)):
+                continue
+        else:
             continue
         array = frame.iloc[:, position].array.__arrow_array__()
         if array.num_chunks > 1:
             chunked.append((position, dtype, array))
     if not chunked:
         return frame
+    import pyarrow as pa
+
     # Arrow concatenates every chunk of a text column before each row take. It copies without holding the GIL.
     with ThreadPoolExecutor(min(len(chunked), os.cpu_count() or 1)) as pool:
         combined = list(pool.map(lambda item: item[2].combine_chunks(), chunked))

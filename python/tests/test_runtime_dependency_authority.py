@@ -12,14 +12,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pip._vendor.packaging.requirements import Requirement
-from pip._vendor.packaging.specifiers import SpecifierSet
-from pip._vendor.packaging.utils import canonicalize_name
-from pip._vendor.packaging.version import Version
 from scripts import python_runtime_dependency_authority as authority
 
 from openwrangler_runtime import dependency_guard
 from openwrangler_runtime.session import SessionManager
+from openwrangler_vendor.packaging.requirements import Requirement
+from openwrangler_vendor.packaging.specifiers import SpecifierSet
+from openwrangler_vendor.packaging.utils import canonicalize_name
+from openwrangler_vendor.packaging.version import Version
 
 if sys.version_info >= (3, 11):
     import tomllib

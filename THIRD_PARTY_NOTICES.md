@@ -46,6 +46,11 @@ The bundled pure-Python runtime interoperates with, but does not redistribute, t
 - xlrd: BSD licenses. Loaded when Pandas opens legacy `.xls` workbooks.
 - fastexcel: MIT License. Loaded when Polars opens `.xlsx` or `.xls` workbooks.
 
+The bundled pure-Python runtime redistributes `packaging` 26.3 under the
+`Apache-2.0 OR BSD-2-Clause` choice. It supplies the PEP 440 implementation used by the Python dependency guard.
+The complete upstream license texts ship with it under
+`python/openwrangler_vendor/packaging/LICENSE`, `LICENSE.APACHE` and `LICENSE.BSD`.
+
 The bundled R runtime uses optional packages from the selected R environment for cleaning and file formats:
 
 - dplyr 1.2.1 or newer: MIT License, for selected dplyr cleaning operations.

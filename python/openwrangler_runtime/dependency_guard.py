@@ -1,7 +1,7 @@
 """Fail-closed uncertainty guard around dependency mutation in a selected Python environment.
 
-This module uses the Python standard library plus the selected interpreter's
-pip-vendored PEP 440 implementation and can be executed directly with
+This module uses the Python standard library plus Open Wrangler's vendored
+PEP 440 implementation. It can be executed directly with
 ``python -I dependency_guard.py <mode>``. Its JSONL protocol is consumed by
 the extension host; package and import output never crosses that boundary.
 """
@@ -37,6 +37,10 @@ MAX_EXCLUDED_VERSIONS = 16
 INTEGRITY_PROTOCOL = "openwrangler-dependency-integrity-v1"
 INTEGRITY_CHECK_TIMEOUT_SECONDS = 20
 INTEGRITY_HELPER = Path(__file__).with_name("dependency_integrity.py")
+VENDORED_RUNTIME_ROOT = Path(__file__).resolve().parents[1]
+PACKAGING_AUTHORITY = "openwrangler_vendor.packaging"
+if str(VENDORED_RUNTIME_ROOT) not in sys.path:
+    sys.path.insert(0, str(VENDORED_RUNTIME_ROOT))
 
 EXIT_SUCCESS = 0
 EXIT_INVALID_REQUEST = 10
@@ -2348,28 +2352,28 @@ def _check_environment_integrity(*, inconsistent_code: str) -> None:
         _fail("integrity_check_failed")
 
 
-def _pep440_specifier(value: str) -> Any:
-    from pip._vendor.packaging.specifiers import SpecifierSet
+def _pep440_implementation(module: str, symbol: str) -> Any:
+    imported = importlib.import_module(f"{PACKAGING_AUTHORITY}.{module}")
+    try:
+        return getattr(imported, symbol)
+    except AttributeError as error:
+        raise ImportError(f"{PACKAGING_AUTHORITY}.{module} does not define {symbol}") from error
 
-    return SpecifierSet(value)
+
+def _pep440_specifier(value: str) -> Any:
+    return _pep440_implementation("specifiers", "SpecifierSet")(value)
 
 
 def _pep440_requirement(value: str) -> Any:
-    from pip._vendor.packaging.requirements import Requirement
-
-    return Requirement(value)
+    return _pep440_implementation("requirements", "Requirement")(value)
 
 
 def _canonical_distribution_name(value: str) -> str:
-    from pip._vendor.packaging.utils import canonicalize_name
-
-    return canonicalize_name(value)
+    return _pep440_implementation("utils", "canonicalize_name")(value)
 
 
 def _pep440_version(value: str) -> Any:
-    from pip._vendor.packaging.version import Version
-
-    return Version(value)
+    return _pep440_implementation("version", "Version")(value)
 
 
 def _dependency_version_supported(dependency: dict[str, Any], observed: str) -> bool:

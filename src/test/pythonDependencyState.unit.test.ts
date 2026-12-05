@@ -168,6 +168,26 @@ describe("PythonDependencyProbeRegistry", () => {
     expect(registry.diagnostics().completedCount).toBe(1);
   });
 
+  it("re-probes missing dependencies and accepts a later successful result", async () => {
+    const launch = vi
+      .fn()
+      .mockResolvedValueOnce({ missing: ["polars"] })
+      .mockResolvedValueOnce({ missing: [] });
+    const registry = new PythonDependencyProbeRegistry(() => false, launch);
+
+    const first = registry.probe(environment, [dependency]);
+    await expect(first.result).resolves.toMatchObject({ missing: ["polars"] });
+    expect(registry.completedMissing(first.key)).toEqual(["polars"]);
+
+    const second = registry.probe(environment, [dependency]);
+    await expect(second.result).resolves.toMatchObject({ missing: [] });
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(registry.completedMissing(second.key)).toEqual([]);
+
+    await registry.probe(environment, [dependency]).result;
+    expect(launch).toHaveBeenCalledTimes(2);
+  });
+
   it("bounds completed results to 128 entries and refreshes recency on a cache hit", async () => {
     const registry = new PythonDependencyProbeRegistry(
       () => false,
