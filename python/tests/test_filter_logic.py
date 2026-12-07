@@ -903,7 +903,7 @@ def test_generated_filter_rechecks_declared_type_on_reused_input(backend, active
             before = snapshot(changed)
             with pytest.raises(EngineError, match="declares"):
                 engine.apply_filter_model(changed, model)
-            with pytest.raises(ValueError, match="type"):
+            with pytest.raises((ValueError, TypeError), match="type|generated for"):
                 namespace["clean_data"](changed)
             assert_source(changed, before)
     finally:

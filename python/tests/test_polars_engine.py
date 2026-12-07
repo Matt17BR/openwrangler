@@ -3494,7 +3494,7 @@ def test_polars_saved_formula_refuses_boolean_source_replay_without_publishing(t
         committed = session.committed
         with pytest.raises(EngineError, match="native integer capacity"):
             manager.preview_step(session_id, 0, saved_plan[0], 0, 1)
-        with pytest.raises(ValueError, match="native integer capacity"):
+        with pytest.raises(TypeError, match="Column 'a' is Boolean, but this code was generated for integer columns"):
             namespace["clean_data"](pl.read_csv(path))
         assert session.revision == 0
         assert session.committed is committed

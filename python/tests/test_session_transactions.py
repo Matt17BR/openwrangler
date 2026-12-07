@@ -244,7 +244,7 @@ def observe_session(manager: SessionManager, session_id: str, revision: int) -> 
 def test_many_small_custom_steps_fail_before_preview_mutation(tmp_path: Path, monkeypatch) -> None:
     manager, session_id = open_pandas_session(tmp_path)
     session = manager.sessions[session_id]
-    retained = [custom_step(f"custom-{index}", "result=df") for index in range(4_999)]
+    retained = [custom_step(f"custom-{index}", "result=df") for index in range(6_999)]
     session.plan = deepcopy(retained)
     session.bound_plan = deepcopy(retained)
     session.plan_input_schemas = [[] for _step in retained]
@@ -266,7 +266,7 @@ def test_many_small_custom_steps_fail_before_preview_mutation(tmp_path: Path, mo
     monkeypatch.setattr(session.engine, "apply_transform", reject_transform)
 
     with pytest.raises(EngineError, match=r"4,194,304 UTF-8 bytes"):
-        manager.preview_step(session_id, 0, custom_step("custom-4999", "result=df"), 0, 2)
+        manager.preview_step(session_id, 0, custom_step("custom-6999", "result=df"), 0, 2)
     assert compile_calls == 0
     assert transform_calls == 0
     assert_unchanged_and_closable(manager, session_id, 0, before)

@@ -106,9 +106,8 @@ def test_integer_group_sum_widens_before_overflow_in_live_and_generated_code(eng
         function = ast.parse(engine.compile_plan([operation])).body[0]
         assert isinstance(function, ast.FunctionDef)
         assert [node.name for node in function.body if isinstance(node, ast.FunctionDef)] == [
-            "_ow_checked_integer_sum_parts",
-            "_ow_checked_integer_sum_result",
-            "_ow_checked_integer_sum",
+            "type_error",
+            "checked_integer_sum",
         ]
 
     live = engine.apply_transform(frame, operation)
@@ -298,9 +297,8 @@ def test_by_example_integer_arithmetic_widens_before_overflow_in_live_and_genera
     operation = bind_step(public, schema, lineage)
     assert operation["params"]["program"]["_owResultType"] == "integer"
     arithmetic_helpers = [
-        "_ow_checked_integer_value",
-        "_ow_checked_integer_formula_scalar",
-        "_ow_checked_integer_formula",
+        "checked_integer_formula_scalar",
+        "checked_integer_formula",
     ]
 
     if isinstance(engine, PolarsEngine):
@@ -343,13 +341,10 @@ def test_by_example_integer_arithmetic_widens_before_overflow_in_live_and_genera
         function = module.body[0]
         assert isinstance(function, ast.FunctionDef)
         assert [node.name for node in function.body if isinstance(node, ast.FunctionDef)] == [
-            "_ow_checked_integer_sum_parts",
-            "_ow_checked_integer_sum_result",
-            "_ow_checked_integer_sum",
+            "type_error",
             *arithmetic_helpers,
+            "checked_integer_sum",
         ]
-        assert code.count("_OW_INTEGER_MAX = ") == 1
-        assert code.count("_OW_INTEGER_MIN = ") == 1
         grouped = generated(engine, frame.lazy(), [operation, group])
         assert isinstance(grouped, pl.LazyFrame)
         expected_grouped = engine.apply_transform(live, group)

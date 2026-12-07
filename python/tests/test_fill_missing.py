@@ -1447,8 +1447,8 @@ def test_polars_generated_median_fill_emits_only_its_dependencies() -> None:
         (entry_point,) = [node for node in module.body if isinstance(node, ast.FunctionDef)]
         assert entry_point.name == "clean_data"
         assert {node.name for node in entry_point.body if isinstance(node, ast.FunctionDef)} == {
-            "_ow_decimal_at_scale",
-            "_ow_polars_middle_values",
+            "decimal_at_scale",
+            "middle_values",
         }
     finally:
         engine.close()
@@ -1498,19 +1498,15 @@ def test_polars_generated_fill_selects_mixed_dependencies_and_preserves_custom_c
             node for node in ast.parse(code, feature_version=(3, 10)).body if isinstance(node, ast.FunctionDef)
         ]
         assert entry_point.name == "clean_data"
-        functions = [
-            node.name for node in entry_point.body if isinstance(node, ast.FunctionDef) and node.name.startswith("_ow_")
-        ]
+        functions = [node.name for node in entry_point.body if isinstance(node, ast.FunctionDef)]
         assert len(functions) == len(set(functions))
         assert set(functions) == {
-            "_ow_decimal_at_scale",
-            "_ow_polars_middle_values",
-            "_ow_polars_fill_missing_directional",
-            "_ow_polars_interpolation_coordinate_kind",
-            "_ow_polars_interpolation_coordinate_expression",
-            "_ow_polars_interpolation_coordinate_roundtrip",
-            "_ow_polars_fill_missing_linear_interpolation",
-            "_ow_polars_col",
+            "compile_custom_code",
+            "decimal_at_scale",
+            "exact_column",
+            "fill_directional",
+            "fill_linear_interpolation",
+            "middle_values",
         }
         source = frame.lazy() if lazy else frame
         live = source

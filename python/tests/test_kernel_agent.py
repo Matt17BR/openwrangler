@@ -207,7 +207,7 @@ def _envelope(
         ("pandas", "pd", "formula"),
         ("polars", "pl", "formula"),
         ("pandas", "_open_wrangler_formula_result", "formula"),
-        ("polars", "_ow_polars_check_formula", "formula"),
+        ("polars", "check_integer_formula", "formula"),
         ("polars", "type", "formula"),
         ("polars", "tuple", "formula"),
         ("pandas", "clean_data", "formula"),
