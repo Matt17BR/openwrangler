@@ -1137,6 +1137,7 @@ def test_numpy_duration_units_keep_fixed_seconds_and_refuse_calendar_values() ->
         ("us", 10**18 + 1, 10**18 + 2, 0, True, "numpy"),
         ("us", -(10**18 + 1), -(10**18 + 2), 0, True, "numpy"),
         ("ms", 2**63 - 1, 2**63 - 2, 0, False, "numpy"),
+        ("s", 1, 2, 0, True, "sparse"),
         ("2s", 1, 2, 0, True, "sparse"),
         ("3ms", 1, 2, 0, True, "sparse"),
         ("3ns", 1, 2, 0, False, "sparse"),
@@ -1152,6 +1153,13 @@ def test_duration_session_choices_and_grid_tokens_keep_source_rows(
     import pyarrow as pa
 
     import __main__
+
+    if (
+        storage == "sparse"
+        and unit not in {"s", "ms", "us", "ns"}
+        and tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1)
+    ):
+        pytest.skip("Pandas 3.1 rejects timedelta64 unit multipliers in SparseArray")
 
     array: pa.Array | None = None
     native: Any = None
@@ -1806,6 +1814,8 @@ def test_pandas_arrow_duration_category_search_matches_grid_labels(monkeypatch, 
 def test_pandas_sparse_duration_choices_preserve_physical_values_and_membership(unit, tick, fill) -> None:
     from openwrangler_runtime.engines.base import typed_cell_selection_value
 
+    if unit not in {"s", "ms", "us", "ns"} and tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1):
+        pytest.skip("Pandas 3.1 rejects timedelta64 unit multipliers in SparseArray")
     native = np.array([tick, 0, tick, -(2**63), 0], dtype=np.int64).view(f"timedelta64[{unit}]")
     source = pd.DataFrame({"value": pd.arrays.SparseArray(native, fill_value=fill), "row": range(5)})
     source.index = pd.Index(["same"] * 5, name="retained")
@@ -1901,8 +1911,10 @@ def test_pandas_sparse_duration_choices_preserve_physical_values_and_membership(
     assert source.attrs == before.attrs
 
 
-@pytest.mark.parametrize("unit", ["2s", "3ms"])
+@pytest.mark.parametrize("unit", ["s", "2s", "3ms"])
 def test_pandas_sparse_duration_index_keeps_physical_row_labels(unit: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    if unit not in {"s", "ms", "us", "ns"} and tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1):
+        pytest.skip("Pandas 3.1 rejects timedelta64 unit multipliers in SparseArray")
     native = np.array([1, 0, 1, -(2**63)], dtype=np.int64).view(f"timedelta64[{unit}]")
     source = pd.DataFrame(
         {"row": range(4)}, index=pd.Index(pd.arrays.SparseArray(native, fill_value=native[1]), name="duration")
@@ -1921,10 +1933,12 @@ def test_pandas_sparse_duration_index_keeps_physical_row_labels(unit: str, monke
     page = engine.page(source, 1, 3)
     assert [row["rowLabel"] for row in page["rows"]] == [
         "0:00:00",
-        "0:00:02" if unit == "2s" else "0:00:00.003000",
+        {"s": "0:00:01", "2s": "0:00:02", "3ms": "0:00:00.003000"}[unit],
         "null",
     ]
-    assert lengths and max(lengths) <= 3
+    assert max(lengths, default=0) <= 3
+    if unit not in {"s", "ms", "us", "ns"}:
+        assert lengths
     assert [row["values"][0]["raw"] for row in page["rows"]] == [1, 2, 3]
     assert engine.page(source.iloc[:0], 0, 3)["rows"] == []
     engine.close()
@@ -1932,6 +1946,10 @@ def test_pandas_sparse_duration_index_keeps_physical_row_labels(unit: str, monke
     assert source.attrs == before.attrs
 
 
+@pytest.mark.skipif(
+    tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1),
+    reason="Pandas 3.1 rejects multiplier units and coerces M/ps in SparseArray",
+)
 @pytest.mark.parametrize("unit", ["2D", "M", "ps", "1000ps"])
 def test_pandas_sparse_duration_lossy_count_units_refuse_without_changing_source(unit: str) -> None:
     native = np.array([1, 0, 1, -(2**63)], dtype=np.int64).view(f"timedelta64[{unit}]")
@@ -2070,6 +2088,8 @@ def test_pandas_sparse_duration_fill_keeps_exact_native_storage(kind: str, monke
         "pandas-subclass": ("ns", PandasDuration(1, "ns"), 1),
         "integer-components": ("us", IntegerComponents(seconds=10**9), 10**15 + 1),
     }[kind]
+    if kind == "pandas-2ns" and tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1):
+        pytest.skip("Pandas 3.1 rejects timedelta64 unit multipliers in SparseArray")
     native = np.array([0, 4, 0, -(2**63)], dtype=np.int64).view(f"timedelta64[{unit}]")
     base = pd.arrays.SparseArray(native, fill_value=np.timedelta64(0, "ns"))
     source = pd.DataFrame({"value": pd.arrays.SparseArray(base, fill_value=fill), "row": range(4)})
@@ -2077,7 +2097,8 @@ def test_pandas_sparse_duration_fill_keeps_exact_native_storage(kind: str, monke
     source.attrs = {"origin": "retained"}
     series = source["value"]
     array = cast(pd.arrays.SparseArray, series.array)
-    original_dtype, original_positions = array.dtype, array.sp_index
+    original_dtype, original_positions, original_fill = array.dtype, array.sp_index, array.fill_value
+    fill_was_native = type(original_fill) is np.timedelta64 and original_fill.dtype == native.dtype
     stored = array.sp_values.view(np.int64).copy()
     canonical = np.asarray(fill_ticks, dtype=native.dtype)[()]
     expected = normalize_cell(canonical)
@@ -2147,7 +2168,10 @@ def test_pandas_sparse_duration_fill_keeps_exact_native_storage(kind: str, monke
             assert result["row"].tolist() == positions
             pd.testing.assert_index_equal(result.index, source.index.take(positions))
             assert result["value"].dtype == source["value"].dtype
-            assert result["value"].array.fill_value is fill
+            if fill_was_native:
+                assert result["value"].array.fill_value == original_fill
+            else:
+                assert result["value"].array.fill_value is fill
             np.testing.assert_array_equal(
                 np.asarray(result["value"].array, dtype=native.dtype).view(np.int64),
                 [fill_ticks, fill_ticks] if token is not None else [-(2**63)],
@@ -2171,13 +2195,19 @@ def test_pandas_sparse_duration_fill_keeps_exact_native_storage(kind: str, monke
         assert int(prepared.array.fill_value.view(np.int64)) == fill_ticks
     finally:
         engine.close()
-    assert source["value"].array is array and array.fill_value is fill
+    assert source["value"].array is array and (
+        array.fill_value == original_fill if fill_was_native else array.fill_value is fill
+    )
     assert array.dtype is original_dtype and array.sp_index is original_positions
     np.testing.assert_array_equal(array.sp_values.view(np.int64), stored)
     assert source.index.tolist() == [3, 3, 5, 2] and source.index.name == "original"
     assert source.attrs == {"origin": "retained"}
 
 
+@pytest.mark.skipif(
+    tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1),
+    reason="Pandas 3.1 rejects timedelta64 unit multipliers in SparseArray and SparseDtype",
+)
 def test_pandas_sparse_duration_used_fill_refuses_before_native_conversion(monkeypatch: pytest.MonkeyPatch) -> None:
     fill = np.timedelta64(1, "s")
     native = np.array([1, 0, 1], dtype=np.int64).view("timedelta64[2s]")
@@ -2284,6 +2314,7 @@ def test_pandas_sparse_duration_used_fill_refuses_before_native_conversion(monke
         ("timestamp", "ns", -(2**63)),
         ("timestamp", "us", 1704067200000001),
         ("timestamp-zone", "ns", 1704067200000001000),
+        ("numpy", "s", 1),
         ("numpy", "2s", 1),
         ("numpy", "3ms", 1),
         ("numpy", "2us", 1),
@@ -2293,6 +2324,12 @@ def test_pandas_sparse_duration_used_fill_refuses_before_native_conversion(monke
 def test_pandas_temporal_categories_publish_exact_cells_and_selection_values(storage, unit, ticks) -> None:
     from fractions import Fraction
 
+    if (
+        storage == "numpy"
+        and unit not in {"s", "ms", "us", "ns"}
+        and tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1)
+    ):
+        pytest.skip("Pandas 3.1 rejects timedelta64 unit multipliers in Index")
     pa = pytest.importorskip("pyarrow")
     native_ticks = [ticks, 0, 2]
     if storage == "numpy":

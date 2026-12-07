@@ -7,7 +7,7 @@ import weakref
 from base64 import b64encode
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -1859,6 +1859,9 @@ class PandasEngine(DataFrameEngine):
                             )
                         if not exact_integer_domain:
                             raise
+                        if name == "mean" and type(numeric_sum) is int and len(numeric):
+                            with suppress(OverflowError):
+                                numeric_summary[name] = _maybe_float(float(numeric_sum) / len(numeric))
                 numeric_summary.update(normalized_numeric_sum(numeric_sum, semantic_type))
                 if semantic_type in {"integer", "decimal"} and not numeric.empty:
                     numeric_summary.update(_pandas_exact_numeric_extrema(minimum, maximum, semantic_type))
@@ -5691,8 +5694,8 @@ def _pandas_csv_temporal_values(series: Any, *, format_category_values: bool = F
     )
     for start in range(0, len(series), _MAX_CSV_TEMPORAL_CHUNK_VALUES):
         part = array.slice(start, _MAX_CSV_TEMPORAL_CHUNK_VALUES)
-        boxed = series.iloc[start : start + len(part)].astype(object) if coarse_zone is None else None
         valid = part.is_valid().to_numpy()
+        forced_mask = None
         if coarse_timestamp:
             forced = np.zeros(len(part), dtype=bool)
         else:
@@ -5708,7 +5711,17 @@ def _pandas_csv_temporal_values(series: Any, *, format_category_values: bool = F
                     ],
                 )
             )
-            forced = pc.fill_null(mask, False).to_numpy()
+            forced_mask = pc.fill_null(mask, False)
+            forced = forced_mask.to_numpy()
+        if coarse_zone is None:
+            if not duration and not coarse_timestamp and forced_mask is not None and forced.any():
+                # Mask extreme timestamps before boxing so Pandas 3.1's timezone localizer cannot overflow endpoints.
+                safe_part = pc.call_function("if_else", [forced_mask, pa.scalar(None, type=part.type), part])
+                boxed = pd.Series(pd.arrays.ArrowExtensionArray(safe_part)).astype(object)
+            else:
+                boxed = series.iloc[start : start + len(part)].astype(object)
+        else:
+            boxed = None
         text = []
         values = boxed.array if boxed is not None else part.cast(pa.timestamp(array.type.unit))
         for position, value in enumerate(values):

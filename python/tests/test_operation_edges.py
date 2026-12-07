@@ -1879,7 +1879,14 @@ def test_pandas_arrow_date_cast_keeps_local_days_at_timestamp_extrema(unit: str,
             .array.__arrow_array__()
             .equals(cast("pd.arrays.ArrowExtensionArray", expected["value"].array).__arrow_array__())
         )
-    pd.testing.assert_frame_equal(source, before)
+    assert source.columns.equals(before.columns)
+    assert source.index.equals(before.index)
+    assert source["value"].dtype == before["value"].dtype
+    assert (
+        cast("pd.arrays.ArrowExtensionArray", source["value"].array)
+        .__arrow_array__()
+        .equals(cast("pd.arrays.ArrowExtensionArray", before["value"].array).__arrow_array__())
+    )
 
 
 @pytest.mark.parametrize(

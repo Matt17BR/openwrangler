@@ -3435,12 +3435,20 @@ def test_pandas_dictionary_directional_fill_retains_unfilled_target(family: str,
 
 @pytest.mark.parametrize(
     "family,unit,ticks",
-    [("duration", "ns", -(2**63)), ("duration", "us", -(2**63)), ("timestamp", "ns", -(2**63)), ("numpy", "2s", 1)],
+    [
+        ("duration", "ns", -(2**63)),
+        ("duration", "us", -(2**63)),
+        ("timestamp", "ns", -(2**63)),
+        ("numpy", "s", 1),
+        ("numpy", "2s", 1),
+    ],
 )
 @pytest.mark.parametrize("direction", ["forward", "backward"])
 def test_pandas_directional_fill_preserves_temporal_category_storage(family, unit, ticks, direction) -> None:
     import numpy as np
 
+    if family == "numpy" and unit == "2s" and tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1):
+        pytest.skip("Pandas 3.1 rejects timedelta64 unit multipliers in Index")
     if family == "numpy":
         categories = pd.Index(np.array([ticks, 0], dtype=np.int64).view(f"timedelta64[{unit}]"))
     else:
