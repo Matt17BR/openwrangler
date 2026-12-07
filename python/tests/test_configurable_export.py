@@ -7,7 +7,7 @@ from contextlib import nullcontext
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import duckdb
@@ -672,6 +672,8 @@ def test_pandas_sparse_duration_csv_preserves_reserved_destination(
 
     import __main__
 
+    if unit in {"2s", "3ms"} and tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1):
+        pytest.skip("Pandas 3.1 rejects timedelta64 unit multipliers in SparseArray")
     native = np.array([1, 0, 1, -(2**63)], dtype=np.int64).view(f"timedelta64[{unit}]")
     values = pd.arrays.SparseArray(native, fill_value=np.timedelta64(0, "s"))
     if unit == "ns":
@@ -748,7 +750,7 @@ def test_pandas_sparse_duration_csv_preserves_reserved_destination(
     assert empty.read_text() == ("duration,row\n" if index_only else "value\n")
     if index_only:
         retained = source.iloc[:0].copy()
-        retained.index = pd.MultiIndex(levels=[source.index[:2]], codes=[[]], names=["duration"])
+        retained.index = pd.MultiIndex(levels=[source.index[[0, 3]]], codes=[[]], names=["duration"])
         retained_level: Any = retained.index.levels[0]
         assert isinstance(retained_level.dtype, pd.SparseDtype)
         PandasEngine().export_data(retained, empty, options)
@@ -827,7 +829,30 @@ def test_pandas_temporal_csv_preserves_exact_fields_and_source(tmp_path: Path, f
     PandasEngine().export_data(source, ExportWriterPath(destination, *identity), options)
     assert destination.read_bytes() == logical.to_csv(index=preserve_index, sep=";", quotechar="'").encode("utf-16")
     assert _regular_file_identity(destination) == identity
-    pd.testing.assert_frame_equal(source, before, check_exact=True)
+    if (
+        timestamp
+        and storage in {"direct", "categorical"}
+        and tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1)
+    ):
+        assert source.columns.equals(before.columns)
+        assert source.index.equals(before.index)
+        assert source["value"].dtype == before["value"].dtype
+        if storage == "direct":
+            assert (
+                cast("pd.arrays.ArrowExtensionArray", source["value"].array)
+                .__arrow_array__()
+                .equals(cast("pd.arrays.ArrowExtensionArray", before["value"].array).__arrow_array__())
+            )
+        else:
+            assert source["value"].cat.codes.equals(before["value"].cat.codes)
+            assert (
+                cast("pd.arrays.ArrowExtensionArray", source["value"].cat.categories.array)
+                .__arrow_array__()
+                .equals(cast("pd.arrays.ArrowExtensionArray", before["value"].cat.categories.array).__arrow_array__())
+            )
+        pd.testing.assert_series_equal(source["text"], before["text"], check_exact=True)
+    else:
+        pd.testing.assert_frame_equal(source, before, check_exact=True)
     assert source.index is original_index and source.attrs == {"owner": "unchanged"}
 
 

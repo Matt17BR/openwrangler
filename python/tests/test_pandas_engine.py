@@ -1455,7 +1455,10 @@ def test_pandas_primitive_missing_counts_do_not_box_values(monkeypatch: pytest.M
         assert pandas_engine_module._missing_value_counts(series) == (sum(expected_null), sum(expected_nan))
         assert pandas_engine_module._null_mask(series).tolist() == expected_null
         assert pandas_engine_module._nan_mask(series).tolist() == expected_nan
-    for dtype in ["i1", "i2", "i4", "u1", "u2", "u4", ">i4", "f2", "f4", ">f8", "longdouble", "m8[2ns]"]:
+    dtypes = ["i1", "i2", "i4", "u1", "u2", "u4", ">i4", "f2", "f4", ">f8", "longdouble", "m8[ns]"]
+    if tuple(int(part) for part in pd.__version__.split(".")[:2]) < (3, 1):
+        dtypes.append("m8[2ns]")
+    for dtype in dtypes:
         kind = np.dtype(dtype).kind
         values = np.array([0, 1, np.nan, np.inf, -np.inf] if kind == "f" else [0, 1, 2, 3, 4], dtype=dtype)
         if kind == "m":

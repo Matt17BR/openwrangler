@@ -685,9 +685,10 @@ def test_pandas_sparse_float_group_sum_retains_native_missing_values(fill: float
     runtime = PandasEngine()
     operation = _group_operation(runtime, frame, ("sum",))
     runtime.validate_transform_preflight(frame, operation, runtime.shape(frame))
+    expected_dtype = frame.groupby("group", sort=False)["value"].sum().dtype
     for result in (runtime.apply_transform(frame, operation), _execute_generated(runtime, frame, operation)):
         assert result["sum"].tolist() == [1.0, 2.0]
-        assert result["sum"].dtype == frame["value"].dtype
+        assert result["sum"].dtype == expected_dtype
         pd.testing.assert_frame_equal(frame, original)
 
 

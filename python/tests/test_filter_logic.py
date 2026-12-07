@@ -492,7 +492,8 @@ def test_pandas_combined_sorts_preserve_native_keys_and_empty_results(storage):
     ticks = None
     if storage == "sparse-duration":
         ticks = np.array([0, 1, 2, -(2**63), 3, 0, 2, 1], dtype=np.int64)
-        native = ticks.view("timedelta64[2s]")
+        unit = "s" if tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1) else "2s"
+        native = ticks.view(f"timedelta64[{unit}]")
         keys = pd.arrays.SparseArray(native, dtype=pd.SparseDtype(native.dtype, np.timedelta64(0, "s")))
         expected = [3, 5, 7, 1, 2, 6, 4]
     else:
@@ -2218,6 +2219,8 @@ def test_pandas_duration_filters_preserve_native_ticks(unit, storage):
 def test_pandas_categorical_duration_selections_preserve_native_ticks(unit, ordered):
     from fractions import Fraction
 
+    if unit not in {"s", "ms", "us", "ns"} and tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1):
+        pytest.skip("Pandas 3.1 rejects timedelta64 unit multipliers in Categorical")
     ticks = [2**63 - 1, 1000, 1, 0, -1, -1000, -(2**63) + 1]
     categories = np.asarray(ticks, dtype=np.int64).view(f"timedelta64[{unit}]")
     codes = [0, 1, 2, 3, 4, 5, 6, 0, -1]
@@ -2390,6 +2393,10 @@ def test_pandas_categorical_duration_filter_fallbacks_retain_native_semantics(st
     pd.testing.assert_series_equal(series, before)
 
 
+@pytest.mark.skipif(
+    tuple(int(part) for part in pd.__version__.split(".")[:2]) >= (3, 1),
+    reason="Pandas 3.1 rejects zero-multiplier timedelta64[0s]",
+)
 def test_pandas_categorical_duration_selections_refuse_zero_unit_operands():
     categories = np.asarray([0, 1, 2], dtype=np.int64).view("timedelta64[0s]")
     frame = pd.DataFrame({"value": pd.Categorical.from_codes([0, 1, 2, -1], categories=categories), "row": range(4)})
