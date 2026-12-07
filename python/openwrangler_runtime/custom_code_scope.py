@@ -9,7 +9,7 @@ from types import CodeType, FunctionType
 
 CUSTOM_CODE_FUNCTION_NAME = "_open_wrangler_custom_code"
 _CUSTOM_CODE_FILENAME = "<open-wrangler-custom-code>"
-_GENERATED_BUILTINS_NAME = "_open_wrangler_builtins"
+_GENERATED_BUILTINS_NAME = "python_builtins"
 _MAX_CUSTOM_CODE_AST_NODES = 262_144
 _MAX_CUSTOM_CODE_AST_DEPTH = 512
 _COMPLEXITY_ERROR = "Custom Code syntax is too complex."
@@ -56,7 +56,7 @@ def validate_custom_code_scope(code: object) -> None:
                 raise CustomCodeScopeError(
                     "Custom Code must assign the dataframe to result instead of yielding from its outer scope."
                 )
-        _compile_function_source(code)
+        compile_custom_code(code)
     except SyntaxError as error:
         raise CustomCodeScopeError(_syntax_error_message(error)) from error
     except (MemoryError, OverflowError, RecursionError) as error:
@@ -69,7 +69,7 @@ def execute_custom_code(code: str, dataframe: object, namespace: Mapping[str, ob
     validate_custom_code_scope(code)
     runtime_namespace = dict(namespace)
     runtime_namespace["__builtins__"] = builtins.__dict__
-    exec(_compile_function_source(code), runtime_namespace, runtime_namespace)
+    exec(compile_custom_code(code), runtime_namespace, runtime_namespace)
     function = runtime_namespace[CUSTOM_CODE_FUNCTION_NAME]
     if not isinstance(function, FunctionType):
         raise RuntimeError("Compiled Custom Code did not define its wrapper function.")
@@ -82,7 +82,7 @@ def custom_code_prelude_lines() -> list[str]:
     return [
         f"import builtins as {_GENERATED_BUILTINS_NAME}",
         "",
-        *getsource(_compile_function_source).splitlines(),
+        *getsource(compile_custom_code).splitlines(),
         "",
     ]
 
@@ -110,8 +110,8 @@ def custom_code_execution_lines(
     """Execute a generated wrapper with the same fresh globals used live."""
 
     source = _custom_code_source_name(index)
-    runtime_namespace = f"_open_wrangler_custom_globals_{index}"
-    result = f"_open_wrangler_custom_result_{index}"
+    runtime_namespace = f"custom_globals_{index}"
+    result = f"custom_result_{index}"
     return (
         [
             (
@@ -119,7 +119,7 @@ def custom_code_execution_lines(
                 f"{{{module_name!r}: {module_name}, '__builtins__': {_GENERATED_BUILTINS_NAME}.__dict__}}"
             ),
             (
-                f"{prefix}{_GENERATED_BUILTINS_NAME}.exec(_compile_function_source({source}), "
+                f"{prefix}{_GENERATED_BUILTINS_NAME}.exec(compile_custom_code({source}), "
                 f"{runtime_namespace}, {runtime_namespace})"
             ),
             f"{prefix}{result} = {runtime_namespace}[{CUSTOM_CODE_FUNCTION_NAME!r}](df)",
@@ -203,7 +203,8 @@ def custom_code_generated_utf8_bytes(
 
 
 # This function is emitted without module future imports; annotations must not read caller names.
-def _compile_function_source(code: "str") -> "CodeType":  # noqa: UP037
+def compile_custom_code(code: "str") -> "CodeType":  # noqa: UP037
+    """Compile custom code into a function accepting df and returning result."""
     import __future__
 
     import ast
@@ -223,7 +224,7 @@ def _compile_function_source(code: "str") -> "CodeType":  # noqa: UP037
 
 
 def _custom_code_source_name(index: int) -> str:
-    return f"_open_wrangler_custom_source_{index}"
+    return f"custom_code_{index}"
 
 
 def _scope_nodes(root: ast.AST) -> Iterator[tuple[ast.AST, bool]]:

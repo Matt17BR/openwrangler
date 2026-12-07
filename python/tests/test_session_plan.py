@@ -96,7 +96,7 @@ def test_terminal_splitline_separator_preserves_preallocation_limit(separator: s
     assert engine.calls == 0
 
 
-@pytest.mark.parametrize(("engine_name", "step_count"), [("pandas", 5_000), ("polars", 5_000), ("duckdb", 6_100)])
+@pytest.mark.parametrize(("engine_name", "step_count"), [("pandas", 6_500), ("polars", 6_500), ("duckdb", 8_500)])
 def test_many_small_custom_steps_are_rejected_before_generation(engine_name: str, step_count: int) -> None:
     plan = [custom_step(f"custom-{index}", "result=df") for index in range(step_count)]
     engine = CompileMustNotRun(engine_name, "compile_plan allocated many-step Custom Code")
@@ -128,7 +128,7 @@ def test_generated_custom_source_preserves_python_physical_lines(code: str) -> N
 
     namespace: dict[str, Any] = {"CodeType": object(), "str": object()}
     exec(compile("\n".join(custom_code_prelude_lines()), "<generated-custom-compiler>", "exec"), namespace)
-    exec(namespace["_compile_function_source"](user_source), namespace)
+    exec(namespace["compile_custom_code"](user_source), namespace)
     sentinel = object()
     assert namespace[CUSTOM_CODE_FUNCTION_NAME](sentinel) is sentinel
 

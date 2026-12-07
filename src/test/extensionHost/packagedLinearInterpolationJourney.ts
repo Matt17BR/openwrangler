@@ -155,14 +155,14 @@ export function createPackagedLinearInterpolationJourney(
     const code = testing.activeSession()?.code ?? "";
     assert.match(code, /^[ \t]*import polars as pl$/mu);
     assert.ok(
-      code.includes("df = _ow_polars_fill_missing_linear_interpolation(df, 'measurement', 'coordinate', 3)"),
+      code.includes("df = fill_linear_interpolation(df, 'measurement', 'coordinate', 3)"),
       "Generated Polars code must call linear interpolation with the exact selected columns and gap limit."
     );
     assert.doesNotMatch(code, /\b(?:pandas|duckdb|Rscript)\b/iu);
     const codePreview = await waitForCodePreview(workbench, "import polars as pl");
     await revealCodePreviewOperationLine(
       codePreview,
-      "_ow_polars_fill_missing_linear_interpolation(df, 'measurement', 'coordinate', 3)",
+      "fill_linear_interpolation(df, 'measurement', 'coordinate', 3)",
       "return df"
     );
 

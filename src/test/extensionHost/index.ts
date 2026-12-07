@@ -7651,14 +7651,11 @@ async function previewApplyAndUndoGroupedRevenue(
 
   const code = testing.activeSession()?.code ?? "";
   assert.match(code, /import polars as pl/u);
-  assert.match(
-    code,
-    /_ow_polars_fill_missing_grouped_statistic\(df, ['"]revenue['"], \[['"]market['"], ['"]segment['"]\], ['"]median['"]\)/u
-  );
+  assert.match(code, /fill_grouped_median\(df, ['"]revenue['"], \[['"]market['"], ['"]segment['"]\]\)/u);
   const codePreview = await waitForCodePreview(workbench, "import polars as pl");
   await revealCodePreviewOperationLine(
     codePreview,
-    "_ow_polars_fill_missing_grouped_statistic(df, 'revenue', ['market', 'segment'], 'median')",
+    "fill_grouped_median(df, 'revenue', ['market', 'segment'])",
     "return df"
   );
   const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);

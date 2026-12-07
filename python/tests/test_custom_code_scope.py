@@ -273,9 +273,9 @@ def test_live_and_generated_custom_code_receive_the_same_exact_globals(
         "compile",
         "exec",
         CUSTOM_CODE_FUNCTION_NAME,
-        "_open_wrangler_custom_raw_0",
-        "_open_wrangler_custom_source_0",
-        "_open_wrangler_builtins",
+        "custom_code_0",
+        "python_builtins",
+        "compile_custom_code",
     ]
     namespace: dict[str, Any] = {name: frame for name in source_names}
     exec(compile(engine.compile_plan([operation]), "<generated-custom-globals>", "exec", dont_inherit=True), namespace)

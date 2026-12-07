@@ -2052,10 +2052,18 @@ def test_polars_datetime_text_cast_matches_complete_input(lazy: bool) -> None:
         lineage = source_lineage(schema)
         operation = bind_step(step("castColumn", column=lineage[0], dtype="datetime"), schema, lineage)
         if not namespace:
-            # A program compiled from text must also inspect a reused input's current dtype.
+            # Compile once from text; reusing that script on a Datetime column must fail closed with TypeError.
             exec(engine.compile_plan([operation]), namespace, namespace)
         expected = original.with_columns(expected_values)
-        for result in (engine.apply_transform(source, operation), namespace["clean_data"](source)):
+        if values.dtype != pl.String:
+            with pytest.raises(TypeError, match="generated for text columns"):
+                namespace["clean_data"](source)
+            fresh_namespace: dict[str, Any] = {}
+            exec(engine.compile_plan([operation]), fresh_namespace, fresh_namespace)
+            generated_result = fresh_namespace["clean_data"](source)
+        else:
+            generated_result = namespace["clean_data"](source)
+        for result in (engine.apply_transform(source, operation), generated_result):
             assert isinstance(result, pl.LazyFrame) is lazy
             output = result.collect() if isinstance(result, pl.LazyFrame) else result
             assert_polars_frame_equal(output, expected, check_exact=True)
@@ -4744,6 +4752,6 @@ def test_conditional_column_refuses_changed_input_before_publication(engine, fai
         lambda: engine.apply_transform(changed, operation),
         lambda: execute_generated(engine, changed, operation),
     ):
-        with pytest.raises((EngineError, ValueError), match="type|declares|collid|existing"):
+        with pytest.raises((EngineError, ValueError, TypeError), match="type|declares|collid|existing|generated for"):
             execute()
         assert records(changed) == before
