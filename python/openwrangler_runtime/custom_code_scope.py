@@ -164,7 +164,7 @@ def custom_code_step_lines(*, prefix: str, engine_name: str, index: int) -> list
             f"{prefix}    df = df.lazy()",
         ]
     return [
-        f"{prefix}df = _ow_visible_relation(df)",
+        f"{prefix}df = visible_relation(df)",
         *custom_lines,
         f"{prefix}if not isinstance({result}, duckdb.DuckDBPyRelation):",
         f"{prefix}    raise ValueError('Custom DuckDB code must assign a DuckDBPyRelation to result.')",
