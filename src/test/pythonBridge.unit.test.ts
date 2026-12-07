@@ -1436,7 +1436,7 @@ describe("PythonBridge dependency installation", () => {
   );
 
   it.each([
-    { name: "engine", requirements: ["duckdb>=1.5.4,<1.6"], modules: ["duckdb"], supporting: false },
+    { name: "engine", requirements: ["duckdb>=1.5.4,<3"], modules: ["duckdb"], supporting: false },
     {
       name: "supporting packages",
       requirements: ["fsspec==2026.9.0", "pytz>=2026.3.post1,<2027"],
@@ -3843,7 +3843,7 @@ describe("PythonBridge environment resource selection", () => {
       path: testPythonExecutablePath("/data/analytics")
     };
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
-    vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: ["duckdb>=1.5.4,<1.6"] });
+    vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: ["duckdb>=1.5.4,<3"] });
     await expect(bridge.discoverDuckDBTables(source)).resolves.toMatchObject({
       kind: "error",
       code: "missing_dependencies"
@@ -3967,7 +3967,7 @@ describe("PythonBridge environment resource selection", () => {
         .mockResolvedValueOnce(other);
       const pendingProbe = deferred<pythonEnvironment.DependencyProbe>();
       vi.mocked(pythonEnvironment.probeDependencies).mockImplementation(async (target) =>
-        target === selected ? pendingProbe.promise : { missing: ["duckdb>=1.5.4,<1.6"] }
+        target === selected ? pendingProbe.promise : { missing: ["duckdb>=1.5.4,<3"] }
       );
 
       const first = internals.prepareRequest(openSessionRequest(remoteSourceAt("/data/first.csv")));

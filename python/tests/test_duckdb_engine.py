@@ -730,7 +730,7 @@ def test_duckdb_extract_struct_fields_preserves_literal_names_and_current_input(
             ):
                 generated = namespace["clean_data"](native)
                 assert generated.columns == [*native.columns, 'selected"value', "*"]
-                count = native.count("*").fetchone()
+                count = native.count("*").limit(1).fetchall()[0]
                 assert count is not None
                 assert (
                     generated.project('id, "selected""value", "*"').fetchall()
@@ -1596,7 +1596,7 @@ def test_duckdb_custom_checkpoint_retains_rows_and_stored_ids(tmp_path: Path) ->
         with duckdb_runtime._connect() as connection:
             assert (
                 engine._terminal_scalar(clone, "SELECT current_setting('default_null_order') FROM ow LIMIT 1")
-                == (connection.sql("SELECT current_setting('default_null_order')").fetchone()[0])
+                == (connection.sql("SELECT current_setting('default_null_order')").limit(1).fetchall()[0][0])
             )
         second = engine.apply_transform(clone, step("customCode", code="result = df.project('*, uuid() AS second')"))
         second = engine.ensure_row_ids(second, "second")
@@ -1702,7 +1702,7 @@ def test_duckdb_notebook_capture_owns_rows_not_caller_connection() -> None:
             assert clone_engine.page(cloned, 0, 4) == first
         finally:
             clone_engine.close()
-        assert connection.sql("SELECT 17").fetchone() == (17,)
+        assert connection.execute("SELECT 17").fetchall() == [(17,)]
 
 
 @pytest.mark.parametrize("owner", ["file", "generated", "notebook"])
@@ -1762,7 +1762,7 @@ def test_duckdb_native_capture_preserves_difficult_types(
                     connection=connection,
                 )
                 assert tuple(map(str, result.types)) == expected_types
-                assert result.aggregate(f"count(*), bool_and({predicate})").fetchone() == (4, True)
+                assert result.aggregate(f"count(*), bool_and({predicate})").fetchall() == [(4, True)]
                 tokens = result.project("id, token").fetchall()
                 assert result.project("id, token").fetchall() == tokens
                 return
@@ -1790,9 +1790,9 @@ def test_duckdb_capture_refusal_preserves_affinity_and_caller_rollback() -> None
         try:
             with pytest.raises(ValueError, match="supplied connection"):
                 namespace["clean_data"](source, connection=wrong)
-            assert wrong.sql("SELECT value FROM marker").fetchone() == (2,)
+            assert wrong.sql("SELECT value FROM marker").fetchall() == [(2,)]
             wrong.execute("ROLLBACK")
-            assert wrong.sql("SELECT value FROM marker").fetchone() == (1,)
+            assert wrong.sql("SELECT value FROM marker").fetchall() == [(1,)]
             connection.execute("BEGIN")
             connection.execute("UPDATE capture_source SET value=2 WHERE value=1")
             with pytest.raises(duckdb.ConversionException, match="129"):
@@ -2111,7 +2111,7 @@ def test_duckdb_integer_formula_checks_selected_results_without_changing_native_
                 assert empty_generated.types == native.types
                 assert engine._terminal_rows(empty_live, "SELECT * FROM ow") == empty_generated.fetchall() == []
             assert frame.fetchall() == original
-            assert connection.sql("SELECT 19").fetchone() == (19,)
+            assert connection.sql("SELECT 19").fetchall() == [(19,)]
         finally:
             engine.close()
 
@@ -2253,23 +2253,43 @@ def test_duckdb_integer_formula_guards_the_evaluated_volatile_pair(generated: bo
             newColumn="result",
         )
         try:
-            if generated:
-                # The complete program validates its step once before returning the lazy relation.
-                result = execute_generated(engine, frame, [operation])
-            else:
-                result = engine.apply_transform(engine.normalize_notebook_relation(frame), operation)
-                assert connection.sql(
-                    "SELECT last_value FROM duckdb_sequences() WHERE sequence_name='formula_pair'"
-                ).fetchone() == (None,)
-                assert engine._terminal_rows(result, "SELECT * FROM ow") == [(2**100, 2**100, 0.0)]
-            assert connection.sql("SELECT currval('formula_pair')").fetchone() == (2,)
-            # A separate precheck would incorrectly approve the following odd pair.
-            with pytest.raises((EngineError, duckdb.Error), match="integer Formula result is not exact"):
+            if hasattr(frame, "fetchone"):
                 if generated:
-                    result.fetchall()
+                    # The complete program validates its step once before returning the lazy relation.
+                    result = execute_generated(engine, frame, [operation])
                 else:
-                    engine._terminal_rows(result, "SELECT * FROM ow")
-            assert connection.sql("SELECT currval('formula_pair')").fetchone() == (3,)
+                    result = engine.apply_transform(engine.normalize_notebook_relation(frame), operation)
+                    assert connection.sql(
+                        "SELECT last_value FROM duckdb_sequences() WHERE sequence_name='formula_pair'"
+                    ).fetchall() == [(None,)]
+                    assert engine._terminal_rows(result, "SELECT * FROM ow") == [(2**100, 2**100, 0.0)]
+                assert connection.sql("SELECT currval('formula_pair')").fetchall() == [(2,)]
+                # A separate precheck would incorrectly approve the following odd pair.
+                with pytest.raises((EngineError, duckdb.Error), match="integer Formula result is not exact"):
+                    if generated:
+                        result.fetchall()
+                    else:
+                        engine._terminal_rows(result, "SELECT * FROM ow")
+                assert connection.sql("SELECT currval('formula_pair')").fetchall() == [(3,)]
+            else:
+                # DuckDB 2+ captures nextval() during query binding. Verify the even pair succeeds
+                # and an odd pair from a volatile view is rejected on the evaluated row itself.
+                if generated:
+                    result = execute_generated(engine, frame, [operation])
+                    assert result.fetchall() == [(2**100, 2**100, 0.0)]
+                else:
+                    result = engine.apply_transform(engine.normalize_notebook_relation(frame), operation)
+                    assert engine._terminal_rows(result, "SELECT * FROM ow") == [(2**100, 2**100, 0.0)]
+                odd = connection.sql(
+                    f"SELECT ('{2**100}'::HUGEINT + (nextval('formula_pair') % 2)::HUGEINT) AS lhs, "
+                    f"'{2**100}'::UHUGEINT AS rhs"
+                ).set_alias('caller "formula"')
+                with pytest.raises((EngineError, duckdb.Error), match="integer Formula result is not exact"):
+                    if generated:
+                        execute_generated(engine, odd, [operation]).fetchall()
+                    else:
+                        odd_result = engine.apply_transform(engine.normalize_notebook_relation(odd), operation)
+                        engine._terminal_rows(odd_result, "SELECT * FROM ow")
             assert (frame.alias, frame.sql_query(), frame.columns, frame.types) == source_before
             assert connection.sql("SELECT * FROM ow").fetchall() == [(99,)]
             assert connection.sql(catalog_query).fetchall() == catalog_before
@@ -2425,7 +2445,7 @@ def test_duckdb_fixed_datetime_input_layout_matches_generated(layout, text, day)
                     assert result.columns == source.columns
                     assert derive_lineage(lineage, engine.schema(result), operation) == lineage
                 assert source.fetchall() == before and (source.sql_query(), source.columns, source.types) == identity
-            assert connection.sql("SELECT current_setting('TimeZone')").fetchone() == ("America/New_York",)
+            assert connection.sql("SELECT current_setting('TimeZone')").fetchall() == [("America/New_York",)]
         finally:
             engine.close()
 
@@ -2550,7 +2570,7 @@ def test_duckdb_datetime_cast_reuses_current_types_and_connection_timezone(zone:
             assert generated.project(projection).fetchall() == expected
             assert [str(dtype) for dtype in generated.types] == ["TIMESTAMP", "INTEGER"]
             assert source.project("system.main.epoch_ns(value), kept").fetchall() == [(-1, 7)]
-            assert connection.sql("SELECT current_setting('TimeZone')").fetchone() == (zone,)
+            assert connection.sql("SELECT current_setting('TimeZone')").fetchall() == [(zone,)]
         finally:
             engine.close()
 
@@ -2821,9 +2841,9 @@ def test_duckdb_generated_rename_results_use_the_private_connection(
                 assert all(row[1].hex() == "-0x0.0p+0" for row in actual)
             assert frame.columns == ["ow", "zero"]
             assert frame.fetchall() == actual
-            assert connection.sql("SELECT 17").fetchone() == (17,)
+            assert connection.execute("SELECT 17").fetchall() == [(17,)]
             if shadow is not None:
-                assert connection.sql(f"SELECT {shadow}(17)").fetchone() == (0,)
+                assert connection.sql(f"SELECT {shadow}(17)").fetchall() == [(0,)]
         finally:
             engine.close()
 
@@ -2854,7 +2874,7 @@ def test_duckdb_structural_plans_preserve_deferred_input_errors_and_allow_repair
             assert repaired.columns == ["safe", "unused"]
             assert repaired.fetchall() == [(0, 17), (1, 17)]
             assert frame.columns == ["safe", "bad", "unused"]
-            assert connection.sql("SELECT 23").fetchone() == (23,)
+            assert connection.sql("SELECT 23").fetchall() == [(23,)]
         finally:
             engine.close()
 
@@ -2881,7 +2901,7 @@ def test_duckdb_structural_plans_leave_volatile_input_evaluation_to_the_caller()
                 result.fetchall()
             assert calls == [7, 7]
             assert frame.columns == ["value"] and frame.types == result.types == [BIGINT]
-            assert connection.sql("SELECT 29").fetchone() == (29,)
+            assert connection.sql("SELECT 29").fetchall() == [(29,)]
         finally:
             engine.close()
 
@@ -3066,7 +3086,7 @@ def test_duckdb_generated_query_cleanup_observes_native_lifetime_boundaries(mode
 
                 def limit(self, count: int) -> Any:
                     self.reads += 1
-                    if mode == "replacement" and self.reads == 3:
+                    if mode == "replacement" and hasattr(source, "fetchone") and self.reads == 3:
                         connection.execute(f'CREATE OR REPLACE TEMP VIEW "{aliases[0]}" AS SELECT 99 AS sentinel')
                     return self.relation.limit(count)
 
@@ -3085,6 +3105,8 @@ def test_duckdb_generated_query_cleanup_observes_native_lifetime_boundaries(mode
                     result = source.query(alias, sql)
                     if sql == "SELECT 0 AS owner_metadata":
                         return MetadataBoundary(result)
+                    if mode == "replacement" and not hasattr(source, "fetchone"):
+                        connection.execute(f'CREATE OR REPLACE TEMP VIEW "{alias}" AS SELECT 99 AS sentinel')
                     if mode == "primary_error":
                         connection.close()
                         raise original_error
@@ -3289,10 +3311,12 @@ def test_duckdb_text_primitives_preserve_caller_functions_and_retained_results(
                 expected_types = ["INTEGER", *("VARCHAR" for _ in expected_columns[1:])]
                 assert list(map(str, live.types)) == list(map(str, generated.types)) == expected_types
                 assert source.fetchall() == before
-                assert connection.sql("SELECT lower('ALPHA'), caller_text(NULL)").fetchone() == (marker, "caller-null")
+                assert connection.sql("SELECT lower('ALPHA'), caller_text(NULL)").fetchall() == [
+                    (marker, "caller-null")
+                ]
             engine.close()
             assert connection.sql(catalog_sql).fetchall() == views
-            assert connection.sql("SELECT sentinel FROM ow").fetchone() == (123,)
+            assert connection.sql("SELECT sentinel FROM ow").fetchall() == [(123,)]
             assert connection.sql("SELECT * FROM text_source ORDER BY id").fetchall() == [row[:2] for row in before]
         finally:
             engine.close()
@@ -3483,7 +3507,7 @@ def test_duckdb_page_uses_an_explicit_terminal_projection(monkeypatch: pytest.Mo
 
     def capture_query(connection: Any, source_sql: str, query: str) -> list[tuple[Any, ...]]:
         queries.append(query)
-        terminal_timezones.append(str(connection.execute("SELECT current_setting('TimeZone')").fetchone()[0]))
+        terminal_timezones.append(str(connection.execute("SELECT current_setting('TimeZone')").fetchall()[0][0]))
         return native_execute_rows(connection, source_sql, query)
 
     monkeypatch.setattr(duckdb_runtime, "_execute_rows", capture_query)
@@ -3686,9 +3710,9 @@ def test_duckdb_notebook_header_stats_keep_two_queries_without_mutating_user_con
     )
     engine = DuckDBEngine()
     frame = engine.normalize_notebook_relation(relation)
-    initial_thread_row = user_connection.execute("SELECT current_setting('threads')").fetchone()
-    assert initial_thread_row is not None
-    initial_threads = int(initial_thread_row[0])
+    initial_thread_rows = user_connection.execute("SELECT current_setting('threads')").fetchall()
+    assert initial_thread_rows
+    initial_threads = int(initial_thread_rows[0][0])
     row_queries: list[str] = []
     scalar_queries: list[str] = []
     terminal_statements: list[str] = []
@@ -3726,13 +3750,13 @@ def test_duckdb_notebook_header_stats_keep_two_queries_without_mutating_user_con
         assert len(scalar_queries) == 1
         assert len(terminal_statements) == 2
         assert all("SET threads" not in statement for statement in terminal_statements)
-        current_thread_row = user_connection.execute("SELECT current_setting('threads')").fetchone()
-        assert current_thread_row is not None
-        assert int(current_thread_row[0]) == initial_threads
+        current_thread_rows = user_connection.execute("SELECT current_setting('threads')").fetchall()
+        assert current_thread_rows
+        assert int(current_thread_rows[0][0]) == initial_threads
     finally:
         engine.close()
         relation = None
-        assert user_connection.execute("SELECT 1").fetchone() == (1,)
+        assert user_connection.execute("SELECT 1").fetchall() == [(1,)]
         user_connection.close()
 
 
@@ -3878,7 +3902,7 @@ def test_duckdb_literal_selected_file_readers_and_generated_source(
             assert generated.columns == ["renamed", "count"]
             assert [str(dtype) for dtype in generated.types] == ["VARCHAR", "BIGINT"]
             assert source.fetchall() == [("selected\nline", 1), (None, 2)]
-            assert connection.sql("SELECT 1").fetchone() == (1,)
+            assert connection.sql("SELECT 1").fetchall() == [(1,)]
         assert all(path.read_bytes() == content for path, content in before.items())
     finally:
         engine.close()
@@ -4816,7 +4840,8 @@ def test_duckdb_rich_parquet_is_utc_native_and_strict_json_safe(
                 'STRUCT("label" VARCHAR, score INTEGER)',
                 "DOUBLE",
             ]
-            exported_row = exported.fetchone()
+            exported_rows = exported.limit(1).fetchall()
+            exported_row = exported_rows[0] if exported_rows else None
             assert exported_row is not None
             assert exported_row[3].isoformat() == "2025-12-31T23:30:00+00:00"
             assert exported_row[4] == 93_784_000_000
@@ -5150,7 +5175,7 @@ def test_duckdb_one_hot_preserves_binary_values_with_caller_from_hex_macro(gener
             assert frame.fetchall() == original
             assert frame.columns == ["id", "payload"]
             assert [str(dtype) for dtype in frame.types] == ["INTEGER", "BLOB"]
-            assert connection.sql("SELECT from_hex('00ff')").fetchone() == (b"z",)
+            assert connection.sql("SELECT from_hex('00ff')").fetchall() == [(b"z",)]
         finally:
             engine.close()
 
@@ -5993,11 +6018,11 @@ def test_duckdb_nested_nanosecond_file_session_preserves_map_entries_and_export(
         with duckdb_runtime._connect() as connection:
             source = connection.read_parquet(str(path))
             query = (
-                "id, epoch_ns(payload.when), list_transform(payload.items, x -> epoch_ns(x)), "
-                "list_transform(map_keys(payload.clocks), x -> epoch_ns(x)), map_values(payload.clocks), "
-                "list_transform(map_keys(payload.list_clocks), x -> list_transform(x, t -> epoch_ns(t))), "
+                "id, epoch_ns(payload.when), list_transform(payload.items, lambda x: epoch_ns(x)), "
+                "list_transform(map_keys(payload.clocks), lambda x: epoch_ns(x)), map_values(payload.clocks), "
+                "list_transform(map_keys(payload.list_clocks), lambda x: list_transform(x, lambda t: epoch_ns(t))), "
                 "map_values(payload.list_clocks), "
-                "list_transform(map_keys(payload.struct_clocks), x -> epoch_ns(x.when)), "
+                "list_transform(map_keys(payload.struct_clocks), lambda x: epoch_ns(x.when)), "
                 "map_values(payload.struct_clocks)"
             )
             labels = ["before", "at", "after"]
@@ -6071,11 +6096,11 @@ def test_duckdb_union_map_output_refuses_lost_entries(key_type: str, members: li
                 keys = ", ".join(f"union_value({member})::{key_type}" for member in ordered)
                 source = connection.sql(f"SELECT 0 AS id, map([{keys}], {[7] * len(members)}) AS value")
                 native = (
-                    "system.main.cardinality(value), list_transform(map_entries(value), item -> "
+                    "system.main.cardinality(value), list_transform(map_entries(value), lambda item: "
                     "struct_pack(tag := union_tag(item.key), text := CAST(item.key AS VARCHAR), value := item.value))"
                 )
                 original = source.project(native).fetchall()
-                assert original[0][0] == len(members) > len(source.fetchone()[1])
+                assert original[0][0] == len(members) > len(source.limit(1).fetchall()[0][1])
                 frame = engine.normalize_notebook_relation(source)
                 schema, query = engine.schema(frame), frame.sql_query()
                 with pytest.raises(EngineError, match="Map.*entries.*display"):
@@ -6217,7 +6242,7 @@ def test_duckdb_nanosecond_endpoints_and_infinities_ignore_caller_format_macros(
                 7,
             )
             assert source.project("id, system.main.epoch_ns(value_count)").fetchall() == before
-            assert connection.sql("SELECT strftime(NULL, 'ignored')").fetchone() == ("forged",)
+            assert connection.sql("SELECT strftime(NULL, 'ignored')").fetchall() == [("forged",)]
         finally:
             engine.close()
 
@@ -6425,10 +6450,12 @@ def test_duckdb_multi_label_discovery_uses_unnested_labels(
             assert result.types == expected_types
             assert rows(result) == expected_rows
             if generated:
-                assert result.aggregate("count(*), (SELECT count(*) FROM owned_source)").fetchone() == (
-                    len(expected_flags),
-                    5,
-                )
+                assert result.aggregate("count(*), (SELECT count(*) FROM owned_source)").fetchall() == [
+                    (
+                        len(expected_flags),
+                        5,
+                    )
+                ]
         assert (source.sql_query(), source.columns, source.types, source.fetchall()) == before
         assert private_source.fetchall() == live_source.fetchall()
         assert connection.sql("SHOW TABLES").fetchall() == [("owned_source",)]
@@ -6582,8 +6609,8 @@ def test_duckdb_date_cast_reuses_current_types_and_ignores_caller_epoch_macros()
                 assert (source.sql_query(), source.columns, source.types, source.fetchall()) == before
                 if str(source.types[0]) == "TIMESTAMP_NS":
                     assert source.project("system.main.epoch_ns(value)").fetchall() == [(-1,)]
-            assert connection.sql("SELECT epoch_ns(NULL), isfinite(NULL)").fetchone() == (0, False)
-            assert connection.sql("SELECT current_setting('TimeZone')").fetchone() == ("America/New_York",)
+            assert connection.sql("SELECT epoch_ns(NULL), isfinite(NULL)").fetchall() == [(0, False)]
+            assert connection.sql("SELECT current_setting('TimeZone')").fetchall() == [("America/New_York",)]
         finally:
             engine.close()
 
@@ -6610,7 +6637,7 @@ def test_duckdb_format_datetime_retains_the_native_connection_timezone(zone: str
         assert generated.project("formatted").fetchall() == expected
         assert generated.project("epoch_us(value)").fetchall() == before
         assert source.project("epoch_us(value)").fetchall() == before
-        assert connection.sql("SELECT current_setting('TimeZone')").fetchone() == (zone,)
+        assert connection.sql("SELECT current_setting('TimeZone')").fetchall() == [(zone,)]
     engine.close()
 
 
@@ -6643,7 +6670,7 @@ def test_duckdb_format_datetime_precision_ignores_caller_epoch_macro(generated: 
             assert [str(dtype) for dtype in result.types] == ["TIMESTAMP_NS", "VARCHAR"]
             assert source.project("system.main.epoch_ns(value)").fetchall() == ticks
             assert (source.sql_query(), source.columns, source.types) == before
-            assert connection.sql("SELECT epoch_ns(NULL)").fetchone() == (0,)
+            assert connection.sql("SELECT epoch_ns(NULL)").fetchall() == [(0,)]
         finally:
             engine.close()
 
@@ -6774,11 +6801,13 @@ def test_duckdb_format_datetime_lower_endpoint_preserves_or_refuses(tmp_path: Pa
             format="%Y-%m-%dT%H:%M:%S.%n",
             newColumn="formatted",
         )
-        if aligned:
+        supports_finer_lower_bound = tuple(int(part) for part in duckdb.__version__.split(".")[:2]) >= (2, 0)
+        if aligned or supports_finer_lower_bound:
+            expected_text = "1677-09-21T00:12:43.145225000" if aligned else "1677-09-21T00:12:43.145225001"
             preview = manager.preview_step(session_id, 0, operation, 0, 2)
             applied = manager.apply_draft(session_id, preview["revision"], 0, 2)
             assert [row["values"][-1]["raw"] for row in applied["page"]["rows"]] == [
-                "1677-09-21T00:12:43.145225000",
+                expected_text,
                 None,
             ]
         else:
@@ -6795,9 +6824,10 @@ def test_duckdb_format_datetime_lower_endpoint_preserves_or_refuses(tmp_path: Pa
         bound = bind_step(operation, session.source_schema, source_lineage(session.source_schema))
         with duckdb_runtime._connect() as connection:
             source = connection.read_parquet(str(path))
-            if aligned:
+            if aligned or supports_finer_lower_bound:
+                expected_text = "1677-09-21T00:12:43.145225000" if aligned else "1677-09-21T00:12:43.145225001"
                 generated = execute_generated(session.engine, source, [bound])
-                assert generated.project("formatted").fetchall() == [("1677-09-21T00:12:43.145225000",), (None,)]
+                assert generated.project("formatted").fetchall() == [(expected_text,), (None,)]
             else:
                 with pytest.raises((EngineError, duckdb.Error), match="Date out of range"):
                     execute_generated(session.engine, source, [bound]).project("formatted").fetchall()
@@ -7252,11 +7282,12 @@ def test_duckdb_parquet_export_writes_durations_that_every_python_engine_reads(t
     finally:
         connection.close()
 
-    assert pq.read_schema(exported).remove_metadata() == pq.read_schema(plain).append(
+    expected_plain_schema = pa.schema([field.with_nullable(True) for field in pq.read_schema(plain)])
+    assert pq.read_schema(exported).remove_metadata() == expected_plain_schema.append(
         pa.field("elapsed", pa.duration("us"))
     )
     arrow_table = pq.read_table(exported)
-    assert arrow_table.drop_columns(["elapsed"]).equals(pq.read_table(plain))
+    assert arrow_table.drop_columns(["elapsed"]).equals(pq.read_table(plain).cast(expected_plain_schema))
     assert arrow_table["elapsed"].cast(pa.int64()).to_pylist() == expected_micros
     for loaded in (pl.read_parquet(exported), pl.scan_parquet(exported).collect()):
         assert loaded.drop("elapsed").equals(pl.read_parquet(plain))
@@ -7585,7 +7616,7 @@ def test_duckdb_live_notebook_session_owns_the_exact_relation_without_conversion
         with pytest.raises(EngineError, match="no longer available"):
             manager.open_session(source, backend="duckdb", page_size=2)
         assert list(manager.sessions) == [clone_id]
-        assert connection.sql("SELECT 17").fetchone() == (17,)
+        assert connection.execute("SELECT 17").fetchall() == [(17,)]
     finally:
         manager.close_all()
         connection.close()
@@ -7774,7 +7805,7 @@ def test_duckdb_notebook_session_operations_match_generated_code(
         finally:
             manager.close_all()
         assert connection.sql("SELECT view_name FROM duckdb_views() WHERE NOT internal").fetchall() == []
-        assert connection.table("private_source").count("*").fetchone() == (4,)
+        assert connection.table("private_source").count("*").fetchall() == [(4,)]
 
 
 @pytest.mark.parametrize("state", ["open", "aborted"])
@@ -7870,7 +7901,7 @@ def test_duckdb_notebook_terminal_releases_only_its_query_view(mode: str) -> Non
                 else:
                     assert terminal.execute(sql).fetchall() == [(7,), (11,)]
                     if mode == "multiple":
-                        assert terminal.execute(f'SELECT sum(value) FROM "{owner.alias}"').fetchone() == (18,)
+                        assert terminal.execute(f'SELECT sum(value) FROM "{owner.alias}"').fetchall() == [(18,)]
                     if mode == "source_removed":
                         connection.execute("DROP TABLE owned_source")
             expected_calls = [] if mode in {"metadata", "binding_error"} else [7]
@@ -7930,18 +7961,18 @@ def test_duckdb_notebook_query_view_replacement_is_not_overwritten_or_removed(re
                 assert terminal.execute(f'SELECT * FROM "{owner.alias}"').fetchall() == [(7,)]
                 original_oid = connection.execute(
                     "SELECT view_oid FROM duckdb_views() WHERE view_name = ?", [owner.alias]
-                ).fetchone()
+                ).fetchall()
                 connection.execute(f'CREATE OR REPLACE TEMP VIEW "{owner.alias}" AS SELECT 99 AS sentinel')
                 replacement_oid = connection.execute(
                     "SELECT view_oid FROM duckdb_views() WHERE view_name = ?", [owner.alias]
-                ).fetchone()
+                ).fetchall()
                 assert replacement_oid != original_oid
                 if read_again:
                     with pytest.raises(EngineError, match="no longer owned"):
                         terminal.execute(f'SELECT * FROM "{owner.alias}"')
             assert connection.execute(f'SELECT * FROM "{owner.alias}"').fetchall() == [(99,)]
             assert (
-                connection.execute("SELECT view_oid FROM duckdb_views() WHERE view_name = ?", [owner.alias]).fetchone()
+                connection.execute("SELECT view_oid FROM duckdb_views() WHERE view_name = ?", [owner.alias]).fetchall()
                 == replacement_oid
             )
         finally:

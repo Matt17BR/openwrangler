@@ -47,9 +47,9 @@ describe("Python environment requirements", () => {
       {
         importModule: "duckdb",
         distribution: "duckdb",
-        installSpec: "duckdb>=1.5.4,<1.6",
+        installSpec: "duckdb>=1.5.4,<3",
         minimumVersion: "1.5.4",
-        maximumVersionExclusive: "1.6"
+        maximumVersionExclusive: "3"
       },
       {
         importModule: "fsspec",

@@ -384,12 +384,14 @@ class _DuckDBNotebookTerminal:
             result = relation.query(self._alias, sql)
         except BaseException:
             # query can register the view before a later binding failure.
-            with suppress(BaseException):
-                self._view_oid = self._current_view_oid()
+            if self._view_oid is not None:
+                with suppress(BaseException):
+                    self._view_oid = self._current_view_oid()
             raise
-        # Each query replaces the view. Observe its new identity before source
-        # execution, which could itself change the caller's catalog.
-        self._view_oid = self._current_view_oid()
+        # Each query replaces the view on DuckDB 1.x. Observe its new identity
+        # before source execution, which could itself change the caller's catalog.
+        if self._view_oid is not None:
+            self._view_oid = self._current_view_oid()
         return result
 
     def sql(self, sql: str) -> Any:
@@ -399,8 +401,8 @@ class _DuckDBNotebookTerminal:
         relation = self._metadata if self._metadata is not None else self._relation
         if relation is None:
             raise EngineError("The live DuckDB notebook terminal is closed.")
-        row = relation.limit(0).aggregate(f"system.main.count(*), ({query})").fetchone()
-        return row[1]
+        row = _relation_first_row(relation.limit(0).aggregate(f"system.main.count(*), ({query})"))
+        return None if row is None else row[1]
 
     def _current_view_oid(self) -> int | None:
         return self._catalog_scalar(
@@ -566,11 +568,14 @@ class DuckDBEngine(DataFrameEngine):
                 _validate_capture_columns(owner._relation)
                 with _registered_native_relation(connection, owner._relation, alias=owner.alias):
                     row_id = INTERNAL_ROW_ID_PREFIX + row_id_token
-                    captured = connection.sql(
+                    captured_sql = (
                         f'SELECT *, system.main."-"(row_number() OVER (), 1) AS {_quote_ident(row_id)} '
-                        f"FROM ({source.sql}) AS captured_source WHERE ?::BOOLEAN",
-                        params=[True],
+                        f"FROM ({source.sql}) AS captured_source"
                     )
+                    if hasattr(owner._relation, "materialize"):
+                        captured = connection.sql(captured_sql).materialize()
+                    else:
+                        captured = connection.sql(f"{captured_sql} WHERE ?::BOOLEAN", params=[True])
                 captured_owner = _DuckDBNotebookRelationOwner(captured, connection)
                 with self._lifecycle_lock:
                     if self._closed:
@@ -604,7 +609,9 @@ class DuckDBEngine(DataFrameEngine):
             if source.owner.closed or connection is None:
                 raise EngineError("The live DuckDB notebook relation is closed.")
             try:
-                first, second = (connection.sql("SELECT system.main.txid_current()").fetchone()[0] for _ in range(2))
+                first, second = (
+                    connection.sql("SELECT system.main.txid_current()").limit(1).fetchall()[0][0] for _ in range(2)
+                )
             except duckdb.TransactionException:
                 first = second = None
             except duckdb.Error as error:
@@ -704,7 +711,7 @@ class DuckDBEngine(DataFrameEngine):
                     {"name": str(name), "rawType": str(kind), "type": _semantic_type(str(kind))}
                     for name, kind in zip(described.columns, described.types, strict=True)
                 ]
-                count = connection.sql(f"SELECT system.main.count(*) FROM {reader} AS ow_lookup").fetchone()
+                count = _relation_first_row(connection.sql(f"SELECT system.main.count(*) FROM {reader} AS ow_lookup"))
         except EngineError:
             raise
         except Exception as error:
@@ -847,7 +854,7 @@ class DuckDBEngine(DataFrameEngine):
                             delimiter=options.get("delimiter", "\t" if extension == ".tsv" else ","),
                             encoding="utf-8",
                             quotechar=options.get("quoteChar", '"'),
-                            header=options.get("hasHeader", True),
+                            header=False if not first_bytes else options.get("hasHeader", True),
                             comment="",
                             skiprows=0,
                         )
@@ -2488,7 +2495,7 @@ class DuckDBEngine(DataFrameEngine):
                     f"{prefix}    raise ValueError('Regex extraction would create a DuckDB column name "
                     "that differs only by case.')"
                 ),
-                f"{prefix}if bool(_ow_query(df, {query!r}).fetchone()[0]):",
+                f"{prefix}if bool(_ow_query(df, {query!r}).limit(1).fetchall()[0][0]):",
                 f"{prefix}    raise ValueError({PORTABLE_REGEX_TEXT_LIMIT_MESSAGE!r})",
                 f"{prefix}df = _ow_assign(df, {params['newColumn']!r}, {expression!r})",
             ]
@@ -3931,27 +3938,40 @@ def _registered_native_relation(connection: Any, relation: Any, *, alias: str | 
     view_oid = None
 
     def current_oid() -> Any:
-        return connection.sql(
-            "SELECT view_oid FROM system.main.duckdb_views() "
-            "WHERE database_name='temp' AND schema_name='main' AND temporary "
-            "AND system.main.lower(view_name)=" + literal
-        ).fetchone()
+        rows = (
+            connection.sql(
+                "SELECT view_oid FROM system.main.duckdb_views() "
+                "WHERE database_name='temp' AND schema_name='main' AND temporary "
+                "AND system.main.lower(view_name)=" + literal
+            )
+            .limit(1)
+            .fetchall()
+        )
+        return rows[0] if rows else None
 
     def cleanup() -> None:
         if view_oid is not None and current_oid() == view_oid:
             connection.unregister(alias)
 
-    if connection.sql(
-        "SELECT system.main.count(*) FROM (SELECT table_name AS name FROM system.main.duckdb_tables() "
-        "UNION ALL SELECT view_name AS name FROM system.main.duckdb_views()) "
-        "WHERE system.main.lower(name)=" + literal
-    ).fetchone()[0]:
+    if (
+        connection.sql(
+            "SELECT system.main.count(*) FROM (SELECT table_name AS name FROM system.main.duckdb_tables() "
+            "UNION ALL SELECT view_name AS name FROM system.main.duckdb_views()) "
+            "WHERE system.main.lower(name)=" + literal
+        )
+        .limit(1)
+        .fetchall()[0][0]
+    ):
         raise ValueError("The DuckDB capture alias already exists.")
     try:
         try:
             connection.register(alias, relation)
         except duckdb.InvalidInputException as error:
-            if "created by another Connection and can therefore not be used by this Connection" in str(error):
+            message = str(error)
+            if (
+                "created by another Connection and can therefore not be used by this Connection" in message
+                or "cannot be read on a connection to another database" in message
+            ):
                 raise ValueError(
                     "The DuckDB result must use the supplied connection. Return a relation derived from df."
                 ) from error
@@ -3970,6 +3990,8 @@ def _registered_native_relation(connection: Any, relation: Any, *, alias: str | 
 def _materialize_native_relation(connection: Any, relation: Any, query: str) -> Any:
     with _registered_native_relation(connection, relation) as alias:
         sql = _compose_sql(f"SELECT * FROM {_quote_ident(alias)}", query)
+        if hasattr(relation, "materialize"):
+            return connection.sql(sql).materialize()
         return connection.sql("SELECT * FROM (" + sql + ") AS captured WHERE ?::BOOLEAN", params=[True])
 
 
@@ -4009,14 +4031,14 @@ def _parquet_temporal_condition(
     item = _quote_ident(f"_ow_nested_{depth}")
     if dtype.id in {"list", "array"}:
         condition = _parquet_temporal_condition(item, children[0][1], utc_timetz_writer, depth + 1, map_key)
-        return f"list_bool_or(list_transform({expression}, {item} -> ({condition})))" if condition else None
+        return f"list_bool_or(list_transform({expression}, lambda {item}: ({condition})))" if condition else None
     conditions = []
     for name, child in children:
         if dtype.id == "map":
             condition = _parquet_temporal_condition(item, child, utc_timetz_writer, depth + 1, map_key or name == "key")
             if condition:
                 values = f"map_{'keys' if name == 'key' else 'values'}({expression})"
-                conditions.append(f"list_bool_or(list_transform({values}, {item} -> ({condition})))")
+                conditions.append(f"list_bool_or(list_transform({values}, lambda {item}: ({condition})))")
         else:
             field = (
                 f"{'union_extract' if dtype.id == 'union' else 'struct_extract'}({expression}, {_sql_literal(name)})"
@@ -4105,6 +4127,14 @@ def _write_relation_export(
             known = [(name, arrow_type) for name, arrow_type in arrow_fields if arrow_type is not None]
             if durations and len(known) == len(arrow_fields):
                 metadata = arrow_schema_metadata(known)
+                if release >= (2, 0, 0):
+                    # DuckDB 2+ marks zero-null top-level columns as Parquet required; keep them optional
+                    # so readers like Polars agree with the nullable ARROW:schema metadata.
+                    optional_columns = ", ".join(
+                        f"CASE WHEN (SELECT FALSE) THEN NULL ELSE {_quote_ident(name)} END AS {_quote_ident(name)}"
+                        for name in relation.columns
+                    )
+                    sql = f"SELECT {optional_columns} FROM ({sql}) AS ow_optional"
         elif any(dtype.id == "interval" for dtype in relation.types):
             relation = relation.project(
                 ", ".join(
@@ -4615,11 +4645,12 @@ def _parquet_duration_replacements(connection: Any, path: str) -> str:
     casts TIMESTAMP_NS to TIMESTAMP.
     """
     literal = _sql_literal(_literal_file_path(path))
-    metadata = connection.execute(
+    metadata_rows = connection.execute(
         f"SELECT value FROM system.main.parquet_kv_metadata({literal}) WHERE key = ? "
         f"AND system.main.octet_length(value) <= {MAX_ARROW_SCHEMA_BYTES}",
         [ARROW_SCHEMA_KEY],
-    ).fetchone()
+    ).fetchall()
+    metadata = metadata_rows[0] if metadata_rows else None
     if metadata is None:
         return ""
     described = connection.sql(f"SELECT * FROM system.main.read_parquet({literal}) LIMIT 0")
@@ -4805,7 +4836,7 @@ def _duckdb_temporal_output(expression: str, dtype: Any, depth: int = 0) -> str 
     item = _quote_ident(f"_ow_temporal_{depth}")
     if dtype.id in {"list", "array"}:
         child = _duckdb_temporal_output(item, children[0][1], depth + 1)
-        return f"system.main.list_transform({expression}, {item} -> ({child}))" if child else None
+        return f"system.main.list_transform({expression}, lambda {item}: ({child}))" if child else None
     fields = []
     changed = False
     for name, child_type in children:
@@ -4823,7 +4854,7 @@ def _duckdb_temporal_output(expression: str, dtype: Any, depth: int = 0) -> str 
     if dtype.id == "map":
         result = (
             f"system.main.map_from_entries(system.main.list_transform(system.main.map_entries({expression}), "
-            f"{item} -> ({result})))"
+            f"lambda {item}: ({result})))"
         )
     return f"CASE WHEN {expression} IS NULL THEN NULL ELSE {result} END"
 
@@ -4856,9 +4887,14 @@ def _duckdb_query_cell(value: Any, raw_type: str, map_cardinality: int | None = 
     return {"kind": "datetime", "raw": value, "display": value, "isNull": False, "isNaN": False}
 
 
+def _relation_first_row(relation: Any) -> tuple[Any, ...] | None:
+    rows = relation.limit(1).fetchall()
+    return rows[0] if rows else None
+
+
 def _execute_scalar(connection: Any, source_sql: str, query: str) -> Any:
-    row = connection.execute(_compose_sql(source_sql, query)).fetchone()
-    return None if row is None else row[0]
+    rows = connection.execute(_compose_sql(source_sql, query)).fetchall()
+    return None if not rows else rows[0][0]
 
 
 def _duckdb_struct_field_projection(columns: list[str], types: Any, column: str, fields: list[dict[str, str]]) -> str:
@@ -6072,7 +6108,7 @@ def _ow_query(df, query):
 
     def catalog_scalar(statement):
         relation = metadata if metadata is not None else df
-        return relation.limit(0).aggregate("system.main.count(*), (" + statement + ")").fetchone()[1]
+        return relation.limit(0).aggregate("system.main.count(*), (" + statement + ")").limit(1).fetchall()[0][1]
 
     def current_view_oid():
         return catalog_scalar(
@@ -6102,10 +6138,12 @@ def _ow_query(df, query):
         try:
             result = df.query(alias, sql)
         except BaseException:
-            with suppress(BaseException):
-                view_oid = current_view_oid()
+            if view_oid is not None:
+                with suppress(BaseException):
+                    view_oid = current_view_oid()
             raise
-        view_oid = current_view_oid()
+        if view_oid is not None:
+            view_oid = current_view_oid()
     except BaseException:
         with suppress(BaseException):
             cleanup()
@@ -6122,7 +6160,7 @@ def _ow_check_addressability(df):
 
 def _ow_validate_result(df):
     columns = ", ".join(_ow_ident(column) for column in df.columns)
-    df.aggregate("system.main.bit_xor(system.main.hash(" + columns + "))").fetchone()
+    df.aggregate("system.main.bit_xor(system.main.hash(" + columns + "))").limit(1).fetchall()
 
 
 def _ow_captured_query(df, query):
@@ -6136,7 +6174,7 @@ def _ow_validate_captured_result(df):
     with _registered_native_relation(connection, df) as alias:
         connection.sql(
             "SELECT system.main.bit_xor(system.main.hash(" + columns + ")) FROM " + _ow_ident(alias)
-        ).fetchone()
+        ).limit(1).fetchall()
 
 
 def _ow_columns(df):
@@ -6490,7 +6528,7 @@ def _ow_fill_missing_from_columns(df, target, fallbacks):
             probe_remaining = "(" + probe_remaining + ") AND NOT (" + valid + ")"
         widening = " OR ".join(widening_predicates)
         if widening and bool(
-            _ow_query(df, "SELECT coalesce(bool_or(" + widening + "), FALSE) FROM ow").fetchone()[0]
+            _ow_query(df, "SELECT coalesce(bool_or(" + widening + "), FALSE) FROM ow").limit(1).fetchall()[0][0]
         ):
             output_type = "VARCHAR"
     if lowered_target in {"float", "real"} and any(
@@ -6650,7 +6688,7 @@ def _ow_fill_missing_linear_interpolation(df, target, coordinate, max_gap):
             + ")), count(DISTINCT " + coordinate_identifier + "), count(DISTINCT "
             + validation_identifier + "), coalesce(bool_and(system.main.isfinite(" + validation_identifier
             + ")), TRUE), coalesce(bool_and(" + validation_exact + "), TRUE) FROM projected",
-        ).fetchone()
+        ).limit(1).fetchall()[0]
     except Exception as error:
         raise ValueError(
             "Linear interpolation cannot represent the selected coordinate distances exactly."
@@ -6945,7 +6983,7 @@ def _ow_fill_missing(df, column, replacement_kind, value):
         if not _ow_is_float(raw_type):
             raise ValueError("Mean fill requires a floating-point column.")
         missing_count = int(
-            _ow_query(df, "SELECT count(*) FILTER (WHERE " + missing + ") FROM ow").fetchone()[0]
+            _ow_query(df, "SELECT count(*) FILTER (WHERE " + missing + ") FROM ow").limit(1).fetchall()[0][0]
         )
         if missing_count == 0:
             return df
@@ -6957,7 +6995,7 @@ def _ow_fill_missing(df, column, replacement_kind, value):
             + positive_infinity + "), count(*) FILTER (WHERE " + valid + " AND " + identifier
             + " = " + negative_infinity + "), max(abs(" + identifier + ")) FILTER (WHERE "
             + valid + " AND isfinite(" + identifier + ")) FROM ow",
-        ).fetchone()
+        ).limit(1).fetchall()[0]
         has_positive_infinity = int(stats[0]) > 0
         has_negative_infinity = int(stats[1]) > 0
         if has_positive_infinity and has_negative_infinity:
@@ -6983,7 +7021,7 @@ def _ow_fill_missing(df, column, replacement_kind, value):
                         df,
                         "SELECT avg(" + identifier + " / " + _ow_literal(scale) + ") FILTER (WHERE "
                         + valid + " AND isfinite(" + identifier + ")) FROM ow",
-                    ).fetchone()[0]
+                    ).limit(1).fetchall()[0][0]
                 )
                 mean = max(-1.0, min(1.0, scaled_mean)) * scale
         replacement = "CAST(" + _ow_literal(mean) + " AS " + raw_type + ")"
@@ -6991,7 +7029,7 @@ def _ow_fill_missing(df, column, replacement_kind, value):
         return _ow_assign(df, column, expression)
     if replacement_kind == "mostFrequent":
         missing_count = int(
-            _ow_query(df, "SELECT count(*) FILTER (WHERE " + missing + ") FROM ow").fetchone()[0]
+            _ow_query(df, "SELECT count(*) FILTER (WHERE " + missing + ") FROM ow").limit(1).fetchall()[0][0]
         )
         if missing_count == 0:
             return df
@@ -7010,7 +7048,7 @@ def _ow_fill_missing(df, column, replacement_kind, value):
             + _ow_ident(count_name) + ") FROM counts)) SELECT any_value(" + _ow_ident(value_name)
             + ") AS " + _ow_ident(winner_name) + ", count(*) AS " + _ow_ident(ties_name)
             + " FROM winners",
-        ).fetchone()
+        ).limit(1).fetchall()[0]
         fill_value, tie_count = result
         tie_count = int(tie_count)
         if tie_count == 0:
@@ -7028,13 +7066,13 @@ def _ow_fill_missing(df, column, replacement_kind, value):
             median = _ow_query(
                 df,
                 "SELECT median(" + identifier + ") FILTER (WHERE " + valid + ") FROM ow",
-            ).fetchone()[0]
+            ).limit(1).fetchall()[0][0]
             if median is None or (isinstance(median, float) and math.isnan(median)):
                 raise ValueError(
                     "Cannot fill with the median because the selected column has no present numeric values."
                 )
         else:
-            count = int(_ow_query(df, "SELECT count(*) FROM ow WHERE " + valid).fetchone()[0])
+            count = int(_ow_query(df, "SELECT count(*) FROM ow WHERE " + valid).limit(1).fetchall()[0][0])
             if count == 0:
                 raise ValueError(
                     "Cannot fill with the median because the selected column has no present numeric values."
@@ -7085,7 +7123,7 @@ def _ow_fill_missing(df, column, replacement_kind, value):
             raise ValueError("The replacement datetime must be " + expected + " to match the selected column.")
     if replacement_kind == "string":
         missing_count = int(
-            _ow_query(df, "SELECT count(*) FILTER (WHERE " + missing + ") FROM ow").fetchone()[0]
+            _ow_query(df, "SELECT count(*) FILTER (WHERE " + missing + ") FROM ow").limit(1).fetchall()[0][0]
         )
         if missing_count == 0:
             return df
@@ -7328,7 +7366,7 @@ def _ow_pivot_longer(df, params):
     types = dict(zip(columns, map(str, df.types)))
     if any(types[name] != types[selected[0]] for name in selected[1:]):
         raise ValueError("Pivot-longer columns must have one exactly compatible DuckDB type.")
-    row_count = int(_ow_query(df, "SELECT count(*) FROM ow").fetchone()[0])
+    row_count = int(_ow_query(df, "SELECT count(*) FROM ow").limit(1).fetchall()[0][0])
     if row_count and row_count > 2147483647 // len(selected):
         raise ValueError("Pivot longer would exceed the portable 2,147,483,647-row limit.")
     unselected = [name for name in columns if name not in set(selected)]
@@ -7425,8 +7463,8 @@ def _ow_pivot_wider(df, params):
         df,
         "SELECT 1 FROM ow WHERE " + _ow_ident(names_from) + " IS NULL OR "
         + names_key + " NOT IN (" + allowed + ") LIMIT 1",
-    ).fetchone()
-    if invalid is not None:
+    ).fetchall()
+    if invalid:
         raise ValueError("Pivot wider namesFrom values must be present and match one declared typed key.")
     reserved = list(columns)
     identifier_keys = []
@@ -7450,8 +7488,8 @@ def _ow_pivot_wider(df, params):
         + " FROM ow) SELECT 1 FROM normalized GROUP BY "
         + _ow_identifiers(duplicate_columns)
         + " HAVING count(*) > 1 LIMIT 1",
-    ).fetchone()
-    if duplicate is not None:
+    ).fetchall()
+    if duplicate:
         raise ValueError("Pivot wider found duplicate identifier-and-key rows; aggregation is not supported.")
     reserved = [*columns, *output_names, values_from]
     source_order = _ow_unique(reserved, "__ow_pivot_wider_source_order")
