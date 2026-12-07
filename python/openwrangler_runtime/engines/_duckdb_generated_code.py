@@ -969,8 +969,8 @@ def _compile_split_text_columns(params: Mapping[str, Any]) -> list[str]:
         f"if len({{name.casefold() for name in {output_names!r}}}) != {len(output_names)} "
         f"or any(name.casefold() in existing_folded for name in {output_names!r}):",
         (
-            "    raise ValueError('Splitting text into columns would create DuckDB column names that differ only "
-            "by case.')"
+            "    raise ValueError('Splitting text into columns would create duplicate column names in DuckDB "
+            "(names differ only by case).')"
         ),
         f"df = df.set_alias('ow').project({', '.join(projections)!r})",
     ]
