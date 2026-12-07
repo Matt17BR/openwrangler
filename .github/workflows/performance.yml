@@ -50,7 +50,7 @@ jobs:
           verify-signature: true
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e "python[dev]"
-      - run: python -m pip install "pandas>=2.2,<3.0" "pyspark[connect]==4.2.0"
+      - run: python -m pip install "pandas>=2.2,<3.0" "python-dateutil<3" "pyspark[connect]==4.2.0"
       - run: python python/benchmarks/pyspark_profile.py --json-out pyspark-profile.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()

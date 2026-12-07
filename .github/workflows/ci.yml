@@ -127,7 +127,7 @@ jobs:
       - name: Install Python test dependencies
         shell: bash
         run: |
-          set -- "pandas>=2.2,<3.0"
+          set -- "pandas>=2.2,<3.0" "python-dateutil<3"
           case "$NATIVE_SPARK_OMITTABLE" in
             true) ;;
             false) set -- "$@" "pyspark[connect]==4.2.0" ;;
