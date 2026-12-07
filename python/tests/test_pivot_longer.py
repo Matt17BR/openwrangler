@@ -101,7 +101,7 @@ def test_duckdb_pivot_longer_preserves_requested_auxiliary_output_names(output, 
             assert list(map(str, result.types)) == ["VARCHAR", "VARCHAR", "BIGINT"]
         assert engine._terminal_rows(live, "SELECT * FROM ow") == expected
         assert generated.fetchall() == expected
-        assert generated.aggregate("count(*), (SELECT count(*) FROM owned_source)").fetchone() == (4, 2)
+        assert generated.aggregate("count(*), (SELECT count(*) FROM owned_source)").fetchall() == [(4, 2)]
         assert before == (source.sql_query(), source.fetchall(), source.columns, list(map(str, source.types)))
         assert live_source.fetchall() == source.fetchall()
         assert connection.execute("SHOW TABLES").fetchall() == [("owned_source",)]

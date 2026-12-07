@@ -58,7 +58,7 @@ def test_duckdb_owner_selection_uses_only_the_explicit_kernel_variable(monkeypat
         with pytest.raises(EngineError, match="no longer available"):
             resolve_duckdb_connection(captured.metadata)
         captured.release()
-        assert connection.sql("SELECT 17").fetchone() == (17,)
+        assert connection.execute("SELECT 17").fetchone() == (17,)
 
 
 def test_duckdb_default_connection_requires_an_explicit_selection(monkeypatch):

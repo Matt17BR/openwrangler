@@ -219,7 +219,7 @@ def test_duckdb_pivot_wider_preserves_requested_auxiliary_output_names(name, occ
             assert list(map(str, result.types)) == ["VARCHAR", "BIGINT", "BIGINT"]
         assert engine._terminal_rows(live, "SELECT * FROM ow") == [("k", 10, None)]
         assert generated.fetchall() == [("k", 10, None)]
-        assert generated.aggregate("count(*), (SELECT count(*) FROM owned_source)").fetchone() == (1, 2)
+        assert generated.aggregate("count(*), (SELECT count(*) FROM owned_source)").fetchall() == [(1, 2)]
         assert before == (source.sql_query(), source.fetchall(), source.columns, list(map(str, source.types)))
         assert live_source.fetchall() == source.fetchall()
         assert connection.execute("SHOW TABLES").fetchall() == [("owned_source",)]
@@ -259,7 +259,7 @@ def test_duckdb_generated_pivot_wider_refuses_missing_value_before_temporary_sub
         original = clean_data(source)
         assert original.fetchall() == ([(7, 10, 20)] if extra else [(10, 20)])
         assert list(map(str, original.types)) == (["INTEGER", "BIGINT", "BIGINT"] if extra else ["BIGINT", "BIGINT"])
-        assert original.aggregate("count(*), (SELECT count(*) FROM owned_source)").fetchone() == (1, 2)
+        assert original.aggregate("count(*), (SELECT count(*) FROM owned_source)").fetchall() == [(1, 2)]
         rebound = source.project(
             ", ".join('"' + column.replace('"', '""') + '"' for column in source.columns if column != value)
         )

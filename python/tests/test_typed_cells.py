@@ -2557,7 +2557,7 @@ def test_page_refuses_colliding_mapping_keys_without_mutating_source(backend: st
                 "['native', 'text']) AS payload"
             )
             before = source.fetchall()
-            assert before == [(0, mapping)] and source.project("cardinality(payload)").fetchone() == (2,)
+            assert before == [(0, mapping)] and source.project("cardinality(payload)").fetchall() == [(2,)]
             frame = engine.normalize_notebook_relation(source)
         else:
             engine = PandasEngine()
@@ -2577,7 +2577,7 @@ def test_page_refuses_colliding_mapping_keys_without_mutating_source(backend: st
             )
             if backend == "duckdb":
                 assert source.fetchall() == before
-                assert source.project("cardinality(payload)").fetchone() == (2,)
+                assert source.project("cardinality(payload)").fetchall() == [(2,)]
             else:
                 pd.testing.assert_frame_equal(source, before)
             assert list(mapping.items()) == [(datetime(1970, 1, 1), "native"), ("1970-01-01 00:00:00", "text")]

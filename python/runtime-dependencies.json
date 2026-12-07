@@ -25,14 +25,14 @@
       "distribution": "duckdb",
       "exactVersion": null,
       "minimumVersion": "1.5.4",
-      "maximumVersionExclusive": "1.6",
+      "maximumVersionExclusive": "3",
       "pyprojectGroup": "runtime",
       "qualification": {
-        "cohortKind": "minor",
+        "cohortKind": "major",
         "minimumStatus": "qualified",
         "qualifiedCases": [
           { "pythonVersion": "3.12", "version": "1.5.4" },
-          { "pythonVersion": "3.12", "version": "1.5.5" }
+          { "pythonVersion": "3.12", "version": "2.0.1" }
         ]
       }
     },

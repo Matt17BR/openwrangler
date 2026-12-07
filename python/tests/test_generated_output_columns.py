@@ -241,7 +241,7 @@ def test_custom_code_cannot_introduce_a_later_static_output_name(engine):
     code = {
         "pandas": "result = df.assign(flag=99) if df.iloc[0, 0] > 10 else df",
         "polars": "result = df.with_columns(pl.lit(99).alias('flag')) if df[0, 'n'] > 10 else df",
-        "duckdb": "result = df.project('*, 99 AS flag') if df.aggregate('max(n)').fetchone()[0] > 10 else df",
+        "duckdb": "result = df.project('*, 99 AS flag') if df.aggregate('max(n)').fetchall()[0][0] > 10 else df",
     }[engine.name]
     custom = public_step("customCode", code=code)
     seed = input_frame(engine)
@@ -391,7 +391,7 @@ def test_duckdb_public_generated_plan_cannot_read_a_casefold_resident(tmp_path, 
             else public_step(
                 "customCode",
                 code="result = df.project('key + 90 AS \"KEY\", key AS key') "
-                'if df.aggregate("max(key)").fetchone()[0] > 10 else df',
+                'if df.aggregate("max(key)").fetchall()[0][0] > 10 else df',
             )
         )
         preview = manager.preview_step(session_id, 0, first_step, 0, 10)
