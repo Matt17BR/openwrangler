@@ -460,11 +460,11 @@ export const R_ACCEPTANCE_PACKAGE_VERSIONS = Object.freeze({
   dplyr: "1.2.1"
 });
 const R_ACCEPTANCE_MACOS_COLLAPSE_BINARY = Object.freeze({
-  version: "2.1.8",
-  fileName: "collapse_2.1.8.tgz",
-  url: "https://cran.r-project.org/bin/macosx/big-sur-arm64/contrib/4.5/collapse_2.1.8.tgz",
-  bytes: 7_829_041,
-  sha256: "2a1faf4790fe6a8d0686d12eadc1ce4749ea3661722364b14cad5ab7d10ca8de"
+  version: "2.1.9",
+  fileName: "collapse_2.1.9.tgz",
+  url: "https://cran.r-project.org/bin/macosx/big-sur-arm64/contrib/4.5/collapse_2.1.9.tgz",
+  bytes: 7_884_470,
+  sha256: "a3b4d16449c206896bcd8e1b1eddfd0ac1b30babc6e678d6f6865f3a04619087"
 });
 const R_ACCEPTANCE_KERNEL_ID = "openwrangler-r-acceptance";
 const R_ACCEPTANCE_KERNEL_DISPLAY_NAME = "R (Open Wrangler)";

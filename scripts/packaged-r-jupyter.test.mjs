@@ -412,18 +412,18 @@ test("qualified selected R installs the exact acquired macOS collapse binary and
       root: fixture.directory,
       key: "collapseBinary",
       pin: {
-        version: "2.1.8",
-        fileName: "collapse_2.1.8.tgz",
-        url: "https://cran.r-project.org/bin/macosx/big-sur-arm64/contrib/4.5/collapse_2.1.8.tgz",
-        bytes: 7_829_041,
-        sha256: "2a1faf4790fe6a8d0686d12eadc1ce4749ea3661722364b14cad5ab7d10ca8de"
+        version: "2.1.9",
+        fileName: "collapse_2.1.9.tgz",
+        url: "https://cran.r-project.org/bin/macosx/big-sur-arm64/contrib/4.5/collapse_2.1.9.tgz",
+        bytes: 7_884_470,
+        sha256: "a3b4d16449c206896bcd8e1b1eddfd0ac1b30babc6e678d6f6865f3a04619087"
       },
       options: { timeoutMs: 120_000 }
     }
   ]);
   const versions = {
     ...Object.fromEntries(nonWindowsNotebookPackages.map((name) => [name, R_ACCEPTANCE_PACKAGE_VERSIONS[name]])),
-    collapse: "2.1.8"
+    collapse: "2.1.9"
   };
   assert.deepEqual(preparedPackageInputs(prepared), { packages: nonWindowsNotebookPackages, versions });
   assert.deepEqual(prepared.packageVersions, versions);
@@ -435,7 +435,7 @@ test("qualified selected R installs the exact acquired macOS collapse binary and
   assert.equal(
     resolveEditorAcceptanceJupyterEnvironment(prepared.jupyterEnvironment, fixture.root)
       .OPEN_WRANGLER_TEST_COLLAPSE_VERSION,
-    "2.1.8"
+    "2.1.9"
   );
   for (const invalid of [undefined, "", "2.1.7\n", 218]) {
     assert.throws(
@@ -456,7 +456,7 @@ test("qualified selected R installs the exact acquired macOS collapse binary and
     install.includes(
       [
         "utils::install.packages(",
-        `  ${JSON.stringify(join(fixture.directory, "collapse_2.1.8.tgz"))},`,
+        `  ${JSON.stringify(join(fixture.directory, "collapse_2.1.9.tgz"))},`,
         "  lib = .ow_library,",
         "  repos = NULL,",
         '  type = "mac.binary",',
@@ -598,7 +598,7 @@ test("qualified binary preparation refuses acquisition and archive ownership fai
     assert.equal(readFileSync(sentinel, "utf8"), "preserve caller file");
     if (replacedRoot) {
       assert.ok(existsSync(join(`${fixture.directory}-original`, "l")));
-      assert.equal(readFileSync(join(fixture.directory, "collapse_2.1.8.tgz"), "utf8"), "replacement archive");
+      assert.equal(readFileSync(join(fixture.directory, "collapse_2.1.9.tgz"), "utf8"), "replacement archive");
     }
   }
 });
