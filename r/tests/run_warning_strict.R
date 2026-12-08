@@ -3,7 +3,8 @@ local({
     "r/tests/frame_contract.R",
     "r/tests/interactive_contract.R",
     "r/tests/kernel_agent.R",
-    "r/tests/complete_catalog_contract.R"
+    "r/tests/complete_catalog_contract.R",
+    "r/tests/generated_code_contract.R"
   )
   target <- Sys.getenv("OPEN_WRANGLER_R_CONTRACT_TEST", unset = NA_character_)
   Sys.unsetenv("OPEN_WRANGLER_R_CONTRACT_TEST")

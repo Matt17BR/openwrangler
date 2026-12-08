@@ -140,7 +140,7 @@ export function createReleasedRFormulaDatetimeOperations(dependencies: ReleasedR
     assert.equal(output.nullable, score.nullable);
     assertReleasedRFormulaGeneratedCode(preview.code ?? "", "score", "score_plus_two", "add", 2);
     const codePreview = await waitForCodePreview(workbench, undefined, "R");
-    const visibleCode = await revealCodePreviewText(codePreview, ".ow_formula_values");
+    const visibleCode = await revealCodePreviewText(codePreview, "checked_formula(");
     assertReleasedRFormulaGeneratedCode(visibleCode, "score", "score_plus_two", "add", 2);
     const previewPage = await testing.request(
       {
@@ -273,7 +273,7 @@ export function createReleasedRFormulaDatetimeOperations(dependencies: ReleasedR
     assert.equal(output.nullable, date.nullable);
     assertReleasedRFormatDatetimeGeneratedCode(preview.code ?? "", "extra_19", "formatted_date", "%d/%m/%Y");
     const codePreview = await waitForCodePreview(workbench, undefined, "R");
-    const visibleCode = await revealCodePreviewText(codePreview, ".ow_datetime_values");
+    const visibleCode = await revealCodePreviewText(codePreview, "format_datetime_values(");
     assertReleasedRFormatDatetimeGeneratedCode(visibleCode, "extra_19", "formatted_date", "%d/%m/%Y");
     const previewPage = await testing.request(
       {

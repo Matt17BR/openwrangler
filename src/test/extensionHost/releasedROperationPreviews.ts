@@ -297,10 +297,7 @@ export function createReleasedROperationPreviews(dependencies: ReleasedROperatio
     );
     assertReleasedRFindReplaceGeneratedCode(active.code ?? "", sourceName, find, replacement);
     const codePreview = await waitForCodePreview(workbench, undefined, "R");
-    const visibleCode = await revealCodePreviewText(
-      codePreview,
-      `.ow_text_replacement <- ${JSON.stringify(replacement)}`
-    );
+    const visibleCode = await revealCodePreviewText(codePreview, JSON.stringify(replacement));
     assertReleasedRFindReplaceCodeSurface(visibleCode, sourceName, find, replacement);
     return {
       app: await releasedRSessionApp(workbench, testing, sessionId, "the native R Find and replace preview"),
@@ -345,7 +342,7 @@ export function createReleasedROperationPreviews(dependencies: ReleasedROperatio
     assert.ok(active?.metadata.draftStep?.kind === "selectColumns", "The native R selection must retain its draft.");
     const stepId = active.metadata.draftStep.id;
     assertReleasedRSelectGeneratedCode(active.code ?? "", selectedNames, variableName);
-    const expectedCode = selectedNames[0] ?? ".ow_select_positions";
+    const expectedCode = selectedNames[0] ?? "select_columns(";
     const codePreview = await waitForCodePreview(workbench, undefined, "R");
     assertReleasedRSelectGeneratedCode(
       await revealCodePreviewText(codePreview, expectedCode),
@@ -400,7 +397,7 @@ export function createReleasedROperationPreviews(dependencies: ReleasedROperatio
     const exactCodePreview = await ensureCodePreviewHeight(workbench, codePreview, 180);
     recordAcceptanceProgress(`${checkpointPrefix}:size-ready`);
     recordAcceptanceProgress(`${checkpointPrefix}:reveal-start`);
-    const sourceLine = `  .ow_drop_names <- c(${JSON.stringify(sourceName)})`;
+    const sourceLine = `    keep <- setdiff(names(df), c(${JSON.stringify(sourceName)}))`;
     assertReleasedRDropGeneratedCode(
       await revealCodePreviewExactLogicalLine(exactCodePreview, sourceLine),
       sourceName,

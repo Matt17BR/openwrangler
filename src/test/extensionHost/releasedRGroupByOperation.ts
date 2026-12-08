@@ -82,7 +82,7 @@ export async function exerciseReleasedRGroupByOperation(
       alias: "total_score"
     }
   ]);
-  assert.match(groupPreview.code ?? "", /\.ow_group_by\b/u);
+  assert.match(groupPreview.code ?? "", /\bgroup_by\b/u);
   assert.match(groupPreview.code ?? "", /total_score/u);
   assert.doesNotMatch(groupPreview.code ?? "", /\b(?:pandas|polars|python)\b/iu);
   app = await releasedRSessionApp(workbench, testing, sessionId, "the visible R Group and aggregate preview");

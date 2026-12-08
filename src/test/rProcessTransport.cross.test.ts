@@ -235,7 +235,7 @@ describe.skipIf(!enabled)("plain R process transport", () => {
       });
       expect(preview.kind, JSON.stringify(preview)).toBe("stepPreview");
       if (preview.kind !== "stepPreview") throw new Error("R file did not preview");
-      expect(preview.code).toContain(".ow_read_csv");
+      expect(preview.code).toContain("read_csv");
       const applied = await bridge.request({
         kind: "applyDraft",
         sessionId,
@@ -777,7 +777,7 @@ describe.skipIf(!enabled)("plain R process transport", () => {
         [2, "note", "pear"],
         [3, "label", "pear pie"]
       ]);
-      expect(preview.code).toContain(".ow_replace_helpers");
+      expect(preview.code).toContain("replace_helpers");
       const applied = await bridge.request({ kind: "applyDraft", sessionId, revision: 1, ...window });
       expect(applied.kind).toBe("planUpdated");
 
@@ -2039,19 +2039,15 @@ not_a_frame <- matrix(1:4, nrow = 2L)
       );
       expect(preview.page.page.rows.map((row) => row.values[1]?.raw)).toEqual(["alpha", "beta", "gamma"]);
       // Generated code captures only the exact caller environment needed to
-      // read the source, then runs its implementation below baseenv so caller
-      // operators, methods, and helper bindings cannot intercept the plan.
+      // read the source, then runs its readable clean_data() function below
+      // baseenv so caller operators and helper bindings cannot intercept it.
       expect(preview.code).toMatch(/^base::evalq\(\{/u);
-      expect(preview.code).toContain(".ow_generated_result <- base::evalq({");
-      expect(preview.code).toContain('base::get("plain_frame", envir = .ow_source_environment, inherits = FALSE)');
-      expect(preview.code).toContain("base::list(.ow_caller_environment = base::environment())");
-      expect(preview.code).toContain(
-        "base::list(.ow_source_environment = .ow_caller_environment, .ow_custom_parent_environment = .ow_caller_environment)"
-      );
-      expect(preview.code).toContain(
-        "base::assign(.ow_publication_name, .ow_generated_result, envir = .ow_caller_environment, inherits = FALSE)"
-      );
+      expect(preview.code).toContain("clean_data <- function(df)");
+      expect(preview.code).toContain('get("plain_frame", envir = caller_env, inherits = FALSE)');
+      expect(preview.code).toContain("base::list(caller_env = base::environment())");
+      expect(preview.code).toContain("assign(result_name, result_df, envir = caller_env, inherits = FALSE)");
       expect(preview.code).toContain("parent = base::baseenv()");
+      expect(preview.code).not.toMatch(/(?<![A-Za-z0-9_])\.ow_/u);
       expect(preview.code).not.toContain("open_wrangler_result <- base::evalq");
       expect(preview.code).not.toContain("parent.env(environment())");
       const applied = await transport.applyDraft(sessionId, 1, pageWindow());

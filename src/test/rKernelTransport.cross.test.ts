@@ -1008,7 +1008,7 @@ ${close.code}
     const applied = decodeRKernelResponseJson(marked(result.stdout, apply.marker), ids.apply);
     expect(applied).toMatchObject({ kind: "planUpdated", action: "apply", revision: 2 });
     if (applied.kind !== "planUpdated") throw new Error("Expected an applied native R Custom Code step.");
-    expect(applied.code).toContain("custom-kernel-step");
+    expect(applied.code).toContain("# Custom code");
     const undone = decodeRKernelResponseJson(marked(result.stdout, undo.marker), ids.undo);
     expect(undone).toMatchObject({
       kind: "planUpdated",
@@ -2387,7 +2387,7 @@ ${close.code}
     if (restored.kind !== "planUpdated") throw new Error("Expected the R Select Columns undo.");
     expect(restored.page.schema.map((column) => column.id)).toEqual(["r:c:0", "r:c:1", "r:c:2", "r:c:3"]);
 
-    expect(selected.code).toContain(".ow_select_positions");
+    expect(selected.code).toContain("# Select columns");
     expect(renamed.code).toContain("secondary_key");
     expect(renamed.code).not.toMatch(/\b(?:pandas|polars|python)\b/iu);
     const generated = runR(`
@@ -3307,7 +3307,7 @@ ${close.code}
     });
 
     assertReleasedRGeneratedSourceBoundary(multiLabelApplied.code, "frame");
-    expect(multiLabelApplied.code).toContain(".ow_categorical_encode");
+    expect(multiLabelApplied.code).toContain("categorical_encode(");
     expect(multiLabelApplied.code).not.toMatch(/\b(?:pandas|polars|python)\b/iu);
     const generated = runR(`
 ${source}

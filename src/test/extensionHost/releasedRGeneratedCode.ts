@@ -43,38 +43,34 @@ export function assertReleasedRGeneratedSourceBoundary(
   assertCodePreviewDocumentChecks(code, [
     { stage: "released-r:source-boundary:prefix", passed: /^base::evalq\(\{/u.test(code) },
     {
-      stage: "released-r:source-boundary:generated-result",
-      passed: code.includes(".ow_generated_result <- base::evalq({")
+      stage: "released-r:source-boundary:clean-data",
+      passed: code.includes("clean_data <- function(df)")
     },
     {
       stage:
         typeof source === "string" ? "released-r:source-boundary:caller-read" : "released-r:source-boundary:file-read",
       passed:
         typeof source === "string"
-          ? code.includes(`base::get(${JSON.stringify(source)}, envir = .ow_source_environment, inherits = FALSE)`)
-          : code.includes(".ow_read_csv <- function") &&
+          ? code.includes(`get(${JSON.stringify(source)}, envir = caller_env, inherits = FALSE)`)
+          : code.includes("read_csv <- function") &&
             code.includes(
-              `.ow_source <- .ow_read_csv(${JSON.stringify(source.path)}, header = ${source.header ? "TRUE" : "FALSE"}, delimiter = ${JSON.stringify(source.delimiter)}, encoding = ${JSON.stringify(source.encoding ?? "utf-8")}, quote_char = ${JSON.stringify(source.quoteChar ?? '"')}, maximum_columns = ${R_FRAME_CONTRACT_LIMITS.columns}L)`
+              `source_df <- read_csv(${JSON.stringify(source.path)}, header = ${source.header ? "TRUE" : "FALSE"}, delimiter = ${JSON.stringify(source.delimiter)}, encoding = ${JSON.stringify(source.encoding ?? "utf-8")}, quote_char = ${JSON.stringify(source.quoteChar ?? '"')}, maximum_columns = ${R_FRAME_CONTRACT_LIMITS.columns}L)`
             ) &&
-            !code.includes(".ow_source <- base::get(")
+            !code.includes("source_df <- get(")
     },
     {
       stage: "released-r:source-boundary:caller-environment",
-      passed: code.includes("base::list(.ow_caller_environment = base::environment())")
-    },
-    {
-      stage: "released-r:source-boundary:source-environment",
-      passed: code.includes(
-        "base::list(.ow_source_environment = .ow_caller_environment, .ow_custom_parent_environment = .ow_caller_environment)"
-      )
+      passed: code.includes("base::list(caller_env = base::environment())")
     },
     {
       stage: "released-r:source-boundary:publication",
-      passed: code.includes(
-        "base::assign(.ow_publication_name, .ow_generated_result, envir = .ow_caller_environment, inherits = FALSE)"
-      )
+      passed: code.includes("assign(result_name, result_df, envir = caller_env, inherits = FALSE)")
     },
     { stage: "released-r:source-boundary:base-parent", passed: code.includes("parent = base::baseenv()") },
+    {
+      stage: "released-r:source-boundary:no-private-ow",
+      passed: !/(?<![A-Za-z0-9_])\.ow_/u.test(code)
+    },
     {
       stage: "released-r:source-boundary:legacy-result-absent",
       passed: !/open_wrangler_result <- base::evalq/u.test(code)
@@ -93,9 +89,8 @@ function assertReleasedROnly(code: string): void {
 export function assertReleasedRRowGeneratedCode(code: string, kind: "sortRows" | "filterRows"): void {
   assertReleasedRGeneratedSourceBoundary(code);
   assert.ok(code.includes(kind === "sortRows" ? "# Sort rows" : "# Filter rows"));
-  assert.ok(code.includes(".ow_rows"));
-  assert.ok(code.includes(".ow_sort_values"));
-  if (kind === "filterRows") assert.ok(code.includes(".ow_filter_mask_1"));
+  assert.ok(code.includes("slice_rows("));
+  if (kind === "sortRows") assert.ok(code.includes("sort_order("));
   assertReleasedROnly(code);
 }
 
@@ -105,7 +100,7 @@ export function assertReleasedRRowReductionGeneratedCode(
 ): void {
   assertReleasedRGeneratedSourceBoundary(code);
   assert.ok(code.includes(kind === "dropMissingRows" ? "# Drop missing rows" : "# Drop duplicates"));
-  assert.ok(code.includes(".ow_rows"));
+  assert.ok(code.includes("slice_rows("));
   assertReleasedROnly(code);
 }
 
@@ -129,33 +124,22 @@ export function assertReleasedRCustomCodeGeneratedCode(
     code.includes(JSON.stringify(customCode)),
     "Generated R must preserve the exact Custom code source as one quoted scalar."
   );
-  assert.ok(
-    code.includes("base::parse(text = .ow_custom_code"),
-    "Generated R Custom code must parse only the safely quoted scalar."
-  );
+  assert.ok(code.includes("parse(text = "), "Generated R Custom code must parse only the safely quoted scalar.");
   assertReleasedROnly(code);
 }
 
 export function releasedRCategoricalGeneratedCall(expected: ReleasedRCategoricalGeneratedExpectation): string {
-  const operationArguments =
-    expected.kind === "oneHotEncode"
-      ? `${JSON.stringify(expected.prefixSeparator)}, NULL, NULL`
-      : `NULL, ${JSON.stringify(expected.delimiter)}, ${JSON.stringify(expected.prefix)}`;
-  const sourceClasses =
-    expected.sourceClasses.length === 0
-      ? "character()"
-      : `c(${expected.sourceClasses.map((value) => JSON.stringify(value)).join(", ")})`;
-  const sourceTimezone = expected.sourceTimezone === null ? "NULL" : JSON.stringify(expected.sourceTimezone);
-  const sourceUnits = expected.sourceUnits === null ? "NULL" : JSON.stringify(expected.sourceUnits);
+  if (expected.kind === "oneHotEncode") {
+    return (
+      `    df <- one_hot_encode(df, c(${JSON.stringify(expected.sourceName)}), ` +
+      `sep = ${JSON.stringify(expected.prefixSeparator)}, ` +
+      `drop_original = ${expected.dropOriginal ? "TRUE" : "FALSE"})`
+    );
+  }
   return (
-    `  .ow_categorical_result <- .ow_categorical_encode(.ow_result, ${JSON.stringify(expected.kind)}, ` +
-    `list(list(id = ${JSON.stringify(expected.sourceId)}, name = ${JSON.stringify(expected.sourceName)}, ` +
-    `position = ${expected.sourcePosition}L, kind = ${JSON.stringify(expected.sourceKind)}, ` +
-    `storageMode = ${JSON.stringify(expected.sourceStorageMode)}, classes = ${sourceClasses}, ` +
-    `timezone = ${sourceTimezone}, units = ${sourceUnits})), ${operationArguments}, ` +
-    `${expected.dropOriginal ? "TRUE" : "FALSE"}, ` +
-    `2048L, 1024L, 8192L, 16777216L, 8L, 1024L, 512L, .ow_result_ids, ` +
-    `${JSON.stringify(expected.stepId)})`
+    `    df <- multi_label_binarize(df, ${JSON.stringify(expected.sourceName)}, ` +
+    `${JSON.stringify(expected.delimiter)}, ${JSON.stringify(expected.prefix)}, ` +
+    `drop_original = ${expected.dropOriginal ? "TRUE" : "FALSE"})`
   );
 }
 
@@ -166,19 +150,9 @@ export function assertReleasedRCategoricalGeneratedCode(
   assertReleasedRGeneratedSourceBoundary(code);
   const expectedCall = releasedRCategoricalGeneratedCall(expected);
   const lines = code.split(/\r?\n/u);
-  const calls = lines.filter((line) => line.startsWith("  .ow_categorical_result <- .ow_categorical_encode("));
+  const prefix = expected.kind === "oneHotEncode" ? "    df <- one_hot_encode(" : "    df <- multi_label_binarize(";
+  const calls = lines.filter((line) => line.startsWith(prefix));
   assert.deepEqual(calls, [expectedCall], "Generated R must contain one exact categorical operation call.");
-  const callIndex = lines.indexOf(expectedCall);
-  assert.deepEqual(
-    lines.slice(callIndex, callIndex + 4),
-    [
-      expectedCall,
-      '  .ow_result <- base::.subset2(.ow_categorical_result, "value")',
-      '  .ow_result_ids <- base::.subset2(.ow_categorical_result, "outputIds")',
-      "  base::rm(.ow_categorical_result)"
-    ],
-    "Generated R must publish the categorical value and lineage from the exact result wrapper."
-  );
   assertReleasedROnly(code);
 }
 
@@ -191,13 +165,12 @@ export function assertReleasedRFormulaGeneratedCode(
   variableName = "orders_frame"
 ): void {
   assertReleasedRGeneratedSourceBoundary(code, variableName);
-  assert.ok(code.includes(".ow_formula_left_position"));
-  assert.ok(code.includes(".ow_formula_values"));
+  assert.ok(code.includes("# Formula column"));
+  assert.ok(code.includes("checked_formula("));
   assert.ok(code.includes(JSON.stringify(sourceName)));
   assert.ok(code.includes(JSON.stringify(newName)));
   assert.ok(code.includes(String(value)));
-  const symbol = { add: "+", subtract: "-", multiply: "*", divide: "/", modulo: "%%", power: "^" }[operator];
-  assert.ok(code.includes(`.ow_formula_left ${symbol} .ow_formula_right`));
+  assert.ok(code.includes(JSON.stringify(operator)));
   assertReleasedROnly(code);
 }
 
@@ -209,9 +182,8 @@ export function assertReleasedRFormatDatetimeGeneratedCode(
   variableName = "orders_frame"
 ): void {
   assertReleasedRGeneratedSourceBoundary(code, variableName);
-  assert.ok(code.includes(".ow_datetime_position"));
-  assert.ok(code.includes(".ow_datetime_values"));
-  assert.ok(code.includes("base::format"));
+  assert.ok(code.includes("# Format datetime"));
+  assert.ok(code.includes("format_datetime_values("));
   assert.ok(code.includes(JSON.stringify(sourceName)));
   assert.ok(code.includes(JSON.stringify(newName)));
   assert.ok(code.includes(JSON.stringify(format)));
@@ -225,7 +197,7 @@ export function assertReleasedRDropGeneratedCode(
 ): void {
   assertReleasedRGeneratedSourceBoundary(code, variableName);
   assertCodePreviewDocumentChecks(code, [
-    { stage: "released-r:drop:positions", passed: code.includes(".ow_drop_positions") },
+    { stage: "released-r:drop:title", passed: code.includes("# Drop columns") },
     { stage: "released-r:drop:source-reference", passed: code.includes(JSON.stringify(sourceName)) },
     { stage: "released-r:drop:r-only", passed: !/\b(?:pandas|polars|python)\b/iu.test(code) }
   ]);
@@ -238,7 +210,7 @@ export function assertReleasedRTextLengthGeneratedCode(
   variableName = "orders_frame"
 ): void {
   assertReleasedRGeneratedSourceBoundary(code, variableName);
-  assert.ok(code.includes(".ow_text_length_position"));
+  assert.ok(code.includes("# Text length"));
   assert.ok(code.includes("nchar("));
   assert.ok(code.includes(JSON.stringify(sourceName)));
   assert.ok(code.includes(JSON.stringify(newColumn)));
@@ -264,10 +236,10 @@ export function assertReleasedRFindReplaceCodeSurface(
   variableName = "orders_frame"
 ): void {
   assertReleasedRGeneratedSourceBoundary(code, variableName);
-  assert.ok(code.includes(".ow_text_position"));
+  assert.ok(code.includes("# Find and replace"));
   assert.ok(code.includes(JSON.stringify(sourceName)));
-  assert.ok(code.includes(`.ow_text_find <- ${JSON.stringify(find)}`));
-  assert.ok(code.includes(`.ow_text_replacement <- ${JSON.stringify(replacement)}`));
+  assert.ok(code.includes(JSON.stringify(find)));
+  assert.ok(code.includes(JSON.stringify(replacement)));
   assertReleasedROnly(code);
 }
 
@@ -278,7 +250,7 @@ export function assertReleasedRCloneGeneratedCode(
   variableName = "orders_frame"
 ): void {
   assertReleasedRGeneratedSourceBoundary(code, variableName);
-  assert.ok(code.includes(".ow_clone_position"));
+  assert.ok(code.includes("# Clone column"));
   assert.ok(code.includes(JSON.stringify(sourceName)));
   assert.ok(code.includes(JSON.stringify(newName)));
   assertReleasedROnly(code);
@@ -290,7 +262,8 @@ export function assertReleasedRSelectGeneratedCode(
   variableName = "orders_frame"
 ): void {
   assertReleasedRGeneratedSourceBoundary(code, variableName);
-  assert.ok(code.includes(".ow_select_positions"));
+  assert.ok(code.includes("# Select columns"));
+  assert.ok(code.includes("select_columns("));
   for (const name of selectedNames) assert.ok(code.includes(JSON.stringify(name)));
   assertReleasedROnly(code);
 }
