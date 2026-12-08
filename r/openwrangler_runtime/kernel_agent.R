@@ -7102,7 +7102,36 @@ openwrangler_r_kernel_agent <- local({
         .ow_displays[.ow_short] <- paste0(strrep("0", 5L - regexpr("-", .ow_displays[.ow_short], fixed = TRUE)), .ow_displays[.ow_short])
         .ow_utf8(.ow_displays)
       } else if (identical(.ow_spec$kind, "difftime")) {
-        paste(vapply(.ow_label_storage, function(.ow_value) sprintf("%.17g", as.double(.ow_value)), character(1L)), .ow_spec$units, recycle0 = TRUE)
+        .ow_unit_scale <- c(secs = 1, mins = 60, hours = 3600, days = 86400, weeks = 604800)[[.ow_spec$units]]
+        .ow_secs <- as.double(.ow_label_storage) * .ow_unit_scale
+        if (any(is.finite(.ow_secs) & abs(.ow_secs) >= 2^53)) {
+          stop("Open Wrangler duration is outside the supported duration range", call. = FALSE)
+        }
+        if (length(.ow_secs) == 0L) {
+          character()
+        } else {
+          .ow_whole <- floor(.ow_secs)
+          .ow_ns <- round((.ow_secs - .ow_whole) * 1e9)
+          .ow_noisy <- which(.ow_ns %% 1000 != 0)
+          if (length(.ow_noisy) != 0L) {
+            .ow_us <- round((.ow_secs[.ow_noisy] - .ow_whole[.ow_noisy]) * 1e6)
+            .ow_exact <- .ow_whole[.ow_noisy] + .ow_us / 1e6 == .ow_secs[.ow_noisy]
+            .ow_ns[.ow_noisy[.ow_exact]] <- .ow_us[.ow_exact] * 1000
+          }
+          .ow_carry <- which(.ow_ns == 1e9)
+          .ow_whole[.ow_carry] <- .ow_whole[.ow_carry] + 1
+          .ow_ns[.ow_carry] <- 0
+          .ow_days <- floor(.ow_whole / 86400)
+          .ow_clock <- .ow_whole - .ow_days * 86400
+          .ow_clock_text <- sprintf("%.0f:%02.0f:%02.0f", .ow_clock %/% 3600, .ow_clock %/% 60 %% 60, .ow_clock %% 60)
+          .ow_day_text <- ifelse(.ow_days == 0, "", sprintf("%.0f %s, ", .ow_days, ifelse(abs(.ow_days) == 1, "day", "days")))
+          .ow_frac <- character(length(.ow_secs))
+          .ow_micro <- which(.ow_ns != 0 & .ow_ns %% 1000 == 0)
+          .ow_nano <- which(.ow_ns %% 1000 != 0)
+          if (length(.ow_micro) != 0L) .ow_frac[.ow_micro] <- sprintf(".%06d", as.integer(.ow_ns[.ow_micro] / 1000))
+          if (length(.ow_nano) != 0L) .ow_frac[.ow_nano] <- sprintf(".%09d", as.integer(.ow_ns[.ow_nano]))
+          paste0(.ow_day_text, .ow_clock_text, .ow_frac)
+        }
       } else {
         stop("Open Wrangler one-hot encoding received an unsupported R scalar kind", call. = FALSE)
       }

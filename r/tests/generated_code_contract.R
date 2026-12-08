@@ -362,6 +362,22 @@ for (lib in libraries) {
     eval(parse(text = dur_res$code, keep.source = FALSE), envir = e)
     assert_same_frame(d_live, e$open_wrangler_result, paste(lib, "difftime->", unit))
   }
+
+  # Duration One-hot naming: shared timedelta text across units, negative, and fractional durations
+  oh_dur_df <- data.frame(
+    elapsed = as.difftime(c(3600, -1, 0, 86400 + 7200 + 180 + 4.5, NA), units = "secs"),
+    stringsAsFactors = FALSE
+  )
+  oh_dur_steps <- list(
+    list(kind = "oneHotEncode", params = list(columns = list(list(`$column` = "elapsed")), prefixSeparator = "_", dropOriginal = FALSE))
+  )
+  oh_dur_res <- run_r_plan(oh_dur_df, oh_dur_steps, lib, fixture_root)
+  assert_identical(
+    names(oh_dur_res$live),
+    c("elapsed", "elapsed_-1 day, 23:59:59", "elapsed_0:00:00", "elapsed_1 day, 2:03:04.500000", "elapsed_1:00:00"),
+    paste(lib, "live oneHotEncode duration names differ")
+  )
+  assert_same_frame(oh_dur_res$live, oh_dur_res$generated, paste(lib, "oneHotEncode duration"))
 }
 cat("Family parity passed across all 4 R libraries!\n")
 

@@ -949,6 +949,133 @@ def test_multi_label_splits_multichar_regex_metacharacter_delimiters_literally(
         assert_records_equal(string_result, execute_generated(engine, string_frame, step))
 
 
+def test_one_hot_duration_column_names_match_shared_timedelta_text() -> None:
+    import duckdb
+
+    step = bound_step(
+        "oneHotEncode",
+        columns=[bound_ref("c:source:0", "elapsed", 0)],
+        prefixSeparator="_",
+        dropOriginal=False,
+    )
+    expected_us_cols = [
+        "elapsed",
+        "elapsed_-1 day, 23:59:59",
+        "elapsed_0:00:00",
+        "elapsed_1 day, 2:03:04.500000",
+        "elapsed_1:00:00",
+    ]
+    base_timedeltas = [
+        timedelta(hours=1),
+        timedelta(seconds=-1),
+        timedelta(0),
+        timedelta(days=1, hours=2, minutes=3, seconds=4, microseconds=500_000),
+        None,
+    ]
+
+    # Pandas: NumPy timedelta64[us], timedelta64[ns], Arrow duration[us], Arrow duration[ns], and object timedelta
+    pd_engine = PandasEngine()
+    for dtype in ("timedelta64[us]", "timedelta64[ns]", "duration[us][pyarrow]", "object"):
+        series = (
+            pd.Series(base_timedeltas, dtype=object)
+            if dtype == "object"
+            else pd.Series([pd.Timedelta(v) if v is not None else pd.NaT for v in base_timedeltas], dtype=dtype)
+        )
+        df = pd.DataFrame({"elapsed": series})
+        bound = bind_step(
+            validate_step(
+                {
+                    "id": "oh-dur",
+                    "kind": "oneHotEncode",
+                    "params": {"columns": [{"id": "c:source:0", "name": "elapsed"}], "dropOriginal": False},
+                }
+            ),
+            pd_engine.schema(df),
+            source_lineage(pd_engine.schema(df)),
+        )
+        live = pd_engine.apply_transform(df, bound)
+        assert list(live.columns) == expected_us_cols, dtype
+        generated = execute_generated(pd_engine, df, bound)
+        assert list(generated.columns) == expected_us_cols, dtype
+        assert_records_equal(live, generated)
+
+    # Pandas & Polars sub-microsecond nanosecond precision
+    for pd_ns_dtype in ("timedelta64[ns]", "duration[ns][pyarrow]"):
+        df_ns = pd.DataFrame(
+            {"elapsed": pd.Series([pd.Timedelta(hours=1), pd.Timedelta(nanoseconds=500), pd.NaT], dtype=pd_ns_dtype)}
+        )
+        bound_ns = bind_step(
+            validate_step(
+                {
+                    "id": "oh-dur-ns",
+                    "kind": "oneHotEncode",
+                    "params": {"columns": [{"id": "c:source:0", "name": "elapsed"}], "dropOriginal": False},
+                }
+            ),
+            pd_engine.schema(df_ns),
+            source_lineage(pd_engine.schema(df_ns)),
+        )
+        live_ns = pd_engine.apply_transform(df_ns, bound_ns)
+        assert list(live_ns.columns) == ["elapsed", "elapsed_0:00:00.000000500", "elapsed_1:00:00"]
+        assert_records_equal(live_ns, execute_generated(pd_engine, df_ns, bound_ns))
+
+    pl_engine = PolarsEngine()
+    for unit in ("ms", "us", "ns"):
+        pl_df = pl.DataFrame({"elapsed": pl.Series(base_timedeltas, dtype=pl.Duration(unit))})
+        bound_pl = bind_step(
+            validate_step(
+                {
+                    "id": "oh-pl-dur",
+                    "kind": "oneHotEncode",
+                    "params": {"columns": [{"id": "c:source:0", "name": "elapsed"}], "dropOriginal": False},
+                }
+            ),
+            pl_engine.schema(pl_df),
+            source_lineage(pl_engine.schema(pl_df)),
+        )
+        live_pl = pl_engine.apply_transform(pl_df, bound_pl)
+        assert list(live_pl.columns) == expected_us_cols, unit
+        assert_records_equal(live_pl, execute_generated(pl_engine, pl_df, bound_pl))
+
+    pl_ns = pl.DataFrame({"elapsed": pl.Series([3_600_000_000_000, 500, None], dtype=pl.Int64).cast(pl.Duration("ns"))})
+    bound_pl_ns = bind_step(
+        validate_step(
+            {
+                "id": "oh-pl-ns",
+                "kind": "oneHotEncode",
+                "params": {"columns": [{"id": "c:source:0", "name": "elapsed"}], "dropOriginal": False},
+            }
+        ),
+        pl_engine.schema(pl_ns),
+        source_lineage(pl_engine.schema(pl_ns)),
+    )
+    live_pl_ns = pl_engine.apply_transform(pl_ns, bound_pl_ns)
+    assert list(live_pl_ns.columns) == ["elapsed", "elapsed_0:00:00.000000500", "elapsed_1:00:00"]
+    assert_records_equal(live_pl_ns, execute_generated(pl_engine, pl_ns, bound_pl_ns))
+
+    # DuckDB INTERVAL
+    duck_engine = DuckDBEngine()
+    conn = duckdb.connect()
+    try:
+        rel = conn.sql(
+            "SELECT * FROM (VALUES "
+            "(INTERVAL 1 HOUR), (INTERVAL (-1) SECOND), (INTERVAL 0 SECOND), "
+            "(INTERVAL 1 DAY + INTERVAL 2 HOUR + INTERVAL 3 MINUTE + INTERVAL 4500000 MICROSECOND), (NULL)"
+            ") AS t(elapsed)"
+        )
+        live_duck = duck_engine.apply_transform(rel, step)
+        mat = conn.sql(live_duck.sql)
+        assert list(mat.columns) == expected_us_cols
+        code = duck_engine.compile_plan([step])
+        ns_env: dict[str, Any] = {}
+        exec(code, ns_env, ns_env)
+        gen_rel = ns_env["clean_data"](rel)
+        assert list(gen_rel.columns) == expected_us_cols
+        assert gen_rel.fetchall() == mat.fetchall()
+    finally:
+        conn.close()
+
+
 @pytest.mark.parametrize("kind", ["oneHotEncode", "multiLabelBinarize"])
 @pytest.mark.parametrize("missing_labels", [False, True])
 @pytest.mark.parametrize("retained", [False, True])

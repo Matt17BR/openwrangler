@@ -3667,12 +3667,38 @@ def _add_lookup_helpers(script: GeneratedScript, file_format: str) -> None:
 
 def _compile_one_hot_encode(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
     script.add_import("import polars as pl")
-    columns = [bound_column_name(column, "oneHotEncode") for column in params["columns"]]
+    refs = params["columns"]
+    columns = [bound_column_name(column, "oneHotEncode") for column in refs]
+    has_duration = any(_ref_family(column)[0] in {None, "duration"} for column in refs)
+    if has_duration:
+        _add_format_duration_helper(script)
     _add_one_hot_helper(script)
+    dur_arg = ", duration_format=format_duration" if has_duration else ""
     return [
         f"df = one_hot_encode(df, {columns!r}, {params.get('prefixSeparator', '_')!r}, "
-        f"{params.get('dropOriginal', True)!r})"
+        f"{params.get('dropOriginal', True)!r}{dur_arg})"
     ]
+
+
+def _add_format_duration_helper(script: GeneratedScript) -> None:
+    script.add_helper(
+        "format_duration",
+        [
+            "def format_duration(ticks, scale):",
+            '    """Format duration ticks as Python timedelta text, adding nanoseconds when needed."""',
+            "    days, rem = divmod(ticks, 86_400 * scale)",
+            "    secs, frac = divmod(rem, scale)",
+            "    mins, sec = divmod(secs, 60)",
+            "    hr, mn = divmod(mins, 60)",
+            "    text = f'{hr}:{mn:02d}:{sec:02d}'",
+            "    if frac:",
+            "        digits = 6",
+            "        while frac * 10**digits % scale:",
+            "            digits += 3",
+            "        text += '.' + str(frac * 10**digits // scale).rjust(digits, '0')",
+            "    return f\"{days} day{'' if abs(days) == 1 else 's'}, {text}\" if days else text",
+        ],
+    )
 
 
 def _add_one_hot_helper(script: GeneratedScript) -> None:
@@ -3681,21 +3707,26 @@ def _add_one_hot_helper(script: GeneratedScript) -> None:
     script.add_helper(
         "one_hot_encode",
         [
-            "def one_hot_encode(frame, columns, separator, drop_original):",
+            "def one_hot_encode(frame, columns, separator, drop_original, duration_format=None):",
             '    """Create 0/1 indicator columns for each distinct non-null value."""',
             "    eager = frame.collect(engine='streaming') if isinstance(frame, pl.LazyFrame) else frame",
-            "    generated = [",
-            "        (column, value, f'{column}{separator}{value}')",
-            "        for column in columns",
+            "    generated = []",
+            "    for column in columns:",
+            "        series = eager.get_column(column).rename('encoding_value').drop_nulls().unique()",
+            "        if duration_format is not None and isinstance(series.dtype, pl.Duration):",
+            "            scale = {'ms': 1_000, 'us': 1_000_000, 'ns': 1_000_000_000}[series.dtype.time_unit]",
+            "            for ticks in series.cast(pl.Int64).to_list():",
             (
-                "        for value in "
-                "sorted(eager.get_column(column).rename('encoding_value').drop_nulls().unique().to_list(), key=str)"
+                "                generated.append("
+                "(column, int(ticks), f'{column}{separator}{duration_format(int(ticks), scale)}', True))"
             ),
-            "        if str(value) and not (isinstance(value, float) and value != value)",
-            "    ]",
+            "        else:",
+            "            for value in sorted(series.to_list(), key=str):",
+            "                if str(value) and not (isinstance(value, float) and value != value):",
+            "                    generated.append((column, value, f'{column}{separator}{value}', False))",
             "    generated.sort(key=lambda item: item[2])",
             "    base = eager.drop(exact_columns(eager, columns)) if drop_original else eager",
-            "    names = [name for _, _, name in generated]",
+            "    names = [name for _, _, name, _ in generated]",
             f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in names):",
             (
                 "        raise ValueError(\"One-hot encoding would create Open Wrangler's reserved private "
@@ -3718,8 +3749,10 @@ def _add_one_hot_helper(script: GeneratedScript) -> None:
             "            raise ValueError('A transformation must leave at least one visible column.')",
             "        return base",
             (
-                "    encoded = eager.select([(exact_column(eager, column) == "
-                "pl.lit(value)).fill_null(False).cast(pl.Int8).alias(name) for column, value, name in generated])"
+                "    encoded = eager.select([((exact_column(eager, column).cast(pl.Int64) == "
+                "pl.lit(value, dtype=pl.Int64)) if is_dur else (exact_column(eager, column) == "
+                "pl.lit(value))).fill_null(False).cast(pl.Int8).alias(name) "
+                "for column, value, name, is_dur in generated])"
             ),
             "    return base.hstack(encoded) if base.width else encoded",
         ],

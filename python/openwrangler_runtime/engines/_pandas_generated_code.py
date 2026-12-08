@@ -2319,10 +2319,13 @@ def _compile_one_hot_encode(
     script.add_import("from collections import Counter")
     script.add_import("import pandas as pd")
     refs = params["columns"]
+    has_duration = any(_ref_family(col)[0] in {None, "duration"} for col in refs)
     needs_scalar = positional or any(
         _is_exotic_raw(_ref_raw_type(col)) and not (_ref_family(col)[0] == "string" and _ref_raw_type(col) == "object")
         for col in refs
     )
+    if has_duration:
+        _add_one_hot_duration_label_helper(script)
     _add_one_hot_encode_helper(script, use_scalar_values=needs_scalar)
     if positional:
         targets: Any = [
@@ -2330,10 +2333,11 @@ def _compile_one_hot_encode(
         ]
     else:
         targets = [bound_column_name(col, "oneHotEncode") for col in refs]
+    label_arg = ", label_fn=one_hot_label" if has_duration else ""
     return [
         (
             f"df = one_hot_encode(df, {targets!r}, {params.get('prefixSeparator', '_')!r}, "
-            f"{params.get('dropOriginal', True)!r}, positional={positional!r})"
+            f"{params.get('dropOriginal', True)!r}, positional={positional!r}{label_arg})"
         )
     ]
 
@@ -4059,6 +4063,46 @@ def _add_is_reserved_row_id_helper(script: GeneratedScript) -> None:
     )
 
 
+def _add_one_hot_duration_label_helper(script: GeneratedScript) -> None:
+    script.add_import("from datetime import timedelta")
+    script.add_import("import numpy as np")
+    script.add_import("import pandas as pd")
+    script.add_helper(
+        "one_hot_label",
+        [
+            "def one_hot_label(value):",
+            '    """Format a one-hot category label, using Python timedelta text for durations."""',
+            "    if isinstance(value, pd.Timedelta):",
+            "        value = value.asm8",
+            "    if isinstance(value, timedelta):",
+            "        ticks, scale = (value.days * 86400 + value.seconds) * 1_000_000 + value.microseconds, 1_000_000",
+            "    elif isinstance(value, np.timedelta64):",
+            "        unit, mult = np.datetime_data(value.dtype)",
+            (
+                "        scales = {'W': (604800, 1), 'D': (86400, 1), 'h': (3600, 1), 'm': (60, 1), 's': (1, 1), "
+                "'ms': (1, 1_000), 'us': (1, 1_000_000), 'ns': (1, 1_000_000_000)}"
+            ),
+            "        if unit not in scales:",
+            "            return str(value)",
+            "        factor, scale = scales[unit]",
+            "        ticks = int(value.view(np.int64)) * mult * factor",
+            "    else:",
+            "        return f'{value}'",
+            "    days, rem = divmod(ticks, 86_400 * scale)",
+            "    secs, frac = divmod(rem, scale)",
+            "    mins, sec = divmod(secs, 60)",
+            "    hr, mn = divmod(mins, 60)",
+            "    text = f'{hr}:{mn:02d}:{sec:02d}'",
+            "    if frac:",
+            "        digits = 6",
+            "        while frac * 10**digits % scale:",
+            "            digits += 3",
+            "        text += '.' + str(frac * 10**digits // scale).rjust(digits, '0')",
+            "    return f\"{days} day{'' if abs(days) == 1 else 's'}, {text}\" if days else text",
+        ],
+    )
+
+
 def _add_one_hot_encode_helper(script: GeneratedScript, *, use_scalar_values: bool = True) -> None:
     if use_scalar_values:
         _add_scalar_values_helper(script)
@@ -4071,7 +4115,7 @@ def _add_one_hot_encode_helper(script: GeneratedScript, *, use_scalar_values: bo
     script.add_helper(
         "one_hot_encode",
         [
-            "def one_hot_encode(df, targets, separator, drop_original, *, positional):",
+            "def one_hot_encode(df, targets, separator, drop_original, *, positional, label_fn=None):",
             '    """Expand selected columns into sorted int8 indicator columns."""',
             "    pairs = targets if positional else [(df.columns.get_loc(name), name) for name in targets]",
             "    positions = [pos for pos, _ in pairs]",
@@ -4082,8 +4126,11 @@ def _add_one_hot_encode_helper(script: GeneratedScript, *, use_scalar_values: bo
             "    parts = []",
             "    for pos, col_name in pairs:",
             series_line,
-            "        values = sorted(pd.unique(series[series.notna()]), key=str)",
-            "        outputs = [(value, f'{col_name}{separator}{value}') for value in values if str(value)]",
+            "        values = sorted(pd.unique(series[series.notna()]), key=label_fn or str)",
+            (
+                "        outputs = [(value, f'{col_name}{separator}{value if label_fn is None else label_fn(value)}') "
+                "for value in values if (str(value) if label_fn is None else label_fn(value))]"
+            ),
             "        generated = [name for _, name in outputs]",
             f"        if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in generated):",
             (

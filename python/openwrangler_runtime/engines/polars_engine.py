@@ -62,6 +62,7 @@ from .base import (
     datetime_visualization,
     decimal_at_scale,
     decode_fill_replacement,
+    duration_display,
     duration_seconds_raw,
     ensure_encoded_result_fits,
     ensure_output_columns_available,
@@ -2490,24 +2491,37 @@ class PolarsEngine(DataFrameEngine):
             eager = df.collect(engine="streaming") if isinstance(df, pl.LazyFrame) else df
             columns = [bound_column_name(column, kind) for column in params["columns"]]
             separator = params.get("prefixSeparator", "_")
-            generated = [
-                (column, value, f"{column}{separator}{value}")
-                for column in columns
-                for value in sorted(
-                    eager.get_column(column).rename("__ow_encoding_value").drop_nulls().unique().to_list(), key=str
-                )
-                if str(value) and not (isinstance(value, float) and value != value)
-            ]
+            generated: list[tuple[str, Any, str, bool]] = []
+            for column in columns:
+                series = eager.get_column(column).rename("__ow_encoding_value").drop_nulls().unique()
+                if isinstance(series.dtype, pl.Duration):
+                    scale = 10 ** _POLARS_TIME_UNIT_DIGITS[series.dtype.time_unit]
+                    for ticks in series.cast(pl.Int64).to_list():
+                        label = duration_display(int(ticks), scale)
+                        generated.append((column, int(ticks), f"{column}{separator}{label}", True))
+                else:
+                    for value in sorted(series.to_list(), key=str):
+                        if str(value) and not (isinstance(value, float) and value != value):
+                            generated.append((column, value, f"{column}{separator}{value}", False))
             generated.sort(key=lambda item: item[2])
             base = eager.drop(_ow_polars_columns(eager, columns)) if params.get("dropOriginal", True) else eager
             ensure_encoded_result_fits(len(self._visible_columns(base)) + len(generated), "One-hot encoding")
-            ensure_output_columns_available(base.columns, [name for _, _, name in generated], "One-hot encoding")
+            ensure_output_columns_available(base.columns, [name for _, _, name, _ in generated], "One-hot encoding")
             if not generated:
                 return base
             encoded = eager.select(
                 [
-                    (_ow_polars_col(df, column) == pl.lit(value)).fill_null(False).cast(pl.Int8).alias(name)
-                    for column, value, name in generated
+                    (
+                        (
+                            _ow_polars_col(df, column).cast(pl.Int64) == pl.lit(value, dtype=pl.Int64)
+                            if is_duration
+                            else _ow_polars_col(df, column) == pl.lit(value)
+                        )
+                        .fill_null(False)
+                        .cast(pl.Int8)
+                        .alias(name)
+                    )
+                    for column, value, name, is_duration in generated
                 ]
             )
             return base.hstack(encoded) if base.width else encoded
