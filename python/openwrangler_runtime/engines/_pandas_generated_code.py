@@ -1629,10 +1629,11 @@ def _compile_value_comparison(
 
     if clean_simple and column_type == "string" and all(isinstance(v, str) for v in values):
         if raw_type == "object":
+            _add_text_values_helper(script)
             if method == "isin":
-                return f"{series_var}.isin([{', '.join(formatted)}]).fillna(False)"
+                return f"text_values({series_var}).isin([{', '.join(formatted)}]).fillna(False)"
             if method in {"eq", "ne"}:
-                return f"{series_var}.{method}({formatted[0]}).fillna(False)"
+                return f"text_values({series_var}).{method}({formatted[0]}).fillna(False)"
         text_expr = f"{series_var}.astype('string')"
         if method == "between":
             return f"({text_expr}.ge({formatted[0]}) & {text_expr}.le({formatted[1]})).fillna(False)"
@@ -2668,19 +2669,7 @@ def _can_use_compact_group_by(
 ) -> bool:
     if positional or not keys or not aggregations:
         return False
-    safe_key_raws = {
-        "object",
-        "str",
-        "string",
-        "bool",
-        "boolean",
-        "int8",
-        "int16",
-        "int32",
-        "uint8",
-        "uint16",
-        "uint32",
-    }
+    safe_key_int_raws = {"int8", "int16", "int32", "uint8", "uint16", "uint32"}
     safe_agg_int_raws = {
         "int8",
         "int16",
@@ -2701,7 +2690,16 @@ def _can_use_compact_group_by(
     for ref in keys:
         family, _ = _ref_family(ref)
         raw = _ref_raw_type(ref)
-        if family not in {"string", "integer", "boolean"} or raw not in safe_key_raws:
+        if family == "string":
+            if raw not in {"object", "str", "string"}:
+                return False
+        elif family == "integer":
+            if raw not in safe_key_int_raws:
+                return False
+        elif family == "boolean":
+            if raw not in {"bool", "boolean"}:
+                return False
+        else:
             return False
     for agg in aggregations:
         op = str(agg["operation"])
@@ -4853,6 +4851,20 @@ def _ensure_single_line_docstring(lines: list[str], fallback: str) -> list[str]:
     except SyntaxError:
         pass
     return [lines[0], f'    """{fallback}"""', *lines[1:]]
+
+
+def _add_text_values_helper(script: GeneratedScript) -> None:
+    script.add_import("from uuid import UUID")
+    script.add_helper(
+        "text_values",
+        [
+            "def text_values(series):",
+            '    """Normalize UUID values in object text columns without coercing other scalar types."""',
+            "    if series.dtype == object and any(isinstance(v, UUID) for v in series.array):",
+            "        return series.map(lambda v: str(v) if isinstance(v, UUID) else v)",
+            "    return series",
+        ],
+    )
 
 
 def _add_text_sort_key_helper(script: GeneratedScript) -> None:
