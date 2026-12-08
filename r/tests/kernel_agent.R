@@ -3122,8 +3122,8 @@ categorical_locale_before <- Sys.getlocale("LC_CTYPE")
     original <- inputs$encoded_categories
     source_bytes <- serialize(original, NULL, version = 3L)
     expected <- openwrangler_r_frame_contract$one_hot_encode_columns_at(original, c(1L, 2L), c("text", "duration"), "_", FALSE)$value
-    zero_name <- if (negative_first) "duration_-0 hours" else "duration_0 hours"
-    assert_identical(expected[[zero_name]], c(1L, 1L, 0L, 0L, 0L), "One-hot changed the first signed-zero representative")
+    zero_name <- "duration_0:00:00"
+    assert_identical(expected[[zero_name]], c(1L, 1L, 0L, 0L, 0L), "One-hot changed the signed-zero duration indicator")
     assert_identical(expected[[paste0("text_", utf8)]], c(1L, 1L, 1L, 0L, 0L), "One-hot split equivalent encoded categories")
     opened <- dispatch_with(local_agent, "openSession", list(sessionId = id, variableName = "encoded_categories", page = page_window()))
     assert_identical(opened$kind, "page", "encoded categorical input did not open")
