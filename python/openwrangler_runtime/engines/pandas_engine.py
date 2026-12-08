@@ -3492,12 +3492,12 @@ def _pandas_is_duration_series(series: Any) -> bool:
     import pandas as pd
 
     dtype = series.dtype
-    if pd.api.types.is_timedelta64_dtype(dtype):
-        return True
     if isinstance(dtype, pd.ArrowDtype):
         import pyarrow as pa
 
         return bool(pa.types.is_duration(dtype.pyarrow_dtype))
+    if pd.api.types.is_timedelta64_dtype(dtype):
+        return True
     if isinstance(dtype, np.dtype) and dtype.kind == "O":
         inferred = pd.api.types.infer_dtype(series, skipna=True)
         if inferred in {"timedelta", "timedelta64"}:
