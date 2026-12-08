@@ -322,7 +322,15 @@ export function createReleasedRCloneEditingJourney({
         assert.deepEqual(switched.metadata.source, originalMetadata.source);
         assert.deepEqual(switched.metadata.schema, originalMetadata.schema);
         assert.deepEqual(switched.metadata.steps, originalMetadata.steps);
-        assert.ok(switched.code?.includes(`.ow_library <- "${to}"`), `The generated plan must select ${to}.`);
+        if (to === "base") {
+          assert.ok(switched.code?.includes("clean_data <- function(df)"), "The base R plan must define clean_data.");
+          assert.ok(!switched.code?.includes("dplyr::"), "The base R plan must not reference dplyr.");
+        } else {
+          assert.ok(
+            switched.code?.includes(`requireNamespace(${JSON.stringify(to)}, quietly = TRUE)`),
+            `The generated plan must select ${to}.`
+          );
+        }
         app = await releasedRSessionApp(workbench, testing, sessionId, `the R source after choosing R · ${to}`);
         await app
           .getByRole("button", { name: `Change dataframe engine. Current engine: R · ${to}`, exact: true })

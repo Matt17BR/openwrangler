@@ -235,7 +235,7 @@ for (mark_flavor in c("base", "tibble", "data.table")) {
       mark_next_apply <- dispatch_with(mark_agent, "applyDraft", list(sessionId = mark_session, revision = 3L, page = page_window()))
       eval(parse(text = mark_next_apply$code), envir = mark_generated)
       assert_identical(mark_generated$open_wrangler_result$key, c(1L, 7L), "Mixed mark/drop plan lost current-row membership")
-      assert_identical(length(gregexpr(".ow_duplicate_row_mask <- function", mark_next_apply$code, fixed = TRUE)[[1L]]), 1L, "Mixed plan repeated its duplicate helper")
+      assert_identical(length(gregexpr("duplicate_mask <- function", mark_next_apply$code, fixed = TRUE)[[1L]]), 1L, "Mixed plan repeated its duplicate helper")
     }
     invisible(dispatch_with(mark_agent, "closeSession", list(sessionId = mark_session)))
   }
@@ -299,7 +299,7 @@ for (rank_flavor in c("base", "tibble", "data.table")) {
       eval(parse(text = rank_mixed$code), envir = rank_generated)
       assert_identical(rank_generated$open_wrangler_result$key, 4:1, "Dense Rank reordered a prior cleaning sort")
       assert_identical(rank_generated$open_wrangler_result[["next rank"]], c(NA_integer_, 1L, 2L, 1L), "Mixed generated rank lost current-input values")
-      assert_identical(length(gregexpr(".ow_dense_rank <- function", rank_mixed$code, fixed = TRUE)[[1L]]), 1L, "Dense Rank repeated its standalone helper")
+      assert_identical(length(gregexpr("dense_rank_values <- function", rank_mixed$code, fixed = TRUE)[[1L]]), 1L, "Dense Rank repeated its standalone helper")
       assert_identical(serialize(rank_generated$frame, NULL, version = 3L), rank_before, "Mixed generated rank mutated its source")
     }
     invisible(dispatch_with(rank_agent, "closeSession", list(sessionId = rank_session)))
@@ -713,9 +713,9 @@ row_active_apply <- dispatch(
   "applyDraft",
   list(sessionId = row_active_view_session_id, revision = 1L, page = row_active_page)
 )
-row_active_code_offset <- regexpr("  # Filter rows", row_active_apply$code, fixed = TRUE)[[1L]]
+row_active_code_offset <- regexpr("    # Filter rows", row_active_apply$code, fixed = TRUE)[[1L]]
 row_active_operation_code <- substring(row_active_apply$code, row_active_code_offset)
-row_active_code_end <- regexpr("\n  .ow_result\n", row_active_operation_code, fixed = TRUE)[[1L]]
+row_active_code_end <- regexpr("\n    df\n  }", row_active_operation_code, fixed = TRUE)[[1L]]
 if (row_active_code_end > 0L) {
   row_active_operation_code <- substring(row_active_operation_code, 1L, row_active_code_end - 1L)
 }
@@ -729,7 +729,7 @@ if (
 }
 if (
   !grepl("# Filter rows", row_active_apply$code, fixed = TRUE) ||
-    !grepl(".ow_keep <-", row_active_apply$code, fixed = TRUE)
+    !grepl("slice_rows(", row_active_apply$code, fixed = TRUE)
 ) {
   stop("generated R filter code lost its readable native statements", call. = FALSE)
 }
@@ -868,9 +868,9 @@ row_tibble_result <- assert_native_row_sort_isolated(
   row_tibble_before,
   "score"
 )
-row_tibble_code_offset <- regexpr("  # Sort rows", row_tibble_result$applied$code, fixed = TRUE)[[1L]]
+row_tibble_code_offset <- regexpr("    # Sort rows", row_tibble_result$applied$code, fixed = TRUE)[[1L]]
 row_tibble_operation_code <- substring(row_tibble_result$applied$code, row_tibble_code_offset)
-row_tibble_code_end <- regexpr("\n  .ow_result\n", row_tibble_operation_code, fixed = TRUE)[[1L]]
+row_tibble_code_end <- regexpr("\n    df\n  }", row_tibble_operation_code, fixed = TRUE)[[1L]]
 if (row_tibble_code_end > 0L) {
   row_tibble_operation_code <- substring(row_tibble_operation_code, 1L, row_tibble_code_end - 1L)
 }
@@ -884,7 +884,7 @@ if (
 }
 if (
   !grepl("# Sort rows", row_tibble_result$applied$code, fixed = TRUE) ||
-    !grepl("base::order", row_tibble_result$applied$code, fixed = TRUE)
+    !grepl("sort_order(", row_tibble_result$applied$code, fixed = TRUE)
 ) {
   stop("generated R sort code lost its readable native statements", call. = FALSE)
 }

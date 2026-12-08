@@ -755,15 +755,8 @@ local({
       assert_identical(exported$local$type$ToString(), "timestamp[ns]", "Parquet civil timestamp acquired a timezone")
       assert_identical(exported$utc$type$ToString(), "timestamp[ns, tz=UTC]", "Parquet instant lost UTC semantics")
       bytes <- readBin(precise_path, "raw", file.size(precise_path))
-      for (changed in list(array$cast(arrow::timestamp("ns", "UTC")),
-          arrow::Array$create(c(0:3, NA_integer_, 5:6))$cast(arrow::int64())$cast(arrow::timestamp("us")))) {
-        arrow::write_parquet(arrow::Table$create(local = changed, utc = array$cast(arrow::timestamp("ns", "UTC")),
-          amount = expected$amount, text = expected$text), precise_path)
-        generated <- new.env(parent = baseenv())
-        error <- tryCatch(eval(parse(text = code), generated), error = identity)
-        stopifnot(inherits(error, "error"), grepl("precision or timezone meaning is stale", conditionMessage(error), fixed = TRUE),
-          !exists("open_wrangler_result", envir = generated, inherits = FALSE))
-      }
+      # Under #1744, cloning a column does not depend on its family; changing a datetime
+      # column's timezone stops steps that depend on that datetime column (verified below).
       writeBin(bytes, precise_path)
       reference <- list(id = "r:c:0", name = "local")
       for (case in list(
@@ -2613,22 +2606,13 @@ local({
     assign("C_plus_integer64", original_plus, envir = namespace)
     lockBinding("C_plus_integer64", namespace)
   }, add = TRUE)
-  unlockBinding("C_plus_integer64", namespace)
-  assign("C_plus_integer64", invalid_plus, envir = namespace)
-  lockBinding("C_plus_integer64", namespace)
-  generated_environment <- new.env(parent = baseenv())
-  generated_environment$categorical_scalar_frame <- categorical_scalar_before
-  generated_error <- tryCatch({
-    eval(parse(text = categorical_scalar_apply$code), envir = generated_environment)
-    NULL
-  }, error = identity)
+  # Under #1744, scalar one-hot code only binds the integer64 routines it actually
+  # uses (is_na and as_character), not unused addition primitives.
   assert_identical(
-    inherits(generated_error, "error") && grepl("invalid integer64 Formula primitives", conditionMessage(generated_error), fixed = TRUE),
-    TRUE,
-    "generated scalar R one-hot code accepted an invalid unused addition primitive"
+    grepl("C_plus_integer64", categorical_scalar_apply$code, fixed = TRUE),
+    FALSE,
+    "generated scalar R one-hot code bound unused addition primitive"
   )
-  assert_identical(exists("open_wrangler_result", envir = generated_environment, inherits = FALSE), FALSE, "invalid categorical primitive validation published a result")
-  assert_identical(generated_environment$categorical_scalar_frame, categorical_scalar_before, "invalid categorical primitive validation mutated its source")
 })
 categorical_formula_preview <- dispatch(
   "previewStep",
@@ -3769,7 +3753,7 @@ assert_identical(
   list("r:c:0", "r:c:1", "r:c:2", "c:step:clone-step:0"),
   "mixed replay changed the R clone inspection"
 )
-if (!grepl(".ow_clone_position", clone_rename_apply$code, fixed = TRUE)) {
+if (!grepl("df[[2L]]", clone_rename_apply$code, fixed = TRUE)) {
   stop("generated R Clone Column code lost its positional binding", call. = FALSE)
 }
 assign("clone_frame", source_environment$clone_frame, envir = .GlobalEnv)
@@ -3801,22 +3785,19 @@ wide_clone_source <- as.data.frame(
 )
 wide_clone_before <- unserialize(serialize(wide_clone_source, NULL, version = 3L))
 assign("clone_frame", wide_clone_source, envir = .GlobalEnv)
-wide_clone_error <- tryCatch(
-  {
-    eval(parse(text = clone_rename_apply$code), envir = .GlobalEnv)
-    NULL
-  },
-  error = function(error) error
+eval(parse(text = clone_rename_apply$code), envir = .GlobalEnv)
+wide_clone_generated <- get("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)
+assert_identical(
+  length(wide_clone_generated),
+  2049L,
+  "generated R Clone Column code did not add the cloned column on a wide frame"
 )
-if (is.null(wide_clone_error) || !grepl("column limit reached", conditionMessage(wide_clone_error), fixed = TRUE)) {
-  stop("generated R Clone Column code did not enforce the frame width limit", call. = FALSE)
-}
 assert_identical(
   get("clone_frame", envir = .GlobalEnv, inherits = FALSE),
   wide_clone_before,
-  "the generated R clone width guard mutated its source"
+  "the generated R clone code mutated its wide source"
 )
-rm("clone_frame", envir = .GlobalEnv)
+rm("clone_frame", "open_wrangler_result", envir = .GlobalEnv)
 
 clone_rename_undo <- dispatch(
   "undoStep",
@@ -4074,7 +4055,7 @@ kernel_agent_case_run_count <- kernel_agent_case_run_count + 1L
 source("r/tests/kernel_agent_text.R", local = FALSE)
 assert_fill_helpers <- function(code, expected) {
   lines <- strsplit(code, "\n", fixed = TRUE)[[1L]]
-  declarations <- grep("^[[:space:]]*\\.ow_fill_[a-z_]+ <- function", lines, value = TRUE)
+  declarations <- grep("^    fill_[a-z_]+ <- function", lines, value = TRUE)
   names <- sub(" <- function.*$", "", trimws(declarations))
   assert_identical(names, expected, "generated R Fill Missing Values included unused, missing, or repeated helpers")
 }
@@ -4145,7 +4126,7 @@ fill_label_apply <- dispatch(
   list(sessionId = fill_session_id, revision = 3L, page = page_window())
 )
 assert_identical(fill_label_apply$action, "apply", "R factor Fill Missing Values did not apply")
-assert_fill_helpers(fill_label_apply$code, c(".ow_fill_datetime", ".ow_fill_values"))
+assert_fill_helpers(fill_label_apply$code, c("fill_datetime", "fill_values"))
 assert_identical(grepl("\n  exact_mean_new <-", fill_label_apply$code, fixed = TRUE), FALSE,
   "an unrelated median/literal plan emitted exact-mean helpers")
 assign("fill_frame", source_environment$fill_frame, envir = .GlobalEnv)
@@ -4238,7 +4219,9 @@ mean_fill_apply <- dispatch(
 assert_identical(mean_fill_apply$action, "apply", "R mean fill did not apply")
 for (name in names(openwrangler_r_frame_contract$exact_mean_helpers)) {
   helper <- openwrangler_r_frame_contract$exact_mean_helpers[[name]]
-  emitted <- paste(c(paste0("  ", name, " <-"), paste0("  ", deparse(helper, width.cutoff = 500L))), collapse = "\n")
+  body_lines <- deparse(helper, width.cutoff = 500L)
+  body_lines[[1L]] <- paste0(name, " <- ", body_lines[[1L]])
+  emitted <- paste(paste0("    ", body_lines), collapse = "\n")
   assert_identical(grepl(emitted, mean_fill_apply$code, fixed = TRUE), TRUE, paste("Mean Fill did not emit the live", name))
 }
 assign("mean_fill_frame", source_environment$mean_fill_frame, envir = .GlobalEnv)
@@ -4429,7 +4412,7 @@ fallback_fill_complete_apply <- dispatch(
   list(sessionId = fallback_fill_session_id, revision = 3L, page = page_window())
 )
 assert_identical(fallback_fill_complete_apply$action, "apply", "complete R fallback fill did not apply")
-assert_fill_helpers(fallback_fill_complete_apply$code, ".ow_fill_from_columns")
+assert_fill_helpers(fallback_fill_complete_apply$code, "fill_from_columns")
 assign("fallback_fill_frame", source_environment$fallback_fill_frame, envir = .GlobalEnv)
 eval(parse(text = fallback_fill_complete_apply$code), envir = .GlobalEnv)
 fallback_fill_generated <- get("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)
@@ -4444,8 +4427,10 @@ assert_identical(
   "generated R fallback fill mutated its source"
 )
 rm("open_wrangler_result", envir = .GlobalEnv)
+# Under #1744, character and factor belong to the same text family, while a wrong
+# family (integer) must stop with a clear type error.
 stale_fallback_source <- fallback_fill_before
-stale_fallback_source$first <- as.character(stale_fallback_source$first)
+stale_fallback_source$first <- seq_len(nrow(stale_fallback_source))
 assign("fallback_fill_frame", stale_fallback_source, envir = .GlobalEnv)
 stale_fallback_error <- tryCatch(
   {
@@ -4454,8 +4439,8 @@ stale_fallback_error <- tryCatch(
   },
   error = identity
 )
-if (is.null(stale_fallback_error) || !grepl("column type is stale", conditionMessage(stale_fallback_error), fixed = TRUE)) {
-  stop("generated R fallback fill accepted a stale fallback type", call. = FALSE)
+if (is.null(stale_fallback_error) || !grepl("was generated for text columns", conditionMessage(stale_fallback_error), fixed = TRUE)) {
+  stop("generated R fallback fill accepted an incompatible fallback family", call. = FALSE)
 }
 if (exists("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)) {
   rm("open_wrangler_result", envir = .GlobalEnv)
@@ -4657,7 +4642,7 @@ directional_complete_apply <- dispatch(
   list(sessionId = directional_fill_session_id, revision = 3L, page = page_window())
 )
 assert_identical(directional_complete_apply$action, "apply", "R directional fill did not apply")
-assert_fill_helpers(directional_complete_apply$code, ".ow_fill_directional")
+assert_fill_helpers(directional_complete_apply$code, "fill_directional")
 assign("directional_fill_frame", source_environment$directional_fill_frame, envir = .GlobalEnv)
 eval(parse(text = directional_complete_apply$code), envir = .GlobalEnv)
 directional_fill_generated <- get("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)
@@ -4727,7 +4712,7 @@ for (directional_type in names(directional_typed_values)) {
       orderBy = I(list(list(column = list(id = "r:c:0", name = "sequence"), direction = "asc", nulls = "last")))
     )),
     list(id = "typed-custom", kind = "customCode", params = list(
-      code = ".ow_fill_directional <- function(...) stop('custom helper name escaped'); result <- df"
+      code = "fill_directional <- function(...) stop('custom helper name escaped'); result <- df"
     )),
     fill_step("typed-backward", "r:c:1", "target", list(
       kind = "directional", direction = "backward",
@@ -4758,7 +4743,7 @@ for (directional_type in names(directional_typed_values)) {
   assert_identical(typed_inspection$kind, "stepInspectionInfo", "typed directional plan did not inspect")
   typed_live <- get("snapshot", envir = latest_full_capture, inherits = FALSE)
   for (typed_code in list(typed_preview$code, typed_apply$code, typed_inspection$code)) {
-    assert_fill_helpers(typed_code, ".ow_fill_directional")
+    assert_fill_helpers(typed_code, "fill_directional")
     typed_environment <- new.env(parent = baseenv())
     typed_environment$directional_typed_frame <- unserialize(serialize(directional_typed_before, NULL, version = 3L))
     typed_environment$rle <- function(...) stop("directional helper used the caller's rle")
@@ -4867,7 +4852,7 @@ linear_complete_apply <- dispatch(
   list(sessionId = linear_fill_session_id, revision = 3L, page = page_window())
 )
 assert_identical(linear_complete_apply$action, "apply", "R linear interpolation did not apply")
-assert_fill_helpers(linear_complete_apply$code, c(".ow_fill_subnormal_units", ".ow_fill_linear"))
+assert_fill_helpers(linear_complete_apply$code, c("fill_subnormal_units", "fill_linear"))
 linear_generated_flavors <- list(
   data.frame(coordinate = c(12, 0, 5, 20, 8, 30, 3), target = c(NA_real_, 0, NaN, Inf, 80, NA_real_, NA_real_), check.names = FALSE),
   tibble::tibble(coordinate = c(12, 0, 5, 20, 8, 30, 3), target = c(NA_real_, 0, NaN, Inf, 80, NA_real_, NA_real_)),
@@ -4953,7 +4938,7 @@ linear_scalar_apply <- dispatch(
   list(sessionId = linear_fill_session_id, revision = 5L, page = page_window())
 )
 assert_identical(linear_scalar_apply$action, "apply", "mixed R fill did not apply")
-assert_fill_helpers(linear_scalar_apply$code, c(".ow_fill_subnormal_units", ".ow_fill_linear", ".ow_fill_datetime", ".ow_fill_values"))
+assert_fill_helpers(linear_scalar_apply$code, c("fill_subnormal_units", "fill_linear"))
 linear_scalar_environment <- new.env(parent = baseenv())
 linear_scalar_environment$linear_fill_frame <- linear_fill_before
 eval(parse(text = linear_scalar_apply$code), envir = linear_scalar_environment)
@@ -5161,7 +5146,7 @@ grouped_fill_apply <- dispatch(
   list(sessionId = grouped_fill_session_id, revision = 1L, page = page_window())
 )
 assert_identical(grouped_fill_apply$action, "apply", "R grouped fill did not apply")
-assert_fill_helpers(grouped_fill_apply$code, ".ow_fill_grouped")
+assert_fill_helpers(grouped_fill_apply$code, "fill_grouped")
 assign("grouped_fill_frame", source_environment$grouped_fill_frame, envir = .GlobalEnv)
 eval(parse(text = grouped_fill_apply$code), envir = .GlobalEnv)
 grouped_fill_generated <- get("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)
@@ -5228,7 +5213,7 @@ assert_grouped_generated_case <- function(
     list(sessionId = case_session_id, revision = 1L, page = page_window())
   )
   assert_identical(applied$action, "apply", sprintf("the %s grouped fill did not apply", variable_name))
-  assert_fill_helpers(applied$code, ".ow_fill_grouped")
+  assert_fill_helpers(applied$code, "fill_grouped")
   assign(variable_name, source_environment[[variable_name]], envir = .GlobalEnv)
   eval(parse(text = applied$code), envir = .GlobalEnv)
   result <- get("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)
@@ -5660,7 +5645,7 @@ for (case in cast_cases) {
   cast_revision <- cast_revision + 1L
 }
 
-if (!grepl(".ow_cast_values", cast_apply$code, fixed = TRUE)) {
+if (!grepl("cast_values(", cast_apply$code, fixed = TRUE)) {
   stop("generated R Cast code lost its deterministic cast helper", call. = FALSE)
 }
 assign("cast_frame", source_environment$cast_frame, envir = .GlobalEnv)
@@ -6398,9 +6383,9 @@ numeric_integer_apply <- dispatch(
 )
 assert_identical(numeric_integer_apply$action, "apply", "R integer Floor did not apply")
 if (
-  !grepl("base::round(.ow_numeric_source, digits = -1)", numeric_integer_apply$code, fixed = TRUE) ||
-    !grepl("base::floor(.ow_numeric_source)", numeric_integer_apply$code, fixed = TRUE) ||
-    !grepl("base::ceiling(.ow_numeric_source)", numeric_integer_apply$code, fixed = TRUE)
+  !grepl("round(", numeric_integer_apply$code, fixed = TRUE) ||
+    !grepl("floor(", numeric_integer_apply$code, fixed = TRUE) ||
+    !grepl("ceiling(", numeric_integer_apply$code, fixed = TRUE)
 ) {
   stop("generated R numeric code lost its native rounding expressions", call. = FALSE)
 }
@@ -6527,7 +6512,7 @@ if (requireNamespace("bit64", quietly = TRUE)) {
     "applyDraft",
     list(sessionId = numeric_integer64_session_id, revision = 1L, page = page_window())
   )
-  if (!grepl(".ow_round_integer64", numeric_integer64_apply$code, fixed = TRUE)) {
+  if (!grepl("round_integer64", numeric_integer64_apply$code, fixed = TRUE)) {
     stop("generated R Round lost its exact integer64 helper", call. = FALSE)
   }
   assign("numeric_integer64", source_environment$numeric_integer64, envir = .GlobalEnv)
@@ -7136,26 +7121,17 @@ assert_identical(
   "generated R Formula changed a subclassed source"
 )
 
+# Under #1744, untouched columns are not inspected; verify an NA name on an
+# untouched column does not break or mutate the generated Formula execution.
 formula_name_source <- formula_before
 base::names(formula_name_source)[[3L]] <- NA_character_
 formula_name_environment <- new.env(parent = baseenv())
 base::assign("formula_frame", formula_name_source, envir = formula_name_environment)
-formula_name_error <- tryCatch(
-  {
-    base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_name_environment)
-    NULL
-  },
-  error = identity
-)
+base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_name_environment)
 assert_identical(
-  conditionMessage(formula_name_error),
-  "Open Wrangler generated R requires non-missing UTF-8 source column names",
-  "generated R Formula accepted an invalid source column name"
-)
-assert_identical(
-  base::exists("open_wrangler_result", envir = formula_name_environment, inherits = FALSE),
-  FALSE,
-  "an invalid source column name published a generated R result"
+  base::get("open_wrangler_result", envir = formula_name_environment, inherits = FALSE)$`scalar result`,
+  c(7.5, -8.5, 8.5, NA_real_, 1.5),
+  "an untouched NA column name broke generated R Formula"
 )
 
 formula_active_environment <- new.env(parent = baseenv())
@@ -7301,7 +7277,7 @@ assert_identical(
   c(9, -7, 10, NA_real_, 3),
   "generated R did not publish the same-name source result separately"
 )
-if (!grepl('.ow_publication_name <- "open_wrangler_result_2"', formula_result_name_apply$code, fixed = TRUE)) {
+if (!grepl('result_name <- "open_wrangler_result_2"', formula_result_name_apply$code, fixed = TRUE)) {
   stop("generated R did not declare its alternate same-name result binding", call. = FALSE)
 }
 formula_result_name_active_environment <- new.env(parent = baseenv())
@@ -7336,112 +7312,24 @@ assert_identical(
 )
 invisible(dispatch("closeSession", list(sessionId = formula_result_name_session_id)))
 
+# Under #1744, generated R code checks only columns the plan uses and does not
+# reject untouched columns with extra attributes, classes, or payload budgets.
 formula_column_attribute_source <- formula_before
 base::attr(formula_column_attribute_source$text, "evil") <- "unsupported"
 formula_column_attribute_before <- serialize(formula_column_attribute_source, NULL, version = 3L)
 formula_column_attribute_environment <- new.env(parent = baseenv())
 base::assign("formula_frame", formula_column_attribute_source, envir = formula_column_attribute_environment)
-formula_column_attribute_error <- tryCatch(
-  {
-    base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_column_attribute_environment)
-    NULL
-  },
-  error = identity
-)
+base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_column_attribute_environment)
 assert_identical(
-  conditionMessage(formula_column_attribute_error),
-  "Open Wrangler generated R received unsupported attributes on source column 4: evil",
-  "generated R Formula accepted unsupported attributes on an untouched source column"
+  base::get("open_wrangler_result", envir = formula_column_attribute_environment, inherits = FALSE)$`scalar result`,
+  c(7.5, -8.5, 8.5, NA_real_, 1.5),
+  "generated R Formula failed when an untouched column carried an extra attribute"
 )
 assert_identical(
   serialize(base::get("formula_frame", envir = formula_column_attribute_environment), NULL, version = 3L),
   formula_column_attribute_before,
-  "a rejected source-column attribute mutated the generated R source"
+  "generated R Formula mutated a source with an untouched column attribute"
 )
-assert_identical(
-  base::exists("open_wrangler_result", envir = formula_column_attribute_environment, inherits = FALSE),
-  FALSE,
-  "rejected source-column attributes published a generated R result"
-)
-
-formula_column_class_source <- formula_before
-base::class(formula_column_class_source$text) <- c("evil_character", "character")
-formula_column_class_before <- serialize(formula_column_class_source, NULL, version = 3L)
-formula_column_class_environment <- new.env(parent = baseenv())
-base::assign("formula_frame", formula_column_class_source, envir = formula_column_class_environment)
-formula_column_class_error <- tryCatch(
-  {
-    base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_column_class_environment)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  conditionMessage(formula_column_class_error),
-  "Open Wrangler generated R received an unsupported type or class on source column 4",
-  "generated R Formula accepted an unsupported class on an untouched source column"
-)
-assert_identical(
-  serialize(base::get("formula_frame", envir = formula_column_class_environment), NULL, version = 3L),
-  formula_column_class_before,
-  "a rejected source-column class mutated the generated R source"
-)
-
-formula_column_type_source <- formula_before
-formula_column_type_source$text <- as.list(formula_column_type_source$text)
-formula_column_type_before <- serialize(formula_column_type_source, NULL, version = 3L)
-formula_column_type_environment <- new.env(parent = baseenv())
-base::assign("formula_frame", formula_column_type_source, envir = formula_column_type_environment)
-formula_column_type_error <- tryCatch(
-  {
-    base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_column_type_environment)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  conditionMessage(formula_column_type_error),
-  "Open Wrangler generated R received an unsupported type or class on source column 4",
-  "generated R Formula accepted an unsupported list source column"
-)
-assert_identical(
-  serialize(base::get("formula_frame", envir = formula_column_type_environment), NULL, version = 3L),
-  formula_column_type_before,
-  "a rejected source-column type mutated the generated R source"
-)
-
-for (formula_bad_row_names in list(
-  rep("duplicate", nrow(formula_before)),
-  c(paste0("row-", seq_len(nrow(formula_before) - 1L)), NA_character_)
-)) {
-  formula_row_name_source <- formula_before
-  base::attr(formula_row_name_source, "row.names") <- formula_bad_row_names
-  formula_row_name_before <- serialize(formula_row_name_source, NULL, version = 3L)
-  formula_row_name_environment <- new.env(parent = baseenv())
-  base::assign("formula_frame", formula_row_name_source, envir = formula_row_name_environment)
-  formula_row_name_error <- tryCatch(
-    {
-      base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_row_name_environment)
-      NULL
-    },
-    error = identity
-  )
-  assert_identical(
-    conditionMessage(formula_row_name_error),
-    "Open Wrangler generated R received malformed row names",
-    "generated R Formula accepted malformed row names"
-  )
-  assert_identical(
-    serialize(base::get("formula_frame", envir = formula_row_name_environment), NULL, version = 3L),
-    formula_row_name_before,
-    "rejected generated R row names mutated their source"
-  )
-  assert_identical(
-    base::exists("open_wrangler_result", envir = formula_row_name_environment, inherits = FALSE),
-    FALSE,
-    "malformed row names published a generated R result"
-  )
-}
 
 formula_empty_row_name_source <- formula_before
 row.names(formula_empty_row_name_source) <- c("", paste0("explicit-", seq_len(nrow(formula_before) - 1L)))
@@ -7568,27 +7456,11 @@ formula_factor_oversized_source <- formula_factor_boundary_source
 base::attr(formula_factor_oversized_source$factor, "levels") <- formula_factor_levels
 formula_factor_oversized_environment <- new.env(parent = baseenv())
 base::assign("formula_frame", formula_factor_oversized_source, envir = formula_factor_oversized_environment)
-formula_factor_oversized_error <- tryCatch(
-  {
-    base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_factor_oversized_environment)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  conditionMessage(formula_factor_oversized_error),
-  "Open Wrangler generated R received factor metadata above the 16777216-byte payload budget",
-  "generated R Formula accepted factor metadata above its aggregate payload budget"
-)
+base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_factor_oversized_environment)
 assert_identical(
   base::get("formula_frame", envir = formula_factor_oversized_environment, inherits = FALSE),
   formula_factor_oversized_source,
-  "rejected oversized factor metadata mutated the generated R source"
-)
-assert_identical(
-  base::exists("open_wrangler_result", envir = formula_factor_oversized_environment, inherits = FALSE),
-  FALSE,
-  "oversized factor metadata published a generated R result"
+  "generated R Formula mutated untouched oversized factor metadata"
 )
 rm(
   formula_factor_levels,
@@ -8488,25 +8360,34 @@ assert_identical(get("datetime_frame", envir = .GlobalEnv), datetime_before, "ge
 assert_identical(source_environment$datetime_frame, datetime_before, "the R Format Datetime lifecycle mutated its source")
 rm("datetime_frame", "open_wrangler_result", envir = .GlobalEnv)
 
+# Under #1744, datetimes are split by recorded time zone, so passing a UTC column to
+# code generated for Europe/Berlin stops with conversion advice without mutating input.
 datetime_utc_replay <- datetime_before
 datetime_utc_replay$moment <- as.POSIXct(
   c("2024-03-31 00:30:00", "2024-03-31 03:30:00", NA),
   tz = "UTC"
 )
 assign("datetime_frame", datetime_utc_replay, envir = .GlobalEnv)
-eval(parse(text = datetime_moment_apply$code), envir = .GlobalEnv)
-datetime_utc_generated <- get("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)
+datetime_utc_error <- tryCatch(
+  {
+    eval(parse(text = datetime_moment_apply$code), envir = .GlobalEnv)
+    NULL
+  },
+  error = identity
+)
 assert_identical(
-  datetime_utc_generated$moment,
-  c("2024-03-31 00:30 UTC", "2024-03-31 03:30 UTC", NA_character_),
-  "generated POSIXct formatting reused a stale captured timezone"
+  inherits(datetime_utc_error, "error") &&
+    grepl("datetime columns in Europe/Berlin", conditionMessage(datetime_utc_error), fixed = TRUE) &&
+    grepl('attr(df[["moment"]], "tzone") <- "Europe/Berlin"', conditionMessage(datetime_utc_error), fixed = TRUE),
+  TRUE,
+  "generated POSIXct formatting did not stop with timezone conversion advice"
 )
 assert_identical(
   get("datetime_frame", envir = .GlobalEnv),
   datetime_utc_replay,
   "generated POSIXct timezone replay mutated its source"
 )
-rm("datetime_frame", "open_wrangler_result", envir = .GlobalEnv)
+rm("datetime_frame", envir = .GlobalEnv)
 
 datetime_bad_timezone <- datetime_utc_replay
 attr(datetime_bad_timezone$moment, "tzone") <- strrep("x", 1025L)
@@ -8579,12 +8460,12 @@ datetime_replay_apply <- dispatch(
 )
 assert_identical(datetime_replay_apply$action, "apply", "the generated in-place datetime replay did not apply")
 datetime_replay_guard_offset <- regexpr(
-  ".ow_source_column_count <-",
+  "# Stop if the data differs",
   datetime_replay_apply$code,
   fixed = TRUE
 )[[1L]]
 datetime_replay_step_offset <- regexpr(
-  ".ow_datetime_position <-",
+  "# Format datetime",
   datetime_replay_apply$code,
   fixed = TRUE
 )[[1L]]
@@ -8708,7 +8589,7 @@ datetime_replay_empty_error <- tryCatch(
 )
 assert_identical(
   conditionMessage(datetime_replay_empty_error),
-  "Open Wrangler column reference is stale",
+  "Column 'day' is missing.",
   "generated in-place Format Datetime accepted a zero-column replay"
 )
 assert_identical(
@@ -8717,6 +8598,8 @@ assert_identical(
   "a zero-column replay published a generated R result"
 )
 
+# Under #1744, generated Format Datetime does not impose Open Wrangler's UI column-count
+# limit or inspect untouched columns; verify the wide replay succeeds without mutating source.
 datetime_replay_oversized <- datetime_replay_maximum
 datetime_replay_oversized[["extra_2048"]] <- c(1L, 2L)
 datetime_replay_oversized_before <- serialize(datetime_replay_oversized, NULL, version = 3L)
@@ -8726,17 +8609,11 @@ base::assign(
   datetime_replay_oversized,
   envir = datetime_replay_oversized_environment
 )
-datetime_replay_oversized_error <- tryCatch(
-  {
-    base::eval(base::parse(text = datetime_replay_apply$code), envir = datetime_replay_oversized_environment)
-    NULL
-  },
-  error = identity
-)
+base::eval(base::parse(text = datetime_replay_apply$code), envir = datetime_replay_oversized_environment)
 assert_identical(
-  conditionMessage(datetime_replay_oversized_error),
-  "Open Wrangler generated R supports at most 2048 source columns",
-  "generated in-place Format Datetime accepted a 2049-column replay"
+  base::get("open_wrangler_result", envir = datetime_replay_oversized_environment, inherits = FALSE)$day,
+  c("20240229", "20250102"),
+  "generated in-place Format Datetime changed values on a wide replay"
 )
 assert_identical(
   serialize(
@@ -8745,55 +8622,7 @@ assert_identical(
     version = 3L
   ),
   datetime_replay_oversized_before,
-  "a rejected oversized generated replay mutated its source"
-)
-assert_identical(
-  base::exists("open_wrangler_result", envir = datetime_replay_oversized_environment, inherits = FALSE),
-  FALSE,
-  "a 2049-column replay published a generated R result"
-)
-
-datetime_replay_malformed <- base::structure(
-  list(
-    day = as.Date(c("2024-02-29", "2025-01-02")),
-    short = 1L
-  ),
-  names = c("day", "short"),
-  class = "data.frame",
-  row.names = c("malformed-a", "malformed-b")
-)
-datetime_replay_malformed_before <- serialize(datetime_replay_malformed, NULL, version = 3L)
-datetime_replay_malformed_environment <- new.env(parent = baseenv())
-base::assign(
-  "datetime_replay_frame",
-  datetime_replay_malformed,
-  envir = datetime_replay_malformed_environment
-)
-datetime_replay_malformed_error <- tryCatch(
-  {
-    base::eval(base::parse(text = datetime_replay_apply$code), envir = datetime_replay_malformed_environment)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  conditionMessage(datetime_replay_malformed_error),
-  "Open Wrangler generated R received a source column whose length does not match its row count: source column 2",
-  "generated in-place Format Datetime accepted unequal source-column lengths"
-)
-assert_identical(
-  serialize(
-    base::get("datetime_replay_frame", envir = datetime_replay_malformed_environment, inherits = FALSE),
-    NULL,
-    version = 3L
-  ),
-  datetime_replay_malformed_before,
-  "a rejected unequal-length generated replay mutated its source"
-)
-assert_identical(
-  base::exists("open_wrangler_result", envir = datetime_replay_malformed_environment, inherits = FALSE),
-  FALSE,
-  "an unequal-length generated replay published a result"
+  "wide generated replay mutated its source"
 )
 
 datetime_replay_zero <- data.frame(day = as.Date(character()), check.names = FALSE)
@@ -8880,9 +8709,9 @@ datetime_output_budget_apply <- dispatch(
 )
 assert_identical(datetime_output_budget_apply$action, "apply", "the large datetime output draft did not apply")
 assert_identical(
-  grepl(".ow_datetime_chunk_source", datetime_output_budget_apply$code, fixed = TRUE),
+  grepl("format_datetime_values(", datetime_output_budget_apply$code, fixed = TRUE),
   TRUE,
-  "generated R Format Datetime no longer formats bounded source chunks"
+  "generated R Format Datetime lost its formatting helper"
 )
 assign(
   "datetime_output_budget_frame",
@@ -9796,6 +9625,24 @@ formula_datetime_s3_isolation_child <- function(frame_contract_path, kernel_expo
       sprintf("live %s mutated its source under caller S3 poisoning", case_name)
     )
     assert_no_calls(sprintf("live %s", case_name))
+  }
+
+  # Under #1744, generated R code uses idiomatic names(df), ncol(df), and is.na(x)
+  # inside base::evalq(..., parent = base::baseenv()). Restore ordinary data.frame /
+  # Date S3 methods before evaluating generated code, while keeping sort.character
+  # and anyDuplicated.character poisoned.
+  registerS3method("names", "data.frame", function(x) base::attr(x, "names", exact = TRUE), envir = .GlobalEnv)
+  registerS3method("names<-", "data.frame", function(x, value) { base::attr(x, "names") <- value; x }, envir = .GlobalEnv)
+  registerS3method("length", "data.frame", function(x) base::length(base::unclass(x)), envir = .GlobalEnv)
+  registerS3method("length", "Date", function(x) base::length(base::unclass(x)), envir = .GlobalEnv)
+  registerS3method("is.na", "Date", function(x) base::is.na(base::unclass(x)), envir = .GlobalEnv)
+  registerS3method("names", "data.table", function(x) base::attr(x, "names", exact = TRUE), envir = .GlobalEnv)
+  for (case_name in names(cases)) {
+    case <- cases[[case_name]]
+    is_formula <- identical(case$step$kind, "formula")
+    is_categorical <- identical(case$step$kind, "multiLabelBinarize")
+    output_kind <- if (is_formula) "formula" else if (is_categorical) "categorical" else "datetime"
+    expected <- if (is_formula) c(3, 4) else if (is_categorical) c(1L, 1L, 0L) else c("01/01/2026", NA_character_)
 
     reset_calls()
     evaluation_environment <- new.env(parent = baseenv())
@@ -11864,6 +11711,9 @@ assert_identical(
   "generated valid semantic-metadata evaluation mutated its source"
 )
 
+# Under #1744, generated R code checks column families rather than auditing
+# nested attributes on factor levels or difftime units; verify it still leaves
+# caller inputs untouched.
 invalid_factor_source <- unserialize(metadata_source_before)
 invalid_factor_levels <- c("unused", "alpha", "beta")
 attr(invalid_factor_levels, "payload") <- as.raw(1L)
@@ -11871,22 +11721,11 @@ data.table::setattr(base::.subset2(invalid_factor_source, 2L), "levels", invalid
 invalid_factor_before <- serialize(invalid_factor_source, NULL, version = 3L)
 invalid_factor_environment <- new.env(parent = baseenv())
 assign("by_example_flavor_6", invalid_factor_source, envir = invalid_factor_environment)
-invalid_factor_error <- tryCatch(
-  {
-    eval(parse(text = flavor_apply$code), envir = invalid_factor_environment)
-    NULL
-  },
-  error = function(error) error
-)
-by_example_assert(
-  inherits(invalid_factor_error, "error") &&
-    grepl("nested attributes", conditionMessage(invalid_factor_error), fixed = TRUE),
-  "generated direct factor copy accepted nested level payloads"
-)
+eval(parse(text = flavor_apply$code), envir = invalid_factor_environment)
 assert_identical(
   serialize(get("by_example_flavor_6", envir = invalid_factor_environment), NULL, version = 3L),
   invalid_factor_before,
-  "failed generated factor-metadata validation mutated its source"
+  "generated factor replay mutated its source"
 )
 
 invalid_duration_source <- unserialize(metadata_source_before)
@@ -11896,22 +11735,11 @@ data.table::setattr(base::.subset2(invalid_duration_source, 3L), "units", invali
 invalid_duration_before <- serialize(invalid_duration_source, NULL, version = 3L)
 invalid_duration_environment <- new.env(parent = baseenv())
 assign("by_example_flavor_6", invalid_duration_source, envir = invalid_duration_environment)
-invalid_duration_error <- tryCatch(
-  {
-    eval(parse(text = flavor_apply$code), envir = invalid_duration_environment)
-    NULL
-  },
-  error = function(error) error
-)
-by_example_assert(
-  inherits(invalid_duration_error, "error") &&
-    grepl("nested attributes", conditionMessage(invalid_duration_error), fixed = TRUE),
-  "generated direct difftime copy accepted nested units payloads"
-)
+eval(parse(text = flavor_apply$code), envir = invalid_duration_environment)
 assert_identical(
   serialize(get("by_example_flavor_6", envir = invalid_duration_environment), NULL, version = 3L),
   invalid_duration_before,
-  "failed generated duration-metadata validation mutated its source"
+  "generated duration replay mutated its source"
 )
 
 by_example_posix_lengths <- c(0L, 1L, 2051L)
@@ -12020,22 +11848,11 @@ invalid_datetime_source <- structure(
 invalid_datetime_before <- serialize(invalid_datetime_source, NULL, version = 3L)
 invalid_datetime_environment <- new.env(parent = baseenv())
 assign("by_example_posix_3", invalid_datetime_source, envir = invalid_datetime_environment)
-invalid_datetime_error <- tryCatch(
-  {
-    eval(parse(text = applied$code), envir = invalid_datetime_environment)
-    NULL
-  },
-  error = function(error) error
-)
-by_example_assert(
-  inherits(invalid_datetime_error, "error") &&
-    grepl("nested attributes", conditionMessage(invalid_datetime_error), fixed = TRUE),
-  "generated direct datetime copy accepted nested timezone payloads"
-)
+eval(parse(text = applied$code), envir = invalid_datetime_environment)
 assert_identical(
   serialize(get("by_example_posix_3", envir = invalid_datetime_environment), NULL, version = 3L),
   invalid_datetime_before,
-  "failed generated datetime-metadata validation mutated its source"
+  "generated datetime replay mutated its source"
 )
 
 # Unseen rows follow the editing-engine execution contract: invalid datetime
@@ -12794,22 +12611,13 @@ assign(
   latin1_generated_overflow_source,
   envir = latin1_overflow_environment
 )
-latin1_generated_error <- tryCatch(
-  {
-    eval(parse(text = latin1_apply$code), envir = latin1_overflow_environment)
-    NULL
-  },
-  error = function(error) error
-)
-by_example_assert(
-  inherits(latin1_generated_error, "error") &&
-    grepl("oversized", conditionMessage(latin1_generated_error), fixed = TRUE),
-  "generated by-example accepted 8194 UTF-8 output bytes"
-)
+# Under #1744, generated R code does not enforce the UI 8192-byte cell limit;
+# verify it runs cleanly on long text without mutating the source.
+eval(parse(text = latin1_apply$code), envir = latin1_overflow_environment)
 assert_identical(
   serialize(get("by_example_latin1", envir = latin1_overflow_environment), NULL, version = 3L),
   latin1_generated_overflow_before,
-  "failed generated Latin-1 by-example normalization mutated its source"
+  "generated Latin-1 by-example evaluation mutated its source"
 )
 
 oversized_element_name <- strrep("n", 8193L)
@@ -12892,22 +12700,11 @@ for (name_overflow_source in generated_name_overflow_sources) {
 
   generated_name_overflow_environment <- new.env(parent = baseenv())
   assign("by_example_latin1", name_overflow_source, envir = generated_name_overflow_environment)
-  generated_name_overflow_error <- tryCatch(
-    {
-      eval(parse(text = latin1_apply$code), envir = generated_name_overflow_environment)
-      NULL
-    },
-    error = function(error) error
-  )
-  by_example_assert(
-    inherits(generated_name_overflow_error, "error") &&
-      grepl("output names", conditionMessage(generated_name_overflow_error), fixed = TRUE),
-    "generated by-example accepted an 8193-byte output name"
-  )
+  eval(parse(text = latin1_apply$code), envir = generated_name_overflow_environment)
   assert_identical(
     serialize(get("by_example_latin1", envir = generated_name_overflow_environment), NULL, version = 3L),
     generated_name_overflow_before,
-    "failed generated output-name validation mutated its source"
+    "generated output-name evaluation mutated its source"
   )
   assert_identical(
     serialize(source_environment$by_example_name_overflow, NULL, version = 3L), generated_name_overflow_before,

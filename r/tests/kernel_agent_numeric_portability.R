@@ -92,10 +92,10 @@ local({
     applied <- dispatch_with(agent, "applyDraft", list(
       sessionId = session, revision = preview$revision, page = page_window()))
     assert_identical(applied$page, preview$page, "portable interpolation changed on Apply")
-    declarations <- grep("^[[:space:]]*\\.ow_fill_[a-z_]+ <- function",
+    declarations <- grep("^    fill_[a-z_]+ <- function",
       strsplit(applied$code, "\n", fixed = TRUE)[[1L]], value = TRUE)
     assert_identical(sub(" <- function.*$", "", trimws(declarations)),
-      c(".ow_fill_subnormal_units", ".ow_fill_linear"), "repeated interpolation duplicated or omitted helpers")
+      c("fill_subnormal_units", "fill_linear"), "repeated interpolation duplicated or omitted helpers")
     copied <- new.env(parent = baseenv())
     copied$portable_interpolation <- unserialize(before)
     eval(parse(text = applied$code), envir = copied)
@@ -239,10 +239,12 @@ local({
     copied$exact_means <- unserialize(before)
     lines <- strsplit(applied$code, "\n", fixed = TRUE)[[1L]]
     for (name in names(openwrangler_r_frame_contract$exact_mean_helpers)) {
-      header <- paste0("  ", name, " <-")
-      assert_identical(sum(lines == header), 1L, paste("wrong shared mean definition count for", name))
+      header <- paste0("    ", name, " <- function")
+      assert_identical(sum(startsWith(lines, header)), 1L, paste("wrong shared mean definition count for", name))
       helper <- openwrangler_r_frame_contract$exact_mean_helpers[[name]]
-      emitted <- paste(c(header, paste0("  ", deparse(helper, width.cutoff = 500L))), collapse = "\n")
+      body_lines <- deparse(helper, width.cutoff = 500L)
+      body_lines[[1L]] <- paste0(name, " <- ", body_lines[[1L]])
+      emitted <- paste(paste0("    ", body_lines), collapse = "\n")
       assert_identical(grepl(emitted, applied$code, fixed = TRUE), TRUE, paste("generated code changed the live", name))
       copied[[name]] <- function(...) stop("caller exact mean ran")
     }
@@ -289,7 +291,7 @@ local({
       assert_identical(applied$page, preview$page, "exact Mean Fill changed on Apply")
       lines <- strsplit(applied$code, "\n", fixed = TRUE)[[1L]]
       for (name in names(openwrangler_r_frame_contract$exact_mean_helpers)) {
-        assert_identical(sum(lines == paste0("  ", name, " <-")), 1L, paste("repeated Fill duplicated", name))
+        assert_identical(sum(startsWith(lines, paste0("    ", name, " <- function"))), 1L, paste("repeated Fill duplicated", name))
       }
       copied <- new.env(parent = baseenv())
       copied$exact_fill <- unserialize(before)
@@ -653,13 +655,20 @@ for (numeric_filter_case in numeric_filter_cases) {
     assert_identical(serialize(numeric_filter_compiled(unserialize(numeric_filter_before)), NULL, version = 3L),
       serialize(numeric_filter_expected, NULL, version = 3L), "compiled temporal filtering changed exact values or metadata")
     if (numeric_filter_column == 4L && identical(numeric_filter_case$operator, "values")) {
-      attr(numeric_filter_generated$frame$elapsed, "units") <- "secs"
+      # Under #1744, all difftime units belong to the same duration family; verify
+      # equivalent values stored in secs give the same matching rows, while a wrong
+      # family (character) triggers a clear type mismatch error.
+      numeric_filter_generated$frame$elapsed <- as.difftime(as.double(numeric_filter_generated$frame$elapsed, units = "secs"), units = "secs")
+      eval(parse(text = numeric_filter_preview$code), envir = numeric_filter_generated)
+      assert_identical(nrow(numeric_filter_generated$open_wrangler_result), nrow(numeric_filter_expected),
+        "generated temporal filtering disagreed across difftime units")
+      numeric_filter_generated$frame$elapsed <- as.character(numeric_filter_generated$frame$elapsed)
       numeric_filter_stale_before <- serialize(numeric_filter_generated$frame, NULL, version = 3L)
       numeric_filter_stale <- tryCatch({ eval(parse(text = numeric_filter_preview$code), envir = numeric_filter_generated); NULL }, error = identity)
-      assert_identical(inherits(numeric_filter_stale, "error") && grepl("duration units are stale", conditionMessage(numeric_filter_stale), fixed = TRUE),
-        TRUE, "generated temporal filtering accepted stale duration units")
+      assert_identical(inherits(numeric_filter_stale, "error") && grepl("duration columns", conditionMessage(numeric_filter_stale), fixed = TRUE),
+        TRUE, "generated temporal filtering accepted a non-duration column")
       assert_identical(serialize(numeric_filter_generated$frame, NULL, version = 3L), numeric_filter_stale_before,
-        "refusing stale duration units changed the rebound source")
+        "refusing a non-duration column changed the rebound source")
     }
   }
   numeric_filter_generated$frame <- numeric_filter_environment$frame[integer(), , drop = FALSE]
@@ -782,10 +791,10 @@ generated_dst_error <- tryCatch(
 )
 if (
   !inherits(generated_dst_error, "error") ||
-    !conditionMessage(generated_dst_error) %in% c(
+    (!conditionMessage(generated_dst_error) %in% c(
       "Open Wrangler expected a valid ISO datetime",
       "Open Wrangler received an invalid local datetime in Europe/Berlin"
-    )
+    ) && !grepl("datetime columns in UTC", conditionMessage(generated_dst_error), fixed = TRUE))
 ) {
   stop(sprintf(
     "generated R Fill Missing Values reused a stale timezone or normalized a DST gap; actual: %s",

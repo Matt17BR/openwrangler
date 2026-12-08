@@ -4179,6 +4179,7 @@ openwrangler_r_kernel_agent <- local({
           position = fallback_position,
           oldName = fallback$name,
           semanticKind = fallback$semantics$kind,
+          timezone = fallback$semantics$timezone,
           clock = fallback$semantics$clock,
           precision = fallback$semantics$precision
         )
@@ -4296,6 +4297,7 @@ openwrangler_r_kernel_agent <- local({
       outputId = step$params$column$id,
       columnType = column$type,
       semanticKind = semantic_kind,
+      timezone = column$semantics$timezone,
       clock = column$semantics$clock,
       precision = column$semantics$precision,
       ordered = isTRUE(column$semantics$ordered),
@@ -6177,106 +6179,6 @@ openwrangler_r_kernel_agent <- local({
     )
   }
 
-  row_type_guard <- function(variable, specification) {
-    condition <- switch(
-      specification$semanticsKind,
-      factor = sprintf("is.factor(%s)", variable),
-      integer64 = sprintf("inherits(%s, \"integer64\")", variable),
-      datetime = sprintf("inherits(%s, \"POSIXct\")", variable),
-      clock_datetime = sprintf(".ow_clock_helpers$clock_is_column(%s)", variable),
-      date = sprintf("inherits(%s, \"Date\")", variable),
-      difftime = sprintf("inherits(%s, \"difftime\")", variable),
-      logical = sprintf("is.logical(%s)", variable),
-      integer = sprintf("is.integer(%s) && !is.factor(%s)", variable, variable),
-      double = sprintf(
-        "is.double(%s) && !inherits(%s, c(\"integer64\", \"POSIXct\", \"Date\", \"difftime\"))",
-        variable,
-        variable
-      ),
-      character = sprintf("is.character(%s)", variable),
-      abort("runtime_error", "Generated R code received an unsupported row-column type")
-    )
-    sprintf(
-      "  if (!(%s)) stop(\"Open Wrangler column type is stale\", call. = FALSE)",
-      condition
-    )
-  }
-
-  exact_formula_datetime_type_guard <- function(variable, specification) {
-    semantic_kind <- specification$semanticKind
-    if (is.null(semantic_kind)) semantic_kind <- specification$semanticsKind
-    expected <- switch(
-      semantic_kind,
-      integer = list(type = "integer", classes = "integer", attributes = character()),
-      double = list(type = "double", classes = "numeric", attributes = character()),
-      integer64 = list(type = "double", classes = "integer64", attributes = "class"),
-      date = list(type = "double", classes = "Date", attributes = "class"),
-      datetime = list(type = "double", classes = c("POSIXct", "POSIXt"), attributes = NULL),
-      abort("runtime_error", "Generated R code received an unsupported Formula or Format Datetime type")
-    )
-    c(
-      sprintf(
-        "  if (!identical(typeof(%s), %s) || !identical(class(%s), %s)) stop(\"Open Wrangler column type is stale\", call. = FALSE)",
-        variable,
-        r_string(expected$type),
-        variable,
-        r_character_vector(expected$classes)
-      ),
-      sprintf("  .ow_exact_attributes <- attributes(%s)", variable),
-      "  .ow_exact_attribute_names <- if (is.null(names(.ow_exact_attributes))) character() else names(.ow_exact_attributes)",
-      "  if (anyNA(.ow_exact_attribute_names) || any(.ow_exact_attribute_names == \"\") || base::anyDuplicated.default(.ow_exact_attribute_names)) stop(\"Open Wrangler column attributes are stale\", call. = FALSE)",
-      sprintf(
-        "  if (\"names\" %%in%% .ow_exact_attribute_names) { .ow_exact_column_names <- attr(%s, \"names\", exact = TRUE); if (!is.character(.ow_exact_column_names) || is.object(.ow_exact_column_names) || !is.null(attributes(.ow_exact_column_names)) || length(.ow_exact_column_names) != .ow_storage_length(%s)) stop(\"Open Wrangler column attributes are stale\", call. = FALSE) }",
-        variable,
-        variable
-      ),
-      "  .ow_exact_attribute_names <- base::sort.int(.ow_exact_attribute_names[.ow_exact_attribute_names != \"names\"], method = \"radix\")",
-      if (identical(semantic_kind, "datetime")) {
-        "  if (!identical(.ow_exact_attribute_names, \"class\") && !identical(.ow_exact_attribute_names, c(\"class\", \"tzone\"))) stop(\"Open Wrangler column attributes are stale\", call. = FALSE)"
-      } else {
-        sprintf(
-          "  if (!identical(.ow_exact_attribute_names, %s)) stop(\"Open Wrangler column attributes are stale\", call. = FALSE)",
-          r_character_vector(sort(expected$attributes))
-        )
-      }
-    )
-  }
-
-  row_column_lines <- function(specification, variable) {
-    lines <- c(
-      sprintf(
-        "  if (ncol(.ow_result) < %dL || !identical(names(.ow_result)[[%dL]], %s)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-        specification$position,
-        specification$position,
-        r_string(specification$name)
-      ),
-      sprintf("  %s <- .ow_result[[%dL]]", variable, specification$position),
-      row_type_guard(variable, specification)
-    )
-    if (identical(specification$semanticsKind, "difftime")) {
-      lines <- c(
-        lines,
-        sprintf(
-          "  if (!identical(attr(%s, \"units\", exact = TRUE), %s)) stop(\"Open Wrangler duration units are stale\", call. = FALSE)",
-          variable,
-          r_string(specification$units)
-        )
-      )
-    }
-    if (identical(specification$semanticsKind, "clock_datetime") && !is.null(specification$precision)) {
-      lines <- c(lines, clock_type_guard(variable, specification))
-    }
-    lines
-  }
-
-  clock_type_guard <- function(variable, specification) {
-    sprintf(
-      "  if (!identical(attr(%s, \"clock\", exact = TRUE), %dL) || !identical(attr(%s, \"precision\", exact = TRUE), %dL)) stop(\"Open Wrangler precise timestamp type, precision or timezone meaning is stale\", call. = FALSE)",
-      variable, if (identical(specification$clock, "naive")) 1L else 0L, variable,
-      switch(specification$precision, millisecond = 8L, microsecond = 9L, nanosecond = 10L)
-    )
-  }
-
   row_comparable <- function(variable, specification) {
     switch(
       specification$semanticsKind,
@@ -6326,312 +6228,6 @@ openwrangler_r_kernel_agent <- local({
       clock_datetime = r_character_vector(value_keys),
       factor = r_character_vector(value_keys),
       abort("runtime_error", "Generated R code received unsupported selected row values")
-    )
-  }
-
-  row_predicate_expression <- function(predicate, specification, variable, null_mask, nan_mask) {
-    operator <- predicate$operator
-    if (identical(operator, "isNull")) return(null_mask)
-    if (identical(operator, "isNotNull")) return(sprintf("!%s", null_mask))
-    if (identical(operator, "isNaN")) return(nan_mask)
-    if (identical(operator, "isNotNaN")) return(sprintf("!%s", nan_mask))
-    present <- sprintf("(!%s & !%s)", null_mask, nan_mask)
-    values <- row_comparable(variable, specification)
-    if (identical(specification$semanticsKind, "clock_datetime")) {
-      compare <- function(key, operation) sprintf(
-        "%s & .ow_clock_helpers$compare_integer_keys(ifelse(%s, %s, \"0\"), %s, %s)",
-        present, present, values, r_string(key), r_string(operation)
-      )
-      if (identical(operator, "between")) return(sprintf("(%s) & (%s)", compare(predicate$valueKey, "gte"), compare(predicate$secondValueKey, "lte")))
-      return(compare(predicate$valueKey, operator))
-    }
-    if (identical(specification$semanticsKind, "integer64")) {
-      # INT64_MIN is an admitted bound, but bit64 reserves its storage for missing values.
-      minimum <- "-9223372036854775808"
-      if (identical(operator, "between")) {
-        if (identical(predicate$secondValueKey, minimum)) return(sprintf("%s & FALSE", present))
-        if (identical(predicate$valueKey, minimum)) {
-          return(sprintf("%s & %s <= %s", present, values, row_target(predicate$secondValueKey, specification)))
-        }
-      } else if (identical(predicate$valueKey, minimum)) {
-        if (operator %in% c("notEquals", "gt", "gte")) return(present)
-        if (operator %in% c("equals", "lt", "lte")) return(sprintf("%s & FALSE", present))
-      }
-    }
-    if (identical(operator, "contains")) {
-      folded <- chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", predicate$valueKey)
-      return(sprintf(
-        "%s & grepl(%s, chartr(\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\", \"abcdefghijklmnopqrstuvwxyz\", as.character(%s)), fixed = TRUE)",
-        present,
-        r_string(folded),
-        variable
-      ))
-    }
-    if (identical(operator, "startsWith")) {
-      return(sprintf("%s & startsWith(as.character(%s), %s)", present, variable, r_string(predicate$valueKey)))
-    }
-    if (identical(operator, "endsWith")) {
-      return(sprintf("%s & endsWith(as.character(%s), %s)", present, variable, r_string(predicate$valueKey)))
-    }
-    comparison <- switch(
-      operator,
-      equals = "==",
-      notEquals = "!=",
-      gt = ">",
-      gte = ">=",
-      lt = "<",
-      lte = "<=",
-      between = NULL,
-      abort("runtime_error", "Generated R code received an unsupported row predicate")
-    )
-    if (identical(operator, "between")) {
-      return(sprintf(
-        "%s & %s >= %s & %s <= %s",
-        present,
-        values,
-        row_target(predicate$valueKey, specification),
-        values,
-        row_target(predicate$secondValueKey, specification)
-      ))
-    }
-    sprintf(
-      "%s & %s %s %s",
-      present,
-      values,
-      comparison,
-      row_target(predicate$valueKey, specification)
-    )
-  }
-
-  row_uses_character_keys <- function(filter) {
-    filter$semanticsKind %in% c("character", "factor") &&
-      (length(filter$valueFilter$selectedKeys) > 0L || any(vapply(filter$predicates, function(predicate) {
-        !predicate$operator %in% c("isNull", "isNotNull", "isNaN", "isNotNaN")
-      }, logical(1L))))
-  }
-
-  row_character_key_lines <- function(filter, variable, null_mask) {
-    if (!row_uses_character_keys(filter)) return(character())
-    if (identical(filter$semanticsKind, "factor")) return(c(
-      sprintf("  .ow_text_present <- seq_along(levels(%s))", variable),
-      sprintf("  attr(%s, \"levels\") <- .ow_text_helpers$profile(levels(%s), .ow_text_present)", variable, variable)
-    ))
-    c(
-      sprintf("  .ow_text_present <- which(!%s)", null_mask),
-      sprintf("  %s[.ow_text_present] <- .ow_text_helpers$profile(%s[.ow_text_present], .ow_text_present)", variable, variable)
-    )
-  }
-
-  row_filter_code_lines <- function(model) {
-    lines <- "  # Filter rows"
-    filter_masks <- character()
-    for (filter_index in seq_along(model$filters)) {
-      filter <- model$filters[[filter_index]]
-      variable <- sprintf(".ow_filter_column_%d", filter_index)
-      null_mask <- sprintf(".ow_filter_null_%d", filter_index)
-      nan_mask <- sprintf(".ow_filter_nan_%d", filter_index)
-      lines <- c(lines, row_column_lines(filter, variable))
-      if (identical(filter$semanticsKind, "double")) {
-        lines <- c(
-          lines,
-          sprintf("  %s <- is.nan(%s)", nan_mask, variable),
-          sprintf("  %s <- is.na(%s) & !%s", null_mask, variable, nan_mask)
-        )
-      } else {
-        lines <- c(
-          lines,
-          sprintf("  %s <- is.na(%s)", null_mask, variable),
-          sprintf("  %s <- rep(FALSE, length(%s))", nan_mask, variable)
-        )
-      }
-      lines <- c(lines, row_character_key_lines(filter, variable, null_mask))
-      conditions <- character()
-      value_filter <- filter$valueFilter
-      if (!is.null(value_filter) && (
-        length(value_filter$selectedKeys) > 0L ||
-          isTRUE(value_filter$includeNulls) ||
-          isTRUE(value_filter$includeNaN)
-      )) {
-        parts <- character()
-        if (length(value_filter$selectedKeys) > 0L) {
-          parts <- c(parts, sprintf(
-            "((!%s & !%s) & %s %%in%% %s)",
-            null_mask,
-            nan_mask,
-            row_comparable(variable, filter),
-            row_targets(value_filter$selectedKeys, filter)
-          ))
-        }
-        if (isTRUE(value_filter$includeNulls)) parts <- c(parts, null_mask)
-        if (isTRUE(value_filter$includeNaN)) parts <- c(parts, nan_mask)
-        conditions <- c(conditions, sprintf("(%s)", paste(parts, collapse = " | ")))
-      }
-      for (predicate in filter$predicates) {
-        conditions <- c(
-          conditions,
-          row_predicate_expression(predicate, filter, variable, null_mask, nan_mask)
-        )
-      }
-      if (length(conditions) > 0L) {
-        mask <- sprintf(".ow_filter_mask_%d", filter_index)
-        join <- if (identical(filter$logic, "or")) " | " else " & "
-        lines <- c(lines, sprintf("  %s <- (%s)", mask, paste(conditions, collapse = join)),
-          if (row_uses_character_keys(filter)) sprintf("  rm(.ow_text_present, %s)", variable))
-        filter_masks <- c(filter_masks, mask)
-      }
-    }
-    if (length(filter_masks) == 0L) {
-      return(c(lines, "  .ow_rows <- seq_len(nrow(.ow_result))"))
-    }
-    join <- if (identical(model$logic, "or")) " | " else " & "
-    c(
-      lines,
-      sprintf("  .ow_keep <- (%s)", paste(filter_masks, collapse = join)),
-      "  .ow_rows <- which(.ow_keep)"
-    )
-  }
-
-  row_sort_code_lines <- function(rules, initialize = TRUE, library = "base") {
-    lines <- if (isTRUE(initialize)) c("  # Sort rows", "  .ow_rows <- seq_len(nrow(.ow_result))") else "  # Sort filtered rows"
-    for (rule_index in rev(seq_along(rules))) {
-      rule <- rules[[rule_index]]
-      lines <- c(
-        lines,
-        row_column_lines(rule, ".ow_sort_column"),
-        "  .ow_sort_values <- .ow_sort_column[.ow_rows]",
-        "  .ow_sort_missing <- is.na(.ow_sort_values)",
-        if (!identical(library, "base")) sprintf(
-          "  .ow_rows <- .ow_rows[.ow_library_helpers$library_order(list(%s, .ow_sort_values), c(1L, %dL), .ow_library, .ow_exact_integer64_text)]",
-          if (identical(rule$nulls, "first")) "!.ow_sort_missing" else ".ow_sort_missing",
-          if (identical(rule$direction, "desc")) -1L else 1L
-        ) else c(
-          "  .ow_sort_present <- which(!.ow_sort_missing)",
-          sprintf(
-            "  .ow_sort_levels <- sort(unique(.ow_sort_values[.ow_sort_present]), decreasing = %s, na.last = NA, method = \"radix\")",
-            if (identical(rule$direction, "desc")) "TRUE" else "FALSE"
-          ),
-          "  .ow_sort_order <- base::order(match(.ow_sort_values[.ow_sort_present], .ow_sort_levels), method = \"radix\")",
-          "  .ow_sorted_rows <- .ow_rows[.ow_sort_present[.ow_sort_order]]",
-          sprintf(
-            "  .ow_rows <- %s",
-            if (identical(rule$nulls, "first")) {
-              "c(.ow_rows[.ow_sort_missing], .ow_sorted_rows)"
-            } else {
-              "c(.ow_sorted_rows, .ow_rows[.ow_sort_missing])"
-            }
-          )
-        )
-      )
-    }
-    lines
-  }
-
-  conditional_column_code_lines <- function(step) {
-    filter <- step$condition
-    predicate <- filter$predicates[[1L]]
-    nullary <- predicate$operator %in% c("isNull", "isNotNull", "isNaN", "isNotNaN")
-    text_result <- identical(step$resultType, "string")
-    missing_scalar <- if (text_result) "NA_character_" else "NA"
-    arm_text <- vapply(step$arms, function(value) {
-      if (is.null(value)) missing_scalar else if (text_result) r_string(value) else if (isTRUE(value)) "TRUE" else "FALSE"
-    }, character(1L), USE.NAMES = FALSE)
-    lines <- c(
-      if (identical(filter$semanticsKind, "integer64"))
-        "  if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for this condition\", call. = FALSE)" else character(),
-      row_column_lines(filter, ".ow_condition_column"),
-      if (identical(filter$semanticsKind, "double")) c(
-        "  .ow_condition_nan <- is.nan(.ow_condition_column)",
-        "  .ow_condition_null <- is.na(.ow_condition_column) & !.ow_condition_nan"
-      ) else c("  .ow_condition_nan <- rep.int(FALSE, length(.ow_condition_column))",
-        "  .ow_condition_null <- is.na(.ow_condition_column)"),
-      row_character_key_lines(filter, ".ow_condition_column", ".ow_condition_null"),
-      sprintf("  .ow_condition_match <- %s", row_predicate_expression(predicate, filter,
-        ".ow_condition_column", ".ow_condition_null", ".ow_condition_nan")),
-      sprintf("  .ow_condition_missing <- %s", if (nullary) "rep.int(FALSE, length(.ow_condition_column))" else ".ow_condition_null | .ow_condition_nan")
-    )
-    c(lines,
-      sprintf("  .ow_clone_values <- rep.int(%s, length(.ow_condition_column))", missing_scalar),
-      sprintf("  .ow_clone_values[.ow_condition_match & !.ow_condition_missing] <- %s", arm_text[[1L]]),
-      sprintf("  .ow_clone_values[!.ow_condition_match & !.ow_condition_missing] <- %s", arm_text[[2L]]),
-      sprintf("  .ow_clone_values[.ow_condition_missing] <- %s", arm_text[[3L]]),
-      if (row_uses_character_keys(filter)) "  rm(.ow_text_present, .ow_condition_column)"
-    )
-  }
-
-  row_step_code_lines <- function(step, library = "base") {
-    if (identical(step$kind, "sortRows")) {
-      lines <- row_sort_code_lines(step$rules, library = library)
-      sorted <- TRUE
-    } else {
-      lines <- row_filter_code_lines(step$filterModel)
-      sorted <- length(step$filterModel$sort) > 0L
-      if (sorted) lines <- c(lines, row_sort_code_lines(step$filterModel$sort, initialize = FALSE, library = library))
-    }
-    specifications <- if (identical(step$kind, "sortRows")) {
-      step$rules
-    } else {
-      c(step$filterModel$filters, step$filterModel$sort)
-    }
-    if (any(vapply(
-      specifications,
-      function(specification) identical(specification$semanticsKind, "integer64"),
-      logical(1L),
-      USE.NAMES = FALSE
-    ))) {
-      lines <- c(
-        "  if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for this row operation\", call. = FALSE)",
-        lines
-      )
-    }
-    c(
-      lines,
-      if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_rows(.ow_result, .ow_rows, .ow_library)" else "  .ow_result <- if (inherits(.ow_result, \"data.table\")) .ow_result[.ow_rows] else .ow_result[.ow_rows, , drop = FALSE]",
-      if (sorted) "  if (inherits(.ow_result, \"data.table\")) data.table::setkey(.ow_result, NULL)" else character()
-    )
-  }
-
-  row_reduction_code_lines <- function(step, library = "base") {
-    positions <- vapply(step$columns, `[[`, integer(1L), "position", USE.NAMES = FALSE)
-    names <- vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE)
-    position_code <- if (length(positions) == 0L) {
-      "integer()"
-    } else {
-      sprintf("c(%s)", paste(sprintf("%dL", positions), collapse = ", "))
-    }
-    name_code <- r_character_vector(names)
-    lines <- c(
-      sprintf("  # %s", if (identical(step$kind, "dropMissingRows")) "Drop missing rows" else "Drop duplicates"),
-      sprintf("  .ow_row_columns <- %s", position_code),
-      sprintf("  .ow_row_column_names <- %s", name_code),
-      "  if (any(.ow_row_columns > ncol(.ow_result)) || !identical(names(.ow_result)[.ow_row_columns], .ow_row_column_names)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)"
-    )
-    if (length(positions) == 0L) {
-      lines <- c(lines, "  .ow_rows <- seq_len(nrow(.ow_result))")
-    } else if (identical(step$kind, "dropMissingRows")) {
-      reducer <- if (identical(step$mode, "all")) "`|`" else "`&`"
-      lines <- c(
-        lines,
-        "  .ow_present <- lapply(.ow_row_columns, function(.ow_position) { .ow_column <- base::.subset2(.ow_result, .ow_position); if (base::is.list(.ow_column) && !base::inherits(.ow_column, \"clock_time_point\")) !base::vapply(base::unclass(.ow_column), base::is.null, base::logical(1L)) else !is.na(.ow_column) })",
-        sprintf("  .ow_keep <- Reduce(%s, .ow_present)", reducer),
-        "  .ow_rows <- which(.ow_keep)"
-      )
-    } else {
-      lines <- c(
-        lines,
-        "  .ow_compared <- if (inherits(.ow_result, \"data.table\")) .ow_result[, .ow_row_columns, with = FALSE] else .ow_result[.ow_row_columns]",
-        if (!identical(library, "base")) sprintf("  .ow_duplicate <- .ow_library_helpers$library_duplicates(.ow_compared, %s, .ow_library, .ow_exact_integer64_text)", r_string(step$mode)) else sprintf(
-          "  .ow_duplicate <- .ow_duplicate_row_mask(.ow_compared, %s, %s)",
-          r_string(step$mode),
-          if (any(vapply(step$columns, function(column) identical(column$semanticsKind, "integer64"), logical(1L)))) {
-            ".ow_exact_integer64_text"
-          } else "NULL"
-        ),
-        "  .ow_rows <- which(!.ow_duplicate)"
-      )
-    }
-    c(
-      lines,
-      if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_rows(.ow_result, .ow_rows, .ow_library)" else "  .ow_result <- if (inherits(.ow_result, \"data.table\")) .ow_result[.ow_rows] else .ow_result[.ow_rows, , drop = FALSE]"
     )
   }
 
@@ -8914,1890 +8510,2617 @@ openwrangler_r_kernel_agent <- local({
     )
   }
 
+  # Readable, type-checked R generated code compiler (docs/architecture.md)
+  r_step_titles <- c(
+    sortRows = "Sort rows",
+    filterRows = "Filter rows",
+    dropMissingRows = "Drop missing rows",
+    fillMissingValues = "Fill missing values",
+    dropDuplicates = "Drop duplicates",
+    markDuplicates = "Mark duplicates",
+    selectColumns = "Select columns",
+    dropColumns = "Drop columns",
+    renameColumn = "Rename column",
+    cloneColumn = "Clone column",
+    extractStructFields = "Extract Struct Fields",
+    explodeList = "Explode List",
+    castColumn = "Convert type",
+    formula = "Formula column",
+    conditionalColumn = "Conditional column",
+    textLength = "Text length",
+    oneHotEncode = "One-hot encode",
+    multiLabelBinarize = "Multi-label binarize",
+    findReplace = "Find and replace",
+    replaceMatches = "Replace matches",
+    stripText = "Strip text",
+    splitText = "Split text",
+    splitTextColumns = "Split text into columns",
+    extractRegexGroup = "Extract regex group",
+    capitalizeText = "Capitalize",
+    lowerText = "Lowercase",
+    upperText = "Uppercase",
+    denseRank = "Dense rank",
+    minMaxScale = "Min-max scale",
+    roundNumber = "Round",
+    floorNumber = "Floor",
+    ceilNumber = "Ceiling",
+    formatDatetime = "Format datetime",
+    pivotLonger = "Pivot longer",
+    pivotWider = "Pivot wider",
+    lookupColumns = "Look up columns",
+    groupBy = "Group and aggregate",
+    byExample = "Transform by example",
+    customCode = "Custom code"
+  )
+
+  r_family_from_kind <- function(kind) {
+    if (is.null(kind) || !is.character(kind) || length(kind) != 1L) return(NULL)
+    switch(
+      kind,
+      integer =, integer64 = "integer",
+      double = "float",
+      logical = "boolean",
+      character =, factor = "string",
+      date = "date",
+      datetime =, clock_datetime = "datetime",
+      difftime = "duration",
+      list = "list",
+      struct = "struct",
+      NULL
+    )
+  }
+
+  r_expected_columns <- function(family, tz = NULL) {
+    if (identical(family, "datetime")) {
+      if (!is.null(tz) && nzchar(tz)) return(sprintf("datetime columns in %s", tz))
+      return("datetime columns without a time zone")
+    }
+    if (identical(family, "string")) return("text columns")
+    sprintf("%s columns", family)
+  }
+
+  r_strip_two_spaces <- function(lines) {
+    split_lines <- unlist(strsplit(lines, "\n", fixed = TRUE), use.names = FALSE)
+    sub("^  ", "", split_lines)
+  }
+
+  r_sanitize_identifier_lines <- function(lines) {
+    lines <- gsub("(?<![A-Za-z0-9_])\\.ow_(next|in|for|if|else|repeat|while|function|break)(?![A-Za-z0-9_])", "\\1_val", lines, perl = TRUE)
+    gsub("(?<![A-Za-z0-9_])\\.ow_([A-Za-z0-9_]+)", "\\1", lines, perl = TRUE)
+  }
+
+  r_deparse_helper_lines <- function(fn, name, comment, renames = NULL) {
+    body <- deparse(fn, width.cutoff = 500L)
+    body[[1L]] <- paste0(name, " <- ", body[[1L]])
+    body <- r_sanitize_identifier_lines(body)
+    if (!is.null(renames)) {
+      for (old in names(renames)) {
+        body <- gsub(paste0("(?<![A-Za-z0-9_.])", old, "(?![A-Za-z0-9_.])"), renames[[old]], body, perl = TRUE)
+      }
+    }
+    c(paste0("# ", comment), body)
+  }
+
+  new_r_script <- function() {
+    env <- new.env(parent = emptyenv())
+    env$helpers <- list()
+    env$blocks <- list()
+    env$add_helper <- function(name, comment, lines) {
+      if (is.null(env$helpers[[name]])) {
+        env$helpers[[name]] <- c(paste0("# ", comment), lines)
+      }
+      invisible(NULL)
+    }
+    env$add_raw_helper <- function(name, lines) {
+      if (is.null(env$helpers[[name]])) {
+        out <- character()
+        for (line in lines) {
+          if (grepl("^[a-z][a-z0-9_]* <- function\\(", line, perl = TRUE)) {
+            if (length(out) == 0L || !grepl("^# ", out[[length(out)]], perl = TRUE)) {
+              fn_nm <- sub(" <- function\\(.*$", "", line)
+              out <- c(out, sprintf("# Helper %s for %s.", fn_nm, name))
+            }
+          }
+          out <- c(out, line)
+        }
+        env$helpers[[name]] <- out
+      }
+      invisible(NULL)
+    }
+    env$add_checks <- function(lines, after_custom_code = FALSE) {
+      if (length(lines) == 0L) return(invisible(NULL))
+      comment <- if (after_custom_code) {
+        "# Stop if the custom code changed columns the next steps use."
+      } else {
+        "# Stop if the data differs from the data this code was generated for."
+      }
+      env$blocks[[length(env$blocks) + 1L]] <- c(comment, lines)
+      invisible(NULL)
+    }
+    env$add_step <- function(kind, lines) {
+      if (length(lines) == 0L) return(invisible(NULL))
+      title <- unname(r_step_titles[[kind]])
+      if (is.null(title) || is.na(title)) title <- kind
+      env$blocks[[length(env$blocks) + 1L]] <- c(paste0("# ", title), lines)
+      invisible(NULL)
+    }
+    env$add_block <- function(lines) {
+      if (length(lines) == 0L) return(invisible(NULL))
+      env$blocks[[length(env$blocks) + 1L]] <- lines
+      invisible(NULL)
+    }
+    env$render <- function(variable_name, result_name, file_read_lines = NULL, preamble_lines = NULL) {
+      body <- character()
+      if (length(preamble_lines) > 0L) {
+        body <- c(body, paste0("    ", preamble_lines), "")
+      }
+      if (length(env$helpers) > 0L) {
+        for (h in env$helpers) {
+          body <- c(body, paste0("    ", h), "")
+        }
+      }
+      for (b in env$blocks) {
+        body <- c(body, paste0("    ", b), "")
+      }
+      body <- c(body, "    df")
+      source_lines <- if (is.null(file_read_lines)) {
+        c(
+          sprintf("  if (!exists(%s, envir = caller_env, inherits = FALSE)) stop(\"Open Wrangler source variable is unavailable\", call. = FALSE)", r_string(variable_name)),
+          sprintf("  if (bindingIsActive(%s, caller_env)) stop(\"Open Wrangler generated R does not accept an active source binding\", call. = FALSE)", r_string(variable_name)),
+          sprintf("  source_df <- get(%s, envir = caller_env, inherits = FALSE)", r_string(variable_name))
+        )
+      } else {
+        file_read_lines
+      }
+      paste(
+        c(
+          "base::evalq({",
+          "  clean_data <- function(df) {",
+          body,
+          "  }",
+          "",
+          sprintf("  result_name <- %s", r_string(result_name)),
+          "  if (exists(result_name, envir = caller_env, inherits = FALSE) && bindingIsActive(result_name, caller_env)) stop(\"Open Wrangler generated R does not accept an active result binding\", call. = FALSE)",
+          source_lines,
+          "  if (exists(result_name, envir = caller_env, inherits = FALSE) && bindingIsActive(result_name, caller_env)) stop(\"Open Wrangler generated R does not accept an active result binding\", call. = FALSE)",
+          "  result_df <- clean_data(source_df)",
+          "  if (exists(result_name, envir = caller_env, inherits = FALSE) && bindingIsActive(result_name, caller_env)) stop(\"Open Wrangler generated R does not accept an active result binding\", call. = FALSE)",
+          "  assign(result_name, result_df, envir = caller_env, inherits = FALSE)",
+          "  if (bindingIsActive(result_name, caller_env) || !identical(get(result_name, envir = caller_env, inherits = FALSE), result_df)) stop(\"Open Wrangler generated R could not verify its result binding\", call. = FALSE)",
+          "  invisible(result_df)",
+          "}, envir = base::list2env(",
+          "  base::list(caller_env = base::environment()),",
+          "  parent = base::baseenv()",
+          "))",
+          ""
+        ),
+        collapse = "\n"
+      )
+    }
+    env
+  }
+
+  r_add_type_error_helper <- function(script) {
+    script$add_helper(
+      "type_error",
+      "Build a clear stop message when a column family differs from the generated plan.",
+      c(
+        "type_error <- function(column, found, expected, advice = NULL) {",
+        "  detail <- if (is.null(advice)) \"Open the new data in Open Wrangler and generate the code again.\" else advice",
+        "  sprintf(\"Column '%s' is %s, but this code was generated for %s. %s\", column, found, expected, detail)",
+        "}"
+      )
+    )
+    script$add_helper(
+      "column_type_label",
+      "Describe an R column's runtime type for type-mismatch messages.",
+      c(
+        "column_type_label <- function(x) {",
+        "  if (inherits(x, \"POSIXct\")) {",
+        "    tz <- attr(x, \"tzone\", exact = TRUE)",
+        "    return(if (is.null(tz) || !nzchar(tz[[1L]])) \"POSIXct\" else sprintf(\"POSIXct (%s)\", tz[[1L]]))",
+        "  }",
+        "  paste(class(x), collapse = \"/\")",
+        "}"
+      )
+    )
+  }
+
+  r_add_family_helper <- function(script, family, tz = NULL) {
+    r_add_type_error_helper(script)
+    if (identical(family, "integer")) {
+      script$add_helper(
+        "is_integer_column",
+        "Return whether a column belongs to the R integer family (integer or integer64).",
+        c(
+          "is_integer_column <- function(x) {",
+          "  (is.integer(x) && !is.object(x)) || inherits(x, \"integer64\")",
+          "}"
+        )
+      )
+    } else if (identical(family, "float")) {
+      script$add_helper(
+        "is_float_column",
+        "Return whether a column belongs to the R floating-point family (double).",
+        c(
+          "is_float_column <- function(x) {",
+          "  is.double(x) && !is.object(x)",
+          "}"
+        )
+      )
+    } else if (identical(family, "boolean")) {
+      script$add_helper(
+        "is_boolean_column",
+        "Return whether a column belongs to the R boolean family (logical).",
+        c(
+          "is_boolean_column <- function(x) {",
+          "  is.logical(x) && !is.object(x)",
+          "}"
+        )
+      )
+    } else if (identical(family, "string")) {
+      script$add_helper(
+        "is_text_column",
+        "Return whether a column belongs to the R text family (character or factor).",
+        c(
+          "is_text_column <- function(x) {",
+          "  (is.character(x) && !is.object(x)) || is.factor(x)",
+          "}"
+        )
+      )
+    } else if (identical(family, "date")) {
+      script$add_helper(
+        "is_date_column",
+        "Return whether a column belongs to the R date family (Date).",
+        c(
+          "is_date_column <- function(x) {",
+          "  inherits(x, \"Date\")",
+          "}"
+        )
+      )
+    } else if (identical(family, "datetime")) {
+      script$add_helper(
+        "is_datetime_column",
+        "Return whether a column is a datetime with the recorded time zone.",
+        c(
+          "is_datetime_column <- function(x, tz = NULL) {",
+          "  expected <- if (is.null(tz) || !nzchar(tz)) \"\" else tz",
+          "  if (inherits(x, \"POSIXct\")) {",
+          "    actual <- attr(x, \"tzone\", exact = TRUE)",
+          "    actual <- if (is.null(actual) || length(actual) != 1L || is.na(actual)) \"\" else actual",
+          "    return(identical(actual, expected))",
+          "  }",
+          "  if (inherits(x, \"clock_time_point\")) {",
+          "    is_naive <- identical(attr(x, \"clock\", exact = TRUE), 1L)",
+          "    return(if (!nzchar(expected)) is_naive else (!is_naive && identical(expected, \"UTC\")))",
+          "  }",
+          "  FALSE",
+          "}"
+        )
+      )
+      if (!is.null(tz) && nzchar(tz)) {
+        script$add_helper(
+          "datetime_tz_advice",
+          "Suggest a one-line timezone conversion when a POSIXct column uses a different timezone.",
+          c(
+            "datetime_tz_advice <- function(column, x, expected_tz) {",
+            "  if (!inherits(x, \"POSIXct\")) return(NULL)",
+            "  actual <- attr(x, \"tzone\", exact = TRUE)",
+            "  if (is.null(actual) || length(actual) != 1L || is.na(actual) || !nzchar(actual)) return(NULL)",
+            "  sprintf(\"Convert '%s' to %s first, for example: attr(df[[%s]], \\\"tzone\\\") <- %s.\", column, expected_tz, deparse(column), deparse(expected_tz))",
+            "}"
+          )
+        )
+      }
+    } else if (identical(family, "duration")) {
+      script$add_helper(
+        "is_duration_column",
+        "Return whether a column belongs to the R duration family (difftime).",
+        c(
+          "is_duration_column <- function(x) {",
+          "  inherits(x, \"difftime\")",
+          "}"
+        )
+      )
+    } else if (identical(family, "list")) {
+      script$add_helper(
+        "is_list_column",
+        "Return whether a column belongs to the R list family.",
+        c(
+          "is_list_column <- function(x) {",
+          "  is.list(x) && !is.object(x)",
+          "}"
+        )
+      )
+    } else if (identical(family, "struct")) {
+      script$add_helper(
+        "is_struct_column",
+        "Return whether a column belongs to the R struct family.",
+        c(
+          "is_struct_column <- function(x) {",
+          "  is.data.frame(x) || (is.list(x) && !is.object(x))",
+          "}"
+        )
+      )
+    }
+  }
+
+  r_add_copy_frame_helper <- function(script, preserve_dt_names = FALSE, canonical_names = TRUE) {
+    dt_copy <- if (preserve_dt_names) {
+      c(
+        "    el_names <- lapply(seq_along(df), function(i) attr(.subset2(df, i), \"names\", exact = TRUE))",
+        "    cp <- data.table::copy(df)",
+        "    for (i in seq_along(el_names)) if (!is.null(el_names[[i]])) data.table::setattr(.subset2(cp, i), \"names\", el_names[[i]])",
+        "    cp"
+      )
+    } else {
+      "    data.table::copy(df)"
+    }
+    name_lines <- if (canonical_names) {
+      c(
+        "  raw_nms <- unclass(attr(out, \"names\", exact = TRUE))",
+        "  if (is.character(raw_nms)) { attributes(raw_nms) <- NULL; if (is_dt) data.table::setattr(out, \"names\", raw_nms) else attr(out, \"names\") <- enc2utf8(raw_nms) }",
+        "  if (is_dt && !is.null(attr(out, \"sorted\", exact = TRUE))) { sk <- unclass(attr(out, \"sorted\", exact = TRUE)); attributes(sk) <- NULL; data.table::setattr(out, \"sorted\", sk) }"
+      )
+    } else {
+      character()
+    }
+    script$add_helper(
+      "copy_frame",
+      "Copy the input data frame and normalize its flavor without modifying the caller's object.",
+      c(
+        "copy_frame <- function(df) {",
+        "  if (!is.data.frame(df)) stop(\"Open Wrangler expected an R dataframe\", call. = FALSE)",
+        "  if (inherits(df, \"indexed_frame\")) df <- collapse::unindex(df)",
+        "  is_dt <- inherits(df, \"data.table\")",
+        "  flavor <- if (is_dt) c(\"data.table\", \"data.frame\") else if (inherits(df, \"tbl_df\")) c(\"tbl_df\", \"tbl\", \"data.frame\") else \"data.frame\"",
+        "  out <- if (is_dt) {",
+        "    if (!requireNamespace(\"data.table\", quietly = TRUE)) stop(\"data.table is required\", call. = FALSE)",
+        dt_copy,
+        "  } else {",
+        "    unserialize(serialize(df, NULL, version = 3L))",
+        "  }",
+        "  keep <- c(\"names\", \"row.names\", \"class\", if (is_dt) c(\".internal.selfref\", \"sorted\"))",
+        "  attr_nms <- names(attributes(out))",
+        "  for (nm in attr_nms[!(attr_nms %in% keep)]) {",
+        "    if (is_dt) data.table::setattr(out, nm, NULL) else attr(out, nm) <- NULL",
+        "  }",
+        "  if (is_dt) data.table::setattr(out, \"class\", flavor) else class(out) <- flavor",
+        name_lines,
+        "  out",
+        "}"
+      )
+    )
+  }
+
+  r_add_restore_frame_helper <- function(script) {
+    script$add_helper(
+      "restore_frame",
+      "Restore the input data frame class, row names, and data.table key metadata.",
+      c(
+        "restore_frame <- function(out, template, rows = NULL, kept_names = NULL, renamed = NULL, assigned = NULL) {",
+        "  is_dt <- inherits(template, \"data.table\")",
+        "  is_tbl <- inherits(template, \"tbl_df\")",
+        "  flavor <- if (is_dt) c(\"data.table\", \"data.frame\") else if (is_tbl) c(\"tbl_df\", \"tbl\", \"data.frame\") else \"data.frame\"",
+        "  if (is_dt) {",
+        "    dt_names <- names(out)",
+        "    cols <- unclass(out)",
+        "    attributes(cols) <- NULL",
+        "    names(cols) <- dt_names",
+        "    data.table::setDT(cols)",
+        "    data.table::setnames(cols, dt_names)",
+        "    key_cols <- attr(template, \"sorted\", exact = TRUE)",
+        "    if (!is.null(key_cols)) {",
+        "      if (!is.null(renamed)) key_cols[key_cols == renamed[[1L]]] <- renamed[[2L]]",
+        "      if (!is.null(assigned) && assigned %in% key_cols) {",
+        "        kpos <- match(assigned, key_cols)",
+        "        key_cols <- if (kpos == 1L) NULL else key_cols[seq_len(kpos - 1L)]",
+        "      }",
+        "      if (!is.null(kept_names)) {",
+        "        ok <- key_cols %in% kept_names",
+        "        key_cols <- if (all(ok)) key_cols else if (which(!ok)[[1L]] == 1L) NULL else key_cols[seq_len(which(!ok)[[1L]] - 1L)]",
+        "      }",
+        "      if (!is.null(rows) && is.unsorted(rows)) key_cols <- NULL",
+        "      data.table::setattr(cols, \"sorted\", key_cols)",
+        "    }",
+        "    return(cols)",
+        "  }",
+        "  out_names <- names(out)[seq_along(out)]",
+        "  cols <- unclass(out)[seq_along(out_names)]",
+        "  attributes(cols) <- NULL",
+        "  n_out <- if (length(cols) == 0L) nrow(out) else if (inherits(cols[[1L]], \"clock_time_point\")) vctrs::vec_size(cols[[1L]]) else length(unclass(cols[[1L]]))",
+        "  rn <- .row_names_info(template, 0L)",
+        "  out_rn <- if (!identical(flavor, \"data.frame\")) {",
+        "    c(NA_integer_, -as.integer(n_out))",
+        "  } else if (is.null(rows)) {",
+        "    rn",
+        "  } else if (anyDuplicated(rows)) {",
+        "    c(NA_integer_, -as.integer(n_out))",
+        "  } else if (is.integer(rn) && length(rn) == 2L && is.na(rn[[1L]])) {",
+        "    seq_len(abs(rn[[2L]]))[rows]",
+        "  } else {",
+        "    rn[rows]",
+        "  }",
+        "  if (!is.null(out_names) && !is.null(names(template))) {",
+        "    for (i in seq_along(cols)) {",
+        "      src_nm <- if (!is.null(renamed) && identical(out_names[[i]], renamed[[2L]])) renamed[[1L]] else out_names[[i]]",
+        "      if (!is.null(assigned) && identical(out_names[[i]], assigned)) next",
+        "      if (src_nm %in% names(template)) {",
+        "        el_nm <- attr(template[[src_nm]], \"names\", exact = TRUE)",
+        "        if (!is.null(el_nm) && is.null(attr(cols[[i]], \"names\", exact = TRUE))) {",
+        "          attr(cols[[i]], \"names\") <- if (is.null(rows)) el_nm else el_nm[rows]",
+        "        }",
+        "      }",
+        "    }",
+        "  }",
+        "  attributes(cols) <- list(names = out_names, row.names = out_rn, class = flavor)",
+        "  cols",
+        "}"
+      )
+    )
+  }
+
+  r_add_slice_rows_helper <- function(script, library) {
+    if (identical(library, "base")) {
+      script$add_helper(
+        "slice_rows",
+        "Select rows by position while keeping the data frame class.",
+        c(
+          "slice_rows <- function(df, rows) {",
+          "  if (inherits(df, \"data.table\")) df[rows] else df[rows, , drop = FALSE]",
+          "}"
+        )
+      )
+    } else if (identical(library, "dplyr")) {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "slice_rows",
+        "Select rows with dplyr while preserving the input data frame class.",
+        c(
+          "slice_rows <- function(df, rows) {",
+          "  restore_frame(dplyr::dplyr_row_slice(df, rows), df, rows = rows)",
+          "}"
+        )
+      )
+    } else if (identical(library, "data.table")) {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "slice_rows",
+        "Select rows with data.table while preserving the input data frame class.",
+        c(
+          "slice_rows <- function(df, rows) {",
+          "  clk <- which(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))",
+          "  saved <- if (length(clk) > 0L) lapply(clk, function(i) if (identical(rows, seq_len(nrow(df)))) df[[i]] else vctrs::vec_slice(df[[i]], rows)) else list()",
+          "  work <- if (length(clk) > 0L) { tmp <- df; for (i in clk) tmp[[i]] <- seq_len(nrow(df)); tmp } else df",
+          "  dt <- if (inherits(work, \"data.table\")) work else data.table::as.data.table(work)",
+          "  out <- restore_frame(dt[rows], df, rows = rows)",
+          "  if (length(clk) > 0L) { cols <- unclass(out); for (k in seq_along(clk)) cols[[clk[[k]]]] <- saved[[k]]; attributes(cols) <- attributes(out); out <- cols }",
+          "  out",
+          "}"
+        )
+      )
+    } else {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "slice_rows",
+        "Select rows with collapse while preserving the input data frame class.",
+        c(
+          "slice_rows <- function(df, rows) {",
+          "  clk <- which(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))",
+          "  saved <- if (length(clk) > 0L) lapply(clk, function(i) if (identical(rows, seq_len(nrow(df)))) df[[i]] else vctrs::vec_slice(df[[i]], rows)) else list()",
+          "  work <- if (length(clk) > 0L) { tmp <- df; for (i in clk) tmp[[i]] <- seq_len(nrow(df)); tmp } else df",
+          "  out <- restore_frame(collapse::ss(work, rows), df, rows = rows)",
+          "  if (length(clk) > 0L) { cols <- unclass(out); for (k in seq_along(clk)) cols[[clk[[k]]]] <- saved[[k]]; attributes(cols) <- attributes(out); out <- cols }",
+          "  out",
+          "}"
+        )
+      )
+    }
+  }
+
+  r_add_assign_column_helper <- function(script, library) {
+    if (identical(library, "base")) {
+      script$add_helper(
+        "assign_column",
+        "Add or replace a column while keeping the data frame class and column names.",
+        c(
+          "assign_column <- function(df, target, value) {",
+          "  if (inherits(df, \"data.table\")) {",
+          "    el_names <- attr(value, \"names\", exact = TRUE)",
+          "    data.table::set(df, j = target, value = value)",
+          "    if (!is.null(el_names)) data.table::setattr(df[[target]], \"names\", el_names)",
+          "    return(df)",
+          "  }",
+          "  if (is.character(target) && !(target %in% names(df))) {",
+          "    cols <- unclass(df)",
+          "    cols[[length(cols) + 1L]] <- value",
+          "    return(structure(cols, names = c(names(df), target), row.names = .row_names_info(df, 0L), class = class(df)))",
+          "  }",
+          "  df[[target]] <- value",
+          "  df",
+          "}"
+        )
+      )
+    } else if (identical(library, "dplyr")) {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "assign_column",
+        "Add or replace a column with dplyr while preserving the input data frame class.",
+        c(
+          "assign_column <- function(df, target, value) {",
+          "  el_names <- if (inherits(value, \"clock_time_point\")) NULL else attr(value, \"names\", exact = TRUE)",
+          "  if (is.numeric(target)) {",
+          "    out <- df",
+          "    out[[target]] <- value",
+          "    out <- restore_frame(out, df, assigned = names(df)[[target]])",
+          "    if (!is.null(el_names)) attr(out[[target]], \"names\") <- el_names",
+          "    return(out)",
+          "  }",
+          "  args <- stats::setNames(list(value), target)",
+          "  out <- restore_frame(do.call(dplyr::mutate, c(list(.data = df), args)), df, assigned = target)",
+          "  if (!is.null(el_names) && is.null(attr(out[[target]], \"names\", exact = TRUE))) {",
+          "    cols <- unclass(out); attr(cols[[match(target, names(out))]], \"names\") <- el_names; attributes(cols) <- attributes(out); out <- cols",
+          "  }",
+          "  out",
+          "}"
+        )
+      )
+    } else if (identical(library, "data.table")) {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "assign_column",
+        "Add or replace a column with data.table while preserving the input data frame class.",
+        c(
+          "assign_column <- function(df, target, value) {",
+          "  el_names <- if (inherits(value, \"clock_time_point\")) NULL else attr(value, \"names\", exact = TRUE)",
+          "  assigned_nm <- if (is.numeric(target)) names(df)[[target]] else target",
+          "  if (inherits(value, \"clock_time_point\") || any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+          "    cols <- unclass(df)",
+          "    pos <- if (is.numeric(target)) target else match(target, names(df))",
+          "    if (is.na(pos)) { cols[[length(cols) + 1L]] <- value; nms <- c(names(df), target) } else { cols[[pos]] <- value; nms <- names(df) }",
+          "    out <- structure(cols, names = nms, row.names = .row_names_info(df, 0L), class = class(df))",
+          "    return(restore_frame(out, df, assigned = assigned_nm))",
+          "  }",
+          "  dt <- if (inherits(df, \"data.table\")) df else data.table::as.data.table(df)",
+          "  data.table::set(dt, j = target, value = value)",
+          "  if (!is.null(el_names)) data.table::setattr(dt[[target]], \"names\", el_names)",
+          "  out <- restore_frame(dt, df, assigned = assigned_nm)",
+          "  if (!is.null(el_names) && !inherits(out, \"data.table\") && is.null(attr(out[[assigned_nm]], \"names\", exact = TRUE))) {",
+          "    cols <- unclass(out); attr(cols[[match(assigned_nm, names(out))]], \"names\") <- el_names; attributes(cols) <- attributes(out); out <- cols",
+          "  }",
+          "  out",
+          "}"
+        )
+      )
+    } else {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "assign_column",
+        "Add or replace a column with collapse while preserving the input data frame class.",
+        c(
+          "assign_column <- function(df, target, value) {",
+          "  el_names <- if (inherits(value, \"clock_time_point\")) NULL else attr(value, \"names\", exact = TRUE)",
+          "  assigned_nm <- if (is.numeric(target)) names(df)[[target]] else target",
+          "  if (inherits(value, \"clock_time_point\") || any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+          "    cols <- unclass(df)",
+          "    pos <- if (is.numeric(target)) target else match(target, names(df))",
+          "    if (is.na(pos)) { cols[[length(cols) + 1L]] <- value; nms <- c(names(df), target) } else { cols[[pos]] <- value; nms <- names(df) }",
+          "    out <- structure(cols, names = nms, row.names = .row_names_info(df, 0L), class = class(df))",
+          "    return(restore_frame(out, df, assigned = assigned_nm))",
+          "  }",
+          "  if (is.numeric(target)) {",
+          "    out <- df",
+          "    out[[target]] <- value",
+          "    out <- restore_frame(out, df, assigned = names(df)[[target]])",
+          "    if (!is.null(el_names)) attr(out[[target]], \"names\") <- el_names",
+          "    return(out)",
+          "  }",
+          "  vals <- stats::setNames(list(value), target)",
+          "  out <- restore_frame(collapse::`ftransform<-`(df, value = vals), df, assigned = target)",
+          "  if (!is.null(el_names) && is.null(attr(out[[target]], \"names\", exact = TRUE))) {",
+          "    cols <- unclass(out); attr(cols[[match(target, names(out))]], \"names\") <- el_names; attributes(cols) <- attributes(out); out <- cols",
+          "  }",
+          "  out",
+          "}"
+        )
+      )
+    }
+  }
+
+  r_add_select_columns_helper <- function(script, library) {
+    if (identical(library, "base")) {
+      script$add_helper(
+        "select_columns",
+        "Select columns while preserving the input data frame class.",
+        c(
+          "select_columns <- function(df, cols) {",
+          "  if (inherits(df, \"data.table\")) return(df[, cols, with = FALSE])",
+          "  pos <- if (is.numeric(cols)) cols else match(cols, names(df))",
+          "  structure(unclass(df)[pos], names = names(df)[pos], row.names = .row_names_info(df, 0L), class = class(df))",
+          "}"
+        )
+      )
+    } else if (identical(library, "dplyr")) {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "select_columns",
+        "Select columns with dplyr while preserving the input data frame class.",
+        c(
+          "select_columns <- function(df, cols) {",
+          "  out <- if (is.character(cols)) dplyr::select(df, dplyr::all_of(cols)) else dplyr::select(df, dplyr::all_of(cols))",
+          "  restore_frame(out, df, kept_names = names(out))",
+          "}"
+        )
+      )
+    } else if (identical(library, "data.table")) {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "select_columns",
+        "Select columns with data.table while preserving the input data frame class.",
+        c(
+          "select_columns <- function(df, cols) {",
+          "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+          "    pos <- if (is.numeric(cols)) cols else match(cols, names(df))",
+          "    out <- structure(unclass(df)[pos], names = names(df)[pos], row.names = .row_names_info(df, 0L), class = class(df))",
+          "    return(restore_frame(out, df, kept_names = names(out)))",
+          "  }",
+          "  dt <- if (inherits(df, \"data.table\")) df else data.table::as.data.table(df)",
+          "  out <- dt[, cols, with = FALSE]",
+          "  restore_frame(out, df, kept_names = names(out))",
+          "}"
+        )
+      )
+    } else {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "select_columns",
+        "Select columns with collapse while preserving the input data frame class.",
+        c(
+          "select_columns <- function(df, cols) {",
+          "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+          "    pos <- if (is.numeric(cols)) cols else match(cols, names(df))",
+          "    out <- structure(unclass(df)[pos], names = names(df)[pos], row.names = .row_names_info(df, 0L), class = class(df))",
+          "    return(restore_frame(out, df, kept_names = names(out)))",
+          "  }",
+          "  out <- collapse::ss(df, j = cols)",
+          "  restore_frame(out, df, kept_names = names(out))",
+          "}"
+        )
+      )
+    }
+  }
+
+  r_add_rename_column_helper <- function(script, library) {
+    if (identical(library, "base")) {
+      script$add_helper(
+        "rename_column",
+        "Rename a column while preserving the input data frame class.",
+        c(
+          "rename_column <- function(df, old, new_name) {",
+          "  if (inherits(df, \"data.table\")) {",
+          "    data.table::setnames(df, old = old, new = new_name)",
+          "    return(df)",
+          "  }",
+          "  pos <- if (is.numeric(old)) old else match(old, names(df))",
+          "  names(df)[[pos]] <- new_name",
+          "  df",
+          "}"
+        )
+      )
+    } else if (identical(library, "dplyr")) {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "rename_column",
+        "Rename a column with dplyr while preserving the input data frame class.",
+        c(
+          "rename_column <- function(df, old, new_name) {",
+          "  pos <- if (is.numeric(old)) old else match(old, names(df))",
+          "  old_name <- names(df)[[pos]]",
+          "  out <- do.call(dplyr::rename, c(list(.data = df), stats::setNames(list(pos), new_name)))",
+          "  restore_frame(out, df, renamed = c(old_name, new_name))",
+          "}"
+        )
+      )
+    } else if (identical(library, "data.table")) {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "rename_column",
+        "Rename a column with data.table while preserving the input data frame class.",
+        c(
+          "rename_column <- function(df, old, new_name) {",
+          "  pos <- if (is.numeric(old)) old else match(old, names(df))",
+          "  old_name <- names(df)[[pos]]",
+          "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+          "    out <- df; names(out)[[pos]] <- new_name",
+          "    return(restore_frame(out, df, renamed = c(old_name, new_name)))",
+          "  }",
+          "  dt <- if (inherits(df, \"data.table\")) df else data.table::as.data.table(df)",
+          "  data.table::setnames(dt, old = pos, new = new_name)",
+          "  restore_frame(dt, df, renamed = c(old_name, new_name))",
+          "}"
+        )
+      )
+    } else {
+      r_add_restore_frame_helper(script)
+      script$add_helper(
+        "rename_column",
+        "Rename a column with collapse while preserving the input data frame class.",
+        c(
+          "rename_column <- function(df, old, new_name) {",
+          "  pos <- if (is.numeric(old)) old else match(old, names(df))",
+          "  old_name <- names(df)[[pos]]",
+          "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+          "    out <- df; names(out)[[pos]] <- new_name",
+          "    return(restore_frame(out, df, renamed = c(old_name, new_name)))",
+          "  }",
+          "  out <- collapse::frename(df, new_name, cols = pos, .nse = FALSE)",
+          "  restore_frame(out, df, renamed = c(old_name, new_name))",
+          "}"
+        )
+      )
+    }
+  }
+
+  r_add_sort_order_helper <- function(script, library) {
+    exact_prep <- c(
+      "  vals <- if (inherits(values, \"clock_time_point\")) vctrs::vec_slice(values, rows) else values[rows]",
+      "  missing <- if (inherits(vals, \"integer64\")) bit64::is.na.integer64(vals) else if (inherits(vals, \"clock_time_point\")) vctrs::vec_detect_missing(vals) else is.na(vals)",
+      "  present <- which(!missing)"
+    )
+    exact_key_lines <- c(
+      "    if (inherits(vals, \"integer64\")) {",
+      "      s <- bit64::as.character.integer64(vals[present])",
+      "      neg <- startsWith(s, \"-\")",
+      "      d <- sub(\"^-\", \"\", s)",
+      "      w <- max(nchar(d))",
+      "      p <- paste0(strrep(\"0\", w - nchar(d)), d)",
+      "      vals_present <- ifelse(neg, paste0(\"0\", chartr(\"0123456789\", \"9876543210\", p)), paste0(\"1\", p))",
+      "    } else if (inherits(vals, \"clock_time_point\")) {",
+      "      s <- format(clock::as_duration(vctrs::vec_slice(vals, present)))",
+      "      neg <- startsWith(s, \"-\")",
+      "      d <- sub(\"^-\", \"\", s)",
+      "      w <- max(nchar(d))",
+      "      p <- paste0(strrep(\"0\", w - nchar(d)), d)",
+      "      vals_present <- ifelse(neg, paste0(\"0\", chartr(\"0123456789\", \"9876543210\", p)), paste0(\"1\", p))",
+      "    } else if (is.factor(vals)) {",
+      "      vals_present <- as.character(vals[present])",
+      "    } else {",
+      "      vals_present <- vals[present]",
+      "    }"
+    )
+    if (identical(library, "base")) {
+      script$add_helper(
+        "sort_order",
+        "Order row indices stably by one column with explicit missing-value placement.",
+        c(
+          "sort_order <- function(values, rows, decreasing = FALSE, nulls_first = FALSE) {",
+          exact_prep,
+          "  if (length(present) > 0L) {",
+          exact_key_lines,
+          "    levels <- sort(unique(vals_present), decreasing = decreasing, na.last = NA, method = \"radix\")",
+          "    ord <- order(match(vals_present, levels), method = \"radix\")",
+          "    ordered_rows <- rows[present[ord]]",
+          "  } else {",
+          "    ordered_rows <- integer()",
+          "  }",
+          "  if (nulls_first) c(rows[missing], ordered_rows) else c(ordered_rows, rows[missing])",
+          "}"
+        )
+      )
+    } else if (identical(library, "dplyr")) {
+      script$add_helper(
+        "sort_order",
+        "Order row indices stably with vctrs/dplyr using explicit missing-value placement.",
+        c(
+          "sort_order <- function(values, rows, decreasing = FALSE, nulls_first = FALSE) {",
+          exact_prep,
+          "  if (length(present) > 0L) {",
+          exact_key_lines,
+          "    ord <- vctrs::vec_order(vals_present, direction = if (decreasing) \"desc\" else \"asc\")",
+          "    ordered_rows <- rows[present[ord]]",
+          "  } else {",
+          "    ordered_rows <- integer()",
+          "  }",
+          "  if (nulls_first) c(rows[missing], ordered_rows) else c(ordered_rows, rows[missing])",
+          "}"
+        )
+      )
+    } else if (identical(library, "data.table")) {
+      script$add_helper(
+        "sort_order",
+        "Order row indices stably with data.table using explicit missing-value placement.",
+        c(
+          "sort_order <- function(values, rows, decreasing = FALSE, nulls_first = FALSE) {",
+          exact_prep,
+          "  if (length(present) > 0L) {",
+          exact_key_lines,
+          "    dt <- data.table::data.table(val = vals_present, pos = seq_along(present))",
+          "    data.table::setorderv(dt, c(\"val\", \"pos\"), order = c(if (decreasing) -1L else 1L, 1L), na.last = TRUE)",
+          "    ordered_rows <- rows[present[dt$pos]]",
+          "  } else {",
+          "    ordered_rows <- integer()",
+          "  }",
+          "  if (nulls_first) c(rows[missing], ordered_rows) else c(ordered_rows, rows[missing])",
+          "}"
+        )
+      )
+    } else {
+      script$add_helper(
+        "sort_order",
+        "Order row indices stably with collapse using explicit missing-value placement.",
+        c(
+          "sort_order <- function(values, rows, decreasing = FALSE, nulls_first = FALSE) {",
+          exact_prep,
+          "  if (length(present) > 0L) {",
+          exact_key_lines,
+          "    ord <- collapse::radixorderv(vals_present, decreasing = decreasing, na.last = TRUE)",
+          "    ordered_rows <- rows[present[ord]]",
+          "  } else {",
+          "    ordered_rows <- integer()",
+          "  }",
+          "  if (nulls_first) c(rows[missing], ordered_rows) else c(ordered_rows, rows[missing])",
+          "}"
+        )
+      )
+    }
+  }
+
+  r_add_duplicate_mask_helper <- function(script) {
+    script$add_helper(
+      "duplicate_mask",
+      "Mark duplicate rows across selected columns for first, last, or none keep modes.",
+      c(
+        "duplicate_mask <- function(cols, mode = \"first\", n = NULL) {",
+        "  if (length(cols) == 0L) return(rep.int(FALSE, if (is.null(n)) 0L else n))",
+        "  n <- if (inherits(cols[[1L]], \"clock_time_point\")) vctrs::vec_size(cols[[1L]]) else length(cols[[1L]])",
+        "  if (n == 0L) return(logical())",
+        "  keys <- lapply(cols, function(col) {",
+        "    if (is.factor(col)) return(as.character(col))",
+        "    if (inherits(col, \"integer64\")) return(bit64::as.character.integer64(col))",
+        "    if (inherits(col, \"clock_time_point\")) return(format(clock::as_duration(col)))",
+        "    col",
+        "  })",
+        "  frame <- structure(keys, names = paste0(\"k\", seq_along(keys)), row.names = c(NA_integer_, -n), class = \"data.frame\")",
+        "  if (identical(mode, \"last\")) return(duplicated(frame, fromLast = TRUE))",
+        "  if (identical(mode, \"none\")) return(duplicated(frame) | duplicated(frame, fromLast = TRUE))",
+        "  duplicated(frame)",
+        "}"
+      )
+    )
+  }
+
+  r_add_checked_formula_helper <- function(script) {
+    script$add_helper(
+      "checked_formula",
+      "Evaluate an arithmetic formula while checking for overflow or non-finite results.",
+      c(
+        "checked_formula <- function(left, right, op) {",
+        "  is_i64 <- inherits(left, \"integer64\") || inherits(right, \"integer64\")",
+        "  if (is_i64 && !requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for integer64 Formula\", call. = FALSE)",
+        "  b64 <- if (is_i64) asNamespace(\"bit64\") else NULL",
+        "  i64_na <- function(v) if (inherits(v, \"integer64\")) .Call(get(\"C_isna_integer64\", envir = b64, inherits = FALSE), v, logical(length(unclass(v)))) else is.na(v)",
+        "  i64_from_int <- function(v) structure(.Call(get(\"C_as_integer64_integer\", envir = b64, inherits = FALSE), as.integer(v), double(length(v))), class = \"integer64\")",
+        "  i64_to_dbl <- function(v) .Call(get(\"C_as_double_integer64\", envir = b64, inherits = FALSE), v, double(length(unclass(v))))",
+        "  force_dbl <- op %in% c(\"divide\", \"power\") || (is_i64 && ((is.double(left) && !is.object(left)) || (is.double(right) && !is.object(right))))",
+        "  n <- length(unclass(left))",
+        "  left_nan <- if (inherits(left, \"integer64\")) rep.int(FALSE, n) else is.nan(left)",
+        "  left_inf <- if (inherits(left, \"integer64\")) rep.int(FALSE, n) else is.infinite(left)",
+        "  left_na <- i64_na(left) & !left_nan",
+        "  if (length(unclass(right)) == 1L) {",
+        "    right_nan <- rep.int(FALSE, n)",
+        "    right_inf <- rep.int(FALSE, n)",
+        "    right_na <- rep.int(i64_na(right), n)",
+        "  } else {",
+        "    right_nan <- if (inherits(right, \"integer64\")) rep.int(FALSE, n) else is.nan(right)",
+        "    right_inf <- if (inherits(right, \"integer64\")) rep.int(FALSE, n) else is.infinite(right)",
+        "    right_na <- i64_na(right) & !right_nan",
+        "  }",
+        "  l <- if (force_dbl && inherits(left, \"integer64\")) suppressWarnings(i64_to_dbl(left)) else left",
+        "  r <- if (force_dbl && inherits(right, \"integer64\")) suppressWarnings(i64_to_dbl(right)) else right",
+        "  if (is_i64 && !force_dbl) {",
+        "    if (!inherits(l, \"integer64\")) l <- i64_from_int(l)",
+        "    if (!inherits(r, \"integer64\")) r <- i64_from_int(r)",
+        "    if (length(unclass(r)) == 1L && n != 1L) r <- structure(rep.int(unclass(r), n), class = \"integer64\")",
+        "    sym <- switch(op, add = \"C_plus_integer64\", subtract = \"C_minus_integer64\", multiply = \"C_times_integer64_integer64\", modulo = \"C_mod_integer64\")",
+        "    out <- withCallingHandlers(structure(.Call(get(sym, envir = b64, inherits = FALSE), l, r, double(n)), class = \"integer64\"), warning = function(w) invokeRestart(\"muffleWarning\"))",
+        "  } else {",
+        "    out <- withCallingHandlers(",
+        "      switch(op, add = l + r, subtract = l - r, multiply = l * r, divide = l / r, modulo = l %% r, power = l ^ r),",
+        "      warning = function(w) invokeRestart(\"muffleWarning\")",
+        "    )",
+        "  }",
+        "  in_na <- left_na | right_na",
+        "  if (any(in_na)) {",
+        "    if (inherits(out, \"integer64\")) {",
+        "      raw_out <- unclass(out); raw_out[in_na] <- unclass(i64_from_int(NA_integer_))[[1L]]; attributes(raw_out) <- attributes(out); out <- raw_out",
+        "    } else if (is.integer(out)) out[in_na] <- NA_integer_ else out[in_na] <- NA_real_",
+        "  }",
+        "  out_nan <- if (inherits(out, \"integer64\")) rep.int(FALSE, n) else is.nan(out)",
+        "  out_inf <- if (inherits(out, \"integer64\")) rep.int(FALSE, n) else is.infinite(out)",
+        "  out_na <- i64_na(out) & !out_nan",
+        "  if (any(out_nan & !(left_nan | right_nan)) || any(out_inf & !(left_inf | right_inf)) || any(out_na & !in_na)) {",
+        "    stop(\"Open Wrangler Formula produced a non-finite or overflowing numeric result\", call. = FALSE)",
+        "  }",
+        "  if (is_i64) {",
+        "    ln <- attr(left, \"names\", exact = TRUE)",
+        "    rn <- if (length(unclass(right)) == 1L) NULL else attr(right, \"names\", exact = TRUE)",
+        "    out_nm <- if (!is.null(ln) && (is.null(rn) || identical(ln, rn))) ln else if (is.null(ln) && !is.null(rn)) rn else NULL",
+        "    if (!is.null(out_nm)) attr(out, \"names\") <- out_nm",
+        "  }",
+        "  out",
+        "}"
+      )
+    )
+  }
+
+  r_add_text_case_helper <- function(script) {
+    script$add_helper(
+      "case_text",
+      "Convert character or factor values to lowercase or uppercase as UTF-8 text.",
+      c(
+        "case_text <- function(x, mode) {",
+        "  text <- as.character(x)",
+        "  present <- !is.na(text)",
+        "  if (!any(present)) return(text)",
+        "  vals <- text[present]",
+        "  enc <- Encoding(vals)",
+        "  if (any(enc == \"bytes\")) stop(\"Open Wrangler text transform received invalid bytes\", call. = FALSE)",
+        "  latin <- enc == \"latin1\"",
+        "  if (any(latin)) vals[latin] <- iconv(vals[latin], from = \"latin1\", to = \"UTF-8\", sub = NA_character_)",
+        "  if (any(!latin)) vals[!latin] <- iconv(vals[!latin], from = \"UTF-8\", to = \"UTF-8\", sub = NA_character_)",
+        "  if (anyNA(vals)) stop(\"Open Wrangler text transform received invalid UTF-8 text\", call. = FALSE)",
+        "  res <- if (identical(mode, \"upper\")) toupper(vals) else tolower(vals)",
+        "  if (any(nchar(res, type = \"bytes\") > 8192L)) stop(\"Open Wrangler text transform would exceed 8192 UTF-8 bytes\", call. = FALSE)",
+        "  text[present] <- res",
+        "  text",
+        "}"
+      )
+    )
+  }
+
+  r_add_capitalize_helper <- function(script) {
+    script$add_helper(
+      "capitalize_text",
+      "Capitalize the first character and lowercase the rest of each text value.",
+      c(
+        "capitalize_text <- function(x) {",
+        "  text <- as.character(x)",
+        "  present <- which(!is.na(text))",
+        "  if (length(present) == 0L) return(text)",
+        "  text[present] <- vapply(enc2utf8(text[present]), function(s) {",
+        "    chars <- strsplit(s, \"\", fixed = TRUE)[[1L]]",
+        "    if (length(chars) == 0L) return(\"\")",
+        "    paste0(toupper(chars[[1L]]), if (length(chars) == 1L) \"\" else tolower(paste0(chars[-1L], collapse = \"\")))",
+        "  }, character(1L), USE.NAMES = FALSE)",
+        "  text",
+        "}"
+      )
+    )
+  }
+
+  r_add_strip_text_helper <- function(script) {
+    script$add_helper(
+      "strip_text",
+      "Trim leading and trailing characters from text values.",
+      c(
+        "strip_text <- function(x, chars) {",
+        "  text <- as.character(x)",
+        "  strip_set <- strsplit(chars, \"\", fixed = TRUE)[[1L]]",
+        "  present <- which(!is.na(text))",
+        "  if (length(present) == 0L) return(text)",
+        "  text[present] <- vapply(enc2utf8(text[present]), function(s) {",
+        "    parts <- strsplit(s, \"\", fixed = TRUE)[[1L]]",
+        "    keep <- which(!parts %in% strip_set)",
+        "    if (length(keep) == 0L) \"\" else paste0(parts[seq.int(keep[[1L]], keep[[length(keep)]])], collapse = \"\")",
+        "  }, character(1L), USE.NAMES = FALSE)",
+        "  text",
+        "}"
+      )
+    )
+  }
+
+  r_add_split_text_helper <- function(script) {
+    script$add_helper(
+      "split_text_part",
+      "Split text on a literal delimiter and return the 0-based part index.",
+      c(
+        "split_text_part <- function(x, delimiter, part_index) {",
+        "  text <- as.character(x)",
+        "  present <- which(!is.na(text))",
+        "  out <- rep.int(NA_character_, length(text))",
+        "  if (length(present) == 0L) return(out)",
+        "  out[present] <- vapply(enc2utf8(text[present]), function(s) {",
+        "    matches <- gregexpr(delimiter, s, fixed = TRUE)[[1L]]",
+        "    if (length(matches) == 1L && identical(as.integer(matches[[1L]]), -1L)) return(if (part_index == 0L) s else NA_character_)",
+        "    if (part_index >= length(matches) + 1L) return(NA_character_)",
+        "    part <- as.integer(part_index) + 1L",
+        "    lens <- attr(matches, \"match.length\", exact = TRUE)",
+        "    start <- if (part == 1L) 1L else matches[[part - 1L]] + lens[[part - 1L]]",
+        "    end <- if (part <= length(matches)) matches[[part]] - 1L else nchar(s, type = \"chars\")",
+        "    if (start > end) \"\" else substr(s, start, end)",
+        "  }, character(1L), USE.NAMES = FALSE)",
+        "  out",
+        "}"
+      )
+    )
+  }
+
+  r_add_format_datetime_helper <- function(script, has_clock = FALSE) {
+    clock_line <- if (has_clock) "  if (inherits(x, \"clock_time_point\")) return(clock_helpers$clock_format(x, fmt))" else "  if (inherits(x, \"clock_time_point\")) return(format(x, format = fmt))"
+    script$add_helper(
+      "format_datetime_values",
+      "Format Date, POSIXct, or clock datetime columns using a strftime pattern.",
+      c(
+        "format_datetime_values <- function(x, fmt) {",
+        "  if (inherits(x, \"Date\")) return(unname(format.Date(x, format = fmt)))",
+        "  if (inherits(x, \"POSIXct\")) {",
+        "    tz <- attr(x, \"tzone\", exact = TRUE)",
+        "    if (is.null(tz) || !nzchar(tz[[1L]])) tz <- \"UTC\"",
+        "    return(unname(format.POSIXct(x, format = fmt, tz = tz[[1L]], usetz = FALSE)))",
+        "  }",
+        clock_line,
+        "  stop(\"Open Wrangler Format Datetime requires a Date or datetime column\", call. = FALSE)",
+        "}"
+      )
+    )
+  }
+
+  r_add_group_by_summary_helper <- function(script, library) {
+    group_expr <- switch(
+      library,
+      dplyr = "  grp_ids <- vctrs::vec_group_id(key_frame)",
+      data.table = "  grp_ids <- data.table::frankv(key_frame, ties.method = \"dense\", na.last = TRUE); grp_ids <- match(grp_ids, unique(grp_ids))",
+      collapse = "  grp_ids <- collapse::group(key_frame)",
+      "  grp_ids <- match(do.call(paste, c(lapply(key_frame, function(v) ifelse(is.na(v), \"<NA>\", as.character(v))), sep = \"\\x1f\")), unique(do.call(paste, c(lapply(key_frame, function(v) ifelse(is.na(v), \"<NA>\", as.character(v))), sep = \"\\x1f\"))))"
+    )
+    script$add_helper(
+      "group_by_summary",
+      "Group rows by key columns in first-seen order and compute per-group summaries.",
+      c(
+        "group_by_summary <- function(df, keys, aggs) {",
+        "  n <- nrow(df)",
+        "  if (n == 0L) {",
+        "    out_cols <- c(lapply(keys, function(k) df[[k]][0L]), lapply(aggs, function(a) if (a$op %in% c(\"count\", \"nUnique\")) integer() else double()))",
+        "    names(out_cols) <- c(keys, vapply(aggs, `[[`, character(1L), \"alias\"))",
+        "    return(as.data.frame(out_cols, stringsAsFactors = FALSE, check.names = FALSE))",
+        "  }",
+        "  key_frame <- as.data.frame(lapply(keys, function(k) { v <- df[[k]]; if (is.factor(v)) as.character(v) else v }), stringsAsFactors = FALSE, optional = TRUE)",
+        group_expr,
+        "  first_rows <- which(!duplicated(grp_ids))",
+        "  groups <- split(seq_len(n), grp_ids)",
+        "  out_cols <- lapply(keys, function(k) df[[k]][first_rows])",
+        "  for (a in aggs) {",
+        "    src <- df[[a$col]]",
+        "    vals <- lapply(groups, function(idx) {",
+        "      x <- src[idx]",
+        "      present <- if (is.double(x) && !is.object(x)) x[!is.na(x) & !is.nan(x)] else x[!is.na(x)]",
+        "      if (a$op == \"count\") return(length(present))",
+        "      if (a$op == \"nUnique\") return(length(unique(present)))",
+        "      if (length(present) == 0L) return(if (is.integer(x)) NA_integer_ else if (is.character(x) || is.factor(x)) NA_character_ else NA_real_)",
+        "      switch(a$op,",
+        "        sum = if (is.integer(x)) { s <- sum(as.double(present)); if (s >= -2147483647 && s <= 2147483647) as.integer(s) else s } else sum(present),",
+        "        mean = mean(as.double(present)),",
+        "        median = { s <- sort(as.double(present)); k <- length(s); if (k %% 2L == 1L) s[[(k + 1L) %/% 2L]] else { lo <- s[[k %/% 2L]]; hi <- s[[k %/% 2L + 1L]]; if (identical(lo, hi)) lo else if ((lo < 0) != (hi < 0)) (lo + hi) / 2 else lo + (hi - lo) / 2 } },",
+        "        min = min(present),",
+        "        max = max(present),",
+        "        first = present[[1L]],",
+        "        last = present[[length(present)]],",
+        "        std = if (length(present) < 2L) NA_real_ else stats::sd(as.double(present))",
+        "      )",
+        "    })",
+        "    out_cols[[length(out_cols) + 1L]] <- unlist(vals, use.names = FALSE)",
+        "  }",
+        "  names(out_cols) <- c(keys, vapply(aggs, `[[`, character(1L), \"alias\"))",
+        "  out <- as.data.frame(out_cols, stringsAsFactors = FALSE, check.names = FALSE)",
+        "  if (inherits(df, \"data.table\")) data.table::as.data.table(out) else if (inherits(df, \"tbl_df\")) structure(out, class = c(\"tbl_df\", \"tbl\", \"data.frame\")) else out",
+        "}"
+      )
+    )
+  }
+
+  r_add_one_hot_helper <- function(script) {
+    script$add_helper(
+      "one_hot_encode",
+      "Expand each column into sorted binary indicator columns for each non-missing value.",
+      c(
+        "one_hot_encode <- function(df, cols, sep = \"_\", drop_original = TRUE) {",
+        "  out <- df",
+        "  new_cols <- list()",
+        "  new_names <- character()",
+        "  for (col in cols) {",
+        "    vals <- as.character(df[[col]])",
+        "    present <- vals[!is.na(vals) & nzchar(vals)]",
+        "    levels <- if (length(present) == 0L) character() else sort.int(unique.default(present), method = \"radix\")",
+        "    for (lv in levels) {",
+        "      nm <- paste0(col, sep, lv)",
+        "      new_names <- c(new_names, nm)",
+        "      new_cols[[length(new_cols) + 1L]] <- as.integer(!is.na(vals) & vals == lv)",
+        "    }",
+        "  }",
+        "  if (length(new_names) > 1L) {",
+        "    ord <- order(new_names, method = \"radix\")",
+        "    new_names <- new_names[ord]",
+        "    new_cols <- new_cols[ord]",
+        "  }",
+        "  if (drop_original) {",
+        "    keep <- names(out)[!(names(out) %in% cols)]",
+        "    if (inherits(out, \"data.table\")) {",
+        "      out <- out[, keep, with = FALSE]",
+        "    } else {",
+        "      keep_pos <- match(keep, names(out))",
+        "      out <- structure(unclass(out)[keep_pos], names = keep, row.names = .row_names_info(df, 0L), class = class(df))",
+        "    }",
+        "  }",
+        "  if (length(new_names) == 0L) stop(\"One-hot encoding must generate at least one column\", call. = FALSE)",
+        "  if (ncol(out) + length(new_names) == 0L) stop(\"One-hot encoding would leave no columns\", call. = FALSE)",
+        "  if (ncol(out) + length(new_names) > 2048L) stop(\"One-hot encoding would exceed the 2,048-column limit\", call. = FALSE)",
+        "  if (any(new_names %in% names(out)) || anyDuplicated.default(new_names)) stop(\"One-hot encoding would create duplicate column names\", call. = FALSE)",
+        "  if (inherits(out, \"data.table\")) {",
+        "    for (i in seq_along(new_names)) data.table::set(out, j = new_names[[i]], value = new_cols[[i]])",
+        "    data.table::setattr(out, \"row.names\", .row_names_info(df, 0L))",
+        "  } else {",
+        "    out_cols <- c(unclass(out), new_cols)",
+        "    out <- structure(out_cols, names = c(names(out), new_names), row.names = .row_names_info(df, 0L), class = class(df))",
+        "  }",
+        "  out",
+        "}"
+      )
+    )
+  }
+
+  r_add_multi_label_helper <- function(script) {
+    script$add_helper(
+      "multi_label_binarize",
+      "Split delimited text labels into sorted binary indicator columns.",
+      c(
+        "multi_label_binarize <- function(df, col, delimiter, prefix, drop_original = FALSE) {",
+        "  vals <- as.character(df[[col]])",
+        "  if (any(!is.na(vals) & nchar(enc2utf8(vals), type = \"bytes\") > 8192L)) stop(\"Open Wrangler Multi-label value exceeds 8192 UTF-8 bytes\", call. = FALSE)",
+        "  split_vals <- lapply(vals, function(v) {",
+        "    if (is.na(v) || !nzchar(v)) return(character())",
+        "    parts <- strsplit(enc2utf8(v), delimiter, fixed = TRUE)[[1L]]",
+        "    parts[nzchar(parts)]",
+        "  })",
+        "  raw_labels <- unlist(split_vals, use.names = FALSE)",
+        "  if (length(raw_labels) == 0L) stop(\"Multi-label binarization must generate at least one column\", call. = FALSE)",
+        "  labels <- sort.int(unique.default(raw_labels), method = \"radix\")",
+        "  out <- df",
+        "  if (drop_original) {",
+        "    keep <- names(out)[!(names(out) %in% col)]",
+        "    if (inherits(out, \"data.table\")) {",
+        "      out <- out[, keep, with = FALSE]",
+        "    } else {",
+        "      keep_pos <- match(keep, names(out))",
+        "      out <- structure(unclass(out)[keep_pos], names = keep, row.names = .row_names_info(df, 0L), class = class(df))",
+        "    }",
+        "  }",
+        "  new_names <- paste0(prefix, labels)",
+        "  if (ncol(out) + length(new_names) == 0L) stop(\"Multi-label binarization would leave no columns\", call. = FALSE)",
+        "  if (ncol(out) + length(new_names) > 2048L) stop(\"Open Wrangler Multi-label output is too large\", call. = FALSE)",
+        "  if (any(new_names %in% names(out)) || anyDuplicated.default(new_names)) stop(\"Multi-label binarization would create duplicate column names\", call. = FALSE)",
+        "  ind_cols <- lapply(labels, function(lv) vapply(split_vals, function(parts) as.integer(lv %in% parts), integer(1L)))",
+        "  if (inherits(out, \"data.table\")) {",
+        "    for (i in seq_along(new_names)) data.table::set(out, j = new_names[[i]], value = ind_cols[[i]])",
+        "    data.table::setattr(out, \"row.names\", .row_names_info(df, 0L))",
+        "  } else {",
+        "    out_cols <- c(unclass(out), ind_cols)",
+        "    out <- structure(out_cols, names = c(names(out), new_names), row.names = .row_names_info(df, 0L), class = class(df))",
+        "  }",
+        "  out",
+        "}"
+      )
+    )
+  }
+
+  r_add_pivot_longer_helper <- function(script, library) {
+    r_add_select_columns_helper(script, library)
+    r_add_slice_rows_helper(script, library)
+    r_add_assign_column_helper(script, library)
+    script$add_helper(
+      "pivot_longer_columns",
+      "Unpivot selected columns into label and value columns.",
+      c(
+        "pivot_longer_columns <- function(df, cols, label_col, value_col) {",
+        "  pos <- if (is.numeric(cols)) as.integer(cols) else match(cols, names(df))",
+        "  sel_names <- names(df)[pos]",
+        "  keep <- setdiff(seq_len(ncol(df)), pos)",
+        "  if (any(tolower(c(label_col, value_col)) %in% tolower(names(df)[keep])) || identical(tolower(label_col), tolower(value_col))) {",
+        "    stop(\"Pivot longer output names collide with existing columns\", call. = FALSE)",
+        "  }",
+        "  n <- nrow(df)",
+        "  row_idx <- if (n == 0L) integer() else rep.int(seq_len(n), length(pos))",
+        "  labels <- rep(sel_names, each = n)",
+        "  col_list <- lapply(pos, function(p) df[[p]])",
+        "  first <- col_list[[1L]]",
+        "  values <- if (inherits(first, \"clock_time_point\")) {",
+        "    do.call(vctrs::vec_c, unname(col_list))",
+        "  } else if (inherits(first, \"integer64\")) {",
+        "    do.call(bit64::c.integer64, lapply(col_list, unname))",
+        "  } else if (inherits(first, \"POSIXct\")) {",
+        "    tz <- attr(first, \"tzone\", exact = TRUE)",
+        "    res <- do.call(c, lapply(col_list, unname))",
+        "    if (!is.null(tz)) attr(res, \"tzone\") <- tz",
+        "    res",
+        "  } else if (inherits(first, \"difftime\")) {",
+        "    u <- attr(first, \"units\", exact = TRUE)",
+        "    as.difftime(unlist(lapply(col_list, function(v) as.double(v, units = u)), use.names = FALSE), units = u)",
+        "  } else if (is.factor(first)) {",
+        "    lvls <- attr(first, \"levels\", exact = TRUE)",
+        "    same_lvls <- all(vapply(col_list, function(v) identical(attr(v, \"levels\", exact = TRUE), lvls), logical(1L)))",
+        "    if (same_lvls) {",
+        "      codes <- unlist(lapply(col_list, function(v) unname(unclass(v))), use.names = FALSE)",
+        "      structure(codes, levels = lvls, class = class(first))",
+        "    } else {",
+        "      all_lvls <- unique(unlist(lapply(col_list, function(v) attr(v, \"levels\", exact = TRUE)), use.names = FALSE))",
+        "      codes <- unlist(lapply(col_list, function(v) {",
+        "        vl <- attr(v, \"levels\", exact = TRUE)",
+        "        vc <- unclass(v)",
+        "        out_c <- rep.int(NA_integer_, length(vc))",
+        "        ok <- !is.na(vc)",
+        "        if (any(ok)) out_c[ok] <- match(vl[vc[ok]], all_lvls)",
+        "        out_c",
+        "      }), use.names = FALSE)",
+        "      structure(codes, levels = all_lvls, class = \"factor\")",
+        "    }",
+        "  } else {",
+        "    do.call(c, lapply(col_list, unname))",
+        "  }",
+        "  out <- slice_rows(select_columns(df, keep), row_idx)",
+        "  if (inherits(out, \"data.table\")) data.table::setkeyv(out, NULL)",
+        "  out <- assign_column(out, label_col, labels)",
+        "  out <- assign_column(out, value_col, values)",
+        "  rn_out <- if (nrow(out) == 0L) integer() else c(NA_integer_, -as.integer(nrow(out)))",
+        "  if (inherits(out, \"data.table\")) data.table::setattr(out, \"row.names\", rn_out) else attr(out, \"row.names\") <- rn_out",
+        "  out",
+        "}"
+      )
+    )
+  }
+
+  r_step_uses_exotic <- function(step) {
+    kind <- step$kind
+    if (identical(kind, "formula")) {
+      return(identical(step$left$semanticKind, "integer64") || (!is.null(step$right) && identical(step$right$semanticKind, "integer64")))
+    }
+    if (identical(kind, "roundNumber")) {
+      return(identical(step$semanticKind, "integer64") || isTRUE(step$decimals < -22))
+    }
+    if (identical(kind, "formatDatetime")) return(identical(step$semanticKind, "clock_datetime"))
+    if (identical(kind, "fillMissingValues")) {
+      return(
+        step$replacement$kind %in% c("fallbackColumns", "directional", "groupedStatistic", "linearInterpolation", "mean", "median", "mostFrequent") ||
+          step$semanticKind %in% c("clock_datetime", "difftime")
+      )
+    }
+    if (identical(kind, "groupBy")) {
+      has_exotic_key <- any(vapply(step$keys, function(k) k$semanticsKind %in% c("integer64", "clock_datetime", "difftime"), logical(1L)))
+      has_exotic_agg <- any(vapply(step$aggregations, function(a) {
+        a$semanticsKind %in% c("integer64", "clock_datetime", "difftime") ||
+          (identical(a$operation, "sum") && identical(a$semanticsKind, "integer")) ||
+          (a$operation %in% c("mean", "median") && identical(a$semanticsKind, "double"))
+      }, logical(1L)))
+      return(has_exotic_key || has_exotic_agg)
+    }
+    if (kind %in% c("oneHotEncode", "multiLabelBinarize")) {
+      return(any(vapply(step$columns, function(c) c$semanticsKind %in% c("integer64", "clock_datetime", "difftime", "datetime", "date"), logical(1L))))
+    }
+    if (identical(kind, "pivotLonger")) return(isTRUE(step$clockValues))
+    if (identical(kind, "findReplace")) return(isTRUE(step$regex))
+    if (identical(kind, "replaceMatches")) return(FALSE)
+    FALSE
+  }
+
+  r_plan_uses_positional <- function(source_schema, bound_plan) {
+    if (length(source_schema) > 0L) {
+      src_names <- vapply(source_schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+      if (anyDuplicated(src_names) || any(!nzchar(src_names))) return(TRUE)
+    }
+    FALSE
+  }
+
+  r_step_input_refs <- function(step) {
+    # Return list of list(name, position, semanticsKind, timezone, requiresFamily)
+    kind <- step$kind
+    refs <- list()
+    add_ref <- function(name, pos, sem_kind = NULL, tz = NULL, req = FALSE) {
+      if (is.null(name) || !is.character(name) || length(name) != 1L) return(invisible(NULL))
+      refs[[length(refs) + 1L]] <<- list(name = name, position = pos, semanticsKind = sem_kind, timezone = tz, requiresFamily = req)
+    }
+    if (kind %in% c("selectColumns", "dropColumns")) {
+      for (c in step$columns) add_ref(c$name, c$position, c$semanticsKind, NULL, FALSE)
+    } else if (kind %in% c("renameColumn", "cloneColumn")) {
+      add_ref(step$oldName, step$position, NULL, NULL, FALSE)
+    } else if (kind %in% c("dropMissingRows", "dropDuplicates", "markDuplicates")) {
+      for (c in step$columns) add_ref(c$name, c$position, c$semanticsKind, NULL, FALSE)
+    } else if (identical(kind, "sortRows")) {
+      for (r in step$rules) add_ref(r$name, r$position, r$semanticsKind, r$timezone, TRUE)
+    } else if (identical(kind, "filterRows")) {
+      for (f in step$filterModel$filters) add_ref(f$name, f$position, f$semanticsKind, f$timezone, TRUE)
+      for (r in step$filterModel$sort) add_ref(r$name, r$position, r$semanticsKind, r$timezone, TRUE)
+    } else if (identical(kind, "conditionalColumn")) {
+      add_ref(step$condition$name, step$condition$position, step$condition$semanticsKind, step$condition$timezone, TRUE)
+    } else if (identical(kind, "formula")) {
+      add_ref(step$left$name, step$left$position, step$left$semanticKind, NULL, TRUE)
+      if (!is.null(step$right)) add_ref(step$right$name, step$right$position, step$right$semanticKind, NULL, TRUE)
+    } else if (kind %in% c("textLength", "lowerText", "upperText", "capitalizeText", "stripText", "splitText", "findReplace", "splitTextColumns", "extractRegexGroup")) {
+      add_ref(step$oldName, step$position, "character", NULL, TRUE)
+    } else if (kind %in% c("minMaxScale", "roundNumber", "floorNumber", "ceilNumber", "denseRank")) {
+      add_ref(step$oldName, step$position, step$semanticKind, NULL, TRUE)
+    } else if (identical(kind, "formatDatetime")) {
+      add_ref(step$oldName, step$position, step$semanticKind, step$timezone, TRUE)
+    } else if (identical(kind, "fillMissingValues")) {
+      add_ref(step$oldName, step$position, step$semanticKind, step$timezone, TRUE)
+      if (!is.null(step$interpolationCoordinate)) add_ref(step$interpolationCoordinate$name, step$interpolationCoordinate$position, step$interpolationCoordinate$semanticsKind, NULL, TRUE)
+      for (fb in step$fallbackColumns) add_ref(fb$oldName, fb$position, fb$semanticKind, fb$timezone, TRUE)
+      for (gk in step$groupKeys) add_ref(gk$name, gk$position, gk$semanticsKind, NULL, TRUE)
+      for (ob in step$orderBy) add_ref(ob$name, ob$position, ob$semanticsKind, NULL, TRUE)
+    } else if (identical(kind, "groupBy")) {
+      for (k in step$keys) add_ref(k$name, k$position, k$semanticsKind, k$timezone, TRUE)
+      for (a in step$aggregations) add_ref(a$name, a$position, a$semanticsKind, a$timezone, TRUE)
+    } else if (kind %in% c("oneHotEncode", "multiLabelBinarize")) {
+      for (c in step$columns) add_ref(c$name, c$position, c$semanticsKind, NULL, identical(kind, "multiLabelBinarize"))
+    } else if (identical(kind, "pivotLonger")) {
+      for (i in seq_along(step$positions)) add_ref(step$selectedNames[[i]], step$positions[[i]], NULL, NULL, FALSE)
+    } else if (identical(kind, "pivotWider")) {
+      add_ref(step$namesFrom$name, step$namesFrom$position, "character", NULL, TRUE)
+      add_ref(step$valuesFrom$name, step$valuesFrom$position, step$valueSemantics$kind, NULL, FALSE)
+    } else if (identical(kind, "lookupColumns")) {
+      for (k in step$keys) add_ref(k$name, k$position, k$semanticsKind, NULL, FALSE)
+    } else if (identical(kind, "replaceMatches")) {
+      for (i in seq_along(step$positions)) add_ref(step$names[[i]], step$positions[[i]], NULL, NULL, FALSE)
+    } else if (identical(kind, "castColumn")) {
+      add_ref(step$oldName, step$position, NULL, NULL, FALSE)
+    } else if (identical(kind, "byExample")) {
+      if (!identical(step$program$kind, "literal")) {
+        for (c in step$sourceColumns) add_ref(c$name, c$position, c$semanticsKind, NULL, FALSE)
+      }
+    } else if (kind %in% c("extractStructFields", "explodeList")) {
+      col_name <- if (!is.null(step$schema) && step$position <= length(step$schema)) step$schema[[step$position]]$name else NULL
+      add_ref(col_name, step$position, if (identical(kind, "extractStructFields")) "struct" else "list", NULL, TRUE)
+    }
+    refs
+  }
+
+  r_step_added_names <- function(step) {
+    kind <- step$kind
+    if (kind %in% c("renameColumn", "cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "byExample", "formula", "textLength")) {
+      return(step$newName)
+    }
+    if (kind %in% c("lowerText", "upperText", "capitalizeText", "stripText", "splitText", "extractRegexGroup", "findReplace", "minMaxScale", "roundNumber", "floorNumber", "ceilNumber", "formatDatetime")) {
+      return(if (!isTRUE(step$inPlace)) step$newName else character())
+    }
+    if (kind %in% c("splitTextColumns", "extractStructFields", "lookupColumns")) {
+      return(as.character(step$newNames))
+    }
+    if (identical(kind, "pivotLonger")) {
+      return(c(step$labelColumn, step$valueColumn))
+    }
+    if (identical(kind, "pivotWider")) {
+      return(vapply(step$outputs, `[[`, character(1L), "name", USE.NAMES = FALSE))
+    }
+    if (identical(kind, "groupBy")) {
+      return(vapply(step$aggregations, `[[`, character(1L), "alias", USE.NAMES = FALSE))
+    }
+    character()
+  }
+
+  r_step_removed_names <- function(step) {
+    kind <- step$kind
+    if (identical(kind, "dropColumns")) return(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
+    if (identical(kind, "renameColumn")) return(step$oldName)
+    if (identical(kind, "pivotLonger")) return(step$selectedNames)
+    if (identical(kind, "pivotWider")) return(c(step$namesFrom$name, step$valuesFrom$name))
+    if (kind %in% c("oneHotEncode", "multiLabelBinarize") && isTRUE(step$dropOriginal)) {
+      return(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
+    }
+    character()
+  }
+
+  r_build_segment_checks <- function(script, bound_plan, start_idx, end_idx, source_schema, positional) {
+    if (start_idx > end_idx) return(character())
+    schema_by_name <- list()
+    for (col in source_schema) {
+      if (!is.null(col$name) && is.null(schema_by_name[[col$name]])) schema_by_name[[col$name]] <- col$semantics
+    }
+
+    produced <- character()
+    mutated <- character()
+    removed <- character()
+    input_names <- character()
+    input_pos <- list()
+    required_families <- list()
+    static_new <- character()
+    reshaped <- FALSE
+    dynamic_added <- FALSE
+    positions_shifted <- FALSE
+
+    for (idx in seq.int(start_idx, end_idx)) {
+      step <- bound_plan[[idx]]
+      refs <- r_step_input_refs(step)
+      if (!reshaped) {
+        for (ref in refs) {
+          nm <- ref$name
+          if (nm %in% produced) next
+          if (dynamic_added && (start_idx > 1L || !(nm %in% names(schema_by_name)))) next
+          if (!(nm %in% input_names)) {
+            input_names <- c(input_names, nm)
+            if (!positions_shifted) input_pos[[nm]] <- ref$position
+          }
+          if (isTRUE(ref$requiresFamily) && is.null(required_families[[nm]]) && !(nm %in% mutated)) {
+            sem_kind <- ref$semanticsKind
+            tz <- ref$timezone
+            if (start_idx == 1L && !is.null(schema_by_name[[nm]])) {
+              src_sem <- schema_by_name[[nm]]
+              if (is.null(sem_kind)) sem_kind <- src_sem$kind
+              if (is.null(tz) && identical(src_sem$kind, "datetime")) tz <- src_sem$timezone
+              if (is.null(tz) && identical(src_sem$kind, "clock_datetime")) {
+                tz <- if (identical(src_sem$clock, "naive")) "" else "UTC"
+              }
+            }
+            fam <- r_family_from_kind(sem_kind)
+            if (!is.null(fam)) {
+              required_families[[nm]] <- list(family = fam, tz = tz)
+            }
+          }
+        }
+      }
+      step_removed <- r_step_removed_names(step)
+      removed_now <- unique(c(removed, step_removed))
+      if (!reshaped && !identical(step$kind, "groupBy")) {
+        for (added in r_step_added_names(step)) {
+          if (nzchar(added) && !(added %in% removed_now) && !(added %in% static_new) && !(added %in% produced)) {
+            # Skip in-place rename to same name
+            if (!(identical(step$kind, "renameColumn") && identical(step$oldName, added))) {
+              static_new <- c(static_new, added)
+            }
+          }
+        }
+      }
+      produced <- unique(c(produced, r_step_added_names(step)))
+      if (identical(step$kind, "castColumn")) mutated <- unique(c(mutated, step$oldName))
+      removed <- removed_now
+      if (length(step_removed) > 0L || step$kind %in% c("selectColumns", "oneHotEncode", "multiLabelBinarize", "groupBy", "pivotLonger", "pivotWider")) {
+        positions_shifted <- TRUE
+      }
+      if (step$kind %in% c("oneHotEncode", "multiLabelBinarize")) dynamic_added <- TRUE
+      if (step$kind %in% c("groupBy", "pivotLonger", "pivotWider")) reshaped <- TRUE
+    }
+
+    lines <- character()
+    if (positional) {
+      for (nm in input_names) {
+        pos <- input_pos[[nm]]
+        if (!is.null(pos)) {
+          lines <- c(
+            lines,
+            sprintf("if (ncol(df) < %dL || !identical(names(df)[[%dL]], %s)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)", pos, pos, r_string(nm))
+          )
+        }
+      }
+    } else if (length(input_names) == 1L) {
+      nm <- input_names[[1L]]
+      lines <- c(
+        lines,
+        sprintf("if (!(%s %%in%% names(df))) stop(%s, call. = FALSE)", r_string(nm), r_string(sprintf("Column '%s' is missing.", nm))),
+        sprintf("if (sum(names(df) == %s, na.rm = TRUE) > 1L) stop(%s, call. = FALSE)", r_string(nm), r_string(sprintf("Column '%s' appears more than once.", nm)))
+      )
+    } else if (length(input_names) > 1L) {
+      lines <- c(
+        lines,
+        sprintf("for (col in %s) {", r_character_vector(input_names)),
+        "  if (!(col %in% names(df))) stop(sprintf(\"Column '%s' is missing.\", col), call. = FALSE)",
+        "  if (sum(names(df) == col, na.rm = TRUE) > 1L) stop(sprintf(\"Column '%s' appears more than once.\", col), call. = FALSE)",
+        "}"
+      )
+    }
+
+    for (nm in names(required_families)) {
+      spec <- required_families[[nm]]
+      fam <- spec$family
+      tz <- spec$tz
+      r_add_family_helper(script, fam, tz)
+      col_expr <- if (positional && !is.null(input_pos[[nm]])) sprintf("df[[%dL]]", input_pos[[nm]]) else sprintf("df[[%s]]", r_string(nm))
+      expected_label <- r_expected_columns(fam, tz)
+      if (identical(fam, "datetime")) {
+        tz_arg <- if (is.null(tz) || !nzchar(tz)) "NULL" else r_string(tz)
+        advice_arg <- if (!is.null(tz) && nzchar(tz)) {
+          sprintf(", datetime_tz_advice(%s, %s, %s)", r_string(nm), col_expr, r_string(tz))
+        } else {
+          ""
+        }
+        lines <- c(
+          lines,
+          sprintf(
+            "if (!is_datetime_column(%s, %s)) stop(type_error(%s, column_type_label(%s), %s%s), call. = FALSE)",
+            col_expr, tz_arg, r_string(nm), col_expr, r_string(expected_label), advice_arg
+          )
+        )
+      } else {
+        fn_name <- switch(
+          fam,
+          integer = "is_integer_column",
+          float = "is_float_column",
+          boolean = "is_boolean_column",
+          string = "is_text_column",
+          date = "is_date_column",
+          duration = "is_duration_column",
+          list = "is_list_column",
+          struct = "is_struct_column"
+        )
+        lines <- c(
+          lines,
+          sprintf(
+            "if (!%s(%s)) stop(type_error(%s, column_type_label(%s), %s), call. = FALSE)",
+            fn_name, col_expr, r_string(nm), col_expr, r_string(expected_label)
+          )
+        )
+      }
+    }
+
+    if (length(static_new) == 1L) {
+      nm <- static_new[[1L]]
+      lines <- c(
+        lines,
+        sprintf("if (%s %%in%% names(df)) stop(%s, call. = FALSE)", r_string(nm), r_string(sprintf("Column '%s' already exists.", nm)))
+      )
+    } else if (length(static_new) > 1L) {
+      lines <- c(
+        lines,
+        sprintf("existing <- %s[%s %%in%% names(df)]", r_character_vector(static_new), r_character_vector(static_new)),
+        "if (length(existing) == 1L) stop(sprintf(\"Column '%s' already exists.\", existing[[1L]]), call. = FALSE)",
+        "if (length(existing) > 1L) stop(sprintf(\"Columns already exist: %s.\", paste(existing, collapse = \", \")), call. = FALSE)"
+      )
+    }
+    lines
+  }
+
+  r_col_expr <- function(name, position, positional) {
+    if (positional) sprintf("df[[%dL]]", position) else sprintf("df[[%s]]", r_string(name))
+  }
+
+  r_add_utf8_text_helper <- function(script) {
+    script$add_helper("utf8_text", "Convert character or factor values to normalized UTF-8 strings.", c(
+      "utf8_text <- function(values) {",
+      "  text <- as.character(values)",
+      "  out <- rep.int(NA_character_, length(text))",
+      "  present <- !is.na(text)",
+      "  if (any(present)) {",
+      "    enc <- Encoding(text[present])",
+      "    if (any(enc == \"bytes\")) stop(\"Open Wrangler filter received invalid text encoding\", call. = FALSE)",
+      "    utf8 <- text[present]",
+      "    latin <- enc == \"latin1\"",
+      "    if (any(latin)) utf8[latin] <- iconv(utf8[latin], from = \"latin1\", to = \"UTF-8\", sub = NA_character_)",
+      "    if (any(!latin)) utf8[!latin] <- iconv(utf8[!latin], from = \"UTF-8\", to = \"UTF-8\", sub = NA_character_)",
+      "    if (anyNA(utf8)) stop(\"Open Wrangler filter received invalid text encoding\", call. = FALSE)",
+      "    out[present] <- utf8",
+      "  }",
+      "  out",
+      "}"
+    ))
+  }
+
+  r_readable_predicate_expr <- function(script, predicate, spec, var_name, null_var, nan_var) {
+    op <- predicate$operator
+    if (identical(op, "isNull")) return(null_var)
+    if (identical(op, "isNotNull")) return(sprintf("!%s", null_var))
+    if (identical(op, "isNaN")) return(nan_var)
+    if (identical(op, "isNotNaN")) return(sprintf("!%s", nan_var))
+    present <- sprintf("(!%s & !%s)", null_var, nan_var)
+    sem <- spec$semanticsKind
+    if (identical(sem, "clock_datetime")) {
+      compare <- function(key, cmp) sprintf(
+        "%s & clock_helpers$compare_integer_keys(ifelse(%s, clock_helpers$clock_ticks(%s), \"0\"), %s, %s)",
+        present, present, var_name, r_string(key), r_string(cmp)
+      )
+      if (identical(op, "between")) return(sprintf("(%s) & (%s)", compare(predicate$valueKey, "gte"), compare(predicate$secondValueKey, "lte")))
+      return(compare(predicate$valueKey, op))
+    }
+    if (identical(op, "contains")) {
+      folded <- chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", predicate$valueKey)
+      r_add_utf8_text_helper(script)
+      return(sprintf("%s & grepl(%s, chartr(\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\", \"abcdefghijklmnopqrstuvwxyz\", utf8_text(%s)), fixed = TRUE)", present, r_string(folded), var_name))
+    }
+    if (identical(op, "startsWith")) {
+      r_add_utf8_text_helper(script)
+      return(sprintf("%s & startsWith(utf8_text(%s), %s)", present, var_name, r_string(predicate$valueKey)))
+    }
+    if (identical(op, "endsWith")) {
+      r_add_utf8_text_helper(script)
+      return(sprintf("%s & endsWith(utf8_text(%s), %s)", present, var_name, r_string(predicate$valueKey)))
+    }
+    sym <- switch(op, equals = "==", notEquals = "!=", gt = ">", gte = ">=", lt = "<", lte = "<=", between = NULL)
+    if (sem %in% c("integer", "integer64")) {
+      if (identical(sem, "integer64")) {
+        min_i64 <- "-9223372036854775808"
+        if (identical(op, "between")) {
+          if (identical(predicate$secondValueKey, min_i64)) return(sprintf("%s & FALSE", present))
+          if (identical(predicate$valueKey, min_i64)) {
+            return(sprintf("%s & %s <= bit64::as.integer64(%s)", present, var_name, r_string(predicate$secondValueKey)))
+          }
+          return(sprintf("%s & %s >= bit64::as.integer64(%s) & %s <= bit64::as.integer64(%s)", present, var_name, r_string(predicate$valueKey), var_name, r_string(predicate$secondValueKey)))
+        }
+        if (identical(predicate$valueKey, min_i64)) {
+          return(if (op %in% c("notEquals", "gt", "gte")) present else sprintf("%s & FALSE", present))
+        }
+        return(sprintf("%s & %s %s bit64::as.integer64(%s)", present, var_name, sym, r_string(predicate$valueKey)))
+      }
+      # Integer family: works for both int32 and bit64::integer64!
+      if (identical(op, "between")) {
+        return(sprintf(
+          "%s & (if (inherits(%s, \"integer64\")) %s >= bit64::as.integer64(%s) & %s <= bit64::as.integer64(%s) else as.double(%s) >= as.double(%s) & as.double(%s) <= as.double(%s))",
+          present, var_name, var_name, r_string(predicate$valueKey), var_name, r_string(predicate$secondValueKey),
+          var_name, r_string(predicate$valueKey), var_name, r_string(predicate$secondValueKey)
+        ))
+      }
+      return(sprintf(
+        "%s & (if (inherits(%s, \"integer64\")) %s %s bit64::as.integer64(%s) else as.double(%s) %s as.double(%s))",
+        present, var_name, var_name, sym, r_string(predicate$valueKey), var_name, sym, r_string(predicate$valueKey)
+      ))
+    }
+    if (identical(sem, "difftime")) {
+      scale <- switch(spec$units, secs = 1, mins = 60, hours = 3600, days = 86400, weeks = 604800, 1)
+      lhs <- sprintf("as.double(%s, units = \"secs\")", var_name)
+      if (identical(op, "between")) {
+        return(sprintf("%s & %s >= %s & %s <= %s", present, lhs, r_number(predicate$valueKey * scale), lhs, r_number(predicate$secondValueKey * scale)))
+      }
+      return(sprintf("%s & %s %s %s", present, lhs, sym, r_number(predicate$valueKey * scale)))
+    }
+    if (sem %in% c("character", "factor")) r_add_utf8_text_helper(script)
+    lhs <- switch(
+      sem,
+      character =, factor = sprintf("utf8_text(%s)", var_name),
+      date =, datetime = sprintf("as.double(%s)", var_name),
+      var_name
+    )
+    if (identical(op, "between")) {
+      return(sprintf("%s & %s >= %s & %s <= %s", present, lhs, row_target(predicate$valueKey, spec), lhs, row_target(predicate$secondValueKey, spec)))
+    }
+    sprintf("%s & %s %s %s", present, lhs, sym, row_target(predicate$valueKey, spec))
+  }
+
+  r_compile_filter_rows_step <- function(script, step, library, positional) {
+    model <- step$filterModel
+    lines <- character()
+    col_masks <- character()
+    for (idx in seq_along(model$filters)) {
+      flt <- model$filters[[idx]]
+      v <- if (length(model$filters) == 1L) "values" else sprintf("values_%d", idx)
+      nl <- if (length(model$filters) == 1L) "is_null" else sprintf("is_null_%d", idx)
+      nn <- if (length(model$filters) == 1L) "is_nan" else sprintf("is_nan_%d", idx)
+      lines <- c(lines, sprintf("%s <- %s", v, r_col_expr(flt$name, flt$position, positional)))
+      if (identical(flt$semanticsKind, "double")) {
+        lines <- c(lines, sprintf("%s <- is.nan(%s)", nn, v), sprintf("%s <- is.na(%s) & !%s", nl, v, nn))
+      } else if (identical(flt$semanticsKind, "clock_datetime")) {
+        lines <- c(lines, sprintf("%s <- vctrs::vec_detect_missing(%s)", nl, v), sprintf("%s <- rep.int(FALSE, nrow(df))", nn))
+      } else if (flt$semanticsKind %in% c("integer", "integer64")) {
+        lines <- c(lines, sprintf("%s <- if (inherits(%s, \"integer64\")) bit64::is.na.integer64(%s) else is.na(%s)", nl, v, v, v), sprintf("%s <- rep.int(FALSE, nrow(df))", nn))
+      } else {
+        lines <- c(lines, sprintf("%s <- is.na(%s)", nl, v), sprintf("%s <- rep.int(FALSE, nrow(df))", nn))
+      }
+      conds <- character()
+      vf <- flt$valueFilter
+      if (!is.null(vf) && (length(vf$selectedKeys) > 0L || isTRUE(vf$includeNulls) || isTRUE(vf$includeNaN))) {
+        parts <- character()
+        if (length(vf$selectedKeys) > 0L) {
+          if (identical(flt$semanticsKind, "difftime")) {
+            scale <- switch(flt$units, secs = 1, mins = 60, hours = 3600, days = 86400, weeks = 604800, 1)
+            targets <- sprintf("c(%s)", paste(vapply(vf$selectedKeys, function(k) r_number(k * scale), character(1L)), collapse = ", "))
+            parts <- c(parts, sprintf("((!%s & !%s) & as.double(%s, units = \"secs\") %%in%% %s)", nl, nn, v, targets))
+          } else if (identical(flt$semanticsKind, "integer")) {
+            parts <- c(parts, sprintf(
+              "((!%s & !%s) & (if (inherits(%s, \"integer64\")) %s %%in%% bit64::as.integer64(%s) else as.double(%s) %%in%% as.double(%s)))",
+              nl, nn, v, v, r_character_vector(vf$selectedKeys), v, r_character_vector(vf$selectedKeys)
+            ))
+          } else {
+            if (flt$semanticsKind %in% c("character", "factor")) r_add_utf8_text_helper(script)
+            cmp <- if (flt$semanticsKind %in% c("character", "factor")) sprintf("utf8_text(%s)", v) else row_comparable(v, flt)
+            cmp <- r_sanitize_identifier_lines(cmp)
+            parts <- c(parts, sprintf("((!%s & !%s) & %s %%in%% %s)", nl, nn, cmp, row_targets(vf$selectedKeys, flt)))
+          }
+        }
+        if (isTRUE(vf$includeNulls)) parts <- c(parts, nl)
+        if (isTRUE(vf$includeNaN)) parts <- c(parts, nn)
+        conds <- c(conds, sprintf("(%s)", paste(parts, collapse = " | ")))
+      }
+      for (pred in flt$predicates) {
+        conds <- c(conds, r_readable_predicate_expr(script, pred, flt, v, nl, nn))
+      }
+      if (length(conds) > 0L) {
+        mvar <- if (length(model$filters) == 1L) "mask" else sprintf("mask_%d", idx)
+        join_op <- if (identical(flt$logic, "or")) " | " else " & "
+        lines <- c(lines, sprintf("%s <- %s", mvar, paste(conds, collapse = join_op)))
+        col_masks <- c(col_masks, mvar)
+      }
+    }
+    if (length(col_masks) == 0L) {
+      lines <- c(lines, "rows <- seq_len(nrow(df))")
+    } else if (length(col_masks) == 1L) {
+      lines <- c(lines, sprintf("rows <- which(%s)", col_masks[[1L]]))
+    } else {
+      join_op <- if (identical(model$logic, "or")) " | " else " & "
+      lines <- c(lines, sprintf("rows <- which(%s)", paste(col_masks, collapse = join_op)))
+    }
+    if (length(model$sort) > 0L) {
+      r_add_sort_order_helper(script, library)
+      for (rule in rev(model$sort)) {
+        lines <- c(lines, sprintf(
+          "rows <- sort_order(%s, rows, decreasing = %s, nulls_first = %s)",
+          r_col_expr(rule$name, rule$position, positional),
+          if (identical(rule$direction, "desc")) "TRUE" else "FALSE",
+          if (identical(rule$nulls, "first")) "TRUE" else "FALSE"
+        ))
+      }
+    }
+    r_add_slice_rows_helper(script, library)
+    lines <- c(lines, "df <- slice_rows(df, rows)")
+    if (length(model$sort) > 0L) {
+      lines <- c(lines, "if (inherits(df, \"data.table\")) data.table::setkey(df, NULL)")
+    }
+    lines
+  }
+
+  r_compile_simple_by_example <- function(program, source_columns, positional, script) {
+    kind <- program$kind
+    if (identical(kind, "literal")) {
+      v <- program$value
+      if (is.null(v)) return("NA")
+      if (is.logical(v)) return(if (isTRUE(v)) "TRUE" else "FALSE")
+      if (is.integer(v)) return(sprintf("%dL", v))
+      if (is.numeric(v)) return(r_number(v))
+      return(r_string(v))
+    }
+    if (identical(kind, "column")) {
+      idx <- program$`_owSourceIndex`
+      if (!is.integer(idx) || length(idx) != 1L || is.na(idx) || idx < 1L || idx > length(source_columns)) return(NULL)
+      if (!is.null(program$`_owSourceKind`) && !program$`_owSourceKind` %in% c("character", "integer", "double", "logical")) {
+        return(NULL)
+      }
+      col <- source_columns[[idx]]
+      return(r_col_expr(col$name, col$position, positional))
+    }
+    if (identical(kind, "case")) {
+      inner <- r_compile_simple_by_example(program$input, source_columns, positional, script)
+      if (is.null(inner)) return(NULL)
+      if (identical(program$style, "upper")) return(sprintf("toupper(as.character(%s))", inner))
+      if (identical(program$style, "lower")) return(sprintf("tolower(as.character(%s))", inner))
+      return(NULL)
+    }
+    if (identical(kind, "concat")) {
+      parts <- lapply(program$parts, r_compile_simple_by_example, source_columns = source_columns, positional = positional, script = script)
+      if (any(vapply(parts, is.null, logical(1L)))) return(NULL)
+      script$add_helper("concat_text", "Join text parts row by row, propagating missing values.", c(
+        "concat_text <- function(..., n) {",
+        "  parts <- lapply(list(...), function(x) if (length(x) == 1L && n != 1L) rep.int(as.character(x), n) else as.character(x))",
+        "  missing <- Reduce(`|`, lapply(parts, is.na), init = logical(n))",
+        "  out <- do.call(paste0, parts)",
+        "  out[missing] <- NA_character_",
+        "  out",
+        "}"
+      ))
+      return(sprintf("concat_text(%s, n = nrow(df))", paste(unlist(parts, use.names = FALSE), collapse = ", ")))
+    }
+    NULL
+  }
+
   compile_plan <- function(variable_name, bound_plan, frame_contract, file_source = NULL, source_schema = NULL, library) {
     if (length(bound_plan) == 0L) return("")
     source_schema <- unclass(source_schema)
     attributes(source_schema) <- NULL
-    clock_positions <- which(vapply(source_schema, function(column) identical(column$semantics$kind, "clock_datetime"), logical(1L)))
-    lookup_formats <- unique(unlist(lapply(bound_plan, function(step) if (identical(step$kind, "lookupColumns")) step$file$format), use.names = FALSE))
-    needs_clock_helpers <- length(clock_positions) > 0L || (!is.null(file_source) && identical(file_source$format, "parquet")) ||
-      "parquet" %in% lookup_formats || any(vapply(bound_plan, function(step) identical(step$kind, "customCode"), logical(1L)))
-    needs_nested_operations <- any(vapply(bound_plan, function(step) step$kind %in% c("extractStructFields", "explodeList"), logical(1L)))
-    needs_nested_helpers <- needs_nested_operations || any(vapply(seq_along(source_schema), function(position) .subset2(source_schema, position)$semantics$kind %in% c("list", "struct"), logical(1L))) ||
-      any(vapply(bound_plan, function(step) identical(step$kind, "customCode"), logical(1L)))
     maximum_columns <- frame_contract$limits$columns
     maximum_factor_levels <- frame_contract$limits$factorLevels
     maximum_text_bytes <- frame_contract$limits$textBytes
     maximum_payload_bytes <- frame_contract$limits$payloadBytes
     maximum_name_bytes <- frame_contract$limits$nameBytes
-    result_name <- if (identical(variable_name, "open_wrangler_result")) {
-      "open_wrangler_result_2"
-    } else {
-      "open_wrangler_result"
-    }
+    result_name <- if (identical(variable_name, "open_wrangler_result")) "open_wrangler_result_2" else "open_wrangler_result"
+
+    positional <- r_plan_uses_positional(source_schema, bound_plan)
+    clock_positions <- which(vapply(source_schema, function(column) identical(column$semantics$kind, "clock_datetime"), logical(1L)))
+    lookup_formats <- unique(unlist(lapply(bound_plan, function(step) if (identical(step$kind, "lookupColumns")) step$file$format), use.names = FALSE))
+    needs_clock <- length(clock_positions) > 0L || (!is.null(file_source) && identical(file_source$format, "parquet")) ||
+      "parquet" %in% lookup_formats || any(vapply(bound_plan, function(step) identical(step$kind, "customCode"), logical(1L)))
+    needs_nested_ops <- any(vapply(bound_plan, function(step) step$kind %in% c("extractStructFields", "explodeList"), logical(1L)))
+
     file_read_lines <- if (is.null(file_source)) NULL else {
-      reader_name <- paste0(".ow_read_", file_source$format)
+      reader_name <- paste0("read_", file_source$format)
       reader <- switch(file_source$format, csv = load_csv_source, parquet = load_parquet_source,
         jsonl = load_jsonl_source, excel = load_excel_source)
       arguments <- r_string(file_source$path)
       if (identical(file_source$format, "csv")) {
-        arguments <- sprintf("%s, header = %s, delimiter = %s, encoding = %s, quote_char = %s, maximum_columns = %dL", arguments, if (file_source$header) "TRUE" else "FALSE", r_string(file_source$delimiter), r_string(file_source$encoding), r_string(file_source$quoteChar), maximum_columns)
+        arguments <- sprintf("%s, header = %s, delimiter = %s, encoding = %s, quote_char = %s, maximum_columns = %dL",
+          arguments, if (file_source$header) "TRUE" else "FALSE", r_string(file_source$delimiter),
+          r_string(file_source$encoding), r_string(file_source$quoteChar), maximum_columns)
       } else if (identical(file_source$format, "excel")) {
         sheet <- if ("sheetName" %in% names(file_source)) r_string(file_source$sheetName) else sprintf("%.0f", file_source$sheetIndex + 1)
-        arguments <- sprintf("%s, sheet = %s, require_readxl = .ow_require_readxl", arguments, sheet)
+        arguments <- sprintf("%s, sheet = %s, require_readxl = require_readxl", arguments, sheet)
       } else if (identical(file_source$format, "jsonl")) {
         arguments <- paste0(arguments, ", require_package = require_package")
       } else if (identical(file_source$format, "parquet")) {
-        arguments <- paste0(arguments, ", require_arrow = .ow_require_arrow, require_clock = .ow_clock_helpers$clock_require, require_nanoparquet = .ow_require_nanoparquet, require_package = require_package")
+        arguments <- paste0(arguments, ", require_arrow = require_arrow, require_clock = clock_helpers$clock_require, require_nanoparquet = require_nanoparquet, require_package = require_package")
       }
       c(
         if (!identical(file_source$format, "csv")) paste0("  require_package <- ", paste(deparse(frame_contract$require_package, width.cutoff = 100L), collapse = "\n")),
-        if (identical(file_source$format, "excel")) paste0("  .ow_require_readxl <- ", paste(deparse(frame_contract$require_readxl, width.cutoff = 100L), collapse = "\n")),
+        if (identical(file_source$format, "excel")) paste0("  require_readxl <- ", paste(deparse(frame_contract$require_readxl, width.cutoff = 100L), collapse = "\n")),
         if (identical(file_source$format, "excel")) paste0("  excel_sheet_names <- ", paste(deparse(excel_sheet_names, width.cutoff = 100L), collapse = "\n")),
-        if (identical(file_source$format, "parquet")) paste0("  .ow_require_arrow <- ", paste(deparse(frame_contract$require_arrow, width.cutoff = 100L), collapse = "\n")),
-        if (identical(file_source$format, "parquet")) paste0("  .ow_require_nanoparquet <- ", paste(deparse(frame_contract$require_nanoparquet, width.cutoff = 100L), collapse = "\n")),
+        if (identical(file_source$format, "parquet")) paste0("  require_arrow <- ", paste(deparse(frame_contract$require_arrow, width.cutoff = 100L), collapse = "\n")),
+        if (identical(file_source$format, "parquet")) paste0("  require_nanoparquet <- ", paste(deparse(frame_contract$require_nanoparquet, width.cutoff = 100L), collapse = "\n")),
+        if (identical(file_source$format, "parquet")) r_sanitize_identifier_lines(clock_code_helper_lines(frame_contract)),
         paste0("  ", reader_name, " <- ", paste(deparse(reader, width.cutoff = 100L), collapse = "\n")),
-        sprintf("  .ow_source <- %s(%s)", reader_name, arguments),
-        sprintf("  base::rm(%s)", reader_name),
-        if (identical(file_source$format, "excel")) "  base::rm(excel_sheet_names)"
+        sprintf("  source_df <- %s(%s)", reader_name, arguments)
       )
     }
-    lines <- c(
-      "base::evalq({",
-      sprintf("  .ow_publication_name <- %s", r_string(result_name)),
-      "  if (base::exists(.ow_publication_name, envir = .ow_caller_environment, inherits = FALSE) && base::bindingIsActive(.ow_publication_name, .ow_caller_environment)) base::stop(\"Open Wrangler generated R does not accept an active result binding\", call. = FALSE)",
-      "  .ow_generated_result <- base::evalq({",
-      if (needs_clock_helpers) clock_code_helper_lines(frame_contract),
-      library_code_helper_lines(frame_contract, library, bound_plan),
-      if (needs_nested_helpers) nested_column_code_helper_lines(frame_contract, needs_nested_operations),
-      if (is.null(file_source)) c(
-      sprintf(
-        "  if (!base::exists(%s, envir = .ow_source_environment, inherits = FALSE)) base::stop(\"Open Wrangler source variable is unavailable\", call. = FALSE)",
-        r_string(variable_name)
-      ),
-      sprintf(
-        "  if (base::bindingIsActive(%s, .ow_source_environment)) base::stop(\"Open Wrangler generated R does not accept an active source binding\", call. = FALSE)",
-        r_string(variable_name)
-      ),
-      sprintf(
-        "  .ow_source <- base::get(%s, envir = .ow_source_environment, inherits = FALSE)",
-        r_string(variable_name)
-      )
-      ) else file_read_lines,
-      sprintf(
-        "  if (base::exists(%1$s, envir = .ow_source_environment, inherits = FALSE) && base::bindingIsActive(%1$s, .ow_source_environment)) base::stop(\"Open Wrangler generated R does not accept an active result binding\", call. = FALSE)",
-        r_string(result_name)
-      ),
-      "  base::rm(.ow_source_environment)",
-      "  if (!base::is.data.frame(.ow_source)) base::stop(\"Open Wrangler expected an R dataframe\", call. = FALSE)",
-      "  if (base::inherits(.ow_source, \"indexed_frame\")) .ow_source <- collapse::unindex(.ow_source)",
-      if (needs_clock_helpers) "  .ow_storage_length <- function(.ow_value) { if (.ow_clock_helpers$clock_is_column(.ow_value)) return(.ow_clock_helpers$clock_validate(.ow_value, \"column\", FALSE)); base::length(base::unclass(.ow_value)) }" else "  .ow_storage_length <- function(.ow_value) base::length(base::unclass(.ow_value))",
-      "  .ow_source_flavor <- if (base::inherits(.ow_source, \"data.table\")) \"r.data.table\" else if (base::inherits(.ow_source, \"tbl_df\")) \"r.tibble\" else \"r.data.frame\"",
-      "  .ow_source_flavor_classes <- base::switch(.ow_source_flavor, r.data.table = c(\"data.table\", \"data.frame\"), r.tibble = c(\"tbl_df\", \"tbl\", \"data.frame\"), \"data.frame\")",
-      sprintf(
-        "  .ow_source_column_count <- .ow_storage_length(.ow_source); if (.ow_source_column_count > %dL) base::stop(\"Open Wrangler generated R supports at most %d source columns\", call. = FALSE)",
-        maximum_columns,
-        maximum_columns
-      ),
-      "  .ow_source_attribute_names <- base::names(base::attributes(.ow_source))",
-      "  if (base::is.null(.ow_source_attribute_names)) .ow_source_attribute_names <- base::character()",
-      "  if (base::anyNA(.ow_source_attribute_names) || base::any(.ow_source_attribute_names == \"\") || base::anyDuplicated.default(.ow_source_attribute_names)) base::stop(\"Open Wrangler generated R received malformed dataframe attribute names\", call. = FALSE)",
-      "  .ow_allowed_source_attributes <- c(\"names\", \"row.names\", \"class\")",
-      "  if (base::identical(.ow_source_flavor, \"r.data.table\")) .ow_allowed_source_attributes <- c(.ow_allowed_source_attributes, \".internal.selfref\", \"sorted\")",
-      "  .ow_source_extra_attributes <- .ow_source_attribute_names[base::is.na(base::match(.ow_source_attribute_names, .ow_allowed_source_attributes))]",
-      "  .ow_source_names <- base::attr(.ow_source, \"names\", exact = TRUE)",
-      "  if (!base::is.character(.ow_source_names) || .ow_storage_length(.ow_source_names) != .ow_source_column_count) base::stop(\"Open Wrangler generated R requires one name per source column\", call. = FALSE)",
-      "  .ow_source_names <- base::vapply(base::seq_len(base::length(base::unclass(.ow_source_names))), function(.ow_name_index) base::.subset2(.ow_source_names, .ow_name_index), character(1L), USE.NAMES = FALSE)",
-      "  for (.ow_source_name_index in base::seq_along(.ow_source_names)) {",
-      "    .ow_source_name <- base::.subset2(.ow_source_names, .ow_source_name_index)",
-      "    if (base::length(.ow_source_name) != 1L || base::is.na(.ow_source_name) || base::identical(base::Encoding(.ow_source_name), \"bytes\")) base::stop(\"Open Wrangler generated R requires non-missing UTF-8 source column names\", call. = FALSE)",
-      "    .ow_source_name_encoding <- if (base::identical(base::Encoding(.ow_source_name), \"latin1\")) \"latin1\" else \"UTF-8\"",
-      "    .ow_source_name_utf8 <- base::iconv(.ow_source_name, from = .ow_source_name_encoding, to = \"UTF-8\", sub = NA_character_)",
-      sprintf(
-        "    if (base::is.na(.ow_source_name_utf8) || base::nchar(.ow_source_name_utf8, type = \"bytes\") > %dL) base::stop(\"Open Wrangler generated R received an invalid or oversized source column name\", call. = FALSE)",
-        maximum_name_bytes
-      ),
-      "  }",
-      "  if (base::identical(.ow_source_flavor, \"r.data.table\")) {",
-      "    .ow_source_self_reference <- base::attr(.ow_source, \".internal.selfref\", exact = TRUE)",
-      "    if (!base::is.null(.ow_source_self_reference) && !base::identical(base::typeof(.ow_source_self_reference), \"externalptr\")) base::stop(\"Open Wrangler generated R received an invalid data.table self-reference\", call. = FALSE)",
-      "    .ow_source_key <- base::attr(.ow_source, \"sorted\", exact = TRUE)",
-      "    if (!base::is.null(.ow_source_key)) {",
-      "      if (!base::is.character(.ow_source_key)) base::stop(\"Open Wrangler generated R received invalid data.table key metadata\", call. = FALSE)",
-      "      .ow_source_key <- base::vapply(base::seq_len(base::length(base::unclass(.ow_source_key))), function(.ow_key_index) base::.subset2(.ow_source_key, .ow_key_index), character(1L), USE.NAMES = FALSE)",
-      "      if (base::anyNA(.ow_source_key) || base::any(.ow_source_key == \"\") || base::anyDuplicated.default(.ow_source_key)) base::stop(\"Open Wrangler generated R received invalid data.table key metadata\", call. = FALSE)",
-      "    }",
-      "    if (base::length(.ow_source_key) != 0L && base::any(base::vapply(.ow_source_key, function(.ow_key_name) base::sum(.ow_source_names == .ow_key_name) != 1L, logical(1L)))) base::stop(\"Open Wrangler generated R received a data.table key that does not identify exactly one column\", call. = FALSE)",
-      "  }",
-      "  .ow_source_row_names <- base::tryCatch(base::.row_names_info(.ow_source, type = 0L), error = function(.ow_error) .ow_error)",
-      "  if (base::inherits(.ow_source_row_names, \"error\") || (!base::is.integer(.ow_source_row_names) && !base::is.character(.ow_source_row_names))) base::stop(\"Open Wrangler generated R received malformed row names\", call. = FALSE)",
-      "  .ow_source_row_names <- if (base::is.character(.ow_source_row_names)) base::vapply(base::seq_len(base::length(base::unclass(.ow_source_row_names))), function(.ow_row_name_index) base::.subset2(.ow_source_row_names, .ow_row_name_index), character(1L), USE.NAMES = FALSE) else base::vapply(base::seq_len(base::length(base::unclass(.ow_source_row_names))), function(.ow_row_name_index) base::.subset2(.ow_source_row_names, .ow_row_name_index), integer(1L), USE.NAMES = FALSE)",
-      "  .ow_compact_row_names <- base::is.integer(.ow_source_row_names) && base::length(.ow_source_row_names) == 2L && base::is.na(base::.subset2(.ow_source_row_names, 1L))",
-      "  if (.ow_compact_row_names) {",
-      "    if (base::is.na(base::.subset2(.ow_source_row_names, 2L))) base::stop(\"Open Wrangler generated R received malformed row names\", call. = FALSE)",
-      "    .ow_source_row_count <- base::abs(base::as.double(base::.subset2(.ow_source_row_names, 2L)))",
-      "    if (!base::is.finite(.ow_source_row_count) || .ow_source_row_count != base::floor(.ow_source_row_count) || .ow_source_row_count > .Machine$integer.max) base::stop(\"Open Wrangler generated R received malformed row names\", call. = FALSE)",
-      "  } else {",
-      "    .ow_source_row_count <- base::as.double(base::length(.ow_source_row_names))",
-      "    if (!base::is.finite(.ow_source_row_count) || .ow_source_row_count > .Machine$integer.max) base::stop(\"Open Wrangler generated R received malformed row names\", call. = FALSE)",
-      "    if (base::anyNA(.ow_source_row_names) || base::anyDuplicated.default(.ow_source_row_names)) base::stop(\"Open Wrangler generated R received malformed row names\", call. = FALSE)",
-      "  }",
-      "  .ow_source_columns <- base::unclass(.ow_source)",
-      "  if (!base::is.list(.ow_source_columns) || base::length(.ow_source_columns) != .ow_source_column_count) base::stop(\"Open Wrangler generated R received a malformed dataframe payload\", call. = FALSE)",
-      "  .ow_source_metadata_bytes <- 1024 + base::as.double(.ow_source_column_count) * 512",
-      "  .ow_metadata_json_bytes <- function(.ow_value) { .ow_from <- if (base::identical(base::Encoding(.ow_value), \"latin1\")) \"latin1\" else \"UTF-8\"; .ow_utf8 <- base::iconv(.ow_value, from = .ow_from, to = \"UTF-8\", sub = NA_character_); if (base::is.na(.ow_utf8)) base::stop(\"Open Wrangler generated R received invalid metadata text\", call. = FALSE); .ow_raw <- base::as.integer(base::charToRaw(.ow_utf8)); .ow_html_slash <- base::logical(base::length(.ow_raw)); if (base::length(.ow_raw) > 1L) .ow_html_slash[-1L] <- .ow_raw[-1L] == 47L & .ow_raw[-base::length(.ow_raw)] == 60L; base::as.double(base::sum(base::ifelse(.ow_raw %in% c(8L, 9L, 10L, 12L, 13L, 34L, 92L) | .ow_html_slash, 2L, base::ifelse(.ow_raw < 32L, 6L, 1L))) + 2L) }",
-      sprintf(
-        "  .ow_spend_source_metadata <- function(.ow_bytes, .ow_label) { .ow_next <- .ow_source_metadata_bytes + base::as.double(.ow_bytes); if (!base::is.finite(.ow_next) || .ow_next > %dL) base::stop(base::sprintf(\"Open Wrangler generated R received %%s above the %d-byte payload budget\", .ow_label), call. = FALSE); .ow_source_metadata_bytes <<- .ow_next; base::invisible(NULL) }",
-        maximum_payload_bytes,
-        maximum_payload_bytes
-      ),
-      "  for (.ow_source_name in .ow_source_names) .ow_spend_source_metadata(.ow_metadata_json_bytes(.ow_source_name), \"source column-name metadata\")",
-      "  .ow_validate_source_column <- function(.ow_column, .ow_column_index) {",
-      "    .ow_column_label <- base::sprintf(\"source column %d\", .ow_column_index)",
-      if (needs_clock_helpers) c(
-        "    if (.ow_clock_helpers$clock_is_column(.ow_column)) {",
-        "      if (.ow_clock_helpers$clock_validate(.ow_column, .ow_column_label) != .ow_source_row_count) base::stop(\"Open Wrangler precise timestamp length does not match the source rows\", call. = FALSE)",
-        "      if (base::identical(.ow_source_flavor, \"r.data.table\")) base::stop(\"Precise native R timestamps require a base data.frame or tibble\", call. = FALSE)",
-        "      for (.ow_class in base::class(.ow_column)) .ow_spend_source_metadata(.ow_metadata_json_bytes(.ow_class) + 1L, \"source clock-class metadata\")",
-        "      return(base::invisible(NULL))",
-        "    }"
-      ),
-      "    .ow_column_length <- .ow_storage_length(.ow_column)",
-      "    if (.ow_column_length != .ow_source_row_count) base::stop(base::sprintf(\"Open Wrangler generated R received a source column whose length does not match its row count: %s\", .ow_column_label), call. = FALSE)",
-      "    .ow_column_attributes <- base::attributes(.ow_column)",
-      "    .ow_column_attribute_names <- base::names(.ow_column_attributes)",
-      "    if (base::is.null(.ow_column_attribute_names)) .ow_column_attribute_names <- base::character()",
-      "    if (base::anyNA(.ow_column_attribute_names) || base::any(.ow_column_attribute_names == \"\") || base::anyDuplicated.default(.ow_column_attribute_names)) base::stop(base::sprintf(\"Open Wrangler generated R received malformed attributes on %s\", .ow_column_label), call. = FALSE)",
-      "    if (\"names\" %in% .ow_column_attribute_names) {",
-      "      .ow_column_names <- base::attr(.ow_column, \"names\", exact = TRUE)",
-      "      if (!base::is.character(.ow_column_names) || base::is.object(.ow_column_names) || !base::is.null(base::attributes(.ow_column_names)) || base::length(.ow_column_names) != .ow_column_length) base::stop(base::sprintf(\"Open Wrangler generated R received malformed names on %s\", .ow_column_label), call. = FALSE)",
-      "      .ow_column_attribute_names <- .ow_column_attribute_names[.ow_column_attribute_names != \"names\"]",
-      "    }",
-      if (needs_nested_helpers) c(
-        "    if (base::is.list(.ow_column)) {",
-        "      .ow_nested_metadata <- .ow_nested_helpers$budget()",
-        "      .ow_nested_semantics <- .ow_nested_helpers$semantics(.ow_column, .ow_column_label, .ow_nested_metadata)",
-        "      .ow_spend_source_metadata(.ow_nested_metadata$used, \"nested column metadata\")",
-        "      .ow_nested_helpers$charge(.ow_column, .ow_nested_semantics, .ow_column_index, .ow_nested_source_budget, TRUE)",
-        "      return(base::invisible(NULL))",
-        "    }"
-      ),
-      "    .ow_column_type <- base::typeof(.ow_column)",
-      "    .ow_column_classes <- base::class(.ow_column)",
-      "    .ow_allowed_column_attributes <- base::character()",
-      "    if (base::identical(.ow_column_type, \"logical\") && base::identical(.ow_column_classes, \"logical\")) {",
-      "      .ow_column_kind <- \"logical\"",
-      "    } else if (base::identical(.ow_column_type, \"integer\") && base::identical(.ow_column_classes, \"integer\")) {",
-      "      .ow_column_kind <- \"integer\"",
-      "    } else if (base::identical(.ow_column_type, \"double\") && base::identical(.ow_column_classes, \"numeric\")) {",
-      "      .ow_column_kind <- \"double\"",
-      "    } else if (base::identical(.ow_column_type, \"character\") && base::identical(.ow_column_classes, \"character\")) {",
-      "      .ow_column_kind <- \"character\"",
-      "    } else if (base::identical(.ow_column_type, \"double\") && base::identical(.ow_column_classes, \"integer64\")) {",
-      "      .ow_column_kind <- \"integer64\"; .ow_allowed_column_attributes <- \"class\"",
-      "    } else if (base::identical(.ow_column_type, \"double\") && base::identical(.ow_column_classes, \"Date\")) {",
-      "      .ow_column_kind <- \"date\"; .ow_allowed_column_attributes <- \"class\"",
-      "    } else if (base::identical(.ow_column_type, \"double\") && base::identical(.ow_column_classes, c(\"POSIXct\", \"POSIXt\"))) {",
-      "      .ow_column_kind <- \"datetime\"; .ow_allowed_column_attributes <- c(\"class\", \"tzone\")",
-      "    } else if (base::identical(.ow_column_type, \"double\") && base::identical(.ow_column_classes, \"difftime\")) {",
-      "      .ow_column_kind <- \"difftime\"; .ow_allowed_column_attributes <- c(\"class\", \"units\")",
-      "    } else if (base::identical(.ow_column_type, \"integer\") && (base::identical(.ow_column_classes, \"factor\") || base::identical(.ow_column_classes, c(\"ordered\", \"factor\")))) {",
-      "      .ow_column_kind <- \"factor\"; .ow_allowed_column_attributes <- c(\"class\", \"levels\")",
-      "    } else {",
-      "      base::stop(base::sprintf(\"Open Wrangler generated R received an unsupported type or class on %s\", .ow_column_label), call. = FALSE)",
-      "    }",
-      "    .ow_unsupported_column_attributes <- .ow_column_attribute_names[base::is.na(base::match(.ow_column_attribute_names, .ow_allowed_column_attributes))]",
-      "    if (base::length(.ow_unsupported_column_attributes) != 0L) base::stop(base::sprintf(\"Open Wrangler generated R received unsupported attributes on %s: %s\", .ow_column_label, base::paste(.ow_unsupported_column_attributes, collapse = \", \")), call. = FALSE)",
-      "    for (.ow_column_class in .ow_column_classes) .ow_spend_source_metadata(.ow_metadata_json_bytes(.ow_column_class) + 1L, \"source column-class metadata\")",
-      "    if (base::identical(.ow_column_kind, \"datetime\") && \"tzone\" %in% .ow_column_attribute_names) {",
-      "      .ow_column_timezone <- base::attr(.ow_column, \"tzone\", exact = TRUE)",
-      "      if (!base::is.character(.ow_column_timezone) || base::length(base::unclass(.ow_column_timezone)) != 1L) base::stop(base::sprintf(\"Open Wrangler generated R received an unsupported timezone on %s\", .ow_column_label), call. = FALSE)",
-      "      .ow_column_timezone_scalar <- base::.subset2(.ow_column_timezone, 1L)",
-      "      if (base::is.na(.ow_column_timezone_scalar) || base::identical(base::Encoding(.ow_column_timezone_scalar), \"bytes\")) base::stop(base::sprintf(\"Open Wrangler generated R received an unsupported timezone on %s\", .ow_column_label), call. = FALSE)",
-      "      .ow_column_timezone_from <- if (base::identical(base::Encoding(.ow_column_timezone_scalar), \"latin1\")) \"latin1\" else \"UTF-8\"",
-      "      .ow_column_timezone_utf8 <- base::iconv(.ow_column_timezone_scalar, from = .ow_column_timezone_from, to = \"UTF-8\", sub = NA_character_)",
-      sprintf(
-        "      if (base::is.na(.ow_column_timezone_utf8) || base::nchar(.ow_column_timezone_utf8, type = \"bytes\") > %dL) base::stop(base::sprintf(\"Open Wrangler generated R received an unsupported timezone on %%s\", .ow_column_label), call. = FALSE)",
-        maximum_name_bytes
-      ),
-      "      .ow_spend_source_metadata(.ow_metadata_json_bytes(.ow_column_timezone_utf8), \"source timezone metadata\")",
-      "    }",
-      "    if (base::identical(.ow_column_kind, \"difftime\")) {",
-      "      .ow_column_units <- base::attr(.ow_column, \"units\", exact = TRUE)",
-      "      if (!base::is.character(.ow_column_units) || base::length(base::unclass(.ow_column_units)) != 1L) base::stop(base::sprintf(\"Open Wrangler generated R received unsupported duration units on %s\", .ow_column_label), call. = FALSE)",
-      "      .ow_column_units_scalar <- base::.subset2(.ow_column_units, 1L)",
-      "      if (base::is.na(.ow_column_units_scalar) || !.ow_column_units_scalar %in% c(\"secs\", \"mins\", \"hours\", \"days\", \"weeks\")) base::stop(base::sprintf(\"Open Wrangler generated R received unsupported duration units on %s\", .ow_column_label), call. = FALSE)",
-      "      .ow_spend_source_metadata(.ow_metadata_json_bytes(.ow_column_units_scalar), \"source duration-units metadata\")",
-      "    }",
-      "    if (base::identical(.ow_column_kind, \"factor\")) {",
-      "      .ow_column_levels <- base::attr(.ow_column, \"levels\", exact = TRUE)",
-      sprintf(
-        "      if (!base::is.character(.ow_column_levels) || base::length(base::unclass(.ow_column_levels)) > %dL || base::anyDuplicated.default(.ow_column_levels)) base::stop(base::sprintf(\"Open Wrangler generated R received invalid factor levels on %%s\", .ow_column_label), call. = FALSE)",
-        maximum_factor_levels
-      ),
-      "      for (.ow_level_index in base::seq_len(base::length(base::unclass(.ow_column_levels)))) {",
-      "        .ow_level <- base::.subset2(.ow_column_levels, .ow_level_index)",
-      "        if (base::is.na(.ow_level) || base::identical(base::Encoding(.ow_level), \"bytes\")) base::stop(base::sprintf(\"Open Wrangler generated R received invalid factor levels on %s\", .ow_column_label), call. = FALSE)",
-      "        .ow_level_from <- if (base::identical(base::Encoding(.ow_level), \"latin1\")) \"latin1\" else \"UTF-8\"",
-      "        .ow_level_utf8 <- base::iconv(.ow_level, from = .ow_level_from, to = \"UTF-8\", sub = NA_character_)",
-      sprintf(
-        "        if (base::is.na(.ow_level_utf8) || base::nchar(.ow_level_utf8, type = \"bytes\") > %dL) base::stop(base::sprintf(\"Open Wrangler generated R received invalid factor levels on %%s\", .ow_column_label), call. = FALSE)",
-        maximum_text_bytes
-      ),
-      "        .ow_level_raw <- base::as.integer(base::charToRaw(.ow_level_utf8))",
-      "        .ow_level_html_slash <- base::logical(base::length(.ow_level_raw))",
-      "        if (base::length(.ow_level_raw) > 1L) .ow_level_html_slash[-1L] <- .ow_level_raw[-1L] == 47L & .ow_level_raw[-base::length(.ow_level_raw)] == 60L",
-      "        .ow_level_json_bytes <- base::sum(base::ifelse(.ow_level_raw %in% c(8L, 9L, 10L, 12L, 13L, 34L, 92L) | .ow_level_html_slash, 2, base::ifelse(.ow_level_raw < 32L, 6, 1))) + 3",
-      "        .ow_next_source_metadata_bytes <- .ow_source_metadata_bytes + base::as.double(.ow_level_json_bytes)",
-      sprintf(
-        "        if (!base::is.finite(.ow_next_source_metadata_bytes) || .ow_next_source_metadata_bytes > %dL) base::stop(\"Open Wrangler generated R received factor metadata above the %d-byte payload budget\", call. = FALSE)",
-        maximum_payload_bytes,
-        maximum_payload_bytes
-      ),
-      "        .ow_source_metadata_bytes <<- .ow_next_source_metadata_bytes",
-      "      }",
-      "      .ow_factor_codes <- base::unclass(.ow_column)",
-      "      if (base::any(!base::is.na(.ow_factor_codes) & (.ow_factor_codes < 1L | .ow_factor_codes > base::length(base::unclass(.ow_column_levels))))) base::stop(base::sprintf(\"Open Wrangler generated R received invalid factor codes on %s\", .ow_column_label), call. = FALSE)",
-      "    }",
-      "    base::invisible(NULL)",
-      "  }",
-      "  for (.ow_source_column_index in base::seq_len(.ow_source_column_count)) .ow_validate_source_column(base::.subset2(.ow_source_columns, .ow_source_column_index), .ow_source_column_index)",
-      unlist(lapply(clock_positions, function(position) {
-        semantics <- source_schema[[position]]$semantics
-        sprintf("  if (.ow_source_column_count < %dL || !base::identical(base::class(base::.subset2(.ow_source_columns, %dL)), %s) || !base::identical(base::attr(base::.subset2(.ow_source_columns, %dL), \"precision\", exact = TRUE), %dL)) base::stop(\"Open Wrangler precise timestamp type, precision or timezone meaning is stale\", call. = FALSE)",
-          position, position, r_character_vector(unclass(semantics$classes)), position,
-          switch(semantics$precision, millisecond = 8L, microsecond = 9L, nanosecond = 10L))
-      }), use.names = FALSE),
-      "  .ow_source_element_names <- base::lapply(base::seq_len(.ow_source_column_count), function(.ow_source_column_index) base::attr(base::.subset2(.ow_source_columns, .ow_source_column_index), \"names\", exact = TRUE))",
-      "  for (.ow_source_frame_class in .ow_source_flavor_classes) .ow_spend_source_metadata(.ow_metadata_json_bytes(.ow_source_frame_class) + 1L, \"source dataframe-class metadata\")",
-      "  if (base::identical(.ow_source_flavor, \"r.data.table\") && base::length(.ow_source_key) != 0L) { for (.ow_source_key_name in .ow_source_key) { .ow_source_key_position <- base::match(.ow_source_key_name, .ow_source_names); .ow_spend_source_metadata(.ow_metadata_json_bytes(base::sprintf(\"r:c:%d\", .ow_source_key_position - 1L)) + 1L, \"source data.table key metadata\") } }",
-      "  .ow_result <- if (inherits(.ow_source, \"data.table\")) {",
-      "    if (!requireNamespace(\"data.table\", quietly = TRUE)) stop(\"data.table is required\", call. = FALSE)",
-      "    data.table::copy(.ow_source)",
-      "  } else {",
-      "    unserialize(serialize(.ow_source, NULL, version = 3L))",
-      "  }",
-      "  if (base::identical(.ow_source_flavor, \"r.data.table\")) { for (.ow_source_column_index in base::seq_len(.ow_source_column_count)) { .ow_source_element_names_value <- base::.subset2(.ow_source_element_names, .ow_source_column_index); if (!base::is.null(.ow_source_element_names_value)) data.table::setattr(base::.subset2(.ow_result, .ow_source_column_index), \"names\", .ow_source_element_names_value) } }",
-      "  if (!base::identical(base::class(.ow_result), .ow_source_flavor_classes) || base::length(.ow_source_extra_attributes) != 0L) {",
-      "    if (base::identical(.ow_source_flavor, \"r.data.table\")) {",
-      "      for (.ow_name in .ow_source_extra_attributes) data.table::setattr(.ow_result, .ow_name, NULL)",
-      "      data.table::setattr(.ow_result, \"class\", .ow_source_flavor_classes)",
-      "    } else {",
-      "      for (.ow_name in .ow_source_extra_attributes) base::attr(.ow_result, .ow_name) <- NULL",
-      "      base::class(.ow_result) <- .ow_source_flavor_classes",
-      "    }",
-      "  }",
-      "  .ow_result_ids <- base::sprintf(\"r:c:%d\", base::seq_len(.ow_source_column_count) - 1L)"
-    )
-    needs_data_table_alloccol <- identical(library, "base") && any(vapply(
-      bound_plan,
-      function(step) {
-        identical(step$kind, "formula") ||
-          (identical(step$kind, "formatDatetime") && !isTRUE(step$inPlace)) ||
-          step$kind %in% c("oneHotEncode", "multiLabelBinarize")
-      },
-      logical(1L)
-    ))
-    if (needs_data_table_alloccol) {
-      lines <- c(
-        lines,
-        "  .ow_prepare_data_table_alloccol <- function() {",
-        "    .ow_data_table_namespace <- base::asNamespace(\"data.table\")",
-        "    .ow_data_table_namespace_dlls <- base::getNamespaceInfo(.ow_data_table_namespace, \"DLLs\")",
-        "    .ow_data_table_namespace_routines <- base::getNamespaceInfo(.ow_data_table_namespace, \"nativeRoutines\")",
-        "    if (!base::is.list(.ow_data_table_namespace_dlls) || base::length(.ow_data_table_namespace_dlls) != 1L || !base::is.list(.ow_data_table_namespace_routines) || base::length(.ow_data_table_namespace_routines) != 1L || !base::exists(\"Calloccolwrapper\", envir = .ow_data_table_namespace, inherits = FALSE) || base::bindingIsActive(\"Calloccolwrapper\", .ow_data_table_namespace) || !base::bindingIsLocked(\"Calloccolwrapper\", .ow_data_table_namespace)) base::stop(\"data.table has unavailable or mutable append primitives\", call. = FALSE)",
-        "    .ow_data_table_dll <- .ow_data_table_namespace_dlls[[1L]]",
-        "    .ow_data_table_routine_map <- .ow_data_table_namespace_routines[[1L]]",
-        "    .ow_data_table_binding <- base::get(\"Calloccolwrapper\", envir = .ow_data_table_namespace, inherits = FALSE)",
-        "    .ow_data_table_dll_fields <- base::unclass(.ow_data_table_dll)",
-        "    .ow_data_table_alloccol <- base::tryCatch(base::getNativeSymbolInfo(\"Calloccolwrapper\", PACKAGE = base::.subset2(.ow_data_table_dll_fields, \"info\"), withRegistrationInfo = FALSE), error = function(.ow_error) NULL)",
-        "    .ow_data_table_binding_fields <- base::unclass(.ow_data_table_binding)",
-        "    .ow_data_table_alloccol_fields <- if (base::is.null(.ow_data_table_alloccol)) NULL else base::unclass(.ow_data_table_alloccol)",
-        "    if (!base::inherits(.ow_data_table_dll, \"DLLInfo\") || !base::identical(base::.subset2(.ow_data_table_dll_fields, \"name\"), \"data_table\") || !base::identical(base::.subset2(.ow_data_table_dll_fields, \"dynamicLookup\"), FALSE) || !base::is.character(.ow_data_table_routine_map) || !base::identical(base::.subset2(.ow_data_table_routine_map, \"Calloccolwrapper\"), \"Calloccolwrapper\") || !base::identical(base::class(.ow_data_table_binding), c(\"CallRoutine\", \"NativeSymbolInfo\")) || !base::identical(base::attr(.ow_data_table_binding, \"names\", exact = TRUE), c(\"name\", \"address\", \"dll\", \"numParameters\")) || !base::identical(base::.subset2(.ow_data_table_binding_fields, \"name\"), \"Calloccolwrapper\") || !base::identical(base::.subset2(.ow_data_table_binding_fields, \"numParameters\"), -1L) || !base::identical(base::.subset2(.ow_data_table_binding_fields, \"dll\"), .ow_data_table_dll) || !base::inherits(base::.subset2(.ow_data_table_binding_fields, \"address\"), \"RegisteredNativeSymbol\") || base::is.null(.ow_data_table_alloccol) || !base::identical(base::.subset2(.ow_data_table_alloccol_fields, \"name\"), \"Calloccolwrapper\") || !base::identical(base::.subset2(.ow_data_table_alloccol_fields, \"numParameters\"), -1L) || !base::identical(base::.subset2(.ow_data_table_alloccol_fields, \"dll\"), .ow_data_table_dll) || !base::inherits(base::.subset2(.ow_data_table_alloccol_fields, \"address\"), \"NativeSymbol\")) base::stop(\"data.table has invalid append primitives\", call. = FALSE)",
-        "    .ow_data_table_alloccol",
-        "  }",
-        "  .ow_data_table_alloccol <- if (base::identical(.ow_source_flavor, \"r.data.table\")) .ow_prepare_data_table_alloccol() else NULL"
-      )
-    }
-    needs_text_case <- any(vapply(bound_plan, function(step) step$kind %in% c("lowerText", "upperText"), logical(1L)))
-    needs_text_keys <- any(vapply(bound_plan, function(step) {
-      if (identical(step$kind, "filterRows")) return(any(vapply(step$filterModel$filters, row_uses_character_keys, logical(1L))))
-      identical(step$kind, "conditionalColumn") && row_uses_character_keys(step$condition)
-    }, logical(1L)))
-    if (needs_text_case || needs_text_keys) {
-      helpers <- frame_contract$text_case_helpers
-      if (!needs_text_case) helpers <- helpers[c("profile_text_values", "bounded_utf8", "abort", "storage_length",
-        "maximum_text_bytes", "maximum_profile_chunk_rows")]
-      lines <- c(lines, "  .ow_text_helpers <- base::evalq({")
-      for (name in names(helpers)) {
-        lines <- c(
-          lines,
-          sprintf("    %s <-", name),
-          paste0("    ", deparse(helpers[[name]], width.cutoff = 500L))
-        )
-      }
-      returned <- c(if (needs_text_case) "case = case_text_values", if (needs_text_keys) "profile = profile_text_values")
-      lines <- c(lines, sprintf("    base::list(%s)", paste(returned, collapse = ", ")),
-        "  }, base::new.env(parent = base::baseenv()))")
-    }
-    if (any(vapply(bound_plan, function(step) {
-      identical(step$kind, "findReplace") && isTRUE(step$regex)
-    }, logical(1L)))) {
-      lines <- c(
-        lines,
-        "  .ow_prepare_find_replace_regex <-",
-        paste0("  ", deparse(frame_contract$prepare_find_replace_regex, width.cutoff = 500L)),
-        '  .ow_find_replace_abort <- function(code, message) stop(paste0("Open Wrangler ", message), call. = FALSE)'
-      )
-    }
-    if (any(vapply(bound_plan, function(step) identical(step$kind, "castColumn"), logical(1L)))) {
-      lines <- c(lines, cast_code_helper_lines(frame_contract))
-    }
-    if (any(vapply(bound_plan, function(step) identical(step$kind, "replaceMatches"), logical(1L)))) {
-      helpers <- frame_contract$replace_matches_helpers
-      lines <- c(lines, "  .ow_replace_helpers <- base::evalq({")
-      for (name in names(helpers)) {
-        lines <- c(lines, sprintf("    %s <-", name), paste0("    ", deparse(helpers[[name]], width.cutoff = 500L)))
-      }
-      lines <- c(lines, "    base::list(replace = replace_matches_values)", "  }, base::new.env(parent = base::baseenv()))")
-    }
-    if (length(lookup_formats)) lines <- c(lines, lookup_code_helper_lines(frame_contract, lookup_formats))
-    if (any(vapply(bound_plan, function(step) identical(step$kind, "castColumn") && !is.null(step$inputFormat), logical(1L)))) {
-      lines <- c(lines, "  .ow_cast_fixed_date_text <-", paste0("  ", deparse(frame_contract$cast_fixed_date_text, width.cutoff = 500L)))
-    }
-    if (any(vapply(bound_plan, function(step) step$kind %in% c("fillMissingValues", "groupBy"), logical(1L)))) {
-      lines <- c(
-        lines,
-        "  .ow_safe_float_midpoint <-",
-        paste0("  ", deparse(frame_contract$safe_float_midpoint, width.cutoff = 500L))
-      )
-    }
-    needs_exact_mean <- any(vapply(bound_plan, function(step) {
-      if (identical(step$kind, "fillMissingValues")) return(identical(step$replacement$kind, "mean") ||
-        (identical(step$replacement$kind, "groupedStatistic") && identical(step$replacement$statistic, "mean")))
-      identical(step$kind, "groupBy") && any(vapply(step$aggregations, function(specification)
-        identical(specification$operation, "mean") && !identical(specification$semanticsKind, "integer64"), logical(1L)))
-    }, logical(1L)))
-    if (needs_exact_mean) {
-      exact_mean_helpers <- frame_contract$exact_mean_helpers
-      for (name in names(exact_mean_helpers)) {
-        lines <- c(lines, sprintf("  %s <-", name), paste0("  ", deparse(exact_mean_helpers[[name]], width.cutoff = 500L)))
-      }
-    }
-    fill_steps <- Filter(function(step) identical(step$kind, "fillMissingValues"), bound_plan)
-    if (length(fill_steps) > 0L) {
-      fill_kinds <- vapply(fill_steps, function(step) step$replacement$kind, character(1L), USE.NAMES = FALSE)
-      lines <- c(lines, fill_missing_code_helper_lines(
-        fill_kinds, frame_contract$fill_directional_values, frame_contract$interpolate_subnormal_units
-      ))
-    }
-    group_steps <- Filter(function(step) identical(step$kind, "groupBy"), bound_plan)
-    needs_integer_sum <- any(vapply(group_steps, function(step) {
-      any(vapply(step$aggregations, function(specification) {
-        (identical(specification$semanticsKind, "integer") && identical(specification$operation, "sum")) ||
-          (identical(specification$semanticsKind, "integer64") && specification$operation %in% c("sum", "mean", "median"))
-      }, logical(1L)))
-    }, logical(1L)))
-    if (needs_integer_sum) {
-      integer_sum_helpers <- frame_contract$integer_sum_helpers
-      for (name in names(integer_sum_helpers)) {
-        lines <- c(lines, sprintf("  %s <-", name), paste0("  ", deparse(integer_sum_helpers[[name]], width.cutoff = 500L)))
-      }
-      lines <- c(lines, '  abort <- function(code, message) stop(paste0("Open Wrangler ", message), call. = FALSE)')
-    }
-    if (length(group_steps) > 0L) lines <- c(lines, group_by_code_helper_lines())
-    if (any(vapply(bound_plan, function(step) identical(step$kind, "byExample"), logical(1L)))) {
-      lines <- c(lines, by_example_code_helper_lines())
-    }
-    if (any(vapply(bound_plan, function(step) identical(step$kind, "customCode"), logical(1L)))) {
-      lines <- c(lines, custom_code_helper_lines(
-        maximum_columns,
-        maximum_factor_levels,
-        maximum_text_bytes,
-        maximum_payload_bytes,
-        maximum_name_bytes
-      ))
-    }
-    if (any(vapply(
-      bound_plan,
-      function(step) step$kind %in% c("oneHotEncode", "multiLabelBinarize"),
-      logical(1L)
-    ))) {
-      lines <- c(lines, categorical_code_helper_lines())
-    }
-    if (any(vapply(
-      bound_plan,
-      function(step) identical(step$kind, "roundNumber") && identical(step$semanticKind, "integer64"),
-      logical(1L)
-    ))) {
-      lines <- c(lines, round_integer64_code_helper_lines())
-    }
-    if (any(vapply(bound_plan, function(step) {
-      identical(step$kind, "roundNumber") && !identical(step$semanticKind, "integer64") && step$decimals < -22
-    }, logical(1L)))) {
-      round_coarse_helpers <- frame_contract$round_coarse_helpers
-      for (name in names(round_coarse_helpers)) {
-        if (needs_integer_sum && identical(name, "add_unsigned_decimal")) next
-        lines <- c(lines, sprintf("  %s <-", name), paste0("  ", deparse(round_coarse_helpers[[name]], width.cutoff = 500L)))
-      }
-    }
-    if (any(vapply(bound_plan, function(step) identical(step$kind, "minMaxScale"), logical(1L)))) {
-      lines <- c(lines, min_max_scale_code_helper_lines())
-    }
-    needs_integer64_arithmetic <- any(vapply(
-      bound_plan,
-      function(step) {
-        if (!identical(step$kind, "formula")) return(FALSE)
-        identical(step$left$semanticKind, "integer64") ||
-          (!is.null(step$right) && identical(step$right$semanticKind, "integer64"))
-      },
-      logical(1L)
-    ))
-    needs_integer64_bindings <- needs_integer64_arithmetic || any(vapply(
-      bound_plan,
-      function(step) {
-        step$kind %in% c("oneHotEncode", "multiLabelBinarize") && any(vapply(
-          step$columns,
-          function(column) identical(column$semanticsKind, "integer64"),
-          logical(1L)
-        ))
-      },
-      logical(1L)
-    ))
-    needs_integer64_comparison <- any(vapply(bound_plan, function(step) {
-      step$kind %in% c("dropDuplicates", "markDuplicates") && any(vapply(
-        step$columns, function(column) identical(column$semanticsKind, "integer64"), logical(1L)
-      ))
-    }, logical(1L)))
+
+    script <- new_r_script()
+    preamble <- character()
     if (!identical(library, "base")) {
-      needs_integer64_comparison <- needs_integer64_comparison || any(vapply(bound_plan, function(step) {
-        keys <- switch(step$kind,
-          sortRows = step$rules,
-          filterRows = step$filterModel$sort,
-          groupBy = step$keys,
-          fillMissingValues = c(step$orderBy, step$groupKeys),
-          list())
-        isTRUE(step$integer64Keys) || any(vapply(keys,
-          function(key) identical(key$semanticsKind, "integer64"), logical(1L)))
-      }, logical(1L)))
-    }
-    if (needs_integer64_bindings || needs_integer64_comparison) {
-      integer64_registration_lines <- c(
-        "  if (!base::requireNamespace(\"bit64\", quietly = TRUE)) base::stop(\"bit64 is required for integer64 Formula\", call. = FALSE)",
-        "  .ow_integer64_namespace <- base::asNamespace(\"bit64\")",
-        "  .ow_integer64_namespace_dlls <- base::getNamespaceInfo(.ow_integer64_namespace, \"DLLs\")",
-        "  .ow_integer64_namespace_routines <- base::getNamespaceInfo(.ow_integer64_namespace, \"nativeRoutines\")",
-        "  if (!base::is.list(.ow_integer64_namespace_dlls) || base::length(.ow_integer64_namespace_dlls) != 1L || !base::is.list(.ow_integer64_namespace_routines) || base::length(.ow_integer64_namespace_routines) != 1L) base::stop(\"bit64 has invalid integer64 Formula native registration metadata\", call. = FALSE)",
-        "  .ow_integer64_dll <- .ow_integer64_namespace_dlls[[1L]]",
-        "  .ow_integer64_routine_map <- .ow_integer64_namespace_routines[[1L]]",
-        "  .ow_integer64_dll_fields <- base::unclass(.ow_integer64_dll)",
-        "  if (!base::inherits(.ow_integer64_dll, \"DLLInfo\") || !base::identical(base::.subset2(.ow_integer64_dll_fields, \"name\"), \"bit64\") || !base::identical(base::.subset2(.ow_integer64_dll_fields, \"dynamicLookup\"), FALSE) || !base::identical(base::.subset2(.ow_integer64_dll_fields, \"forceSymbols\"), TRUE) || !base::is.character(.ow_integer64_routine_map) || base::is.null(base::names(.ow_integer64_routine_map))) base::stop(\"bit64 has invalid integer64 Formula native registration metadata\", call. = FALSE)",
-        "  .ow_integer64_all_binding_names <- base::names(.ow_integer64_routine_map)",
-        "  .ow_integer64_binding <- function(.ow_binding_name, .ow_native_name, .ow_parameters) {",
-        "    if (!base::exists(.ow_binding_name, envir = .ow_integer64_namespace, inherits = FALSE) || base::bindingIsActive(.ow_binding_name, .ow_integer64_namespace) || !base::bindingIsLocked(.ow_binding_name, .ow_integer64_namespace)) base::stop(\"bit64 has unavailable or mutable integer64 Formula primitives\", call. = FALSE)",
-        "    .ow_primitive <- base::get(.ow_binding_name, envir = .ow_integer64_namespace, inherits = FALSE)",
-        "    .ow_canonical <- base::tryCatch(base::getNativeSymbolInfo(.ow_native_name, PACKAGE = base::.subset2(.ow_integer64_dll_fields, \"info\"), withRegistrationInfo = FALSE), error = function(.ow_error) NULL)",
-        "    .ow_primitive_fields <- base::unclass(.ow_primitive)",
-        "    .ow_canonical_fields <- if (base::is.null(.ow_canonical)) NULL else base::unclass(.ow_canonical)",
-        "    if (!base::identical(base::.subset2(.ow_integer64_routine_map, .ow_binding_name), .ow_native_name) || !base::identical(base::class(.ow_primitive), c(\"CallRoutine\", \"NativeSymbolInfo\")) || !base::identical(base::attr(.ow_primitive, \"names\", exact = TRUE), c(\"name\", \"address\", \"dll\", \"numParameters\")) || !base::identical(base::.subset2(.ow_primitive_fields, \"name\"), .ow_native_name) || !base::identical(base::.subset2(.ow_primitive_fields, \"numParameters\"), .ow_parameters) || !base::inherits(base::.subset2(.ow_primitive_fields, \"address\"), \"RegisteredNativeSymbol\") || !base::identical(base::.subset2(.ow_primitive_fields, \"dll\"), .ow_integer64_dll) || base::is.null(.ow_canonical) || !base::identical(base::class(.ow_canonical), c(\"CallRoutine\", \"NativeSymbolInfo\")) || !base::identical(base::.subset2(.ow_canonical_fields, \"name\"), .ow_native_name) || !base::identical(base::.subset2(.ow_canonical_fields, \"numParameters\"), .ow_parameters) || !base::identical(base::.subset2(.ow_canonical_fields, \"dll\"), .ow_integer64_dll) || !base::inherits(base::.subset2(.ow_canonical_fields, \"address\"), \"NativeSymbol\")) base::stop(\"bit64 has invalid integer64 Formula primitives\", call. = FALSE)",
-        "    for (.ow_other_binding_name in .ow_integer64_all_binding_names) {",
-        "      if (base::identical(.ow_other_binding_name, .ow_binding_name) || !base::exists(.ow_other_binding_name, envir = .ow_integer64_namespace, inherits = FALSE) || base::bindingIsActive(.ow_other_binding_name, .ow_integer64_namespace)) next",
-        "      .ow_other_primitive <- base::get(.ow_other_binding_name, envir = .ow_integer64_namespace, inherits = FALSE)",
-        "      if (base::is.list(.ow_other_primitive)) { .ow_other_fields <- base::unclass(.ow_other_primitive); if (!base::is.null(base::.subset2(.ow_other_fields, \"address\")) && base::identical(base::.subset2(.ow_primitive_fields, \"address\"), base::.subset2(.ow_other_fields, \"address\"))) base::stop(\"bit64 has replaced integer64 Formula primitive addresses\", call. = FALSE) }",
-        "    }",
-        "    .ow_canonical",
-        "  }"
+      preamble <- c(
+        preamble,
+        sprintf("if (!requireNamespace(%s, quietly = TRUE)) stop(%s, call. = FALSE)", r_string(library), r_string(sprintf("%s is required", library)))
       )
-      if (!needs_integer64_bindings) {
-        integer64_registration_lines <- sub("integer64 Formula", if (identical(library, "base")) "integer64 Drop Duplicates" else "integer64 comparison", integer64_registration_lines, fixed = TRUE)
+    }
+    preserve_dt_names <- any(vapply(bound_plan, function(step) {
+      step$kind %in% c("cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "customCode", "extractStructFields", "explodeList")
+    }, logical(1L)))
+    has_custom_code <- any(vapply(bound_plan, function(step) identical(step$kind, "customCode"), logical(1L)))
+    r_add_copy_frame_helper(script, preserve_dt_names = preserve_dt_names, canonical_names = !has_custom_code)
+
+    # Helper emitters for sanitized complex helpers (added only when a step needs them)
+    add_clock_helpers <- function() {
+      if (is.null(script$helpers[["clock_helpers"]])) {
+        lines <- r_sanitize_identifier_lines(r_strip_two_spaces(clock_code_helper_lines(frame_contract)))
+        script$add_raw_helper("clock_helpers", c("# Precise timestamp helpers for clock columns.", lines))
       }
-      lines <- c(lines, integer64_registration_lines)
-      if (needs_integer64_bindings) {
-        lines <- c(
-          lines,
-          "  .ow_integer64_as_integer <- .ow_integer64_binding(\"C_as_integer64_integer\", \"as_integer64_integer\", 2L)",
-          "  .ow_integer64_as_double <- .ow_integer64_binding(\"C_as_double_integer64\", \"as_double_integer64\", 2L)",
-          "  .ow_integer64_as_character <- .ow_integer64_binding(\"C_as_character_integer64\", \"as_character_integer64\", 2L)",
-          "  .ow_integer64_is_na <- .ow_integer64_binding(\"C_isna_integer64\", \"isna_integer64\", 2L)",
-          "  .ow_integer64_add <- .ow_integer64_binding(\"C_plus_integer64\", \"plus_integer64\", 3L)",
-          "  .ow_integer64_subtract <- .ow_integer64_binding(\"C_minus_integer64\", \"minus_integer64\", 3L)",
-          "  .ow_integer64_multiply <- .ow_integer64_binding(\"C_times_integer64_integer64\", \"times_integer64_integer64\", 3L)",
-          "  .ow_integer64_modulo <- .ow_integer64_binding(\"C_mod_integer64\", \"mod_integer64\", 3L)"
-        )
+    }
+    add_lib_helpers <- function() {
+      if (is.null(script$helpers[["library_helpers"]])) {
+        lines <- r_sanitize_identifier_lines(r_strip_two_spaces(library_code_helper_lines(frame_contract, library, bound_plan)))
+        script$add_raw_helper("library_helpers", c("# Library dispatch helpers for specialized R operations.", lines))
+        script$add_helper("exact_integer64_text", "Format integer64 values as exact decimal text for grouping keys.",
+          "exact_integer64_text <- function(values) bit64::as.character.integer64(values)")
+      }
+    }
+    add_storage_length <- function() {
+      if (needs_clock) {
+        add_clock_helpers()
+        script$add_helper("storage_length", "Return the logical length of a column including clock timestamps.",
+          "storage_length <- function(value) { if (clock_helpers$clock_is_column(value)) return(clock_helpers$clock_validate(value, \"column\", FALSE)); length(unclass(value)) }")
       } else {
-        lines <- c(lines,
-          "  .ow_integer64_as_character <- .ow_integer64_binding(\"C_as_character_integer64\", \"as_character_integer64\", 2L)"
-        )
-      }
-      if (needs_integer64_arithmetic) {
-        lines <- c(
-          lines,
-          "  .ow_integer64_from_integer <- function(.ow_values) { .ow_output <- base::.Call(.ow_integer64_as_integer, .ow_values, base::double(.ow_storage_length(.ow_values))); .ow_names <- base::attr(.ow_values, \"names\", exact = TRUE); base::attributes(.ow_output) <- if (base::is.null(.ow_names)) base::list(class = \"integer64\") else base::list(class = \"integer64\", names = .ow_names); .ow_output }",
-          "  .ow_integer64_to_double <- function(.ow_values) { .ow_output <- base::.Call(.ow_integer64_as_double, .ow_values, base::double(.ow_storage_length(.ow_values))); .ow_names <- base::attr(.ow_values, \"names\", exact = TRUE); if (!base::is.null(.ow_names)) base::attr(.ow_output, \"names\") <- .ow_names; .ow_output }",
-          "  .ow_integer64_missing_mask <- function(.ow_values) base::.Call(.ow_integer64_is_na, .ow_values, base::logical(.ow_storage_length(.ow_values)))",
-          "  .ow_integer64_binary <- function(.ow_primitive, .ow_left, .ow_right) { if (!base::inherits(.ow_left, \"integer64\")) .ow_left <- .ow_integer64_from_integer(.ow_left); if (!base::inherits(.ow_right, \"integer64\")) .ow_right <- .ow_integer64_from_integer(.ow_right); .ow_left_length <- .ow_storage_length(.ow_left); .ow_right_length <- .ow_storage_length(.ow_right); .ow_length <- if (.ow_left_length == 0L || .ow_right_length == 0L) 0L else base::max(.ow_left_length, .ow_right_length); .ow_output <- base::.Call(.ow_primitive, .ow_left, .ow_right, base::double(.ow_length)); .ow_names <- if (.ow_left_length == .ow_length && !base::is.null(base::attr(.ow_left, \"names\", exact = TRUE))) base::attr(.ow_left, \"names\", exact = TRUE) else if (.ow_right_length == .ow_length && !base::is.null(base::attr(.ow_right, \"names\", exact = TRUE))) base::attr(.ow_right, \"names\", exact = TRUE) else NULL; base::attributes(.ow_output) <- if (base::is.null(.ow_names)) base::list(class = \"integer64\") else base::list(class = \"integer64\", names = .ow_names); .ow_output }",
-          "  .ow_integer64_missing <- .ow_integer64_from_integer(NA_integer_)",
-          "  .ow_integer64_force_missing <- function(.ow_values, .ow_missing) { .ow_storage <- base::unclass(.ow_values); .ow_storage[.ow_missing] <- base::unclass(.ow_integer64_missing)[[1L]]; .ow_names <- base::attr(.ow_values, \"names\", exact = TRUE); base::attributes(.ow_storage) <- if (base::is.null(.ow_names)) base::list(class = \"integer64\") else base::list(class = \"integer64\", names = .ow_names); .ow_storage }"
-        )
+        script$add_helper("storage_length", "Return the underlying vector length of a column.",
+          "storage_length <- function(value) length(unclass(value))")
       }
     }
-    if (needs_integer64_comparison) {
-      lines <- c(lines,
-        "  .ow_exact_integer64_text <- function(values) base::.Call(.ow_integer64_as_character, values, base::rep.int(NA_character_, .ow_storage_length(values)))"
-      )
-    } else if (!identical(library, "base")) {
-      lines <- c(lines, "  .ow_exact_integer64_text <- NULL")
-    }
-    if (identical(library, "base") && any(vapply(bound_plan, function(step) step$kind %in% c("dropDuplicates", "markDuplicates"), logical(1L)))) {
-      duplicate_lines <- deparse(frame_contract$duplicate_row_mask, width.cutoff = 500L)
-      duplicate_lines[[1L]] <- paste0(".ow_duplicate_row_mask <- ", duplicate_lines[[1L]])
-      lines <- c(lines, paste0("  ", duplicate_lines))
-      if (needs_clock_helpers) lines <- c(lines,
-        "  base::environment(.ow_duplicate_row_mask) <- base::list2env(.ow_clock_helpers, parent = base::environment(.ow_duplicate_row_mask))")
-    }
-    if (any(vapply(bound_plan, function(step) identical(step$kind, "denseRank"), logical(1L)))) {
-      rank_lines <- deparse(frame_contract$dense_rank_values, width.cutoff = 500L)
-      rank_lines[[1L]] <- paste0(".ow_dense_rank <- ", rank_lines[[1L]])
-      lines <- c(lines, paste0("  ", rank_lines))
-    }
-    data_table_copy_metadata_lines <- c(
-      "  if (base::inherits(.ow_result, \"data.table\")) {",
-      "    for (.ow_column_position in base::seq_len(base::ncol(.ow_result))) data.table::setattr(base::.subset2(.ow_result, .ow_column_position), \"names\", NULL)",
-      "  }"
-    )
-    for (step in bound_plan) {
-      # Match native copy metadata without copying the already-owned values.
-      # Clone, Dense Rank, Mark Duplicates and Custom Code preserve names. By Example validates named
-      # intermediates before its public result capture removes them.
-      if (!step$kind %in% c("cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "customCode", "byExample", "extractStructFields", "explodeList")) {
-        lines <- c(lines, data_table_copy_metadata_lines)
+
+    # Segment plan by customCode steps
+    n_steps <- length(bound_plan)
+    custom_indices <- which(vapply(bound_plan, function(s) identical(s$kind, "customCode"), logical(1L)))
+    seg_starts <- unique(c(1L, custom_indices + 1L))
+    seg_starts <- seg_starts[seg_starts <= n_steps]
+
+    copied <- FALSE
+    for (idx in seq_len(n_steps)) {
+      step <- bound_plan[[idx]]
+      kind <- step$kind
+
+      if (!copied) {
+        script$add_block("df <- copy_frame(df)")
+        copied <- TRUE
       }
-      if (identical(step$kind, "sortRows")) {
-        lines <- c(lines, row_step_code_lines(step, library))
-      } else if (identical(step$kind, "filterRows")) {
-        lines <- c(lines, row_step_code_lines(step, library))
-      } else if (step$kind %in% c("dropMissingRows", "dropDuplicates")) {
-        lines <- c(lines, row_reduction_code_lines(step, library))
-      } else if (identical(step$kind, "customCode")) {
-        lines <- c(
-          lines,
-          "  .ow_custom_input_names <- base::attr(.ow_result, \"names\", exact = TRUE)",
-          "  .ow_custom_input_names <- base::unclass(.ow_custom_input_names); base::attributes(.ow_custom_input_names) <- NULL",
-          "  .ow_custom_input_ids <- .ow_result_ids",
-          sprintf("  .ow_custom_code <- %s", r_string(step$params$code)),
-          "  .ow_custom_expressions <- base::parse(text = .ow_custom_code, keep.source = FALSE)",
-          sprintf(
-            "  .ow_custom_run_result <- .ow_custom_run(.ow_custom_expressions, .ow_result, .ow_custom_parent_environment, %s, %s)",
-            r_string(variable_name),
-            r_string(result_name)
-          ),
-          "  .ow_result <- base::.subset2(.ow_custom_run_result, \"value\"); .ow_custom_metadata_bytes <- base::.subset2(.ow_custom_run_result, \"metadataBytes\")",
-          "  .ow_custom_output_names <- base::attr(.ow_result, \"names\", exact = TRUE)",
-          "  .ow_custom_output_names <- base::unclass(.ow_custom_output_names); base::attributes(.ow_custom_output_names) <- NULL",
-          "  .ow_custom_consumed <- base::logical(base::length(.ow_custom_input_ids)); .ow_custom_created <- 0L",
-          sprintf("  .ow_custom_step_id <- %s", r_string(step$id)),
-          "  .ow_result_ids <- base::vapply(base::seq_along(.ow_custom_output_names), function(.ow_position) {",
-          "    .ow_matches <- base::which(!.ow_custom_consumed & .ow_custom_input_names == base::.subset2(.ow_custom_output_names, .ow_position))",
-          "    if (base::length(.ow_matches) != 0L) { .ow_match <- base::.subset2(.ow_matches, 1L); .ow_custom_consumed[[.ow_match]] <<- TRUE; return(base::.subset2(.ow_custom_input_ids, .ow_match)) }",
-          "    .ow_id <- base::sprintf(\"c:step:%s:%d\", .ow_custom_step_id, .ow_custom_created); .ow_custom_created <<- .ow_custom_created + 1L; .ow_id",
-          "  }, base::character(1L), USE.NAMES = FALSE)",
-          "  if (base::anyDuplicated.default(.ow_result_ids)) base::stop(\"Open Wrangler Custom Code produced conflicting output identities\", call. = FALSE)",
-          "  .ow_custom_validate_identity_budget(.ow_custom_metadata_bytes, .ow_result, .ow_result_ids)"
-        )
-        if (needs_data_table_alloccol) {
-          lines <- c(lines,
-            "  if (base::inherits(.ow_result, \"data.table\") && base::is.null(.ow_data_table_alloccol)) .ow_data_table_alloccol <- .ow_prepare_data_table_alloccol()"
-          )
-        }
-      } else if (identical(step$kind, "groupBy")) {
-        key_specs <- vapply(step$keys, r_group_spec, character(1L), USE.NAMES = FALSE)
-        aggregation_specs <- vapply(
-          step$aggregations,
-          r_group_spec,
-          character(1L),
-          aggregation = TRUE,
-          USE.NAMES = FALSE
-        )
-        guard_lines <- character()
-        guarded <- c(step$keys, step$aggregations)
-        for (guard_index in seq_along(guarded)) {
-          guard_lines <- c(
-            guard_lines,
-            row_column_lines(guarded[[guard_index]], sprintf(".ow_group_source_%d", guard_index))
-          )
-        }
-        lines <- c(
-          lines,
-          guard_lines,
-          sprintf("  .ow_result <- .ow_group_by(.ow_result, list(%s),", paste(key_specs, collapse = ", ")),
-          sprintf("    list(%s))", paste(aggregation_specs, collapse = ", ")),
-          sprintf(
-            "  .ow_result_ids <- c(.ow_result_ids[c(%s)], %s)",
-            paste(vapply(step$keys, function(key) sprintf("%dL", key$position), character(1L)), collapse = ", "),
-            r_character_vector(vapply(step$aggregations, `[[`, character(1L), "outputId", USE.NAMES = FALSE))
-          )
-        )
-      } else if (identical(step$kind, "renameColumn")) {
-        lines <- c(
-          lines,
-          sprintf(
-            "  if (ncol(.ow_result) < %dL || !identical(names(.ow_result)[[%dL]], %s)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-            step$position,
-            step$position,
-            r_string(step$oldName)
-          ),
-          sprintf(
-            "  if (any(names(.ow_result)[-%dL] == %s)) stop(\"Open Wrangler column name already exists\", call. = FALSE)",
-            step$position,
-            r_string(step$newName)
-          ),
-          if (!identical(library, "base")) sprintf("  .ow_result <- .ow_library_helpers$library_rename(.ow_result, %dL, %s, .ow_library)", step$position, r_string(step$newName)) else sprintf(
-            "  if (inherits(.ow_result, \"data.table\")) data.table::setnames(.ow_result, old = %dL, new = %s) else names(.ow_result)[[%dL]] <- %s",
-            step$position,
-            r_string(step$newName),
-            step$position,
-            r_string(step$newName)
-          )
-        )
-      } else if (step$kind %in% c("extractStructFields", "explodeList")) {
-        # Retain sibling prototypes used by the nested validation and allocation guards.
-        nested_schema <- lapply(step$schema, function(column) list(name = column$name, semantics = column$semantics))
-        lines <- c(lines,
-          sprintf("  .ow_result <- .ow_nested_helpers$transform(.ow_result, %s, %dL, %s, %s, %s, .ow_library, owned = TRUE)",
-            r_bound_value(nested_schema), step$position,
-            if (is.null(step$fields)) "NULL" else r_character_vector(step$fields),
-            if (is.null(step$newNames)) "NULL" else r_character_vector(step$newNames), as.character(step$identityDomain)),
-          if (!is.null(step$outputIds)) sprintf("  .ow_result_ids <- c(.ow_result_ids, %s)", r_character_vector(step$outputIds))
-        )
-      } else if (step$kind %in% c("cloneColumn", "conditionalColumn", "denseRank", "markDuplicates")) {
-        lines <- c(
-          lines,
-          sprintf("  .ow_clone_position <- %dL", step$position),
-          sprintf("  .ow_clone_source_name <- %s", r_string(step$oldName)),
-          sprintf("  .ow_clone_name <- %s", r_string(step$newName)),
-          "  .ow_clone_frame_names <- base::unclass(base::attr(.ow_result, \"names\", exact = TRUE)); base::attributes(.ow_clone_frame_names) <- NULL",
-          "  if (ncol(.ow_result) < .ow_clone_position || !base::identical(base::.subset2(.ow_clone_frame_names, .ow_clone_position), .ow_clone_source_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          "  if (.ow_clone_name == \"\" || base::any(.ow_clone_frame_names == .ow_clone_name)) stop(\"Open Wrangler column name already exists\", call. = FALSE)",
-          sprintf(
-            "  if (ncol(.ow_result) >= %dL) stop(\"Open Wrangler column limit reached\", call. = FALSE)",
-            maximum_columns
-          ),
-          if (identical(step$kind, "denseRank")) exact_formula_datetime_type_guard("base::.subset2(.ow_result, .ow_clone_position)", step) else character(),
-          if (identical(step$kind, "denseRank")) {
-            sprintf("  .ow_clone_values <- .ow_dense_rank(base::.subset2(.ow_result, .ow_clone_position), %s)", r_string(step$direction))
-          } else if (identical(step$kind, "markDuplicates")) {
-            positions <- vapply(step$columns, `[[`, integer(1L), "position", USE.NAMES = FALSE)
-            compared_names <- vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE)
-            c(
-              sprintf("  .ow_mark_positions <- c(%s)", paste(sprintf("%dL", positions), collapse = ", ")),
-              sprintf("  .ow_mark_names <- %s", r_character_vector(compared_names)),
-              "  if (base::any(.ow_mark_positions > ncol(.ow_result)) || !base::identical(.ow_clone_frame_names[.ow_mark_positions], .ow_mark_names)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-              "  .ow_compared <- if (inherits(.ow_result, \"data.table\")) .ow_result[, .ow_mark_positions, with = FALSE] else .ow_result[.ow_mark_positions]",
-              if (!identical(library, "base")) "  .ow_clone_values <- .ow_library_helpers$library_duplicates(.ow_compared, \"none\", .ow_library, .ow_exact_integer64_text)" else sprintf("  .ow_clone_values <- .ow_duplicate_row_mask(.ow_compared, \"none\", %s)",
-                if (any(vapply(step$columns, function(column) identical(column$semanticsKind, "integer64"), logical(1L)))) ".ow_exact_integer64_text" else "NULL")
-            )
-          } else if (identical(step$kind, "conditionalColumn")) {
-            conditional_column_code_lines(step)
-          } else "  .ow_clone_values <- base::.subset2(.ow_result, .ow_clone_position)",
-          "  .ow_clone_element_names <- base::attr(.ow_clone_values, \"names\", exact = TRUE)",
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_storage_length(.ow_result) + 1L, list(.ow_clone_values), c(names(.ow_result), .ow_clone_name), .ow_library)" else c(
-            "  if (inherits(.ow_result, \"data.table\")) {",
-            "    data.table::setattr(.ow_result, \"names\", .ow_clone_frame_names)",
-            "    data.table::set(.ow_result, j = .ow_clone_name, value = .ow_clone_values)",
-            "    if (!base::is.null(.ow_clone_element_names)) data.table::setattr(base::.subset2(.ow_result, ncol(.ow_result)), \"names\", .ow_clone_element_names)",
-            "  } else {",
-            "    .ow_clone_frame_attributes <- base::attributes(.ow_result)",
-            "    .ow_clone_frame_attributes[['row.names']] <- base::.row_names_info(.ow_result, type = 0L)",
-            "    .ow_clone_columns <- base::unclass(.ow_result)",
-            "    .ow_clone_columns[[base::length(.ow_clone_columns) + 1L]] <- .ow_clone_values",
-            "    .ow_clone_frame_attributes[[\"names\"]] <- c(.ow_clone_frame_names, .ow_clone_name)",
-            "    base::attributes(.ow_clone_columns) <- .ow_clone_frame_attributes",
-            "    .ow_result <- .ow_clone_columns",
-            "  }"
-          ),
-          sprintf("  .ow_result_ids <- c(.ow_result_ids, %s)", r_string(step$outputId))
-        )
-      } else if (identical(step$kind, "byExample")) {
-        positions <- vapply(step$sourceColumns, `[[`, integer(1L), "position", USE.NAMES = FALSE)
-        expected_names <- vapply(step$sourceColumns, `[[`, character(1L), "name", USE.NAMES = FALSE)
-        type_guard <- switch(
-          step$resultKind,
-          character = "base::is.character(.ow_by_example_values) && !base::is.object(.ow_by_example_values)",
-          factor = "base::is.factor(.ow_by_example_values)",
-          integer = "base::is.integer(.ow_by_example_values) && !base::is.object(.ow_by_example_values)",
-          integer64 = "base::identical(base::class(.ow_by_example_values), \"integer64\")",
-          double = "base::is.double(.ow_by_example_values) && !base::is.object(.ow_by_example_values)",
-          logical = "base::is.logical(.ow_by_example_values) && !base::is.object(.ow_by_example_values)",
-          date = "base::identical(base::class(.ow_by_example_values), \"Date\")",
-          datetime = "base::identical(base::class(.ow_by_example_values), c(\"POSIXct\", \"POSIXt\"))",
-          clock_datetime = ".ow_clock_helpers$clock_is_column(.ow_by_example_values)",
-          difftime = "base::identical(base::class(.ow_by_example_values), \"difftime\")",
-          abort("runtime_error", "The bound R by-example result kind is unsupported")
-        )
-        lines <- c(
-          lines,
-          sprintf("  .ow_by_example_positions <- c(%s)", paste(sprintf("%dL", positions), collapse = ", ")),
-          sprintf("  .ow_by_example_names <- %s", r_character_vector(expected_names)),
-          sprintf("  .ow_by_example_name <- %s", r_string(step$newName)),
-          "  .ow_by_example_frame_names <- .ow_by_example_normalize_frame_names(.ow_result)",
-          "  if (base::any(.ow_by_example_positions > .ow_storage_length(.ow_result)) || !base::identical(.ow_by_example_frame_names[.ow_by_example_positions], .ow_by_example_names)) base::stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          "  .ow_by_example_row_count <- base::as.double(.ow_storage_length(base::.subset2(.ow_result, base::.subset2(.ow_by_example_positions, 1L))))",
-          "  if (!base::is.finite(.ow_by_example_row_count) || .ow_by_example_row_count != base::floor(.ow_by_example_row_count) || .ow_by_example_row_count > .Machine$integer.max) base::stop(\"Open Wrangler by-example received an invalid current row count\", call. = FALSE)",
-          "  if (.ow_by_example_name == \"\" || base::any(.ow_by_example_frame_names == .ow_by_example_name)) base::stop(\"Open Wrangler column name already exists\", call. = FALSE)",
-          "  if (base::startsWith(base::chartr(\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\", \"abcdefghijklmnopqrstuvwxyz\", .ow_by_example_name), \"__open_wrangler_internal_row_id_\")) base::stop(\"Open Wrangler's private row-identity prefix is reserved\", call. = FALSE)",
-          sprintf(
-            "  if (.ow_storage_length(.ow_result) >= %dL) base::stop(\"Open Wrangler column limit reached\", call. = FALSE)",
-            maximum_columns
-          ),
-          sprintf(
-            "  .ow_by_example_values <- .ow_by_example_evaluate(%s, base::lapply(.ow_by_example_positions, function(.ow_position) .ow_result[[.ow_position]]))",
-            r_bound_value(step$program)
-          ),
-          sprintf(
-            "  if (.ow_storage_length(.ow_by_example_values) != .ow_by_example_row_count || !(%s)) base::stop(\"Open Wrangler by-example returned an invalid result type or row count\", call. = FALSE)",
-            type_guard
-          ),
-          if (identical(step$resultKind, "character")) {
-            sprintf(
-              paste0(
-                "  if (base::any(!base::is.na(.ow_by_example_values) & base::nchar(.ow_by_example_values, type = \"bytes\") > %dL)) ",
-                "base::stop(\"Open Wrangler by-example produced oversized text\", call. = FALSE)"
-              ),
-              maximum_text_bytes
-            )
-          } else character(),
-          if (identical(step$resultKind, "clock_datetime")) c(
-            clock_type_guard(".ow_by_example_values", step),
-            "  .ow_by_example_value_names <- NULL"
-          ) else c(
-            sprintf("  .ow_by_example_result_kind <- %s", r_string(step$resultKind)),
-            "  .ow_by_example_attribute_names <- base::names(base::attributes(.ow_by_example_values))",
-            "  if (base::is.null(.ow_by_example_attribute_names)) .ow_by_example_attribute_names <- base::character()",
-            "  if (base::anyNA(.ow_by_example_attribute_names) || base::any(.ow_by_example_attribute_names == \"\") || base::anyDuplicated.default(.ow_by_example_attribute_names)) base::stop(\"Open Wrangler by-example returned malformed output attributes\", call. = FALSE)",
-            "  .ow_by_example_semantic_attribute_names <- .ow_by_example_attribute_names[.ow_by_example_attribute_names != \"names\"]",
-            "  .ow_by_example_attributes_valid <- if (.ow_by_example_result_kind == \"factor\") { base::length(.ow_by_example_semantic_attribute_names) == 2L && base::all(.ow_by_example_semantic_attribute_names %in% c(\"levels\", \"class\")) } else if (.ow_by_example_result_kind %in% c(\"integer64\", \"date\")) { base::identical(.ow_by_example_semantic_attribute_names, \"class\") } else if (.ow_by_example_result_kind == \"datetime\") { base::identical(.ow_by_example_semantic_attribute_names, \"class\") || (base::length(.ow_by_example_semantic_attribute_names) == 2L && base::all(.ow_by_example_semantic_attribute_names %in% c(\"class\", \"tzone\"))) } else if (.ow_by_example_result_kind == \"difftime\") { base::length(.ow_by_example_semantic_attribute_names) == 2L && base::all(.ow_by_example_semantic_attribute_names %in% c(\"class\", \"units\")) } else { base::length(.ow_by_example_semantic_attribute_names) == 0L }",
-            "  if (!base::isTRUE(.ow_by_example_attributes_valid)) base::stop(\"Open Wrangler by-example returned unsupported output attributes\", call. = FALSE)",
-            "  .ow_by_example_metadata_text <- function(.ow_metadata, .ow_label, .ow_maximum_bytes, .ow_allow_asis = FALSE) {",
-            "    .ow_metadata_attributes <- base::attributes(.ow_metadata)",
-            "    if (!base::is.null(.ow_metadata_attributes)) {",
-            "      if (!base::isTRUE(.ow_allow_asis) || !base::identical(base::names(.ow_metadata_attributes), \"class\") || !base::identical(base::.subset2(.ow_metadata_attributes, \"class\"), \"AsIs\") || !base::is.null(base::attributes(base::.subset2(.ow_metadata_attributes, \"class\")))) base::stop(base::sprintf(\"Open Wrangler by-example returned unsupported nested attributes on %s\", .ow_label), call. = FALSE)",
-            "    }",
-            "    .ow_plain <- base::unclass(.ow_metadata)",
-            "    if (!base::is.character(.ow_plain) || base::anyNA(.ow_plain)) base::stop(base::sprintf(\"Open Wrangler by-example returned invalid %s\", .ow_label), call. = FALSE)",
-            "    .ow_plain <- base::vapply(base::seq_len(base::length(.ow_plain)), function(.ow_metadata_index) {",
-            "      .ow_item <- base::.subset2(.ow_plain, .ow_metadata_index)",
-            "      if (base::identical(base::Encoding(.ow_item), \"bytes\")) base::stop(base::sprintf(\"Open Wrangler by-example returned invalid %s\", .ow_label), call. = FALSE)",
-            "      .ow_from <- if (base::identical(base::Encoding(.ow_item), \"latin1\")) \"latin1\" else \"UTF-8\"",
-            "      .ow_utf8 <- base::iconv(.ow_item, from = .ow_from, to = \"UTF-8\", sub = NA_character_)",
-            "      if (base::is.na(.ow_utf8) || base::nchar(.ow_utf8, type = \"bytes\") > .ow_maximum_bytes) base::stop(base::sprintf(\"Open Wrangler by-example returned oversized or invalid %s\", .ow_label), call. = FALSE)",
-            "      .ow_utf8",
-            "    }, base::character(1L), USE.NAMES = FALSE)",
-            "    .ow_plain",
-            "  }",
-            "  if (.ow_by_example_result_kind %in% c(\"factor\", \"integer64\", \"date\", \"datetime\", \"difftime\")) {",
-            sprintf(
-              "    .ow_by_example_class <- .ow_by_example_metadata_text(base::attr(.ow_by_example_values, \"class\", exact = TRUE), \"output class\", %dL)",
-              maximum_name_bytes
-            ),
-            "    if (!base::identical(.ow_by_example_class, base::class(.ow_by_example_values))) base::stop(\"Open Wrangler by-example returned invalid output class metadata\", call. = FALSE)",
-            "  }",
-            "  if (.ow_by_example_result_kind == \"factor\") {",
-            sprintf(
-              "    .ow_by_example_levels <- .ow_by_example_metadata_text(base::attr(.ow_by_example_values, \"levels\", exact = TRUE), \"factor levels\", %dL, TRUE)",
-              maximum_text_bytes
-            ),
-            sprintf(
-              "    if (base::length(.ow_by_example_levels) > %dL || base::anyDuplicated.default(.ow_by_example_levels)) base::stop(\"Open Wrangler by-example returned invalid factor levels\", call. = FALSE)",
-              maximum_factor_levels
-            ),
-            "    .ow_by_example_factor_codes <- base::unclass(.ow_by_example_values)",
-            "    if (base::any(!base::is.na(.ow_by_example_factor_codes) & (.ow_by_example_factor_codes < 1L | .ow_by_example_factor_codes > base::length(.ow_by_example_levels)))) base::stop(\"Open Wrangler by-example returned invalid factor codes\", call. = FALSE)",
-            "  }",
-            "  if (.ow_by_example_result_kind == \"datetime\" && \"tzone\" %in% .ow_by_example_semantic_attribute_names) {",
-            sprintf(
-              "    .ow_by_example_timezone <- .ow_by_example_metadata_text(base::attr(.ow_by_example_values, \"tzone\", exact = TRUE), \"datetime timezone\", %dL, TRUE)",
-              maximum_name_bytes
-            ),
-            "    if (base::length(.ow_by_example_timezone) != 1L) base::stop(\"Open Wrangler by-example returned invalid datetime timezone metadata\", call. = FALSE)",
-            "  }",
-            "  if (.ow_by_example_result_kind == \"difftime\") {",
-            sprintf(
-              "    .ow_by_example_units <- .ow_by_example_metadata_text(base::attr(.ow_by_example_values, \"units\", exact = TRUE), \"duration units\", %dL, TRUE)",
-              maximum_name_bytes
-            ),
-            "    if (base::length(.ow_by_example_units) != 1L || !base::.subset2(.ow_by_example_units, 1L) %in% c(\"secs\", \"mins\", \"hours\", \"days\", \"weeks\")) base::stop(\"Open Wrangler by-example returned invalid duration units\", call. = FALSE)",
-            "  }",
-            "  .ow_by_example_value_names <- base::attr(.ow_by_example_values, \"names\", exact = TRUE)",
-            "  if (!base::is.null(.ow_by_example_value_names)) {",
-            "    if (!base::is.character(.ow_by_example_value_names) || base::is.object(.ow_by_example_value_names) || !base::is.null(base::attributes(.ow_by_example_value_names)) || base::length(.ow_by_example_value_names) != .ow_by_example_row_count) base::stop(\"Open Wrangler by-example returned invalid output names\", call. = FALSE)",
-            "    .ow_name_distinct <- base::unique.default(.ow_by_example_value_names[!base::is.na(.ow_by_example_value_names)])",
-            "    .ow_name_converted <- base::vapply(.ow_name_distinct, function(.ow_name) {",
-            "      if (base::identical(base::Encoding(.ow_name), \"bytes\")) base::stop(\"Open Wrangler by-example returned invalid output names\", call. = FALSE)",
-            "      .ow_name_from <- if (base::identical(base::Encoding(.ow_name), \"latin1\")) \"latin1\" else \"UTF-8\"",
-            "      .ow_name_utf8 <- base::iconv(.ow_name, from = .ow_name_from, to = \"UTF-8\", sub = NA_character_)",
-            sprintf(
-              "      if (base::is.na(.ow_name_utf8) || base::nchar(.ow_name_utf8, type = \"bytes\") > %dL) base::stop(\"Open Wrangler by-example returned oversized or invalid output names\", call. = FALSE)",
-              maximum_text_bytes
-            ),
-            "      .ow_name_utf8",
-            "    }, base::character(1L), USE.NAMES = FALSE)",
-            "    .ow_by_example_value_names <- .ow_name_converted[base::match(.ow_by_example_value_names, .ow_name_distinct)]",
-            "    base::attr(.ow_by_example_values, \"names\") <- NULL",
-            "    base::attr(.ow_by_example_values, \"names\") <- .ow_by_example_value_names",
-            "  }"
-          ),
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_storage_length(.ow_result) + 1L, list(.ow_by_example_values), c(names(.ow_result), .ow_by_example_name), .ow_library)" else c(
-            "  if (base::inherits(.ow_result, \"data.table\")) {",
-            "    data.table::set(.ow_result, j = .ow_by_example_name, value = .ow_by_example_values)",
-            "    if (!base::is.null(.ow_by_example_value_names)) data.table::setattr(base::.subset2(.ow_result, .ow_storage_length(.ow_result)), \"names\", .ow_by_example_value_names)",
-            "  } else {",
-            "    .ow_by_example_frame_classes <- base::class(.ow_result)",
-            "    base::class(.ow_result) <- NULL",
-            "    .ow_result[[.ow_storage_length(.ow_result) + 1L]] <- .ow_by_example_values",
-            "    base::attr(.ow_result, \"names\") <- c(.ow_by_example_frame_names, .ow_by_example_name)",
-            "    if (!base::is.null(.ow_by_example_value_names)) base::attr(.ow_result[[.ow_storage_length(.ow_result)]], \"names\") <- .ow_by_example_value_names",
-            "    base::class(.ow_result) <- .ow_by_example_frame_classes",
-            "  }"
-          ),
-          sprintf("  .ow_result_ids <- c(.ow_result_ids, %s)", r_string(step$outputId))
-        )
-      } else if (identical(step$kind, "formula")) {
-        symbol <- switch(
-          step$operator,
-          add = "+",
-          subtract = "-",
-          multiply = "*",
-          divide = "/",
-          modulo = "%%",
-          power = "^"
-        )
-        right_kind <- if (is.null(step$right)) {
-          if (is.integer(step$value)) "integer" else "double"
+
+      if (idx %in% seg_starts) {
+        next_custom <- custom_indices[custom_indices >= idx]
+        seg_end <- if (length(next_custom) > 0L) next_custom[[1L]] - 1L else n_steps
+        checks <- r_build_segment_checks(script, bound_plan, idx, seg_end, source_schema, positional)
+        script$add_checks(checks, after_custom_code = idx > 1L)
+      }
+
+      exotic <- r_step_uses_exotic(step)
+      step_lines <- character()
+
+      if (identical(kind, "selectColumns")) {
+        r_add_select_columns_helper(script, library)
+        target <- if (positional) {
+          sprintf("c(%s)", paste(sprintf("%dL", vapply(step$columns, `[[`, integer(1L), "position")), collapse = ", "))
         } else {
-          step$right$semanticKind
+          r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
         }
-        force_double <-
-          step$operator %in% c("divide", "power") ||
-            (
-              (identical(step$left$semanticKind, "integer64") || identical(right_kind, "integer64")) &&
-                (identical(step$left$semanticKind, "double") || identical(right_kind, "double"))
-            )
-        has_integer64 <-
-          identical(step$left$semanticKind, "integer64") || identical(right_kind, "integer64")
-        lines <- c(
-          lines,
-          sprintf("  .ow_formula_left_position <- %dL", step$left$position),
-          sprintf("  .ow_formula_left_name <- %s", r_string(step$left$name)),
-          sprintf("  .ow_formula_name <- %s", r_string(step$newName)),
-          "  .ow_formula_frame_names <- attr(.ow_result, \"names\", exact = TRUE)",
-          "  if (.ow_storage_length(.ow_result) < .ow_formula_left_position || !identical(.ow_formula_frame_names[[.ow_formula_left_position]], .ow_formula_left_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          "  .ow_formula_left <- .ow_result[[.ow_formula_left_position]]",
-          row_type_guard(".ow_formula_left", list(semanticsKind = step$left$semanticKind)),
-          exact_formula_datetime_type_guard(".ow_formula_left", step$left),
-          if (identical(step$left$semanticKind, "integer64")) {
-            "  .ow_formula_left_nan <- rep.int(FALSE, .ow_storage_length(.ow_formula_left))"
-          } else {
-            "  .ow_formula_left_nan <- is.nan(.ow_formula_left)"
-          },
-          if (identical(step$left$semanticKind, "integer64")) {
-            "  .ow_formula_left_infinite <- rep.int(FALSE, .ow_storage_length(.ow_formula_left))"
-          } else {
-            "  .ow_formula_left_infinite <- is.infinite(.ow_formula_left)"
-          },
-          if (identical(step$left$semanticKind, "integer64")) {
-            "  .ow_formula_left_missing <- .ow_integer64_missing_mask(.ow_formula_left)"
-          } else {
-            "  .ow_formula_left_missing <- is.na(.ow_formula_left) & !.ow_formula_left_nan"
-          }
-        )
-        if (is.null(step$right)) {
-          lines <- c(
-            lines,
-            sprintf("  .ow_formula_right <- %s", r_number(step$value)),
-            "  .ow_formula_right_nan <- rep.int(FALSE, .ow_storage_length(.ow_formula_left))",
-            "  .ow_formula_right_infinite <- rep.int(FALSE, .ow_storage_length(.ow_formula_left))",
-            "  .ow_formula_right_missing <- rep.int(FALSE, .ow_storage_length(.ow_formula_left))"
+        step_lines <- sprintf("df <- select_columns(df, %s)", target)
+      } else if (identical(kind, "dropColumns")) {
+        r_add_select_columns_helper(script, library)
+        if (positional) {
+          drops <- sprintf("c(%s)", paste(sprintf("%dL", vapply(step$columns, `[[`, integer(1L), "position")), collapse = ", "))
+          step_lines <- c(
+            sprintf("keep <- setdiff(seq_len(ncol(df)), %s)", drops),
+            "if (length(keep) == 0L) stop(\"Open Wrangler must keep at least one column\", call. = FALSE)",
+            "df <- select_columns(df, keep)"
           )
         } else {
-          lines <- c(
-            lines,
-            sprintf("  .ow_formula_right_position <- %dL", step$right$position),
-            sprintf("  .ow_formula_right_name <- %s", r_string(step$right$name)),
-            "  if (.ow_storage_length(.ow_result) < .ow_formula_right_position || !identical(.ow_formula_frame_names[[.ow_formula_right_position]], .ow_formula_right_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-            "  .ow_formula_right <- .ow_result[[.ow_formula_right_position]]",
-            row_type_guard(".ow_formula_right", list(semanticsKind = step$right$semanticKind)),
-            exact_formula_datetime_type_guard(".ow_formula_right", step$right),
-            if (identical(step$right$semanticKind, "integer64")) {
-              "  .ow_formula_right_nan <- rep.int(FALSE, .ow_storage_length(.ow_formula_right))"
+          drops <- r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
+          step_lines <- c(
+            sprintf("keep <- setdiff(names(df), %s)", drops),
+            "if (length(keep) == 0L) stop(\"Open Wrangler must keep at least one column\", call. = FALSE)",
+            "df <- select_columns(df, keep)"
+          )
+        }
+      } else if (identical(kind, "renameColumn")) {
+        r_add_rename_column_helper(script, library)
+        old_arg <- if (positional) sprintf("%dL", step$position) else r_string(step$oldName)
+        step_lines <- sprintf("df <- rename_column(df, %s, %s)", old_arg, r_string(step$newName))
+      } else if (identical(kind, "cloneColumn")) {
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        step_lines <- sprintf("df <- assign_column(df, %s, %s)", r_string(step$newName), src_expr)
+      } else if (identical(kind, "dropMissingRows")) {
+        r_add_slice_rows_helper(script, library)
+        if (length(step$columns) == 0L) {
+          step_lines <- "df <- slice_rows(df, seq_len(nrow(df)))"
+        } else {
+          checks <- vapply(step$columns, function(c) {
+            expr <- r_col_expr(c$name, c$position, positional)
+            if (c$semanticsKind %in% c("list", "struct")) {
+              sprintf("!vapply(unclass(%s), is.null, logical(1L))", expr)
             } else {
-              "  .ow_formula_right_nan <- is.nan(.ow_formula_right)"
-            },
-            if (identical(step$right$semanticKind, "integer64")) {
-              "  .ow_formula_right_infinite <- rep.int(FALSE, .ow_storage_length(.ow_formula_right))"
-            } else {
-              "  .ow_formula_right_infinite <- is.infinite(.ow_formula_right)"
-            },
-            if (identical(step$right$semanticKind, "integer64")) {
-              "  .ow_formula_right_missing <- .ow_integer64_missing_mask(.ow_formula_right)"
-            } else {
-              "  .ow_formula_right_missing <- is.na(.ow_formula_right) & !.ow_formula_right_nan"
+              sprintf("!is.na(%s)", expr)
             }
+          }, character(1L))
+          join_op <- if (identical(step$mode, "all")) " | " else " & "
+          step_lines <- c(
+            sprintf("keep <- %s", paste(checks, collapse = join_op)),
+            "df <- slice_rows(df, which(keep))"
           )
         }
-        if (force_double) {
-          if (identical(step$left$semanticKind, "integer64")) {
-            lines <- c(lines, "  .ow_formula_left <- suppressWarnings(.ow_integer64_to_double(.ow_formula_left))")
-          }
-          if (identical(right_kind, "integer64")) {
-            lines <- c(lines, "  .ow_formula_right <- suppressWarnings(.ow_integer64_to_double(.ow_formula_right))")
-          }
-        }
-        formula_expression <- if (has_integer64 && !force_double) {
-          sprintf(".ow_integer64_binary(.ow_integer64_%s, .ow_formula_left, .ow_formula_right)", step$operator)
-        } else {
-          sprintf(".ow_formula_left %s .ow_formula_right", symbol)
-        }
-        lines <- c(
-          lines,
-          sprintf(
-            "  .ow_formula_values <- withCallingHandlers(%s, warning = function(.ow_warning) invokeRestart(\"muffleWarning\"))",
-            formula_expression
-          ),
-          "  .ow_formula_input_missing <- .ow_formula_left_missing | .ow_formula_right_missing",
-          "  if (any(.ow_formula_input_missing)) {",
-          "    if (inherits(.ow_formula_values, \"integer64\")) .ow_formula_values <- .ow_integer64_force_missing(.ow_formula_values, .ow_formula_input_missing) else if (is.integer(.ow_formula_values)) .ow_formula_values[.ow_formula_input_missing] <- NA_integer_ else .ow_formula_values[.ow_formula_input_missing] <- NA_real_",
-          "  }",
-          "  if (.ow_storage_length(.ow_formula_values) != .ow_storage_length(.ow_formula_left) || !(is.integer(.ow_formula_values) || is.double(.ow_formula_values) || inherits(.ow_formula_values, \"integer64\"))) stop(\"Open Wrangler Formula returned an invalid numeric result\", call. = FALSE)",
-          "  .ow_formula_nan <- if (inherits(.ow_formula_values, \"integer64\")) rep.int(FALSE, .ow_storage_length(.ow_formula_values)) else is.nan(.ow_formula_values)",
-          "  .ow_formula_infinite <- if (inherits(.ow_formula_values, \"integer64\")) rep.int(FALSE, .ow_storage_length(.ow_formula_values)) else is.infinite(.ow_formula_values)",
-          if (has_integer64 && !force_double) {
-            "  .ow_formula_missing <- .ow_integer64_missing_mask(.ow_formula_values)"
-          } else {
-            "  .ow_formula_missing <- is.na(.ow_formula_values) & !.ow_formula_nan"
-          },
-          "  if (any(.ow_formula_nan & !(.ow_formula_left_nan | .ow_formula_right_nan)) || any(.ow_formula_infinite & !(.ow_formula_left_infinite | .ow_formula_right_infinite)) || any(.ow_formula_missing & !(.ow_formula_left_missing | .ow_formula_right_missing))) stop(\"Open Wrangler Formula produced a non-finite or overflowing numeric result\", call. = FALSE)",
-          "  if (.ow_formula_name == \"\" || any(.ow_formula_frame_names == .ow_formula_name)) stop(\"Open Wrangler column name already exists\", call. = FALSE)",
-          sprintf(
-            "  if (.ow_storage_length(.ow_result) >= %dL) stop(\"Open Wrangler column limit reached\", call. = FALSE)",
-            maximum_columns
-          ),
-          "  .ow_formula_value_names <- attr(.ow_formula_values, \"names\", exact = TRUE)",
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_storage_length(.ow_result) + 1L, list(.ow_formula_values), c(names(.ow_result), .ow_formula_name), .ow_library)" else c(
-            "  if (inherits(.ow_result, \"data.table\")) {",
-            "    .ow_formula_frame_classes <- class(.ow_result)",
-            "    class(.ow_result) <- NULL",
-            "    .ow_formula_existing_names <- attr(.ow_result, \"names\", exact = TRUE)",
-            "    .ow_result[[.ow_storage_length(.ow_result) + 1L]] <- .ow_formula_values",
-            "    attr(.ow_result, \"names\") <- c(.ow_formula_existing_names, .ow_formula_name)",
-            "    if (!is.null(.ow_formula_value_names)) attr(.ow_result[[.ow_storage_length(.ow_result)]], \"names\") <- .ow_formula_value_names",
-            "    class(.ow_result) <- .ow_formula_frame_classes",
-            "    .ow_result <- base::.Call(.ow_data_table_alloccol, .ow_result, 1024L, FALSE)",
-            "  } else {",
-            "    .ow_formula_frame_classes <- class(.ow_result)",
-            "    class(.ow_result) <- NULL",
-            "    .ow_formula_existing_names <- attr(.ow_result, \"names\", exact = TRUE)",
-            "    .ow_result[[.ow_storage_length(.ow_result) + 1L]] <- .ow_formula_values",
-            "    attr(.ow_result, \"names\") <- c(.ow_formula_existing_names, .ow_formula_name)",
-            "    if (!is.null(.ow_formula_value_names)) attr(.ow_result[[.ow_storage_length(.ow_result)]], \"names\") <- .ow_formula_value_names",
-            "    class(.ow_result) <- .ow_formula_frame_classes",
-            "  }"
-          ),
-          sprintf("  .ow_result_ids <- c(.ow_result_ids, %s)", r_string(step$outputId))
-        )
-      } else if (identical(step$kind, "textLength")) {
-        lines <- c(
-          lines,
-          sprintf("  .ow_text_length_position <- %dL", step$position),
-          sprintf("  .ow_text_length_source_name <- %s", r_string(step$oldName)),
-          sprintf("  .ow_text_length_name <- %s", r_string(step$newName)),
-          "  if (ncol(.ow_result) < .ow_text_length_position || !identical(names(.ow_result)[[.ow_text_length_position]], .ow_text_length_source_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          "  if (!is.character(.ow_result[[.ow_text_length_position]]) && !is.factor(.ow_result[[.ow_text_length_position]])) stop(\"Open Wrangler Text Length requires a character or factor column\", call. = FALSE)",
-          "  if (.ow_text_length_name == \"\" || any(names(.ow_result) == .ow_text_length_name)) stop(\"Open Wrangler column name already exists\", call. = FALSE)",
-          sprintf(
-            "  if (ncol(.ow_result) >= %dL) stop(\"Open Wrangler column limit reached\", call. = FALSE)",
-            maximum_columns
-          ),
-          "  .ow_text_lengths <- nchar(as.character(.ow_result[[.ow_text_length_position]]), type = \"chars\", allowNA = FALSE, keepNA = TRUE)",
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_storage_length(.ow_result) + 1L, list(.ow_text_lengths), c(names(.ow_result), .ow_text_length_name), .ow_library)" else c(
-            "  if (inherits(.ow_result, \"data.table\")) {",
-            "    data.table::set(.ow_result, j = .ow_text_length_name, value = .ow_text_lengths)",
-            "  } else {",
-            "    .ow_text_length_existing_names <- names(.ow_result)",
-            "    .ow_result[[ncol(.ow_result) + 1L]] <- .ow_text_lengths",
-            "    names(.ow_result) <- c(.ow_text_length_existing_names, .ow_text_length_name)",
-            "  }"
-          ),
-          sprintf("  .ow_result_ids <- c(.ow_result_ids, %s)", r_string(step$outputId))
-        )
-      } else if (step$kind %in% c("oneHotEncode", "multiLabelBinarize")) {
-        specifications <- paste(
-          vapply(step$columns, r_categorical_spec, character(1L), USE.NAMES = FALSE),
-          collapse = ", "
-        )
-        lines <- c(
-          lines,
-          sprintf(
-            "  .ow_categorical_result <- .ow_categorical_encode(.ow_result, %s, list(%s), %s, %s, %s, %s, %dL, %dL, %dL, %dL, %dL, %dL, %dL, .ow_result_ids, %s)",
-            r_string(step$kind),
-            specifications,
-            if (identical(step$kind, "oneHotEncode")) r_string(step$prefixSeparator) else "NULL",
-            if (identical(step$kind, "multiLabelBinarize")) r_string(step$delimiter) else "NULL",
-            if (identical(step$kind, "multiLabelBinarize")) r_string(step$prefix) else "NULL",
-            if (isTRUE(step$dropOriginal)) "TRUE" else "FALSE",
-            maximum_columns,
-            maximum_name_bytes,
-            maximum_text_bytes,
-            maximum_payload_bytes,
-            character_vector_slot_bytes,
-            metadata_base_bytes,
-            column_fixed_bytes,
-            r_string(step$id)
-          ),
-          "  .ow_result <- base::.subset2(.ow_categorical_result, \"value\")",
-          "  .ow_result_ids <- base::.subset2(.ow_categorical_result, \"outputIds\")",
-          "  base::rm(.ow_categorical_result)"
-        )
-      } else if (identical(step$kind, "splitTextColumns")) {
-        output_names <- paste(vapply(step$newNames, r_string, character(1L), USE.NAMES = FALSE), collapse = ", ")
-        output_ids <- paste(vapply(step$outputIds, r_string, character(1L), USE.NAMES = FALSE), collapse = ", ")
-        lines <- c(
-          lines,
-          sprintf("  .ow_split_position <- %dL", step$position),
-          sprintf("  .ow_split_source_name <- %s", r_string(step$oldName)),
-          sprintf("  .ow_split_delimiter <- %s", r_string(step$delimiter)),
-          sprintf("  .ow_split_names <- c(%s)", output_names),
-          "  if (ncol(.ow_result) < .ow_split_position || !identical(names(.ow_result)[[.ow_split_position]], .ow_split_source_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          "  if (!is.character(.ow_result[[.ow_split_position]]) && !is.factor(.ow_result[[.ow_split_position]])) stop(\"Open Wrangler Split text into columns requires a character or factor column\", call. = FALSE)",
-          "  if (length(.ow_split_names) < 2L || length(.ow_split_names) > 64L || any(.ow_split_names == \"\") || anyDuplicated(.ow_split_names) || any(startsWith(tolower(.ow_split_names), \"__open_wrangler_internal_row_id_\")) || any(.ow_split_names %in% names(.ow_result))) stop(\"Open Wrangler split output names are invalid, reserved, or already exist\", call. = FALSE)",
-          sprintf("  if (ncol(.ow_result) + length(.ow_split_names) > %dL) stop(\"Open Wrangler column limit reached\", call. = FALSE)", maximum_columns),
-          "  .ow_split_source <- as.character(.ow_result[[.ow_split_position]])",
-          "  .ow_split_first <- which(!base::duplicated.default(.ow_split_source))",
-          "  .ow_split_keys <- match(.ow_split_source, .ow_split_source[.ow_split_first])",
-          "  .ow_split_values <- lapply(seq_along(.ow_split_names), function(.ow_part) {",
-          "    vapply(.ow_split_first, function(.ow_index) {",
-          "      .ow_value <- .ow_split_source[[.ow_index]]",
-          "      if (is.na(.ow_value)) return(NA_character_)",
-          "      if (identical(Encoding(.ow_value), \"bytes\")) stop(\"Open Wrangler Split text into columns requires valid UTF-8 text\", call. = FALSE)",
-          "      .ow_encoding <- Encoding(.ow_value)",
-          "      .ow_from <- if (identical(.ow_encoding, \"latin1\")) \"latin1\" else \"UTF-8\"",
-          "      .ow_utf8 <- iconv(.ow_value, from = .ow_from, to = \"UTF-8\", sub = NA_character_)",
-          "      if (is.na(.ow_utf8) || nchar(.ow_utf8, type = \"bytes\") > 8192L) stop(\"Open Wrangler Split text into columns requires bounded valid UTF-8 text\", call. = FALSE)",
-          "      .ow_matches <- gregexpr(.ow_split_delimiter, .ow_utf8, fixed = TRUE)[[1L]]",
-          "      .ow_part_index <- .ow_part - 1L",
-          "      if (length(.ow_matches) == 1L && identical(as.integer(.ow_matches[[1L]]), -1L)) return(if (identical(.ow_part_index, 0L)) .ow_utf8 else NA_character_)",
-          "      if (.ow_part_index >= length(.ow_matches) + 1L) return(NA_character_)",
-          "      .ow_match_lengths <- attr(.ow_matches, \"match.length\", exact = TRUE)",
-          "      .ow_start <- if (.ow_part == 1L) 1L else .ow_matches[[.ow_part - 1L]] + .ow_match_lengths[[.ow_part - 1L]]",
-          "      .ow_end <- if (.ow_part <= length(.ow_matches)) .ow_matches[[.ow_part]] - 1L else nchar(.ow_utf8, type = \"chars\")",
-          "      .ow_output <- if (.ow_start > .ow_end) \"\" else substr(.ow_utf8, .ow_start, .ow_end)",
-          "      if (nchar(.ow_output, type = \"bytes\") > 8192L) stop(\"Open Wrangler Split text into columns produced oversized text\", call. = FALSE)",
-          "      .ow_output",
-          "    }, character(1L), USE.NAMES = FALSE)[.ow_split_keys]",
-          "  })",
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_storage_length(.ow_result) + seq_along(.ow_split_names), .ow_split_values, c(names(.ow_result), .ow_split_names), .ow_library)" else c(
-            "  for (.ow_part in seq_along(.ow_split_names)) {",
-            "    if (inherits(.ow_result, \"data.table\")) {",
-            "      data.table::set(.ow_result, j = .ow_split_names[[.ow_part]], value = .ow_split_values[[.ow_part]])",
-            "    } else {",
-            "      .ow_existing_names <- names(.ow_result)",
-            "      .ow_result[[ncol(.ow_result) + 1L]] <- .ow_split_values[[.ow_part]]",
-            "      names(.ow_result) <- c(.ow_existing_names, .ow_split_names[[.ow_part]])",
-            "    }",
-            "  }"
-          ),
-          sprintf("  .ow_result_ids <- c(.ow_result_ids, c(%s))", output_ids)
-        )
-      } else if (identical(step$kind, "pivotLonger")) {
-        positions <- paste(sprintf("%dL", step$positions), collapse = ", ")
-        selected_names <- paste(vapply(step$selectedNames, r_string, character(1L), USE.NAMES = FALSE), collapse = ", ")
-        output_ids <- paste(vapply(step$outputIds, r_string, character(1L), USE.NAMES = FALSE), collapse = ", ")
-        lines <- c(
-          lines,
-          sprintf("  .ow_pivot_positions <- c(%s)", positions),
-          sprintf("  .ow_pivot_selected_names <- c(%s)", selected_names),
-          sprintf("  .ow_pivot_label_name <- %s", r_string(step$labelName)),
-          sprintf("  .ow_pivot_value_name <- %s", r_string(step$valueName)),
-          "  if (length(.ow_pivot_positions) < 2L || length(.ow_pivot_positions) > 64L || anyDuplicated(.ow_pivot_positions) || any(.ow_pivot_positions < 1L) || any(.ow_pivot_positions > ncol(.ow_result)) || !identical(names(.ow_result)[.ow_pivot_positions], .ow_pivot_selected_names)) stop(\"Open Wrangler Pivot longer column references are stale\", call. = FALSE)",
-          "  .ow_pivot_name_key <- function(.ow_name) paste0(vapply(utf8ToInt(enc2utf8(.ow_name)), function(.ow_point) if (.ow_point >= 65L && .ow_point <= 90L) intToUtf8(.ow_point + 32L) else if (.ow_point %in% c(223L, 7838L)) \"ss\" else intToUtf8(.ow_point), character(1L), USE.NAMES = FALSE), collapse = \"\")",
-          "  .ow_pivot_input_keys <- vapply(names(.ow_result), .ow_pivot_name_key, character(1L), USE.NAMES = FALSE)",
-          "  .ow_pivot_output_keys <- vapply(c(.ow_pivot_label_name, .ow_pivot_value_name), .ow_pivot_name_key, character(1L), USE.NAMES = FALSE)",
-          "  if (anyDuplicated(.ow_pivot_output_keys) || any(.ow_pivot_output_keys %in% .ow_pivot_input_keys)) stop(\"Open Wrangler Pivot longer output names collide under the portable rule\", call. = FALSE)",
-          "  .ow_pivot_signature <- function(.ow_value) {",
-          "    if (inherits(.ow_value, \"clock_time_point\")) return(list(kind = \"clock\", clock = attr(.ow_value, \"clock\", exact = TRUE), precision = attr(.ow_value, \"precision\", exact = TRUE), classes = class(.ow_value)))",
-          "    if (is.factor(.ow_value)) return(list(kind = \"factor\", levels = levels(.ow_value), ordered = is.ordered(.ow_value), classes = class(.ow_value)))",
-          "    if (inherits(.ow_value, \"POSIXct\")) return(list(kind = \"datetime\", timezone = attr(.ow_value, \"tzone\", exact = TRUE), classes = class(.ow_value)))",
-          "    if (inherits(.ow_value, \"difftime\")) return(list(kind = \"difftime\", units = attr(.ow_value, \"units\", exact = TRUE), classes = class(.ow_value)))",
-          "    if (inherits(.ow_value, \"integer64\")) return(list(kind = \"integer64\", classes = class(.ow_value), storage = typeof(.ow_value)))",
-          "    if (is.character(.ow_value) || is.integer(.ow_value) || is.double(.ow_value) || is.logical(.ow_value) || inherits(.ow_value, \"Date\")) return(list(kind = class(.ow_value), storage = typeof(.ow_value)))",
-          "    stop(\"Open Wrangler Pivot longer requires portable scalar R columns\", call. = FALSE)",
-          "  }",
-          "  .ow_pivot_selected <- lapply(.ow_pivot_positions, function(.ow_position) .ow_result[[.ow_position]])",
-          "  .ow_pivot_signatures <- lapply(.ow_pivot_selected, .ow_pivot_signature)",
-          "  if (!all(vapply(.ow_pivot_signatures, identical, logical(1L), .ow_pivot_signatures[[1L]]))) stop(\"Open Wrangler Pivot longer requires exact R scalar metadata\", call. = FALSE)",
-          "  .ow_pivot_rows <- nrow(.ow_result)",
-          "  if (.ow_pivot_rows != 0L && .ow_pivot_rows > 2147483647 / length(.ow_pivot_positions)) stop(\"Pivot longer would exceed the portable 2,147,483,647-row limit\", call. = FALSE)",
-          "  .ow_pivot_retained <- setdiff(seq_len(ncol(.ow_result)), .ow_pivot_positions)",
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_pivot_longer(.ow_result, .ow_pivot_retained, .ow_pivot_positions, .ow_pivot_label_name, .ow_pivot_value_name, .ow_library)" else c(
-            "  .ow_pivot_row_indices <- if (.ow_pivot_rows == 0L) integer() else rep.int(seq_len(.ow_pivot_rows), length(.ow_pivot_positions))",
-            if (isTRUE(step$clockValues)) "  .ow_pivot_values <- do.call(vctrs::vec_c, unname(.ow_pivot_selected))" else c(
-            "  .ow_pivot_storage <- lapply(.ow_pivot_selected, function(.ow_column) { attributes(.ow_column) <- NULL; .ow_column })",
-            "  .ow_pivot_storage_type <- typeof(.ow_pivot_storage[[1L]])",
-            "  if (any(!vapply(.ow_pivot_storage, function(.ow_column) identical(typeof(.ow_column), .ow_pivot_storage_type), logical(1L)))) stop(\"Open Wrangler Pivot longer selected columns have incompatible R storage\", call. = FALSE)",
-            "  .ow_pivot_values <- vector(.ow_pivot_storage_type, .ow_pivot_rows * length(.ow_pivot_positions))",
-            "  .ow_pivot_cursor <- 1L",
-            "  for (.ow_pivot_column in .ow_pivot_storage) { .ow_pivot_next <- .ow_pivot_cursor + length(.ow_pivot_column); if (length(.ow_pivot_column) != 0L) .ow_pivot_values[.ow_pivot_cursor:(.ow_pivot_next - 1L)] <- .ow_pivot_column; .ow_pivot_cursor <- .ow_pivot_next }",
-            "  .ow_pivot_first <- .ow_pivot_selected[[1L]]",
-            "  if (is.factor(.ow_pivot_first)) { attr(.ow_pivot_values, \"levels\") <- levels(.ow_pivot_first); attr(.ow_pivot_values, \"class\") <- class(.ow_pivot_first) } else if (inherits(.ow_pivot_first, \"POSIXct\")) { attr(.ow_pivot_values, \"class\") <- class(.ow_pivot_first); .ow_pivot_tzone <- attr(.ow_pivot_first, \"tzone\", exact = TRUE); if (!is.null(.ow_pivot_tzone)) attr(.ow_pivot_values, \"tzone\") <- .ow_pivot_tzone } else if (inherits(.ow_pivot_first, \"difftime\")) { attr(.ow_pivot_values, \"class\") <- class(.ow_pivot_first); attr(.ow_pivot_values, \"units\") <- attr(.ow_pivot_first, \"units\", exact = TRUE) } else if (inherits(.ow_pivot_first, \"Date\") || inherits(.ow_pivot_first, \"integer64\")) { attr(.ow_pivot_values, \"class\") <- class(.ow_pivot_first) }"
-            ),
-            "  if (!identical(.ow_pivot_signature(.ow_pivot_values), .ow_pivot_signatures[[1L]])) stop(\"Open Wrangler Pivot longer changed R scalar metadata\", call. = FALSE)",
-            "  .ow_pivot_labels <- rep(.ow_pivot_selected_names, each = .ow_pivot_rows)",
-            "  if (inherits(.ow_result, \"data.table\")) {",
-            "    .ow_result <- .ow_result[.ow_pivot_row_indices, .ow_pivot_retained, with = FALSE]",
-            "    data.table::setkeyv(.ow_result, NULL)",
-            "    data.table::set(.ow_result, j = .ow_pivot_label_name, value = .ow_pivot_labels)",
-            "    data.table::set(.ow_result, j = .ow_pivot_value_name, value = .ow_pivot_values)",
-            "  } else {",
-            "    .ow_result <- .ow_result[.ow_pivot_row_indices, .ow_pivot_retained, drop = FALSE]",
-            "    .ow_pivot_names <- names(.ow_result)",
-            "    .ow_result[[length(.ow_result) + 1L]] <- .ow_pivot_labels",
-            "    .ow_result[[length(.ow_result) + 1L]] <- .ow_pivot_values",
-            "    names(.ow_result) <- c(.ow_pivot_names, .ow_pivot_label_name, .ow_pivot_value_name)",
-            "  }"
-          ),
-          "  attr(.ow_result, \"row.names\") <- if (nrow(.ow_result) == 0L) integer() else c(NA_integer_, -as.integer(nrow(.ow_result)))",
-          sprintf("  .ow_result_ids <- c(.ow_result_ids[.ow_pivot_retained], c(%s))", output_ids)
-        )
-      } else if (identical(step$kind, "pivotWider")) {
-        output_keys <- paste(vapply(step$outputKeys, r_string, character(1L), USE.NAMES = FALSE), collapse = ", ")
-        output_names <- paste(vapply(step$outputNames, r_string, character(1L), USE.NAMES = FALSE), collapse = ", ")
-        output_ids <- paste(vapply(step$outputIds, r_string, character(1L), USE.NAMES = FALSE), collapse = ", ")
-        lines <- c(
-          lines,
-          sprintf("  .ow_wider_names_position <- %dL", step$namesFrom$position),
-          sprintf("  .ow_wider_names_name <- %s", r_string(step$namesFrom$name)),
-          sprintf("  .ow_wider_values_position <- %dL", step$valuesFrom$position),
-          sprintf("  .ow_wider_values_name <- %s", r_string(step$valuesFrom$name)),
-          sprintf("  .ow_wider_keys <- c(%s)", output_keys),
-          sprintf("  .ow_wider_output_names <- c(%s)", output_names),
-          "  .ow_wider_positions <- c(.ow_wider_names_position, .ow_wider_values_position)",
-          "  if (anyDuplicated(.ow_wider_positions) || any(.ow_wider_positions < 1L) || any(.ow_wider_positions > ncol(.ow_result)) || !identical(names(.ow_result)[.ow_wider_positions], c(.ow_wider_names_name, .ow_wider_values_name))) stop(\"Open Wrangler Pivot wider column references are stale\", call. = FALSE)",
-          "  if (!is.character(.ow_result[[.ow_wider_names_position]]) && !is.factor(.ow_result[[.ow_wider_names_position]])) stop(\"Open Wrangler Pivot wider names-from requires character or factor data\", call. = FALSE)",
-          "  .ow_wider_name_key <- function(.ow_name) paste0(vapply(utf8ToInt(enc2utf8(.ow_name)), function(.ow_point) if (.ow_point >= 65L && .ow_point <= 90L) intToUtf8(.ow_point + 32L) else if (.ow_point %in% c(223L, 7838L)) \"ss\" else intToUtf8(.ow_point), character(1L), USE.NAMES = FALSE), collapse = \"\")",
-          "  .ow_wider_retained <- setdiff(seq_len(ncol(.ow_result)), .ow_wider_positions)",
-          "  .ow_wider_retained_keys <- vapply(names(.ow_result)[.ow_wider_retained], .ow_wider_name_key, character(1L), USE.NAMES = FALSE)",
-          "  .ow_wider_output_name_keys <- vapply(.ow_wider_output_names, .ow_wider_name_key, character(1L), USE.NAMES = FALSE)",
-          "  if (length(.ow_wider_keys) < 2L || length(.ow_wider_keys) > 64L || anyDuplicated(.ow_wider_keys) || anyDuplicated(.ow_wider_output_name_keys) || any(.ow_wider_output_name_keys %in% .ow_wider_retained_keys) || any(startsWith(tolower(.ow_wider_output_names), \"__open_wrangler_internal_row_id_\"))) stop(\"Open Wrangler Pivot wider outputs are invalid or collide\", call. = FALSE)",
-          sprintf("  if (length(.ow_wider_retained) + length(.ow_wider_output_names) > %dL) stop(\"Pivot wider would exceed the portable 2,048-column limit\", call. = FALSE)", maximum_columns),
-          "  .ow_wider_names <- as.character(.ow_result[[.ow_wider_names_position]])",
-          "  if (anyNA(.ow_wider_names) || any(!.ow_wider_names %in% .ow_wider_keys)) stop(\"Every Pivot wider names-from value must match one declared output key\", call. = FALSE)",
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_pivot_wider(.ow_result, .ow_wider_retained, .ow_wider_names_position, .ow_wider_values_position, list(keys = .ow_wider_keys, names = .ow_wider_output_names), .ow_library, .ow_exact_integer64_text)" else c(
-            "  if (!requireNamespace(\"data.table\", quietly = TRUE)) stop(\"Open Wrangler Pivot wider requires data.table\", call. = FALSE)",
-            "  .ow_wider_identifier_values <- lapply(.ow_wider_retained, function(.ow_position) { .ow_column <- .ow_result[[.ow_position]]; if (is.double(.ow_column) && !is.object(.ow_column)) .ow_column[is.nan(.ow_column)] <- NA_real_; .ow_column })",
-            "  if (length(.ow_wider_retained) == 0L) { .ow_wider_groups <- if (nrow(.ow_result) == 0L) integer() else rep.int(1L, nrow(.ow_result)) } else {",
-            if (isTRUE(step$clockKeys)) "    .ow_wider_identifiers <- data.table::as.data.table(lapply(.ow_wider_identifier_values, function(.ow_column) if (inherits(.ow_column, \"clock_time_point\")) as.integer(vctrs::vec_group_id(.ow_column)) else .ow_column))" else "    .ow_wider_identifiers <- data.table::as.data.table(.ow_wider_identifier_values)",
-            "    .ow_wider_identifier_names <- paste0(\"ow_identifier_\", seq_along(.ow_wider_retained))",
-            "    data.table::setnames(.ow_wider_identifiers, .ow_wider_identifier_names)",
-            "    .ow_wider_identifiers[, (\"__open_wrangler_internal_row_id_pivot_wider_group\") := .GRP, by = .ow_wider_identifier_names]",
-            "    .ow_wider_groups <- .ow_wider_identifiers[[\"__open_wrangler_internal_row_id_pivot_wider_group\"]]",
-            "  }",
-            "  .ow_wider_group_rows <- which(!duplicated(.ow_wider_groups))",
-            "  .ow_wider_key_ordinals <- match(.ow_wider_names, .ow_wider_keys)",
-            "  if (anyDuplicated(paste0(.ow_wider_groups, \":\", .ow_wider_key_ordinals))) stop(\"Pivot wider found duplicate identifier-and-key rows\", call. = FALSE)",
-            "  .ow_wider_value_source <- .ow_result[[.ow_wider_values_position]]",
-            if (identical(step$valueSemantics$kind, "clock_datetime")) "  .ow_wider_values <- lapply(seq_along(.ow_wider_keys), function(.ow_output) { .ow_storage <- vctrs::vec_slice(.ow_wider_value_source, rep.int(NA_integer_, length(.ow_wider_group_rows))); .ow_rows <- which(.ow_wider_key_ordinals == .ow_output); if (length(.ow_rows) != 0L) .ow_storage[.ow_wider_groups[.ow_rows]] <- .ow_wider_value_source[.ow_rows]; .ow_storage })" else c(
-            "  .ow_wider_value_storage <- .ow_wider_value_source; attributes(.ow_wider_value_storage) <- NULL",
-            "  .ow_wider_restore <- function(.ow_storage) { if (is.factor(.ow_wider_value_source)) { attr(.ow_storage, \"levels\") <- levels(.ow_wider_value_source); attr(.ow_storage, \"class\") <- class(.ow_wider_value_source) } else if (inherits(.ow_wider_value_source, \"POSIXct\")) { attr(.ow_storage, \"class\") <- class(.ow_wider_value_source); .ow_tzone <- attr(.ow_wider_value_source, \"tzone\", exact = TRUE); if (!is.null(.ow_tzone)) attr(.ow_storage, \"tzone\") <- .ow_tzone } else if (inherits(.ow_wider_value_source, \"difftime\")) { attr(.ow_storage, \"class\") <- class(.ow_wider_value_source); attr(.ow_storage, \"units\") <- attr(.ow_wider_value_source, \"units\", exact = TRUE) } else if (inherits(.ow_wider_value_source, \"Date\") || inherits(.ow_wider_value_source, \"integer64\")) attr(.ow_storage, \"class\") <- class(.ow_wider_value_source); .ow_storage }",
-            "  .ow_wider_missing <- function(.ow_size) { .ow_storage <- vector(typeof(.ow_wider_value_storage), .ow_size); if (.ow_size != 0L) { if (inherits(.ow_wider_value_source, \"integer64\")) .ow_storage[] <- unclass(bit64::as.integer64(NA_character_))[[1L]] else if (typeof(.ow_storage) == \"integer\") .ow_storage[] <- NA_integer_ else if (typeof(.ow_storage) == \"logical\") .ow_storage[] <- NA else if (typeof(.ow_storage) == \"character\") .ow_storage[] <- NA_character_ else .ow_storage[] <- NA_real_ }; .ow_storage }",
-            "  .ow_wider_values <- lapply(seq_along(.ow_wider_keys), function(.ow_output) { .ow_storage <- .ow_wider_missing(length(.ow_wider_group_rows)); .ow_rows <- which(.ow_wider_key_ordinals == .ow_output); if (length(.ow_rows) != 0L) .ow_storage[.ow_wider_groups[.ow_rows]] <- .ow_wider_value_storage[.ow_rows]; .ow_wider_restore(.ow_storage) })"
-            ),
-            "  if (inherits(.ow_result, \"data.table\")) { .ow_result <- .ow_result[.ow_wider_group_rows, .ow_wider_retained, with = FALSE]; data.table::setkeyv(.ow_result, NULL); for (.ow_identifier in seq_along(.ow_wider_identifier_values)) data.table::set(.ow_result, j = .ow_identifier, value = .ow_wider_identifier_values[[.ow_identifier]][.ow_wider_group_rows]); for (.ow_output in seq_along(.ow_wider_output_names)) data.table::set(.ow_result, j = .ow_wider_output_names[[.ow_output]], value = .ow_wider_values[[.ow_output]]) } else { .ow_result <- .ow_result[.ow_wider_group_rows, .ow_wider_retained, drop = FALSE]; .ow_wider_classes <- class(.ow_result); class(.ow_result) <- NULL; for (.ow_identifier in seq_along(.ow_wider_identifier_values)) .ow_result[[.ow_identifier]] <- .ow_wider_identifier_values[[.ow_identifier]][.ow_wider_group_rows]; class(.ow_result) <- .ow_wider_classes; .ow_names <- names(.ow_result); for (.ow_output in seq_along(.ow_wider_output_names)) .ow_result[[length(.ow_result) + 1L]] <- .ow_wider_values[[.ow_output]]; names(.ow_result) <- c(.ow_names, .ow_wider_output_names) }"
-          ),
-          "  attr(.ow_result, \"row.names\") <- if (nrow(.ow_result) == 0L) integer() else c(NA_integer_, -as.integer(nrow(.ow_result)))",
-          sprintf("  .ow_result_ids <- c(.ow_result_ids[.ow_wider_retained], c(%s))", output_ids)
-        )
-      } else if (identical(step$kind, "extractRegexGroup")) {
-        lines <- c(
-          lines,
-          sprintf("  .ow_regex_position <- %dL", step$position),
-          sprintf("  .ow_regex_source_name <- %s", r_string(step$oldName)),
-          sprintf("  .ow_regex_pattern <- %s", r_string(step$pattern)),
-          sprintf("  .ow_regex_participation <- %s", r_string(step$participationPattern)),
-          sprintf("  .ow_regex_group <- %dL", step$group),
-          sprintf("  .ow_regex_name <- %s", r_string(step$newName)),
-          "  if (ncol(.ow_result) < .ow_regex_position || !identical(names(.ow_result)[[.ow_regex_position]], .ow_regex_source_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          "  if (!is.character(.ow_result[[.ow_regex_position]]) && !is.factor(.ow_result[[.ow_regex_position]])) stop(\"Open Wrangler Regex extraction requires a character or factor column\", call. = FALSE)",
-          "  if (.ow_regex_name == \"\" || nchar(.ow_regex_name, type = \"bytes\") > 1024L || grepl(\"[\\r\\n]\", .ow_regex_name, perl = TRUE) || startsWith(tolower(.ow_regex_name), \"__open_wrangler_internal_row_id_\") || .ow_regex_name %in% names(.ow_result)) stop(\"Open Wrangler regex output name is invalid, reserved, or already exists\", call. = FALSE)",
-          "  .ow_regex_source <- as.character(.ow_result[[.ow_regex_position]])",
-          "  .ow_regex_distinct <- base::unique.default(.ow_regex_source)",
-          "  .ow_regex_rows <- match(.ow_regex_source, .ow_regex_distinct)",
-          "  .ow_regex_present <- which(!is.na(.ow_regex_distinct))",
-          "  .ow_regex_text <- .ow_regex_distinct[.ow_regex_present]",
-          "  .ow_regex_encodings <- Encoding(.ow_regex_text)",
-          "  .ow_regex_utf8 <- rep.int(NA_character_, length(.ow_regex_text))",
-          "  .ow_regex_latin1 <- .ow_regex_encodings == \"latin1\"",
-          "  .ow_regex_other <- !.ow_regex_latin1 & .ow_regex_encodings != \"bytes\"",
-          "  .ow_regex_utf8[.ow_regex_latin1] <- iconv(.ow_regex_text[.ow_regex_latin1], from = \"latin1\", to = \"UTF-8\", sub = NA_character_)",
-          "  .ow_regex_utf8[.ow_regex_other] <- iconv(.ow_regex_text[.ow_regex_other], from = \"UTF-8\", to = \"UTF-8\", sub = NA_character_)",
-          "  .ow_regex_invalid <- is.na(.ow_regex_utf8)",
-          "  .ow_regex_long <- !.ow_regex_invalid",
-          "  .ow_regex_long[.ow_regex_long] <- nchar(.ow_regex_utf8[.ow_regex_long], type = \"chars\") > 8192L | nchar(.ow_regex_utf8[.ow_regex_long], type = \"bytes\") > 8192L",
-          "  if (any(.ow_regex_invalid | .ow_regex_long)) {",
-          "    .ow_regex_problem <- integer(length(.ow_regex_distinct))",
-          "    .ow_regex_problem[.ow_regex_present[.ow_regex_long]] <- 2L",
-          "    .ow_regex_problem[.ow_regex_present[.ow_regex_invalid]] <- 1L",
-          "    .ow_regex_problem <- .ow_regex_problem[.ow_regex_rows]",
-          sprintf(
-            "    stop(if (.ow_regex_problem[.ow_regex_problem != 0L][[1L]] == 1L) \"Open Wrangler Regex extraction requires valid UTF-8 text\" else %s, call. = FALSE)",
-            r_string(portable_regex_text_limit_message)
-          ),
-          "  }",
-          "  .ow_regex_match <- regexpr(.ow_regex_pattern, .ow_regex_utf8, perl = TRUE, useBytes = FALSE)",
-          "  .ow_regex_starts <- cbind(as.integer(.ow_regex_match), attr(.ow_regex_match, \"capture.start\", exact = TRUE))",
-          "  .ow_regex_lengths <- cbind(as.integer(attr(.ow_regex_match, \"match.length\", exact = TRUE)), attr(.ow_regex_match, \"capture.length\", exact = TRUE))",
-          "  .ow_regex_found <- .ow_regex_starts[, 1L] != -1L",
-          "  if (!identical(.ow_regex_participation, .ow_regex_pattern) && any(.ow_regex_found)) {",
-          "    .ow_regex_candidates <- which(.ow_regex_found)",
-          "    .ow_regex_full <- substring(.ow_regex_utf8[.ow_regex_candidates], .ow_regex_starts[.ow_regex_candidates, 1L], .ow_regex_starts[.ow_regex_candidates, 1L] + .ow_regex_lengths[.ow_regex_candidates, 1L] - 1L)",
-          "    .ow_regex_found[.ow_regex_candidates[as.integer(regexpr(paste0(\"^(?:\", .ow_regex_participation, \")\\\\z\"), .ow_regex_full, perl = TRUE, useBytes = FALSE)) == -1L]] <- FALSE",
-          "  }",
-          "  .ow_regex_output <- rep.int(NA_character_, length(.ow_regex_distinct))",
-          "  .ow_selected <- .ow_regex_group + 1L",
-          "  if (.ow_selected <= ncol(.ow_regex_starts)) {",
-          "    .ow_regex_chosen <- which(.ow_regex_found & .ow_regex_starts[, .ow_selected] >= 0L)",
-          "    .ow_regex_output[.ow_regex_present[.ow_regex_chosen]] <- substring(.ow_regex_utf8[.ow_regex_chosen], .ow_regex_starts[.ow_regex_chosen, .ow_selected], .ow_regex_starts[.ow_regex_chosen, .ow_selected] + .ow_regex_lengths[.ow_regex_chosen, .ow_selected] - 1L)",
-          "  }",
-          "  .ow_regex_values <- .ow_regex_output[.ow_regex_rows]",
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_storage_length(.ow_result) + 1L, list(.ow_regex_values), c(names(.ow_result), .ow_regex_name), .ow_library)" else c(
-            "  if (inherits(.ow_result, \"data.table\")) {",
-            "    data.table::set(.ow_result, j = .ow_regex_name, value = .ow_regex_values)",
-            "  } else {",
-            "    .ow_existing_names <- names(.ow_result)",
-            "    .ow_result[[ncol(.ow_result) + 1L]] <- .ow_regex_values",
-            "    names(.ow_result) <- c(.ow_existing_names, .ow_regex_name)",
-            "  }"
-          ),
-          sprintf("  .ow_result_ids <- c(.ow_result_ids, %s)", r_string(step$outputId))
-        )
-      } else if (step$kind %in% c(
-        "lowerText",
-        "upperText",
-        "capitalizeText",
-        "stripText",
-        "splitText",
-        "findReplace"
-      )) {
-        operation_name <- switch(
-          step$kind,
-          lowerText = "Lowercase",
-          upperText = "Uppercase",
-          capitalizeText = "Capitalize",
-          stripText = "Strip text",
-          splitText = "Split text",
-          findReplace = "Find and Replace"
-        )
-        lines <- c(
-          lines,
-          sprintf("  .ow_text_position <- %dL", step$position),
-          sprintf("  .ow_text_source_name <- %s", r_string(step$oldName)),
-          sprintf("  .ow_text_name <- %s", r_string(step$newName)),
-          "  if (ncol(.ow_result) < .ow_text_position || !identical(names(.ow_result)[[.ow_text_position]], .ow_text_source_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          sprintf(
-            "  if (!is.character(.ow_result[[.ow_text_position]]) && !is.factor(.ow_result[[.ow_text_position]])) stop(\"Open Wrangler %s requires a character or factor column\", call. = FALSE)",
-            operation_name
-          ),
-          "  .ow_text_source <- as.character(.ow_result[[.ow_text_position]])"
-        )
-        if (identical(step$kind, "findReplace")) {
-          lines <- c(
-            lines,
-            sprintf("  .ow_text_find <- %s", r_string(step$find)),
-            sprintf("  .ow_text_replacement <- %s", r_string(step$replacement))
-          )
-          if (isTRUE(step$regex)) {
-            lines <- c(
-              lines,
-              "  .ow_replace_regex <- .ow_prepare_find_replace_regex(.ow_text_find, .ow_text_replacement, 8192L, .ow_find_replace_abort)"
-            )
-          }
-        } else if (identical(step$kind, "stripText")) {
-          strip_characters <- if (is.null(step$characters)) default_strip_characters else step$characters
-          strip_expression <- sprintf(
-            "base::intToUtf8(c(%s), multiple = FALSE)",
-            paste0(utf8ToInt(strip_characters), "L", collapse = ", ")
-          )
-          lines <- c(
-            lines,
-            sprintf("  .ow_text_strip_characters <- strsplit(%s, \"\", fixed = TRUE)[[1L]]", strip_expression)
-          )
-        } else if (identical(step$kind, "splitText")) {
-          lines <- c(
-            lines,
-            sprintf("  .ow_text_delimiter <- %s", r_string(step$delimiter)),
-            sprintf("  .ow_text_part_index <- %.0f", step$index)
-          )
-        }
-        if (step$kind %in% c("lowerText", "upperText")) {
-          lines <- c(lines, sprintf("  .ow_text_values <- .ow_text_helpers$case(.ow_text_source, %s)", r_string(step$kind)))
-        } else {
-          lines <- c(
-            lines,
-            "  .ow_text_first <- which(!base::duplicated.default(.ow_text_source))",
-            "  .ow_text_values <- vapply(.ow_text_first, function(.ow_index) {",
-            "    .ow_value <- .ow_text_source[[.ow_index]]",
-            "    if (is.na(.ow_value)) return(NA_character_)",
-            sprintf(
-              "    if (identical(Encoding(.ow_value), \"bytes\")) stop(\"Open Wrangler %s requires valid UTF-8 text\", call. = FALSE)",
-              operation_name
-            ),
-            "    .ow_encoding <- Encoding(.ow_value)",
-            "    .ow_from <- if (identical(.ow_encoding, \"latin1\")) \"latin1\" else \"UTF-8\"",
-            "    .ow_utf8 <- iconv(.ow_value, from = .ow_from, to = \"UTF-8\", sub = NA_character_)",
-            sprintf(
-              "    if (is.na(.ow_utf8) || nchar(.ow_utf8, type = \"bytes\") > 8192L) stop(\"Open Wrangler %s requires bounded valid UTF-8 text\", call. = FALSE)",
-              operation_name
-            )
-          )
-          if (identical(step$kind, "capitalizeText")) {
-            lines <- c(
-              lines,
-              "    .ow_characters <- strsplit(.ow_utf8, \"\", fixed = TRUE)[[1L]]",
-              "    .ow_output <- if (length(.ow_characters) == 0L) \"\" else paste0(toupper(.ow_characters[[1L]]), if (length(.ow_characters) == 1L) \"\" else tolower(paste0(.ow_characters[-1L], collapse = \"\")))"
-            )
-          } else if (identical(step$kind, "stripText")) {
-            lines <- c(
-              lines,
-              "    .ow_characters <- strsplit(.ow_utf8, \"\", fixed = TRUE)[[1L]]",
-              "    .ow_retained <- which(!.ow_characters %in% .ow_text_strip_characters)",
-              "    .ow_output <- if (length(.ow_retained) == 0L) \"\" else paste0(.ow_characters[seq.int(.ow_retained[[1L]], .ow_retained[[length(.ow_retained)]])], collapse = \"\")"
-            )
-          } else if (identical(step$kind, "splitText")) {
-            lines <- c(
-              lines,
-              "    .ow_matches <- gregexpr(.ow_text_delimiter, .ow_utf8, fixed = TRUE)[[1L]]",
-              "    if (length(.ow_matches) == 1L && identical(as.integer(.ow_matches[[1L]]), -1L)) {",
-              "      .ow_output <- if (identical(.ow_text_part_index, 0)) .ow_utf8 else NA_character_",
-              "    } else if (.ow_text_part_index >= length(.ow_matches) + 1L) {",
-              "      .ow_output <- NA_character_",
-              "    } else {",
-              "      .ow_part <- as.integer(.ow_text_part_index) + 1L",
-              "      .ow_match_lengths <- attr(.ow_matches, \"match.length\", exact = TRUE)",
-              "      .ow_start <- if (.ow_part == 1L) 1L else .ow_matches[[.ow_part - 1L]] + .ow_match_lengths[[.ow_part - 1L]]",
-              "      .ow_end <- if (.ow_part <= length(.ow_matches)) .ow_matches[[.ow_part]] - 1L else nchar(.ow_utf8, type = \"chars\")",
-              "      .ow_output <- if (.ow_start > .ow_end) \"\" else substr(.ow_utf8, .ow_start, .ow_end)",
-              "    }"
-            )
-          } else if (isTRUE(step$regex)) {
-            lines <- c(
-              lines,
-              "    .ow_output <- .ow_replace_regex(.ow_utf8)"
-            )
-          } else {
-            lines <- c(
-              lines,
-              "    .ow_input_bytes <- as.double(nchar(.ow_utf8, type = \"bytes\"))",
-              "    .ow_replacement_bytes <- as.double(nchar(.ow_text_replacement, type = \"bytes\"))",
-              "    if (identical(.ow_text_find, \"\")) {",
-              "      .ow_projected_bytes <- .ow_input_bytes + (nchar(.ow_utf8, type = \"chars\") + 1) * .ow_replacement_bytes",
-              "      if (!is.finite(.ow_projected_bytes) || .ow_projected_bytes > 8192L) stop(\"Open Wrangler Find and Replace would produce text longer than 8192 UTF-8 bytes\", call. = FALSE)",
-              "      .ow_text_literal_replacement <- gsub(\"\\\\\", \"\\\\\\\\\", .ow_text_replacement, fixed = TRUE)",
-              "      .ow_output <- gsub(\"\", .ow_text_literal_replacement, .ow_utf8, perl = TRUE)",
-              "    } else {",
-              "      .ow_literal_matches <- gregexpr(.ow_text_find, .ow_utf8, fixed = TRUE)[[1L]]",
-              "      .ow_match_count <- if (length(.ow_literal_matches) == 1L && identical(as.integer(.ow_literal_matches[[1L]]), -1L)) 0 else length(.ow_literal_matches)",
-              "      .ow_projected_bytes <- .ow_input_bytes + .ow_match_count * (.ow_replacement_bytes - nchar(.ow_text_find, type = \"bytes\"))",
-              "      if (!is.finite(.ow_projected_bytes) || .ow_projected_bytes > 8192L) stop(\"Open Wrangler Find and Replace would produce text longer than 8192 UTF-8 bytes\", call. = FALSE)",
-              "      .ow_output <- if (.ow_match_count == 0L) .ow_utf8 else gsub(.ow_text_find, .ow_text_replacement, .ow_utf8, fixed = TRUE)",
-              "    }"
-            )
-          }
-          lines <- c(
-            lines,
-            if (identical(step$kind, "splitText")) {
-              "    if (is.character(.ow_output) && length(.ow_output) == 1L && is.na(.ow_output)) return(NA_character_)"
-            } else {
-              character()
-            },
-            "    if (!is.character(.ow_output) || length(.ow_output) != 1L || is.na(.ow_output)) stop(\"Open Wrangler text transform returned an invalid result\", call. = FALSE)",
-            sprintf(
-              "    if (identical(Encoding(.ow_output), \"bytes\")) stop(\"Open Wrangler %s produced invalid UTF-8 text\", call. = FALSE)",
-              operation_name
-            ),
-            "    .ow_encoding <- Encoding(.ow_output)",
-            "    .ow_from <- if (identical(.ow_encoding, \"latin1\")) \"latin1\" else \"UTF-8\"",
-            "    .ow_output_utf8 <- iconv(.ow_output, from = .ow_from, to = \"UTF-8\", sub = NA_character_)",
-            sprintf(
-              "    if (is.na(.ow_output_utf8)) stop(\"Open Wrangler %s produced invalid UTF-8 text\", call. = FALSE)",
-              operation_name
-            ),
-            sprintf(
-              "    if (nchar(.ow_output_utf8, type = \"bytes\") > 8192L) stop(\"Open Wrangler %s would produce text longer than 8192 UTF-8 bytes\", call. = FALSE)",
-              operation_name
-            ),
-            "    .ow_output_utf8",
-            "  }, character(1L), USE.NAMES = FALSE)[match(.ow_text_source, .ow_text_source[.ow_text_first])]"
-          )
-        }
-        if (isTRUE(step$inPlace)) {
-          lines <- c(
-            lines,
-            if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_text_position, list(.ow_text_values), names(.ow_result), .ow_library)" else "  if (inherits(.ow_result, \"data.table\")) data.table::set(.ow_result, j = .ow_text_position, value = .ow_text_values) else .ow_result[[.ow_text_position]] <- .ow_text_values"
-          )
-        } else {
-          lines <- c(
-            lines,
-            "  if (.ow_text_name == \"\" || any(names(.ow_result) == .ow_text_name)) stop(\"Open Wrangler column name already exists\", call. = FALSE)",
-            sprintf(
-              "  if (ncol(.ow_result) >= %dL) stop(\"Open Wrangler column limit reached\", call. = FALSE)",
-              maximum_columns
-            ),
-            if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_storage_length(.ow_result) + 1L, list(.ow_text_values), c(names(.ow_result), .ow_text_name), .ow_library)" else c(
-              "  if (inherits(.ow_result, \"data.table\")) {",
-              "    data.table::set(.ow_result, j = .ow_text_name, value = .ow_text_values)",
-              "  } else {",
-              "    .ow_text_existing_names <- names(.ow_result)",
-              "    .ow_result[[ncol(.ow_result) + 1L]] <- .ow_text_values",
-              "    names(.ow_result) <- c(.ow_text_existing_names, .ow_text_name)",
-              "  }"
-            ),
-            sprintf("  .ow_result_ids <- c(.ow_result_ids, %s)", r_string(step$outputId))
-          )
-        }
-      } else if (step$kind %in% c("minMaxScale", "roundNumber", "floorNumber", "ceilNumber")) {
-        operation_name <- switch(
-          step$kind,
-          minMaxScale = "Min-max scale",
-          roundNumber = "Round",
-          floorNumber = "Floor",
-          ceilNumber = "Ceiling"
-        )
-        lines <- c(
-          lines,
-          sprintf("  .ow_numeric_position <- %dL", step$position),
-          sprintf("  .ow_numeric_source_name <- %s", r_string(step$oldName)),
-          sprintf("  .ow_numeric_name <- %s", r_string(step$newName)),
-          "  if (ncol(.ow_result) < .ow_numeric_position || !identical(names(.ow_result)[[.ow_numeric_position]], .ow_numeric_source_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          "  .ow_numeric_source <- .ow_result[[.ow_numeric_position]]",
-          row_type_guard(".ow_numeric_source", list(semanticsKind = step$semanticKind))
-        )
-        numeric_expression <- if (identical(step$kind, "minMaxScale")) {
-          NULL
-        } else if (identical(step$semanticKind, "integer64")) {
-          if (identical(step$kind, "roundNumber")) {
-            sprintf(".ow_round_integer64(.ow_numeric_source, %.0f)", step$decimals)
-          } else {
-            ".ow_numeric_source"
-          }
-        } else if (identical(step$kind, "roundNumber")) {
-          if (step$decimals < -22) {
-            sprintf(".ow_round_coarse(.ow_numeric_source, %.0f)", step$decimals)
-          } else {
-            sprintf("base::round(.ow_numeric_source, digits = %.0f)", step$decimals)
-          }
-        } else if (identical(step$kind, "floorNumber")) {
-          "base::floor(.ow_numeric_source)"
-        } else {
-          "base::ceiling(.ow_numeric_source)"
-        }
-        lines <- if (identical(step$kind, "minMaxScale")) {
-          c(lines, "  .ow_numeric_values <- .ow_min_max_scale(.ow_numeric_source)")
-        } else {
-          c(lines, sprintf("  .ow_numeric_values <- %s", numeric_expression))
-        }
-        if (!identical(library, "base")) lines <- c(lines,
-          "  if (!inherits(.ow_result, \"tbl_df\")) .ow_numeric_values <- base::unname(.ow_numeric_values)")
-        if (isTRUE(step$inPlace)) {
-          lines <- c(
-            lines,
-            if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_numeric_position, list(.ow_numeric_values), names(.ow_result), .ow_library)" else "  if (inherits(.ow_result, \"data.table\")) data.table::set(.ow_result, j = .ow_numeric_position, value = .ow_numeric_values) else .ow_result[[.ow_numeric_position]] <- .ow_numeric_values"
-          )
-        } else {
-          lines <- c(
-            lines,
-            "  if (.ow_numeric_name == \"\" || any(names(.ow_result) == .ow_numeric_name)) stop(\"Open Wrangler column name already exists\", call. = FALSE)",
-            sprintf(
-              "  if (ncol(.ow_result) >= %dL) stop(\"Open Wrangler column limit reached\", call. = FALSE)",
-              maximum_columns
-            ),
-            if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_storage_length(.ow_result) + 1L, list(.ow_numeric_values), c(names(.ow_result), .ow_numeric_name), .ow_library)" else c(
-              "  if (inherits(.ow_result, \"data.table\")) {",
-              "    data.table::set(.ow_result, j = .ow_numeric_name, value = .ow_numeric_values)",
-              "  } else {",
-              "    .ow_numeric_existing_names <- names(.ow_result)",
-              "    .ow_result[[ncol(.ow_result) + 1L]] <- .ow_numeric_values",
-              "    names(.ow_result) <- c(.ow_numeric_existing_names, .ow_numeric_name)",
-              "  }"
-            ),
-            sprintf("  .ow_result_ids <- c(.ow_result_ids, %s)", r_string(step$outputId))
-          )
-        }
-      } else if (identical(step$kind, "formatDatetime")) {
-        lines <- c(
-          lines,
-          sprintf("  .ow_datetime_position <- %dL", step$position),
-          sprintf("  .ow_datetime_source_name <- %s", r_string(step$oldName)),
-          sprintf("  .ow_datetime_name <- %s", r_string(step$newName)),
-          sprintf("  .ow_datetime_format <- %s", r_string(step$format)),
-          "  .ow_datetime_frame_names <- attr(.ow_result, \"names\", exact = TRUE)",
-          "  if (.ow_storage_length(.ow_result) < .ow_datetime_position || !identical(.ow_datetime_frame_names[[.ow_datetime_position]], .ow_datetime_source_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          "  .ow_datetime_source <- .ow_result[[.ow_datetime_position]]",
-          row_type_guard(".ow_datetime_source", list(semanticsKind = step$semanticKind)),
-          if (identical(step$semanticKind, "clock_datetime")) clock_type_guard(".ow_datetime_source", step) else exact_formula_datetime_type_guard(".ow_datetime_source", step),
-          if (identical(step$semanticKind, "datetime")) {
-            c(
-              "  .ow_datetime_timezone <- attr(.ow_datetime_source, \"tzone\", exact = TRUE)",
-              "  if (is.null(.ow_datetime_timezone) || identical(.ow_datetime_timezone, \"\")) .ow_datetime_timezone <- \"UTC\"",
-              "  if (!is.character(.ow_datetime_timezone) || length(.ow_datetime_timezone) != 1L || is.na(.ow_datetime_timezone) || identical(Encoding(.ow_datetime_timezone), \"bytes\")) stop(\"Open Wrangler received an unsupported POSIXct timezone\", call. = FALSE)",
-              "  .ow_datetime_timezone_encoding <- Encoding(.ow_datetime_timezone)",
-              "  .ow_datetime_timezone_from <- if (identical(.ow_datetime_timezone_encoding, \"latin1\")) \"latin1\" else \"UTF-8\"",
-              "  .ow_datetime_timezone <- iconv(.ow_datetime_timezone, from = .ow_datetime_timezone_from, to = \"UTF-8\", sub = NA_character_)",
-              sprintf(
-                "  if (is.na(.ow_datetime_timezone) || nchar(.ow_datetime_timezone, type = \"bytes\") > %dL) stop(\"Open Wrangler received an unsupported POSIXct timezone\", call. = FALSE)",
-                maximum_name_bytes
-              )
-            )
-          } else {
-            character()
-          },
-          if (identical(step$semanticKind, "clock_datetime")) c(
-            "  .ow_datetime_values <- .ow_clock_helpers$clock_format(.ow_datetime_source, .ow_datetime_format)",
-            "  .ow_datetime_special <- !is.na(.ow_datetime_values) & grepl(\"[^ -~]\", .ow_datetime_values, perl = TRUE)",
-            "  .ow_datetime_values[.ow_datetime_special] <- vapply(.ow_datetime_values[.ow_datetime_special], function(.ow_value) {",
-            "    if (!is.character(.ow_value) || length(.ow_value) != 1L || is.na(.ow_value) || identical(Encoding(.ow_value), \"bytes\")) stop(\"Open Wrangler Format Datetime returned invalid text\", call. = FALSE)",
-            "    .ow_encoding <- Encoding(.ow_value)",
-            "    .ow_from <- if (identical(.ow_encoding, \"latin1\")) \"latin1\" else \"UTF-8\"",
-            "    .ow_utf8 <- iconv(.ow_value, from = .ow_from, to = \"UTF-8\", sub = NA_character_)",
-            "    if (is.na(.ow_utf8) || nchar(.ow_utf8, type = \"bytes\") > 8192L) stop(\"Open Wrangler Format Datetime produced invalid or oversized text\", call. = FALSE)",
-            "    .ow_utf8",
-            "  }, character(1L), USE.NAMES = FALSE)",
-            "  if (any(nchar(.ow_datetime_values, type = \"bytes\") > 8192L, na.rm = TRUE)) stop(\"Open Wrangler Format Datetime produced invalid or oversized text\", call. = FALSE)"
-          ) else c(
-            "  .ow_datetime_source_values <- unclass(.ow_datetime_source)",
-            "  .ow_datetime_source_storage <- base::unique.default(.ow_datetime_source_values)",
-            "  .ow_datetime_source_count <- length(.ow_datetime_source_storage)",
-            "  .ow_datetime_values <- rep.int(NA_character_, .ow_datetime_source_count)",
-            "  .ow_datetime_start <- 1L",
-            "  while (.ow_datetime_start <= .ow_datetime_source_count) {",
-            sprintf(
-              "    .ow_datetime_end <- min(.ow_datetime_source_count, .ow_datetime_start + %dL - 1L)",
-              maximum_operation_output_chunk_rows
-            ),
-            "    .ow_datetime_positions <- seq.int(.ow_datetime_start, .ow_datetime_end)",
-            "    .ow_datetime_chunk_count <- length(.ow_datetime_positions)",
-            "    .ow_datetime_chunk_numeric <- .ow_datetime_source_storage[.ow_datetime_positions]",
-            if (identical(step$semanticKind, "date")) {
-              "    .ow_datetime_chunk_source <- structure(.ow_datetime_chunk_numeric, class = \"Date\")"
-            } else {
-              "    .ow_datetime_chunk_source <- structure(.ow_datetime_chunk_numeric, class = c(\"POSIXct\", \"POSIXt\"), tzone = .ow_datetime_timezone)"
-            },
-            "    if (any(is.nan(.ow_datetime_chunk_numeric)) || any(!is.na(.ow_datetime_chunk_numeric) & !is.finite(.ow_datetime_chunk_numeric))) stop(\"Open Wrangler Format Datetime cannot format a non-finite value\", call. = FALSE)",
-            "    .ow_datetime_chunk_present <- !is.na(.ow_datetime_chunk_numeric)",
-            if (identical(step$semanticKind, "date")) {
-              c(
-                "    if (any(.ow_datetime_chunk_present & .ow_datetime_chunk_numeric != floor(.ow_datetime_chunk_numeric))) stop(\"Open Wrangler Format Datetime cannot format a fractional Date\", call. = FALSE)",
-                "    .ow_datetime_contract_display <- tryCatch(base::format.Date(.ow_datetime_chunk_source, format = \"%Y-%m-%d\"), error = function(.ow_error) NULL)",
-                "    if (!is.character(.ow_datetime_contract_display) || length(.ow_datetime_contract_display) != .ow_datetime_chunk_count || any(.ow_datetime_chunk_present & (is.na(.ow_datetime_contract_display) | !grepl(\"^[0-9]{1,4}-[0-9]{2}-[0-9]{2}$\", .ow_datetime_contract_display)))) stop(\"Open Wrangler Format Datetime received a Date outside the supported range\", call. = FALSE)"
-              )
-            } else {
-              c(
-                "    .ow_datetime_contract_display <- tryCatch(base::format.POSIXct(.ow_datetime_chunk_source, tz = .ow_datetime_timezone, format = \"%Y-%m-%dT%H:%M:%OS6\", usetz = FALSE), error = function(.ow_error) NULL)",
-                "    if (!is.character(.ow_datetime_contract_display) || length(.ow_datetime_contract_display) != .ow_datetime_chunk_count || any(.ow_datetime_chunk_present & is.na(.ow_datetime_contract_display))) stop(\"Open Wrangler Format Datetime received a POSIXct value outside the supported range\", call. = FALSE)"
-              )
-            },
-            if (identical(step$semanticKind, "date")) {
-              "    .ow_datetime_chunk_values <- base::format.Date(.ow_datetime_chunk_source, format = .ow_datetime_format)"
-            } else {
-              "    .ow_datetime_chunk_values <- base::format.POSIXct(.ow_datetime_chunk_source, format = .ow_datetime_format, tz = .ow_datetime_timezone, usetz = FALSE)"
-            },
-            "    if (!is.character(.ow_datetime_chunk_values) || length(.ow_datetime_chunk_values) != .ow_datetime_chunk_count) stop(\"Open Wrangler Format Datetime returned an invalid text result\", call. = FALSE)",
-            "    .ow_datetime_chunk_text <- .ow_datetime_chunk_values[.ow_datetime_chunk_present]",
-            "    .ow_encoding <- Encoding(.ow_datetime_chunk_text)",
-            "    if (anyNA(.ow_datetime_chunk_text) || any(.ow_encoding == \"bytes\")) stop(\"Open Wrangler Format Datetime returned invalid text\", call. = FALSE)",
-            "    .ow_latin1 <- .ow_encoding == \"latin1\"",
-            "    .ow_datetime_chunk_text[.ow_latin1] <- iconv(.ow_datetime_chunk_text[.ow_latin1], from = \"latin1\", to = \"UTF-8\", sub = NA_character_)",
-            "    .ow_datetime_chunk_text[!.ow_latin1] <- iconv(.ow_datetime_chunk_text[!.ow_latin1], from = \"UTF-8\", to = \"UTF-8\", sub = NA_character_)",
-            "    if (anyNA(.ow_datetime_chunk_text) || any(nchar(.ow_datetime_chunk_text, type = \"bytes\") > 8192L)) stop(\"Open Wrangler Format Datetime produced invalid or oversized text\", call. = FALSE)",
-            "    .ow_datetime_values[.ow_datetime_positions[.ow_datetime_chunk_present]] <- .ow_datetime_chunk_text",
-            "    .ow_datetime_start <- .ow_datetime_end + 1L",
-            "  }",
-            "  .ow_datetime_values <- .ow_datetime_values[match(.ow_datetime_source_values, .ow_datetime_source_storage)]"
-          )
-        )
-        if (isTRUE(step$inPlace)) {
-          lines <- c(
-            lines,
-            if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_datetime_position, list(.ow_datetime_values), names(.ow_result), .ow_library)" else "  if (inherits(.ow_result, \"data.table\")) data.table::set(.ow_result, j = .ow_datetime_position, value = .ow_datetime_values) else .ow_result[[.ow_datetime_position]] <- .ow_datetime_values"
-          )
-        } else {
-          lines <- c(
-            lines,
-            "  if (.ow_datetime_name == \"\" || any(.ow_datetime_frame_names == .ow_datetime_name)) stop(\"Open Wrangler column name already exists\", call. = FALSE)",
-            sprintf(
-              "  if (.ow_storage_length(.ow_result) >= %dL) stop(\"Open Wrangler column limit reached\", call. = FALSE)",
-              maximum_columns
-            ),
-            if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_storage_length(.ow_result) + 1L, list(.ow_datetime_values), c(names(.ow_result), .ow_datetime_name), .ow_library)" else c(
-              "  if (inherits(.ow_result, \"data.table\")) {",
-              "    .ow_datetime_frame_classes <- class(.ow_result)",
-              "    class(.ow_result) <- NULL",
-              "    .ow_datetime_existing_names <- attr(.ow_result, \"names\", exact = TRUE)",
-              "    .ow_result[[.ow_storage_length(.ow_result) + 1L]] <- .ow_datetime_values",
-              "    attr(.ow_result, \"names\") <- c(.ow_datetime_existing_names, .ow_datetime_name)",
-              "    class(.ow_result) <- .ow_datetime_frame_classes",
-              "    .ow_result <- base::.Call(.ow_data_table_alloccol, .ow_result, 1024L, FALSE)",
-              "  } else {",
-              "    .ow_datetime_existing_names <- attr(.ow_result, \"names\", exact = TRUE)",
-              "    .ow_result[[.ow_storage_length(.ow_result) + 1L]] <- .ow_datetime_values",
-              "    attr(.ow_result, \"names\") <- c(.ow_datetime_existing_names, .ow_datetime_name)",
-              "  }"
-            ),
-            sprintf("  .ow_result_ids <- c(.ow_result_ids, %s)", r_string(step$outputId))
-          )
-        }
-      } else if (identical(step$kind, "fillMissingValues")) {
-        fallback_fill <- identical(step$replacement$kind, "fallbackColumns")
-        directional_fill <- identical(step$replacement$kind, "directional")
-        grouped_fill <- identical(step$replacement$kind, "groupedStatistic")
-        interpolation_fill <- identical(step$replacement$kind, "linearInterpolation")
-        lines <- c(
-          lines,
-          sprintf("  .ow_fill_position <- %dL", step$position),
-          sprintf("  .ow_fill_source_name <- %s", r_string(step$oldName)),
-          "  if (ncol(.ow_result) < .ow_fill_position || !identical(names(.ow_result)[[.ow_fill_position]], .ow_fill_source_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          "  .ow_fill_source <- .ow_result[[.ow_fill_position]]",
-          row_type_guard(".ow_fill_source", list(semanticsKind = step$semanticKind)),
-          if (identical(step$semanticKind, "clock_datetime")) clock_type_guard(".ow_fill_source", step)
-        )
-        if (interpolation_fill) {
-          coordinate <- step$interpolationCoordinate
-          lines <- c(
-            lines,
-            sprintf("  if (ncol(.ow_result) < %dL || !identical(names(.ow_result)[[%dL]], %s)) stop(\"Open Wrangler interpolation coordinate is stale\", call. = FALSE)", coordinate$position, coordinate$position, r_string(coordinate$name)),
-            sprintf("  .ow_fill_coordinate <- .ow_result[[%dL]]", coordinate$position),
-            row_type_guard(".ow_fill_coordinate", coordinate),
-            sprintf(
-              "  .ow_fill_result <- .ow_fill_linear(.ow_fill_source, .ow_fill_coordinate, %s)",
-              if (is.null(step$replacement$maxGap)) "NULL" else sprintf("%dL", step$replacement$maxGap)
-            )
-          )
-        } else if (fallback_fill) {
-          fallback_variables <- character(length(step$fallbackColumns))
-          for (fallback_index in seq_along(step$fallbackColumns)) {
-            fallback <- step$fallbackColumns[[fallback_index]]
-            fallback_variable <- sprintf(".ow_fill_fallback_%d", fallback_index)
-            fallback_variables[[fallback_index]] <- fallback_variable
-            lines <- c(
-              lines,
-              sprintf("  if (ncol(.ow_result) < %dL || !identical(names(.ow_result)[[%dL]], %s)) stop(\"Open Wrangler fallback column reference is stale\", call. = FALSE)", fallback$position, fallback$position, r_string(fallback$oldName)),
-              sprintf("  %s <- .ow_result[[%dL]]", fallback_variable, fallback$position),
-              row_type_guard(fallback_variable, list(semanticsKind = fallback$semanticKind)),
-              if (identical(fallback$semanticKind, "clock_datetime")) clock_type_guard(fallback_variable, fallback)
-            )
-          }
-          fallback_list <- sprintf("list(%s)", paste(fallback_variables, collapse = ", "))
-          fallback_kinds <- r_character_vector(vapply(
-            step$fallbackColumns,
-            `[[`,
-            character(1L),
-            "semanticKind",
-            USE.NAMES = FALSE
+      } else if (identical(kind, "sortRows")) {
+        r_add_sort_order_helper(script, library)
+        r_add_slice_rows_helper(script, library)
+        step_lines <- "rows <- seq_len(nrow(df))"
+        for (rule in rev(step$rules)) {
+          step_lines <- c(step_lines, sprintf(
+            "rows <- sort_order(%s, rows, decreasing = %s, nulls_first = %s)",
+            r_col_expr(rule$name, rule$position, positional),
+            if (identical(rule$direction, "desc")) "TRUE" else "FALSE",
+            if (identical(rule$nulls, "first")) "TRUE" else "FALSE"
           ))
-          lines <- c(
-            lines,
-            sprintf(
-              "  .ow_fill_result <- .ow_fill_from_columns(.ow_fill_source, %s, %s, %s, %dL)",
-              r_string(step$semanticKind),
-              fallback_list,
-              fallback_kinds,
-              maximum_factor_levels
-            )
-          )
-        } else if (grouped_fill) {
-          if (any(vapply(
-            c(list(list(semanticsKind = step$semanticKind)), step$groupKeys),
-            function(specification) identical(specification$semanticsKind, "integer64"),
-            logical(1L),
-            USE.NAMES = FALSE
-          ))) {
-            lines <- c(
-              lines,
-              "  if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for this grouped fill\", call. = FALSE)"
-            )
-          }
-          group_key_values <- sprintf(
-            "list(%s)",
-            paste(vapply(
-              step$groupKeys,
-              function(key) sprintf(".ow_result[[%dL]]", key$position),
-              character(1L),
-              USE.NAMES = FALSE
-            ), collapse = ", ")
-          )
-          lines <- c(
-            lines,
-            if (identical(library, "base")) row_sort_code_lines(step$groupKeys) else c(unlist(lapply(step$groupKeys, row_column_lines, variable = ".ow_group_key"), use.names = FALSE), "  .ow_rows <- seq_len(nrow(.ow_result))"),
-            sprintf(
-              "  .ow_fill_result <- .ow_fill_grouped(.ow_fill_source, .ow_rows, %s, %s, %s)",
-              group_key_values,
-              r_string(step$semanticKind),
-              r_string(step$replacement$statistic)
-            )
-          )
-        } else if (directional_fill) {
-          if (any(vapply(
-            step$orderBy,
-            function(specification) identical(specification$semanticsKind, "integer64"),
-            logical(1L),
-            USE.NAMES = FALSE
-          ))) {
-            lines <- c(
-              lines,
-              "  if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for this directional fill\", call. = FALSE)"
-            )
-          }
-          lines <- c(
-            lines,
-            row_sort_code_lines(step$orderBy, library = library),
-            sprintf(
-              "  .ow_fill_result <- .ow_fill_directional(.ow_fill_source, .ow_rows, %s, %s)",
-              r_string(step$replacement$direction),
-              if (is.null(step$replacement$maxGap)) "NULL" else sprintf("%dL", step$replacement$maxGap)
-            )
+        }
+        step_lines <- c(
+          step_lines,
+          "df <- slice_rows(df, rows)",
+          "if (inherits(df, \"data.table\")) data.table::setkey(df, NULL)"
+        )
+      } else if (identical(kind, "filterRows")) {
+        if (any(vapply(c(step$filterModel$filters, step$filterModel$sort), function(x) identical(x$semanticsKind, "clock_datetime"), logical(1L)))) {
+          add_clock_helpers()
+        }
+        step_lines <- r_compile_filter_rows_step(script, step, library, positional)
+      } else if (kind %in% c("dropDuplicates", "markDuplicates")) {
+        r_add_duplicate_mask_helper(script)
+        mode <- if (identical(kind, "markDuplicates")) "none" else step$mode
+        col_list <- if (length(step$columns) == 0L) {
+          "as.list(df)"
+        } else {
+          sprintf("list(%s)", paste(vapply(step$columns, function(c) r_col_expr(c$name, c$position, positional), character(1L)), collapse = ", "))
+        }
+        if (identical(kind, "markDuplicates")) {
+          r_add_assign_column_helper(script, library)
+          step_lines <- sprintf("df <- assign_column(df, %s, duplicate_mask(%s, \"none\", nrow(df)))", r_string(step$newName), col_list)
+        } else {
+          r_add_slice_rows_helper(script, library)
+          step_lines <- sprintf("df <- slice_rows(df, which(!duplicate_mask(%s, %s, nrow(df))))", col_list, r_string(mode))
+        }
+      } else if (identical(kind, "conditionalColumn")) {
+        r_add_assign_column_helper(script, library)
+        flt <- step$condition
+        pred <- flt$predicates[[1L]]
+        if (identical(flt$semanticsKind, "clock_datetime")) add_clock_helpers()
+        nullary <- pred$operator %in% c("isNull", "isNotNull", "isNaN", "isNotNaN")
+        text_res <- identical(step$resultType, "string")
+        na_lit <- if (text_res) "NA_character_" else "NA"
+        arms <- vapply(step$arms, function(v) {
+          if (is.null(v)) na_lit else if (text_res) r_string(v) else if (isTRUE(v)) "TRUE" else "FALSE"
+        }, character(1L))
+        step_lines <- c(
+          sprintf("values <- %s", r_col_expr(flt$name, flt$position, positional)),
+          if (identical(flt$semanticsKind, "double")) c("is_nan <- is.nan(values)", "is_null <- is.na(values) & !is_nan") else c("is_nan <- rep.int(FALSE, length(values))", "is_null <- is.na(values)"),
+          sprintf("matched <- %s", r_readable_predicate_expr(script, pred, flt, "values", "is_null", "is_nan")),
+          sprintf("missing <- %s", if (nullary) "rep.int(FALSE, length(values))" else "is_null | is_nan"),
+          sprintf("out <- rep.int(%s, length(values))", na_lit),
+          sprintf("out[matched & !missing] <- %s", arms[[1L]]),
+          sprintf("out[!matched & !missing] <- %s", arms[[2L]]),
+          sprintf("out[missing] <- %s", arms[[3L]]),
+          sprintf("df <- assign_column(df, %s, out)", r_string(step$newName))
+        )
+      } else if (identical(kind, "formula")) {
+        r_add_checked_formula_helper(script)
+        r_add_assign_column_helper(script, library)
+        left_expr <- r_col_expr(step$left$name, step$left$position, positional)
+        right_expr <- if (is.null(step$right)) r_number(step$value) else r_col_expr(step$right$name, step$right$position, positional)
+        step_lines <- sprintf("df <- assign_column(df, %s, checked_formula(%s, %s, %s))", r_string(step$newName), left_expr, right_expr, r_string(step$operator))
+      } else if (identical(kind, "textLength")) {
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        step_lines <- sprintf("df <- assign_column(df, %s, nchar(as.character(%s), type = \"chars\", allowNA = FALSE, keepNA = TRUE))", r_string(step$newName), src_expr)
+      } else if (kind %in% c("lowerText", "upperText")) {
+        r_add_text_case_helper(script)
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        mode <- if (identical(kind, "upperText")) "upper" else "lower"
+        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+        step_lines <- sprintf("df <- assign_column(df, %s, case_text(%s, %s))", target, src_expr, r_string(mode))
+      } else if (identical(kind, "capitalizeText")) {
+        r_add_capitalize_helper(script)
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+        step_lines <- sprintf("df <- assign_column(df, %s, capitalize_text(%s))", target, src_expr)
+      } else if (identical(kind, "stripText")) {
+        r_add_strip_text_helper(script)
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        chars <- if (is.null(step$characters)) default_strip_characters else step$characters
+        chars_expr <- sprintf("intToUtf8(c(%s), multiple = FALSE)", paste0(utf8ToInt(chars), "L", collapse = ", "))
+        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+        step_lines <- sprintf("df <- assign_column(df, %s, strip_text(%s, %s))", target, src_expr, chars_expr)
+      } else if (identical(kind, "splitText")) {
+        r_add_split_text_helper(script)
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+        step_lines <- sprintf("df <- assign_column(df, %s, split_text_part(%s, %s, %dL))", target, src_expr, r_string(step$delimiter), as.integer(step$index))
+      } else if (identical(kind, "findReplace")) {
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+        if (isTRUE(step$regex)) {
+          script$add_raw_helper("prepare_find_replace_regex", r_deparse_helper_lines(frame_contract$prepare_find_replace_regex, "prepare_find_replace_regex", "Compile a bounded portable regex replacer for Find and Replace."))
+          script$add_helper("find_replace_abort", "Raise a clear error when Find and Replace encounters invalid regex or oversized text.",
+            "find_replace_abort <- function(code, message) stop(paste0(\"Open Wrangler \", message), call. = FALSE)")
+          step_lines <- c(
+            sprintf("replacer <- prepare_find_replace_regex(%s, %s, 8192L, find_replace_abort)", r_string(step$find), r_string(step$replacement)),
+            sprintf("src <- as.character(%s)", src_expr),
+            "present <- !is.na(src)",
+            "if (any(present)) src[present] <- vapply(enc2utf8(src[present]), replacer, character(1L), USE.NAMES = FALSE)",
+            sprintf("df <- assign_column(df, %s, src)", target)
           )
         } else {
-          lines <- c(
-            lines,
-            "  .ow_fill_timezone <- attr(.ow_fill_source, \"tzone\", exact = TRUE)",
-            "  if (is.null(.ow_fill_timezone) || identical(.ow_fill_timezone, \"\")) .ow_fill_timezone <- \"UTC\"",
-            "  if (!is.character(.ow_fill_timezone) || length(.ow_fill_timezone) != 1L || is.na(.ow_fill_timezone)) stop(\"Open Wrangler received an unsupported POSIXct timezone\", call. = FALSE)",
-            sprintf(
-              "  .ow_fill_result <- .ow_fill_values(.ow_fill_source, %s, %s, %s)",
-              r_string(step$semanticKind),
-              r_fill_replacement(step$replacement, step$semanticKind),
-              ".ow_fill_timezone"
-            )
+          step_lines <- c(
+            sprintf("src <- as.character(%s)", src_expr),
+            "present <- !is.na(src)",
+            if (identical(step$find, "")) {
+              c(
+                sprintf("repl_bytes <- %dL", nchar(enc2utf8(step$replacement), type = "bytes")),
+                "if (any(present)) {",
+                "  txt <- enc2utf8(src[present])",
+                "  if (any(nchar(txt, type = \"bytes\") + (nchar(txt, type = \"chars\") + 1L) * repl_bytes > 8192L)) stop(\"Open Wrangler Find and Replace would produce text longer than 8192 UTF-8 bytes\", call. = FALSE)",
+                sprintf("  src[present] <- gsub(\"\", %s, txt, perl = TRUE)", r_string(gsub("\\", "\\\\", step$replacement, fixed = TRUE))),
+                "}"
+              )
+            } else {
+              sprintf("if (any(present)) src[present] <- gsub(%s, %s, enc2utf8(src[present]), fixed = TRUE)", r_string(step$find), r_string(step$replacement))
+            },
+            sprintf("df <- assign_column(df, %s, src)", target)
           )
         }
-        lines <- c(
-          lines,
-          if (!identical(library, "base")) "  if (!inherits(.ow_result, \"tbl_df\")) .ow_fill_result <- base::unname(.ow_fill_result)",
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_fill_position, list(.ow_fill_result), names(.ow_result), .ow_library)" else "  if (inherits(.ow_result, \"data.table\")) data.table::set(.ow_result, j = .ow_fill_position, value = .ow_fill_result) else .ow_result[[.ow_fill_position]] <- .ow_fill_result"
+      } else if (identical(kind, "splitTextColumns")) {
+        r_add_split_text_helper(script)
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        out_names <- r_character_vector(step$newNames)
+        step_lines <- c(
+          sprintf("out_names <- %s", out_names),
+          "if (any(out_names %in% names(df))) stop(\"Open Wrangler split output names already exist\", call. = FALSE)",
+          sprintf("src <- %s", src_expr),
+          sprintf("for (i in seq_along(out_names)) df <- assign_column(df, out_names[[i]], split_text_part(src, %s, i - 1L))", r_string(step$delimiter))
         )
-      } else if (identical(step$kind, "lookupColumns")) {
-        lines <- c(
-          lines,
-          sprintf("  .ow_lookup_positions <- c(%s)", paste(sprintf("%dL", vapply(step$keys, `[[`, integer(1L), "position", USE.NAMES = FALSE)), collapse = ", ")),
-          sprintf("  .ow_lookup_names <- %s", r_character_vector(vapply(step$keys, `[[`, character(1L), "name", USE.NAMES = FALSE))),
-          "  if (any(.ow_lookup_positions > ncol(.ow_result)) || !identical(names(.ow_result)[.ow_lookup_positions], .ow_lookup_names)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          sprintf("  if (ncol(.ow_result) + %dL > %dL) stop(\"Open Wrangler column limit reached\", call. = FALSE)", length(step$newNames), maximum_columns),
-          sprintf("  .ow_lookup <- .ow_lookup_helpers$read(%s, function() %s)", r_string(step$file$path), lookup_reader_call(step$file, maximum_columns)),
-          sprintf(
-            "  .ow_lookup_columns <- .ow_lookup_helpers$values(.ow_result, .ow_lookup_positions, .ow_lookup, %s, %s, %s)",
+      } else if (identical(kind, "extractRegexGroup")) {
+        r_add_assign_column_helper(script, library)
+        script$add_helper(
+          "extract_regex_group",
+          "Extract a PCRE capture group from each non-missing text value.",
+          c(
+            "extract_regex_group <- function(x, pattern, participation, group) {",
+            "  src <- as.character(x)",
+            "  out <- rep.int(NA_character_, length(src))",
+            "  present <- which(!is.na(src))",
+            "  if (length(present) == 0L) return(out)",
+            "  txt <- enc2utf8(src[present])",
+            "  m <- regexpr(pattern, txt, perl = TRUE, useBytes = FALSE)",
+            "  starts <- cbind(as.integer(m), attr(m, \"capture.start\", exact = TRUE))",
+            "  lens <- cbind(as.integer(attr(m, \"match.length\", exact = TRUE)), attr(m, \"capture.length\", exact = TRUE))",
+            "  found <- starts[, 1L] != -1L",
+            "  if (!identical(participation, pattern) && any(found)) {",
+            "    cand <- which(found)",
+            "    full <- substring(txt[cand], starts[cand, 1L], starts[cand, 1L] + lens[cand, 1L] - 1L)",
+            "    found[cand[as.integer(regexpr(paste0(\"^(?:\", participation, \")\\\\z\"), full, perl = TRUE, useBytes = FALSE)) == -1L]] <- FALSE",
+            "  }",
+            "  sel <- group + 1L",
+            "  if (sel <= ncol(starts)) {",
+            "    chosen <- which(found & starts[, sel] >= 0L)",
+            "    out[present[chosen]] <- substring(txt[chosen], starts[chosen, sel], starts[chosen, sel] + lens[chosen, sel] - 1L)",
+            "  }",
+            "  out",
+            "}"
+          )
+        )
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        step_lines <- c(
+          sprintf("if (%s %%in%% names(df)) stop(\"Open Wrangler regex output name already exists\", call. = FALSE)", r_string(step$newName)),
+          sprintf("df <- assign_column(df, %s, extract_regex_group(%s, %s, %s, %dL))",
+            r_string(step$newName), src_expr, r_string(step$pattern), r_string(step$participationPattern), as.integer(step$group))
+        )
+      } else if (kind %in% c("roundNumber", "floorNumber", "ceilNumber")) {
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+        if (identical(kind, "roundNumber")) {
+          if (step$decimals < -22) {
+            for (nm in names(frame_contract$round_coarse_helpers)) {
+              script$add_raw_helper(nm, r_deparse_helper_lines(frame_contract$round_coarse_helpers[[nm]], nm, paste0("Coarse decimal rounding helper: ", nm, ".")))
+            }
+            if (identical(step$semanticKind, "integer64") || identical(step$semanticKind, "integer")) {
+              ri64 <- r_sanitize_identifier_lines(r_strip_two_spaces(round_integer64_code_helper_lines()))
+              script$add_raw_helper("round_integer64", c("# Round integer64 values to negative decimal places using round-half-to-even.", ri64))
+              val_expr <- sprintf("if (inherits(%s, \"integer64\")) round_integer64(%s, %.0f) else round_coarse(as.double(%s), %.0f)", src_expr, src_expr, step$decimals, src_expr, step$decimals)
+            } else {
+              val_expr <- sprintf("round_coarse(%s, %.0f)", src_expr, step$decimals)
+            }
+          } else if (identical(step$semanticKind, "integer64") || identical(step$semanticKind, "integer")) {
+            ri64 <- r_sanitize_identifier_lines(r_strip_two_spaces(round_integer64_code_helper_lines()))
+            script$add_raw_helper("round_integer64", c("# Round integer64 values to negative decimal places using round-half-to-even.", ri64))
+            val_expr <- sprintf("if (inherits(%s, \"integer64\")) round_integer64(%s, %.0f) else round(%s, digits = %.0f)", src_expr, src_expr, step$decimals, src_expr, step$decimals)
+          } else {
+            val_expr <- sprintf("round(%s, digits = %.0f)", src_expr, step$decimals)
+          }
+        } else if (identical(kind, "floorNumber")) {
+          val_expr <- sprintf("if (inherits(%s, \"integer64\")) %s else floor(%s)", src_expr, src_expr, src_expr)
+        } else {
+          val_expr <- sprintf("if (inherits(%s, \"integer64\")) %s else ceiling(%s)", src_expr, src_expr, src_expr)
+        }
+        step_lines <- c(
+          sprintf("values <- %s", val_expr),
+          "if (!inherits(df, \"tbl_df\")) values <- unname(values)",
+          sprintf("df <- assign_column(df, %s, values)", target)
+        )
+      } else if (identical(kind, "minMaxScale")) {
+        r_add_assign_column_helper(script, library)
+        mm <- r_sanitize_identifier_lines(r_strip_two_spaces(min_max_scale_code_helper_lines()))
+        script$add_raw_helper("min_max_scale", c("# Rescale numeric values linearly to the [0, 1] range.", mm))
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+        step_lines <- sprintf("df <- assign_column(df, %s, min_max_scale(%s))", target, src_expr)
+      } else if (identical(kind, "denseRank")) {
+        r_add_assign_column_helper(script, library)
+        script$add_raw_helper("dense_rank_values", r_deparse_helper_lines(frame_contract$dense_rank_values, "dense_rank_values", "Compute dense 1-based integer ranks with missing values preserved."))
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        step_lines <- sprintf("df <- assign_column(df, %s, dense_rank_values(%s, %s))", r_string(step$newName), src_expr, r_string(step$direction))
+      } else if (identical(kind, "formatDatetime")) {
+        if (needs_clock || identical(step$semanticKind, "clock_datetime")) add_clock_helpers()
+        r_add_format_datetime_helper(script, has_clock = needs_clock || identical(step$semanticKind, "clock_datetime"))
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+        step_lines <- sprintf("df <- assign_column(df, %s, format_datetime_values(%s, %s))", target, src_expr, r_string(step$format))
+      } else if (identical(kind, "fillMissingValues")) {
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        target <- if (positional) sprintf("%dL", step$position) else r_string(step$oldName)
+        if (!exotic && step$replacement$kind %in% c("integer", "float", "boolean", "string", "date", "datetime")) {
+          rk <- step$replacement$kind
+          rv <- step$replacement$value
+          if (identical(rk, "integer")) {
+            rv_str <- as.character(rv)
+            rv_int <- suppressWarnings(as.integer(rv_str))
+            fits_int32 <- !is.na(rv_int) && identical(as.character(rv_int), rv_str)
+            int_assign <- if (fits_int32) {
+              sprintf("values[is.na(values)] <- %sL", rv_str)
+            } else {
+              sprintf("values <- bit64::as.integer64(values); values[bit64::is.na.integer64(values)] <- bit64::as.integer64(%s)", r_string(rv_str))
+            }
+            step_lines <- c(
+              sprintf("values <- %s", src_expr),
+              sprintf("if (inherits(values, \"integer64\")) values[bit64::is.na.integer64(values)] <- bit64::as.integer64(%s) else if (is.integer(values)) { %s } else values[is.na(values) | is.nan(values)] <- %s", r_string(rv_str), int_assign, r_number(as.double(rv))),
+              "if (!inherits(df, \"tbl_df\")) values <- unname(values)",
+              sprintf("df <- assign_column(df, %s, values)", target)
+            )
+          } else if (identical(rk, "float")) {
+            step_lines <- c(
+              sprintf("values <- %s", src_expr),
+              sprintf("values[is.na(values) | is.nan(values)] <- %s", r_number(as.double(rv))),
+              "if (!inherits(df, \"tbl_df\")) values <- unname(values)",
+              sprintf("df <- assign_column(df, %s, values)", target)
+            )
+          } else if (identical(rk, "boolean")) {
+            step_lines <- c(
+              sprintf("values <- %s", src_expr),
+              sprintf("values[is.na(values)] <- %s", if (isTRUE(rv)) "TRUE" else "FALSE"),
+              "if (!inherits(df, \"tbl_df\")) values <- unname(values)",
+              sprintf("df <- assign_column(df, %s, values)", target)
+            )
+          } else if (identical(rk, "string")) {
+            step_lines <- c(
+              sprintf("values <- %s", src_expr),
+              sprintf("if (anyNA(values)) { if (is.factor(values)) { lv <- %s; if (!(lv %%in%% levels(values))) levels(values) <- c(levels(values), lv) }; values[is.na(values)] <- %s }", r_string(rv), r_string(rv)),
+              "if (!inherits(df, \"tbl_df\")) values <- unname(values)",
+              sprintf("df <- assign_column(df, %s, values)", target)
+            )
+          } else if (identical(rk, "date")) {
+            step_lines <- c(
+              sprintf("values <- %s", src_expr),
+              sprintf("values[is.na(values)] <- as.Date(%s)", r_string(rv)),
+              "if (!inherits(df, \"tbl_df\")) values <- unname(values)",
+              sprintf("df <- assign_column(df, %s, values)", target)
+            )
+          } else {
+            step_lines <- c(
+              sprintf("values <- %s", src_expr),
+              "tz <- attr(values, \"tzone\", exact = TRUE)",
+              "if (is.null(tz) || !nzchar(tz[[1L]])) tz <- \"UTC\"",
+              sprintf("values[is.na(values)] <- as.POSIXct(%s, format = \"%%Y-%%m-%%dT%%H:%%M:%%OS\", tz = tz[[1L]])", r_string(sub("Z$", "", rv))),
+              "if (!inherits(df, \"tbl_df\")) values <- unname(values)",
+              sprintf("df <- assign_column(df, %s, values)", target)
+            )
+          }
+        } else {
+          # Complex fill strategy (statistics, fallback, directional, linearInterpolation, groupedStatistic, clock/difftime)
+          if (needs_clock) add_clock_helpers()
+          add_lib_helpers()
+          script$add_raw_helper("safe_float_midpoint", r_deparse_helper_lines(frame_contract$safe_float_midpoint, "safe_float_midpoint", "Compute an overflow-safe midpoint of two finite doubles."))
+          if (identical(step$replacement$kind, "mean") || (identical(step$replacement$kind, "groupedStatistic") && identical(step$replacement$statistic, "mean"))) {
+            for (nm in names(frame_contract$exact_mean_helpers)) {
+              script$add_raw_helper(nm, r_deparse_helper_lines(frame_contract$exact_mean_helpers[[nm]], nm, paste0("Exact floating-point mean helper: ", nm, ".")))
+            }
+          }
+          fh <- r_sanitize_identifier_lines(r_strip_two_spaces(fill_missing_code_helper_lines(step$replacement$kind, frame_contract$fill_directional_values, frame_contract$interpolate_subnormal_units)))
+          script$add_raw_helper(paste0("fill_helpers_", step$replacement$kind), c(sprintf("# Missing-value fill helpers for %s.", step$replacement$kind), fh))
+          if (identical(step$replacement$kind, "linearInterpolation")) {
+            coord <- step$interpolationCoordinate
+            step_lines <- c(
+              sprintf(
+                "filled <- fill_linear(%s, %s, %s)",
+                src_expr, r_col_expr(coord$name, coord$position, positional),
+                if (is.null(step$replacement$maxGap)) "NULL" else sprintf("%dL", step$replacement$maxGap)
+              ),
+              "if (!inherits(df, \"tbl_df\")) filled <- unname(filled)",
+              sprintf("df <- assign_column(df, %s, filled)", target)
+            )
+          } else if (identical(step$replacement$kind, "fallbackColumns")) {
+            fb_exprs <- vapply(step$fallbackColumns, function(fb) r_col_expr(fb$oldName, fb$position, positional), character(1L))
+            fb_kinds <- r_character_vector(vapply(step$fallbackColumns, `[[`, character(1L), "semanticKind"))
+            step_lines <- c(
+              sprintf(
+                "filled <- fill_from_columns(%s, %s, list(%s), %s, %dL)",
+                src_expr, r_string(step$semanticKind), paste(fb_exprs, collapse = ", "), fb_kinds, maximum_factor_levels
+              ),
+              "if (!inherits(df, \"tbl_df\") && !inherits(filled, \"clock_time_point\")) filled <- unname(filled)",
+              sprintf("df <- assign_column(df, %s, filled)", target)
+            )
+          } else if (identical(step$replacement$kind, "directional")) {
+            r_add_sort_order_helper(script, library)
+            step_lines <- "rows <- seq_len(nrow(df))"
+            for (rule in rev(step$orderBy)) {
+              step_lines <- c(step_lines, sprintf(
+                "rows <- sort_order(%s, rows, decreasing = %s, nulls_first = %s)",
+                r_col_expr(rule$name, rule$position, positional),
+                if (identical(rule$direction, "desc")) "TRUE" else "FALSE",
+                if (identical(rule$nulls, "first")) "TRUE" else "FALSE"
+              ))
+            }
+            step_lines <- c(
+              step_lines,
+              sprintf(
+                "filled <- fill_directional(%s, rows, %s, %s)",
+                src_expr, r_string(step$replacement$direction),
+                if (is.null(step$replacement$maxGap)) "NULL" else sprintf("%dL", step$replacement$maxGap)
+              ),
+              "if (!inherits(df, \"tbl_df\") && !inherits(filled, \"clock_time_point\")) filled <- unname(filled)",
+              sprintf("df <- assign_column(df, %s, filled)", target)
+            )
+          } else if (identical(step$replacement$kind, "groupedStatistic")) {
+            r_add_sort_order_helper(script, library)
+            gk_exprs <- vapply(step$groupKeys, function(k) r_col_expr(k$name, k$position, positional), character(1L))
+            step_lines <- "rows <- seq_len(nrow(df))"
+            if (identical(library, "base")) {
+              for (rule in rev(step$groupKeys)) {
+                step_lines <- c(step_lines, sprintf("rows <- sort_order(%s, rows, decreasing = FALSE, nulls_first = FALSE)", r_col_expr(rule$name, rule$position, positional)))
+              }
+            }
+            step_lines <- c(
+              step_lines,
+              sprintf(
+                "filled <- fill_grouped(%s, rows, list(%s), %s, %s)",
+                src_expr, paste(gk_exprs, collapse = ", "), r_string(step$semanticKind), r_string(step$replacement$statistic)
+              ),
+              "if (!inherits(df, \"tbl_df\") && !inherits(filled, \"clock_time_point\")) filled <- unname(filled)",
+              sprintf("df <- assign_column(df, %s, filled)", target)
+            )
+          } else {
+            step_lines <- c(
+              sprintf("values <- %s", src_expr),
+              "tz <- attr(values, \"tzone\", exact = TRUE)",
+              "if (is.null(tz) || !nzchar(tz[[1L]])) tz <- \"UTC\"",
+              sprintf("filled <- fill_values(values, %s, %s, tz[[1L]])",
+                r_string(step$semanticKind), r_fill_replacement(step$replacement, step$semanticKind)),
+              "if (!inherits(df, \"tbl_df\") && !inherits(filled, \"clock_time_point\")) filled <- unname(filled)",
+              sprintf("df <- assign_column(df, %s, filled)", target)
+            )
+          }
+        }
+      } else if (identical(kind, "groupBy")) {
+        if (!exotic && !positional) {
+          r_add_group_by_summary_helper(script, library)
+          key_vec <- r_character_vector(vapply(step$keys, `[[`, character(1L), "name", USE.NAMES = FALSE))
+          agg_entries <- vapply(step$aggregations, function(a) {
+            sprintf("list(col = %s, op = %s, alias = %s)", r_string(a$name), r_string(a$operation), r_string(a$alias))
+          }, character(1L))
+          step_lines <- sprintf("df <- group_by_summary(df, %s, list(%s))", key_vec, paste(agg_entries, collapse = ", "))
+        } else {
+          if (needs_clock) add_clock_helpers()
+          add_lib_helpers()
+          script$add_raw_helper("safe_float_midpoint", r_deparse_helper_lines(frame_contract$safe_float_midpoint, "safe_float_midpoint", "Compute an overflow-safe midpoint of two finite doubles."))
+          for (nm in names(frame_contract$exact_mean_helpers)) {
+            script$add_raw_helper(nm, r_deparse_helper_lines(frame_contract$exact_mean_helpers[[nm]], nm, paste0("Exact floating-point mean helper: ", nm, ".")))
+          }
+          for (nm in names(frame_contract$integer_sum_helpers)) {
+            script$add_raw_helper(nm, r_deparse_helper_lines(frame_contract$integer_sum_helpers[[nm]], nm, paste0("Exact integer aggregation helper: ", nm, ".")))
+          }
+          script$add_helper("abort", "Raise an error when an exact aggregation overflows.", "abort <- function(code, message) stop(paste0(\"Open Wrangler \", message), call. = FALSE)")
+          gb <- r_sanitize_identifier_lines(r_strip_two_spaces(group_by_code_helper_lines()))
+          script$add_raw_helper("group_by", c("# Group rows and compute exact per-group aggregations.", gb))
+          key_specs <- vapply(step$keys, r_group_spec, character(1L))
+          agg_specs <- vapply(step$aggregations, r_group_spec, character(1L), aggregation = TRUE)
+          step_lines <- sprintf("df <- group_by(df, list(%s), list(%s))", paste(key_specs, collapse = ", "), paste(agg_specs, collapse = ", "))
+        }
+      } else if (identical(kind, "oneHotEncode")) {
+        if (!exotic && !positional) {
+          r_add_one_hot_helper(script)
+          cols <- r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
+          step_lines <- sprintf("df <- one_hot_encode(df, %s, sep = %s, drop_original = %s)",
+            cols, r_string(step$prefixSeparator), if (isTRUE(step$dropOriginal)) "TRUE" else "FALSE")
+        } else {
+          add_storage_length()
+          add_lib_helpers()
+          if (any(vapply(step$columns, function(c) identical(c$semanticsKind, "integer64"), logical(1L)))) {
+            script$add_helper("integer64_is_na", "Look up bit64's native missing-value routine for integer64 encoding.", c(
+              "if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for integer64 encoding\", call. = FALSE)",
+              "integer64_is_na <- get(\"C_isna_integer64\", envir = asNamespace(\"bit64\"), inherits = FALSE)",
+              "integer64_as_character <- get(\"C_as_character_integer64\", envir = asNamespace(\"bit64\"), inherits = FALSE)"
+            ))
+          }
+          ch <- r_sanitize_identifier_lines(r_strip_two_spaces(categorical_code_helper_lines()))
+          script$add_raw_helper("categorical_encode", c("# Encode categorical columns into binary indicator columns.", ch))
+          specs <- paste(vapply(step$columns, r_categorical_spec, character(1L)), collapse = ", ")
+          step_lines <- c(
+            "if (!exists(\"cat_ids\", inherits = FALSE)) cat_ids <- sprintf(\"r:c:%d\", seq_len(ncol(df)) - 1L)",
+            sprintf("cat_res <- categorical_encode(df, \"oneHotEncode\", list(%s), %s, NULL, NULL, %s, %dL, %dL, %dL, %dL, %dL, %dL, %dL, cat_ids, %s)",
+              specs, r_string(step$prefixSeparator), if (isTRUE(step$dropOriginal)) "TRUE" else "FALSE",
+              maximum_columns, maximum_name_bytes, maximum_text_bytes, maximum_payload_bytes,
+              character_vector_slot_bytes, metadata_base_bytes, column_fixed_bytes, r_string(step$id)),
+            "df <- cat_res$value",
+            "cat_ids <- cat_res$outputIds"
+          )
+        }
+      } else if (identical(kind, "multiLabelBinarize")) {
+        if (!exotic && !positional) {
+          r_add_multi_label_helper(script)
+          col_nm <- step$columns[[1L]]$name
+          step_lines <- sprintf("df <- multi_label_binarize(df, %s, %s, %s, drop_original = %s)",
+            r_string(col_nm), r_string(step$delimiter), r_string(step$prefix), if (isTRUE(step$dropOriginal)) "TRUE" else "FALSE")
+        } else {
+          add_storage_length()
+          add_lib_helpers()
+          ch <- r_sanitize_identifier_lines(r_strip_two_spaces(categorical_code_helper_lines()))
+          script$add_raw_helper("categorical_encode", c("# Encode delimited multi-label columns into binary indicator columns.", ch))
+          specs <- paste(vapply(step$columns, r_categorical_spec, character(1L)), collapse = ", ")
+          step_lines <- c(
+            "if (!exists(\"cat_ids\", inherits = FALSE)) cat_ids <- sprintf(\"r:c:%d\", seq_len(ncol(df)) - 1L)",
+            sprintf("cat_res <- categorical_encode(df, \"multiLabelBinarize\", list(%s), NULL, %s, %s, %s, %dL, %dL, %dL, %dL, %dL, %dL, %dL, cat_ids, %s)",
+              specs, r_string(step$delimiter), r_string(step$prefix), if (isTRUE(step$dropOriginal)) "TRUE" else "FALSE",
+              maximum_columns, maximum_name_bytes, maximum_text_bytes, maximum_payload_bytes,
+              character_vector_slot_bytes, metadata_base_bytes, column_fixed_bytes, r_string(step$id)),
+            "df <- cat_res$value",
+            "cat_ids <- cat_res$outputIds"
+          )
+        }
+      } else if (identical(kind, "pivotLonger")) {
+        r_add_pivot_longer_helper(script, library)
+        target_cols <- if (positional) {
+          sprintf("c(%s)", paste(sprintf("%dL", step$positions), collapse = ", "))
+        } else {
+          r_character_vector(step$selectedNames)
+        }
+        step_lines <- sprintf("df <- pivot_longer_columns(df, %s, %s, %s)",
+          target_cols, r_string(step$labelName), r_string(step$valueName))
+      } else if (identical(kind, "pivotWider")) {
+        r_add_select_columns_helper(script, library)
+        r_add_slice_rows_helper(script, library)
+        r_add_assign_column_helper(script, library)
+        script$add_helper(
+          "pivot_wider_columns",
+          "Pivot unique identifier-and-key rows into declared output columns.",
+          c(
+            "pivot_wider_columns <- function(df, names_col, values_col, keys, out_names) {",
+            "  if (!requireNamespace(\"data.table\", quietly = TRUE)) stop(\"Open Wrangler Pivot wider requires data.table\", call. = FALSE)",
+            "  names_pos <- if (is.numeric(names_col)) names_col else match(names_col, names(df))",
+            "  values_pos <- if (is.numeric(values_col)) values_col else match(values_col, names(df))",
+            "  retained <- setdiff(seq_len(ncol(df)), c(names_pos, values_pos))",
+            "  if (any(tolower(out_names) %in% tolower(names(df)[retained])) || anyDuplicated(tolower(out_names))) stop(\"Pivot wider output names collide\", call. = FALSE)",
+            "  nm_vals <- as.character(df[[names_pos]])",
+            "  if (anyNA(nm_vals) || any(!nm_vals %in% keys)) stop(\"Every Pivot wider names-from value must match one declared output key\", call. = FALSE)",
+            "  id_vals <- lapply(retained, function(p) { v <- df[[p]]; if (is.double(v) && !is.object(v)) v[is.nan(v)] <- NA_real_; v })",
+            "  if (length(retained) == 0L) {",
+            "    groups <- if (nrow(df) == 0L) integer() else rep.int(1L, nrow(df))",
+            "  } else {",
+            "    id_dt <- data.table::as.data.table(lapply(id_vals, function(v) if (inherits(v, \"clock_time_point\")) as.integer(vctrs::vec_group_id(v)) else v))",
+            "    id_names <- paste0(\"id_\", seq_along(retained))",
+            "    data.table::setnames(id_dt, id_names)",
+            "    id_dt[, (\".grp\") := .GRP, by = id_names]",
+            "    groups <- id_dt[[\".grp\"]]",
+            "  }",
+            "  first_rows <- which(!duplicated(groups))",
+            "  ord <- match(nm_vals, keys)",
+            "  if (anyDuplicated(paste0(groups, \":\", ord))) stop(\"Pivot wider found duplicate identifier-and-key rows\", call. = FALSE)",
+            "  src <- df[[values_pos]]",
+            "  is_clk <- inherits(src, \"clock_time_point\")",
+            "  out_vals <- lapply(seq_along(keys), function(k) {",
+            "    col <- if (is_clk) vctrs::vec_slice(src, rep.int(NA_integer_, length(first_rows))) else src[rep.int(NA_integer_, length(first_rows))]",
+            "    hit <- which(ord == k)",
+            "    if (length(hit) > 0L) {",
+            "      if (is_clk) col <- vctrs::vec_assign(col, groups[hit], vctrs::vec_slice(src, hit)) else col[groups[hit]] <- src[hit]",
+            "    }",
+            "    if (!is_clk) col <- unname(col)",
+            "    col",
+            "  })",
+            "  out <- slice_rows(select_columns(df, retained), first_rows)",
+            "  for (i in seq_along(retained)) {",
+            "    v <- out[[i]]",
+            "    if (is.double(v) && !is.object(v) && any(is.nan(v))) {",
+            "      v[is.nan(v)] <- NA_real_",
+            "      if (inherits(out, \"data.table\")) data.table::set(out, j = i, value = v) else out[[i]] <- v",
+            "    }",
+            "  }",
+            "  if (inherits(out, \"data.table\")) data.table::setkeyv(out, NULL)",
+            "  for (i in seq_along(out_names)) out <- assign_column(out, out_names[[i]], out_vals[[i]])",
+            "  rn_out <- if (nrow(out) == 0L) integer() else c(NA_integer_, -as.integer(nrow(out)))",
+            "  if (inherits(out, \"data.table\")) data.table::setattr(out, \"row.names\", rn_out) else attr(out, \"row.names\") <- rn_out",
+            "  out",
+            "}"
+          )
+        )
+        n_arg <- if (positional) sprintf("%dL", step$namesFrom$position) else r_string(step$namesFrom$name)
+        v_arg <- if (positional) sprintf("%dL", step$valuesFrom$position) else r_string(step$valuesFrom$name)
+        step_lines <- sprintf("df <- pivot_wider_columns(df, %s, %s, %s, %s)",
+          n_arg, v_arg, r_character_vector(step$outputKeys), r_character_vector(step$outputNames))
+      } else if (identical(kind, "replaceMatches")) {
+        if (needs_clock) add_clock_helpers()
+        r_add_assign_column_helper(script, library)
+        helpers <- frame_contract$replace_matches_helpers
+        rm_lines <- c("replace_helpers <- evalq({")
+        for (nm in names(helpers)) {
+          rm_lines <- c(rm_lines, sprintf("  %s <-", nm), paste0("  ", deparse(helpers[[nm]], width.cutoff = 500L)))
+        }
+        rm_lines <- c(rm_lines, "  list(replace = replace_matches_values)", "}, new.env(parent = baseenv()))")
+        script$add_raw_helper("replace_helpers", c("# Replace matching text or formatted scalar values across columns.", rm_lines))
+        for (i in seq_along(step$positions)) {
+          nm <- step$names[[i]]
+          pos <- step$positions[[i]]
+          src_expr <- r_col_expr(nm, pos, positional)
+          target <- if (positional) sprintf("%dL", pos) else r_string(nm)
+          step_lines <- c(
+            step_lines,
+            sprintf(
+              "replaced <- replace_helpers$replace(%s, %s, %s, %s, %s, %s, %s)",
+              src_expr, r_string(nm), r_string(step$find),
+              if (isTRUE(step$matchCase)) "TRUE" else "FALSE", r_string(step$replacement),
+              if (isTRUE(step$wholeCell)) "TRUE" else "FALSE",
+              if (is.null(step$row)) "NULL" else sprintf("%.0f", step$row)
+            ),
+            "if (!inherits(df, \"tbl_df\") && !inherits(replaced, \"clock_time_point\")) replaced <- unname(replaced)",
+            sprintf("df <- assign_column(df, %s, replaced)", target)
+          )
+        }
+      } else if (identical(kind, "castColumn")) {
+        if (needs_clock) add_clock_helpers()
+        r_add_assign_column_helper(script, library)
+        if (!is.null(step$inputFormat)) {
+          script$add_raw_helper("cast_fixed_date_text", r_deparse_helper_lines(frame_contract$cast_fixed_date_text, "cast_fixed_date_text", "Parse date text with an explicit strftime format."))
+        }
+        ch <- r_sanitize_identifier_lines(r_strip_two_spaces(cast_code_helper_lines(frame_contract)))
+        script$add_raw_helper("cast_values", c("# Convert a column to the requested Open Wrangler target type.", ch))
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        target <- if (positional) sprintf("%dL", step$position) else r_string(step$oldName)
+        fmt_arg <- if (is.null(step$inputFormat)) "" else paste0(", ", r_string(step$inputFormat))
+        step_lines <- sprintf("df <- assign_column(df, %s, cast_values(%s, %s%s))", target, src_expr, r_string(step$dtype), fmt_arg)
+      } else if (identical(kind, "lookupColumns")) {
+        if (needs_clock) add_clock_helpers()
+        add_lib_helpers()
+        lh <- r_sanitize_identifier_lines(r_strip_two_spaces(lookup_code_helper_lines(frame_contract, unique(step$file$format))))
+        script$add_raw_helper("lookup_helpers", c("# Read a lookup file and join matched columns by key.", lh))
+        key_pos <- if (positional) {
+          sprintf("c(%s)", paste(sprintf("%dL", vapply(step$keys, `[[`, integer(1L), "position")), collapse = ", "))
+        } else {
+          sprintf("match(%s, names(df))", r_character_vector(vapply(step$keys, `[[`, character(1L), "name", USE.NAMES = FALSE)))
+        }
+        reader_call <- r_sanitize_identifier_lines(lookup_reader_call(step$file, maximum_columns))
+        step_lines <- c(
+          sprintf("lookup_df <- lookup_helpers$read(%s, function() %s)", r_string(step$file$path), reader_call),
+          sprintf("lookup_cols <- lookup_helpers$values(df, %s, lookup_df, %s, %s, %s)",
+            key_pos,
             r_character_vector(vapply(step$keys, `[[`, character(1L), "lookupColumn", USE.NAMES = FALSE)),
             r_character_vector(step$lookupOutputs),
-            r_character_vector(step$newNames)
-          ),
-          sprintf("  .ow_result <- .ow_lookup_helpers$append(.ow_result, .ow_lookup_columns, %s, .ow_library)", r_character_vector(step$newNames)),
-          sprintf("  .ow_result_ids <- c(.ow_result_ids, %s)", r_character_vector(step$outputIds)),
-          "  base::rm(.ow_lookup, .ow_lookup_columns)"
+            r_character_vector(step$newNames)),
+          sprintf("df <- lookup_helpers$append(df, lookup_cols, %s, %s)", r_character_vector(step$newNames), r_string(library))
         )
-      } else if (identical(step$kind, "replaceMatches")) {
-        lines <- c(
-          lines,
-          sprintf("  .ow_replace_positions <- c(%s)", paste(sprintf("%dL", step$positions), collapse = ", ")),
-          sprintf("  .ow_replace_names <- c(%s)", paste(vapply(step$names, r_string, character(1L), USE.NAMES = FALSE), collapse = ", ")),
-          "  if (any(.ow_replace_positions > ncol(.ow_result)) || !identical(names(.ow_result)[.ow_replace_positions], .ow_replace_names)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          sprintf(
-            "  .ow_replace_columns <- lapply(seq_along(.ow_replace_positions), function(.ow_index) .ow_replace_helpers$replace(.ow_result[[.ow_replace_positions[[.ow_index]]]], .ow_replace_names[[.ow_index]], %s, %s, %s, %s, %s))",
-            r_string(step$find),
-            if (isTRUE(step$matchCase)) "TRUE" else "FALSE",
-            r_string(step$replacement),
-            if (isTRUE(step$wholeCell)) "TRUE" else "FALSE",
-            if (is.null(step$row)) "NULL" else sprintf("%.0f", step$row)
-          ),
-          if (!identical(library, "base")) c(
-            "  if (!inherits(.ow_result, \"tbl_df\")) .ow_replace_columns <- lapply(.ow_replace_columns, function(.ow_column) if (inherits(.ow_column, \"clock_time_point\")) .ow_column else base::unname(.ow_column))",
-            "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_replace_positions, .ow_replace_columns, names(.ow_result), .ow_library)"
-          ) else c(
-            "  for (.ow_index in seq_along(.ow_replace_positions)) {",
-            "    if (inherits(.ow_result, \"data.table\")) data.table::set(.ow_result, j = .ow_replace_positions[[.ow_index]], value = .ow_replace_columns[[.ow_index]]) else .ow_result[[.ow_replace_positions[[.ow_index]]]] <- .ow_replace_columns[[.ow_index]]",
-            "  }"
+      } else if (identical(kind, "byExample")) {
+        r_add_assign_column_helper(script, library)
+        r_add_utf8_text_helper(script)
+        simple_expr <- if (!positional) r_compile_simple_by_example(step$program, step$sourceColumns, positional, script) else NULL
+        if (!is.null(simple_expr)) {
+          step_lines <- c(
+            sprintf("values <- %s", simple_expr),
+            "if (length(values) == 1L && nrow(df) != 1L) values <- rep.int(values, nrow(df))",
+            "nm <- attr(values, \"names\", exact = TRUE)",
+            if (identical(step$resultKind, "character")) "values <- utf8_text(values)" else character(),
+            "if (inherits(df, \"data.table\")) attr(values, \"names\") <- NULL else if (!is.null(nm)) { attr(values, \"names\") <- NULL; attr(values, \"names\") <- utf8_text(nm) }",
+            sprintf("df <- assign_column(df, %s, values)", r_string(step$newName))
           )
+        } else {
+          bh <- r_sanitize_identifier_lines(r_strip_two_spaces(by_example_code_helper_lines()))
+          script$add_raw_helper("by_example_helpers", c("# Evaluate a synthesized Column-by-Example program.", bh))
+          src_list <- sprintf("list(%s)", paste(vapply(step$sourceColumns, function(c) r_col_expr(c$name, c$position, positional), character(1L)), collapse = ", "))
+          step_lines <- c(
+            sprintf("values <- by_example_evaluate(%s, %s)", r_bound_value(step$program), src_list),
+            "if (!inherits(values, \"clock_time_point\")) { if (inherits(df, \"data.table\")) attr(values, \"names\") <- NULL else if (!is.null(attr(values, \"names\", exact = TRUE))) { nm <- utf8_text(attr(values, \"names\", exact = TRUE)); attr(values, \"names\") <- NULL; attr(values, \"names\") <- nm } }",
+            sprintf("df <- assign_column(df, %s, values)", r_string(step$newName))
+          )
+        }
+      } else if (kind %in% c("extractStructFields", "explodeList")) {
+        add_lib_helpers()
+        nh <- r_sanitize_identifier_lines(r_strip_two_spaces(nested_column_code_helper_lines(frame_contract, TRUE)))
+        script$add_raw_helper("nested_helpers", c("# Validate and expand list or struct columns.", nh))
+        nested_schema <- lapply(step$schema, function(col) list(name = col$name, semantics = col$semantics))
+        pos_expr <- if (positional) sprintf("%dL", step$position) else sprintf("match(%s, names(df))", r_string(step$schema[[step$position]]$name))
+        step_lines <- sprintf(
+          "df <- nested_helpers$transform(df, %s, %s, %s, %s, %s, %s, owned = TRUE)",
+          r_bound_value(nested_schema), pos_expr,
+          if (is.null(step$fields)) "NULL" else r_character_vector(step$fields),
+          if (is.null(step$newNames)) "NULL" else r_character_vector(step$newNames),
+          as.character(step$identityDomain), r_string(library)
         )
-      } else if (identical(step$kind, "castColumn")) {
-        lines <- c(
-          lines,
-          sprintf("  .ow_cast_position <- %dL", step$position),
-          sprintf("  .ow_cast_source_name <- %s", r_string(step$oldName)),
-          sprintf("  .ow_cast_dtype <- %s", r_string(step$dtype)),
-          "  if (ncol(.ow_result) < .ow_cast_position || !identical(names(.ow_result)[[.ow_cast_position]], .ow_cast_source_name)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          sprintf("  .ow_cast_result <- .ow_cast_values(.ow_result[[.ow_cast_position]], .ow_cast_dtype%s)",
-            if (is.null(step$inputFormat)) "" else paste0(", ", r_string(step$inputFormat))),
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_assign(.ow_result, .ow_cast_position, list(.ow_cast_result), names(.ow_result), .ow_library)" else "  if (inherits(.ow_result, \"data.table\")) data.table::set(.ow_result, j = .ow_cast_position, value = .ow_cast_result) else .ow_result[[.ow_cast_position]] <- .ow_cast_result"
-        )
-      } else if (identical(step$kind, "dropColumns")) {
-        positions <- vapply(step$columns, `[[`, integer(1L), "position", USE.NAMES = FALSE)
-        names <- vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE)
-        position_code <- paste(sprintf("%dL", positions), collapse = ", ")
-        name_code <- paste(vapply(names, r_string, character(1L), USE.NAMES = FALSE), collapse = ", ")
-        lines <- c(
-          lines,
-          sprintf("  .ow_drop_positions <- c(%s)", position_code),
-          sprintf("  .ow_drop_names <- c(%s)", name_code),
-          "  if (any(.ow_drop_positions > ncol(.ow_result)) || !identical(names(.ow_result)[.ow_drop_positions], .ow_drop_names)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          "  .ow_all_positions <- seq_len(ncol(.ow_result))",
-          "  .ow_keep_positions <- .ow_all_positions[is.na(match(.ow_all_positions, .ow_drop_positions))]",
-          "  if (length(.ow_keep_positions) == 0L) stop(\"Open Wrangler must keep at least one column\", call. = FALSE)",
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_columns(.ow_result, .ow_keep_positions, .ow_library)" else c(
-            "  if (inherits(.ow_result, \"data.table\")) {",
-            "    .ow_result <- .ow_result[, .ow_keep_positions, with = FALSE]",
-            "  } else {",
-            "    for (.ow_position in base::sort.int(.ow_drop_positions, decreasing = TRUE, method = \"radix\")) .ow_result[[.ow_position]] <- NULL",
-            "  }"
-          ),
-          "  .ow_result_ids <- .ow_result_ids[.ow_keep_positions]"
-        )
-      } else if (identical(step$kind, "selectColumns")) {
-        positions <- vapply(step$columns, `[[`, integer(1L), "position", USE.NAMES = FALSE)
-        names <- vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE)
-        position_code <- paste(sprintf("%dL", positions), collapse = ", ")
-        name_code <- paste(vapply(names, r_string, character(1L), USE.NAMES = FALSE), collapse = ", ")
-        lines <- c(
-          lines,
-          sprintf("  .ow_select_positions <- c(%s)", position_code),
-          sprintf("  .ow_select_names <- c(%s)", name_code),
-          "  if (length(.ow_select_positions) == 0L || any(.ow_select_positions > ncol(.ow_result)) || !identical(names(.ow_result)[.ow_select_positions], .ow_select_names)) stop(\"Open Wrangler column reference is stale\", call. = FALSE)",
-          if (!identical(library, "base")) "  .ow_result <- .ow_library_helpers$library_columns(.ow_result, .ow_select_positions, .ow_library)" else c(
-            "  if (inherits(.ow_result, \"data.table\")) {",
-            "    .ow_result <- .ow_result[, .ow_select_positions, with = FALSE]",
-            "  } else {",
-            "    .ow_result <- .ow_result[.ow_select_positions]",
-            "    names(.ow_result) <- .ow_select_names",
-            "  }"
-          ),
-          "  .ow_result_ids <- .ow_result_ids[.ow_select_positions]"
+      } else if (identical(kind, "customCode")) {
+        if (needs_clock) add_clock_helpers()
+        add_storage_length()
+        script$add_helper("metadata_json_bytes", "Measure the JSON-encoded UTF-8 byte length of a metadata string.", c(
+          "metadata_json_bytes <- function(value) {",
+          "  from <- if (identical(Encoding(value), \"latin1\")) \"latin1\" else \"UTF-8\"",
+          "  utf8 <- iconv(value, from = from, to = \"UTF-8\", sub = NA_character_)",
+          "  if (is.na(utf8)) stop(\"Open Wrangler generated R received invalid metadata text\", call. = FALSE)",
+          "  raw_bytes <- as.integer(charToRaw(utf8))",
+          "  html_slash <- logical(length(raw_bytes))",
+          "  if (length(raw_bytes) > 1L) html_slash[-1L] <- raw_bytes[-1L] == 47L & raw_bytes[-length(raw_bytes)] == 60L",
+          "  as.double(sum(ifelse(raw_bytes %in% c(8L, 9L, 10L, 12L, 13L, 34L, 92L) | html_slash, 2L, ifelse(raw_bytes < 32L, 6L, 1L))) + 2L)",
+          "}"
+        ))
+        add_lib_helpers()
+        nh <- r_sanitize_identifier_lines(r_strip_two_spaces(nested_column_code_helper_lines(frame_contract, needs_nested_ops)))
+        script$add_raw_helper("nested_helpers", c("# Validate nested columns after Custom Code.", nh))
+        cc <- r_sanitize_identifier_lines(r_strip_two_spaces(custom_code_helper_lines(
+          maximum_columns, maximum_factor_levels, maximum_text_bytes, maximum_payload_bytes, maximum_name_bytes
+        )))
+        script$add_raw_helper("custom_code_helpers", c("# Run user custom R code in an isolated scope and validate the returned data frame.", cc))
+        step_lines <- c(
+          sprintf("custom_exprs <- parse(text = %s, keep.source = FALSE)", r_string(step$params$code)),
+          sprintf("df <- custom_run(custom_exprs, df, caller_env, %s, %s)$value", r_string(variable_name), r_string(result_name))
         )
       } else {
         abort("runtime_error", "The R cleaning plan contains an unsupported operation")
       }
-      if (identical(step$kind, "byExample")) lines <- c(lines, data_table_copy_metadata_lines)
+
+      if (preserve_dt_names && !kind %in% c("cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "customCode", "byExample", "extractStructFields", "explodeList")) {
+        step_lines <- c("if (inherits(df, \"data.table\")) for (p in seq_len(ncol(df))) data.table::setattr(.subset2(df, p), \"names\", NULL)", step_lines)
+      }
+      if (preserve_dt_names && identical(kind, "byExample")) {
+        step_lines <- c(step_lines, "if (inherits(df, \"data.table\")) for (p in seq_len(ncol(df))) data.table::setattr(.subset2(df, p), \"names\", NULL)")
+      }
+      script$add_step(kind, step_lines)
     }
-    code <- paste(c(
-      lines,
-      "  .ow_result",
-      "  }, envir = base::list2env(",
-      "    base::list(.ow_source_environment = .ow_caller_environment, .ow_custom_parent_environment = .ow_caller_environment),",
-      "    parent = base::baseenv()",
-      "  ))",
-      "  if (base::exists(.ow_publication_name, envir = .ow_caller_environment, inherits = FALSE) && base::bindingIsActive(.ow_publication_name, .ow_caller_environment)) base::stop(\"Open Wrangler generated R does not accept an active result binding\", call. = FALSE)",
-      "  base::assign(.ow_publication_name, .ow_generated_result, envir = .ow_caller_environment, inherits = FALSE)",
-      "  if (base::bindingIsActive(.ow_publication_name, .ow_caller_environment) || !base::identical(base::get(.ow_publication_name, envir = .ow_caller_environment, inherits = FALSE), .ow_generated_result)) base::stop(\"Open Wrangler generated R could not verify its result binding\", call. = FALSE)",
-      "  base::invisible(.ow_generated_result)",
-      "}, envir = base::list2env(",
-      "  base::list(.ow_caller_environment = base::environment()),",
-      "  parent = base::baseenv()",
-      "))",
-      ""
-    ), collapse = "\n")
+
+    code <- script$render(variable_name, result_name, file_read_lines = file_read_lines, preamble_lines = preamble)
     if (nchar(code, type = "bytes") > maximum_generated_code_bytes) {
       abort("runtime_error", "The generated R cleaning code is too large")
     }

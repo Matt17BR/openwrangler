@@ -6,11 +6,13 @@ local({
   assert_sum_helpers <- function(code, needed) {
     lines <- strsplit(code, "\n", fixed = TRUE)[[1L]]
     for (name in helper_names) {
-      header <- sprintf("  %s <-", name)
-      assert_identical(sum(lines == header), as.integer(needed), paste("wrong exact-sum dependency count for", name))
+      header <- sprintf("    %s <- function", name)
+      assert_identical(sum(startsWith(lines, header)), as.integer(needed), paste("wrong exact-sum dependency count for", name))
       if (needed) {
         helper <- get(name, environment(openwrangler_r_frame_contract$group_by_at), inherits = FALSE)
-        emitted <- paste(c(header, paste0("  ", deparse(helper, width.cutoff = 500L))), collapse = "\n")
+        body_lines <- deparse(helper, width.cutoff = 500L)
+        body_lines[[1L]] <- paste0(name, " <- ", body_lines[[1L]])
+        emitted <- paste(paste0("    ", body_lines), collapse = "\n")
         assert_identical(grepl(emitted, code, fixed = TRUE), TRUE, paste("generated Group By changed the live", name))
       }
     }
@@ -382,14 +384,14 @@ group_by_apply <- dispatch(
   list(sessionId = group_by_session_id, revision = 1L, page = page_window())
 )
 assert_identical(group_by_apply$action, "apply", "the R Group By draft did not apply")
-if (!grepl(".ow_group_by", group_by_apply$code, fixed = TRUE)) {
+if (!grepl("group_by(", group_by_apply$code, fixed = TRUE) && !grepl("group_by_summary(", group_by_apply$code, fixed = TRUE)) {
   stop("generated R Group By code omitted its native reducer", call. = FALSE)
 }
-if (!grepl("  .ow_result <- .ow_group_by(.ow_result, list(", group_by_apply$code, fixed = TRUE)) {
-  stop("generated R Group By code did not format its call across readable lines", call. = FALSE)
+if (!grepl("# Group and aggregate", group_by_apply$code, fixed = TRUE)) {
+  stop("generated R Group By code did not include its catalog step comment", call. = FALSE)
 }
-if (!grepl('list(alias = "number_sum", operation = "sum"', group_by_apply$code, fixed = TRUE)) {
-  stop("generated R Group By code did not keep the output name visible at the start of its aggregation", call. = FALSE)
+if (!grepl('alias = "number_sum"', group_by_apply$code, fixed = TRUE)) {
+  stop("generated R Group By code did not keep the output name visible in its aggregation", call. = FALSE)
 }
 assign("group_by_frame", source_environment$group_by_frame, envir = .GlobalEnv)
 eval(parse(text = group_by_apply$code), envir = .GlobalEnv)
@@ -954,7 +956,7 @@ local({
     "names(scope$group_by_cold)[1L] <- 'stale key'",
     "scope$open_wrangler_result <- 'prior result'",
     "failure <- tryCatch({eval(parse(text = bundle$code), envir = scope); NULL}, error = identity)",
-    "stopifnot(inherits(failure, 'error'), grepl('stale', conditionMessage(failure)))",
+    "stopifnot(inherits(failure, 'error'), grepl('stale|is missing', conditionMessage(failure)))",
     "stopifnot(identical(scope$open_wrangler_result, 'prior result'))",
     "})()"
   ), cold_script)

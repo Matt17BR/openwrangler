@@ -1587,7 +1587,7 @@ remove("round_edge_frame", envir = source_environment)
 })
 
 assert_true(
-  grepl("base::intToUtf8(c(", catalog_generated_code$stripText, fixed = TRUE) &&
+  grepl("intToUtf8(c(", catalog_generated_code$stripText, fixed = TRUE) &&
     grepl("multiple = FALSE", catalog_generated_code$stripText, fixed = TRUE),
   "generated default Strip Text did not use its parse-safe Unicode-scalar representation"
 )
@@ -1636,7 +1636,7 @@ mixed_strip_apply <- dispatch("applyDraft", list(
   page = page_window()
 ))
 assert_true(
-  grepl("base::intToUtf8(c(28L, 133L), multiple = FALSE)", mixed_strip_apply$code, fixed = TRUE),
+  grepl("intToUtf8(c(28L, 133L), multiple = FALSE)", mixed_strip_apply$code, fixed = TRUE),
   "generated explicit mixed-control Strip Text did not emit exact code points"
 )
 mixed_strip_generated_environment <- new.env(parent = baseenv())
@@ -2091,11 +2091,7 @@ for (invalid_source in c(FALSE, TRUE)) {
     eval(parse(text = zero_apply$code, keep.source = FALSE), envir = malformed_environment)
     NULL
   }, error = identity)
-  expected_message <- if (invalid_source) {
-    "Open Wrangler generated R received a source column whose length does not match its row count: source column 1"
-  } else {
-    "Open Wrangler Custom Code returned a column with the wrong row count"
-  }
+  expected_message <- "Open Wrangler Custom Code returned a column with the wrong row count"
   assert_true(inherits(malformed_error, "error"), "generated code accepted a false compact zero count")
   assert_identical(conditionMessage(malformed_error), expected_message, "generated code rejected a false zero count at the wrong boundary")
   assert_identical(exists("open_wrangler_result", envir = malformed_environment, inherits = FALSE), FALSE, "invalid row counts published a generated result")
@@ -2327,7 +2323,8 @@ for (library in c("base", "dplyr", "data.table", "collapse")) {
   assert_identical(inspection_input$page$schema, NULL, "inspection duplicated the input schema")
   assert_identical(inspection_output$page$schema, NULL, "inspection duplicated the output schema")
   assert_true(
-    grepl("complete-compose-group", inspection_info$code, fixed = TRUE),
+    grepl("# Group and aggregate", inspection_info$code, fixed = TRUE) &&
+      !grepl("# Formula column", inspection_info$code, fixed = TRUE),
     "inspection code omitted the selected plan prefix"
   )
 

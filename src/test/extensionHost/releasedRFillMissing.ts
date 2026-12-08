@@ -129,7 +129,7 @@ export function createReleasedRFillMissingJourney({
     const preview = testing.activeSession();
     assert.ok(preview?.metadata.draftStep?.kind === "fillMissingValues");
     const stepId = preview.metadata.draftStep.id;
-    assert.ok(/\.ow_fill_values/u.test(preview.code ?? ""), "The R preview must include generated Fill code.");
+    assert.ok(/# Fill missing values/u.test(preview.code ?? ""), "The R preview must include generated Fill code.");
     assert.ok(
       !/\b(?:pandas|polars|python)\b/iu.test(preview.code ?? ""),
       "Generated R Fill code must remain native R."
@@ -192,7 +192,10 @@ export function createReleasedRFillMissingJourney({
     });
     const applied = testing.activeSession();
     assert.ok(applied, "The applied R Fill missing values step must retain its exact session.");
-    assert.ok(/\.ow_fill_values/u.test(applied.code ?? ""), "The applied R step must include generated Fill code.");
+    assert.ok(
+      /# Fill missing values/u.test(applied.code ?? ""),
+      "The applied R step must include generated Fill code."
+    );
 
     await app.getByRole("button", { name: "Undo", exact: true }).click();
     const undoState = (): Record<string, unknown> => {

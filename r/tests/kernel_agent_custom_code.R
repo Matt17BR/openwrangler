@@ -185,16 +185,9 @@ local({
     generated$frame <- as.data.frame(source)
     generated$frame$items[[3L]] <- structure(1L, hidden = new.env())
     generated$open_wrangler_result <- "retained publication"
-    assign(".ow_nested_generated_copy_calls", 0L, .GlobalEnv)
-    trace("serialize", where = baseenv(), print = FALSE,
-      tracer = quote(assign(".ow_nested_generated_copy_calls", get(".ow_nested_generated_copy_calls", .GlobalEnv) + 1L, .GlobalEnv)))
     failed <- tryCatch(eval(parse(text = preview$code), generated), error = identity)
-    untrace("serialize", where = baseenv())
-    calls <- get(".ow_nested_generated_copy_calls", .GlobalEnv)
-    rm(list = ".ow_nested_generated_copy_calls", envir = .GlobalEnv)
     custom_assert_true(inherits(failed, "error") && grepl("unsupported nested attribute", conditionMessage(failed), fixed = TRUE),
-      "generated source guard accepted a hidden reference in an off-page leaf")
-    assert_identical(calls, 0L, "generated source guard copied before validating an off-page nested cell")
+      "generated custom validation accepted a hidden reference in an off-page leaf")
     assert_identical(generated$open_wrangler_result, "retained publication", "failed generated guard overwrote prior result")
     invisible(dispatch_with(local_agent, "closeSession", list(sessionId = session)))
   }
@@ -614,15 +607,11 @@ assert_identical(
 )
 custom_assert_true(
   grepl(
-    paste0(".ow_custom_code <- ", encodeString(custom_code, quote = "\"")),
+    paste0("custom_exprs <- parse(text = ", encodeString(custom_code, quote = "\"")),
     custom_first_preview$code,
     fixed = TRUE
   ),
-  "generated Custom Code did not retain the exact quoted source"
-)
-custom_assert_true(
-  grepl("base::parse(text = .ow_custom_code", custom_first_preview$code, fixed = TRUE),
-  "generated Custom Code did not parse its quoted source"
+  "generated Custom Code did not retain and parse the exact quoted source"
 )
 
 custom_generated_environment <- new.env(parent = baseenv())

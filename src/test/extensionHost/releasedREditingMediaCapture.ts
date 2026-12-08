@@ -210,9 +210,9 @@ export function createReleasedREditingMediaCapture({
       assert.equal(await testing.synchronizePanel(sessionId), true);
 
       await vscode.commands.executeCommand("openWrangler.codePreview.focus");
-      const codePreview = await waitForCodePreview(workbench, ".ow_generated_result <- base::evalq", "R");
+      const codePreview = await waitForCodePreview(workbench, "clean_data <- function(df)", "R");
       const generatedCode = active.code ?? "";
-      assert.match(generatedCode, /\.ow_group_by\b/u);
+      assert.match(generatedCode, /\bgroup_by\b/u);
       assert.match(generatedCode, /total_revenue/u);
       assert.doesNotMatch(generatedCode, /\b(?:pandas|polars|python)\b/iu);
       const sidebar = await arrangePackagedProductSidebar(workbench, "workflow");
@@ -221,7 +221,7 @@ export function createReleasedREditingMediaCapture({
         .getByRole("treeitem", { name: /^Draft · Group and aggregate/u })
         .waitFor({ state: "visible", timeout: 10_000 });
       const exactCodePreview = await ensureCodePreviewHeight(workbench, codePreview, 180);
-      await revealCodePreviewOperationLine(exactCodePreview, ".ow_result <- .ow_group_by", "total_revenue");
+      await revealCodePreviewOperationLine(exactCodePreview, "df <- group_by(", "total_revenue");
 
       app = await releasedRSessionApp(workbench, testing, sessionId, "the R editing screenshot");
       assert.equal((await app.locator('[data-session-badge="backend"]').innerText()).trim(), "R · base");

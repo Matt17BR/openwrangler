@@ -1864,7 +1864,7 @@ openwrangler_r_frame_contract <- local({
           base::attr(columns[[i]], "names") <- metadata$element_names[[i]]
         }
       }
-      base::attributes(columns) <- base::list(names = metadata$names, class = metadata$class, row.names = metadata$row.names)
+      base::attributes(columns) <- base::list(names = metadata$names, row.names = metadata$row.names, class = metadata$class)
     }
     columns
   }
@@ -5614,13 +5614,9 @@ openwrangler_r_frame_contract <- local({
         data.table::setattr(.subset2(result, storage_length(result)), "names", cloned_element_names)
       }
     } else {
-      frame_attributes <- attributes(result)
-      frame_attributes[["row.names"]] <- .row_names_info(result, type = 0L)
       columns <- unclass(result)
       columns[[storage_length(columns) + 1L]] <- .subset2(columns, position)
-      frame_attributes[["names"]] <- c(frame_names, new_name)
-      attributes(columns) <- frame_attributes
-      result <- columns
+      result <- structure(columns, names = c(frame_names, new_name), row.names = .row_names_info(result, type = 0L), class = class(result))
     }
     result
   }
@@ -5668,12 +5664,9 @@ openwrangler_r_frame_contract <- local({
     } else if (identical(frame_flavor(result), "r.data.table")) {
       data.table::set(result, j = new_name, value = values)
     } else {
-      frame_attributes <- attributes(result)
-      frame_attributes[["row.names"]] <- .row_names_info(result, type = 0L)
       columns <- unclass(result)
       columns[[storage_length(columns)]] <- values
-      attributes(columns) <- frame_attributes
-      result <- columns
+      result <- structure(columns, names = names(result), row.names = .row_names_info(result, type = 0L), class = class(result))
     }
     list(frame = result, filter = filter,
       nullable = is.null(arms$trueValue) || is.null(arms$falseValue) || (!nullary && is.null(arms$missingValue)))
@@ -5708,12 +5701,9 @@ openwrangler_r_frame_contract <- local({
     } else if (identical(frame_flavor(result), "r.data.table")) {
       data.table::set(result, j = new_name, value = ranks)
     } else {
-      frame_attributes <- attributes(result)
-      frame_attributes[["row.names"]] <- .row_names_info(result, type = 0L)
       columns <- unclass(result)
       columns[[storage_length(columns)]] <- ranks
-      attributes(columns) <- frame_attributes
-      result <- columns
+      result <- structure(columns, names = names(result), row.names = .row_names_info(result, type = 0L), class = class(result))
     }
     result
   }
@@ -11137,12 +11127,9 @@ openwrangler_r_frame_contract <- local({
     } else if (identical(resolved$inspected$flavor, "r.data.table")) {
       data.table::set(result, j = new_name, value = flags)
     } else {
-      frame_attributes <- attributes(result)
-      frame_attributes[["row.names"]] <- .row_names_info(result, type = 0L)
       columns <- unclass(result)
       columns[[storage_length(columns)]] <- flags
-      attributes(columns) <- frame_attributes
-      result <- columns
+      result <- structure(columns, names = names(result), row.names = .row_names_info(result, type = 0L), class = class(result))
     }
     result
   }

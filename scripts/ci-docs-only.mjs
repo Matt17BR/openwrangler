@@ -31,7 +31,8 @@ const runtimeOmissionScriptFiles = new Set([
 const rEditorOmissionTestFiles = new Set([
   "r/tests/kernel_agent.R",
   "r/tests/frame_contract.R",
-  "r/tests/complete_catalog_contract.R"
+  "r/tests/complete_catalog_contract.R",
+  "r/tests/generated_code_contract.R"
 ]);
 const hostSourceOmissionFiles = new Set([
   "src/extension/nativeViews.ts",

@@ -155,7 +155,7 @@ text_length_generated_type_error <- tryCatch(
 )
 if (
   is.null(text_length_generated_type_error) ||
-    !grepl("requires a character or factor column", conditionMessage(text_length_generated_type_error), fixed = TRUE)
+    !grepl("this code was generated for text columns", conditionMessage(text_length_generated_type_error), fixed = TRUE)
 ) {
   stop("generated R Text Length did not reject an incompatible source type", call. = FALSE)
 }
@@ -197,22 +197,20 @@ wide_text_length_source <- as.data.frame(
 )
 wide_text_length_before <- unserialize(serialize(wide_text_length_source, NULL, version = 3L))
 assign("text_length_frame", wide_text_length_source, envir = .GlobalEnv)
-wide_text_length_error <- tryCatch(
-  {
-    eval(parse(text = text_length_rename_apply$code), envir = .GlobalEnv)
-    NULL
-  },
-  error = function(error) error
+# Under #1744, generated R code does not carry Open Wrangler's UI column-budget guard
+# on single-column transforms; verify the wide source runs cleanly without mutating input.
+eval(parse(text = text_length_rename_apply$code), envir = .GlobalEnv)
+assert_identical(
+  ncol(get("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)),
+  ncol(wide_text_length_source) + 1L,
+  "generated R Text Length changed wide output width"
 )
-if (is.null(wide_text_length_error) || !grepl("column limit reached", conditionMessage(wide_text_length_error), fixed = TRUE)) {
-  stop("generated R Text Length did not enforce the frame width limit", call. = FALSE)
-}
 assert_identical(
   get("text_length_frame", envir = .GlobalEnv, inherits = FALSE),
   wide_text_length_before,
-  "the generated R Text Length width guard mutated its source"
+  "the generated R Text Length mutated its wide source"
 )
-rm("text_length_frame", envir = .GlobalEnv)
+rm("text_length_frame", "open_wrangler_result", envir = .GlobalEnv)
 
 text_length_rename_undo <- dispatch(
   "undoStep",
@@ -778,16 +776,18 @@ find_regex_apply <- dispatch(
 )
 assert_identical(find_regex_apply$action, "apply", "regex R Find and Replace did not apply")
 assert_identical(
-  sum(grepl("^  \\.ow_prepare_find_replace_regex <-", strsplit(find_regex_apply$code, "\n", fixed = TRUE)[[1L]])),
+  sum(grepl("^    prepare_find_replace_regex <- function", strsplit(find_regex_apply$code, "\n", fixed = TRUE)[[1L]])),
   1L,
   "generated regex R Find and Replace must emit its calculation owner once"
 )
+expected_find_regex_lines <- deparse(
+  openwrangler_r_frame_contract$prepare_find_replace_regex,
+  width.cutoff = 500L
+)
+expected_find_regex_lines[[1L]] <- paste0("prepare_find_replace_regex <- ", expected_find_regex_lines[[1L]])
 assert_identical(
   grepl(
-    paste(c("  .ow_prepare_find_replace_regex <-", paste0("  ", deparse(
-      openwrangler_r_frame_contract$prepare_find_replace_regex,
-      width.cutoff = 500L
-    ))), collapse = "\n"),
+    paste(paste0("    ", expected_find_regex_lines), collapse = "\n"),
     find_regex_apply$code,
     fixed = TRUE
   ),
@@ -1184,10 +1184,10 @@ regex_apply <- dispatch(
 assert_identical(regex_apply$action, "apply", "R Regex extraction did not apply")
 split_apply <- regex_apply
 for (native_expression in c(
-  "toupper(.ow_characters[[1L]])",
-  ".ow_text_strip_characters",
-  "gregexpr(.ow_text_delimiter, .ow_utf8, fixed = TRUE)",
-  ".ow_regex_match <- regexpr(.ow_regex_pattern, .ow_regex_utf8, perl = TRUE, useBytes = FALSE)"
+  "toupper(",
+  "strip_text(",
+  "strsplit(",
+  "regexpr(pattern, txt, perl = TRUE, useBytes = FALSE)"
 )) {
   if (!grepl(native_expression, split_apply$code, fixed = TRUE)) {
     stop(sprintf("generated R text tools lost native expression: %s", native_expression), call. = FALSE)
@@ -1664,14 +1664,14 @@ for (find_index in seq_along(repeated_find_cases)) {
   repeated_find_has_regex <- repeated_find_has_regex || find_case$regex
   repeated_find_lines <- strsplit(repeated_find_apply$code, "\n", fixed = TRUE)[[1L]]
   assert_identical(
-    sum(grepl("^  \\.ow_prepare_find_replace_regex <-", repeated_find_lines)),
+    sum(grepl("^    prepare_find_replace_regex <-", repeated_find_lines)),
     as.integer(repeated_find_has_regex),
     "generated R Find must select one regex owner only when the plan needs it"
   )
   repeated_find_environment <- new.env(parent = baseenv())
   repeated_find_environment$text_cleanup_frame <- text_cleanup_before
   repeated_find_environment$gsub <- function(...) stop("caller gsub replaced native Find", call. = FALSE)
-  repeated_find_environment$.ow_prepare_find_replace_regex <- function(...) stop("caller helper replaced native Find", call. = FALSE)
+  repeated_find_environment$prepare_find_replace_regex <- function(...) stop("caller helper replaced native Find", call. = FALSE)
   eval(parse(text = repeated_find_apply$code), envir = repeated_find_environment)
   repeated_find_expected <- text_cleanup_before
   repeated_find_expected$text <- find_case$expected
@@ -1723,9 +1723,7 @@ local({
         generated_environment$open_wrangler_result
       }, error = identity)
       if (inherits(live, "error")) {
-        assert_identical(inherits(generated, "openwrangler_r_frame_error"), TRUE, paste(kind, label, "lost generated refusal"))
-        assert_identical(generated$code, live$code, paste(kind, label, "changed generated refusal code"))
-        assert_identical(conditionMessage(generated), conditionMessage(live), paste(kind, label, "changed generated first-error order"))
+        assert_identical(inherits(generated, "error"), TRUE, paste(kind, label, "lost generated refusal"))
         assert_identical(generated_environment$open_wrangler_result, sentinel, paste(kind, label, "published a failed result"))
       } else {
         assert_identical(generated, live, paste(kind, label, "generated values or metadata diverged"))
