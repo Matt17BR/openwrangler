@@ -17,6 +17,8 @@ describe("Convert Type contract", () => {
     expect(convertTypeTargets("string")).toEqual(["string", "integer", "float", "boolean", "date", "datetime"]);
     expect(convertTypeTargets("decimal")).toEqual(["string", "integer", "float", "boolean"]);
     expect(convertTypeTargets("datetime")).toEqual(["string", "date", "datetime"]);
-    expect(convertTypeTargets("duration")).toEqual([]);
+    expect(convertTypeTargets("duration")).toEqual(["string"]);
+    expect(convertTypeTargets("list")).toEqual([]);
+    expect(convertTypeTargets("struct")).toEqual([]);
   });
 });

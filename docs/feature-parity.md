@@ -246,7 +246,8 @@ Clone the column first to keep its text values, then convert the clone.
 
 Convert Type offers the same targets in every editing engine. Text, Integer, Float, Decimal and Boolean columns
 convert to Text, Integer, Float or Boolean. Text, Date and Datetime columns convert to Date or Datetime, and Date and
-Datetime columns also convert to Text. Other types, such as Duration, List and Struct, aren't offered. Text parsing
+Datetime columns also convert to Text. Duration columns convert to Text using the shared `timedelta` format (with nine
+fractional digits for sub-microsecond nanoseconds). Other types, such as List and Struct, aren't offered. Text parsing
 trims spaces, tabs and line breaks, then accepts only plain decimal integers, decimal or scientific numbers, and
 `true` or `false` in any letter case. Anything else becomes missing, as do numbers outside the target's range and
 non-finite floats. Integer targets truncate toward zero, and Boolean targets treat zero as false. R converts Text,

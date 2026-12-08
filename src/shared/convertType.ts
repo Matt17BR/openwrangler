@@ -6,7 +6,7 @@ const numberSources: readonly ColumnType[] = ["string", "integer", "float", "dec
 const calendarSources: readonly ColumnType[] = ["string", "date", "datetime"];
 
 export const CONVERT_TYPE_SOURCES: ReadonlyMap<ConvertTypeTarget, ReadonlySet<ColumnType>> = new Map([
-  ["string", new Set<ColumnType>([...numberSources, "date", "datetime"])],
+  ["string", new Set<ColumnType>([...numberSources, "date", "datetime", "duration"])],
   ["integer", new Set(numberSources)],
   ["float", new Set(numberSources)],
   ["boolean", new Set(numberSources)],

@@ -178,9 +178,11 @@ def _step_family_requirements(step: Mapping[str, Any]) -> dict[str, tuple[str, A
     elif kind in {"roundNumber", "floorNumber", "ceilNumber", "minMaxScale", "denseRank", "formatDatetime"}:
         require(params.get("column"))
     elif kind == "castColumn":
-        if params["dtype"] in {"integer", "float", "boolean", "date", "datetime"}:
-            col = params.get("column")
-            family, _ = _ref_family(col)
+        col = params.get("column")
+        family, _ = _ref_family(col)
+        if params["dtype"] in {"integer", "float", "boolean", "date", "datetime"} or (
+            params["dtype"] == "string" and family == "duration"
+        ):
             if (
                 family == "datetime"
                 and params["dtype"] in {"date", "datetime"}
@@ -2394,6 +2396,12 @@ def _compile_cast_column(script: GeneratedScript, params: Mapping[str, Any]) -> 
     expr = _col_expr(script, column)
 
     if target == "string":
+        if family == "duration":
+            _add_duration_to_text_helper(script)
+            return [
+                f"df = df.with_columns(duration_to_text({expr}, df.collect_schema()[{column!r}].time_unit)"
+                f".alias({column!r}))"
+            ]
         return [f"df = df.with_columns({expr}.cast(pl.String, strict=False))"]
 
     if target == "datetime" and "inputFormat" in params:
@@ -3697,6 +3705,47 @@ def _add_format_duration_helper(script: GeneratedScript) -> None:
             "            digits += 3",
             "        text += '.' + str(frac * 10**digits // scale).rjust(digits, '0')",
             "    return f\"{days} day{'' if abs(days) == 1 else 's'}, {text}\" if days else text",
+        ],
+    )
+
+
+def _add_duration_to_text_helper(script: GeneratedScript) -> None:
+    script.add_import("import polars as pl")
+    script.add_helper(
+        "duration_to_text",
+        [
+            "def duration_to_text(expr, time_unit):",
+            '    """Format a Polars Duration expression as Python timedelta text."""',
+            "    scale = {'ms': 1_000, 'us': 1_000_000, 'ns': 1_000_000_000}[time_unit]",
+            "    ticks = expr.cast(pl.Int64)",
+            "    days = ticks // (86_400 * scale)",
+            "    rem = ticks % (86_400 * scale)",
+            "    secs = rem // scale",
+            "    frac = rem % scale",
+            "    pad = lambda value, width: value.cast(pl.String).str.zfill(width)",
+            "    if scale == 1_000:",
+            "        frac_text = pad(frac * 1_000, 6)",
+            "    elif scale == 1_000_000:",
+            "        frac_text = pad(frac, 6)",
+            "    else:",
+            "        frac_text = pl.when(frac % 1_000 == 0).then(pad(frac // 1_000, 6)).otherwise(pad(frac, 9))",
+            "    day_text = (",
+            "        pl.when(days == 0)",
+            "        .then(pl.lit(''))",
+            (
+                "        .otherwise(pl.format('{} {}, ', days, "
+                "pl.when(days.abs() == 1).then(pl.lit('day')).otherwise(pl.lit('days'))))"
+            ),
+            "    )",
+            "    return pl.concat_str(",
+            "        day_text,",
+            "        (secs // 3_600).cast(pl.String),",
+            "        pl.lit(':'),",
+            "        pad(secs // 60 % 60, 2),",
+            "        pl.lit(':'),",
+            "        pad(secs % 60, 2),",
+            "        pl.when(frac == 0).then(pl.lit('')).otherwise(pl.lit('.') + frac_text),",
+            "    )",
         ],
     )
 

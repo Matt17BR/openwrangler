@@ -1,6 +1,6 @@
 {
   "targets": {
-    "string": ["string", "integer", "float", "decimal", "boolean", "date", "datetime"],
+    "string": ["string", "integer", "float", "decimal", "boolean", "date", "datetime", "duration"],
     "integer": ["string", "integer", "float", "decimal", "boolean"],
     "float": ["string", "integer", "float", "decimal", "boolean"],
     "boolean": ["string", "integer", "float", "decimal", "boolean"],
@@ -113,6 +113,12 @@
       "target": "float",
       "values": [true, false, null],
       "expected": [1.0, 0.0, null]
+    },
+    {
+      "source": "duration",
+      "target": "string",
+      "values": [3600, -1, 0, 93784.5, null],
+      "expected": ["1:00:00", "-1 day, 23:59:59", "0:00:00", "1 day, 2:03:04.500000", null]
     }
   ]
 }

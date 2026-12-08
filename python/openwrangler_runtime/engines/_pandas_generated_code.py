@@ -637,7 +637,9 @@ def _step_family_requirements(step: Mapping[str, Any]) -> dict[str, tuple[str, A
     elif kind in {"roundNumber", "floorNumber", "ceilNumber", "minMaxScale", "denseRank", "formatDatetime"}:
         require(params.get("column"))
     elif kind == "castColumn":
-        if "inputFormat" not in params and params["dtype"] in {"date", "datetime"}:
+        if ("inputFormat" not in params and params["dtype"] in {"date", "datetime"}) or (
+            params["dtype"] == "string" and _ref_family(params.get("column"))[0] == "duration"
+        ):
             require(params.get("column"))
     elif kind == "formula":
         require(params.get("leftColumn"))
@@ -2060,6 +2062,9 @@ def _compile_cast_column(
         return [_assign_in_place(ref, "castColumn", expr, positional=positional)]
 
     if dtype == "string":
+        if _ref_family(ref)[0] == "duration":
+            _add_duration_to_text_helper(script)
+            return [_assign_in_place(ref, "castColumn", f"duration_to_text({raw_expr})", positional=positional)]
         expr = _string_series_expr(script, ref, "castColumn", positional=positional)
         return [_assign_in_place(ref, "castColumn", expr, positional=positional)]
 
@@ -4099,6 +4104,54 @@ def _add_one_hot_duration_label_helper(script: GeneratedScript) -> None:
             "            digits += 3",
             "        text += '.' + str(frac * 10**digits // scale).rjust(digits, '0')",
             "    return f\"{days} day{'' if abs(days) == 1 else 's'}, {text}\" if days else text",
+        ],
+    )
+
+
+def _add_duration_to_text_helper(script: GeneratedScript) -> None:
+    script.add_import("from datetime import timedelta")
+    script.add_import("import numpy as np")
+    script.add_import("import pandas as pd")
+    script.add_helper(
+        "duration_to_text",
+        [
+            "def duration_to_text(series):",
+            '    """Format duration values as Python timedelta text, adding nanoseconds when needed."""',
+            "    scales = {",
+            "        'W': (604800, 1), 'D': (86400, 1), 'h': (3600, 1), 'm': (60, 1), 's': (1, 1),",
+            "        'ms': (1, 1_000), 'us': (1, 1_000_000), 'ns': (1, 1_000_000_000),",
+            "    }",
+            "    out = []",
+            "    for value in series.tolist():",
+            "        if pd.isna(value):",
+            "            out.append(None)",
+            "            continue",
+            "        if isinstance(value, pd.Timedelta):",
+            "            value = value.asm8",
+            "        if isinstance(value, timedelta):",
+            (
+                "            ticks, scale = (value.days * 86400 + value.seconds) * 1_000_000 "
+                "+ value.microseconds, 1_000_000"
+            ),
+            "        elif isinstance(value, np.timedelta64):",
+            "            unit, mult = np.datetime_data(value.dtype)",
+            "            factor, scale = scales[unit]",
+            "            ticks = int(value.view(np.int64)) * mult * factor",
+            "        else:",
+            "            out.append(str(value))",
+            "            continue",
+            "        days, rem = divmod(ticks, 86_400 * scale)",
+            "        secs, frac = divmod(rem, scale)",
+            "        mins, sec = divmod(secs, 60)",
+            "        hr, mn = divmod(mins, 60)",
+            "        text = f'{hr}:{mn:02d}:{sec:02d}'",
+            "        if frac:",
+            "            digits = 6",
+            "            while frac * 10**digits % scale:",
+            "                digits += 3",
+            "            text += '.' + str(frac * 10**digits // scale).rjust(digits, '0')",
+            "        out.append(f\"{days} day{'' if abs(days) == 1 else 's'}, {text}\" if days else text)",
+            "    return pd.Series(out, index=series.index, name=series.name, dtype='string')",
         ],
     )
 

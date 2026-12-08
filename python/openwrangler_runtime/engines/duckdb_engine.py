@@ -1723,6 +1723,9 @@ class DuckDBEngine(DataFrameEngine):
                     ),
                 )
             if params["dtype"] == "string":
+                raw_type = str(frame.types[self._columns(frame).index(column)])
+                if raw_type == "INTERVAL":
+                    return self._assign(frame, column, _duckdb_interval_text(_quote_ident(column)))
                 return self._assign(frame, column, f"try_cast({_quote_ident(column)} AS {target_type})")
             raw_type = str(frame.types[self._columns(frame).index(column)])
             try:

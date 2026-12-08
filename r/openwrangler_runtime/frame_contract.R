@@ -9314,6 +9314,8 @@ openwrangler_r_frame_contract <- local({
       format_iso_datetime(column, "UTC", utc_suffix = TRUE)
     } else if (identical(kind, "clock_datetime")) {
       clock_display(column)
+    } else if (identical(kind, "difftime")) {
+      display_difftime_values(unclass(column), semantics$units, label)
     } else {
       abort("internal-error", "castColumn encountered an unknown R source kind")
     }
@@ -9434,7 +9436,7 @@ openwrangler_r_frame_contract <- local({
     source_kind <- semantics$kind
     supported_sources <- switch(
       dtype,
-      string = union(cast_number_sources, cast_calendar_sources),
+      string = c(union(cast_number_sources, cast_calendar_sources), "difftime"),
       integer = cast_number_sources,
       float = cast_number_sources,
       boolean = cast_number_sources,

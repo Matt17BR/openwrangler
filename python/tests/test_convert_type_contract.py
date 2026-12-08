@@ -29,6 +29,7 @@ _DUCKDB_TYPES = {
     "float": "DOUBLE",
     "decimal": "DECIMAL(10, 2)",
     "boolean": "BOOLEAN",
+    "duration": "INTERVAL",
 }
 
 
@@ -37,6 +38,8 @@ def _values(case: dict[str, Any]) -> list[Any]:
         return [None if value is None else _SPECIAL_FLOATS.get(value, value) for value in case["values"]]
     if case["source"] == "decimal":
         return [None if value is None else Decimal(value) for value in case["values"]]
+    if case["source"] == "duration":
+        return [None if value is None else timedelta(seconds=value) for value in case["values"]]
     return list(case["values"])
 
 
@@ -48,13 +51,28 @@ def _pandas_frames(case: dict[str, Any]) -> list[pd.DataFrame]:
         "float": ["float64"],
         "decimal": [object, pd.ArrowDtype(pa.decimal128(10, 2))],
         "boolean": ["boolean"],
+        "duration": ["timedelta64[ns]", "timedelta64[us]", pd.ArrowDtype(pa.duration("us")), object],
     }
     if case["source"] == "float":
         values = [math.nan if value is None else value for value in values]
+    if case["source"] == "duration":
+        frames: list[pd.DataFrame] = []
+        for dtype in dtypes["duration"]:
+            items = (
+                values if dtype is object else [pd.NaT if value is None else pd.Timedelta(value) for value in values]
+            )
+            frames.append(pd.Series(items, dtype=dtype).to_frame("value"))
+        return frames
     return [pd.Series(values, dtype=dtype).to_frame("value") for dtype in dtypes[case["source"]]]
 
 
 def _polars_frames(case: dict[str, Any]) -> list[pl.DataFrame | pl.LazyFrame]:
+    if case["source"] == "duration":
+        frames: list[pl.DataFrame | pl.LazyFrame] = []
+        for unit in ("ms", "us", "ns"):
+            frame = pl.DataFrame({"value": pl.Series(_values(case), dtype=pl.Duration(unit))})
+            frames.extend([frame, frame.lazy()])
+        return frames
     dtype = {
         "string": pl.String,
         "integer": pl.Int64,
@@ -70,6 +88,9 @@ def _duckdb_literal(value: Any, source: str) -> str:
     sql_type = _DUCKDB_TYPES[source]
     if value is None:
         return f"NULL::{sql_type}"
+    if source == "duration":
+        total_us = (value.days * 86_400 + value.seconds) * 1_000_000 + value.microseconds
+        return f"INTERVAL ({total_us}) MICROSECOND"
     if isinstance(value, bool):
         return f"{str(value).lower()}::{sql_type}"
     text = repr(value) if isinstance(value, float) else str(value)
@@ -202,3 +223,24 @@ def test_binding_refuses_every_pair_outside_the_shared_contract() -> None:
                 with pytest.raises(ColumnBindingError, match=message.replace(".", r"\.")):
                     bind_step(operation, schema, lineage)
         engine.close()
+
+
+def test_duration_to_text_keeps_nanosecond_precision_in_pandas_and_polars() -> None:
+    expected = ["1:00:00", "0:00:00.000000500", None]
+    pd_engine = PandasEngine()
+    for dtype in ("timedelta64[ns]", pd.ArrowDtype(pa.duration("ns"))):
+        frame = pd.DataFrame(
+            {"value": pd.Series([pd.Timedelta(hours=1), pd.Timedelta(nanoseconds=500), pd.NaT], dtype=dtype)}
+        )
+        operation = _bound(pd_engine, frame, "string")
+        assert _column(pd_engine, pd_engine.apply_transform(frame, operation)) == expected
+        assert _column(pd_engine, _generated(pd_engine, frame, operation)) == expected
+
+    pl_engine = PolarsEngine()
+    pl_frame = pl.DataFrame(
+        {"value": pl.Series([3_600_000_000_000, 500, None], dtype=pl.Int64).cast(pl.Duration("ns"))}
+    )
+    for source in (pl_frame, pl_frame.lazy()):
+        operation = _bound(pl_engine, source, "string")
+        assert _column(pl_engine, pl_engine.apply_transform(source, operation)) == expected
+        assert _column(pl_engine, _generated(pl_engine, source, operation)) == expected
