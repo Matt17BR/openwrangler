@@ -1597,7 +1597,7 @@ def test_pandas_by_example_emits_string_conversion_only_when_used(kind: str) -> 
         lineage,
     )
     code = engine.compile_plan([operation])
-    assert ("def _open_wrangler_string_values(" in code) == (kind in {"nested-datetime", "concat"})
+    assert "def string_values(" not in code
     namespace: dict[str, Any] = {}
     exec(code, namespace, namespace)
     result = engine.apply_transform(frame, operation)
@@ -1663,7 +1663,7 @@ def test_by_example_is_native_and_generated_code_matches(engine_and_frame):
     assert [row["month"] for row in records(transformed)] == ["01/2024", "02/2024", "03/2024", "02/2024"]
     assert records(transformed)[0]["score"] == pytest.approx(3.2)
     if isinstance(engine, PandasEngine):
-        assert "def _open_wrangler_nullable_string_copy(" in engine.compile_plan(plan)
+        assert "_open_wrangler_" not in engine.compile_plan(plan)
     assert_semantically_equal(transformed, execute_generated(engine, frame, plan))
 
 

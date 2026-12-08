@@ -2276,11 +2276,9 @@ def test_pandas_sparse_duration_used_fill_refuses_before_native_conversion(monke
         with pytest.raises((EngineError, ValueError)):
             operation()
 
-    from openwrangler_runtime.engines.pandas_engine import (
-        _generated_pandas_dictionary_helpers,
-        _generated_pandas_scalar_helpers,
-        _pandas_scalar_values,
-    )
+    from openwrangler_runtime.engines._generated_script import GeneratedScript
+    from openwrangler_runtime.engines._pandas_generated_code import _add_scalar_values_helper
+    from openwrangler_runtime.engines.pandas_engine import _pandas_scalar_values
 
     class ZeroUnitMetadata:
         dtype = pd.SparseDtype(np.dtype("timedelta64[0s]"), np.timedelta64("NaT", "s"))
@@ -2290,11 +2288,13 @@ def test_pandas_sparse_duration_used_fill_refuses_before_native_conversion(monke
             pytest.fail("zero-unit validation accessed native data")
 
     metadata_helpers: dict[str, Any] = {"pd": pd, "np": np}
+    script = GeneratedScript()
+    _add_scalar_values_helper(script)
     exec(
-        "\n".join([*_generated_pandas_dictionary_helpers(include_rows=False), *_generated_pandas_scalar_helpers()]),
+        "\n".join([*script.imports, *(line for lines in script.helpers.values() for line in lines)]),
         metadata_helpers,
     )
-    for prepare in (_pandas_scalar_values, metadata_helpers["_open_wrangler_scalar_values"]):
+    for prepare in (_pandas_scalar_values, metadata_helpers["scalar_values"]):
         with pytest.raises((EngineError, ValueError)):
             prepare(ZeroUnitMetadata())
     pd.testing.assert_frame_equal(source, before, check_exact=True)
@@ -3054,7 +3054,7 @@ def test_known_arrow_scalar_noop_fill_and_by_example_copy_keep_storage(family: s
             output = actual["copy" if kind == "byExample" else "value"]
             assert output.array.__arrow_array__().equals(cast(Any, source["value"].array).__arrow_array__())
         if kind == "byExample":
-            assert "def _open_wrangler_scalar_values" not in code
+            assert "def text_key(" not in code
 
 
 @pytest.mark.parametrize("kind", ["upperText", "byExample"])
@@ -3081,7 +3081,7 @@ def test_arrow_uuid_text_uses_canonical_strings_and_preserves_source(kind: str) 
         ]
         assert actual["value"].array.__arrow_array__().equals(cast(Any, source["value"].array).__arrow_array__())
         pd.testing.assert_index_equal(actual.index, source.index)
-    assert code.count("def _open_wrangler_scalar_values(") == 1
+    assert code.count("def scalar_values(") == 1
 
 
 @pytest.mark.parametrize("family", ["bool8", "uuid"])
@@ -3236,7 +3236,7 @@ def test_object_uuid_sort_duplicates_and_copy_keep_physical_values() -> None:
     for actual in (live, namespace["clean_data"](source)):
         pd.testing.assert_frame_equal(actual, source.iloc[[0, 5, 4, 3]])
         assert actual["value"].iloc[1] is identifier and actual.attrs == source.attrs
-    assert code.count("def _open_wrangler_scalar_values(") == 1
+    assert code.count("def text_key(") == 1
     copy = bind_step(
         validate_step(
             {
@@ -3254,7 +3254,7 @@ def test_object_uuid_sort_duplicates_and_copy_keep_physical_values() -> None:
     )
     code = engine.compile_plan([copy])
     exec(code, namespace)
-    assert "def _open_wrangler_scalar_values" not in code
+    assert "def text_key(" not in code
     for actual in (engine.apply_transform(source, copy), namespace["clean_data"](source)):
         assert all(value is expected for value, expected in zip(actual["copy"].array, values, strict=True))
 

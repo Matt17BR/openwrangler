@@ -191,7 +191,7 @@ def test_pandas_group_sum_generated_helper_is_local_selected_once_and_reusable()
         schema,
         lineage,
     )
-    helper_name = "_open_wrangler_native_int64_sum_is_safe"
+    helper_name = "native_int64_sum_is_safe"
     repeated = {**operation, "id": "repeat-sum-again"}
     code = engine.compile_plan([operation, repeated])
     module = ast.parse(code)

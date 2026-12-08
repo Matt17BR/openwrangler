@@ -1288,11 +1288,16 @@ def test_pandas_object_string_profiles_avoid_scalar_fallbacks(
     monkeypatch.setattr(pandas_engine_module, scalar_owner, reject_scalar_fallback)
     assert engine.summaries(source) == expected
     assert engine.missing_count(source, 0) == 0
+    from openwrangler_runtime.engines._generated_script import GeneratedScript
+    from openwrangler_runtime.engines._pandas_generated_code import _add_numeric_key_helper
+
     helpers: dict[str, Any] = {"np": np, "pd": pd}
-    exec("\n".join(pandas_engine_module._generated_pandas_numeric_key_helpers()), helpers)
-    helpers["_open_wrangler_numeric_key_value"] = reject_scalar_fallback
+    script = GeneratedScript()
+    _add_numeric_key_helper(script)
+    exec("\n".join([*script.imports, *(line for lines in script.helpers.values() for line in lines)]), helpers)
+    helpers["numeric_key_value"] = reject_scalar_fallback
     series = source["value"]
-    assert helpers["_open_wrangler_numeric_key"](series) is series
+    assert helpers["numeric_key"](series) is series
     schema = engine.schema(source)
     lineage = source_lineage(schema)
     operation = bind_step(
@@ -1331,9 +1336,14 @@ def test_pandas_object_string_fast_path_does_not_skip_late_outliers(
     before = series.copy(deep=True)
     assert pandas_engine_module._missing_value_counts(series) == expected_missing
     expected = pandas_engine_module._pandas_numeric_key_value(outlier)
+    from openwrangler_runtime.engines._generated_script import GeneratedScript
+    from openwrangler_runtime.engines._pandas_generated_code import _add_numeric_key_helper
+
     namespace: dict[str, Any] = {"np": np, "pd": pd}
-    exec("\n".join(pandas_engine_module._generated_pandas_numeric_key_helpers()), namespace)
-    for keys in [pandas_engine_module._pandas_numeric_key(series), namespace["_open_wrangler_numeric_key"](series)]:
+    script = GeneratedScript()
+    _add_numeric_key_helper(script)
+    exec("\n".join([*script.imports, *(line for lines in script.helpers.values() for line in lines)]), namespace)
+    for keys in [pandas_engine_module._pandas_numeric_key(series), namespace["numeric_key"](series)]:
         assert keys.iloc[:-1].eq("ordinary").all()
         actual = keys.iloc[-1]
         if expected is outlier:

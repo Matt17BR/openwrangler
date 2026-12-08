@@ -2340,8 +2340,17 @@ def test_pandas_arrow_categorical_duration_membership_preserves_native_ticks(uni
     before = series.copy(deep=True)
     scale = {"s": 1, "ms": 1000, "us": 1_000_000, "ns": 1_000_000_000}[unit]
     seconds = [Fraction(ticks[code], scale) if code >= 0 else None for code in codes]
+    from openwrangler_runtime.engines._generated_script import GeneratedScript
+    from openwrangler_runtime.engines._pandas_generated_code import _add_compare_values_helper
+
     namespace = {"np": np, "pd": pd, "timedelta": timedelta}
-    exec("\n".join(pandas_engine._generated_pandas_numeric_filter_helpers()), namespace, namespace)
+    script = GeneratedScript()
+    _add_compare_values_helper(script)
+    exec(
+        "\n".join([*script.imports, *(line for lines in script.helpers.values() for line in lines)]),
+        namespace,
+        namespace,
+    )
     for selected in [
         [],
         [timedelta(0)],
@@ -2356,7 +2365,7 @@ def test_pandas_arrow_categorical_duration_membership_preserves_native_ticks(uni
             for value in selected
         }
         expected = pd.Series([value in exact for value in seconds], index=series.index, name=series.name, dtype=bool)
-        for helper in (pandas_engine._pandas_numeric_filter, namespace["_open_wrangler_numeric_filter"]):
+        for helper in (pandas_engine._pandas_numeric_filter, namespace["compare_values"]):
             pd.testing.assert_series_equal(helper(series, "isin", selected), expected)
     pd.testing.assert_series_equal(series, before, check_exact=True)
     assert series.cat.categories.array.__arrow_array__().cast(pa.int64()).to_pylist() == ticks
@@ -2378,8 +2387,17 @@ def test_pandas_categorical_duration_filter_fallbacks_retain_native_semantics(st
     )
     series = pd.Series(pd.Categorical(values))
     before = series.copy(deep=True)
+    from openwrangler_runtime.engines._generated_script import GeneratedScript
+    from openwrangler_runtime.engines._pandas_generated_code import _add_compare_values_helper
+
     namespace = {"np": np, "pd": pd, "timedelta": timedelta}
-    exec("\n".join(pandas_engine._generated_pandas_numeric_filter_helpers()), namespace, namespace)
+    script = GeneratedScript()
+    _add_compare_values_helper(script)
+    exec(
+        "\n".join([*script.imports, *(line for lines in script.helpers.values() for line in lines)]),
+        namespace,
+        namespace,
+    )
     for method, values in [
         ("isin", [timedelta(microseconds=1), "0 days"]),
         ("isin", [CustomDuration(microseconds=1)]),
@@ -2388,7 +2406,7 @@ def test_pandas_categorical_duration_filter_fallbacks_retain_native_semantics(st
         ("eq", [timedelta(microseconds=1)]),
     ]:
         expected = series.isin(values) if method == "isin" else series.eq(values[0])
-        for helper in (pandas_engine._pandas_numeric_filter, namespace["_open_wrangler_numeric_filter"]):
+        for helper in (pandas_engine._pandas_numeric_filter, namespace["compare_values"]):
             pd.testing.assert_series_equal(helper(series, method, values), expected)
     pd.testing.assert_series_equal(series, before)
 

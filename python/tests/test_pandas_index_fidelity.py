@@ -499,8 +499,12 @@ def test_pandas_timestamp_struct_string_and_key_consumers_refuse_minimum_in_gene
     if kind != "byExample":
         executions.append(lambda: engine.apply_transform(frame, step))
     for execute in executions:
-        with pytest.raises(ValueError, match="minimum nanosecond timestamp"):
-            execute()
+        if kind == "byExample":
+            with pytest.raises(TypeError, match="generated for text columns"):
+                execute()
+        else:
+            with pytest.raises(ValueError, match="minimum nanosecond timestamp"):
+                execute()
     assert pa.array(frame["record"]) == array
     assert frame["ordinary"].tolist() == [1, 2]
     pd.testing.assert_index_equal(frame.index, pd.Index([7, 7], name="rows"))

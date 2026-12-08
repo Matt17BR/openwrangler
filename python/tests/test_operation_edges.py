@@ -1364,12 +1364,12 @@ def test_pandas_group_fill_plan_preserves_native_keys_and_shared_helper_scope() 
         lineage = derive_lineage(lineage, runtime.schema(live), operation)
         plan.append(operation)
     code = runtime.compile_plan(plan)
-    assert code.count("def _pandas_native_missing_mask(") == 1
-    assert code.count("def _pandas_float_nan_mask(") == 1
-    namespace: dict[str, Any] = {"Any": source, "_pandas_float_nan_mask": source}
+    assert code.count("def native_missing_mask(") == 1
+    assert code.count("def float_nan_mask(") == 1
+    namespace: dict[str, Any] = {"Any": source, "float_nan_mask": source}
     exec(code, namespace)
     generated = namespace["clean_data"](source)
-    assert namespace["Any"] is namespace["_pandas_float_nan_mask"] is source
+    assert namespace["Any"] is namespace["float_nan_mask"] is source
     expected = pd.DataFrame({"key": pd.Series([2.0, -1.0, 1.0], dtype="Float64"), "count": [2, 1, 2]})
     for result in (live, generated):
         pd.testing.assert_frame_equal(result, expected)
@@ -4259,10 +4259,15 @@ def test_pandas_arrow_formula_capacity_preserves_unrelated_type_errors(
         raise original
 
     if generated:
+        from openwrangler_runtime.engines._generated_script import GeneratedScript
+        from openwrangler_runtime.engines._pandas_generated_code import _add_formula_result_helper
+
         namespace: dict[str, Any] = {}
-        exec("\n".join(pandas_engine._generated_pandas_formula_helpers()), namespace)
-        namespace["_open_wrangler_formula"] = refuse
-        formula = namespace["_open_wrangler_formula_result"]
+        script = GeneratedScript()
+        _add_formula_result_helper(script)
+        exec("\n".join([*script.imports, *(line for lines in script.helpers.values() for line in lines)]), namespace)
+        namespace["formula_op"] = refuse
+        formula = namespace["formula_result"]
     else:
         monkeypatch.setattr(pandas_engine, "_pandas_formula", refuse)
         formula = pandas_engine._pandas_formula_result
@@ -4527,19 +4532,19 @@ def test_pandas_arrow_formula_capacity_mixed_plan_keeps_by_example_and_custom_co
         lineage = derive_lineage(lineage, runtime.schema(live), operation)
         plan.append(operation)
     code = runtime.compile_plan(plan)
-    assert code.count("def _open_wrangler_formula_result(") == 1
-    assert "def _open_wrangler_modulo(" not in code
-    assert "def _open_wrangler_formula_result(" not in runtime.compile_plan([plan[2]])
+    assert code.count("def formula_result(") == 1
+    assert "def modulo_op(" not in code
+    assert "def formula_result(" not in runtime.compile_plan([plan[2]])
     namespace: dict[str, Any] = {
-        "_open_wrangler_formula_result": object(),
-        "_open_wrangler_arrow_formula_repair": frame,
+        "formula_result": object(),
+        "arrow_formula_repair": frame,
         "Any": frame,
     }
     exec(code, namespace)
-    assert namespace["_open_wrangler_arrow_formula_repair"] is frame
+    assert namespace["arrow_formula_repair"] is frame
     assert namespace["Any"] is frame
-    generated = namespace["clean_data"](namespace["_open_wrangler_arrow_formula_repair"])
-    assert namespace["_open_wrangler_arrow_formula_repair"] is frame
+    generated = namespace["clean_data"](namespace["arrow_formula_repair"])
+    assert namespace["arrow_formula_repair"] is frame
     assert namespace["Any"] is frame
     pd.testing.assert_frame_equal(generated, live)
     expected_inferred = frame["value"].astype(object)
