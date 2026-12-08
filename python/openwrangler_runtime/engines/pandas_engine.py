@@ -72,6 +72,7 @@ from .base import (
     RowAxis,
     SessionDataShape,
     SummaryColumnProjection,
+    _duration_ticks,
     _open_wrangler_replace_pattern,
     bound_column_name,
     bound_column_position,
@@ -2352,6 +2353,14 @@ class PandasEngine(DataFrameEngine):
                 if not params.get("dropOriginal", True) or position not in positions
             }
             result_columns = len(visible_positions) - (len(set(positions)) if params.get("dropOriginal", True) else 0)
+
+            def _one_hot_label(value: Any) -> str:
+                if isinstance(value, (timedelta, np.timedelta64, pd.Timedelta)):
+                    ticks = _duration_ticks(value)
+                    if ticks is not None:
+                        return duration_display(*ticks)
+                return f"{value}"
+
             encoded_parts = []
             for position, name in zip(positions, names, strict=True):
                 series = _pandas_scalar_values(df.iloc[:, position])
@@ -2361,11 +2370,16 @@ class PandasEngine(DataFrameEngine):
                     # Series, as below, because factorized datetimes are Timestamps, whose text differs.
                     codes, uniques = series.array.factorize()
                     distinct = list(pd.unique(pd.Series(uniques, copy=False)))
-                    labels = sorted(range(len(distinct)), key=lambda code: str(distinct[code]))
-                    outputs = [(code, f"{name}{separator}{distinct[code]}") for code in labels if str(distinct[code])]
+                    formatted = [_one_hot_label(item) for item in distinct]
+                    labels = sorted(range(len(distinct)), key=lambda code: formatted[code])
+                    outputs = [(code, f"{name}{separator}{formatted[code]}") for code in labels if formatted[code]]
                 else:
-                    values = sorted(pd.unique(series[series.notna()]), key=str)
-                    outputs = [(value, f"{name}{separator}{value}") for value in values if str(value)]
+                    raw_values = list(pd.unique(series[series.notna()]))
+                    paired = sorted(
+                        ((value, _one_hot_label(value)) for value in raw_values),
+                        key=lambda item: item[1],
+                    )
+                    outputs = [(value, f"{name}{separator}{text}") for value, text in paired if text]
                 result_columns += len(outputs)
                 ensure_encoded_result_fits(result_columns, "One-hot encoding")
                 # Only overlapping existing names can collide; avoid rescanning prior outputs.

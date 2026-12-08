@@ -6229,11 +6229,7 @@ openwrangler_r_frame_contract <- local({
           }
           display_datetime_values(datetime_values, semantics$timezone, label, stable_category_labels = TRUE)
         },
-        difftime = paste(
-          vapply(categories, exact_double, character(1L), USE.NAMES = FALSE),
-          semantics$units,
-          recycle0 = TRUE
-        ),
+        difftime = display_difftime_values(categories, semantics$units, label),
         abort("internal-error", "oneHotEncode received an unsupported R scalar kind")
       )
     }
