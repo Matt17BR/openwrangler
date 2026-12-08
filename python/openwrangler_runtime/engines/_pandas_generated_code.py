@@ -4124,20 +4124,24 @@ def _add_multi_label_binarize_helper(script: GeneratedScript, *, use_string_valu
     _add_is_reserved_row_id_helper(script)
     script.add_import("from collections import Counter")
     script.add_import("import pandas as pd")
-    encoded_line = (
-        "    encoded = string_values(source).fillna('').str.get_dummies(sep=delimiter)"
+    text_line = (
+        "    text = string_values(source).fillna('')"
         if use_string_values
-        else "    encoded = source.astype('string').fillna('').str.get_dummies(sep=delimiter)"
+        else "    text = source.astype('string').fillna('')"
     )
     script.add_helper(
         "multi_label_binarize",
         [
             "def multi_label_binarize(df, source, delimiter, prefix, drop_target):",
             '    """Split delimited labels into sorted int8 indicator columns."""',
-            encoded_line,
-            "    encoded = encoded.loc[:, [str(col) != '' for col in encoded.columns]]",
-            "    order = sorted(range(encoded.shape[1]), key=lambda item: str(encoded.columns[item]))",
-            "    encoded = encoded.iloc[:, order].add_prefix(prefix).astype('int8')",
+            text_line,
+            "    split = text.str.split(delimiter, regex=False)",
+            "    labels = sorted({label for items in split for label in items if label})",
+            "    row_sets = [set(items) for items in split]",
+            (
+                "    encoded = pd.DataFrame({f'{prefix}{label}': [1 if label in items else 0 for items in row_sets] "
+                "for label in labels}, index=source.index, dtype='int8')"
+            ),
             "    if drop_target is None:",
             "        base = df",
             "    elif isinstance(drop_target, int):",

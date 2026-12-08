@@ -2404,10 +2404,17 @@ class PandasEngine(DataFrameEngine):
 
             def binarize(values: Any) -> Any:
                 text = _pandas_string_values(values).fillna("")
-                labels = text.str.split(params["delimiter"], regex=False).explode()
-                # get_dummies compares every label with every value, so count its labels first.
-                ensure_encoded_result_fits(retained + labels[labels != ""].nunique(), "Multi-label binarization")
-                return text.str.get_dummies(sep=params["delimiter"])
+                split = text.str.split(params["delimiter"], regex=False)
+                labels = sorted({label for items in split for label in items if label})
+                ensure_encoded_result_fits(retained + len(labels), "Multi-label binarization")
+                if not labels:
+                    return pd.DataFrame(index=values.index)
+                row_sets = [set(items) for items in split]
+                return pd.DataFrame(
+                    {label: [1 if label in items else 0 for items in row_sets] for label in labels},
+                    index=values.index,
+                    dtype="int8",
+                )
 
             encoded = _pandas_each_distinct(_pandas_scalar_values(df.iloc[:, position]), binarize)
             encoded = encoded.loc[:, [str(name) != "" for name in encoded.columns]]
