@@ -136,6 +136,11 @@ class _BindingContext:
             column = _Column(identifier, schema_name, position, semantic_type, raw_type, "rawType" in schema_column)
             self.columns.append(column)
             self.by_id[identifier] = column
+        name_counts: dict[str, int] = {}
+        for column in self.columns:
+            name_counts[column.name] = name_counts.get(column.name, 0) + 1
+        self.duplicate_names: set[str] = {name for name, count in name_counts.items() if count > 1}
+        self.bound_duplicate_name = False
 
     def bind(self, reference: Any, label: str) -> dict[str, str | int]:
         if not isinstance(reference, Mapping):
@@ -162,6 +167,8 @@ class _BindingContext:
             raise ColumnBindingError(
                 f"Column reference name mismatch for {label}: identity {identifier} is {column.name!r}, not {name!r}."
             )
+        if column.name in self.duplicate_names:
+            self.bound_duplicate_name = True
         return column.bound_reference()
 
     def bind_many(self, references: Any, label: str) -> list[dict[str, str | int]]:
@@ -656,7 +663,20 @@ def bind_step(
     if not isinstance(params, dict):
         raise ColumnBindingError(f"{kind}.params must be an object.")
     context = _BindingContext(schema, lineage)
+    result = _bind_step_body(bound, kind, params, context)
+    if context.bound_duplicate_name or (
+        context.duplicate_names and kind in {"dropMissingRows", "dropDuplicates", "pivotWider", "pivotLonger"}
+    ):
+        result["_owDuplicateNames"] = True
+    return result
 
+
+def _bind_step_body(
+    bound: dict[str, Any],
+    kind: str,
+    params: dict[str, Any],
+    context: _BindingContext,
+) -> dict[str, Any]:
     if kind == "sortRows":
         rules = params.get("rules")
         if not isinstance(rules, list):

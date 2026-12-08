@@ -1413,15 +1413,13 @@ def test_pandas_generated_fill_selects_statistics_for_the_complete_plan(order: t
         helpers = [node for node in entry_point.body if isinstance(node, ast.FunctionDef)]
         names = [node.name for node in helpers]
         assert len(names) == len(set(names))
-        statistics = {"_open_wrangler_float_midpoint", "_open_wrangler_fill_statistic"}
+        statistics = {"safe_float_midpoint", "fill_statistic"}
         assert statistics.intersection(names) == (statistics if set(order) != {"constant"} else set())
         global_statistics = bool(set(order) & {"mean", "median", "mode"})
         for helper in helpers:
-            if helper.name == "_open_wrangler_fill_missing":
+            if helper.name == "fill_missing_value":
                 calls_statistics = any(
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Name)
-                    and node.func.id == "_open_wrangler_fill_statistic"
+                    isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "fill_statistic"
                     for node in ast.walk(helper)
                 )
                 assert calls_statistics is global_statistics

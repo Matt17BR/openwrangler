@@ -538,7 +538,7 @@ def test_row_order_binding_replays_after_an_earlier_column_reorder(tmp_path, bac
     assert [row["id"] for row in inspection["outputPage"]["rows"]] == [row["id"] for row in applied["page"]["rows"]]
     assert [row["values"][0]["display"] for row in inspection["outputPage"]["rows"]] == ["x", "y", "z"]
     if backend == "pandas":
-        assert ".iloc" in inspection["code"]
+        assert "by='a'" in inspection["code"]
 
 
 @pytest.mark.parametrize("backend", ["pandas", "polars", "duckdb"])

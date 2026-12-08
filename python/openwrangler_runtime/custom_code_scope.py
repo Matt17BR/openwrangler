@@ -138,7 +138,7 @@ def custom_code_step_lines(*, prefix: str, engine_name: str, index: int) -> list
     custom_lines, result = custom_code_execution_lines(prefix=prefix, module_name=module_name, index=index)
     if engine_name == "pandas":
         return [
-            f"{prefix}df = _open_wrangler_isolate_objects(df)",
+            f"{prefix}df = isolate_objects(df)",
             *custom_lines,
             f"{prefix}if not isinstance({result}, (pd.DataFrame, pd.Series)):",
             (f"{prefix}    raise ValueError('Custom Pandas code must assign a Pandas DataFrame or Series to result.')"),
