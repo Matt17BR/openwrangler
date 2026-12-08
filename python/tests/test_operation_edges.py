@@ -875,6 +875,80 @@ def test_categorical_encoders_ignore_missing_labels_and_match_generated_code(eng
     assert_records_equal(empty_result, execute_generated(engine, empty_labels_frame, labels))
 
 
+@pytest.mark.parametrize("engine_factory", [PandasEngine, PolarsEngine, DuckDBEngine])
+@pytest.mark.parametrize(
+    ("delimiter", "expected_labels", "expected_rows"),
+    [
+        (
+            "..",
+            ["a|||b", "c", "d"],
+            {
+                "tag_a|||b": [1, 0, 0, 0],
+                "tag_c": [0, 0, 1, 0],
+                "tag_d": [0, 0, 1, 0],
+            },
+        ),
+        (
+            "||",
+            ["a", "c..d", "|b"],
+            {
+                "tag_a": [1, 0, 0, 0],
+                "tag_c..d": [0, 0, 1, 0],
+                "tag_|b": [1, 0, 0, 0],
+            },
+        ),
+    ],
+)
+def test_multi_label_splits_multichar_regex_metacharacter_delimiters_literally(
+    engine_factory, delimiter, expected_labels, expected_rows
+) -> None:
+    engine = engine_factory()
+    step = bound_step(
+        "multiLabelBinarize",
+        column=bound_ref("c:source:0", "tags", 0),
+        delimiter=delimiter,
+        prefix="tag_",
+        dropOriginal=False,
+    )
+    if isinstance(engine, DuckDBEngine):
+        import duckdb
+
+        conn = duckdb.connect()
+        try:
+            frame = conn.sql("SELECT * FROM (VALUES ('a|||b', 1), ('', 2), ('c..d', 3), (NULL, 4)) AS t(tags, value)")
+            result = engine.apply_transform(frame, step)
+            materialized = conn.sql(result.sql)
+            columns = list(materialized.columns)
+            fetched = materialized.fetchall()
+            rows = [dict(zip(columns, row, strict=True)) for row in fetched]
+            assert list(rows[0]) == ["tags", "value", *(f"tag_{label}" for label in expected_labels)]
+            for col_name, expected_values in expected_rows.items():
+                assert [row[col_name] for row in rows] == expected_values
+            code = engine.compile_plan([step])
+            ns: dict[str, Any] = {}
+            exec(code, ns, ns)
+            gen_rel = ns["clean_data"](frame)
+            assert list(gen_rel.columns) == columns
+            assert gen_rel.fetchall() == fetched
+        finally:
+            conn.close()
+        return
+
+    frame = frame_for(engine, {"tags": ["a|||b", "", "c..d", None], "value": [1, 2, 3, 4]})
+    result = engine.apply_transform(frame, step)
+    rows = records(result)
+    assert list(rows[0]) == ["tags", "value", *(f"tag_{label}" for label in expected_labels)]
+    for col_name, expected_values in expected_rows.items():
+        assert [row[col_name] for row in rows] == expected_values
+    assert_records_equal(result, execute_generated(engine, frame, step))
+    if isinstance(engine, PandasEngine):
+        string_frame = pd.DataFrame(
+            {"tags": pd.Series(["a|||b", "", "c..d", None], dtype="string"), "value": [1, 2, 3, 4]}
+        )
+        string_result = engine.apply_transform(string_frame, step)
+        assert_records_equal(string_result, execute_generated(engine, string_frame, step))
+
+
 @pytest.mark.parametrize("kind", ["oneHotEncode", "multiLabelBinarize"])
 @pytest.mark.parametrize("missing_labels", [False, True])
 @pytest.mark.parametrize("retained", [False, True])
