@@ -4,7 +4,7 @@ _NUMBER_SOURCES = frozenset({"string", "integer", "float", "decimal", "boolean"}
 _CALENDAR_SOURCES = frozenset({"string", "date", "datetime"})
 
 CAST_SOURCE_TYPES: dict[str, frozenset[str]] = {
-    "string": _NUMBER_SOURCES | _CALENDAR_SOURCES,
+    "string": _NUMBER_SOURCES | _CALENDAR_SOURCES | {"duration"},
     "integer": _NUMBER_SOURCES,
     "float": _NUMBER_SOURCES,
     "boolean": _NUMBER_SOURCES,

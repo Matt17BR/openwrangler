@@ -849,7 +849,7 @@ schema and gains an empty Boolean column. Live and generated code apply the same
 
 Convert Type's source and target pairs are a shared matrix in `fixtures/convert-type-contract.json`. The webview
 offers only those targets for the selected column, Python binding refuses any other pair with the same message, such
-as "Convert type cannot turn Duration values into Text.", and native R applies the matrix in live and generated code.
+as "Convert type cannot turn Duration values into Integer.", and native R applies the matrix in live and generated code.
 The fixture's value cases fix text parsing, truncation, range and Boolean rules for every editing engine.
 
 Convert Type accepts an optional `inputFormat` for a Datetime target: `DD/MM/YYYY`, `MM/DD/YYYY` or `YYYY-MM-DD`.

@@ -2310,7 +2310,11 @@ class PandasEngine(DataFrameEngine):
                 )
                 return df
             if target == "string":
-                df.isetitem(position, _pandas_string_values(df.iloc[:, position]))
+                source_series = df.iloc[:, position]
+                if _pandas_is_duration_series(source_series):
+                    df.isetitem(position, _pandas_duration_to_string(source_series))
+                else:
+                    df.isetitem(position, _pandas_string_values(source_series))
                 return df
             series = _pandas_scalar_values(df.iloc[:, position])
             if conversion == "to_datetime":
@@ -3481,6 +3485,42 @@ def _pandas_dictionary_values(series: Any) -> Any:
     result.index = series.index
     result.name = series.name
     return result
+
+
+def _pandas_is_duration_series(series: Any) -> bool:
+    import numpy as np
+    import pandas as pd
+
+    dtype = series.dtype
+    if isinstance(dtype, pd.ArrowDtype):
+        import pyarrow as pa
+
+        return bool(pa.types.is_duration(dtype.pyarrow_dtype))
+    if pd.api.types.is_timedelta64_dtype(dtype):
+        return True
+    if isinstance(dtype, np.dtype) and dtype.kind == "O":
+        inferred = pd.api.types.infer_dtype(series, skipna=True)
+        if inferred in {"timedelta", "timedelta64"}:
+            return True
+        non_null = [value for value in series.tolist() if not pd.isna(value)]
+        return bool(non_null) and all(isinstance(value, (timedelta, np.timedelta64)) for value in non_null)
+    return False
+
+
+def _pandas_duration_to_string(series: Any) -> Any:
+    import pandas as pd
+
+    def convert(values: Any) -> Any:
+        formatted: list[str | None] = []
+        for item in values.tolist():
+            if pd.isna(item):
+                formatted.append(None)
+                continue
+            ticks = _duration_ticks(item)
+            formatted.append(duration_display(*ticks) if ticks is not None else str(item))
+        return pd.Series(formatted, index=values.index, name=values.name, dtype="string")
+
+    return _pandas_each_distinct(_pandas_scalar_values(series), convert)
 
 
 def _pandas_string_values(series: Any) -> Any:

@@ -5574,10 +5574,10 @@ cast_bad_layout_target <- dispatch("previewStep", list(
 assert_identical(cast_bad_layout_target$code, "invalid_request", "R Cast accepted an input layout for Date")
 cast_duration <- dispatch("previewStep", list(
   sessionId = cast_session_id, revision = 0L,
-  step = cast_step("cast-duration", 7L, "duration", "string"), page = page_window()
+  step = cast_step("cast-duration", 7L, "duration", "integer"), page = page_window()
 ))
-assert_identical(cast_duration$kind, "error", "R Cast converted a Duration column")
-assert_identical(cast_duration$message, "Convert type cannot turn Duration values into Text.",
+assert_identical(cast_duration$kind, "error", "R Cast converted a Duration column to Integer")
+assert_identical(cast_duration$message, "Convert type cannot turn Duration values into Integer.",
   "R Cast changed the shared refusal message")
 
 cast_cases <- list(

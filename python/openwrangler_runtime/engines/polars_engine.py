@@ -2430,7 +2430,12 @@ class PolarsEngine(DataFrameEngine):
                     expression, schema[column], getattr(pl, dtype_attribute), params.get("inputFormat")
                 )
             elif params["dtype"] == "string":
-                expression = expression.cast(pl.String, strict=strict)
+                schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+                col_dtype = schema[column]
+                if isinstance(col_dtype, pl.Duration):
+                    expression = _polars_duration_text(expression, col_dtype.time_unit).alias(column)
+                else:
+                    expression = expression.cast(pl.String, strict=strict)
             else:
                 schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
                 try:

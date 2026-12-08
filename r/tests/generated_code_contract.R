@@ -249,7 +249,7 @@ ONE_STEP_LINE_LIMITS <- c(
   cloneColumn = 160L,
   extractStructFields = 1403L,
   explodeList = 1400L,
-  castColumn = 347L,
+  castColumn = 380L,
   formula = 243L,
   conditionalColumn = 190L,
   textLength = 178L,

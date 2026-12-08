@@ -10,6 +10,7 @@ convert_type_values <- function(values, type) {
     boolean = vapply(values, function(value) if (is.null(value)) NA else value, logical(1L)),
     integer = vapply(values, function(value) if (is.null(value)) NA_integer_ else as.integer(value), integer(1L)),
     float = vapply(values, function(value) if (is.null(value)) NA_real_ else number(value), double(1L)),
+    duration = as.difftime(vapply(values, function(value) if (is.null(value)) NA_real_ else as.double(value), double(1L)), units = "secs"),
     stop(sprintf("R has no %s column type", type))
   )
 }
@@ -21,6 +22,7 @@ convert_type_r_inputs <- function(case) {
   switch(case$source,
     string = list(values, factor(values)),
     integer = list(values, bit64::as.integer64(values)),
+    duration = list(values, as.difftime(as.double(values) / 60, units = "mins")),
     list(values)
   )
 }

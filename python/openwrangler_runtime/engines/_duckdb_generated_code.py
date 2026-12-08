@@ -276,9 +276,11 @@ def _step_family_requirements(step: Mapping[str, Any]) -> dict[str, tuple[str, A
     elif kind == "formatDatetime":
         require(params.get("column"), ignore_tz=True)
     elif kind == "castColumn":
-        if params["dtype"] in {"integer", "float", "boolean", "date", "datetime"}:
-            col = params.get("column")
-            family, _ = _ref_family(col)
+        col = params.get("column")
+        family, _ = _ref_family(col)
+        if params["dtype"] in {"integer", "float", "boolean", "date", "datetime"} or (
+            params["dtype"] == "string" and family == "duration"
+        ):
             if family == "datetime" and params["dtype"] in {"date", "datetime"}:
                 require(col, ignore_tz=True)
             else:
@@ -1017,6 +1019,27 @@ def _compile_cast_column(script: GeneratedScript, params: Mapping[str, Any]) -> 
     family, _ = _ref_family(params["column"])
 
     if target == "string":
+        if family == "duration":
+            total = (
+                f"((CAST(system.main.datepart('year', {ident}) AS HUGEINT) * 12 "
+                f"+ system.main.datepart('month', {ident})) * 30 + system.main.datepart('day', {ident})) "
+                f"* 86400000000 + CAST(system.main.datepart('hour', {ident}) AS HUGEINT) * 3600000000 "
+                f"+ system.main.datepart('minute', {ident}) * 60000000 "
+                f"+ system.main.datepart('microsecond', {ident})"
+            )
+            clock = f"((({total}) % 86400000000 + 86400000000) % 86400000000)"
+            days = f"((({total}) - {clock}) // 86400000000)"
+            secs = f"({clock} // 1000000)"
+            frac = f"({clock} % 1000000)"
+            expr = (
+                f"CASE WHEN {days} = 0 THEN '' WHEN {days} IN (1, -1) THEN CAST({days} AS VARCHAR) || ' day, ' "
+                f"ELSE CAST({days} AS VARCHAR) || ' days, ' END "
+                f"|| CAST({secs} // 3600 AS VARCHAR) "
+                f"|| ':' || system.main.lpad(CAST({secs} // 60 % 60 AS VARCHAR), 2, '0') "
+                f"|| ':' || system.main.lpad(CAST({secs} % 60 AS VARCHAR), 2, '0') "
+                f"|| CASE WHEN {frac} = 0 THEN '' ELSE '.' || system.main.lpad(CAST({frac} AS VARCHAR), 6, '0') END"
+            )
+            return _assign_lines(column, expr, in_place=True)
         return _assign_lines(column, f"try_cast({ident} AS VARCHAR)", in_place=True)
 
     if target == "datetime" and params.get("inputFormat"):
