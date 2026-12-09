@@ -127,7 +127,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload packaged-editor failure diagnostics
         if: ${{ always() && steps.packaged_editor.outcome == 'failure' && steps.packaged_editor.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-python-diagnostics-vscode-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor.outputs.evidence_path }}
@@ -150,7 +150,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload packaged-editor R failure diagnostics
         if: ${{ always() && steps.packaged_editor_r.outcome == 'failure' && steps.packaged_editor_r.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-diagnostics-editors-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r.outputs.evidence_path }}
@@ -174,7 +174,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload value R-Jupyter failure diagnostics
         if: ${{ always() && steps.packaged_editor_r_values.outcome == 'failure' && steps.packaged_editor_r_values.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-values-diagnostics-editors-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r_values.outputs.evidence_path }}
@@ -198,7 +198,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload categorical R-Jupyter failure diagnostics
         if: ${{ always() && steps.packaged_editor_r_categorical.outcome == 'failure' && steps.packaged_editor_r_categorical.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-categorical-diagnostics-editors-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r_categorical.outputs.evidence_path }}
@@ -222,7 +222,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload active R terminal failure diagnostics
         if: ${{ always() && steps.packaged_editor_r_interactive.outcome == 'failure' && steps.packaged_editor_r_interactive.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-interactive-diagnostics-editors-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r_interactive.outputs.evidence_path }}
@@ -371,7 +371,7 @@ jobs:
         run: echo 'Installed R editor journey omitted for proven source-test edits. Package checks ran; no fresh editor execution is claimed.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload macOS R-Jupyter failure diagnostics
         if: ${{ always() && steps.packaged_editor_r.outcome == 'failure' && steps.packaged_editor_r.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-diagnostics-vscode-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r.outputs.evidence_path }}
@@ -445,7 +445,7 @@ jobs:
         run: echo 'Installed R editor journey omitted for proven source-test edits. Package checks ran; no fresh editor execution is claimed.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload Windows R-Jupyter failure diagnostics
         if: ${{ always() && steps.packaged_editor_r.outcome == 'failure' && steps.packaged_editor_r.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-diagnostics-vscode-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r.outputs.evidence_path }}
