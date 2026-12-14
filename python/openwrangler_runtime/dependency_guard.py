@@ -9,7 +9,6 @@ the extension host; package and import output never crosses that boundary.
 from __future__ import annotations
 
 import contextlib
-import ctypes
 import errno
 import importlib
 import importlib.metadata
@@ -23,7 +22,7 @@ import subprocess
 import sys
 import threading
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple, NoReturn, cast
 
@@ -356,8 +355,6 @@ def _normalize_dependency(value: Any, *, code: str, for_probe: bool = False) -> 
         "maximumVersionExclusive": maximum,
     }
     if for_probe:
-        # Availability reports unsupported descriptors without requiring packaging
-        # to be importable; mutation requests retain the strict PEP 440 checks below.
         return normalized
     exact_version = None
     minimum_version = None
@@ -512,889 +509,59 @@ def _normalize_request(mode: str, request: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-_WINDOWS_FILE_ALL_ACCESS = 0x001F01FF
-_WINDOWS_GENERIC_READ = 0x80000000
-_WINDOWS_GENERIC_WRITE = 0x40000000
-_WINDOWS_READ_CONTROL = 0x00020000
-_WINDOWS_FILE_READ_ATTRIBUTES = 0x00000080
-_WINDOWS_FILE_SHARE_READ = 0x00000001
-_WINDOWS_FILE_SHARE_WRITE = 0x00000002
-_WINDOWS_FILE_SHARE_DELETE = 0x00000004
-_WINDOWS_CREATE_NEW = 1
-_WINDOWS_OPEN_EXISTING = 3
-_WINDOWS_FILE_ATTRIBUTE_DIRECTORY = 0x00000010
-_WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
-_WINDOWS_FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
-_WINDOWS_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
-_WINDOWS_ERROR_FILE_EXISTS = 80
-_WINDOWS_ERROR_ALREADY_EXISTS = 183
-_WINDOWS_ERROR_INSUFFICIENT_BUFFER = 122
-_WINDOWS_TOKEN_QUERY = 0x0008
-_WINDOWS_TOKEN_USER = 1
-_WINDOWS_SE_FILE_OBJECT = 1
-_WINDOWS_OWNER_SECURITY_INFORMATION = 0x00000001
-_WINDOWS_DACL_SECURITY_INFORMATION = 0x00000004
-_WINDOWS_SE_OWNER_DEFAULTED = 0x0001
-_WINDOWS_SE_DACL_PRESENT = 0x0004
-_WINDOWS_SE_DACL_DEFAULTED = 0x0008
-_WINDOWS_SE_DACL_PROTECTED = 0x1000
-_WINDOWS_SE_SELF_RELATIVE = 0x8000
-_WINDOWS_ACCESS_ALLOWED_ACE_TYPE = 0
-_WINDOWS_OBJECT_INHERIT_ACE = 0x01
-_WINDOWS_CONTAINER_INHERIT_ACE = 0x02
-_WINDOWS_ACL_REVISION = 2
-_WINDOWS_ACL_REVISION_INFORMATION = 1
-_WINDOWS_ACL_SIZE_INFORMATION = 2
-_WINDOWS_FILE_ATTRIBUTE_TAG_INFO = 9
-_WINDOWS_SYSTEM_SID = "S-1-5-18"
-_WINDOWS_ADMINISTRATORS_SID = "S-1-5-32-544"
-_WINDOWS_SID_PATTERN = re.compile(r"^S-[0-9]+(?:-[0-9]+)+$")
-
-
-class _WindowsSecurityAttributes(ctypes.Structure):
-    _fields_ = [
-        ("nLength", ctypes.c_uint32),
-        ("lpSecurityDescriptor", ctypes.c_void_p),
-        ("bInheritHandle", ctypes.c_int),
-    ]
-
-
-class _WindowsSidAndAttributes(ctypes.Structure):
-    _fields_ = [
-        ("Sid", ctypes.c_void_p),
-        ("Attributes", ctypes.c_uint32),
-    ]
-
-
-class _WindowsTokenUser(ctypes.Structure):
-    _fields_ = [("User", _WindowsSidAndAttributes)]
-
-
-class _WindowsFileAttributeTagInfo(ctypes.Structure):
-    _fields_ = [
-        ("FileAttributes", ctypes.c_uint32),
-        ("ReparseTag", ctypes.c_uint32),
-    ]
-
-
-class _WindowsAclSizeInformation(ctypes.Structure):
-    _fields_ = [
-        ("AceCount", ctypes.c_uint32),
-        ("AclBytesInUse", ctypes.c_uint32),
-        ("AclBytesFree", ctypes.c_uint32),
-    ]
-
-
-class _WindowsAclRevisionInformation(ctypes.Structure):
-    _fields_ = [("AclRevision", ctypes.c_uint32)]
-
-
-class _WindowsAceHeader(ctypes.Structure):
-    _fields_ = [
-        ("AceType", ctypes.c_ubyte),
-        ("AceFlags", ctypes.c_ubyte),
-        ("AceSize", ctypes.c_uint16),
-    ]
-
-
-def _windows_last_error() -> int:
-    get_last_error = getattr(ctypes, "get_last_error", None)
-    if not callable(get_last_error):
-        _fail("malformed_state")
-    error = get_last_error()
-    if not isinstance(error, int):
-        _fail("malformed_state")
-    return error
-
-
-def _windows_set_last_error(value: int) -> None:
-    set_last_error = getattr(ctypes, "set_last_error", None)
-    if not callable(set_last_error):
-        _fail("malformed_state")
-    set_last_error(value)
-
-
-def _windows_close_handle(handle: int, *, code: str, suppress_error: bool) -> None:
-    from ctypes import wintypes
-
-    close_handle = _windows_kernel32().CloseHandle
-    close_handle.argtypes = [wintypes.HANDLE]
-    close_handle.restype = wintypes.BOOL
-    if not close_handle(wintypes.HANDLE(handle)) and not suppress_error:
-        _fail(code)
-
-
-@contextlib.contextmanager
-def _windows_owned_handle(handle: int, *, code: str) -> Iterator[int]:
-    try:
-        yield handle
-    except BaseException:
-        _windows_close_handle(handle, code=code, suppress_error=True)
-        raise
-    else:
-        _windows_close_handle(handle, code=code, suppress_error=False)
-
-
-def _windows_local_free(pointer: int, *, code: str, suppress_error: bool) -> None:
-    from ctypes import wintypes
-
-    local_free = _windows_kernel32().LocalFree
-    local_free.argtypes = [wintypes.HLOCAL]
-    local_free.restype = wintypes.HLOCAL
-    remaining = local_free(wintypes.HLOCAL(pointer))
-    if remaining and not suppress_error:
-        _fail(code)
-
-
-@contextlib.contextmanager
-def _windows_owned_local(pointer: int, *, code: str) -> Iterator[int]:
-    try:
-        yield pointer
-    except BaseException:
-        _windows_local_free(pointer, code=code, suppress_error=True)
-        raise
-    else:
-        _windows_local_free(pointer, code=code, suppress_error=False)
-
-
-def _windows_sid_to_string(sid: int, *, code: str) -> str:
-    convert_sid = _windows_advapi32().ConvertSidToStringSidW
-    convert_sid.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
-    convert_sid.restype = ctypes.c_int
-    encoded = ctypes.c_void_p()
-    if not convert_sid(ctypes.c_void_p(sid), ctypes.byref(encoded)) or not encoded.value:
-        _fail(code)
-    with _windows_owned_local(encoded.value, code=code):
-        value = ctypes.wstring_at(encoded.value)
-    if not 1 <= len(value) <= 184 or not _WINDOWS_SID_PATTERN.fullmatch(value):
-        _fail(code)
-    return value
-
-
-def _windows_token_user_sid(*, code: str) -> str:
-    from ctypes import wintypes
-
-    kernel32 = _windows_kernel32()
-    get_current_process = kernel32.GetCurrentProcess
-    get_current_process.argtypes = []
-    get_current_process.restype = wintypes.HANDLE
-    open_process_token = _windows_advapi32().OpenProcessToken
-    open_process_token.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
-    open_process_token.restype = wintypes.BOOL
-    token = wintypes.HANDLE()
-    if not open_process_token(get_current_process(), _WINDOWS_TOKEN_QUERY, ctypes.byref(token)) or not token.value:
-        _fail(code)
-    with _windows_owned_handle(token.value, code=code):
-        get_token_information = _windows_advapi32().GetTokenInformation
-        get_token_information.argtypes = [
-            wintypes.HANDLE,
-            ctypes.c_int,
-            ctypes.c_void_p,
-            wintypes.DWORD,
-            ctypes.POINTER(wintypes.DWORD),
-        ]
-        get_token_information.restype = wintypes.BOOL
-        required = wintypes.DWORD()
-        _windows_set_last_error(0)
-        if get_token_information(
-            token,
-            _WINDOWS_TOKEN_USER,
-            None,
-            0,
-            ctypes.byref(required),
-        ):
-            _fail(code)
-        if _windows_last_error() != _WINDOWS_ERROR_INSUFFICIENT_BUFFER or not 1 <= required.value <= 65_536:
-            _fail(code)
-        buffer = ctypes.create_string_buffer(required.value)
-        if not get_token_information(
-            token,
-            _WINDOWS_TOKEN_USER,
-            buffer,
-            required,
-            ctypes.byref(required),
-        ):
-            _fail(code)
-        token_user = ctypes.cast(buffer, ctypes.POINTER(_WindowsTokenUser)).contents
-        if not token_user.User.Sid:
-            _fail(code)
-        return _windows_sid_to_string(token_user.User.Sid, code=code)
-
-
-def _windows_expected_sids(*, user_sid: str | None = None, code: str) -> tuple[str, ...]:
-    result: list[str] = []
-    for sid in (
-        user_sid or _windows_token_user_sid(code=code),
-        _WINDOWS_SYSTEM_SID,
-        _WINDOWS_ADMINISTRATORS_SID,
-    ):
-        if sid not in result:
-            result.append(sid)
-    return tuple(result)
-
-
-@contextlib.contextmanager
-def _windows_security_attributes(*, is_directory: bool, code: str) -> Iterator[ctypes.c_void_p]:
-    user_sid = _windows_token_user_sid(code=code)
-    inheritance = "OICI" if is_directory else ""
-    aces = "".join(f"(A;{inheritance};FA;;;{sid})" for sid in _windows_expected_sids(user_sid=user_sid, code=code))
-    sddl = f"O:{user_sid}D:P{aces}"
-    convert = _windows_advapi32().ConvertStringSecurityDescriptorToSecurityDescriptorW
-    convert.argtypes = [
-        ctypes.c_wchar_p,
-        ctypes.c_uint32,
-        ctypes.POINTER(ctypes.c_void_p),
-        ctypes.POINTER(ctypes.c_uint32),
-    ]
-    convert.restype = ctypes.c_int
-    descriptor = ctypes.c_void_p()
-    descriptor_size = ctypes.c_uint32()
-    if not convert(sddl, 1, ctypes.byref(descriptor), ctypes.byref(descriptor_size)) or not descriptor.value:
-        _fail(code)
-    with _windows_owned_local(descriptor.value, code=code):
-        attributes = _WindowsSecurityAttributes(
-            nLength=ctypes.sizeof(_WindowsSecurityAttributes),
-            lpSecurityDescriptor=descriptor.value,
-            bInheritHandle=0,
-        )
-        yield ctypes.cast(ctypes.byref(attributes), ctypes.c_void_p)
-
-
-def _windows_create_secure_directory(
-    path: Path,
-    *,
-    code: str,
-) -> bool:
-    create_directory = _windows_kernel32().CreateDirectoryW
-    create_directory.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p]
-    create_directory.restype = ctypes.c_int
-    with _windows_security_attributes(is_directory=True, code=code) as attributes:
-        _windows_set_last_error(0)
-        if create_directory(str(path), attributes):
-            return True
-        error = _windows_last_error()
-    if error == _WINDOWS_ERROR_ALREADY_EXISTS:
-        return False
-    _fail(code)
-
-
-def _windows_create_file_handle(
-    path: Path,
-    *,
-    desired_access: int,
-    share_mode: int,
-    creation_disposition: int,
-    is_directory: bool,
-    secure_create: bool,
-    code: str,
-) -> int:
-    from ctypes import wintypes
-
-    create_file = _windows_kernel32().CreateFileW
-    create_file.argtypes = [
-        ctypes.c_wchar_p,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.HANDLE,
-    ]
-    create_file.restype = wintypes.HANDLE
-    flags = _WINDOWS_FILE_FLAG_OPEN_REPARSE_POINT
-    if is_directory:
-        flags |= _WINDOWS_FILE_FLAG_BACKUP_SEMANTICS
-
-    def create(attributes: ctypes.c_void_p | None) -> int:
-        _windows_set_last_error(0)
-        handle = create_file(
-            str(path),
-            desired_access,
-            share_mode,
-            attributes,
-            creation_disposition,
-            flags,
-            None,
-        )
-        invalid_handle = ctypes.c_void_p(-1).value
-        if handle is not None and handle != invalid_handle:
-            return handle
-        error = _windows_last_error()
-        if creation_disposition == _WINDOWS_CREATE_NEW and error in {
-            _WINDOWS_ERROR_FILE_EXISTS,
-            _WINDOWS_ERROR_ALREADY_EXISTS,
-        }:
-            raise FileExistsError(errno.EEXIST, "secure leaf already exists")
-        _fail(code)
-
-    if secure_create:
-        with _windows_security_attributes(is_directory=is_directory, code=code) as attributes:
-            return create(attributes)
-    return create(None)
-
-
-def _windows_handle_to_descriptor(handle: int, flags: int, *, code: str) -> int:
-    import msvcrt
-
-    open_osfhandle = getattr(msvcrt, "open_osfhandle", None)
-    if not callable(open_osfhandle):
-        _windows_close_handle(handle, code=code, suppress_error=True)
-        _fail(code)
-    try:
-        descriptor = cast(
-            int,
-            open_osfhandle(
-                handle,
-                flags | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0),
-            ),
-        )
-    except (OSError, ValueError):
-        _windows_close_handle(handle, code=code, suppress_error=True)
-        _fail(code)
-    except BaseException:
-        _windows_close_handle(handle, code=code, suppress_error=True)
-        raise
-    if descriptor < 0:
-        _windows_close_handle(handle, code=code, suppress_error=True)
-        _fail(code)
-    try:
-        os.set_inheritable(descriptor, False)
-    except OSError:
-        with contextlib.suppress(OSError):
-            os.close(descriptor)
-        _fail(code)
-    return descriptor
-
-
-def _windows_descriptor_handle(descriptor: int, *, code: str) -> int:
-    import msvcrt
-
-    get_osfhandle = getattr(msvcrt, "get_osfhandle", None)
-    if not callable(get_osfhandle):
-        _fail(code)
-    try:
-        handle = get_osfhandle(descriptor)
-    except OSError:
-        _fail(code)
-    if not isinstance(handle, int) or handle == -1:
-        _fail(code)
-    return handle
-
-
-def _windows_validate_handle_security(
-    handle: int,
-    *,
-    is_directory: bool,
-    code: str,
-) -> None:
-    from ctypes import wintypes
-
-    get_information = _windows_kernel32().GetFileInformationByHandleEx
-    get_information.argtypes = [
-        wintypes.HANDLE,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-    ]
-    get_information.restype = wintypes.BOOL
-    attributes = _WindowsFileAttributeTagInfo()
-    if not get_information(
-        wintypes.HANDLE(handle),
-        _WINDOWS_FILE_ATTRIBUTE_TAG_INFO,
-        ctypes.byref(attributes),
-        ctypes.sizeof(attributes),
-    ):
-        _fail(code)
-    if attributes.FileAttributes & _WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT:
-        _fail(code)
-    if bool(attributes.FileAttributes & _WINDOWS_FILE_ATTRIBUTE_DIRECTORY) != is_directory:
-        _fail(code)
-
-    get_security = _windows_advapi32().GetSecurityInfo
-    get_security.argtypes = [
-        wintypes.HANDLE,
-        ctypes.c_int,
-        wintypes.DWORD,
-        ctypes.POINTER(ctypes.c_void_p),
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_void_p),
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_void_p),
-    ]
-    get_security.restype = wintypes.DWORD
-    owner = ctypes.c_void_p()
-    dacl = ctypes.c_void_p()
-    security_descriptor = ctypes.c_void_p()
-    error = get_security(
-        wintypes.HANDLE(handle),
-        _WINDOWS_SE_FILE_OBJECT,
-        _WINDOWS_OWNER_SECURITY_INFORMATION | _WINDOWS_DACL_SECURITY_INFORMATION,
-        ctypes.byref(owner),
-        None,
-        ctypes.byref(dacl),
-        None,
-        ctypes.byref(security_descriptor),
-    )
-    if error or not security_descriptor.value:
-        _fail(code)
-    with _windows_owned_local(security_descriptor.value, code=code):
-        advapi32 = _windows_advapi32()
-        user_sid = _windows_token_user_sid(code=code)
-        is_valid_descriptor = advapi32.IsValidSecurityDescriptor
-        is_valid_descriptor.argtypes = [ctypes.c_void_p]
-        is_valid_descriptor.restype = wintypes.BOOL
-        if not is_valid_descriptor(security_descriptor):
-            _fail(code)
-
-        control = ctypes.c_uint16()
-        revision = wintypes.DWORD()
-        get_control = advapi32.GetSecurityDescriptorControl
-        get_control.argtypes = [
-            ctypes.c_void_p,
-            ctypes.POINTER(ctypes.c_uint16),
-            ctypes.POINTER(wintypes.DWORD),
-        ]
-        get_control.restype = wintypes.BOOL
-        if not get_control(security_descriptor, ctypes.byref(control), ctypes.byref(revision)):
-            _fail(code)
-        required_control = _WINDOWS_SE_DACL_PRESENT | _WINDOWS_SE_DACL_PROTECTED
-        rejected_control = _WINDOWS_SE_OWNER_DEFAULTED | _WINDOWS_SE_DACL_DEFAULTED
-        if (
-            revision.value != 1
-            or control.value & required_control != required_control
-            or control.value & _WINDOWS_SE_SELF_RELATIVE != _WINDOWS_SE_SELF_RELATIVE
-            or control.value & rejected_control
-        ):
-            _fail(code)
-
-        descriptor_owner = ctypes.c_void_p()
-        owner_defaulted = wintypes.BOOL()
-        get_owner = advapi32.GetSecurityDescriptorOwner
-        get_owner.argtypes = [
-            ctypes.c_void_p,
-            ctypes.POINTER(ctypes.c_void_p),
-            ctypes.POINTER(wintypes.BOOL),
-        ]
-        get_owner.restype = wintypes.BOOL
-        if (
-            not get_owner(
-                security_descriptor,
-                ctypes.byref(descriptor_owner),
-                ctypes.byref(owner_defaulted),
-            )
-            or not descriptor_owner.value
-            or owner_defaulted.value
-        ):
-            _fail(code)
-
-        descriptor_dacl = ctypes.c_void_p()
-        dacl_present = wintypes.BOOL()
-        dacl_defaulted = wintypes.BOOL()
-        get_dacl = advapi32.GetSecurityDescriptorDacl
-        get_dacl.argtypes = [
-            ctypes.c_void_p,
-            ctypes.POINTER(wintypes.BOOL),
-            ctypes.POINTER(ctypes.c_void_p),
-            ctypes.POINTER(wintypes.BOOL),
-        ]
-        get_dacl.restype = wintypes.BOOL
-        if (
-            not get_dacl(
-                security_descriptor,
-                ctypes.byref(dacl_present),
-                ctypes.byref(descriptor_dacl),
-                ctypes.byref(dacl_defaulted),
-            )
-            or not dacl_present.value
-            or not descriptor_dacl.value
-            or dacl_defaulted.value
-        ):
-            _fail(code)
-        if owner.value != descriptor_owner.value or dacl.value != descriptor_dacl.value:
-            _fail(code)
-
-        is_valid_sid = advapi32.IsValidSid
-        is_valid_sid.argtypes = [ctypes.c_void_p]
-        is_valid_sid.restype = wintypes.BOOL
-        if not is_valid_sid(descriptor_owner):
-            _fail(code)
-        if _windows_sid_to_string(descriptor_owner.value, code=code) != user_sid:
-            _fail(code)
-
-        is_valid_acl = advapi32.IsValidAcl
-        is_valid_acl.argtypes = [ctypes.c_void_p]
-        is_valid_acl.restype = wintypes.BOOL
-        if not is_valid_acl(descriptor_dacl):
-            _fail(code)
-        acl_revision = _WindowsAclRevisionInformation()
-        get_acl_information = advapi32.GetAclInformation
-        get_acl_information.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_void_p,
-            wintypes.DWORD,
-            ctypes.c_int,
-        ]
-        get_acl_information.restype = wintypes.BOOL
-        if (
-            not get_acl_information(
-                descriptor_dacl,
-                ctypes.byref(acl_revision),
-                ctypes.sizeof(acl_revision),
-                _WINDOWS_ACL_REVISION_INFORMATION,
-            )
-            or acl_revision.AclRevision != _WINDOWS_ACL_REVISION
-        ):
-            _fail(code)
-        acl_information = _WindowsAclSizeInformation()
-        if not get_acl_information(
-            descriptor_dacl,
-            ctypes.byref(acl_information),
-            ctypes.sizeof(acl_information),
-            _WINDOWS_ACL_SIZE_INFORMATION,
-        ):
-            _fail(code)
-        expected_sids = set(_windows_expected_sids(user_sid=user_sid, code=code))
-        if (
-            acl_information.AceCount != len(expected_sids)
-            or acl_information.AclBytesInUse < 8
-            or acl_information.AclBytesInUse > 65_535
-        ):
-            _fail(code)
-        get_ace = advapi32.GetAce
-        get_ace.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)]
-        get_ace.restype = wintypes.BOOL
-        get_length_sid = advapi32.GetLengthSid
-        get_length_sid.argtypes = [ctypes.c_void_p]
-        get_length_sid.restype = wintypes.DWORD
-        expected_flags = _WINDOWS_OBJECT_INHERIT_ACE | _WINDOWS_CONTAINER_INHERIT_ACE if is_directory else 0
-        observed_sids: set[str] = set()
-        observed_bytes = 8
-        acl_start = descriptor_dacl.value
-        acl_end = acl_start + acl_information.AclBytesInUse
-        for index in range(acl_information.AceCount):
-            ace = ctypes.c_void_p()
-            if not get_ace(descriptor_dacl, index, ctypes.byref(ace)) or not ace.value:
-                _fail(code)
-            if ace.value < acl_start + 8 or ace.value + ctypes.sizeof(_WindowsAceHeader) > acl_end:
-                _fail(code)
-            header = _WindowsAceHeader.from_address(ace.value)
-            if (
-                header.AceType != _WINDOWS_ACCESS_ALLOWED_ACE_TYPE
-                or header.AceFlags != expected_flags
-                or header.AceSize < 16
-                or ace.value + header.AceSize > acl_end
-            ):
-                _fail(code)
-            mask = ctypes.c_uint32.from_address(ace.value + 4).value
-            sid = ace.value + 8
-            if sid + 2 > ace.value + header.AceSize:
-                _fail(code)
-            sid_revision = ctypes.c_ubyte.from_address(sid).value
-            sub_authority_count = ctypes.c_ubyte.from_address(sid + 1).value
-            if sid_revision != 1 or sub_authority_count > 15:
-                _fail(code)
-            sid_size = 8 + 4 * sub_authority_count
-            if (
-                header.AceSize != 8 + sid_size
-                or sid + sid_size != ace.value + header.AceSize
-                or mask != _WINDOWS_FILE_ALL_ACCESS
-                or not is_valid_sid(ctypes.c_void_p(sid))
-            ):
-                _fail(code)
-            sid_length = get_length_sid(ctypes.c_void_p(sid))
-            if sid_length != sid_size:
-                _fail(code)
-            sid_string = _windows_sid_to_string(sid, code=code)
-            if sid_string in observed_sids:
-                _fail(code)
-            observed_sids.add(sid_string)
-            observed_bytes += header.AceSize
-        if observed_sids != expected_sids or observed_bytes != acl_information.AclBytesInUse:
-            _fail(code)
-
-
-def _windows_open_validated_descriptor(
-    path: Path,
-    *,
-    desired_access: int,
-    share_mode: int,
-    creation_disposition: int,
-    descriptor_flags: int,
-    is_directory: bool,
-    secure_create: bool,
-    code: str,
-) -> int:
-    handle = _windows_create_file_handle(
-        path,
-        desired_access=desired_access,
-        share_mode=share_mode,
-        creation_disposition=creation_disposition,
-        is_directory=is_directory,
-        secure_create=secure_create,
-        code=code,
-    )
-    descriptor = _windows_handle_to_descriptor(handle, descriptor_flags, code=code)
-    try:
-        _windows_validate_handle_security(
-            _windows_descriptor_handle(descriptor, code=code),
-            is_directory=is_directory,
-            code=code,
-        )
-        return descriptor
-    except GuardError:
-        with contextlib.suppress(OSError):
-            os.close(descriptor)
-        raise
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.close(descriptor)
-        raise
-
-
-def _windows_open_private_directory(
-    path: Path,
-    *,
-    expected_identity: tuple[int, int] | None,
-    code: str,
-) -> tuple[int, os.stat_result]:
-    descriptor = _windows_open_validated_descriptor(
-        path,
-        # Metadata-only directory opens do not reliably participate in delete
-        # sharing on Windows. GENERIC_READ includes FILE_LIST_DIRECTORY and
-        # SYNCHRONIZE, so omitting FILE_SHARE_DELETE pins the directory name.
-        desired_access=_WINDOWS_GENERIC_READ,
-        share_mode=_WINDOWS_FILE_SHARE_READ | _WINDOWS_FILE_SHARE_WRITE,
-        creation_disposition=_WINDOWS_OPEN_EXISTING,
-        descriptor_flags=os.O_RDONLY,
-        is_directory=True,
-        secure_create=False,
-        code=code,
-    )
-    try:
-        opened = os.fstat(descriptor)
-        observed = path.lstat()
-        if (
-            not stat.S_ISDIR(opened.st_mode)
-            or not stat.S_ISDIR(observed.st_mode)
-            or not _same_file_identity(opened, observed)
-        ):
-            _fail(code)
-        identity = (opened.st_dev, opened.st_ino)
-        if expected_identity is not None and identity != expected_identity:
-            _fail(code)
-        return descriptor, opened
-    except GuardError:
-        with contextlib.suppress(OSError):
-            os.close(descriptor)
-        raise
-    except OSError:
-        with contextlib.suppress(OSError):
-            os.close(descriptor)
-        _fail(code)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.close(descriptor)
-        raise
-
-
-def _windows_create_secure_leaf_descriptor(
-    path: Path,
-    *,
-    desired_access: int,
-    share_mode: int,
-    descriptor_flags: int,
-    code: str,
-) -> int:
-    return _windows_open_validated_descriptor(
-        path,
-        desired_access=desired_access,
-        share_mode=share_mode,
-        creation_disposition=_WINDOWS_CREATE_NEW,
-        descriptor_flags=descriptor_flags,
-        is_directory=False,
-        secure_create=True,
-        code=code,
-    )
-
-
-def _windows_open_secure_leaf_descriptor(
-    path: Path,
-    *,
-    desired_access: int,
-    share_mode: int,
-    descriptor_flags: int,
-    code: str,
-) -> int:
-    return _windows_open_validated_descriptor(
-        path,
-        desired_access=desired_access,
-        share_mode=share_mode,
-        creation_disposition=_WINDOWS_OPEN_EXISTING,
-        descriptor_flags=descriptor_flags,
-        is_directory=False,
-        secure_create=False,
-        code=code,
-    )
-
-
-def _has_reparse_point(path: Path) -> bool:
-    if os.name != "nt":
-        return False
-    try:
-        from ctypes import wintypes
-
-        kernel32 = _windows_kernel32()
-        get_attributes = kernel32.GetFileAttributesW
-        get_attributes.argtypes = [ctypes.c_wchar_p]
-        get_attributes.restype = wintypes.DWORD
-        attributes = get_attributes(str(path))
-    except (AttributeError, OSError):
-        _fail("malformed_state")
-    if attributes == 0xFFFFFFFF:
-        _fail("malformed_state")
-    return bool(attributes & 0x400)
+def _is_reparse_point(result: os.stat_result) -> bool:
+    attributes = getattr(result, "st_file_attributes", 0)
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+    return bool(attributes & reparse_flag)
 
 
 def _validate_private_directory(
     path: Path,
     expected_identity: tuple[int, int] | None = None,
     *,
-    _while_pinned_for_test: Callable[[Path], None] | None = None,
+    code: str = "malformed_state",
 ) -> tuple[int, int]:
-    if os.name == "nt":
-        descriptor, opened = _windows_open_private_directory(
-            path,
-            expected_identity=expected_identity,
-            code="malformed_state",
-        )
-        try:
-            if _while_pinned_for_test is not None:
-                _while_pinned_for_test(path)
-            after = os.fstat(descriptor)
-            observed = path.lstat()
-            if (
-                not stat.S_ISDIR(after.st_mode)
-                or not stat.S_ISDIR(observed.st_mode)
-                or not _same_file_identity(opened, after)
-                or not _same_file_identity(after, observed)
-            ):
-                _fail("malformed_state")
-            identity = (after.st_dev, after.st_ino)
-            if expected_identity is not None and identity != expected_identity:
-                _fail("malformed_state")
-        except GuardError:
-            with contextlib.suppress(OSError):
-                os.close(descriptor)
-            raise
-        except OSError:
-            with contextlib.suppress(OSError):
-                os.close(descriptor)
-            _fail("malformed_state")
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.close(descriptor)
-            raise
-        try:
-            os.close(descriptor)
-        except OSError:
-            _fail("malformed_state")
-        return identity
-
     try:
         result = path.lstat()
     except OSError:
-        _fail("malformed_state")
-    if not stat.S_ISDIR(result.st_mode) or path.is_symlink() or _has_reparse_point(path):
-        _fail("malformed_state")
-    if os.name != "nt" and (result.st_uid != os.geteuid() or stat.S_IMODE(result.st_mode) & 0o077):
-        _fail("malformed_state")
+        _fail(code)
+    if not stat.S_ISDIR(result.st_mode) or stat.S_ISLNK(result.st_mode) or _is_reparse_point(result):
+        _fail(code)
+    if os.name != "nt" and (stat.S_IMODE(result.st_mode) & 0o077 != 0 or result.st_uid != os.geteuid()):
+        _fail(code)
     identity = (result.st_dev, result.st_ino)
     if expected_identity is not None and identity != expected_identity:
-        _fail("malformed_state")
+        _fail(code)
     return identity
 
 
-def _validate_private_file(result: os.stat_result, *, code: str) -> None:
-    if not stat.S_ISREG(result.st_mode) or result.st_nlink != 1:
+def _validate_private_file(result: os.stat_result, *, code: str = "malformed_state") -> None:
+    if not stat.S_ISREG(result.st_mode) or stat.S_ISLNK(result.st_mode) or _is_reparse_point(result):
         _fail(code)
-    if os.name != "nt" and (result.st_uid != os.geteuid() or stat.S_IMODE(result.st_mode) & 0o077):
+    if os.name != "nt" and (
+        result.st_nlink != 1 or stat.S_IMODE(result.st_mode) & 0o077 != 0 or result.st_uid != os.geteuid()
+    ):
         _fail(code)
 
 
-def _lstat_private_file(path: Path, *, code: str) -> os.stat_result:
-    if os.name == "nt":
-        descriptor = _windows_open_secure_leaf_descriptor(
-            path,
-            desired_access=_WINDOWS_READ_CONTROL | _WINDOWS_FILE_READ_ATTRIBUTES,
-            share_mode=_WINDOWS_FILE_SHARE_READ | _WINDOWS_FILE_SHARE_WRITE,
-            descriptor_flags=os.O_RDONLY,
-            code=code,
-        )
-        try:
-            opened = os.fstat(descriptor)
-            observed = path.lstat()
-            _validate_private_file(opened, code=code)
-            _validate_private_file(observed, code=code)
-            if not _same_leaf_descriptor_snapshot(observed, opened):
-                _fail(code)
-        except GuardError:
-            with contextlib.suppress(OSError):
-                os.close(descriptor)
-            raise
-        except OSError:
-            with contextlib.suppress(OSError):
-                os.close(descriptor)
-            _fail(code)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.close(descriptor)
-            raise
-        try:
-            os.close(descriptor)
-        except OSError:
-            _fail(code)
-        return observed
-
+def _lstat_private_file(path: Path, *, code: str = "malformed_state") -> os.stat_result:
     try:
         result = path.lstat()
     except OSError:
-        _fail(code)
-    if path.is_symlink() or _has_reparse_point(path):
         _fail(code)
     _validate_private_file(result, code=code)
     return result
 
 
 def _same_file_identity(left: os.stat_result, right: os.stat_result) -> bool:
-    return left.st_dev == right.st_dev and left.st_ino == right.st_ino
-
-
-def _same_leaf_descriptor_snapshot(leaf: os.stat_result, descriptor: os.stat_result) -> bool:
-    # CPython's Windows path stat preserves the legacy creation-time value in
-    # st_ctime_ns while newer fstat implementations expose the handle's change
-    # time.  Python 3.10 and 3.11 do not expose that change time at all.  Marker
-    # readers therefore use a native Windows handle that excludes writers and
-    # compare only metadata that is consistent across supported Python versions.
-    return (
-        _same_file_identity(leaf, descriptor)
-        and leaf.st_size == descriptor.st_size
-        and leaf.st_mtime_ns == descriptor.st_mtime_ns
-        and (os.name == "nt" or leaf.st_ctime_ns == descriptor.st_ctime_ns)
-    )
-
-
-def _assert_leaf_matches_descriptor(path: Path, expected: os.stat_result, *, code: str) -> os.stat_result:
-    observed = _lstat_private_file(path, code=code)
-    if not _same_leaf_descriptor_snapshot(observed, expected):
-        _fail(code)
-    return observed
+    return (left.st_dev, left.st_ino) == (right.st_dev, right.st_ino)
 
 
 def _assert_leaf_identity_matches(path: Path, expected: os.stat_result, *, code: str) -> os.stat_result:
-    observed = _lstat_private_file(path, code=code)
-    if not _same_file_identity(observed, expected):
+    current = _lstat_private_file(path, code=code)
+    if not _same_file_identity(current, expected):
         _fail(code)
-    return observed
+    return current
 
 
 def _assert_leaf_absent(path: Path, *, code: str) -> None:
@@ -1414,6 +581,9 @@ def _fsync_directory(path: Path) -> None:
     descriptor = os.open(path, flags)
     try:
         os.fsync(descriptor)
+    except OSError as error:
+        if error.errno not in {errno.EINVAL, errno.EBADF, errno.EROFS}:
+            raise
     finally:
         os.close(descriptor)
 
@@ -1444,28 +614,20 @@ def _existing_journal(environment: dict[str, Any]) -> tuple[Path | None, tuple[i
     return journal, identity
 
 
-def _open_or_create_journal(
-    environment: dict[str, Any],
-) -> tuple[Path, tuple[int, int]]:
+def _open_or_create_journal(environment: dict[str, Any]) -> tuple[Path, tuple[int, int]]:
     root = Path(environment["packageRoot"])
     journal = root / JOURNAL_NAME
     created = False
     try:
         journal.lstat()
     except FileNotFoundError:
-        if os.name == "nt":
-            created = _windows_create_secure_directory(
-                journal,
-                code="malformed_state",
-            )
-        else:
-            try:
-                journal.mkdir(mode=0o700)
-                created = True
-            except FileExistsError:
-                pass
-            except OSError:
-                _fail("malformed_state")
+        try:
+            journal.mkdir(mode=0o700)
+            created = True
+        except FileExistsError:
+            pass
+        except OSError:
+            _fail("malformed_state")
     except OSError:
         _fail("malformed_state")
     if created:
@@ -1497,14 +659,8 @@ def _prepare_status_lock(journal: Path) -> None:
         _fail("malformed_state")
     if not entries:
         return
-    # Another status/install may create the lock after our first ENOENT and
-    # before (or during) directory enumeration.  Recheck the exact leaf rather
-    # than misclassifying that ordinary race as malformed.  Retained marker or
-    # temporary state with a still-missing lock remains fail-closed.
     try:
         lock.lstat()
-    except FileNotFoundError:
-        _fail("malformed_state")
     except OSError:
         _fail("malformed_state")
     _lstat_private_file(lock, code="malformed_state")
@@ -1530,15 +686,9 @@ class _JournalLock:
         self._create = create
         self._allow_read_only_existing = allow_read_only_existing
         self._descriptor = -1
-        self._windows_journal_descriptor = -1
-        self._windows_overlapped: Any | None = None
-        self._windows_unlock: Any | None = None
-        self._windows_handle: Any | None = None
         self._acquired = False
 
     def __enter__(self) -> _JournalLock:
-        if os.name == "nt":
-            return self._enter_windows()
         _validate_private_directory(self._journal, self._journal_identity)
         path = self._journal / LOCK_NAME
         base_flags = os.O_RDWR | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -1554,16 +704,16 @@ class _JournalLock:
                         created = True
                     except FileExistsError:
                         before = _lstat_private_file(path, code="malformed_state")
-                        self._descriptor = self._open_existing_posix_lock(path, base_flags)
+                        self._descriptor = self._open_existing_lock(path, base_flags)
                 except OSError:
                     _fail("malformed_state")
                 else:
                     before = _lstat_private_file(path, code="malformed_state")
-                    self._descriptor = self._open_existing_posix_lock(path, base_flags)
+                    self._descriptor = self._open_existing_lock(path, base_flags)
             else:
                 before = _lstat_private_file(path, code="malformed_state")
-                self._descriptor = self._open_existing_posix_lock(path, base_flags)
-            if created:
+                self._descriptor = self._open_existing_lock(path, base_flags)
+            if created and os.name != "nt":
                 os.fchmod(self._descriptor, 0o600)
             opened = os.fstat(self._descriptor)
             _validate_private_file(opened, code="malformed_state")
@@ -1591,7 +741,7 @@ class _JournalLock:
             self._close(suppress_errors=True)
             raise
 
-    def _open_existing_posix_lock(self, path: Path, read_write_flags: int) -> int:
+    def _open_existing_lock(self, path: Path, read_write_flags: int) -> int:
         try:
             return os.open(path, read_write_flags)
         except OSError as error:
@@ -1599,78 +749,6 @@ class _JournalLock:
                 raise
         read_only_flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
         return os.open(path, read_only_flags)
-
-    def _enter_windows(self) -> _JournalLock:
-        path = self._journal / LOCK_NAME
-        created = False
-        try:
-            self._windows_journal_descriptor, pinned = _windows_open_private_directory(
-                self._journal,
-                expected_identity=self._journal_identity,
-                code="malformed_state",
-            )
-            if self._create:
-                try:
-                    self._descriptor = _windows_create_secure_leaf_descriptor(
-                        path,
-                        desired_access=_WINDOWS_GENERIC_READ | _WINDOWS_GENERIC_WRITE,
-                        share_mode=_WINDOWS_FILE_SHARE_READ | _WINDOWS_FILE_SHARE_WRITE,
-                        descriptor_flags=os.O_RDWR,
-                        code="malformed_state",
-                    )
-                    created = True
-                except FileExistsError:
-                    self._descriptor = _windows_open_secure_leaf_descriptor(
-                        path,
-                        desired_access=_WINDOWS_GENERIC_READ | _WINDOWS_GENERIC_WRITE,
-                        share_mode=_WINDOWS_FILE_SHARE_READ | _WINDOWS_FILE_SHARE_WRITE,
-                        descriptor_flags=os.O_RDWR,
-                        code="malformed_state",
-                    )
-            else:
-                self._descriptor = _windows_open_secure_leaf_descriptor(
-                    path,
-                    desired_access=_WINDOWS_GENERIC_READ | _WINDOWS_GENERIC_WRITE,
-                    share_mode=_WINDOWS_FILE_SHARE_READ | _WINDOWS_FILE_SHARE_WRITE,
-                    descriptor_flags=os.O_RDWR,
-                    code="malformed_state",
-                )
-            opened = os.fstat(self._descriptor)
-            _validate_private_file(opened, code="malformed_state")
-            _assert_leaf_identity_matches(path, opened, code="malformed_state")
-            if created:
-                os.fsync(self._descriptor)
-            self._acquire_windows()
-            _assert_leaf_identity_matches(path, opened, code="malformed_state")
-            journal_after = os.fstat(self._windows_journal_descriptor)
-            journal_path = self._journal.lstat()
-            _windows_validate_handle_security(
-                _windows_descriptor_handle(
-                    self._windows_journal_descriptor,
-                    code="malformed_state",
-                ),
-                is_directory=True,
-                code="malformed_state",
-            )
-            if (
-                not _same_file_identity(pinned, journal_after)
-                or not _same_file_identity(journal_after, journal_path)
-                or (journal_after.st_dev, journal_after.st_ino) != self._journal_identity
-            ):
-                _fail("malformed_state")
-            self._acquired = True
-            return self
-        except GuardError:
-            self._close(suppress_errors=True)
-            raise
-        except OSError as error:
-            self._close(suppress_errors=True)
-            if error.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
-                _fail("busy")
-            _fail("malformed_state")
-        except BaseException:
-            self._close(suppress_errors=True)
-            raise
 
     def __exit__(self, _type: Any, _value: Any, _traceback: Any) -> None:
         self._acquired = False
@@ -1690,7 +768,15 @@ class _JournalLock:
 
     def _acquire(self) -> None:
         if os.name == "nt":
-            self._acquire_windows()
+            import msvcrt
+
+            os.lseek(self._descriptor, 0, os.SEEK_SET)
+            try:
+                msvcrt.locking(self._descriptor, msvcrt.LK_NBLCK, 1)
+            except OSError as error:
+                if error.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                    _fail("busy")
+                _fail("malformed_state")
             return
         import fcntl
 
@@ -1703,104 +789,31 @@ class _JournalLock:
         if self._descriptor < 0:
             return
         if os.name == "nt":
-            if (
-                self._windows_overlapped is not None
-                and self._windows_unlock is not None
-                and self._windows_handle is not None
-            ):
-                with contextlib.suppress(AttributeError, OSError):
-                    self._windows_unlock(
-                        self._windows_handle,
-                        0,
-                        1,
-                        0,
-                        ctypes.byref(self._windows_overlapped),
-                    )
+            import msvcrt
+
+            with contextlib.suppress(OSError):
+                os.lseek(self._descriptor, 0, os.SEEK_SET)
+                msvcrt.locking(self._descriptor, msvcrt.LK_UNLCK, 1)
             return
-        try:
-            import fcntl
+        import fcntl
 
+        with contextlib.suppress(OSError):
             fcntl.flock(self._descriptor, fcntl.LOCK_UN)
-        except OSError:
-            pass
-
-    def _acquire_windows(self) -> None:
-        import msvcrt
-        from ctypes import wintypes
-
-        class Overlapped(ctypes.Structure):
-            _fields_ = [
-                ("Internal", ctypes.c_size_t),
-                ("InternalHigh", ctypes.c_size_t),
-                ("Offset", wintypes.DWORD),
-                ("OffsetHigh", wintypes.DWORD),
-                ("hEvent", wintypes.HANDLE),
-            ]
-
-        overlapped = Overlapped()
-        get_osfhandle = getattr(msvcrt, "get_osfhandle", None)
-        set_last_error = getattr(ctypes, "set_last_error", None)
-        get_last_error = getattr(ctypes, "get_last_error", None)
-        if not callable(get_osfhandle) or not callable(set_last_error) or not callable(get_last_error):
-            _fail("malformed_state")
-        handle_value = get_osfhandle(self._descriptor)
-        if not isinstance(handle_value, int):
-            _fail("malformed_state")
-        handle = wintypes.HANDLE(handle_value)
-        kernel32 = _windows_kernel32()
-        lock_file_ex = kernel32.LockFileEx
-        lock_file_ex.argtypes = [
-            wintypes.HANDLE,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            ctypes.POINTER(Overlapped),
-        ]
-        lock_file_ex.restype = wintypes.BOOL
-        unlock_file_ex = kernel32.UnlockFileEx
-        unlock_file_ex.argtypes = [
-            wintypes.HANDLE,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            ctypes.POINTER(Overlapped),
-        ]
-        unlock_file_ex.restype = wintypes.BOOL
-        set_last_error(0)
-        locked = lock_file_ex(handle, 0x00000002 | 0x00000001, 0, 1, 0, ctypes.byref(overlapped))
-        if not locked:
-            error = get_last_error()
-            if error in {32, 33, 158}:
-                _fail("busy")
-            _fail("malformed_state")
-        self._windows_overlapped = overlapped
-        self._windows_unlock = unlock_file_ex
-        self._windows_handle = handle
 
     def _close(self, *, suppress_errors: bool = False) -> None:
         self._acquired = False
-        first_error: OSError | None = None
-        if self._descriptor >= 0:
-            try:
-                os.close(self._descriptor)
-            except OSError as error:
-                first_error = error
-            finally:
-                self._descriptor = -1
-        if self._windows_journal_descriptor >= 0:
-            try:
-                os.close(self._windows_journal_descriptor)
-            except OSError as error:
-                if first_error is None:
-                    first_error = error
-            finally:
-                self._windows_journal_descriptor = -1
-        if first_error is not None and not suppress_errors:
-            raise first_error
+        if self._descriptor < 0:
+            return
+        descriptor = self._descriptor
+        self._descriptor = -1
+        try:
+            os.close(descriptor)
+        except OSError:
+            if not suppress_errors:
+                raise
 
     def _require_acquired(self) -> None:
-        if not self._acquired or self._descriptor < 0 or (os.name == "nt" and self._windows_journal_descriptor < 0):
+        if not self._acquired or self._descriptor < 0:
             _fail("malformed_state")
 
     def _marker_path(self, token: str, *, code: str) -> Path:
@@ -1811,8 +824,6 @@ class _JournalLock:
         token: str,
         environment: dict[str, Any],
         dependencies: list[dict[str, Any]],
-        *,
-        _after_writer_close_for_test: Callable[[Path], None] | None = None,
     ) -> _MarkerReceipt:
         self._require_acquired()
         _validate_private_directory(self._journal, self._journal_identity)
@@ -1831,58 +842,23 @@ class _JournalLock:
         descriptor = -1
         try:
             _assert_leaf_absent(temporary, code="malformed_state")
-            if os.name == "nt":
-                descriptor = _windows_create_secure_leaf_descriptor(
-                    temporary,
-                    desired_access=(_WINDOWS_GENERIC_WRITE | _WINDOWS_READ_CONTROL | _WINDOWS_FILE_READ_ATTRIBUTES),
-                    share_mode=0,
-                    descriptor_flags=os.O_WRONLY,
-                    code="malformed_state",
-                )
-            else:
-                descriptor = os.open(temporary, flags, 0o600)
+            descriptor = os.open(temporary, flags, 0o600)
+            if os.name != "nt":
                 os.fchmod(descriptor, 0o600)
             os.set_inheritable(descriptor, False)
             _write_all(descriptor, payload)
             os.fsync(descriptor)
-            descriptor_snapshot = os.fstat(descriptor)
-            _validate_private_file(descriptor_snapshot, code="malformed_state")
             closing = descriptor
             descriptor = -1
             os.close(closing)
-            if _after_writer_close_for_test is not None:
-                _after_writer_close_for_test(temporary)
-            writer_identity = (descriptor_snapshot.st_dev, descriptor_snapshot.st_ino)
-            with _private_reader(temporary, allow_delete=True, code="malformed_state") as (
-                verification_descriptor,
-                written,
-            ):
-                _read_open_private_file(
-                    temporary,
-                    verification_descriptor,
-                    written,
-                    code="malformed_state",
-                    expected_payload=payload,
-                    expected_identity=writer_identity,
-                )
-                _assert_leaf_absent(destination, code="malformed_state")
-                _durable_replace(temporary, destination)
-                _fsync_directory(self._journal)
-                _validate_private_directory(self._journal, self._journal_identity)
-                with _private_reader(destination, code="malformed_state") as (
-                    destination_descriptor,
-                    result,
-                ):
-                    _read_open_private_file(
-                        destination,
-                        destination_descriptor,
-                        result,
-                        code="malformed_state",
-                        expected_payload=payload,
-                        expected_identity=writer_identity,
-                    )
-                    _validate_private_directory(self._journal, self._journal_identity)
-            return _MarkerReceipt(token, payload, (result.st_dev, result.st_ino))
+            _assert_leaf_absent(destination, code="malformed_state")
+            os.replace(temporary, destination)
+            _fsync_directory(self._journal)
+            _validate_private_directory(self._journal, self._journal_identity)
+            _, written_payload, file_identity = _read_marker(destination, code="malformed_state")
+            if written_payload != payload:
+                _fail("malformed_state")
+            return _MarkerReceipt(token, payload, file_identity)
         except GuardError:
             if descriptor >= 0:
                 with contextlib.suppress(OSError):
@@ -1978,191 +954,47 @@ def _marker_bytes(marker: dict[str, Any]) -> bytes:
 
 
 def _write_all(descriptor: int, payload: bytes) -> None:
-    offset = 0
-    while offset < len(payload):
-        written = os.write(descriptor, payload[offset:])
-        if written <= 0:
+    view = memoryview(payload)
+    written = 0
+    while written < len(payload):
+        count = os.write(descriptor, view[written:])
+        if count <= 0:
             _fail("malformed_state")
-        offset += written
+        written += count
 
 
-def _open_windows_private_reader(path: Path, *, allow_delete: bool, code: str) -> int:
-    # FILE_SHARE_READ permits other validators to inspect the marker.  Omitting
-    # FILE_SHARE_WRITE excludes an existing or new writer for this handle's
-    # lifetime.  Ordinary reads also omit FILE_SHARE_DELETE so the exact leaf
-    # cannot be renamed or deleted.  Publication temporarily allows delete
-    # sharing so MoveFileEx can rename the already-verified file while this
-    # no-write handle remains open.
-    share_mode = _WINDOWS_FILE_SHARE_READ | (_WINDOWS_FILE_SHARE_DELETE if allow_delete else 0)
-    return _windows_open_secure_leaf_descriptor(
-        path,
-        desired_access=_WINDOWS_GENERIC_READ,
-        share_mode=share_mode,
-        descriptor_flags=os.O_RDONLY,
-        code=code,
-    )
-
-
-def _open_private_reader(path: Path, *, allow_delete: bool, code: str) -> tuple[int, os.stat_result]:
-    descriptor = -1
+def _read_marker(path: Path, *, code: str) -> tuple[dict[str, Any], bytes, tuple[int, int]]:
+    before = _lstat_private_file(path, code=code)
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        leaf_before: os.stat_result | None = None
-        if os.name == "nt":
-            descriptor = _open_windows_private_reader(path, allow_delete=allow_delete, code=code)
-        else:
-            leaf_before = _lstat_private_file(path, code=code)
-            flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
-            descriptor = os.open(path, flags)
-            os.set_inheritable(descriptor, False)
+        descriptor = os.open(path, flags)
+    except OSError:
+        _fail(code)
+    try:
         opened = os.fstat(descriptor)
         _validate_private_file(opened, code=code)
-        if leaf_before is not None and not _same_leaf_descriptor_snapshot(leaf_before, opened):
+        if not _same_file_identity(before, opened) or opened.st_size > MAX_MARKER_BYTES:
             _fail(code)
-        _assert_leaf_matches_descriptor(path, opened, code=code)
-        return descriptor, opened
-    except GuardError:
-        if descriptor >= 0:
-            with contextlib.suppress(OSError):
-                os.close(descriptor)
-        raise
-    except OSError:
-        if descriptor >= 0:
-            with contextlib.suppress(OSError):
-                os.close(descriptor)
-        _fail(code)
-
-
-@contextlib.contextmanager
-def _private_reader(
-    path: Path,
-    *,
-    allow_delete: bool = False,
-    code: str,
-) -> Iterator[tuple[int, os.stat_result]]:
-    descriptor = -1
-    try:
-        descriptor, opened = _open_private_reader(path, allow_delete=allow_delete, code=code)
-        yield descriptor, opened
-    except BaseException:
-        if descriptor >= 0:
-            with contextlib.suppress(OSError):
-                os.close(descriptor)
-        raise
-    else:
-        closing = descriptor
-        descriptor = -1
-        try:
-            os.close(closing)
-        except OSError:
-            _fail(code)
-
-
-def _read_open_private_file(
-    path: Path,
-    descriptor: int,
-    opened: os.stat_result,
-    *,
-    code: str,
-    expected_payload: bytes | None = None,
-    expected_identity: tuple[int, int] | None = None,
-    _after_open_for_test: Callable[[Path], None] | None = None,
-) -> tuple[bytes, os.stat_result]:
-    if expected_identity is not None and (opened.st_dev, opened.st_ino) != expected_identity:
-        _fail(code)
-    if not 1 <= opened.st_size <= MAX_MARKER_BYTES:
-        _fail(code)
-    if expected_payload is not None and opened.st_size != len(expected_payload):
-        _fail(code)
-    if _after_open_for_test is not None:
-        _after_open_for_test(path)
-    try:
-        os.lseek(descriptor, 0, os.SEEK_SET)
         chunks: list[bytes] = []
         total = 0
-        while total <= MAX_MARKER_BYTES:
+        while True:
             chunk = os.read(descriptor, min(8192, MAX_MARKER_BYTES + 1 - total))
             if not chunk:
                 break
-            chunks.append(chunk)
             total += len(chunk)
-        payload = b"".join(chunks)
-        after = os.fstat(descriptor)
+            if total > MAX_MARKER_BYTES:
+                _fail(code)
+            chunks.append(chunk)
+    except GuardError:
+        raise
     except OSError:
         _fail(code)
-    _validate_private_file(after, code=code)
-    if len(payload) != opened.st_size or not _same_leaf_descriptor_snapshot(opened, after):
+    finally:
+        with contextlib.suppress(OSError):
+            os.close(descriptor)
+    payload = b"".join(chunks)
+    if not payload:
         _fail(code)
-    _assert_leaf_matches_descriptor(path, after, code=code)
-    if expected_payload is not None and payload != expected_payload:
-        _fail(code)
-    return payload, after
-
-
-def _read_private_file(
-    path: Path,
-    *,
-    code: str,
-    expected_payload: bytes | None = None,
-    expected_identity: tuple[int, int] | None = None,
-    _after_open_for_test: Callable[[Path], None] | None = None,
-) -> tuple[bytes, os.stat_result]:
-    with _private_reader(path, code=code) as (descriptor, opened):
-        return _read_open_private_file(
-            path,
-            descriptor,
-            opened,
-            code=code,
-            expected_payload=expected_payload,
-            expected_identity=expected_identity,
-            _after_open_for_test=_after_open_for_test,
-        )
-
-
-def _durable_replace(source: Path, destination: Path) -> None:
-    if os.name != "nt":
-        os.replace(source, destination)
-        return
-    move_file_ex = _windows_kernel32().MoveFileExW
-    move_file_ex.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
-    move_file_ex.restype = ctypes.c_int
-    # Destination names are UUID-derived and are proved absent immediately
-    # before this call.  Never replace an existing leaf if the namespace
-    # changes between that check and publication.
-    if not move_file_ex(str(source), str(destination), 0x8):
-        _fail("malformed_state")
-
-
-def _windows_kernel32() -> Any:
-    loader = getattr(ctypes, "WinDLL", None)
-    if loader is None:
-        _fail("malformed_state")
-    try:
-        return loader("kernel32", use_last_error=True)
-    except OSError:
-        _fail("malformed_state")
-
-
-def _windows_advapi32() -> Any:
-    loader = getattr(ctypes, "WinDLL", None)
-    if loader is None:
-        _fail("malformed_state")
-    try:
-        return loader("advapi32", use_last_error=True)
-    except OSError:
-        _fail("malformed_state")
-
-
-def _read_marker(
-    path: Path,
-    *,
-    code: str,
-    _after_open_for_test: Callable[[Path], None] | None = None,
-) -> tuple[dict[str, Any], bytes, tuple[int, int]]:
-    payload, before = _read_private_file(
-        path,
-        code=code,
-        _after_open_for_test=_after_open_for_test,
-    )
     try:
         decoded = json.loads(
             payload.decode("utf-8"),
@@ -2192,7 +1024,7 @@ def _read_marker(
     filename_match = _MARKER_PATTERN.fullmatch(path.name)
     if filename_match is None or filename_match.group(1) != token:
         _fail(code)
-    return marker, payload, (before.st_dev, before.st_ino)
+    return marker, payload, (opened.st_dev, opened.st_ino)
 
 
 def _reject_marker_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -2394,278 +1226,17 @@ def _dependency_version_supported(dependency: dict[str, Any], observed: str) -> 
         return False
 
 
-def _stat_entry_identity(
-    value: os.stat_result,
-) -> tuple[int, int, int, int, int, int, int]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_mode,
-        value.st_nlink,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-    )
-
-
-def _stat_file_identity(
-    value: os.stat_result,
-) -> tuple[int, int, int, int, int]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-    )
-
-
-def _stat_directory_identity(value: os.stat_result) -> tuple[int, int, int]:
-    return value.st_dev, value.st_ino, value.st_mode
-
-
-def _posix_regular_module_file_identity(
-    path: str,
-) -> tuple[int, int, int, int, int] | None:
-    normalized = os.path.normpath(path)
-    if os.path.normcase(normalized) != os.path.normcase(path):
-        return None
-    parts = Path(normalized).parts
-    if len(parts) < 2 or parts[0] != os.path.sep:
-        return None
-    directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    directory_flags |= getattr(os, "O_NOFOLLOW", 0)
-    file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    descriptors: list[int] = []
-    ancestors: list[tuple[int, str, int, tuple[int, int, int]]] = []
+def _is_regular_non_symlink(path: str) -> bool:
     try:
-        current_descriptor = os.open(parts[0], directory_flags)
-        descriptors.append(current_descriptor)
-        for component in parts[1:-1]:
-            if component in {"", ".", ".."}:
-                return None
-            named = os.stat(
-                component,
-                dir_fd=current_descriptor,
-                follow_symlinks=False,
-            )
-            if not stat.S_ISDIR(named.st_mode):
-                return None
-            child_descriptor = os.open(
-                component,
-                directory_flags,
-                dir_fd=current_descriptor,
-            )
-            descriptors.append(child_descriptor)
-            opened = os.fstat(child_descriptor)
-            expected = _stat_directory_identity(named)
-            if not stat.S_ISDIR(opened.st_mode) or _stat_directory_identity(opened) != expected:
-                return None
-            ancestors.append((current_descriptor, component, child_descriptor, expected))
-            current_descriptor = child_descriptor
-        filename = parts[-1]
-        named_file = os.stat(
-            filename,
-            dir_fd=current_descriptor,
-            follow_symlinks=False,
-        )
-        if not stat.S_ISREG(named_file.st_mode):
-            return None
-        file_descriptor = os.open(
-            filename,
-            file_flags,
-            dir_fd=current_descriptor,
-        )
-        descriptors.append(file_descriptor)
-        opened_file = os.fstat(file_descriptor)
-        current_file = os.stat(
-            filename,
-            dir_fd=current_descriptor,
-            follow_symlinks=False,
-        )
-        expected_file = _stat_entry_identity(named_file)
-        if (
-            not stat.S_ISREG(opened_file.st_mode)
-            or _stat_entry_identity(opened_file) != expected_file
-            or _stat_entry_identity(current_file) != expected_file
-        ):
-            return None
-        for parent_descriptor, component, child_descriptor, expected in ancestors:
-            named = os.stat(
-                component,
-                dir_fd=parent_descriptor,
-                follow_symlinks=False,
-            )
-            opened = os.fstat(child_descriptor)
-            if (
-                not stat.S_ISDIR(named.st_mode)
-                or not stat.S_ISDIR(opened.st_mode)
-                or _stat_directory_identity(named) != expected
-                or _stat_directory_identity(opened) != expected
-            ):
-                return None
-        # Directory contents may change independently; recheck the actual leaf after ancestry.
-        current_file = os.stat(filename, dir_fd=current_descriptor, follow_symlinks=False)
-        if (
-            _stat_entry_identity(current_file) != expected_file
-            or _stat_entry_identity(os.fstat(file_descriptor)) != expected_file
-        ):
-            return None
-        return _stat_file_identity(named_file)
-    except (OSError, ValueError):
-        return None
-    finally:
-        for descriptor in reversed(descriptors):
-            with contextlib.suppress(OSError):
-                os.close(descriptor)
-
-
-class _WindowsFileTime(ctypes.Structure):
-    _fields_ = [
-        ("low", ctypes.c_uint32),
-        ("high", ctypes.c_uint32),
-    ]
-
-
-class _WindowsFileInformation(ctypes.Structure):
-    _fields_ = [
-        ("attributes", ctypes.c_uint32),
-        ("creation_time", _WindowsFileTime),
-        ("last_access_time", _WindowsFileTime),
-        ("last_write_time", _WindowsFileTime),
-        ("volume_serial", ctypes.c_uint32),
-        ("size_high", ctypes.c_uint32),
-        ("size_low", ctypes.c_uint32),
-        ("links", ctypes.c_uint32),
-        ("index_high", ctypes.c_uint32),
-        ("index_low", ctypes.c_uint32),
-    ]
-
-
-def _windows_file_information_identity(
-    value: _WindowsFileInformation,
-) -> tuple[int, int, int, int, int]:
-    return (
-        value.volume_serial,
-        (value.index_high << 32) | value.index_low,
-        (value.size_high << 32) | value.size_low,
-        (value.last_write_time.high << 32) | value.last_write_time.low,
-        (value.creation_time.high << 32) | value.creation_time.low,
-    )
-
-
-def _windows_directory_information_identity(value: _WindowsFileInformation) -> tuple[int, int, int]:
-    return value.volume_serial, (value.index_high << 32) | value.index_low, value.attributes & 0x00000410
-
-
-def _windows_regular_module_file_identity(
-    path: str,
-) -> tuple[int, int, int, int, int] | None:
-    normalized = os.path.normpath(path)
-    if os.path.normcase(normalized) != os.path.normcase(path):
-        return None
-    drive, tail = os.path.splitdrive(normalized)
-    components = [item for item in re.split(r"[\\/]", tail) if item]
-    if not drive or not components:
-        return None
-    loader = getattr(ctypes, "WinDLL", None)
-    if loader is None:
-        return None
-    kernel32 = loader("kernel32", use_last_error=True)
-    create_file = kernel32.CreateFileW
-    create_file.argtypes = [
-        ctypes.c_wchar_p,
-        ctypes.c_uint32,
-        ctypes.c_uint32,
-        ctypes.c_void_p,
-        ctypes.c_uint32,
-        ctypes.c_uint32,
-        ctypes.c_void_p,
-    ]
-    create_file.restype = ctypes.c_void_p
-    get_information = kernel32.GetFileInformationByHandle
-    get_information.argtypes = [
-        ctypes.c_void_p,
-        ctypes.POINTER(_WindowsFileInformation),
-    ]
-    get_information.restype = ctypes.c_int
-    close_handle = kernel32.CloseHandle
-    close_handle.argtypes = [ctypes.c_void_p]
-    handles: list[tuple[int, str, _WindowsFileInformation]] = []
-    try:
-        current = f"{drive}{os.path.sep}"
-        for index, component in enumerate(components):
-            current = os.path.join(current, component)
-            is_file = index == len(components) - 1
-            flags = 0x00200000
-            if not is_file:
-                flags |= 0x02000000
-            handle = create_file(
-                current,
-                0,
-                0x00000001 | 0x00000002,
-                None,
-                3,
-                flags,
-                None,
-            )
-            if handle in {None, 0, ctypes.c_void_p(-1).value}:
-                return None
-            numeric_handle = int(handle)
-            information = _WindowsFileInformation()
-            if not get_information(ctypes.c_void_p(numeric_handle), ctypes.byref(information)):
-                close_handle(ctypes.c_void_p(numeric_handle))
-                return None
-            is_directory = bool(information.attributes & 0x00000010)
-            if bool(information.attributes & 0x00000400) or is_directory == is_file:
-                close_handle(ctypes.c_void_p(numeric_handle))
-                return None
-            handles.append((numeric_handle, current, information))
-        # Access-zero handles do not pin directory names. Reopen each named prefix;
-        # the last iteration validates the named leaf after the ancestor checks.
-        for numeric_handle, named_path, expected in handles:
-            current_information = _WindowsFileInformation()
-            if not get_information(ctypes.c_void_p(numeric_handle), ctypes.byref(current_information)):
-                return None
-            is_directory = bool(expected.attributes & 0x00000010)
-            flags = 0x00200000 | (0x02000000 if is_directory else 0)
-            named_handle = create_file(named_path, 0, 0x00000001 | 0x00000002, None, 3, flags, None)
-            if named_handle in {None, 0, ctypes.c_void_p(-1).value}:
-                return None
-            try:
-                named_information = _WindowsFileInformation()
-                if not get_information(ctypes.c_void_p(named_handle), ctypes.byref(named_information)):
-                    return None
-                for observed in (current_information, named_information):
-                    if is_directory:
-                        if _windows_directory_information_identity(observed) != _windows_directory_information_identity(
-                            expected
-                        ):
-                            return None
-                    elif (
-                        observed.attributes != expected.attributes
-                        or observed.links != expected.links
-                        or _windows_file_information_identity(observed) != _windows_file_information_identity(expected)
-                    ):
-                        return None
-            finally:
-                close_handle(ctypes.c_void_p(named_handle))
-        return _windows_file_information_identity(handles[-1][2])
-    except (AttributeError, OSError, TypeError, ValueError):
-        return None
-    finally:
-        for numeric_handle, _path, _information in reversed(handles):
-            close_handle(ctypes.c_void_p(numeric_handle))
-
-
-def _regular_module_file_identity(
-    path: str,
-) -> tuple[int, int, int, int, int] | None:
-    if not os.path.isabs(path) or "\x00" in path or any(ord(character) < 0x20 for character in path):
-        return None
-    if os.name == "nt":
-        return _windows_regular_module_file_identity(path)
-    return _posix_regular_module_file_identity(path)
+        normalized = os.path.normpath(path)
+        if os.path.normcase(normalized) != os.path.normcase(path):
+            return False
+        if os.path.normcase(os.path.realpath(normalized)) != os.path.normcase(normalized):
+            return False
+        result = os.lstat(normalized)
+    except OSError:
+        return False
+    return stat.S_ISREG(result.st_mode) and not stat.S_ISLNK(result.st_mode) and not _is_reparse_point(result)
 
 
 def _distribution_owns_module(distribution: Any, module: Any) -> bool:
@@ -2681,36 +1252,28 @@ def _distribution_owns_module(distribution: Any, module: Any) -> bool:
             or not isinstance(specification_origin, str)
             or loader is None
             or not os.path.isabs(origin)
+            or "\x00" in origin
+            or any(ord(character) < 0x20 for character in origin)
             or os.path.normcase(os.path.abspath(origin)) != os.path.normcase(os.path.abspath(specification_origin))
+            or not _is_regular_non_symlink(origin)
         ):
             return False
-        origin_identity = _regular_module_file_identity(origin)
-        if origin_identity is None:
-            return False
-        normalized_origin = os.path.normcase(os.path.abspath(origin))
+        origin_basename = os.path.normcase(os.path.basename(origin))
         for index, item in enumerate(files):
             if index >= 100_000:
                 return False
             try:
-                candidate_value = os.fspath(distribution.locate_file(item))
+                candidate = os.fspath(distribution.locate_file(item))
             except (OSError, TypeError, ValueError):
                 continue
             if (
-                not isinstance(candidate_value, str)
-                or not os.path.isabs(candidate_value)
-                or os.path.normcase(os.path.abspath(candidate_value)) != normalized_origin
+                not isinstance(candidate, str)
+                or not os.path.isabs(candidate)
+                or os.path.normcase(os.path.basename(candidate)) != origin_basename
             ):
                 continue
-            candidate_identity = _regular_module_file_identity(candidate_value)
-            if candidate_identity != origin_identity:
-                return False
-            return not (
-                getattr(module, "__file__", None) != origin
-                or getattr(module, "__spec__", None) is not specification
-                or getattr(specification, "origin", None) != specification_origin
-                or getattr(specification, "loader", None) is not loader
-                or _regular_module_file_identity(origin) != origin_identity
-            )
+            if _is_regular_non_symlink(candidate) and os.path.samefile(candidate, origin):
+                return True
     except BaseException:
         return False
     return False
