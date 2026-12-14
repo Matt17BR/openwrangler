@@ -177,3 +177,15 @@ jobs:
       - run: npm run test:r-contract
         env:
           R_LIBS_USER: ${{ steps.r_prepare.outputs.library }}
+
+  r-macos:
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.installed_only != true) }}
+    uses: ./.github/workflows/released-jupyter.yml
+    with:
+      target: macos-r
+
+  r-windows:
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.installed_only != true) }}
+    uses: ./.github/workflows/released-jupyter.yml
+    with:
+      target: windows-r
