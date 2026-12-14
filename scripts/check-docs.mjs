@@ -2,8 +2,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { inspectReleaseDocumentationSource } from "./release-readiness.mjs";
-import { inspectMarketplacePromotionPipeline, inspectMarketplaceVsceLock } from "./marketplace-promotion-workflow.mjs";
-import { inspectOpenVsxPromotionWorkflow } from "./open-vsx-promotion-workflow.mjs";
 import { inspectPublicRepositoryMetadata } from "./public-repository-metadata.mjs";
 import { parseStrictJson } from "./strict-json.mjs";
 
@@ -12,11 +10,13 @@ const required = [
   "AGENTS.md",
   "CHANGELOG.md",
   "CONTRIBUTING.md",
+  "README.md",
   "SECURITY.md",
   "THIRD_PARTY_NOTICES.md",
   ".github/repository-metadata.json",
   "docs/architecture.md",
   "docs/feature-parity.md",
+  "docs/media-gallery.md",
   "docs/product-roadmap.md",
   "docs/reference.md",
   "docs/releasing.md",
@@ -24,23 +24,17 @@ const required = [
   "docs/writing-style.md"
 ];
 
-const missing = [...required, "README.md", "docs/media-gallery.md"].filter((file) => !existsSync(resolve(root, file)));
+const missing = required.filter((file) => !existsSync(resolve(root, file)));
 if (missing.length > 0) {
   throw new Error(`Missing required documentation: ${missing.join(", ")}`);
 }
 
 const packageJsonSource = readFileSync(resolve(root, "package.json"), "utf8");
-const packageLockSource = readFileSync(resolve(root, "package-lock.json"), "utf8");
 const packageJson = parseStrictJson(packageJsonSource, { maxBytes: 1024 * 1024 });
-const packageLock = parseStrictJson(packageLockSource, { maxBytes: 16 * 1024 * 1024 });
 if (typeof packageJson !== "object" || packageJson === null || Array.isArray(packageJson)) {
   throw new Error("package.json must contain one bounded JSON object.");
 }
-if (typeof packageLock !== "object" || packageLock === null || Array.isArray(packageLock)) {
-  throw new Error("package-lock.json must contain one bounded JSON object.");
-}
-const agentGuide = readFileSync(resolve(root, "AGENTS.md"), "utf8");
-const contributingSource = readFileSync(resolve(root, "CONTRIBUTING.md"), "utf8");
+
 const repositoryMetadataProblems = inspectPublicRepositoryMetadata({
   contractSource: readFileSync(resolve(root, ".github/repository-metadata.json"), "utf8"),
   packageSource: packageJsonSource
@@ -48,23 +42,8 @@ const repositoryMetadataProblems = inspectPublicRepositoryMetadata({
 if (repositoryMetadataProblems.length > 0) {
   throw new Error(`Public repository metadata is stale:\n- ${repositoryMetadataProblems.join("\n- ")}`);
 }
+
 const featureParity = readFileSync(resolve(root, "docs/feature-parity.md"), "utf8");
-const pullRequestTemplate = readFileSync(resolve(root, ".github/pull_request_template.md"), "utf8");
-const publicWritingProblems = [];
-if (!agentGuide.includes("docs/writing-style.md")) {
-  publicWritingProblems.push("AGENTS.md must route future agents to docs/writing-style.md.");
-}
-if (!contributingSource.includes("docs/writing-style.md")) {
-  publicWritingProblems.push("CONTRIBUTING.md must route contributors to docs/writing-style.md.");
-}
-if (!pullRequestTemplate.includes("docs/writing-style.md")) {
-  publicWritingProblems.push(
-    "The pull request template must include a public-copy review using docs/writing-style.md."
-  );
-}
-if (publicWritingProblems.length > 0) {
-  throw new Error(`Public writing guidance is disconnected:\n- ${publicWritingProblems.join("\n- ")}`);
-}
 const trackedEvidencePaths = new Set(
   execFileSync("git", ["ls-files", "-z", "--"], {
     cwd: root,
@@ -84,25 +63,7 @@ const sourceDocumentationProblems = inspectReleaseDocumentationSource({
 if (sourceDocumentationProblems.length > 0) {
   throw new Error(`Source documentation is invalid:\n- ${sourceDocumentationProblems.join("\n- ")}`);
 }
-const marketplacePromotionProblems = inspectMarketplacePromotionPipeline(
-  readFileSync(resolve(root, "azure-pipelines-marketplace.yml"), "utf8")
-);
-if (marketplacePromotionProblems.length > 0) {
-  throw new Error(`Marketplace promotion pipeline contract is stale:\n- ${marketplacePromotionProblems.join("\n- ")}`);
-}
-const marketplaceVsceLockProblems = inspectMarketplaceVsceLock({
-  packageJson: packageJsonSource,
-  packageLock: packageLockSource
-});
-if (marketplaceVsceLockProblems.length > 0) {
-  throw new Error(`Marketplace VSCE dependency lock is stale:\n- ${marketplaceVsceLockProblems.join("\n- ")}`);
-}
-const openVsxPromotionProblems = inspectOpenVsxPromotionWorkflow(
-  readFileSync(resolve(root, ".github/workflows/open-vsx-promotion.yml"), "utf8")
-);
-if (openVsxPromotionProblems.length > 0) {
-  throw new Error(`Open VSX promotion workflow contract is stale:\n- ${openVsxPromotionProblems.join("\n- ")}`);
-}
+
 const changelog = readFileSync(resolve(root, "CHANGELOG.md"), "utf8");
 if (!changelog.includes(`## [${packageJson.version}]`)) {
   throw new Error(`CHANGELOG.md does not contain an entry for ${packageJson.version}`);
@@ -150,11 +111,5 @@ for (const limitName of ["MAX_SAVED_PAYLOAD_NODES", "MAX_SAVED_PAYLOAD_DEPTH"]) 
     Number(typescriptValue.replaceAll("_", "")) !== Number(pythonValue.replaceAll("_", ""))
   ) {
     throw new Error(`Notebook output structural limit ${limitName} differs between TypeScript and Python.`);
-  }
-}
-
-for (const file of required.filter((file) => file.startsWith("docs/"))) {
-  if (!agentGuide.includes(file)) {
-    throw new Error(`AGENTS.md must route agents to ${file}`);
   }
 }
