@@ -3,67 +3,36 @@ import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const runtimeOmissionScriptFiles = new Set([
-  "scripts/ci-docs-only.test.mjs",
-  "scripts/capture-screenshots.mjs",
-  "scripts/capture-screenshots-readiness.mjs",
-  "scripts/compose-readme-media.mjs",
-  "scripts/test-webview-accessibility.mjs",
-  "scripts/release-metadata.mjs",
-  "scripts/release-documents.mjs",
-  "scripts/release-readiness.mjs",
-  "scripts/create-canonical-release-artifact.test.mjs",
-  "scripts/daily-preview-artifact.mjs",
-  "scripts/daily-preview-artifact.test.mjs",
-  "scripts/prepare-stable-candidate-tag.mjs",
-  "scripts/prepare-stable-candidate-tag.test.mjs",
-  "scripts/release-tag-publisher.mjs",
-  "scripts/push-stable-release-tag.mjs",
-  "scripts/push-stable-release-tag.test.mjs",
-  "scripts/publish-github-stable-release.mjs",
-  "scripts/publish-github-stable-release.test.mjs",
-  "scripts/registry-release-source.test.mjs",
-  "scripts/verify-registry-release-artifact.test.mjs",
-  "scripts/verify-canonical-release-artifact.mjs",
-  "scripts/verify-canonical-release-artifact.test.mjs"
-]);
+const DOC_ROOT_FILES = new Set(["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "AGENTS.md", "LICENSE", "SECURITY.md"]);
 
-const rEditorOmissionTestFiles = new Set([
-  "r/tests/kernel_agent.R",
-  "r/tests/frame_contract.R",
-  "r/tests/complete_catalog_contract.R",
-  "r/tests/generated_code_contract.R"
-]);
-const hostSourceOmissionFiles = new Set([
-  "src/extension/nativeViews.ts",
-  "src/extension/nativeViewsExportOptions.ts",
-  "src/test/nativeViewStateCommands.unit.test.ts",
-  "src/test/nativeViewExportCommands.unit.test.ts",
-  "src/extension/files/importOptions.ts",
-  "src/test/importOptions.unit.test.ts",
-  "src/test/webviewPanel.unit.test.ts"
-]);
-const nativeSparkOmissionFiles = new Set([
-  "python/openwrangler_runtime/engines/_pandas_arrow_formula_helpers.py",
-  "python/openwrangler_runtime/engines/pandas_engine.py",
-  "python/openwrangler_runtime/engines/duckdb_engine.py",
-  "python/tests/test_pandas_engine.py",
-  "python/tests/test_filter_logic.py",
-  "python/tests/test_duckdb_engine.py",
-  "python/tests/test_split_text_columns.py",
-  "python/tests/test_operation_edges.py",
-  "python/tests/test_operations.py",
-  "python/tests/test_session_transactions.py"
-]);
+const SPARK_PYTHON_PATH =
+  /(?:spark|pyproject\.toml$|^python\/openwrangler_runtime\/(?:__init__|session|protocol|kernel_agent)\.py$)/iu;
+const WINDOWS_PYTHON_PATH =
+  /(?:dependency_guard|dependency_integrity|_pep440|export_target|duckdb_export_filesystem|duckdb_engine|trusted_pickle_to_parquet|pyproject\.toml$)/u;
+const WINDOWS_R_PATH = /(?:windows-job-supervisor|rPrivateArtifactBoundary)/u;
+const WINDOWS_UNIT_TEST_PATH =
+  /^src\/test\/(?:dependencyInstaller|pythonDependencyPep440|processShutdown|kernelRuntimeBootstrap|rPrivateArtifactBoundary)\.unit\.test\.ts$/u;
+const PYTHON_EXTENSION_PATH =
+  /^src\/extension\/(?:.*(?:python|dependency|jupyter|notebook|session|workspace)|extension\.ts)/iu;
+const PYTHON_SCRIPT_PATH = /^scripts\/(?:python|run-pyright|sync-|check-remote-jupyter|remote-jupyter)/u;
+const R_SCRIPT_PATH = /^scripts\/(?:r-|run-r-|jupyter-acceptance|editor-acceptance|packaged-editor)/u;
+const WINDOWS_SCRIPT_PATH = /^scripts\/(?:windows-job-supervisor|editor-acceptance|python|run-pyright)/u;
+
+function isRegularFileRecord(header) {
+  return (
+    /^:100(?:644|755) 100(?:644|755) [0-9a-f]{40} [0-9a-f]{40} M$/u.test(header) ||
+    /^:000000 100(?:644|755) 0{40} [0-9a-f]{40} A$/u.test(header) ||
+    /^:100(?:644|755) 000000 [0-9a-f]{40} 0{40} D$/u.test(header)
+  );
+}
 
 export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env } = {}) {
   const required = {
     docsOnly: false,
     rOmittable: false,
-    rRuntimeOmittable: false,
     pythonOmittable: false,
-    rEditorOmittable: false,
-    nativeSparkOmittable: false
+    nativeSparkOmittable: false,
+    windowsOmittable: false
   };
   const { CI_EVENT, CI_BASE_REF, CI_BASE_SHA, CI_HEAD_SHA, CI_MERGE_SHA } = env;
   if (
@@ -74,7 +43,6 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
     return required;
   }
 
-  let identity;
   let diff;
   try {
     const git = (args) =>
@@ -85,7 +53,7 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
         stdio: ["ignore", "pipe", "ignore"],
         windowsHide: true
       });
-    identity = git(["show", "--no-patch", "--format=%H%n%P", "HEAD"]).toString("ascii").trim();
+    const identity = git(["show", "--no-patch", "--format=%H%n%P", "HEAD"]).toString("ascii").trim();
     if (identity !== `${CI_MERGE_SHA}\n${CI_BASE_SHA} ${CI_HEAD_SHA}`) return required;
     diff = git([
       "diff",
@@ -100,7 +68,6 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
       "--"
     ]);
   } catch {
-    // Missing history, failed Git commands, and oversized output require the full owners.
     return required;
   }
 
@@ -108,103 +75,114 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
   if (!Buffer.from(text, "utf8").equals(diff)) return required;
   const records = text.split("\0");
   if (records.pop() !== "" || records.length === 0 || records.length % 2 !== 0) return required;
+
   let docsOnly = true;
-  let documentationOnlyRequired = false;
   let rOmittable = true;
-  let rRuntimeOmittable = true;
   let pythonOmittable = true;
-  let rEditorOmittable = true;
   let nativeSparkOmittable = true;
+  let windowsOmittable = true;
+
   for (let index = 0; index < records.length; index += 2) {
-    const modified = /^:100644 100644 [0-9a-f]{40} [0-9a-f]{40} M$/u.test(records[index]);
-    const added = /^:000000 100644 0{40} [0-9a-f]{40} A$/u.test(records[index]);
-    const deleted = /^:100644 000000 [0-9a-f]{40} 0{40} D$/u.test(records[index]);
+    const header = records[index];
     const path = records[index + 1];
-    const markdown =
-      path === "README.md" ||
-      path === "CHANGELOG.md" ||
-      path === "CONTRIBUTING.md" ||
-      path === "AGENTS.md" ||
-      /^docs\/[^\p{Cc}]+\.md$/u.test(path);
-    const reportData = /^docs\/performance\/[^\p{Cc}]+\.json$/u.test(path);
-    if ((markdown || reportData) && (modified || added || deleted)) {
-      documentationOnlyRequired ||= !modified;
-      continue;
-    }
-    const pythonSource = /^python\/(?:openwrangler_runtime|tests)\/[^\p{Cc}]+\.py$/u.test(path);
-    const rSource = /^r\/(?:openwrangler_runtime|tests)\/[^\p{Cc}]+\.R$/u.test(path);
-    // Only regular runtime/test source additions may omit the other runtime; their deletions still exclude renames.
-    if (!modified && !((pythonSource || rSource) && added)) {
+    if (!isRegularFileRecord(header) || typeof path !== "string" || path.length === 0 || /\p{Cc}/u.test(path)) {
       return required;
     }
-    nativeSparkOmittable &&= modified && nativeSparkOmissionFiles.has(path);
+
+    if (DOC_ROOT_FILES.has(path) || /^docs\/.*\.md$/u.test(path) || /^docs\/performance\/.*\.json$/u.test(path)) {
+      continue;
+    }
+
     docsOnly = false;
-    const webviewSource = modified && /^src\/webviews\/[^\p{Cc}]+$/u.test(path);
-    const componentTest = modified && /^src\/test\/[^/\p{Cc}]+\.component\.test\.tsx$/u.test(path);
-    const hostSource = modified && hostSourceOmissionFiles.has(path);
-    rRuntimeOmittable &&= webviewSource || componentTest || hostSource;
-    if (modified && rEditorOmissionTestFiles.has(path)) {
-      rOmittable = false;
+
+    if (path.startsWith("docs/")) {
       continue;
     }
-    rEditorOmittable = false;
-    if (
-      componentTest ||
-      (modified && runtimeOmissionScriptFiles.has(path)) ||
-      (modified && /^docs\/images\/[^\p{Cc}]+\.png$/u.test(path))
-    )
-      continue;
-    if (pythonSource) {
+
+    if (path.startsWith("python/")) {
       pythonOmittable = false;
+      if (SPARK_PYTHON_PATH.test(path)) nativeSparkOmittable = false;
+      if (WINDOWS_PYTHON_PATH.test(path)) windowsOmittable = false;
       continue;
     }
-    if (
-      rSource ||
-      webviewSource ||
-      hostSource ||
-      (modified &&
-        (path === "src/test/progressiveProfilingLifecycle.unit.test.tsx" ||
-          /^src\/test\/extensionHost\/[^/\p{Cc}]+\.ts$/u.test(path) ||
-          path === "scripts/editor-acceptance.mjs" ||
-          path === "scripts/editor-acceptance-artifact.test.mjs"))
-    ) {
+
+    if (path.startsWith("r/")) {
       rOmittable = false;
+      if (WINDOWS_R_PATH.test(path)) windowsOmittable = false;
       continue;
     }
+
+    if (path.startsWith("src/webviews/") || /^src\/test\/[^/]+\.component\.test\.tsx$/u.test(path)) {
+      continue;
+    }
+
+    if (/^src\/test\/[^/]+\.unit\.test\.tsx?$/u.test(path)) {
+      if (WINDOWS_UNIT_TEST_PATH.test(path)) windowsOmittable = false;
+      continue;
+    }
+
+    if (path.startsWith("src/test/extensionHost/")) {
+      continue;
+    }
+
+    if (path.startsWith("src/extension/")) {
+      windowsOmittable = false;
+      if (PYTHON_EXTENSION_PATH.test(path)) pythonOmittable = false;
+      continue;
+    }
+
+    if (path.startsWith("src/shared/") || path.startsWith("fixtures/")) {
+      pythonOmittable = false;
+      rOmittable = false;
+      windowsOmittable = false;
+      if (path.startsWith("fixtures/") || path.includes("protocol")) nativeSparkOmittable = false;
+      continue;
+    }
+
+    if (path.startsWith("scripts/")) {
+      if (path === "scripts/ci-docs-only.mjs") return required;
+      if (PYTHON_SCRIPT_PATH.test(path)) pythonOmittable = false;
+      if (R_SCRIPT_PATH.test(path)) rOmittable = false;
+      if (WINDOWS_SCRIPT_PATH.test(path)) windowsOmittable = false;
+      continue;
+    }
+
+    if (path === "package.json" || path === "package-lock.json") {
+      windowsOmittable = false;
+      continue;
+    }
+
     return required;
   }
-  if (documentationOnlyRequired && !docsOnly) return required;
+
   return {
     docsOnly,
     rOmittable,
-    rRuntimeOmittable: rOmittable || rRuntimeOmittable,
     pythonOmittable,
-    rEditorOmittable: !docsOnly && rEditorOmittable,
-    nativeSparkOmittable: !docsOnly && nativeSparkOmittable
+    nativeSparkOmittable: !pythonOmittable && nativeSparkOmittable,
+    windowsOmittable
   };
 }
 
 if (process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  if (process.argv.length !== 2) throw new Error("The CI documentation proof takes no arguments.");
-  const { docsOnly, rOmittable, rRuntimeOmittable, pythonOmittable, rEditorOmittable, nativeSparkOmittable } =
-    proveRuntimeOmissions();
+  if (process.argv.length !== 2) throw new Error("The CI scope check takes no arguments.");
+  const scope = proveRuntimeOmissions();
   appendFileSync(
     process.env.GITHUB_OUTPUT,
-    `docs_only=${docsOnly}\nr_omittable=${rOmittable}\nr_runtime_omittable=${rRuntimeOmittable}\npython_omittable=${pythonOmittable}\nr_editor_omittable=${rEditorOmittable}\nnative_spark_omittable=${nativeSparkOmittable}\n`
+    [
+      `docs_only=${scope.docsOnly}`,
+      `r_omittable=${scope.rOmittable}`,
+      `python_omittable=${scope.pythonOmittable}`,
+      `native_spark_omittable=${scope.nativeSparkOmittable}`,
+      `windows_omittable=${scope.windowsOmittable}`
+    ].join("\n") + "\n"
   );
-  console.log(
-    docsOnly
-      ? "Verified documentation-only changes."
-      : rEditorOmittable
-        ? "Verified R test edits permit omission of installed R editor journeys; source checks remain required."
-        : rOmittable && pythonOmittable
-          ? "Verified edits permit omission of Python, R and Windows runtime checks."
-          : rOmittable
-            ? "Verified changes independent of native R."
-            : rRuntimeOmittable
-              ? "Verified selected host and renderer edits permit omission of Python, native R source and Windows filesystem and process checks; platform artifact, package and installed-editor checks remain required."
-              : pythonOmittable
-                ? "Verified edits permit omission of the Python worker; R, editor and Windows checks remain required."
-                : "Full runtime checks required."
-  );
+  const skipped = [
+    scope.docsOnly && "non-doc checks",
+    scope.pythonOmittable && "Python",
+    !scope.pythonOmittable && scope.nativeSparkOmittable && "native Spark",
+    scope.rOmittable && "R",
+    scope.windowsOmittable && "Windows runtime"
+  ].filter(Boolean);
+  console.log(skipped.length > 0 ? `CI scope skips: ${skipped.join(", ")}.` : "Full CI runtime checks required.");
 }

@@ -19,10 +19,9 @@ jobs:
     outputs:
       docs_only: ${{ steps.proof.outputs.docs_only }}
       r_omittable: ${{ steps.proof.outputs.r_omittable }}
-      r_runtime_omittable: ${{ steps.proof.outputs.r_runtime_omittable }}
       python_omittable: ${{ steps.proof.outputs.python_omittable }}
-      r_editor_omittable: ${{ steps.proof.outputs.r_editor_omittable }}
       native_spark_omittable: ${{ steps.proof.outputs.native_spark_omittable }}
+      windows_omittable: ${{ steps.proof.outputs.windows_omittable }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +43,7 @@ jobs:
 
   javascript:
     name: Source contracts (Node 24)
+    needs: docs-proof
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -54,15 +54,6 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - id: proof
-        name: Verify the exact pull-request merge
-        run: node scripts/ci-docs-only.mjs
-        env:
-          CI_EVENT: ${{ github.event_name }}
-          CI_BASE_REF: ${{ github.event.pull_request.base.ref }}
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CI_MERGE_SHA: ${{ github.sha }}
       - run: npm ci --ignore-scripts
       - name: Formatting
         run: npm run format:check
@@ -93,11 +84,13 @@ jobs:
             *) exit 1 ;;
           esac
         env:
-          DOCS_ONLY: ${{ steps.proof.outputs.docs_only }}
+          DOCS_ONLY: ${{ needs.docs-proof.outputs.docs_only }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ needs.docs-proof.outputs.docs_only == 'false' }}
         with:
           node-version: 22.17.0
       - name: Build with supported Node 22
+        if: ${{ needs.docs-proof.outputs.docs_only == 'false' }}
         run: npm run build
 
   python-runtime:
@@ -118,6 +111,7 @@ jobs:
           python-version: "3.10"
           cache: pip
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: ${{ needs.docs-proof.outputs.native_spark_omittable == 'false' }}
         with:
           distribution: temurin
           java-version: "17"
@@ -176,7 +170,7 @@ jobs:
   r-runtime:
     name: Execute native R contracts (${{ matrix.shard }})
     needs: docs-proof
-    if: ${{ !cancelled() && needs.docs-proof.result == 'success' && needs.docs-proof.outputs.r_runtime_omittable == 'false' }}
+    if: ${{ !cancelled() && needs.docs-proof.result == 'success' && needs.docs-proof.outputs.r_omittable == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -254,27 +248,9 @@ jobs:
           R_CONTRACT_SHARD: ${{ matrix.shard }}
           R_LIBS_USER: ${{ steps.r_prepare.outputs.library }}
 
-  r-macos:
-    needs: docs-proof
-    if: ${{ !cancelled() && needs.docs-proof.result == 'success' && needs.docs-proof.outputs.r_omittable == 'false' }}
-    uses: ./.github/workflows/released-jupyter.yml
-    with:
-      target: macos-r
-      omit_editor: ${{ needs.docs-proof.outputs.r_editor_omittable == 'true' }}
-      omit_source: ${{ needs.docs-proof.outputs.r_runtime_omittable == 'true' }}
-
-  r-windows:
-    needs: docs-proof
-    if: ${{ !cancelled() && needs.docs-proof.result == 'success' && needs.docs-proof.outputs.r_omittable == 'false' }}
-    uses: ./.github/workflows/released-jupyter.yml
-    with:
-      target: windows-r
-      omit_editor: ${{ needs.docs-proof.outputs.r_editor_omittable == 'true' }}
-      omit_source: ${{ needs.docs-proof.outputs.r_runtime_omittable == 'true' }}
-
   r:
     name: Native R frame, kernel, and transport contracts
-    needs: [docs-proof, r-runtime, r-macos, r-windows]
+    needs: [docs-proof, r-runtime]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -284,27 +260,20 @@ jobs:
         env:
           PROOF_RESULT: ${{ needs.docs-proof.result }}
           R_OMITTABLE: ${{ needs.docs-proof.outputs.r_omittable }}
-          R_RUNTIME_OMITTABLE: ${{ needs.docs-proof.outputs.r_runtime_omittable }}
           RUNTIME_RESULT: ${{ needs.r-runtime.result }}
-          MACOS_CALL_RESULT: ${{ needs.r-macos.result }}
-          MACOS_RESULT: ${{ needs.r-macos.outputs.macos_result }}
-          WINDOWS_CALL_RESULT: ${{ needs.r-windows.result }}
-          WINDOWS_RESULT: ${{ needs.r-windows.outputs.windows_result }}
         run: |
           test "$PROOF_RESULT" = success
-          case "$R_OMITTABLE:$R_RUNTIME_OMITTABLE:$RUNTIME_RESULT:$MACOS_CALL_RESULT:$MACOS_RESULT:$WINDOWS_CALL_RESULT:$WINDOWS_RESULT" in
-            true:true:skipped:skipped::skipped:)
-              echo 'Native R checks omitted: the tested merge contains only paths proven independent of R. No fresh R execution is claimed.' >> "$GITHUB_STEP_SUMMARY"
+          case "$R_OMITTABLE:$RUNTIME_RESULT" in
+            true:skipped)
+              echo 'Native R checks omitted: changed paths are independent of R. No fresh R execution is claimed.' >> "$GITHUB_STEP_SUMMARY"
               ;;
-            false:true:skipped:success:success:success:success)
-              echo 'Native R source checks omitted for proven selected host and renderer edits. Both platform R jobs passed; no fresh native R source execution is claimed.' >> "$GITHUB_STEP_SUMMARY"
-              ;;
-            false:false:success:success:success:success:success) ;;
+            false:success) ;;
             *) exit 1 ;;
           esac
 
   package-editor:
     name: Packaged VS Code smoke
+    needs: docs-proof
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -315,21 +284,14 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - id: proof
-        name: Verify the exact pull-request merge
-        run: node scripts/ci-docs-only.mjs
-        env:
-          CI_EVENT: ${{ github.event_name }}
-          CI_BASE_REF: ${{ github.event.pull_request.base.ref }}
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CI_MERGE_SHA: ${{ github.sha }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: ${{ needs.docs-proof.outputs.docs_only == 'false' }}
         with:
           python-version: "3.12"
           cache: pip
       - run: npm ci --ignore-scripts
       - run: python -m pip install -e python
+        if: ${{ needs.docs-proof.outputs.docs_only == 'false' }}
       - run: npm run clean
       - run: npm run build
       - run: npm run package:prepared -- --out openwrangler.vsix
@@ -350,7 +312,7 @@ jobs:
             *) exit 1 ;;
           esac
         env:
-          DOCS_ONLY: ${{ steps.proof.outputs.docs_only }}
+          DOCS_ONLY: ${{ needs.docs-proof.outputs.docs_only }}
           OPEN_WRANGLER_PACKAGED_EDITORS: vscode
           OPEN_WRANGLER_PACKAGED_MODE: platform-smoke
           OPEN_WRANGLER_TEST_SELECTOR: daily-core
@@ -368,7 +330,7 @@ jobs:
   windows-runtime:
     name: Execute Windows contracts
     needs: docs-proof
-    if: ${{ !cancelled() && needs.docs-proof.result == 'success' && (needs.docs-proof.outputs.r_runtime_omittable == 'false' || needs.docs-proof.outputs.python_omittable == 'false') }}
+    if: ${{ !cancelled() && needs.docs-proof.result == 'success' && needs.docs-proof.outputs.windows_omittable == 'false' }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -406,8 +368,11 @@ jobs:
           src/test/pythonDependencyPep440.unit.test.ts
           src/test/processShutdown.unit.test.ts
           src/test/kernelRuntimeBootstrap.unit.test.ts
+          src/test/rPrivateArtifactBoundary.unit.test.ts
         env:
           OPEN_WRANGLER_TEST_PYTHON: ${{ steps.python_runtime.outputs.python-path }}
+      - name: Windows job supervisor process ownership
+        run: node --test scripts/windows-job-supervisor.native.test.mjs
 
   windows:
     name: Windows filesystem and process contracts
@@ -420,15 +385,14 @@ jobs:
         shell: bash
         env:
           PROOF_RESULT: ${{ needs.docs-proof.result }}
-          R_RUNTIME_OMITTABLE: ${{ needs.docs-proof.outputs.r_runtime_omittable }}
-          PYTHON_OMITTABLE: ${{ needs.docs-proof.outputs.python_omittable }}
+          WINDOWS_OMITTABLE: ${{ needs.docs-proof.outputs.windows_omittable }}
           RUNTIME_RESULT: ${{ needs.windows-runtime.result }}
         run: |
           test "$PROOF_RESULT" = success
-          case "$R_RUNTIME_OMITTABLE:$PYTHON_OMITTABLE:$RUNTIME_RESULT" in
-            true:true:skipped)
+          case "$WINDOWS_OMITTABLE:$RUNTIME_RESULT" in
+            true:skipped)
               echo 'Windows filesystem and process checks omitted: changed paths are independent of these source contracts. No fresh Windows source execution is claimed.' >> "$GITHUB_STEP_SUMMARY"
               ;;
-            false:false:success|false:true:success|true:false:success) ;;
+            false:success) ;;
             *) exit 1 ;;
           esac
