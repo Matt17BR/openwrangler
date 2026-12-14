@@ -50,8 +50,9 @@
 
 .summaryViewTab[aria-selected="true"] {
   background: var(--vscode-tab-activeBackground, var(--vscode-sideBar-background));
-  border-bottom-color: var(--vscode-focusBorder);
+  border-bottom-color: var(--ow-accent);
   color: var(--vscode-tab-activeForeground, var(--vscode-foreground));
+  font-weight: 500;
 }
 
 .summaryViewContent {
@@ -137,9 +138,9 @@
 }
 
 .summaryStatGrid {
-  background: var(--vscode-editorWidget-background, transparent);
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 4px;
+  background: var(--ow-surface-elevated);
+  border: 1px solid var(--ow-border-subtle);
+  border-radius: var(--ow-radius-control);
   gap: 5px 12px;
   grid-template-columns: minmax(0, 1fr) auto;
   margin: 0;
@@ -171,9 +172,10 @@
 }
 
 .summaryDistributionChart .numericHistogram {
+  background: var(--ow-surface-elevated);
   box-sizing: border-box;
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 4px;
+  border: 1px solid var(--ow-border-subtle);
+  border-radius: var(--ow-radius-control);
   padding: 8px 10px;
 }
 
@@ -312,6 +314,34 @@ dd {
   grid-template-columns: minmax(0, 1fr) 90px auto;
   gap: 8px;
   align-items: center;
+}
+
+.barRow meter {
+  appearance: none;
+  background: var(--ow-border-subtle);
+  border: 0;
+  border-radius: 999px;
+  height: 5px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.barRow meter::-webkit-meter-bar {
+  background: var(--ow-border-subtle);
+  border: 0;
+  border-radius: 999px;
+}
+
+.barRow meter::-webkit-meter-optimum-value,
+.barRow meter::-webkit-meter-suboptimum-value,
+.barRow meter::-webkit-meter-even-less-good-value {
+  background: var(--ow-accent);
+  border-radius: 999px;
+}
+
+.barRow meter::-moz-meter-bar {
+  background: var(--ow-accent);
+  border-radius: 999px;
 }
 
 .barRow span {

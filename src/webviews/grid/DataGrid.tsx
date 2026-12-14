@@ -1391,6 +1391,7 @@ export function DataGrid({
                       key={`${row.id}-${column.id}`}
                       data-grid-row={row.rowNumber}
                       data-grid-column={column.position}
+                      data-column-type={column.type}
                       aria-colindex={column.position + 2}
                       aria-selected={clipboardSelected}
                       aria-label={accessibleLabel ?? displayCell.accessibilityLabel ?? renderedCell ?? ""}

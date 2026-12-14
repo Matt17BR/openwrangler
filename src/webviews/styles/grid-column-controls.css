@@ -5,38 +5,40 @@ th small {
 }
 
 .columnHeader {
-  --column-header-control-target: 30px;
+  --column-header-control-target: 24px;
   box-sizing: border-box;
   display: grid;
   gap: 2px;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  padding-right: 5px;
+  padding-right: 2px;
   position: relative;
 }
 
 .columnMetaRow {
   align-items: center;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
   justify-content: space-between;
   min-height: var(--column-header-control-target);
   min-width: 0;
-  padding-right: calc(var(--column-header-control-target) + 2px);
+  padding-right: 0;
 }
 
 .columnType {
   align-items: center;
   color: var(--vscode-descriptionForeground);
   display: flex;
-  flex: 1 1 1px;
-  gap: 3px;
-  min-width: 1px;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
   overflow: hidden;
 }
 
 .columnType small {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--ow-font-size-caption);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -47,11 +49,11 @@ th small {
   align-items: center;
   display: flex;
   flex: 0 0 auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px;
   justify-content: flex-end;
   max-width: 100%;
-  min-width: min(100%, calc(var(--column-header-control-target) + var(--column-header-control-target) + 2px));
+  min-width: 0;
 }
 
 .columnSortIndicator {
@@ -103,6 +105,7 @@ th small {
 
 .columnMenu summary {
   align-items: center;
+  border-radius: var(--ow-radius-control);
   color: var(--vscode-descriptionForeground);
   cursor: pointer;
   display: flex;
@@ -110,6 +113,14 @@ th small {
   list-style: none;
   min-height: var(--column-header-control-target);
   min-width: var(--column-header-control-target);
+  opacity: 0.65;
+  transition: opacity 80ms ease;
+}
+
+th:hover .columnMenu summary,
+th:focus-within .columnMenu summary,
+.columnMenu[open] summary {
+  opacity: 1;
 }
 
 .columnMenu summary:focus-visible {
@@ -131,37 +142,48 @@ th small {
 .columnResizeHandle {
   align-items: center;
   background: transparent;
-  color: var(--vscode-descriptionForeground);
+  color: transparent;
   cursor: col-resize;
   display: flex;
   bottom: 0;
-  height: var(--column-header-control-target);
+  height: auto;
   justify-content: center;
   margin: 0;
-  min-height: 0;
+  min-height: var(--column-header-control-target);
   opacity: 0;
   padding: 0;
   position: absolute;
   right: -8px;
+  top: 0;
   transition: opacity 80ms ease;
-  width: var(--column-header-control-target);
+  width: 12px;
   z-index: 2;
 }
 
 .columnResizeHandle::before {
-  flex: 0 0 12px;
-  font-size: 12px;
-  width: 12px;
+  content: "";
+  display: block;
+  height: 100%;
+  width: 2px;
+  background: var(--ow-accent);
+  border-radius: 1px;
 }
 
 th:hover .columnResizeHandle,
 .columnResizeHandle:focus {
-  opacity: 1;
+  opacity: 0.7;
 }
 
 .columnResizeHandle:hover,
 .columnResizeHandle:focus {
+  background: transparent;
+  opacity: 1;
+}
+
+.columnResizeHandle:hover::before,
+.columnResizeHandle:focus::before {
   background: var(--vscode-focusBorder);
+  width: 3px;
 }
 
 .columnMenu summary::-webkit-details-marker {

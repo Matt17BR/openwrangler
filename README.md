@@ -15,9 +15,9 @@ make changes visually, and keep the generated Python or R code.
   <a href="https://github.com/Matt17BR/openwrangler/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Matt17BR/openwrangler" alt="MIT license"></a>
 </p>
 
-<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/explore.png"><img alt="A Polars dataframe in VS Code with missing-value counts, column distributions and a detailed revenue profile" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/explore.png" width="960"></a>
+<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/openwrangler-demo.gif"><img alt="Interactive demo of Open Wrangler inspecting a Polars dataframe with column completeness bars and histograms, filtering by category, previewing a Formula column diff with generated Python code, and applying the step" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/openwrangler-demo.gif" width="960"></a>
 
-_Inspect missing values and distributions beside the rows you are exploring._
+_Explore distributions and completeness inline, filter from column charts, preview cleaning diffs, and keep the generated Python or R code._
 
 Select a column to see its profile, then click a category or histogram bin to filter the view. Search for columns,
 jump to a row with `Ctrl+G`, find cells with `Ctrl+F`, combine filters, order sort keys, and copy selections. The dataset summary shows empty

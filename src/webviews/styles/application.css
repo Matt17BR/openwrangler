@@ -79,52 +79,65 @@
 .toolbar {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   align-items: center;
-  padding: 7px 10px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editorGroupHeader-tabsBackground);
+  background: var(--ow-surface-elevated);
 }
 
 .toolbarIdentity {
-  min-width: 15ch;
+  min-width: 14ch;
   display: grid;
   gap: 2px;
 }
 
-.toolbarIdentity strong,
-.toolbarIdentity span {
+.toolbarIdentity > strong {
+  font-size: var(--ow-font-size);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.toolbarIdentity strong {
-  font-size: var(--ow-font-size);
+.toolbarIdentityMeta {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 }
 
-.toolbarIdentity span {
+.toolbarShape {
   color: var(--vscode-descriptionForeground);
   font-size: var(--ow-font-size-small);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .modeBadge {
-  background: var(--vscode-badge-background);
+  background: var(--ow-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--ow-accent) 34%, transparent);
   border-radius: 999px;
-  color: var(--vscode-badge-foreground);
+  color: var(--vscode-foreground);
   font-size: var(--ow-font-size-caption);
-  letter-spacing: 0.02em;
-  padding: 1px 7px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  padding: 0 7px;
   text-transform: uppercase;
 }
 
 .backendBadge {
-  border: 1px solid var(--vscode-panel-border);
+  background: transparent;
+  border: 1px solid var(--ow-border-subtle);
   border-radius: 999px;
   color: var(--vscode-descriptionForeground);
   font-size: var(--ow-font-size-caption);
   letter-spacing: 0.02em;
-  padding: 1px 7px;
+  padding: 0 7px;
 }
 
 .backendButton {
@@ -194,7 +207,7 @@
   line-height: 1.4;
   padding: 8px 10px;
   position: absolute;
-  right: 0;
+  left: 0;
   text-transform: none;
   top: calc(100% + 6px);
   white-space: normal;
@@ -215,7 +228,7 @@
   align-items: center;
   flex: 1 1 auto;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
   justify-content: flex-end;
   min-width: 0;
 }
@@ -230,18 +243,30 @@
 .toolbarButton,
 .toolbarPrimaryButton {
   align-items: center;
+  border-radius: var(--ow-radius-control);
   display: inline-flex;
   gap: 5px;
+  min-height: 26px;
+  padding: 3px 9px;
+}
+
+.toolbarPrimaryButton {
+  font-weight: 500;
 }
 
 .toolbarButton {
   color: var(--vscode-foreground);
   background: transparent;
-  border: 1px solid var(--vscode-panel-border);
+  border: 1px solid transparent;
 }
 
 .toolbarButton:not(:disabled):hover {
   background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+}
+
+.toolbarButton[aria-expanded="true"] {
+  background: var(--ow-accent-soft);
+  border-color: color-mix(in srgb, var(--ow-accent) 36%, transparent);
 }
 
 .toolbarPlan {
@@ -273,8 +298,9 @@
 
 .draftReview {
   align-items: center;
-  background: var(--vscode-diffEditor-unchangedRegionBackground, var(--vscode-editorGroupHeader-tabsBackground));
+  background: var(--ow-surface-elevated);
   border-bottom: 1px solid var(--vscode-panel-border);
+  border-left: 3px solid var(--ow-accent);
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;

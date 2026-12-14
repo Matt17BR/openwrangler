@@ -1,24 +1,26 @@
 .goToColumn {
   display: flex;
   align-items: center;
-  flex: 1 1 241px;
-  gap: 6px;
+  flex: 0 1 210px;
+  gap: 5px;
   margin: 0;
-  max-width: 420px;
-  min-width: 140px;
+  max-width: 280px;
+  min-width: 120px;
   color: var(--vscode-descriptionForeground);
   font-size: var(--ow-font-size-small);
 }
 
 .columnSearchControl {
   flex: 1 1 auto;
-  max-width: 360px;
+  max-width: 240px;
   min-width: 80px;
   position: relative;
 }
 
 .columnSearchControl input {
+  border-radius: var(--ow-radius-control);
   box-sizing: border-box;
+  min-height: 26px;
   min-width: 0;
   padding-left: 25px;
   width: 100%;

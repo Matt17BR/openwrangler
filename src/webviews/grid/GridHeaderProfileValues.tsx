@@ -177,15 +177,18 @@ export function useGridHeaderProfiles({
     const distributionDenominator = profileDistributionDenominator(summary);
     const applyFilter =
       filterAvailable && onApplyFilter ? (filter: ColumnFilter): void => onApplyFilter(column, filter) : undefined;
+    const missingCount = summary.nullCount + summary.nanCount;
+    const completenessPercent =
+      summary.totalCount > 0
+        ? Math.max(0, Math.min(100, ((summary.totalCount - missingCount) / summary.totalCount) * 100))
+        : 100;
     return (
       <div className={`columnInsight${compact ? " compact" : ""}`}>
+        <span className="columnCompletenessTrack" aria-hidden="true">
+          <span className="columnCompletenessFill" style={{ width: `${completenessPercent}%` }} />
+        </span>
         <div className="exactSummaryStats">
-          <HeaderProfileValue
-            label="Missing"
-            value={summary.nullCount + summary.nanCount}
-            denominator={summary.totalCount}
-            mode={valueMode}
-          />
+          <HeaderProfileValue label="Missing" value={missingCount} denominator={summary.totalCount} mode={valueMode} />
           <HeaderProfileValue
             label="Distinct"
             value={summary.distinctCount}

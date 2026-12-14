@@ -2,10 +2,36 @@
   --ow-font-size: var(--vscode-font-size, 13px);
   --ow-font-size-small: calc(var(--ow-font-size) - 1px);
   --ow-font-size-caption: calc(var(--ow-font-size) - 2px);
+  --ow-accent: color-mix(in srgb, var(--vscode-terminal-ansiCyan, #20c5bd) 64%, var(--vscode-charts-blue, #3794ff));
+  --ow-accent-strong: color-mix(in srgb, var(--ow-accent) 82%, var(--vscode-foreground));
+  --ow-accent-soft: color-mix(in srgb, var(--ow-accent) 14%, transparent);
+  --ow-chart-highlight: var(--vscode-charts-yellow, #ffd166);
+  --ow-chart-muted: color-mix(in srgb, var(--vscode-descriptionForeground) 38%, transparent);
+  --ow-border-subtle: color-mix(in srgb, var(--vscode-panel-border) 52%, transparent);
+  --ow-row-stripe: color-mix(in srgb, var(--vscode-foreground) 2.2%, transparent);
+  --ow-surface-elevated: color-mix(
+    in srgb,
+    var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background)) 84%,
+    var(--vscode-editor-background)
+  );
+  --ow-radius-control: 4px;
   color-scheme: light dark;
   font-family: var(--vscode-font-family, system-ui, sans-serif);
   color: var(--vscode-foreground);
   background: var(--vscode-editor-background);
+}
+
+@media (forced-colors: active) {
+  :root {
+    --ow-accent: Highlight;
+    --ow-accent-strong: Highlight;
+    --ow-accent-soft: Canvas;
+    --ow-chart-highlight: Highlight;
+    --ow-chart-muted: GrayText;
+    --ow-border-subtle: CanvasText;
+    --ow-row-stripe: transparent;
+    --ow-surface-elevated: Canvas;
+  }
 }
 
 body {

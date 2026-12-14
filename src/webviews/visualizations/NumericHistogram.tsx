@@ -105,7 +105,7 @@ function NumericHistogramComponent({
     >
       <span className="numericHistogramChart">
         <svg
-          className="miniChart"
+          className={`miniChart${activeBinIndex !== undefined ? " hasActive" : ""}`}
           viewBox={`0 0 ${width} ${height}`}
           preserveAspectRatio="none"
           role={interactive ? undefined : "img"}
@@ -121,8 +121,10 @@ function NumericHistogramComponent({
           onPointerLeave={interactive ? undefined : () => setHoveredBin(undefined)}
           onPointerCancel={interactive ? undefined : () => setHoveredBin(undefined)}
         >
+          <line className="numericHistogramBaseline" x1={0} y1={height - 0.5} x2={width} y2={height - 0.5} />
           {visualization.bins.map((bin, index) => {
-            const barHeight = Math.max(2, (bin.count / maximumCount) * height);
+            const barHeight = Math.max(2, (bin.count / maximumCount) * (height - 2));
+            const gap = compact ? 1.5 : 2.5;
             return (
               <g
                 className={`numericHistogramBin${activeBinIndex === index ? " active" : ""}`}
@@ -131,10 +133,11 @@ function NumericHistogramComponent({
               >
                 <rect
                   className="numericHistogramBar"
-                  x={index * barWidth}
-                  y={height - barHeight}
-                  width={Math.max(1, barWidth - 1)}
+                  x={index * barWidth + gap / 2}
+                  y={height - 1 - barHeight}
+                  width={Math.max(1, barWidth - gap)}
                   height={barHeight}
+                  rx={compact ? 1 : 1.5}
                 />
               </g>
             );

@@ -10,6 +10,23 @@
   width: 100%;
 }
 
+.columnCompletenessTrack {
+  background: var(--ow-border-subtle);
+  border-radius: 999px;
+  display: block;
+  height: 2px;
+  margin-bottom: 2px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.columnCompletenessFill {
+  background: var(--ow-accent);
+  border-radius: 999px;
+  display: block;
+  height: 100%;
+}
+
 .exactSummaryStats {
   display: grid;
   gap: 2px 6px;
@@ -21,6 +38,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.exactSummaryStats .statValue {
+  color: var(--vscode-foreground);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
 }
 
 .columnInsight:not(.compact) > .exactSummaryStats {
@@ -39,7 +62,7 @@
 
 .summaryDistribution {
   align-content: center;
-  border-top: 1px solid var(--vscode-panel-border);
+  border-top: 1px solid var(--ow-border-subtle);
   box-sizing: border-box;
   display: grid;
   gap: 2px;
@@ -84,12 +107,23 @@ thead:has(.categoryMiniChart > :nth-child(4)) {
 }
 
 .miniChart .numericHistogramBar {
-  fill: var(--vscode-charts-blue, #3794ff);
+  fill: var(--ow-accent);
+  pointer-events: none;
+  transition: opacity 80ms ease;
+}
+
+.miniChart.hasActive .numericHistogramBin:not(.active) .numericHistogramBar {
+  opacity: 0.45;
+}
+
+.miniChart .numericHistogramBaseline {
+  stroke: var(--ow-border-subtle);
+  stroke-width: 1;
   pointer-events: none;
 }
 
 .numericHistogramBin.active .numericHistogramBar {
-  fill: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  fill: var(--ow-chart-highlight);
 }
 
 .numericHistogramChart {
@@ -184,10 +218,10 @@ thead:has(.categoryMiniChart > :nth-child(4)) {
 }
 
 .stackedMiniChart {
-  background: var(--vscode-editorWidget-background);
+  background: var(--ow-border-subtle);
   border-radius: 999px;
   display: flex;
-  height: 7px;
+  height: 6px;
   margin-top: 6px;
   overflow: hidden;
   min-width: 0;
@@ -195,11 +229,11 @@ thead:has(.categoryMiniChart > :nth-child(4)) {
 }
 
 .stackedMiniChart i {
-  background: var(--vscode-charts-green, #89d185);
+  background: var(--ow-accent);
 }
 
 .stackedMiniChart b {
-  background: var(--vscode-charts-red, #f14c4c);
+  background: var(--ow-chart-muted);
 }
 
 .categoryMiniChart {
@@ -251,7 +285,7 @@ button.categoryMiniRow.interactive:focus-visible {
 }
 
 .categoryMiniRow i {
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--ow-accent);
   border-radius: 999px;
   display: block;
   height: 4px;
