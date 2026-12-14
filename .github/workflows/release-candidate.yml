@@ -212,7 +212,14 @@ jobs:
           if (!nzchar(output)) stop("GITHUB_OUTPUT is not available.")
           cat(sprintf("executable=%s\nversion=%s\n", executable, version), file = output, append = TRUE)
           cat(sprintf("Hosted R: %s\n", version))
-      - run: python -m pip install jupyter-client
+      - name: Install Python acceptance host dependencies
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            python -m pip install -e "python" jupyter-client
+          else
+            python -m pip install jupyter-client
+          fi
       - run: npm run build:test-extension
       - id: r_notebook
         name: Test the exact candidate in local R Jupyter
