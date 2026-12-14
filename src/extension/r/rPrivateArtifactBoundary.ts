@@ -111,12 +111,6 @@ export async function readRPrivateArtifact(
   );
 }
 
-export async function captureRPrivateArtifactReceipt(
-  options: Omit<RPrivateArtifactOptions, "removeAfterRead" | "onCleanupFailure">
-): Promise<RPrivateArtifactReceipt | undefined> {
-  return withRPrivateArtifact({ ...options, removeAfterRead: "never" }, async (_handle, receipt) => receipt);
-}
-
 export async function captureOpenedRPrivateArtifactReceipt(options: {
   readonly filePath: string;
   readonly maximumBytes: number;

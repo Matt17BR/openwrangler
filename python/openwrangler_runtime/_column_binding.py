@@ -584,25 +584,6 @@ def step_output_collision_checks(
         yield params["newColumn"], f"{kind}.newColumn", params["column"]
 
 
-def compile_output_collision_guards(step: Mapping[str, Any], columns: str, index: int) -> tuple[list[str], str | None]:
-    """Share one scalar destination literal between its guard and native operation."""
-    if step["kind"] in {"splitTextColumns", "extractStructFields", "extractRegexGroup", "lookupColumns"}:
-        # These compilers already validate bounded destinations before native work.
-        return [], None
-    checks = list(step_output_collision_checks(step))
-    if len(checks) != 1:
-        # Existing multi-output and dynamic-output guards retain their owners.
-        return [], None
-    name, label, replacing = checks[0]
-    allowed = int(replacing is not None and replacing["name"] == name)
-    variable = f"_output_name_{index}"
-    return [
-        f"    {variable} = {name!r}",
-        f"    if sum(str(_output_name) == {variable} for _output_name in {columns}) > {allowed}:",
-        f"        raise ValueError({f'{label} collides with an existing column.'!r})",
-    ], variable
-
-
 def bind_step(
     step: Mapping[str, Any],
     schema: Sequence[Mapping[str, Any]],

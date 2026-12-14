@@ -1,11 +1,7 @@
 import * as path from "node:path";
 import type { DataBackend } from "../../shared/protocol";
 import { buildPythonProcessEnvironment } from "../pythonProcessEnvironment";
-import {
-  executePythonMetadataProcess,
-  type PythonMetadataExecutor,
-  type PythonMetadataProcessOptions
-} from "./pythonMetadataProcess";
+import { executePythonMetadataProcess, type PythonMetadataExecutor } from "./pythonMetadataProcess";
 
 export const EXCEL_SHEET_DISCOVERY_TIMEOUT_MS = 15_000;
 const EXCEL_SHEET_DISCOVERY_OUTPUT_BYTES = 256 * 1024;
@@ -21,7 +17,6 @@ export interface ExcelSheetDiscoveryRequest {
   readonly signal?: AbortSignal;
 }
 
-export type ExcelSheetDiscoveryProcessOptions = PythonMetadataProcessOptions;
 export type ExcelSheetDiscoveryExecutor = PythonMetadataExecutor;
 
 export async function discoverExcelSheetNames(

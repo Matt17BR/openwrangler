@@ -4,7 +4,6 @@ import { portablePivotLongerNameKey, validatePivotLongerOutputName } from "./piv
 export const MIN_PIVOT_WIDER_OUTPUTS = 2;
 export const MAX_PIVOT_WIDER_OUTPUTS = 64;
 export const MAX_PIVOT_WIDER_COLUMNS = 2_048;
-export const MAX_PIVOT_WIDER_ROWS = 2_147_483_647;
 
 /** Pivot outputs share the portable public-name contract used by Pivot Longer. */
 export const portablePivotWiderNameKey = portablePivotLongerNameKey;

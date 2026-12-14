@@ -936,14 +936,6 @@ class EngineCapabilities:
     supports_find: bool
 
 
-@dataclass(frozen=True)
-class ColumnSchema:
-    name: str
-    raw_type: str
-    type: ColumnType
-    nullable: bool
-
-
 class DataFrameEngine(ABC):
     name: str
     capabilities: EngineCapabilities
@@ -1629,18 +1621,6 @@ def bound_column_position(value: Any, operation: str) -> int:
     """Return the visible input ordinal from a session-bound column reference."""
     _validate_bound_column_reference(value, operation)
     return value["position"]
-
-
-def bound_column_raw_type(value: Any, operation: str) -> str | None:
-    """Return the engine-native input type recorded when the reference was bound, if any."""
-    _validate_bound_column_reference(value, operation)
-    return value.get("rawType")
-
-
-def bound_column_type(value: Any, operation: str) -> str | None:
-    """Return the column type Open Wrangler showed when the reference was bound, if recorded."""
-    _validate_bound_column_reference(value, operation)
-    return value.get("type")
 
 
 _BOUND_COLUMN_REFERENCE_FIELDS = ({"id", "name", "position"}, {"id", "name", "position", "rawType", "type"})

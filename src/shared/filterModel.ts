@@ -14,7 +14,6 @@ export type { ColumnFilter, ColumnType, FilterModel, PredicateFilter };
 export type SortRule = FilterModel["sort"][number];
 export type SortDirection = SortRule["direction"];
 export type PredicateOperator = PredicateFilter["operator"];
-export type ValueFilter = NonNullable<ColumnFilter["valueFilter"]>;
 
 interface EffectiveValueFilter {
   selectedValues: readonly unknown[];
