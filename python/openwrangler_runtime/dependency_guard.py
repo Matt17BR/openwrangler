@@ -1231,7 +1231,8 @@ def _is_regular_non_symlink(path: str) -> bool:
         normalized = os.path.normpath(path)
         if os.path.normcase(normalized) != os.path.normcase(path):
             return False
-        if os.path.normcase(os.path.realpath(normalized)) != os.path.normcase(normalized):
+        parent = os.path.dirname(normalized)
+        if os.path.normcase(os.path.realpath(parent)) != os.path.normcase(parent):
             return False
         result = os.lstat(normalized)
     except OSError:
