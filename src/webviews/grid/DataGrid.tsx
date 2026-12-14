@@ -1400,6 +1400,9 @@ export function DataGrid({
                       tabIndex={rovingRow === row.rowNumber && rovingColumn === column.position ? 0 : -1}
                       className={[
                         "gridCell",
+                        column.type === "integer" || column.type === "float" || column.type === "decimal"
+                          ? "numericCell"
+                          : "",
                         cell?.isNull || cell?.isNaN ? "missingCell" : "",
                         viewState.selectedColumnId === column.id ? "selectedColumn" : "",
                         clipboardSelected ? "gridClipboardSelected" : "",

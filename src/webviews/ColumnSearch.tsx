@@ -144,7 +144,9 @@ export function ColumnSearch({ columns, selectedColumnId, onSelect }: ColumnSear
 
   return (
     <div className="goToColumn">
-      <label htmlFor={inputId}>Column</label>
+      <label className="columnSearchLabel" htmlFor={inputId}>
+        Column
+      </label>
       <div className="columnSearchControl" onBlur={handleBlur}>
         <span className="columnSearchInputIcon codicon codicon-search" aria-hidden="true" />
         <input

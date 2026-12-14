@@ -13,7 +13,7 @@
   }
 
   .operationDialogBody {
-    grid-template-columns: minmax(220px, 0.7fr) minmax(340px, 1.3fr);
+    grid-template-columns: minmax(190px, 0.72fr) minmax(240px, 1.28fr);
   }
 }
 

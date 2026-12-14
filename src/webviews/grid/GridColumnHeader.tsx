@@ -238,13 +238,9 @@ function GridColumnHeaderComponent({
       }}
     >
       <div className="columnHeader">
-        <span className="columnTitle" title={column.name}>
-          {column.name}
-        </span>
-        <div className="columnMetaRow">
-          <span className="columnType" title={column.rawType}>
-            <span className={`typeIcon codicon ${columnTypePresentation(column).icon}`} aria-hidden="true" />
-            <small>{column.rawType}</small>
+        <div className="columnTitleRow">
+          <span className="columnTitle" title={column.name}>
+            {column.name}
           </span>
           <div className="columnHeaderActions">
             {activeSort && (
@@ -391,6 +387,12 @@ function GridColumnHeaderComponent({
               </div>
             </details>
           </div>
+        </div>
+        <div className="columnMetaRow">
+          <span className="columnType" title={column.rawType}>
+            <span className={`typeIcon codicon ${columnTypePresentation(column).icon}`} aria-hidden="true" />
+            <small>{column.rawType}</small>
+          </span>
         </div>
         <button
           type="button"

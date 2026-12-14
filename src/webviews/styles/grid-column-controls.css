@@ -5,38 +5,52 @@ th small {
 }
 
 .columnHeader {
-  --column-header-control-target: 30px;
+  --column-header-control-target: 24px;
   box-sizing: border-box;
   display: grid;
-  gap: 2px;
+  gap: 3px;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  padding-right: 5px;
+  padding-right: 0;
   position: relative;
+}
+
+.columnTitleRow {
+  align-items: center;
+  display: flex;
+  gap: 4px;
+  justify-content: space-between;
+  min-height: var(--column-header-control-target);
+  min-width: 0;
 }
 
 .columnMetaRow {
   align-items: center;
   display: flex;
-  flex-wrap: wrap;
   gap: 4px;
-  justify-content: space-between;
-  min-height: var(--column-header-control-target);
   min-width: 0;
-  padding-right: calc(var(--column-header-control-target) + 2px);
+  padding-right: 0;
 }
 
 .columnType {
   align-items: center;
+  background: var(--ow-surface-subtle);
+  border: 1px solid var(--ow-border-subtle);
+  border-radius: 3px;
   color: var(--vscode-descriptionForeground);
-  display: flex;
-  flex: 1 1 1px;
-  gap: 3px;
-  min-width: 1px;
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
+  padding: 1px 5px;
 }
 
 .columnType small {
+  font-family: var(--ow-mono);
+  font-size: var(--ow-font-size-caption);
+  line-height: 1.3;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -47,20 +61,18 @@ th small {
   align-items: center;
   display: flex;
   flex: 0 0 auto;
-  flex-wrap: wrap;
   gap: 2px;
   justify-content: flex-end;
-  max-width: 100%;
-  min-width: min(100%, calc(var(--column-header-control-target) + var(--column-header-control-target) + 2px));
 }
 
 .columnSortIndicator {
   align-items: center;
-  background: var(--vscode-badge-background);
-  border: 0;
-  border-radius: 999px;
-  color: var(--vscode-badge-foreground);
+  background: var(--ow-accent-soft);
+  border: 1px solid var(--ow-accent-border);
+  border-radius: 4px;
+  color: var(--vscode-foreground);
   display: inline-flex;
+  font-size: 12px;
   height: var(--column-header-control-target);
   justify-content: center;
   min-width: var(--column-header-control-target);
@@ -69,7 +81,7 @@ th small {
 
 .columnSortIndicator:hover,
 .columnSortIndicator:focus-visible {
-  background: var(--vscode-toolbar-hoverBackground);
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
   color: var(--vscode-foreground);
 }
 
@@ -87,8 +99,9 @@ th small {
 
 .columnTitle {
   display: block;
+  flex: 1 1 auto;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.3;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -103,6 +116,7 @@ th small {
 
 .columnMenu summary {
   align-items: center;
+  border-radius: 4px;
   color: var(--vscode-descriptionForeground);
   cursor: pointer;
   display: flex;
@@ -110,6 +124,11 @@ th small {
   list-style: none;
   min-height: var(--column-header-control-target);
   min-width: var(--column-header-control-target);
+}
+
+.columnMenu summary:hover {
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-foreground);
 }
 
 .columnMenu summary:focus-visible {
@@ -131,37 +150,41 @@ th small {
 .columnResizeHandle {
   align-items: center;
   background: transparent;
-  color: var(--vscode-descriptionForeground);
+  color: transparent;
   cursor: col-resize;
   display: flex;
-  bottom: 0;
-  height: var(--column-header-control-target);
+  top: -4px;
+  bottom: -4px;
   justify-content: center;
   margin: 0;
   min-height: 0;
   opacity: 0;
   padding: 0;
   position: absolute;
-  right: -8px;
+  right: -10px;
   transition: opacity 80ms ease;
-  width: var(--column-header-control-target);
+  width: 7px;
   z-index: 2;
 }
 
 .columnResizeHandle::before {
-  flex: 0 0 12px;
-  font-size: 12px;
-  width: 12px;
+  content: "";
+  display: block;
+  height: 100%;
+  width: 2px;
+  background: var(--ow-accent);
+  border-radius: 1px;
 }
 
 th:hover .columnResizeHandle,
 .columnResizeHandle:focus {
-  opacity: 1;
+  opacity: 0.45;
 }
 
 .columnResizeHandle:hover,
 .columnResizeHandle:focus {
-  background: var(--vscode-focusBorder);
+  background: transparent;
+  opacity: 1;
 }
 
 .columnMenu summary::-webkit-details-marker {

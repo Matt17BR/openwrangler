@@ -2426,9 +2426,82 @@ export function App() {
         >
           <div className="toolbarIdentity">
             <strong title={sourceLabel}>{sourceLabel ?? "Loading dataframe..."}</strong>
-            <span aria-label={visibleShapeLabel} title={visibleShapeTitle}>
-              {visibleShapeText}
-            </span>
+            <div className="toolbarIdentityMeta">
+              <span aria-label={visibleShapeLabel} title={visibleShapeTitle}>
+                {visibleShapeText}
+              </span>
+              {metadata && (
+                <>
+                  <SessionModeControl
+                    metadata={metadata}
+                    busy={sessionModeChangePending}
+                    onSwitch={requestSessionModeChange}
+                  />
+                  {metadata.backend === "pyspark" && (
+                    <details className="orderingHelp">
+                      <summary
+                        aria-describedby="pyspark-ordering-help"
+                        className="sessionBadge modeBadge orderingBadge"
+                        data-session-badge="ordering"
+                      >
+                        {filterModel.sort.length === 0 ? "Source order" : "Sorted"}
+                        <span className="codicon codicon-info" aria-hidden="true" />
+                      </summary>
+                      <span id="pyspark-ordering-help" className="orderingHelpText" role="note">
+                        {filterModel.sort.length === 0
+                          ? "Spark does not guarantee source order. Add a sort with a unique final key when you need repeatable rows."
+                          : "Rows tied across every sort key may move when Spark reruns this dataframe. Add a unique final sort key for repeatable rows."}
+                      </span>
+                    </details>
+                  )}
+                  {metadata.backend === "r" ||
+                  (metadata.source.kind === "file" &&
+                    !isDuckDBTableSource(metadata.source) &&
+                    isSwitchableFileBackend(metadata.backend)) ? (
+                    <button
+                      type="button"
+                      className="sessionBadge backendBadge backendButton"
+                      data-session-badge="backend"
+                      disabled={importOptionsDisabled}
+                      aria-busy={importOptionsPending || undefined}
+                      aria-label={
+                        importActivity?.pendingEngine
+                          ? `Switching dataframe engine to ${importActivity.pendingEngine}`
+                          : `Change dataframe engine. Current engine: ${engineLabel(metadata.backend, metadata.rLibrary)}`
+                      }
+                      title="Change dataframe engine"
+                      onClick={() => vscode.postMessage({ kind: "changeBackend" })}
+                    >
+                      {importActivity?.pendingEngine ? (
+                        <>
+                          <span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />
+                          <span>{importActivity.pendingEngine}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>{engineLabel(metadata.backend, metadata.rLibrary)}</span>
+                          <span className="codicon codicon-chevron-down" aria-hidden="true" />
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <span className="sessionBadge backendBadge" data-session-badge="backend">
+                      {engineLabel(metadata.backend, metadata.rLibrary)}
+                    </span>
+                  )}
+                  {snapshotMode && (
+                    <span className="sessionBadge modeBadge" data-session-badge="snapshot">
+                      Snapshot
+                    </span>
+                  )}
+                  {inspectionMode && (
+                    <span className="sessionBadge inspectionBadge" data-session-badge="inspection">
+                      Step inspection
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
           </div>
           {metadata && (
             <div className="toolbarActions">
@@ -2588,73 +2661,6 @@ export function App() {
                 selectedColumnId={gridViewState.selectedColumnId}
                 onSelect={requestColumnReveal}
               />
-              <SessionModeControl
-                metadata={metadata}
-                busy={sessionModeChangePending}
-                onSwitch={requestSessionModeChange}
-              />
-              {metadata.backend === "pyspark" && (
-                <details className="orderingHelp">
-                  <summary
-                    aria-describedby="pyspark-ordering-help"
-                    className="sessionBadge modeBadge orderingBadge"
-                    data-session-badge="ordering"
-                  >
-                    {filterModel.sort.length === 0 ? "Source order" : "Sorted"}
-                    <span className="codicon codicon-info" aria-hidden="true" />
-                  </summary>
-                  <span id="pyspark-ordering-help" className="orderingHelpText" role="note">
-                    {filterModel.sort.length === 0
-                      ? "Spark does not guarantee source order. Add a sort with a unique final key when you need repeatable rows."
-                      : "Rows tied across every sort key may move when Spark reruns this dataframe. Add a unique final sort key for repeatable rows."}
-                  </span>
-                </details>
-              )}
-              {metadata.backend === "r" ||
-              (metadata.source.kind === "file" &&
-                !isDuckDBTableSource(metadata.source) &&
-                isSwitchableFileBackend(metadata.backend)) ? (
-                <button
-                  type="button"
-                  className="sessionBadge backendBadge backendButton"
-                  data-session-badge="backend"
-                  disabled={importOptionsDisabled}
-                  aria-busy={importOptionsPending || undefined}
-                  aria-label={
-                    importActivity?.pendingEngine
-                      ? `Switching dataframe engine to ${importActivity.pendingEngine}`
-                      : `Change dataframe engine. Current engine: ${engineLabel(metadata.backend, metadata.rLibrary)}`
-                  }
-                  title="Change dataframe engine"
-                  onClick={() => vscode.postMessage({ kind: "changeBackend" })}
-                >
-                  {importActivity?.pendingEngine ? (
-                    <>
-                      <span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />
-                      <span>{importActivity.pendingEngine}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>{engineLabel(metadata.backend, metadata.rLibrary)}</span>
-                      <span className="codicon codicon-chevron-down" aria-hidden="true" />
-                    </>
-                  )}
-                </button>
-              ) : (
-                <span className="sessionBadge backendBadge" data-session-badge="backend">
-                  {engineLabel(metadata.backend, metadata.rLibrary)}
-                </span>
-              )}
-              {snapshotMode && (
-                <span className="sessionBadge modeBadge" data-session-badge="snapshot">
-                  Snapshot
-                </span>
-              )}
-              {inspectionMode && (
-                <span className="sessionBadge inspectionBadge" data-session-badge="inspection">
-                  Step inspection
-                </span>
-              )}
             </div>
           )}
         </header>

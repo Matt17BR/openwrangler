@@ -5,9 +5,29 @@
   font-size: var(--ow-font-size-small);
   gap: 5px;
   line-height: 1.25;
+  margin-top: 5px;
   min-width: 0;
   overflow: clip;
   width: 100%;
+}
+
+.columnCompletenessBar {
+  background: var(--ow-border-subtle);
+  border-radius: 999px;
+  display: flex;
+  height: 2px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.columnCompletenessValid {
+  background: color-mix(in srgb, var(--ow-accent-chart) 65%, transparent);
+  height: 100%;
+}
+
+.columnCompletenessMissing {
+  background: var(--ow-missing);
+  height: 100%;
 }
 
 .exactSummaryStats {
@@ -39,7 +59,7 @@
 
 .summaryDistribution {
   align-content: center;
-  border-top: 1px solid var(--vscode-panel-border);
+  border-top: 1px solid var(--ow-border-subtle);
   box-sizing: border-box;
   display: grid;
   gap: 2px;
@@ -47,7 +67,7 @@
   min-block-size: var(--header-distribution-size, 36px);
   min-width: 0;
   overflow: clip;
-  padding-top: 4px;
+  padding-top: 5px;
 }
 
 thead:has(.numericHistogram) {
@@ -84,12 +104,18 @@ thead:has(.categoryMiniChart > :nth-child(4)) {
 }
 
 .miniChart .numericHistogramBar {
-  fill: var(--vscode-charts-blue, #3794ff);
+  fill: var(--ow-accent-chart);
   pointer-events: none;
+  transition: fill 80ms ease;
+}
+
+.miniChart .numericHistogramBaseline {
+  stroke: var(--ow-border-subtle);
+  stroke-width: 1;
 }
 
 .numericHistogramBin.active .numericHistogramBar {
-  fill: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  fill: var(--vscode-charts-orange, var(--ow-missing));
 }
 
 .numericHistogramChart {
@@ -184,10 +210,11 @@ thead:has(.categoryMiniChart > :nth-child(4)) {
 }
 
 .stackedMiniChart {
-  background: var(--vscode-editorWidget-background);
+  background: var(--ow-surface-subtle);
   border-radius: 999px;
   display: flex;
-  height: 7px;
+  gap: 1px;
+  height: 6px;
   margin-top: 6px;
   overflow: hidden;
   min-width: 0;
@@ -195,11 +222,11 @@ thead:has(.categoryMiniChart > :nth-child(4)) {
 }
 
 .stackedMiniChart i {
-  background: var(--vscode-charts-green, #89d185);
+  background: var(--ow-accent-chart);
 }
 
 .stackedMiniChart b {
-  background: var(--vscode-charts-red, #f14c4c);
+  background: color-mix(in srgb, var(--vscode-descriptionForeground) 42%, transparent);
 }
 
 .categoryMiniChart {
@@ -250,11 +277,17 @@ button.categoryMiniRow.interactive:focus-visible {
   white-space: nowrap;
 }
 
+.categoryMiniLabelEmpty::before {
+  color: var(--ow-null-fg);
+  content: "(empty)";
+  font-style: italic;
+}
+
 .categoryMiniRow i {
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--ow-accent-chart);
   border-radius: 999px;
   display: block;
-  height: 4px;
+  height: 3px;
   min-width: 2px;
 }
 
@@ -334,6 +367,13 @@ th.rowHeader {
 }
 
 .missingCell {
-  color: var(--vscode-descriptionForeground);
+  color: var(--ow-null-fg);
+  font-style: italic;
+}
+
+.missingCell .gridCellText:empty::after {
+  color: var(--ow-null-fg);
+  content: "null";
+  font-size: var(--ow-font-size-small);
   font-style: italic;
 }

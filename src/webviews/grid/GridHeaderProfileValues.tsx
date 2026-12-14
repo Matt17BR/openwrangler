@@ -177,15 +177,23 @@ export function useGridHeaderProfiles({
     const distributionDenominator = profileDistributionDenominator(summary);
     const applyFilter =
       filterAvailable && onApplyFilter ? (filter: ColumnFilter): void => onApplyFilter(column, filter) : undefined;
+    const missingCount = summary.nullCount + summary.nanCount;
+    const totalCount = Math.max(0, summary.totalCount);
+    const validPercent =
+      totalCount > 0 ? Math.max(0, Math.min(100, ((totalCount - missingCount) / totalCount) * 100)) : 0;
+    const missingPercent = totalCount > 0 ? Math.max(0, Math.min(100, (missingCount / totalCount) * 100)) : 0;
     return (
       <div className={`columnInsight${compact ? " compact" : ""}`}>
+        {totalCount > 0 && (
+          <div className="columnCompletenessBar" aria-hidden="true">
+            {validPercent > 0 && <span className="columnCompletenessValid" style={{ width: `${validPercent}%` }} />}
+            {missingPercent > 0 && (
+              <span className="columnCompletenessMissing" style={{ width: `${missingPercent}%` }} />
+            )}
+          </div>
+        )}
         <div className="exactSummaryStats">
-          <HeaderProfileValue
-            label="Missing"
-            value={summary.nullCount + summary.nanCount}
-            denominator={summary.totalCount}
-            mode={valueMode}
-          />
+          <HeaderProfileValue label="Missing" value={missingCount} denominator={summary.totalCount} mode={valueMode} />
           <HeaderProfileValue
             label="Distinct"
             value={summary.distinctCount}
@@ -432,7 +440,10 @@ function MiniChart({
           const description = describeProfileValue(category.value || "Empty string", category.count, denominator);
           const contents = (
             <>
-              <span className="categoryMiniLabel" title={category.value}>
+              <span
+                className={`categoryMiniLabel${category.value === "" ? " categoryMiniLabelEmpty" : ""}`}
+                title={category.value || "Empty string"}
+              >
                 {category.value}
               </span>
               <i aria-hidden="true" style={{ width: `${(category.count / max) * 100}%` }} />
@@ -474,6 +485,8 @@ function MiniChart({
   }
   const min = visualization.min ?? "n/a";
   const max = visualization.max ?? "n/a";
+  const minDisplay = compactDatetimeBound(min);
+  const maxDisplay = compactDatetimeBound(max);
   return (
     <span
       className="datetimeMiniChart"
@@ -481,11 +494,17 @@ function MiniChart({
       aria-label={`datetime distribution: minimum ${min}, maximum ${max}.`}
     >
       <span title={`Minimum ${min}`}>
-        <b>Min</b> {min}
+        <b>Min</b> {minDisplay}
       </span>
       <span title={`Maximum ${max}`}>
-        <b>Max</b> {max}
+        <b>Max</b> {maxDisplay}
       </span>
     </span>
   );
+}
+
+function compactDatetimeBound(value: string): string {
+  const midnight = /^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.0+)?(?:Z|[+-]00:00)?$/u.exec(value);
+  if (midnight) return midnight[1];
+  return value.replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})\.0+(Z|[+-]\d{2}:\d{2})?$/u, "$1 $2$3");
 }

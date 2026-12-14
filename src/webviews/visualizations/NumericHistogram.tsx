@@ -122,7 +122,8 @@ function NumericHistogramComponent({
           onPointerCancel={interactive ? undefined : () => setHoveredBin(undefined)}
         >
           {visualization.bins.map((bin, index) => {
-            const barHeight = Math.max(2, (bin.count / maximumCount) * height);
+            const barHeight = Math.max(2, (bin.count / maximumCount) * (height - 1));
+            const gap = visualization.bins.length > 1 ? 1.5 : 0;
             return (
               <g
                 className={`numericHistogramBin${activeBinIndex === index ? " active" : ""}`}
@@ -131,14 +132,17 @@ function NumericHistogramComponent({
               >
                 <rect
                   className="numericHistogramBar"
-                  x={index * barWidth}
-                  y={height - barHeight}
-                  width={Math.max(1, barWidth - 1)}
+                  x={index * barWidth + gap / 2}
+                  y={height - 1 - barHeight}
+                  width={Math.max(1, barWidth - gap)}
                   height={barHeight}
+                  rx={1.5}
+                  ry={1.5}
                 />
               </g>
             );
           })}
+          <line className="numericHistogramBaseline" x1={0} y1={height - 0.5} x2={width} y2={height - 0.5} />
         </svg>
         {interactive && visualization.bins.length > 0 && (
           <button

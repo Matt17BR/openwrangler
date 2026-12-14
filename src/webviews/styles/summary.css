@@ -187,8 +187,8 @@
 }
 
 .segmentedControl {
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 3px;
+  border: 1px solid var(--ow-border-subtle);
+  border-radius: 4px;
   display: inline-flex;
   overflow: hidden;
 }
@@ -196,23 +196,25 @@
 .segmentedControl button {
   background: transparent;
   border-radius: 0;
-  color: var(--vscode-foreground);
-  min-width: 38px;
+  color: var(--vscode-descriptionForeground);
+  min-width: 34px;
   padding: 2px 7px;
 }
 
 .segmentedControl button + button {
-  border-left: 1px solid var(--vscode-panel-border);
+  border-left: 1px solid var(--ow-border-subtle);
 }
 
 .segmentedControl button:hover,
 .segmentedControl button:focus-visible {
   background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-foreground);
 }
 
 .segmentedControl button[aria-pressed="true"] {
-  background: var(--vscode-button-secondaryBackground, var(--vscode-list-activeSelectionBackground));
-  color: var(--vscode-button-secondaryForeground, var(--vscode-list-activeSelectionForeground));
+  background: var(--ow-accent-soft);
+  color: var(--vscode-foreground);
+  font-weight: 600;
 }
 
 .summaryTopValues .barRow,
@@ -318,6 +320,26 @@ dd {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.barRow meter {
+  appearance: none;
+  background: var(--ow-surface-subtle);
+  border-radius: 999px;
+  height: 5px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.barRow meter::-webkit-meter-bar {
+  background: var(--ow-surface-subtle);
+  border: 0;
+  border-radius: 999px;
+}
+
+.barRow meter::-webkit-meter-optimum-value {
+  background: var(--ow-accent-chart);
+  border-radius: 999px;
 }
 
 .mutedText {

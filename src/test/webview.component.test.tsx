@@ -985,11 +985,13 @@ describe("DataGrid", () => {
     const menu = within(header).getByLabelText("Column actions for city").closest("details");
     if (!(menu instanceof HTMLDetailsElement)) throw new Error("Expected the city details menu.");
 
-    expect(layout?.firstElementChild).toBe(title);
+    const titleRow = header.querySelector<HTMLElement>(".columnTitleRow");
+    expect(layout?.firstElementChild).toBe(titleRow);
+    expect(titleRow).toContainElement(title);
+    expect(titleRow).toContainElement(actions);
     expect(title).toHaveTextContent("city");
     expect(title).toHaveAttribute("title", "city");
     expect(metadataRow).toContainElement(header.querySelector<HTMLElement>(".columnType"));
-    expect(metadataRow).toContainElement(actions);
     expect(actions).toContainElement(menu);
     expect(actions).toContainElement(
       within(header).getByRole("button", { name: /Clear sort for city; currently ascending/u })

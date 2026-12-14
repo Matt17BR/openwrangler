@@ -2,6 +2,16 @@
   --ow-font-size: var(--vscode-font-size, 13px);
   --ow-font-size-small: calc(var(--ow-font-size) - 1px);
   --ow-font-size-caption: calc(var(--ow-font-size) - 2px);
+  --ow-mono: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --ow-accent: var(--vscode-focusBorder, #007acc);
+  --ow-accent-chart: var(--vscode-charts-blue, #3794ff);
+  --ow-accent-soft: color-mix(in srgb, var(--ow-accent) 14%, transparent);
+  --ow-accent-border: color-mix(in srgb, var(--ow-accent) 44%, var(--vscode-panel-border));
+  --ow-surface-elevated: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-sideBar-background));
+  --ow-surface-subtle: color-mix(in srgb, var(--vscode-foreground) 2.5%, transparent);
+  --ow-border-subtle: color-mix(in srgb, var(--vscode-panel-border) 55%, transparent);
+  --ow-missing: var(--vscode-editorWarning-foreground, #cca700);
+  --ow-null-fg: color-mix(in srgb, var(--vscode-descriptionForeground) 72%, transparent);
   color-scheme: light dark;
   font-family: var(--vscode-font-family, system-ui, sans-serif);
   color: var(--vscode-foreground);
