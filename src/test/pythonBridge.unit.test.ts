@@ -1439,8 +1439,8 @@ describe("PythonBridge dependency installation", () => {
     { name: "engine", requirements: ["duckdb>=1.5.4,<3"], modules: ["duckdb"], supporting: false },
     {
       name: "supporting packages",
-      requirements: ["fsspec==2026.9.0", "pytz>=2026.3.post1,<2027"],
-      modules: ["fsspec", "pytz"],
+      requirements: ["pytz>=2026.3.post1,<2027"],
+      modules: ["pytz"],
       supporting: true
     }
   ])("explains unmet DuckDB $name requirements and installs only that subset", async (testCase) => {
@@ -1455,7 +1455,7 @@ describe("PythonBridge dependency installation", () => {
     expect(response.message).toContain(`Missing or incompatible packages: ${testCase.requirements.join(", ")}.`);
     expect(response.message.includes("DuckDB is available.")).toBe(testCase.supporting);
     if (testCase.supporting) {
-      expect(response.message).toContain("fsspec for exports and pytz for timezone-aware values");
+      expect(response.message).toContain("pytz for timezone-aware values");
       expect(response.message).not.toContain("duckdb>=");
     }
     expect(internals.lastMissingDependencies?.requirements).toEqual(testCase.requirements);
@@ -3882,12 +3882,12 @@ describe("PythonBridge environment resource selection", () => {
     vi.mocked(pythonEnvironment.probeDependencies).mockReset();
   });
 
-  it("skips DuckDB when fsspec is missing for an automatic multibyte-delimiter import", async () => {
+  it("skips DuckDB when pytz is missing for an automatic multibyte-delimiter import", async () => {
     const source = { ...remoteFileSource(), importOptions: { delimiter: "§" } };
     const { internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies)
-      .mockResolvedValueOnce({ missing: ["fsspec==2026.9.0"] })
+      .mockResolvedValueOnce({ missing: ["pytz>=2026.3.post1,<2027"] })
       .mockResolvedValueOnce({ missing: [] });
 
     await expect(internals.prepareRequest(automaticOpenSessionRequest(source))).resolves.toMatchObject({
@@ -3899,7 +3899,7 @@ describe("PythonBridge environment resource selection", () => {
       vi
         .mocked(pythonEnvironment.probeDependencies)
         .mock.calls.map(([, dependencies]) => dependencies.map((dependency) => dependency.importModule))
-    ).toEqual([["duckdb", "fsspec", "pytz"], ["pandas"]]);
+    ).toEqual([["duckdb", "pytz"], ["pandas"]]);
   });
 
   it("probes only Pandas for an automatic multibyte-quote import", async () => {

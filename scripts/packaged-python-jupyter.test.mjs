@@ -33,7 +33,6 @@ const notebookVersions = {
   pandas: "2.3.3",
   polars: "1.35.2",
   duckdb: "1.5.4",
-  fsspec: "2026.9.0",
   pytz: "2026.3.post1"
 };
 
@@ -101,7 +100,6 @@ test("only the Linux VS Code core R journey requires the Python file engines", (
     "pandas",
     "polars",
     "duckdb",
-    "fsspec",
     "pyarrow"
   ]);
 });
@@ -219,7 +217,7 @@ test("ordinary notebook environment pins every local engine without Java, Spark 
   assert.doesNotMatch(probe.args.at(-1), /import (?:pyspark|py4j|pyarrow|grpc)/u);
 });
 
-for (const dependency of ["polars", "duckdb", "fsspec", "pytz"]) {
+for (const dependency of ["polars", "duckdb", "pytz"]) {
   test(`ordinary notebook environment rejects missing and wrong ${dependency}`, async (t) => {
     for (const version of [undefined, "0.0.1"]) {
       const fixture = provisioning(t, { versions: { ...notebookVersions, [dependency]: version } });

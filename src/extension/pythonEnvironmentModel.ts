@@ -15,7 +15,7 @@ export interface PythonDependency {
 
 // BEGIN GENERATED PYTHON RUNTIME DEPENDENCIES
 type PythonRuntimeDependencyId =
-  "polars" | "duckdb" | "fsspec" | "pytz" | "pandas" | "pyarrow" | "openpyxl" | "xlrd" | "fastexcel";
+  "polars" | "duckdb" | "pytz" | "pandas" | "pyarrow" | "openpyxl" | "xlrd" | "fastexcel";
 
 const PYTHON_RUNTIME_DEPENDENCIES: Readonly<Record<PythonRuntimeDependencyId, Readonly<PythonDependency>>> =
   Object.freeze({
@@ -32,12 +32,6 @@ const PYTHON_RUNTIME_DEPENDENCIES: Readonly<Record<PythonRuntimeDependencyId, Re
       installSpec: "duckdb>=1.5.4,<3",
       minimumVersion: "1.5.4",
       maximumVersionExclusive: "3"
-    }),
-    fsspec: Object.freeze({
-      importModule: "fsspec",
-      distribution: "fsspec",
-      installSpec: "fsspec==2026.9.0",
-      exactVersion: "2026.9.0"
     }),
     pytz: Object.freeze({
       importModule: "pytz",
@@ -154,7 +148,6 @@ export function requiredDependencies(backend: FileDataBackend, source: SessionSo
   };
   if (backend === "duckdb") {
     add(runtimeDependency("duckdb"));
-    add(runtimeDependency("fsspec"));
     add(runtimeDependency("pytz"));
   } else {
     add(runtimeDependency(backend));

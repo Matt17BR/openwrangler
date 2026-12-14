@@ -238,12 +238,12 @@ describe("Python environment API broker", () => {
     ).rejects.toThrow("requires an absolute executable path");
   });
 
-  it("uses only the selected interpreter's fsspec compatibility decision", () => {
+  it("uses only the selected interpreter's exact-version compatibility decision", () => {
     const exact = {
-      importModule: "fsspec",
-      distribution: "fsspec",
-      installSpec: "fsspec==2026.9.0",
-      exactVersion: "2026.9.0"
+      importModule: "sample_exact",
+      distribution: "sample-exact",
+      installSpec: "sample-exact==1.2.3",
+      exactVersion: "1.2.3"
     };
 
     expect(classifyDependencyProbe([exact], [true])).toEqual({
@@ -251,7 +251,7 @@ describe("Python environment API broker", () => {
     });
     for (const observed of [undefined, false]) {
       expect(classifyDependencyProbe([exact], observed === undefined ? [] : [observed])).toEqual({
-        missing: ["fsspec==2026.9.0"]
+        missing: ["sample-exact==1.2.3"]
       });
     }
   });
