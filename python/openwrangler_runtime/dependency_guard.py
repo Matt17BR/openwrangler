@@ -1231,13 +1231,21 @@ def _is_regular_non_symlink(path: str) -> bool:
         normalized = os.path.normpath(path)
         if os.path.normcase(normalized) != os.path.normcase(path):
             return False
-        parent = os.path.dirname(normalized)
-        if os.path.normcase(os.path.realpath(parent)) != os.path.normcase(parent):
-            return False
         result = os.lstat(normalized)
+        if not stat.S_ISREG(result.st_mode) or stat.S_ISLNK(result.st_mode) or _is_reparse_point(result):
+            return False
+        current = Path(normalized).parent
+        while True:
+            ancestor = os.lstat(current)
+            if not stat.S_ISDIR(ancestor.st_mode) or stat.S_ISLNK(ancestor.st_mode) or _is_reparse_point(ancestor):
+                return False
+            parent = current.parent
+            if parent == current:
+                break
+            current = parent
     except OSError:
         return False
-    return stat.S_ISREG(result.st_mode) and not stat.S_ISLNK(result.st_mode) and not _is_reparse_point(result)
+    return True
 
 
 def _distribution_owns_module(distribution: Any, module: Any) -> bool:
