@@ -88,6 +88,9 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ### Fixed
 
+- Reopening a source after installing its missing Python packages now checks the environment again instead of reusing the earlier missing-dependency result.
+- Python dependency checks use Open Wrangler's bundled stdlib PEP 440 parser, so minimal `uv` environments without `pip` or `packaging` work without false missing-dependency errors.
+- Pandas 3 opens legacy `.xls` files without `pyarrow` when their text columns use Python-backed string storage.
 - Python · DuckDB works with DuckDB 2.0.x alongside DuckDB 1.5.4 and later. Notebook previews, live sessions, generated DuckDB code, nested-type checks, empty CSV imports and duration Parquet exports no longer rely on removed `DuckDBPyRelation.fetchone()` calls or deprecated SQL lambda arrows.
 - With Pandas 2, generated Python · Pandas code no longer prints a FutureWarning when **Replace** in the find bar edits a number or Boolean column, or when Filter Rows, Conditional Column, **Replace**, **Look up columns** or Pivot wider checks a column of Python dates.
 - Python · DuckDB opens Duration columns in Parquet files written by Pandas, Polars, R or pyarrow as durations, as the other engines do. Previously it showed them as integers, so switching engines changed the column's type. DuckDB keeps microseconds, so nanosecond durations lose their last three digits.

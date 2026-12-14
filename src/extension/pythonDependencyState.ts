@@ -54,6 +54,7 @@ type DependencyProbeLauncher = (
 
 export class PythonDependencyProbeRegistry {
   private readonly completed = new Map<string, string[]>();
+  private readonly cacheable = new Set<string>();
   private readonly inFlight = new Map<string, DependencyProbeFlight>();
   private readonly completedOwners = new Map<string, DependencyProbeFlight>();
 
@@ -82,7 +83,7 @@ export class PythonDependencyProbeRegistry {
   probe(environment: PythonEnvironment, dependencies: readonly PythonDependency[]): DependencyProbeHandle {
     const key = dependencyProbeKey(environment, dependencies);
     const completed = this.completed.get(key);
-    if (completed !== undefined) {
+    if (completed !== undefined && this.cacheable.has(key)) {
       this.completed.delete(key);
       this.completed.set(key, completed);
       const owner = this.completedOwners.get(key);
@@ -91,6 +92,8 @@ export class PythonDependencyProbeRegistry {
         result: this.outcome(key, completed, owner)
       };
     }
+    const previousOwner = this.completedOwners.get(key);
+    if (previousOwner) previousOwner.detached = true;
     return {
       key,
       result: this.probeSingleFlight(key, pythonPackageEnvironmentKey(environment), environment, dependencies)
@@ -101,6 +104,7 @@ export class PythonDependencyProbeRegistry {
     for (const flight of this.inFlight.values()) flight.detached = true;
     for (const flight of this.completedOwners.values()) flight.detached = true;
     this.completed.clear();
+    this.cacheable.clear();
     this.inFlight.clear();
     this.completedOwners.clear();
   }
@@ -111,6 +115,7 @@ export class PythonDependencyProbeRegistry {
     const completed = this.completedOwners.get(key);
     if (completed) completed.detached = true;
     this.completed.delete(key);
+    this.cacheable.delete(key);
     this.inFlight.delete(key);
     this.completedOwners.delete(key);
   }
@@ -146,10 +151,13 @@ export class PythonDependencyProbeRegistry {
           this.completed.delete(flight.key);
           this.completed.set(flight.key, missing);
           this.completedOwners.set(flight.key, flight);
+          if (missing.length === 0) this.cacheable.add(flight.key);
+          else this.cacheable.delete(flight.key);
           while (this.completed.size > MAX_COMPLETED_DEPENDENCY_PROBES) {
             const oldest = this.completed.keys().next().value;
             if (oldest === undefined) break;
             this.completed.delete(oldest);
+            this.cacheable.delete(oldest);
             this.completedOwners.delete(oldest);
           }
           return this.outcome(flight.key, missing, flight);
@@ -157,6 +165,7 @@ export class PythonDependencyProbeRegistry {
         (error: unknown) => {
           if (detached()) throw new DetachedDependencyProbeError();
           this.inFlight.delete(flight.key);
+          this.cacheable.delete(flight.key);
           throw error;
         }
       );

@@ -2604,6 +2604,10 @@ a lock through later runtime use.
 The standalone dependency guard owns the package-version and module-provenance checks used by both availability
 and fresh post-install validation. Availability uses its read-only probe, returning one result per dependency in
 request order after rechecking the captured interpreter. It neither inspects the installation journal nor runs pip.
+Only clean availability results are reused. A missing result is reported for its current request and re-probed by
+the next request, so an external package installation is picked up on reopen without changing the selected runtime.
+PEP 440 version and requirement checks use Open Wrangler's bundled stdlib `_pep440.py` module, so minimal environments
+without `pip` or `packaging` still get deterministic dependency admission.
 After ten seconds the host requests probe termination and retains its flight until the process closes; a late result
 cannot turn that timeout into success. Status and installation recovery keep their separate settlement rules.
 
