@@ -45,7 +45,7 @@ describe("selected-interpreter PEP 440 dependency probing", () => {
     const root = await mkdtemp(path.join(tmpdir(), "openwrangler-pep440-probe-"));
     try {
       const environmentRoot = path.join(root, "venv");
-      await execFileAsync(selectedPython(), ["-m", "venv", environmentRoot], { timeout: 30_000 });
+      await execFileAsync(selectedPython(), ["-m", "venv", "--without-pip", environmentRoot], { timeout: 30_000 });
       const executable = path.join(
         environmentRoot,
         process.platform === "win32" ? "Scripts" : "bin",
