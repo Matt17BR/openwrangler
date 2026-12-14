@@ -106,9 +106,11 @@ preview version as stable. Package verification requires the README to match its
 ## Daily preview
 
 The schedule checks for new commits before checking out source or installing dependencies. If protected `main` has
-the same commit as the last successful scheduled run of `preview-release.yml`, it skips packaging and publication.
-The first run, or any new commit, builds a preview. Failed and cancelled runs do not advance this baseline; a skipped
-run preserves it. If the run history cannot be read, the check fails instead of assuming nothing changed.
+the same commit as the last successful scheduled run of `preview-release.yml` or the latest published stable release,
+it skips packaging and publication (pre-release users automatically receive the higher stable version via Marketplace
+and Open VSX version ordering). The first run, or any new post-release commit, builds a preview. Failed and cancelled
+runs do not advance this baseline; a skipped run preserves it. If the run history cannot be read, the check fails
+instead of assuming nothing changed.
 
 On schedule, `.github/workflows/preview-release.yml` reads the run's UTC `created_at` timestamp and finds the latest
 stable tag reachable from that protected `main` commit. It creates a deterministic single-parent child bound to the

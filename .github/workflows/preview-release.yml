@@ -46,7 +46,21 @@ jobs:
             build=false
             echo "No new commits on main since the last successful scheduled run. Skipping preview build and publication." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "New source or no successful scheduled baseline. Building preview from $SOURCE_SHA." >> "$GITHUB_STEP_SUMMARY"
+            latest_stable_tag="$(gh api --method GET "repos/$RUN_REPOSITORY/releases/latest" --jq '.tag_name // ""' 2>/dev/null || true)"
+            latest_stable_sha=""
+            if [[ -n "$latest_stable_tag" ]]; then
+              latest_stable_sha="$(gh api --method GET "repos/$RUN_REPOSITORY/commits/$latest_stable_tag" --jq '.sha // ""')"
+              if [[ ! "$latest_stable_sha" =~ ^[0-9a-f]{40}$ ]]; then
+                echo "The latest stable release returned an invalid source commit." >&2
+                exit 1
+              fi
+            fi
+            if [[ -n "$latest_stable_sha" && "$latest_stable_sha" == "$SOURCE_SHA" ]]; then
+              build=false
+              echo "main ($SOURCE_SHA) is already published as stable release $latest_stable_tag. Pre-release users receive $latest_stable_tag automatically via version ordering; skipping duplicate preview." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "New source or no successful scheduled baseline. Building preview from $SOURCE_SHA." >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
