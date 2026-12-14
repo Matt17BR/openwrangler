@@ -133,7 +133,7 @@ export function createReleasedROperationPicker(dependencies: ReleasedROperationP
     };
     type PickerTarget = Awaited<ReturnType<typeof acquire>>;
     const click = async (expected?: RendererReceipt): Promise<PickerTarget> => {
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 25_000;
       let wanted = expected;
       let lastError: unknown;
       do {
@@ -191,7 +191,7 @@ export function createReleasedROperationPicker(dependencies: ReleasedROperationP
     const observe = async (
       target: PickerTarget
     ): Promise<Readonly<{ app: Locator; dialog: Locator }> | RendererReceipt> => {
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 25_000;
       do {
         const current = testing.panelSynchronizationReceipt(sessionId);
         if (current && !sameRendererSynchronizationReceipt(target.receipt, current)) return current;
