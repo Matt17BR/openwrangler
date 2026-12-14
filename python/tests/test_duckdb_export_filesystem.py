@@ -75,7 +75,7 @@ def test_duckdb_native_export_streams_to_exact_writer_without_conversion(
 
 def test_one_shot_filesystem_grants_only_the_exact_write_capability() -> None:
     writer = io.BytesIO()
-    filesystem = _OneShotDuckDBWriterFileSystem(writer, "csv")
+    filesystem = _OneShotDuckDBWriterFileSystem(writer, "csv", max_info_calls=2)
     uri = filesystem.uri
     token = uri.split("://", 1)[1]
 

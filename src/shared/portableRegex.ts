@@ -5,8 +5,6 @@ export const MAX_PORTABLE_REGEX_REPEAT = 1_000;
 export const MAX_PORTABLE_REGEX_TEXT_CODE_POINTS = 8_192;
 export const MAX_PORTABLE_REGEX_TEXT_UTF8_BYTES = 8_192;
 export const MAX_PORTABLE_REGEX_OUTPUT_NAME_UTF8_BYTES = 1_024;
-export const PORTABLE_REGEX_TEXT_LIMIT_MESSAGE =
-  "Regex extraction source values must contain at most 8,192 Unicode scalar values and 8,192 UTF-8 bytes.";
 
 export interface PortableRegexContract {
   readonly captureCount: number;

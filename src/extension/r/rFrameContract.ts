@@ -26,19 +26,6 @@ export const R_FRAME_CONTRACT_LIMITS = Object.freeze({
 export type RDataframeFlavor = "r.data.frame" | "r.tibble" | "r.data.table";
 export type RColumnType =
   "string" | "integer" | "float" | "boolean" | "datetime" | "date" | "duration" | "list" | "struct";
-export type RColumnKind =
-  | "logical"
-  | "integer"
-  | "double"
-  | "character"
-  | "factor"
-  | "date"
-  | "datetime"
-  | "clock_datetime"
-  | "difftime"
-  | "integer64"
-  | "list"
-  | "struct";
 
 interface RSimpleColumnSemantics {
   readonly kind: "logical" | "integer" | "double" | "character" | "date" | "integer64";

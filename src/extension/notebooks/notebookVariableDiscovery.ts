@@ -274,10 +274,6 @@ export function notebookVariablePresentation(type: NotebookVariableType): {
   return NOTEBOOK_VARIABLE_TYPES[type];
 }
 
-export function isLiveNotebookVariableBackend(backend: DataBackend): boolean {
-  return backend === "pandas" || backend === "polars" || backend === "duckdb" || backend === "pyspark";
-}
-
 async function executeDiscovery(kernel: Kernel, notebook: vscode.NotebookDocument): Promise<NotebookVariableDiscovery> {
   const marker = randomUUID().replaceAll("-", "");
   const tokenSource = new vscode.CancellationTokenSource();
