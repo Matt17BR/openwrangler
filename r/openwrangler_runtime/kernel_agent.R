@@ -9623,7 +9623,7 @@ openwrangler_r_kernel_agent <- local({
       dplyr = "  grp_ids <- vctrs::vec_group_id(key_frame)",
       data.table = "  grp_ids <- data.table::frankv(key_frame, ties.method = \"dense\", na.last = TRUE); grp_ids <- match(grp_ids, unique(grp_ids))",
       collapse = "  grp_ids <- collapse::group(key_frame)",
-      "  grp_ids <- match(do.call(paste, c(lapply(key_frame, function(v) ifelse(is.na(v), \"<NA>\", as.character(v))), sep = \"\\x1f\")), unique(do.call(paste, c(lapply(key_frame, function(v) ifelse(is.na(v), \"<NA>\", as.character(v))), sep = \"\\x1f\"))))"
+      "  grp_ids <- match(do.call(paste, c(lapply(key_frame, function(v) ifelse(is.na(v), \"<NA>\", as.character(v))), sep = intToUtf8(31L))), unique(do.call(paste, c(lapply(key_frame, function(v) ifelse(is.na(v), \"<NA>\", as.character(v))), sep = intToUtf8(31L)))))"
     )
     script$add_helper(
       "group_by_summary",
