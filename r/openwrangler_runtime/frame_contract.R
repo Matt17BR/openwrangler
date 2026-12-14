@@ -3301,8 +3301,9 @@ openwrangler_r_frame_contract <- local({
     identities <- if (text) column[present_indices] else {
       profile_value_identities(column, semantics, present_indices, integer64_bindings, numeric_values)
     }
-    if (is.double(identities) && length(identities) != 0L) {
-      # Whole doubles in the integer range group alike as integers, which hash and count faster.
+    has_collapse <- requireNamespace("collapse", quietly = TRUE)
+    if (!has_collapse && is.double(identities) && length(identities) != 0L) {
+      # Whole doubles in the integer range group alike as integers, which hash and count faster in base R.
       if (suppressWarnings(min(identities, na.rm = TRUE)) >= -2147483647 &&
           suppressWarnings(max(identities, na.rm = TRUE)) <= 2147483647 &&
           (semantics$kind == "integer64" || all(identities == trunc(identities), na.rm = TRUE))) {
@@ -3310,6 +3311,13 @@ openwrangler_r_frame_contract <- local({
       }
     }
     grouped <- if (is.integer(identities)) counted_integer_groups(identities)
+    if (is.null(grouped) && (is.double(identities) || is.integer(identities)) && !anyNA(identities) && has_collapse) {
+      g <- collapse::GRP(identities, sort = FALSE, return.groups = FALSE, return.order = FALSE, call = FALSE)
+      grouped <- list(
+        first = collapse::ffirst(seq_along(identities), g = g),
+        counts = g$group.sizes
+      )
+    }
     if (is.null(grouped)) {
       # One hash pass maps every row to its first equal row, which marks first occurrences and counts together.
       position <- match(identities, identities)
@@ -3319,16 +3327,20 @@ openwrangler_r_frame_contract <- local({
       first <- grouped$first
       counts <- grouped$counts
     }
+    text_keys <- NULL
     if (text) {
       # match() equates encodings that translate alike; normalized keys can still merge unmarked UTF-8.
       keys <- profile_text_values(identities[first], present_indices[first])
       group <- match(keys, keys)
       if (anyDuplicated(group) != 0L) {
         counts <- as.integer(rowsum(counts, group, reorder = FALSE))
-        first <- first[group == seq_along(group)]
+        keep <- group == seq_along(group)
+        first <- first[keep]
+        keys <- keys[keep]
       }
+      text_keys <- keys
     }
-    list(first = present_indices[first], counts = counts, local = first)
+    list(first = present_indices[first], counts = counts, local = first, text_keys = text_keys)
   }
 
   # Finite binary64 values are integer multiples of 2^-1074. With fewer than 2^31
@@ -3826,6 +3838,7 @@ openwrangler_r_frame_contract <- local({
     }
     state$start <- 1
     state$phase <- "scan"
+    state$validated <- FALSE
     if (nested_kind(state$semantics)) {
       state$result <- column_summary(capture, state$column[integer()], resolved, budget)
       state$phase <- "nested"
@@ -3860,11 +3873,79 @@ openwrangler_r_frame_contract <- local({
       return(state$result)
     }
     if (identical(state$phase, "scan")) {
+      validate_profile_column(state$column, state$semantics, state$label, integer64_bindings)
+      if (maximum_chunks > 1L && is.null(state$row_positions) && state$start == 1 &&
+          state$kind %in% c("character", "factor", "date", "datetime", "integer")) {
+        col <- state$column
+        if (state$kind %in% c("character", "factor")) {
+          na_count <- sum(is.na(col))
+          state$null_count <- as.double(na_count)
+          state$present_count <- state$row_count - state$null_count
+          state$start <- state$row_count + 1
+        } else if (state$kind %in% c("date", "datetime")) {
+          vals <- as.double(col)
+          if (state$kind == "datetime" && any(is.infinite(vals))) {
+            # Non-finite datetimes fall back to the general scan path.
+          } else {
+            nan_count <- sum(is.nan(vals))
+            total_missing <- sum(is.na(vals))
+            state$nan_count <- as.double(nan_count)
+            state$null_count <- as.double(total_missing - nan_count)
+            state$present_count <- state$row_count - as.double(total_missing)
+            if (state$present_count > 0) {
+              min_idx <- which.min(vals)
+              max_idx <- which.max(vals)
+              state$datetime_minimum <- vals[[min_idx]]
+              state$datetime_minimum_source <- min_idx
+              state$datetime_maximum <- vals[[max_idx]]
+              state$datetime_maximum_source <- max_idx
+            }
+            state$start <- state$row_count + 1
+          }
+        } else if (state$kind == "integer") {
+          na_count <- sum(is.na(col))
+          present_count <- state$row_count - as.double(na_count)
+          if (present_count == 0) {
+            state$null_count <- as.double(na_count)
+            state$present_count <- 0
+            state$start <- state$row_count + 1
+          } else {
+            mn <- min(col, na.rm = TRUE)
+            mx <- max(col, na.rm = TRUE)
+            if (present_count * max(abs(as.double(mn)), abs(as.double(mx))) < 9007199254740992) {
+              total <- sum(as.double(col), na.rm = TRUE)
+              state$null_count <- as.double(na_count)
+              state$present_count <- present_count
+              state$numeric_finite_count <- present_count
+              state$numeric_minimum <- as.double(mn)
+              state$numeric_maximum <- as.double(mx)
+              state$numeric_finite_minimum <- state$numeric_minimum
+              state$numeric_finite_maximum <- state$numeric_maximum
+              state$exact_minimum <- as.character(mn)
+              state$exact_maximum <- as.character(mx)
+              state$numeric_sum <- total
+              state$exact_sum <- sprintf("%.0f", total)
+              state$numeric_mean <- total / present_count
+              state$numeric_exact_mean <- exact_mean_accumulate(total, state$numeric_exact_mean)
+              state$numeric_exact_mean$count <- present_count
+              if (present_count >= 2) {
+                sd_val <- if (requireNamespace("collapse", quietly = TRUE)) {
+                  collapse::fsd(col, na.rm = TRUE)
+                } else {
+                  stats::sd(col, na.rm = TRUE)
+                }
+                state$numeric_m2 <- (sd_val^2) * (present_count - 1)
+              }
+              state$numeric_fast_path <- TRUE
+              state$start <- state$row_count + 1
+            }
+          }
+        }
+      }
       while (state$start <= state$row_count) {
         count <- min(maximum_profile_chunk_rows, state$row_count - state$start + 1)
         source_positions <- profile_chunk_source_positions(state$row_positions, state$start, count)
         chunk <- if (state$kind == "integer64") integer64_subset(state$column, source_positions) else state$column[source_positions]
-        validate_profile_column(chunk, state$semantics, state$label, integer64_bindings)
         missing <- profile_missing_masks(chunk, state$semantics, integer64_bindings)
         state$null_count <- state$null_count + sum(missing$null)
         state$nan_count <- state$nan_count + sum(missing$nan)
@@ -3873,7 +3954,7 @@ openwrangler_r_frame_contract <- local({
         chunk_present_count <- length(present_indices)
         state$present_count <- state$present_count + chunk_present_count
 
-        if (chunk_present_count != 0L) {
+        if (chunk_present_count != 0L && !state$kind %in% c("character", "factor")) {
           present <- if (complete) chunk else if (state$kind == "integer64") {
             integer64_subset(chunk, present_indices)
           } else chunk[present_indices]
@@ -3889,16 +3970,6 @@ openwrangler_r_frame_contract <- local({
             if (is.null(state$first_false) && chunk_false > 0) state$first_false <- visible_positions[[which(!present)[[1L]]]]
             state$true_count <- state$true_count + chunk_true
             state$false_count <- state$false_count + chunk_false
-          } else if (state$kind %in% c("character", "factor")) {
-            source_text <- if (state$kind == "factor") as.character(present) else present
-            first_rows <- which(!duplicated(source_text))
-            row_counts <- tabulate(match(source_text, source_text[first_rows]), nbins = length(first_rows))
-            text_values <- profile_text_values(source_text[first_rows], visible_positions[first_rows])
-            lengths <- nchar(text_values, type = "chars", allowNA = FALSE, keepNA = FALSE)
-            state$text_empty_count <- state$text_empty_count + sum(row_counts[lengths == 0L])
-            state$text_min_length <- min(state$text_min_length, min(lengths))
-            state$text_max_length <- max(state$text_max_length, max(lengths))
-            state$text_total_length <- state$text_total_length + sum(as.double(lengths) * row_counts)
           } else if (state$kind == "clock_datetime") {
             ordered <- order_present_values(present, state$semantics, FALSE)
             first <- ordered[[1L]]
@@ -3950,7 +4021,7 @@ openwrangler_r_frame_contract <- local({
                 bin_values <- if (state$kind == "integer64") identity_values else finite_values
                 state$numeric_bin_values <- utils::head(unique(c(state$numeric_bin_values, unique(bin_values))), maximum_histogram_bins)
               }
-              if (state$kind != "integer64") state$numeric_exact_mean <- exact_mean_add(finite_values, state$numeric_exact_mean)
+              if (state$kind == "double") state$numeric_exact_mean <- exact_mean_add(finite_values, state$numeric_exact_mean)
               state$numeric_sum <- state$numeric_sum + sum(finite_values)
               chunk_finite_count <- length(finite_values)
               chunk_mean <- base::mean.default(finite_values)
@@ -3998,7 +4069,7 @@ openwrangler_r_frame_contract <- local({
         processed <- processed + 1L
         if (processed >= maximum_chunks || (is.finite(deadline) && proc.time()[["elapsed"]] >= deadline)) return(NULL)
       }
-      state$histogram_edges <- if (state$numeric_finite_count > 0) {
+      state$histogram_edges <- if (!isTRUE(state$numeric_fast_path) && state$numeric_finite_count > 0) {
         numeric_histogram_edges(state$numeric_finite_minimum, state$numeric_finite_maximum, length(state$numeric_bin_values))
       } else NULL
       state$phase <- "population"
@@ -4018,6 +4089,19 @@ openwrangler_r_frame_contract <- local({
         numeric_profile_values(population, state$semantics, if (!complete) present, integer64_bindings)
       }
       exact <- profile_population_counts(population, state$semantics, present, integer64_bindings, numeric_values)
+      if (state$kind %in% c("character", "factor")) {
+        unique_text <- if (!is.null(exact$text_keys)) {
+          exact$text_keys
+        } else {
+          profile_text_values(as.character(population[exact$first]), exact$first)
+        }
+        lengths <- nchar(unique_text, type = "chars", allowNA = FALSE, keepNA = FALSE)
+        text_counts <- as.double(exact$counts)
+        state$text_empty_count <- sum(text_counts[lengths == 0L])
+        state$text_min_length <- min(lengths)
+        state$text_max_length <- max(lengths)
+        state$text_total_length <- sum(as.double(lengths) * text_counts)
+      }
       counts <- profile_count_summary(state$column, state$semantics, sources[exact$first], exact$counts, state$budget, state$label)
       if (state$kind %in% c("integer", "integer64", "double")) {
         group_values <- numeric_values[exact$local]
@@ -4025,6 +4109,13 @@ openwrangler_r_frame_contract <- local({
         median_value <- if (length(group_values) * 4 <= length(numeric_values)) {
           grouped_numeric_median(group_values, exact$counts)
         } else numeric_profile_median(numeric_values)
+        if (isTRUE(state$numeric_fast_path) && state$numeric_finite_count > 0) {
+          state$histogram_edges <- numeric_histogram_edges(
+            state$numeric_finite_minimum,
+            state$numeric_finite_maximum,
+            min(length(exact$counts), maximum_histogram_bins)
+          )
+        }
         if (!is.null(state$histogram_edges)) {
           state$histogram_counts <- grouped_histogram_counts(state$histogram_edges, group_values, exact$counts)
         }
@@ -9798,6 +9889,13 @@ openwrangler_r_frame_contract <- local({
 
   fold_profile_exact_sum <- function(state) {
     if (state$exact_sum_pending == 0) return(invisible(NULL))
+    if (state$kind == "integer" && !is.null(state$numeric_exact_mean)) {
+      state$numeric_exact_mean <- exact_mean_accumulate(
+        c(state$exact_sum_high * 134217728, state$exact_sum_low),
+        state$numeric_exact_mean
+      )
+      state$numeric_exact_mean$count <- state$numeric_exact_mean$count + state$exact_sum_pending
+    }
     pending <- add_signed_decimal(sprintf("%.0f", state$exact_sum_high * 134217728), sprintf("%.0f", state$exact_sum_low))
     state$exact_sum <- add_signed_decimal(state$exact_sum, pending)
     state$exact_sum_high <- 0
