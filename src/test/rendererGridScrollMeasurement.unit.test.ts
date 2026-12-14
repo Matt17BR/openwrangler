@@ -149,4 +149,15 @@ describe("cached renderer grid scroll timing", () => {
 
     await expect(measurement).resolves.toBe(150);
   });
+
+  it("clamps same-vsync rAF timestamps earlier than performance.now() to zero", async () => {
+    const runtime = new ImmediateGridRuntime();
+    runtime.now = 100.4;
+    const measurement = measureRendererGridScroll(input, runtime);
+
+    runtime.advanceFrame(100.0, 100.6);
+    runtime.advanceFrame(116.7, 117.0);
+
+    await expect(measurement).resolves.toBe(0);
+  });
 });
