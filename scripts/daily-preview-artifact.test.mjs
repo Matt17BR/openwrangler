@@ -31,7 +31,14 @@ const versionPaths = ["package.json", "package-lock.json", "python/openwrangler_
 const scheduledSource = "a".repeat(40);
 for (const scenario of [
   { name: "unchanged source", previous: scheduledSource, build: false },
-  { name: "changed source", previous: "b".repeat(40), build: true },
+  { name: "changed source", previous: "b".repeat(40), stableTag: "v2.6.0", stableSha: "c".repeat(40), build: true },
+  {
+    name: "already published as latest stable release",
+    previous: "b".repeat(40),
+    stableTag: "v2.7.0",
+    stableSha: scheduledSource,
+    build: false
+  },
   { name: "no successful history", previous: "", build: true },
   { name: "retired manual request", previous: scheduledSource, event: "workflow_dispatch" },
   { name: "history lookup failure", previous: "", apiStatus: 1 },
@@ -52,7 +59,18 @@ for (const scenario of [
     const argumentsPath = join(root, "gh-arguments");
     writeFileSync(
       join(root, "gh"),
-      '#!/bin/sh\nprintf "%s\\n" "$@" > "$TEST_GH_ARGUMENTS"\nprintf "%s" "$TEST_PREVIOUS_SHA"\nexit "$TEST_GH_STATUS"\n',
+      [
+        "#!/bin/sh",
+        'printf "%s\\n" "$@" >> "$TEST_GH_ARGUMENTS"',
+        'printf -- "---\\n" >> "$TEST_GH_ARGUMENTS"',
+        'case "$4" in',
+        '  *actions/workflows/preview-release.yml/runs*) printf "%s" "$TEST_PREVIOUS_SHA"; exit "$TEST_GH_STATUS" ;;',
+        '  *releases/latest) printf "%s" "$TEST_STABLE_TAG"; exit 0 ;;',
+        '  *commits/*) printf "%s" "$TEST_STABLE_SHA"; exit 0 ;;',
+        "  *) exit 1 ;;",
+        "esac",
+        ""
+      ].join("\n"),
       { mode: 0o755 }
     );
     const result = spawnSync("bash", ["--noprofile", "--norc", "-c", script], {
@@ -70,6 +88,8 @@ for (const scenario of [
         GITHUB_STEP_SUMMARY: summary,
         TEST_GH_ARGUMENTS: argumentsPath,
         TEST_PREVIOUS_SHA: scenario.previous,
+        TEST_STABLE_TAG: scenario.stableTag ?? "",
+        TEST_STABLE_SHA: scenario.stableSha ?? "",
         TEST_GH_STATUS: String(scenario.apiStatus ?? 0)
       }
     });
@@ -80,12 +100,13 @@ for (const scenario of [
     } else {
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(output, "utf8"), `build=${scenario.build}\n`);
-      assert.match(readFileSync(summary, "utf8"), scenario.build ? /Building/u : /Skipping preview build/u);
+      assert.match(readFileSync(summary, "utf8"), scenario.build ? /Building/u : /skipping|Skipping/u);
     }
     if (scenario.event === "workflow_dispatch" || scenario.ref !== undefined) {
       assert.equal(existsSync(argumentsPath), false);
     } else {
-      assert.deepEqual(readFileSync(argumentsPath, "utf8").trim().split("\n"), [
+      const firstCall = readFileSync(argumentsPath, "utf8").split("---\n")[0].trim().split("\n");
+      assert.deepEqual(firstCall, [
         "api",
         "--method",
         "GET",
