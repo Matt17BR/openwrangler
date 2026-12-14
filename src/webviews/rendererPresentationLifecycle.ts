@@ -54,6 +54,7 @@ export function useRendererPresentationLifecycle(committedSession: CommittedRend
     }
     const pending = includeCurrent ? gridViewStateRef.current : pendingGridViewState.current;
     pendingGridViewState.current = undefined;
+    if (pending) setGridViewState((current) => (current === pending ? current : pending));
     const state = pending ? encodeGridViewState(pending) : undefined;
     if (state) vscode.postMessage({ kind: "updateViewState", state });
   }, []);

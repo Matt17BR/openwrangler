@@ -3301,7 +3301,7 @@ openwrangler_r_frame_contract <- local({
     identities <- if (text) column[present_indices] else {
       profile_value_identities(column, semantics, present_indices, integer64_bindings, numeric_values)
     }
-    has_collapse <- requireNamespace("collapse", quietly = TRUE)
+    has_collapse <- length(identities) > maximum_direct_profile_rows && isNamespaceLoaded("collapse")
     if (!has_collapse && is.double(identities) && length(identities) != 0L) {
       # Whole doubles in the integer range group alike as integers, which hash and count faster in base R.
       if (suppressWarnings(min(identities, na.rm = TRUE)) >= -2147483647 &&
@@ -3929,7 +3929,7 @@ openwrangler_r_frame_contract <- local({
               state$numeric_exact_mean <- exact_mean_accumulate(total, state$numeric_exact_mean)
               state$numeric_exact_mean$count <- present_count
               if (present_count >= 2) {
-                sd_val <- if (requireNamespace("collapse", quietly = TRUE)) {
+                sd_val <- if (isNamespaceLoaded("collapse")) {
                   collapse::fsd(col, na.rm = TRUE)
                 } else {
                   stats::sd(col, na.rm = TRUE)
