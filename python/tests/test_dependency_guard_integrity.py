@@ -52,6 +52,7 @@ def integrity_runtime(tmp_path: Path) -> Iterator[IntegrityRuntime]:
     integrity_helper = helpers / "dependency_integrity.py"
     shutil.copy2(RUNTIME_SOURCE / helper.name, helper)
     shutil.copy2(RUNTIME_SOURCE / integrity_helper.name, integrity_helper)
+    shutil.copy2(RUNTIME_SOURCE / "_pep440.py", helpers / "_pep440.py")
     state = tmp_path / "integrity-state"
     state.write_text("clean", encoding="utf-8")
     runtime = IntegrityRuntime(
