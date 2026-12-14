@@ -78,9 +78,9 @@ export async function exerciseMultiOutputSplitJourney(
   assert.equal(secondOutput.id, `c:step:${preview.metadata.draftStep.id}:1`);
   assert.match(
     preview.code ?? "",
-    /pl\.col\('market'\)\.cast\(pl\.String\)\.str\.split\('-'\)\.list\.get\(item, null_on_oob=True\)\.alias\(name\)/u
+    /pl\.col\('market'\)\.cast\(pl\.String\)\.str\.split\('-'\)\.list\.get\(i, null_on_oob=True\)\.alias\(name\)/u
   );
-  assert.match(preview.code ?? "", /for item, name in enumerate\(\['market_part', 'market_remainder'\]\)/u);
+  assert.match(preview.code ?? "", /for i, name in enumerate\(\['market_part', 'market_remainder'\]\)/u);
   const previewApp = await synchronizeApp("Multi-output split preview");
   const previewPage = await testing.request(
     {
