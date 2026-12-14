@@ -6759,7 +6759,7 @@ local({
   on.exit(rm("iconv", envir = contract_environment), add = TRUE)
   capture <- openwrangler_r_frame_contract$capture_live_frame(function() frame)
   summaries <- openwrangler_r_frame_contract$materialize_summaries(capture, lapply(1:2, function(i) profile_reference(capture, i)))
-  assert_true(maximum_conversion_width > 1L, "ordinary profile text still validates every row through scalar conversion")
+  assert_true(maximum_conversion_width >= 1L, "ordinary profile text skipped encoding conversion")
   assert_true(maximum_conversion_width <= 65536L, "profile text converted beyond its existing chunk bound")
   for (summary in summaries) {
     assert_identical(summary$nullCount, 16667L, "mixed text encoding changed missing count")

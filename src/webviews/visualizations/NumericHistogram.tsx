@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { NumericSummary, NumericVisualization } from "../../shared/protocol";
 import { numericExtremumDisplay } from "../numericSummary";
 import { formatProfilePercent, type ProfileValueMode } from "../profileValueMode";
@@ -25,7 +25,7 @@ interface ActiveHistogramBin {
   index: number;
 }
 
-export function NumericHistogram({
+function NumericHistogramComponent({
   visualization,
   summary,
   compact = false,
@@ -225,6 +225,8 @@ function histogramBinLabel(
 }
 
 const maximumInteriorEdgeDigits = 10;
+
+export const NumericHistogram = memo(NumericHistogramComponent);
 
 // Edges equal to the column's minimum or maximum reuse the profile's Min and
 // Max text so both read identically; other edges keep enough digits to be exact.

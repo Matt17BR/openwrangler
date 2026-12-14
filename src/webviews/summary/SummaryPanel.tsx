@@ -1,4 +1,4 @@
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { memo, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ColumnSchema, ColumnSummary, SessionMetadata, ValueCount } from "../../shared/protocol";
 import { formatSessionRowCount } from "../../shared/protocol";
 import type { ColumnFilter, FilterModel } from "../../shared/filterModel";
@@ -54,7 +54,7 @@ interface SummaryPanelProps {
 const summaryViews: readonly SummaryPanelView[] = ["column", "dataset", "filters"];
 const MAX_VISIBLE_EXACT_NUMERIC_CHARACTERS = 96;
 
-export function SummaryPanel({
+function SummaryPanelComponent({
   metadata,
   summaries,
   statsPending = false,
@@ -810,5 +810,7 @@ function summaryViewTabsLabel(profileSupported: boolean, filtersSupported: boole
   if (filtersLabel === "Filters / Sorts") return "Column profiles, filters, and sorts view";
   return "Column profiles and filters view";
 }
+
+export const SummaryPanel = memo(SummaryPanelComponent);
 
 const formatNumber = formatNumericSummaryNumber;

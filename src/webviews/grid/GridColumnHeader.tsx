@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEventHandler, ReactNode } from "react";
 import type { SortDirection, SortRule } from "../../shared/filterModel";
 import { supportsTypedViewComparison, viewColumnNameUnavailableReason } from "../../shared/filterModel";
@@ -7,7 +7,7 @@ import { columnTypePresentation } from "../columnTypes";
 import { trackColumnMenuPosition } from "./columnMenuPosition";
 import type { BeginColumnResize } from "./useColumnResizeLifecycle";
 
-export function GridColumnHeader({
+function GridColumnHeaderComponent({
   column,
   ariaColumnIndex,
   width,
@@ -407,6 +407,8 @@ export function GridColumnHeader({
     </th>
   );
 }
+
+export const GridColumnHeader = memo(GridColumnHeaderComponent);
 
 function columnHeaderControlTarget(target: EventTarget, header: HTMLTableCellElement): boolean {
   if (!(target instanceof Element)) return false;
