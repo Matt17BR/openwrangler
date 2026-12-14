@@ -4,6 +4,8 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-14
+
 ### Added
 
 - **Look up columns** adds columns from another CSV, TSV, Parquet or JSON Lines file by matching key columns, like a spreadsheet lookup. Choose the file, pair up to 8 key columns of the same type and pick up to 64 columns to add; Open Wrangler suggests matching keys and new names that don't collide with existing columns. Every row keeps its place, rows without a match get missing values, and a key that appears more than once in the lookup file stops the step and names that key. It works in Pandas, Polars, DuckDB and every R library, with matching generated code.
@@ -85,13 +87,15 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 - Data Sources and the R variable picker list every R dataframe, including grouped and rowwise tibbles, collapse grouped and indexed frames and other `data.frame` subclasses. Each opens as an R data.table, tibble or data.frame without its grouping or index, and the R variable keeps them. Custom Code can return any of them.
 - Data Sources lists the dataframes of an open R terminal even while another terminal has focus, and the **Start R and show dataframes…** entry is gone. With no R terminal open, **Open Dataframe from Active R Session** asks you to start R instead of starting an empty R session.
 - Notebook Data Sources and the variable picker list subclasses of Pandas, Polars and PySpark dataframes as the type they extend. Previously only the exact classes were listed.
+- Generated Python and R cleaning scripts emit concise, idiomatic code directly instead of boilerplate helper preludes.
+- Python response framing, native R profiling and webview grid scrolling are faster: strict-JSON page encoding runs about four times faster, 11.7-million-row R profiling takes about 7.5 seconds instead of 11, and active grid scrolling avoids re-rendering the root workbench until scroll settles.
 
 ### Fixed
 
-- Reopening a source after installing its missing Python packages now checks the environment again instead of reusing the earlier missing-dependency result.
-- Python dependency checks use Open Wrangler's bundled stdlib PEP 440 parser, so minimal `uv` environments without `pip` or `packaging` work without false missing-dependency errors.
-- Pandas 3 opens legacy `.xls` files without `pyarrow` when their text columns use Python-backed string storage.
-- Python · DuckDB works with DuckDB 2.0.x alongside DuckDB 1.5.4 and later. Notebook previews, live sessions, generated DuckDB code, nested-type checks, empty CSV imports and duration Parquet exports no longer rely on removed `DuckDBPyRelation.fetchone()` calls or deprecated SQL lambda arrows.
+- Reopening a source after installing its missing Python packages now checks the environment again instead of reusing the earlier missing-dependency result (thanks to `@hxzhao527`).
+- Python dependency checks use Open Wrangler's bundled stdlib PEP 440 parser, so minimal `uv` environments without `pip` or `packaging` work without false missing-dependency errors (thanks to `@hxzhao527`).
+- Pandas 3 opens legacy `.xls` files without `pyarrow` when their text columns use Python-backed string storage (thanks to `@hxzhao527`).
+- Python · DuckDB works with DuckDB 2.0.x alongside DuckDB 1.5.4 and later (reported by `@dylanmeysmans`). Notebook previews, live sessions, generated DuckDB code, nested-type checks, empty CSV imports and duration Parquet exports no longer rely on removed `DuckDBPyRelation.fetchone()` calls or deprecated SQL lambda arrows.
 - With Pandas 2, generated Python · Pandas code no longer prints a FutureWarning when **Replace** in the find bar edits a number or Boolean column, or when Filter Rows, Conditional Column, **Replace**, **Look up columns** or Pivot wider checks a column of Python dates.
 - Python · DuckDB opens Duration columns in Parquet files written by Pandas, Polars, R or pyarrow as durations, as the other engines do. Previously it showed them as integers, so switching engines changed the column's type. DuckDB keeps microseconds, so nanosecond durations lose their last three digits.
 - Python · DuckDB exports durations to Parquet in the format Pandas, Polars and R read as durations. Previously it wrote Parquet intervals, which Pandas opened as binary, Polars couldn't open, and DuckDB refused to write for negative values. Plain DuckDB reads these columns as microseconds. Intervals with months still can't be exported to Parquet.
