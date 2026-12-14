@@ -9,17 +9,25 @@ import os
 import re
 import shlex
 import stat
+import sys
 import tempfile
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, NoReturn
 
-from pip._vendor.packaging.specifiers import SpecifierSet
-from pip._vendor.packaging.utils import canonicalize_name
-from pip._vendor.packaging.version import InvalidVersion, Version
-
 ROOT = Path(__file__).resolve().parents[1]
+_PYTHON_ROOT = str(ROOT / "python")
+if _PYTHON_ROOT not in sys.path:
+    sys.path.insert(0, _PYTHON_ROOT)
+
+from openwrangler_runtime._pep440 import (
+    InvalidVersion,
+    SpecifierSet,
+    Version,
+    canonicalize_name,
+)
+
 AUTHORITY_PATH = ROOT / "python" / "runtime-dependencies.json"
 PYPROJECT_PATH = ROOT / "python" / "pyproject.toml"
 HOST_PATH = ROOT / "src" / "extension" / "pythonEnvironmentModel.ts"

@@ -20,21 +20,6 @@ on:
         description: Acceptance lane to run
         required: true
         type: string
-      omit_editor:
-        description: Omit platform editor journeys for proven R source-test edits
-        type: boolean
-        default: false
-      omit_source:
-        description: Omit native numeric and CSV source checks for proven selected host and renderer edits
-        type: boolean
-        default: false
-    outputs:
-      macos_result:
-        description: Result of selected macOS R source, package and editor checks
-        value: ${{ jobs.macos-r.result }}
-      windows_result:
-        description: Result of selected Windows R source, package and editor checks
-        value: ${{ jobs.windows-r.result }}
 
 permissions:
   contents: read
@@ -127,7 +112,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload packaged-editor failure diagnostics
         if: ${{ always() && steps.packaged_editor.outcome == 'failure' && steps.packaged_editor.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-python-diagnostics-vscode-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor.outputs.evidence_path }}
@@ -150,7 +135,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload packaged-editor R failure diagnostics
         if: ${{ always() && steps.packaged_editor_r.outcome == 'failure' && steps.packaged_editor_r.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-diagnostics-editors-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r.outputs.evidence_path }}
@@ -174,7 +159,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload value R-Jupyter failure diagnostics
         if: ${{ always() && steps.packaged_editor_r_values.outcome == 'failure' && steps.packaged_editor_r_values.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-values-diagnostics-editors-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r_values.outputs.evidence_path }}
@@ -198,7 +183,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload categorical R-Jupyter failure diagnostics
         if: ${{ always() && steps.packaged_editor_r_categorical.outcome == 'failure' && steps.packaged_editor_r_categorical.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-categorical-diagnostics-editors-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r_categorical.outputs.evidence_path }}
@@ -222,7 +207,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload active R terminal failure diagnostics
         if: ${{ always() && steps.packaged_editor_r_interactive.outcome == 'failure' && steps.packaged_editor_r_interactive.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-interactive-diagnostics-editors-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r_interactive.outputs.evidence_path }}
@@ -279,7 +264,6 @@ jobs:
         run: npx --no-install vitest run --environment node src/test/rPrivateArtifactBoundary.unit.test.ts
       - &r_source_contracts
         name: Check native R numeric and CSV portability
-        if: ${{ !inputs.omit_source }}
         shell: node {0}
         env:
           OPEN_WRANGLER_TEST_RSCRIPT: ${{ steps.rscript.outputs.executable }}
@@ -344,11 +328,6 @@ jobs:
             console.error(error);
             process.exitCode = 1;
           });
-      - &r_source_omission
-        name: Record omitted R source check
-        if: ${{ inputs.omit_source }}
-        shell: bash
-        run: echo 'Native R numeric and CSV portability and their private source preparation omitted for proven selected host and renderer edits; no fresh numeric or CSV source execution is claimed.' >> "$GITHUB_STEP_SUMMARY"
       - run: python -m pip install --upgrade pip
       - run: python -m pip install jupyter-client
       - run: npm run clean && npm run build && npm run package:prepared -- --out openwrangler.vsix
@@ -356,7 +335,6 @@ jobs:
       - run: npm run build:test-extension
       - id: packaged_editor_r
         name: Test local R Jupyter in packaged VS Code
-        if: ${{ !inputs.omit_editor }}
         run: node scripts/run-packaged-editor-tests.mjs openwrangler.vsix
         env:
           OPEN_WRANGLER_PACKAGED_MODE: r-jupyter
@@ -365,13 +343,9 @@ jobs:
           OPEN_WRANGLER_REAL_REMOTE_JUPYTER: "0"
           OPEN_WRANGLER_TEST_RSCRIPT: ${{ steps.rscript.outputs.executable }}
           VSCODE_TEST_VERSION: stable
-      - name: Record omitted R editor journey
-        if: ${{ inputs.omit_editor }}
-        shell: bash
-        run: echo 'Installed R editor journey omitted for proven source-test edits. Package checks ran; no fresh editor execution is claimed.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload macOS R-Jupyter failure diagnostics
         if: ${{ always() && steps.packaged_editor_r.outcome == 'failure' && steps.packaged_editor_r.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-diagnostics-vscode-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r.outputs.evidence_path }}
@@ -422,7 +396,6 @@ jobs:
           RSCRIPT: ${{ steps.rscript.outputs.executable }}
       - *r_private_artifact_contracts
       - *r_source_contracts
-      - *r_source_omission
       - run: python -m pip install --upgrade pip
       - run: python -m pip install jupyter-client
       - run: npm run clean && npm run build && npm run package:prepared -- --out openwrangler.vsix
@@ -430,7 +403,6 @@ jobs:
       - run: npm run build:test-extension
       - id: packaged_editor_r
         name: Test local R Jupyter in packaged VS Code
-        if: ${{ !inputs.omit_editor }}
         run: node scripts/run-packaged-editor-tests.mjs openwrangler.vsix
         env:
           OPEN_WRANGLER_PACKAGED_MODE: r-jupyter
@@ -439,13 +411,9 @@ jobs:
           OPEN_WRANGLER_REAL_REMOTE_JUPYTER: "0"
           OPEN_WRANGLER_TEST_RSCRIPT: ${{ steps.rscript.outputs.executable }}
           VSCODE_TEST_VERSION: stable
-      - name: Record omitted R editor journey
-        if: ${{ inputs.omit_editor }}
-        shell: bash
-        run: echo 'Installed R editor journey omitted for proven source-test edits. Package checks ran; no fresh editor execution is claimed.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload Windows R-Jupyter failure diagnostics
         if: ${{ always() && steps.packaged_editor_r.outcome == 'failure' && steps.packaged_editor_r.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-jupyter-r-diagnostics-vscode-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r.outputs.evidence_path }}

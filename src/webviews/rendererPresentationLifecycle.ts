@@ -54,18 +54,24 @@ export function useRendererPresentationLifecycle(committedSession: CommittedRend
     }
     const pending = includeCurrent ? gridViewStateRef.current : pendingGridViewState.current;
     pendingGridViewState.current = undefined;
+    if (pending) setGridViewState((current) => (current === pending ? current : pending));
     const state = pending ? encodeGridViewState(pending) : undefined;
     if (state) vscode.postMessage({ kind: "updateViewState", state });
   }, []);
 
   const publishGridViewState = useCallback(
     (next: GridViewState) => {
-      storeGridViewState(next);
+      const previous = gridViewStateRef.current;
+      gridViewStateRef.current = next;
+      // Avoid re-rendering the entire App workbench on viewport-only scroll ticks.
+      if (previous.selectedColumnId !== next.selectedColumnId || previous.columnWidths !== next.columnWidths) {
+        setGridViewState(next);
+      }
       pendingGridViewState.current = next;
       if (gridViewStateTimer.current !== undefined) window.clearTimeout(gridViewStateTimer.current);
       gridViewStateTimer.current = window.setTimeout(flushGridViewState, gridViewStateDebounceMs);
     },
-    [flushGridViewState, storeGridViewState]
+    [flushGridViewState]
   );
 
   const restoreHostGridViewState = useCallback(
@@ -87,13 +93,17 @@ export function useRendererPresentationLifecycle(committedSession: CommittedRend
   const restoreGridViewport = useCallback(
     (firstVisibleRow: number) => {
       const current = gridViewStateRef.current;
-      publishGridViewState({
+      const next: GridViewState = {
         ...current,
         viewport: { firstVisibleRow, scrollLeft: current.viewport.scrollLeft }
-      });
+      };
+      storeGridViewState(next);
+      pendingGridViewState.current = next;
+      if (gridViewStateTimer.current !== undefined) window.clearTimeout(gridViewStateTimer.current);
+      gridViewStateTimer.current = window.setTimeout(flushGridViewState, gridViewStateDebounceMs);
       setViewStateRestoreVersion((version) => version + 1);
     },
-    [publishGridViewState]
+    [flushGridViewState, storeGridViewState]
   );
 
   const takeGridViewStateForSessionModeChange = useCallback((): SerializedGridViewState | undefined => {

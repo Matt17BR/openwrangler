@@ -153,7 +153,7 @@ jobs:
           VSCODE_TEST_VERSION: stable
       - name: Upload failure diagnostics
         if: ${{ failure() && steps.vscode.outputs.evidence_ready == 'true' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: preview-release-vscode-failure-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.vscode.outputs.evidence_path }}
@@ -168,7 +168,7 @@ jobs:
         run: node scripts/verify-preview-release-artifact.mjs canonical-release
       - id: canonical_artifact
         name: Upload the accepted preview artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openwrangler-preview-release-${{ steps.daily_source.outputs.release_tag }}-${{ github.run_attempt }}
           path: |

@@ -203,6 +203,19 @@ def test_dependency_validation_matches_pep440_contract(
                 dependency_guard._validate_dependencies([dependency])
 
 
+def test_dependency_validation_uses_bundled_pep440_without_pip_or_packaging(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contract = json.loads((ROOT / "fixtures" / "dependency-version-contract.json").read_text(encoding="utf-8"))
+    dependency = contract["dependency"]
+    _install_owned_distribution(tmp_path, monkeypatch, dependency, "1.5.4")
+    monkeypatch.setitem(sys.modules, "pip", None)
+    monkeypatch.setitem(sys.modules, "packaging", None)
+    dependency_guard._validate_dependencies([dependency])
+    assert dependency_guard._pep440_version("1.5.4").__class__.__module__.endswith("_pep440")
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX module identity reads use descriptor-relative open")
 def test_dependency_validation_rejects_link_change_during_module_identity_read(
     tmp_path: Path,

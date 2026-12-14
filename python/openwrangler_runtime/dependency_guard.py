@@ -1,7 +1,7 @@
 """Fail-closed uncertainty guard around dependency mutation in a selected Python environment.
 
-This module uses the Python standard library plus the selected interpreter's
-pip-vendored PEP 440 implementation and can be executed directly with
+This module uses the Python standard library plus Open Wrangler's bundled
+``_pep440.py`` module. It can be executed directly with
 ``python -I dependency_guard.py <mode>``. Its JSONL protocol is consumed by
 the extension host; package and import output never crosses that boundary.
 """
@@ -13,6 +13,7 @@ import ctypes
 import errno
 import importlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 import re
@@ -37,6 +38,8 @@ MAX_EXCLUDED_VERSIONS = 16
 INTEGRITY_PROTOCOL = "openwrangler-dependency-integrity-v1"
 INTEGRITY_CHECK_TIMEOUT_SECONDS = 20
 INTEGRITY_HELPER = Path(__file__).with_name("dependency_integrity.py")
+PEP440_HELPER = Path(__file__).with_name("_pep440.py")
+_PEP440_MODULE: Any = None
 
 EXIT_SUCCESS = 0
 EXIT_INVALID_REQUEST = 10
@@ -2348,28 +2351,38 @@ def _check_environment_integrity(*, inconsistent_code: str) -> None:
         _fail("integrity_check_failed")
 
 
-def _pep440_specifier(value: str) -> Any:
-    from pip._vendor.packaging.specifiers import SpecifierSet
+def _pep440_module() -> Any:
+    global _PEP440_MODULE
+    if _PEP440_MODULE is not None:
+        return _PEP440_MODULE
+    if __package__:
+        from . import _pep440
 
-    return SpecifierSet(value)
+        _PEP440_MODULE = _pep440
+        return _PEP440_MODULE
+    spec = importlib.util.spec_from_file_location("_openwrangler_pep440", PEP440_HELPER)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load bundled PEP 440 helper at {PEP440_HELPER}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _PEP440_MODULE = module
+    return _PEP440_MODULE
+
+
+def _pep440_specifier(value: str) -> Any:
+    return _pep440_module().SpecifierSet(value)
 
 
 def _pep440_requirement(value: str) -> Any:
-    from pip._vendor.packaging.requirements import Requirement
-
-    return Requirement(value)
+    return _pep440_module().Requirement(value)
 
 
 def _canonical_distribution_name(value: str) -> str:
-    from pip._vendor.packaging.utils import canonicalize_name
-
-    return canonicalize_name(value)
+    return cast(str, _pep440_module().canonicalize_name(value))
 
 
 def _pep440_version(value: str) -> Any:
-    from pip._vendor.packaging.version import Version
-
-    return Version(value)
+    return _pep440_module().Version(value)
 
 
 def _dependency_version_supported(dependency: dict[str, Any], observed: str) -> bool:
