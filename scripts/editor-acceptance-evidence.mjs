@@ -497,9 +497,15 @@ function writeFailureMetadata({
   });
 }
 
+const ANSI_CSI_SEQUENCE = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;?]*[ -/]*[@-~]`, "gu");
+
+function stripAnsiCsiSequences(text) {
+  return text.replaceAll(ANSI_CSI_SEQUENCE, "");
+}
+
 export function redactEditorAcceptanceText(text, replacements = []) {
   try {
-    let redacted = String(text);
+    let redacted = stripAnsiCsiSequences(String(text));
     if (containsBinaryControl(redacted) || containsEncodedBinaryControl(redacted)) return undefined;
     if (containsPrivateKeyContainer(redacted) || containsStructuredSecretContainer(redacted)) return undefined;
     // Protect literal paths before security-escape normalization. A valid Windows
@@ -538,7 +544,7 @@ export function redactEditorAcceptanceJson(text, replacements = [], maxBytes = M
     if (state.failed) return undefined;
     // Scan a multiline canonical form so a valid minified result does not trip the
     // text redactor's long-line guard while composite private-key checks still run.
-    const canonicalSource = JSON.stringify(value, null, 2);
+    const canonicalSource = JSON.stringify(redacted, null, 2);
     if (redactEditorAcceptanceText(canonicalSource, replacements) === undefined) return undefined;
     const serialized = `${JSON.stringify(redacted)}\n`;
     return Buffer.byteLength(serialized, "utf8") <= maxBytes ? serialized : undefined;
@@ -1507,7 +1513,7 @@ function readEvidenceUtf8Source(descriptor, size, byteLimit) {
   }
   let text;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    text = stripAnsiCsiSequences(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     throw new EvidenceFileError("not-utf8");
   }
