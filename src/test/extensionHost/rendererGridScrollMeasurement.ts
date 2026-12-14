@@ -402,7 +402,7 @@ export function measureRendererGridScroll(
       if (observation.matches) {
         consecutiveMatchingFrames += 1;
         if (consecutiveMatchingFrames === 1) {
-          firstMatchingFrameDuration = timestamp - started;
+          firstMatchingFrameDuration = Math.max(0, timestamp - started);
         }
       } else {
         consecutiveMatchingFrames = 0;
