@@ -4393,7 +4393,7 @@ describe("PythonBridge environment resource selection", () => {
     expect(internals.dependencyProbes.diagnostics().completedCount).toBe(1);
   });
 
-  it("re-publishes a cached missing-dependency diagnostic after an earlier target is cleared", async () => {
+  it("re-probes a missing-dependency diagnostic after an earlier target is cleared", async () => {
     const source = remoteFileSource();
     const { internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
@@ -4406,7 +4406,7 @@ describe("PythonBridge environment resource selection", () => {
     internals.lastMissingDependencies = undefined;
     await internals.prepareRequest(openSessionRequest(source));
 
-    expect(pythonEnvironment.probeDependencies).toHaveBeenCalledOnce();
+    expect(pythonEnvironment.probeDependencies).toHaveBeenCalledTimes(2);
     expect(internals.lastMissingDependencies).toMatchObject({
       environment,
       requirements: ["polars"],
