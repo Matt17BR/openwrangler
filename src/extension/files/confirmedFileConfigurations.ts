@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { isRLibrary, type DataBackend, type RLibrary, type SessionSource } from "../../shared/protocol";
+import { hasExactKeys, isRecord } from "../../shared/runtimeGuards";
 
 type ImportOptions = NonNullable<SessionSource["importOptions"]>;
 
@@ -255,20 +256,4 @@ function isSingleCharacter(value: unknown): value is string {
   if (codePoints.length !== 1) return false;
   const codePoint = codePoints[0]?.codePointAt(0);
   return codePoint !== undefined && (codePoint < 0xd800 || codePoint > 0xdfff);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional]);
-  return (
-    required.every((key) => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every((key) => allowed.has(key))
-  );
 }

@@ -28,6 +28,7 @@ import {
 } from "../shared/sessionRecovery";
 import type { ConfirmedFilterState } from "./filters/filterHistory";
 import type { VisibleColumnRange } from "./grid/DataGrid";
+import { isRecord } from "../shared/runtimeGuards";
 
 export type NonSortEditorAction =
   | "openOperation"
@@ -422,10 +423,6 @@ export function decodeAppHostMessage(value: unknown) {
     default:
       return undefined;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isNonNegativeInteger(value: unknown): value is number {

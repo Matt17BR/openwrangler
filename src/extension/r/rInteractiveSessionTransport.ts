@@ -47,6 +47,7 @@ import {
   type RPrivateArtifactReceipt,
   type RPrivateArtifactOperations
 } from "./rPrivateArtifactBoundary";
+import { hasControlCharacter, hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
 
 const INTERACTIVE_PROTOCOL_VERSION = 1;
 const RESPONSE_POLL_MS = 20;
@@ -1711,10 +1712,6 @@ function isMutationRequest(request: RKernelRequest): boolean {
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isBoundedText(value: unknown, maximumBytes: number): value is string {
   return (
     typeof value === "string" &&
@@ -1727,26 +1724,4 @@ function isBoundedText(value: unknown, maximumBytes: number): value is string {
 
 function isRDataframeFlavor(value: unknown): value is RDataframeFlavor {
   return value === "r.data.frame" || value === "r.tibble" || value === "r.data.table";
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const unit = value.charCodeAt(index);
-    if (unit <= 0x1f || unit === 0x7f) return true;
-  }
-  return false;
-}
-
-function hasUnpairedSurrogate(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const unit = value.charCodeAt(index);
-    if (unit >= 0xd800 && unit <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
-      index += 1;
-    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
-      return true;
-    }
-  }
-  return false;
 }

@@ -15,6 +15,7 @@ import {
   type PersistedViewingState,
   type SerializedGridViewState
 } from "../shared/viewState";
+import { hasExactKeys, isRecord } from "../shared/runtimeGuards";
 
 export const SESSION_STORAGE_KEY = "openWrangler.persistedSessions.v4";
 
@@ -152,20 +153,4 @@ function isPersistableDataBackend(value: unknown): value is Extract<DataBackend,
 
 function decodeStep(value: unknown): TransformStep | undefined {
   return isRetainedTransformStep(value) ? value : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional]);
-  return (
-    required.every((key) => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every((key) => allowed.has(key))
-  );
 }
