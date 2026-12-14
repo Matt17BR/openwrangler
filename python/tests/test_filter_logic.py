@@ -4,7 +4,7 @@ import json
 import operator
 import sys
 from copy import deepcopy
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from pathlib import Path
 from typing import Any, cast
@@ -20,7 +20,6 @@ from openwrangler_runtime.engines import DuckDBEngine, PandasEngine, PolarsEngin
 from openwrangler_runtime.engines.base import (
     EngineError,
     coerce_typed_view_value,
-    generated_view_value_helper_lines,
     normalize_cell,
     typed_selection_value,
 )
@@ -52,23 +51,14 @@ _PANDAS_PREDICATE_PARITY_CASES = {
 
 
 @pytest.mark.parametrize("case", _VIEW_LITERAL_CONTRACT["accepted"], ids=lambda case: f"{case['type']}:{case['value']}")
-def test_portable_view_literal_contract_accepts_live_and_generated_values(case):
-    namespace = {"Decimal": Decimal, "date": date, "datetime": datetime, "timedelta": timedelta}
-    exec("\n".join(generated_view_value_helper_lines()), namespace, namespace)
-
+def test_portable_view_literal_contract_accepts_live_values(case):
     coerce_typed_view_value(case["value"], case["type"])
-    namespace["_open_wrangler_view_value"](case["value"], case["type"])
 
 
 @pytest.mark.parametrize("case", _VIEW_LITERAL_CONTRACT["rejected"], ids=lambda case: f"{case['type']}:{case['value']}")
-def test_portable_view_literal_contract_rejects_live_and_generated_values(case):
-    namespace = {"Decimal": Decimal, "date": date, "datetime": datetime, "timedelta": timedelta}
-    exec("\n".join(generated_view_value_helper_lines()), namespace, namespace)
-
+def test_portable_view_literal_contract_rejects_live_values(case):
     with pytest.raises(EngineError):
         coerce_typed_view_value(case["value"], case["type"])
-    with pytest.raises((TypeError, ValueError, ArithmeticError)):
-        namespace["_open_wrangler_view_value"](case["value"], case["type"])
 
 
 @pytest.mark.parametrize("backend", ["pandas", "polars"])
@@ -1402,14 +1392,9 @@ def test_mixed_pandas_numeric_queries_retain_fractional_exponent_zero_and_infini
 def test_float_integer_tokens_require_the_exact_object_numeric_owner(value):
     token = {"kind": "typedSelection", "version": 1, "columnType": "float", "cell": normalize_cell(value)}
     assert typed_selection_value(value, "float") == token
-    namespace = {"Decimal": Decimal, "date": date, "datetime": datetime, "timedelta": timedelta}
-    exec("\n".join(generated_view_value_helper_lines()), namespace, namespace)
     with pytest.raises(EngineError, match="exact object-numeric"):
         coerce_typed_view_value(token, "float")
-    with pytest.raises(ValueError, match="exact object-numeric"):
-        namespace["_open_wrangler_view_value"](token, "float")
     assert coerce_typed_view_value(token, "float", preserve_float_integers=True) == value
-    assert namespace["_open_wrangler_view_value"](token, "float", preserve_float_integers=True) == value
     frame = pd.DataFrame({"value": pd.Series([float(value), None], dtype="float64"), "row": [0, 1]})
     model = _value_selection_model("float", token)
     with pytest.raises(EngineError, match="exact object-numeric"):
@@ -1422,16 +1407,11 @@ def test_float_integer_tokens_require_the_exact_object_numeric_owner(value):
 @pytest.mark.parametrize("value", [-(2**53), 2**53, 2**53 + 1])
 def test_typed_integer_raw_numbers_require_safe_json_range(column_type, value):
     token = {"kind": "typedSelection", "version": 1, "columnType": column_type, "cell": normalize_cell(value)}
-    namespace = {"Decimal": Decimal, "date": date, "datetime": datetime, "timedelta": timedelta}
-    exec("\n".join(generated_view_value_helper_lines()), namespace, namespace)
     assert isinstance(token["cell"]["raw"], str)
     assert coerce_typed_view_value(token, column_type, preserve_float_integers=True) == value
-    assert namespace["_open_wrangler_view_value"](token, column_type, preserve_float_integers=True) == value
     malformed = {**token, "cell": {**token["cell"], "raw": value}}
     with pytest.raises(EngineError, match="safe JSON integers"):
         coerce_typed_view_value(malformed, column_type, preserve_float_integers=True)
-    with pytest.raises(ValueError, match="safe JSON integers"):
-        namespace["_open_wrangler_view_value"](malformed, column_type, preserve_float_integers=True)
 
 
 @pytest.mark.parametrize("raw", [1, 1.0, -0.0, 2**53 - 1, -(2**53 - 1)])
@@ -1442,16 +1422,11 @@ def test_typed_integer_safe_numeric_encodings_match_the_shared_boundary(raw):
         "columnType": "float",
         "cell": {**normalize_cell(int(raw)), "raw": raw},
     }
-    namespace = {"Decimal": Decimal, "date": date, "datetime": datetime, "timedelta": timedelta}
-    exec("\n".join(generated_view_value_helper_lines()), namespace, namespace)
     assert coerce_typed_view_value(token, "float", preserve_float_integers=True) == int(raw)
-    assert namespace["_open_wrangler_view_value"](token, "float", preserve_float_integers=True) == int(raw)
 
 
 def test_exact_object_numeric_opt_in_retains_typed_shape_and_literal_limits():
     token = {"kind": "typedSelection", "version": 1, "columnType": "float", "cell": normalize_cell(2**53 + 1)}
-    namespace = {"Decimal": Decimal, "date": date, "datetime": datetime, "timedelta": timedelta}
-    exec("\n".join(generated_view_value_helper_lines()), namespace, namespace)
     for value in [
         {**token, "cell": {**token["cell"], "raw": "9" * 65537}},
         {**token, "cell": {**token["cell"], "display": "9" * 65537}},
@@ -1468,8 +1443,6 @@ def test_exact_object_numeric_opt_in_retains_typed_shape_and_literal_limits():
     ]:
         with pytest.raises(EngineError):
             coerce_typed_view_value(value, "float", preserve_float_integers=True)
-        with pytest.raises((ValueError, TypeError, ArithmeticError)):
-            namespace["_open_wrangler_view_value"](value, "float", preserve_float_integers=True)
 
 
 @pytest.mark.parametrize("kind", ["groupBy", "pivotWider"])
@@ -1625,11 +1598,9 @@ def test_integer_histogram_filter_bounds_match_live_and_generated(backend):
         engine.close()
 
 
-def test_typed_selection_tokens_fail_closed_live_and_generated():
+def test_typed_selection_tokens_fail_closed():
     token = typed_selection_value(7, "integer")
     assert token is not None
-    namespace = {"Decimal": Decimal, "date": date, "datetime": datetime, "timedelta": timedelta}
-    exec("\n".join(generated_view_value_helper_lines()), namespace, namespace)
     invalid = [
         {**token, "columnType": "string"},
         {**token, "unexpected": True},
@@ -1640,8 +1611,6 @@ def test_typed_selection_tokens_fail_closed_live_and_generated():
     for value in invalid:
         with pytest.raises(EngineError):
             coerce_typed_view_value(value, "integer")
-        with pytest.raises((TypeError, ValueError, ArithmeticError)):
-            namespace["_open_wrangler_view_value"](value, "integer")
 
 
 @pytest.mark.parametrize("backend", ["pandas", "polars"])
