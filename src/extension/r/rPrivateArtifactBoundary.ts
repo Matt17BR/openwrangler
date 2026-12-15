@@ -1,14 +1,8 @@
 import { constants as fsConstants, type BigIntStats } from "node:fs";
-import { chmod, lstat, mkdtemp, open, rename, type FileHandle } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { lstat, open, unlink, type FileHandle } from "node:fs/promises";
 
 const PRIVATE_READ_FLAGS =
   fsConstants.O_RDONLY |
-  (typeof fsConstants.O_NOFOLLOW === "number" ? fsConstants.O_NOFOLLOW : 0) |
-  (typeof fsConstants.O_NONBLOCK === "number" ? fsConstants.O_NONBLOCK : 0);
-
-const PRIVATE_CLEANUP_FLAGS =
-  fsConstants.O_RDWR |
   (typeof fsConstants.O_NOFOLLOW === "number" ? fsConstants.O_NOFOLLOW : 0) |
   (typeof fsConstants.O_NONBLOCK === "number" ? fsConstants.O_NONBLOCK : 0);
 
@@ -28,7 +22,6 @@ export interface RPrivateArtifactSnapshot {
 export interface RPrivateArtifactHandle {
   stat(options: { bigint: true }): Promise<BigIntStats>;
   read(buffer: Buffer, offset: number, length: number, position: number): Promise<{ bytesRead: number }>;
-  truncate(length: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -36,8 +29,7 @@ export interface RPrivateArtifactOperations {
   readonly platform?: NodeJS.Platform;
   open(filePath: string, flags: number): Promise<RPrivateArtifactHandle>;
   lstat(filePath: string): Promise<BigIntStats>;
-  createCleanupDirectory(parentPath: string): Promise<string>;
-  rename(sourcePath: string, destinationPath: string): Promise<void>;
+  unlink(filePath: string): Promise<void>;
 }
 
 export interface RPrivateArtifactOptions {
@@ -83,12 +75,7 @@ export function createNodeRPrivateArtifactOperations(openFile: typeof open = ope
     async lstat(filePath: string) {
       return lstat(filePath, { bigint: true });
     },
-    async createCleanupDirectory(parentPath: string) {
-      const directoryPath = await mkdtemp(join(parentPath, ".openwrangler-cleanup-"));
-      await chmod(directoryPath, 0o700);
-      return directoryPath;
-    },
-    rename
+    unlink
   });
 }
 
@@ -192,13 +179,6 @@ export function rPrivateArtifactFailureRequiresContainerPreservation(error: unkn
   return false;
 }
 
-export function rPrivateCleanupDirectoryModeIsPrivate(
-  mode: bigint,
-  platform: NodeJS.Platform = process.platform
-): boolean {
-  return platform === "win32" || (mode & 0o077n) === 0n;
-}
-
 async function withRPrivateArtifact<T>(
   options: RPrivateArtifactOptions,
   consume: (handle: RPrivateArtifactHandle, receipt: RPrivateArtifactReceipt) => Promise<T>,
@@ -234,11 +214,7 @@ async function withRPrivateArtifact<T>(
     if (!sameArtifactSnapshot(opened, namedBefore)) {
       throw await changingReadArtifactError(normalized, handle, allowAtomicReplacement, opened, namedBefore);
     }
-    receipt = Object.freeze({
-      path: normalized.filePath,
-      label: normalized.label,
-      snapshot: opened
-    });
+    receipt = Object.freeze({ path: normalized.filePath, label: normalized.label, snapshot: opened });
     result = await consume(handle, receipt);
     const completed = artifactSnapshot(
       await handle.stat({ bigint: true }),
@@ -301,213 +277,29 @@ async function removeIdentifiedArtifact(
   receipt: RPrivateArtifactReceipt,
   operations: RPrivateArtifactOperations
 ): Promise<void> {
-  let namedBefore: RPrivateArtifactSnapshot;
+  let named: BigIntStats;
   try {
-    namedBefore = removalSnapshot(await operations.lstat(receipt.path), receipt.label);
+    named = await operations.lstat(receipt.path);
   } catch (error) {
     if (isMissingFile(error)) return;
     throw new RPrivateArtifactOwnershipError(`Open Wrangler refused to remove a replaced ${receipt.label} artifact.`, {
       cause: error
     });
   }
-  if (!sameArtifactIdentity(receipt.snapshot, namedBefore)) {
+  if (!named.isFile() || named.isSymbolicLink() || named.nlink !== 1n) {
     throw new RPrivateArtifactOwnershipError(`Open Wrangler refused to remove a replaced ${receipt.label} artifact.`);
   }
-
-  const parentPath = dirname(receipt.path);
-  let cleanupDirectory: string;
-  try {
-    cleanupDirectory = await operations.createCleanupDirectory(parentPath);
-  } catch (error) {
-    throw new RPrivateArtifactOwnershipError(
-      `Open Wrangler could not reserve private cleanup for its ${receipt.label} artifact.`,
-      { cause: error }
-    );
+  if (!sameArtifactIdentity(receipt.snapshot, snapshotFromMetadata(named))) {
+    throw new RPrivateArtifactOwnershipError(`Open Wrangler refused to remove a replaced ${receipt.label} artifact.`);
   }
-
-  let cleanupIdentity: RPrivateDirectorySnapshot;
   try {
-    cleanupIdentity = privateCleanupDirectorySnapshot(
-      cleanupDirectory,
-      parentPath,
-      await operations.lstat(cleanupDirectory),
-      receipt,
-      operations.platform
-    );
+    await operations.unlink(receipt.path);
   } catch (error) {
-    throw new RPrivateArtifactOwnershipError(
-      `Open Wrangler rejected private cleanup for its ${receipt.label} artifact.`,
-      {
-        cause: error
-      }
-    );
-  }
-
-  const quarantinePath = join(cleanupDirectory, "artifact");
-  try {
-    await operations.rename(receipt.path, quarantinePath);
-  } catch (error) {
-    throw new RPrivateArtifactOwnershipError(`Open Wrangler could not quarantine its ${receipt.label} artifact.`, {
+    if (isMissingFile(error)) return;
+    throw new RPrivateArtifactOwnershipError(`Open Wrangler could not remove its ${receipt.label} artifact.`, {
       cause: error
     });
   }
-
-  let handle: RPrivateArtifactHandle;
-  try {
-    assertPrivateCleanupDirectory(
-      cleanupDirectory,
-      cleanupIdentity,
-      parentPath,
-      await operations.lstat(cleanupDirectory),
-      receipt,
-      operations.platform
-    );
-    await requireMissingNamedArtifact(receipt.path, receipt.label, operations);
-    handle = await operations.open(quarantinePath, PRIVATE_CLEANUP_FLAGS);
-  } catch (error) {
-    throw new RPrivateArtifactOwnershipError(
-      `Open Wrangler refused ambiguous cleanup of its ${receipt.label} artifact.`,
-      {
-        cause: error
-      }
-    );
-  }
-
-  let primaryError: unknown;
-  try {
-    const opened = removalSnapshot(await handle.stat({ bigint: true }), receipt.label);
-    const named = removalSnapshot(await operations.lstat(quarantinePath), receipt.label);
-    if (!sameArtifactIdentity(receipt.snapshot, opened) || !sameArtifactIdentity(receipt.snapshot, named)) {
-      throw new RPrivateArtifactOwnershipError(`Open Wrangler refused to remove a replaced ${receipt.label} artifact.`);
-    }
-    assertPrivateCleanupDirectory(
-      cleanupDirectory,
-      cleanupIdentity,
-      parentPath,
-      await operations.lstat(cleanupDirectory),
-      receipt,
-      operations.platform
-    );
-    await requireMissingNamedArtifact(receipt.path, receipt.label, operations);
-    await handle.truncate(0);
-    const scrubbed = snapshotFromMetadata(await handle.stat({ bigint: true }));
-    const namedScrubbed = removalSnapshot(await operations.lstat(quarantinePath), receipt.label);
-    if (
-      !sameArtifactObject(receipt.snapshot, scrubbed) ||
-      !sameArtifactObject(receipt.snapshot, namedScrubbed) ||
-      scrubbed.nlink !== 1n ||
-      namedScrubbed.nlink !== 1n ||
-      scrubbed.size !== 0n ||
-      namedScrubbed.size !== 0n
-    ) {
-      throw new RPrivateArtifactOwnershipError(
-        `Open Wrangler could not prove descriptor cleanup of its identified ${receipt.label} artifact.`
-      );
-    }
-    assertPrivateCleanupDirectory(
-      cleanupDirectory,
-      cleanupIdentity,
-      parentPath,
-      await operations.lstat(cleanupDirectory),
-      receipt,
-      operations.platform
-    );
-    await requireMissingNamedArtifact(receipt.path, receipt.label, operations);
-  } catch (error) {
-    primaryError = error;
-  }
-
-  let closeError: unknown;
-  try {
-    await handle.close();
-  } catch (error) {
-    closeError = error;
-  }
-  if (primaryError !== undefined || closeError !== undefined) {
-    if (primaryError !== undefined && closeError !== undefined) {
-      throw new AggregateError(
-        [primaryError, closeError],
-        `Open Wrangler could not remove its identified ${receipt.label} artifact.`
-      );
-    }
-    throw primaryError ?? closeError;
-  }
-}
-
-interface RPrivateDirectorySnapshot {
-  readonly dev: bigint;
-  readonly ino: bigint;
-  readonly mode: bigint;
-  readonly uid: bigint;
-  readonly gid: bigint;
-}
-
-function privateCleanupDirectorySnapshot(
-  directoryPath: string,
-  parentPath: string,
-  metadata: BigIntStats,
-  receipt: RPrivateArtifactReceipt,
-  platform: NodeJS.Platform = process.platform
-): RPrivateDirectorySnapshot {
-  if (
-    dirname(directoryPath) !== parentPath ||
-    !metadata.isDirectory() ||
-    metadata.isSymbolicLink() ||
-    metadata.dev !== receipt.snapshot.dev ||
-    metadata.uid !== receipt.snapshot.uid ||
-    metadata.gid !== receipt.snapshot.gid ||
-    !rPrivateCleanupDirectoryModeIsPrivate(metadata.mode, platform)
-  ) {
-    throw new Error(`Open Wrangler rejected an invalid ${receipt.label} cleanup directory.`);
-  }
-  return Object.freeze({
-    dev: metadata.dev,
-    ino: metadata.ino,
-    mode: metadata.mode,
-    uid: metadata.uid,
-    gid: metadata.gid
-  });
-}
-
-function assertPrivateCleanupDirectory(
-  directoryPath: string,
-  expected: RPrivateDirectorySnapshot,
-  parentPath: string,
-  metadata: BigIntStats,
-  receipt: RPrivateArtifactReceipt,
-  platform: NodeJS.Platform = process.platform
-): void {
-  const current = privateCleanupDirectorySnapshot(directoryPath, parentPath, metadata, receipt, platform);
-  if (
-    current.dev !== expected.dev ||
-    current.ino !== expected.ino ||
-    current.mode !== expected.mode ||
-    current.uid !== expected.uid ||
-    current.gid !== expected.gid
-  ) {
-    throw new Error(`Open Wrangler rejected a replaced ${receipt.label} cleanup directory.`);
-  }
-}
-
-async function requireMissingNamedArtifact(
-  filePath: string,
-  label: string,
-  operations: RPrivateArtifactOperations
-): Promise<void> {
-  try {
-    await operations.lstat(filePath);
-  } catch (error) {
-    if (isMissingFile(error)) return;
-    throw error;
-  }
-  throw new RPrivateArtifactOwnershipError(`Open Wrangler refused to remove a replaced ${label} artifact.`);
-}
-
-function removalSnapshot(metadata: BigIntStats, label: string): RPrivateArtifactSnapshot {
-  if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.nlink !== 1n) {
-    throw new Error(`Open Wrangler rejected an invalid ${label} artifact.`);
-  }
-  return snapshotFromMetadata(metadata);
 }
 
 function artifactSnapshot(
@@ -551,8 +343,6 @@ function snapshotFromMetadata(metadata: BigIntStats): RPrivateArtifactSnapshot {
 }
 
 function sameArtifactIdentity(left: RPrivateArtifactSnapshot, right: RPrivateArtifactSnapshot): boolean {
-  // Size and timestamps detect observable changes, but they do not define cleanup
-  // ownership. A rejected same-inode rewrite is still the exact file to remove.
   return (
     left.dev === right.dev &&
     left.ino === right.ino &&
@@ -619,8 +409,6 @@ async function changingReadArtifactError(
         (snapshot.ino !== opened.ino || snapshot.mode === opened.mode)
     )
   ) {
-    // Only a retired descriptor and a validated replacement pathname establish
-    // the notification producer's atomic-rename shape. Its old bytes are refused.
     let retired: RPrivateArtifactSnapshot;
     try {
       retired = artifactSnapshot(
