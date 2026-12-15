@@ -135,8 +135,8 @@ jobs:
           NATIVE_SPARK_OMITTABLE: ${{ needs.docs-proof.outputs.native_spark_omittable }}
       - name: Python lint and formatting
         run: |
-          python -m ruff check python scripts/r-contract-signal.py
-          python -m ruff format --check python scripts/r-contract-signal.py
+          python -m ruff check python
+          python -m ruff format --check python
       - name: Python types
         run: node scripts/run-pyright.mjs python
         env:

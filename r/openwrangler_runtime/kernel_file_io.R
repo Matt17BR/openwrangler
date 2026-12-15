@@ -1,0 +1,644 @@
+# File source readers and lookup-file caching attached into openwrangler_r_kernel_agent.
+openwrangler_r_kernel_file_io_attach <- function(envir) {
+  evalq({
+  load_csv_source <- function(path, header = TRUE, delimiter = ",", encoding = "utf-8", quote_char = "\"", maximum_columns) {
+    if (!encoding %in% c("utf-8", "utf8")) {
+      normalized <- base::tempfile("openwrangler-csv-", tmpdir = base::tempdir(), fileext = ".csv")
+      base::on.exit(base::unlink(normalized), add = TRUE)
+      base::local({
+        input <- base::file(path, open = "rb")
+        base::on.exit(base::close(input), add = TRUE)
+        output <- base::file(normalized, open = "wb")
+        base::on.exit(base::close(output), add = TRUE)
+        carry <- base::raw()
+        repeat {
+          chunk <- base::readBin(input, "raw", n = 65536L)
+          bytes <- c(carry, chunk)
+          if (!base::length(bytes)) break
+          end <- base::length(bytes)
+          if (base::length(chunk)) {
+            if (encoding == "utf8-lossy") {
+              tail <- base::as.integer(utils::tail(bytes, 4L))
+              starts <- base::which(tail < 128L | tail >= 192L)
+              if (base::length(starts)) {
+                start <- starts[[base::length(starts)]]
+                lead <- tail[[start]]
+                needed <- if (lead >= 194L && lead <= 223L) 2L else if (lead >= 224L && lead <= 239L) 3L else if (lead >= 240L && lead <= 244L) 4L else 1L
+                available <- base::length(tail) - start + 1L
+                if (needed > available) end <- end - available
+              }
+            } else if (encoding %in% c("utf-16le", "utf-16be")) {
+              end <- end - end %% 2L
+              if (end >= 2L) {
+                pair <- base::as.integer(bytes[c(end - 1L, end)])
+                unit <- if (encoding == "utf-16le") pair[[1L]] + 256L * pair[[2L]] else 256L * pair[[1L]] + pair[[2L]]
+                if (unit >= 55296L && unit <= 56319L) end <- end - 2L
+              }
+            }
+          }
+          if (end > 0L) {
+            # Windows iconv maps undefined CP1252 bytes to controls instead of refusing them.
+            if (encoding == "windows-1252" && base::any(base::as.integer(bytes) %in% base::c(129L, 141L, 143L, 144L, 157L))) {
+              base::stop("CSV input has invalid or incomplete text in the selected encoding", call. = FALSE)
+            }
+            # Character output reports failed conversion as NA; raw output can retain the original bytes instead.
+            text <- base::tryCatch(base::iconv(list(bytes[base::seq_len(end)]), from = if (encoding == "utf8-lossy") "UTF-8" else encoding,
+              to = "UTF-8", sub = if (encoding == "utf8-lossy") "\ufffd" else NA_character_)[[1L]], error = function(error) NA_character_)
+            if (base::is.na(text)) base::stop("CSV input has invalid or incomplete text in the selected encoding", call. = FALSE)
+            base::writeBin(base::charToRaw(text), output)
+          }
+          carry <- if (end < base::length(bytes)) bytes[base::seq.int(end + 1L, base::length(bytes))] else base::raw()
+          if (!base::length(chunk)) break
+        }
+      })
+      path <- normalized
+    }
+    fail <- function() base::stop("CSV input has invalid text, quoting or field counts, or exceeds native R limits. Check the selected encoding, delimiter and quote character.", call. = FALSE)
+    too_wide <- function(count) base::stop(base::errorCondition(base::sprintf("The file has %s columns, more than the %s that Open Wrangler reads in R.", count, base::format(maximum_columns, big.mark = ",")), class = "openwrangler_csv_too_wide"))
+    input <- base::file(path, "rb")
+    base::on.exit(base::close(input), add = TRUE, after = FALSE)
+    hex <- function(value) base::sprintf("\\x%02x", base::as.integer(base::charToRaw(value)))
+    d <- hex(delimiter)
+    q <- hex(quote_char)
+    # Disjoint, possessive field alternatives keep incomplete/malformed quoted input from backtracking.
+    field <- base::paste0("(?:", q, "(?:[^", q, "]++|", q, q, ")*+", q, "|[^", q, d, "\\r\\n]*+)")
+    prefix <- base::paste0("\\A(?:", q, "(?:[^", q, "]++|", q, q, ")*+", q, "?|[^", q, d, "\\r\\n]*+)(?:\\r)?\\z")
+    carry <- ""
+    pending <- base::character()
+    columns <- NULL
+    names <- NULL
+    width <- NULL
+    chunk_index <- 0L
+    trailing_delimiter <- FALSE
+    first <- TRUE
+    base::tryCatch(base::withCallingHandlers({
+      repeat {
+        carried <- base::nchar(carry, type = "bytes")
+        # Geometric carry growth avoids rescanning a long unfinished field in fixed-size increments.
+        read_size <- base::min(base::max(65536L, carried), base::.Machine$integer.max - carried)
+        if (read_size < 1) fail()
+        raw <- base::readBin(input, "raw", read_size)
+        if (base::any(raw == base::as.raw(0L))) fail()
+        final <- base::length(raw) < read_size
+        text <- base::paste0(carry, base::rawToChar(raw))
+        size <- base::nchar(text, type = "bytes")
+        if (first) {
+          first <- FALSE
+          if (size >= 3L && base::identical(base::charToRaw(text)[1:3], base::as.raw(base::c(239L, 187L, 191L)))) {
+            text <- base::rawToChar(base::charToRaw(text)[-base::seq_len(3L)])
+            size <- size - 3L
+          }
+        }
+        # Token offsets and substring positions must use the same byte units, including split UTF-8.
+        base::Encoding(text) <- "bytes"
+        token <- base::paste0("\\G", field, "(?:", d, "|\\r\\n|\\r|\\n", if (final) "|\\z" else "", ")")
+        match <- base::gregexpr(token, text, perl = TRUE, useBytes = TRUE)[[1L]]
+        values <- base::character()
+        separators <- base::character()
+        quoted <- base::logical()
+        consumed <- 0L
+        if (match[[1L]] != -1L) {
+          ends <- match + base::attr(match, "match.length") - 1L
+          last <- base::substring(text, ends, ends)
+          term_length <- base::as.integer(last %in% base::c(delimiter, "\r", "\n")) + base::as.integer(last == "\n" & base::substring(text, ends - 1L, ends - 1L) == "\r")
+          # A terminal CR needs the next byte before choosing CR versus CRLF.
+          keep <- match <= size & (final | !(last == "\r" & ends == size))
+          if (base::any(keep)) {
+            starts <- match[keep]
+            ends <- ends[keep]
+            term_length <- term_length[keep]
+            quoted <- base::substring(text, starts, starts) == quote_char
+            values <- base::substring(text, starts + quoted, ends - term_length - quoted)
+            values[quoted] <- base::gsub(base::paste0(quote_char, quote_char), quote_char, values[quoted], fixed = TRUE, useBytes = TRUE)
+            separators <- base::substring(text, ends - term_length + 1L, ends)
+            consumed <- base::max(ends)
+          }
+        }
+        carry <- if (consumed < size) base::rawToChar(base::charToRaw(text)[base::seq.int(consumed + 1L, size)]) else ""
+        if (base::nzchar(carry) && (final || !base::grepl(prefix, carry, perl = TRUE, useBytes = TRUE))) fail()
+        if (final && !base::nzchar(carry) && ((base::length(separators) && utils::tail(separators, 1L) == delimiter) || (!base::length(separators) && trailing_delimiter))) {
+          values <- base::c(values, "")
+          separators <- base::c(separators, "")
+          quoted <- base::c(quoted, FALSE)
+        }
+        if (base::length(values)) {
+          ends <- base::which(separators != delimiter)
+          if (base::length(ends)) {
+            counts <- base::diff(base::c(-base::length(pending), ends))
+            # Skip only whole unquoted blank records; quoted-empty and delimiter-only records retain their fields.
+            skip <- counts == 1L & !quoted[ends] & values[ends] == ""
+            if (base::is.null(width)) {
+              padding <- counts == 1L & !quoted[ends] & base::grepl("^[ \t]*\\z", values[ends], perl = TRUE, useBytes = TRUE)
+              first_record <- base::which(!padding)
+              prefix_count <- if (base::length(first_record)) first_record[[1L]] - 1L else base::length(ends)
+              if (prefix_count) skip[base::seq_len(prefix_count)] <- TRUE
+            }
+            complete <- base::c(pending, values[base::seq_len(utils::tail(ends, 1L))])
+            if (base::any(skip)) complete <- complete[-(base::length(pending) + ends[skip])]
+            retained_counts <- counts[!skip]
+            if (base::length(retained_counts)) {
+              if (base::is.null(width)) width <- retained_counts[[1L]]
+              if (width > maximum_columns) too_wide(base::format(width, big.mark = ","))
+              if (base::any(retained_counts != width)) fail()
+              if (base::is.null(names)) {
+                names <- if (header) complete[base::seq_len(width)] else base::paste0("V", base::seq_len(width))
+                if (!base::all(base::validUTF8(names))) fail()
+                base::Encoding(names) <- "UTF-8"
+                if (header) complete <- complete[-base::seq_len(width)]
+                columns <- base::rep(base::list(base::list()), width)
+              }
+              if (base::length(complete)) {
+                if (!base::all(base::validUTF8(complete))) fail()
+                base::Encoding(complete) <- "UTF-8"
+                complete[complete %in% base::c("", "NA")] <- NA_character_
+                base::dim(complete) <- base::c(width, base::length(complete) / width)
+                chunk_index <- chunk_index + 1L
+                for (index in base::seq_len(width)) {
+                  columns[[index]][[chunk_index]] <- complete[index, ]
+                }
+              }
+            }
+            pending <- if (utils::tail(ends, 1L) < base::length(values)) values[base::seq.int(utils::tail(ends, 1L) + 1L, base::length(values))] else base::character()
+          } else {
+            pending <- base::c(pending, values)
+          }
+          if (base::is.null(width) && base::length(pending) >= maximum_columns) too_wide(base::paste("more than", base::format(maximum_columns, big.mark = ",")))
+          if (!base::is.null(width) && base::length(pending) >= width) fail()
+          trailing_delimiter <- utils::tail(separators, 1L) == delimiter
+        }
+        if (final) break
+      }
+      if (base::is.null(width) || base::length(pending) || base::nzchar(carry)) fail()
+      for (index in base::seq_len(width)) {
+        values <- base::unlist(columns[[index]], use.names = FALSE)
+        if (base::is.null(values)) values <- base::character()
+        columns[[index]] <- utils::type.convert(values, as.is = TRUE, numerals = "no.loss", na.strings = base::character())
+      }
+      base::structure(columns, names = names, class = "data.frame", row.names = base::.set_row_names(base::length(columns[[1L]])))
+    }, warning = function(warning) fail()), error = function(error) if (base::inherits(error, "openwrangler_csv_too_wide")) base::stop(error) else fail())
+  }
+
+  load_parquet_source <- function(path, require_arrow = openwrangler_r_frame_contract$require_arrow,
+      require_clock = openwrangler_r_frame_contract$clock_helpers$clock_require,
+      require_nanoparquet = openwrangler_r_frame_contract$require_nanoparquet,
+      require_package = openwrangler_r_frame_contract$require_package) {
+    require_arrow()
+    require_nanoparquet()
+    naive_time_from_ticks <- function(ticks, unit, refuse) {
+      per_second <- c(ms = 1000, us = 1000000, ns = 1000000000)[[unit]]
+      floor_divide <- function(values, divisor) {
+        divisor <- arrow::Scalar$create(divisor, arrow::int64())
+        quotient <- arrow::call_function("divide", values, divisor)
+        remainder <- arrow::call_function("subtract", values, arrow::call_function("multiply", quotient, divisor))
+        negative <- arrow::call_function("less", remainder, arrow::Scalar$create(0L, arrow::int64()))
+        base::list(
+          quotient = arrow::call_function("if_else", negative,
+            arrow::call_function("subtract", quotient, arrow::Scalar$create(1L, arrow::int64())), quotient),
+          remainder = arrow::call_function("if_else", negative, arrow::call_function("add", remainder, divisor), remainder)
+        )
+      }
+      seconds <- floor_divide(ticks, per_second)
+      second_values <- seconds$quotient$cast(arrow::float64(), safe = FALSE)$as_vector()
+      calendar <- base::as.integer(clock::as_duration(clock::as_naive_time(
+        clock::year_month_day(c(0L, 9999L), c(1L, 12L), c(1L, 31L))
+      )))
+      if (base::any(second_values < 86400 * calendar[[1L]] | second_values >= 86400 * (calendar[[2L]] + 1), na.rm = TRUE)) {
+        refuse("timestamps exceed the supported native calendar range")
+      }
+      subsecond <- seconds$remainder$cast(arrow::int32())$as_vector()
+      subsecond <- base::switch(unit, ms = clock::duration_milliseconds(subsecond),
+        us = clock::duration_microseconds(subsecond), ns = clock::duration_nanoseconds(subsecond))
+      # Clock durations take 32-bit counts, so only 1901-2038 seconds fit in one.
+      whole_seconds <- if (base::all(base::is.na(second_values) | base::abs(second_values) <= .Machine$integer.max)) {
+        clock::duration_seconds(base::as.integer(second_values))
+      } else {
+        days <- base::floor(second_values / 86400)
+        clock::duration_days(base::as.integer(days)) + clock::duration_seconds(base::as.integer(second_values - 86400 * days))
+      }
+      clock::as_naive_time(whole_seconds + subsecond)
+    }
+    metadata <- nanoparquet::read_parquet_metadata(path)
+    schema <- metadata$schema
+    if (base::nrow(schema) < 1L || base::is.na(schema$num_children[[1L]]) ||
+        schema$num_children[[1L]] != base::nrow(schema) - 1L ||
+        base::any(!base::is.na(schema$num_children[-1L])) ||
+        base::any(!schema$repetition_type[-1L] %in% c("REQUIRED", "OPTIONAL"))) {
+      base::stop("R Parquet input requires flat scalar columns; nested and repeated fields are unsupported", call. = FALSE)
+    }
+    fields <- schema[-1L, , drop = FALSE]
+    refuse_field <- function(index, reason) {
+      logical <- fields$logical_type[[index]]
+      annotation <- if (base::is.null(logical)) "none" else logical$type
+      if (base::identical(annotation, "INT")) {
+        annotation <- base::sprintf("INT(bitWidth=%s, isSigned=%s)", logical$bit_width, logical$is_signed)
+      } else if (annotation %in% c("TIMESTAMP", "TIME")) {
+        annotation <- base::sprintf("%s(isAdjustedToUTC=%s, unit=%s)", annotation, logical$is_adjusted_to_utc, logical$unit)
+      }
+      converted <- fields$converted_type[[index]]
+      name <- base::encodeString(base::substr(fields$name[[index]], 1L, 128L), quote = "\"")
+      base::stop(base::sprintf("R Parquet column %d %s (physical=%s, logical=%s, converted=%s): %s. Select a compatible Python engine, or explicitly convert this field before opening it in R.",
+        index, name, fields$type[[index]], annotation, if (base::is.na(converted)) "none" else converted, reason), call. = FALSE)
+    }
+    kinds <- base::vapply(base::seq_len(base::nrow(fields)), function(index) {
+      physical <- fields$type[[index]]
+      logical <- fields$logical_type[[index]]
+      annotation <- if (base::is.null(logical)) "" else logical$type
+      converted <- fields$converted_type[[index]]
+      # ConvertedType is a compatibility annotation only when LogicalType is absent.
+      legacy_integer <- base::is.null(logical) && !base::is.na(converted) &&
+        base::grepl("^(U?INT)_(8|16|32|64)$", converted)
+      if (base::identical(annotation, "STRING") || (base::is.null(logical) && base::identical(converted, "UTF8"))) {
+        if (physical == "BYTE_ARRAY") return("text")
+        refuse_field(index, "STRING requires physical BYTE_ARRAY")
+      } else if (base::identical(annotation, "DATE") || (base::is.null(logical) && base::identical(converted, "DATE"))) {
+        if (physical == "INT32") return("date")
+        refuse_field(index, "DATE requires physical INT32")
+      } else if (base::identical(annotation, "TIMESTAMP")) {
+        if (physical != "INT64") refuse_field(index, "TIMESTAMP requires physical INT64")
+        if (!logical$unit %in% c("MILLIS", "MICROS", "NANOS")) refuse_field(index, "timestamp unit must be MILLIS, MICROS or NANOS")
+        return(base::paste0("timestamp-", logical$unit))
+      } else if (base::identical(annotation, "INT") || legacy_integer) {
+        width <- if (legacy_integer) base::as.integer(base::sub("^U?INT_", "", converted)) else logical$bit_width
+        signed <- if (legacy_integer) !base::startsWith(converted, "U") else logical$is_signed
+        if (base::length(width) != 1L || !width %in% c(8L, 16L, 32L, 64L) ||
+            !(base::identical(signed, TRUE) || base::identical(signed, FALSE))) {
+          refuse_field(index, "integer annotation requires bit width 8, 16, 32 or 64 and a Boolean sign")
+        }
+        expected <- if (width == 64L) "INT64" else "INT32"
+        if (physical != expected) refuse_field(index, base::paste0("integer bit width ", width, " requires physical ", expected))
+        return(base::paste0(if (signed) "" else "u", base::tolower(physical)))
+      } else if (base::is.null(logical) && base::is.na(converted)) {
+        if (physical %in% c("BOOLEAN", "INT32", "INT64", "FLOAT", "DOUBLE")) return(base::tolower(physical))
+        refuse_field(index, "unannotated physical type is not supported by the native reader")
+      }
+      refuse_field(index, "annotation is not supported by the native reader")
+    }, character(1L), USE.NAMES = FALSE)
+    # Low-cardinality text reads as dictionary codes, so each distinct string becomes an R string once. The
+    # first row group decides, and only when it is bounded; unique text reads faster as plain strings.
+    dictionary_text <- base::integer()
+    group_rows <- metadata$row_groups$num_rows
+    candidates <- base::which(kinds == "text")
+    if (base::length(candidates) != 0L && base::length(group_rows) != 0L &&
+        group_rows[[1L]] >= 65536 && group_rows[[1L]] <= 1048576) {
+      dictionary_text <- base::tryCatch({
+        stored <- arrow::ParquetFileReader$create(path)$GetSchema()
+        candidates <- candidates[base::vapply(candidates, function(index) {
+          base::identical(stored[[index]]$type$ToString(), "string")
+        }, base::logical(1L))]
+        probe_properties <- arrow::ParquetArrowReaderProperties$create()
+        for (index in candidates) probe_properties$set_read_dictionary(index - 1L, TRUE)
+        probe <- arrow::ParquetFileReader$create(path, props = probe_properties)$ReadRowGroup(0L, candidates - 1L)
+        sizes <- base::vapply(base::seq_along(candidates), function(position) {
+          column <- probe[[position]]
+          base::sum(base::vapply(base::seq_len(column$num_chunks) - 1L, function(chunk) {
+            base::as.double(column$chunk(chunk)$dictionary()$length())
+          }, base::numeric(1L)))
+        }, base::numeric(1L))
+        candidates[sizes * 8 <= group_rows[[1L]]]
+      }, error = function(error) base::integer())
+    }
+    properties <- arrow::ParquetArrowReaderProperties$create()
+    for (index in dictionary_text) properties$set_read_dictionary(index - 1L, TRUE)
+    table <- base::tryCatch(arrow::read_parquet(path, as_data_frame = FALSE, props = properties), error = function(error) {
+      base::stop("R Parquet input could not be decoded by Arrow. Check that the file is a valid Parquet file.", call. = FALSE)
+    })
+    if (!base::identical(base::names(table), fields$name) || table$num_rows != metadata$file_meta_data$num_rows[[1L]]) {
+      base::stop("R Parquet reader changed the source schema or row count", call. = FALSE)
+    }
+    if (table$num_rows > .Machine$integer.max) base::stop("R Parquet input exceeds the native row limit", call. = FALSE)
+    result <- base::vector("list", table$num_columns)
+    base::names(result) <- base::names(table)
+    # Arrow's lazy vectors convert element by element on every access, which slows each later full scan.
+    altrep <- base::options(arrow.use_altrep = FALSE)
+    base::on.exit(base::options(altrep), add = TRUE)
+    for (index in base::seq_along(result)) {
+      column <- table[[index]]
+      type <- column$type
+      kind <- type$ToString()
+      refuse <- function(reason) refuse_field(index, reason)
+      # Arrow nulls always convert to R missing values, so equal counts mean no present value became missing.
+      null_count <- column$null_count
+      value <- if (base::inherits(type, "Timestamp")) {
+        unit <- c("s", "ms", "us", "ns")[[type$unit() + 1L]]
+        if (!unit %in% c("ms", "us", "ns")) refuse("timestamp unit must be milliseconds, microseconds or nanoseconds")
+        adjusted <- base::isTRUE(fields$logical_type[[index]]$is_adjusted_to_utc)
+        if (!base::startsWith(kinds[[index]], "timestamp-") ||
+            !base::identical(base::nzchar(type$timezone()), adjusted)) refuse("Arrow timestamp metadata disagrees with the Parquet annotation")
+        ticks <- column$cast(arrow::int64())
+        # Keep existing exactly representable UTC timestamps as POSIXct. Other
+        # timestamps need a native clock type before any conversion to double.
+        seconds <- NULL
+        if (adjusted && unit %in% c("ms", "us")) {
+          # This lossy cast only probes the conservative POSIXct bound. Values
+          # outside it are constructed from the original exact ticks below.
+          raw <- ticks$cast(arrow::float64(), safe = FALSE)$as_vector()
+          scale <- if (unit == "ms") 1000 else 1000000
+          candidate <- raw / scale
+          if (base::all(base::is.na(raw) | (base::abs(raw) < 2251799813685248 & base::round(candidate * scale) == raw))) seconds <- candidate
+        }
+        if (!base::is.null(seconds)) {
+          zone <- type$timezone()
+          base::structure(seconds, class = c("POSIXct", "POSIXt"), tzone = if (zone %in% base::OlsonNames()) zone else "UTC")
+        } else {
+          require_clock()
+          parsed <- naive_time_from_ticks(ticks, unit, refuse)
+          if (base::sum(base::is.na(parsed)) != null_count) {
+            refuse("timestamps cannot be represented exactly by the native clock type")
+          }
+          if (adjusted) clock::as_sys_time(parsed) else parsed
+        }
+      } else if (base::inherits(type, "DurationType")) {
+        unit <- c("s", "ms", "us", "ns")[[type$unit() + 1L]]
+        scale <- c(s = 1, ms = 1000, us = 1000000, ns = 1000000000)[[unit]]
+        ticks <- column$cast(arrow::int64())$cast(arrow::float64(), safe = FALSE)$as_vector()
+        seconds <- ticks / scale
+        if (base::any(base::abs(ticks) >= 2251799813685248 | base::round(seconds * scale) != ticks, na.rm = TRUE)) {
+          refuse("duration ticks exceed the exact native reader range")
+        }
+        base::structure(seconds, class = "difftime", units = "secs")
+      } else if (kind %in% c("int64", "uint64")) {
+        require_package("bit64", message = "R Parquet integer64 input requires bit64. Run install.packages('bit64') in the selected R runtime, then reopen the file.")
+        downcast <- base::options(arrow.int64_downcast = FALSE)
+        native <- base::tryCatch(column$cast(arrow::int64())$as_vector(),
+          error = function(error) refuse("unsigned values exceed the native signed integer range"), finally = base::options(downcast))
+        if (!base::inherits(native, "integer64")) native <- bit64::as.integer64(native)
+        if (base::sum(base::is.na(native)) != null_count) refuse("native integer missing sentinels are present source values")
+        native
+      } else if (kind %in% c("int8", "int16", "int32", "uint8", "uint16", "uint32")) {
+        native <- column$as_vector()
+        if (base::sum(base::is.na(native)) != null_count) refuse("native integer missing sentinels are present source values")
+        if (base::any(native < -.Machine$integer.max | native > .Machine$integer.max, na.rm = TRUE)) refuse("integer values exceed the native signed integer range")
+        base::as.integer(native)
+      } else if (kind %in% c("date32[day]", "date64[ms]")) {
+        native <- column$as_vector()
+        if (!base::inherits(native, "Date") || base::sum(base::is.na(native)) != null_count) refuse("dates cannot be represented exactly by the native reader")
+        base::structure(base::as.double(native), class = "Date")
+      } else if (index %in% dictionary_text && base::inherits(type, "DictionaryType") && type$value_type$ToString() == "string") {
+        codes <- column$as_vector()
+        if (!base::is.factor(codes)) refuse("dictionary values are not a supported native factor")
+        levels <- base::attr(codes, "levels", exact = TRUE)
+        base::attributes(codes) <- NULL
+        levels[codes]
+      } else if (base::inherits(type, "DictionaryType") && type$value_type$ToString() == "string") {
+        native <- column$as_vector()
+        if (!base::is.factor(native)) refuse("dictionary values are not a supported native factor")
+        native
+      } else if (kind %in% c("string", "bool", "float", "double")) {
+        column$as_vector()
+      } else {
+        refuse("only supported flat scalar columns can be opened in native R")
+      }
+      result[[index]] <- value
+    }
+    base::structure(result, class = "data.frame", row.names = base::.set_row_names(table$num_rows))
+  }
+
+  load_jsonl_source <- function(path, require_package = openwrangler_r_frame_contract$require_package) {
+    if (!base::requireNamespace("jsonlite", quietly = TRUE)) {
+      base::stop("R JSONL input requires jsonlite. Run install.packages('jsonlite') in the selected R runtime, then reopen the file.", call. = FALSE)
+    }
+    connection <- base::file(path, open = "rt", encoding = "UTF-8")
+    base::on.exit(base::close(connection), add = TRUE)
+    chunks <- list()
+    line_number <- 0
+    repeat {
+      lines <- base::withCallingHandlers(base::readLines(connection, n = 1024L, warn = FALSE),
+        warning = function(warning) base::stop(base::conditionMessage(warning), call. = FALSE))
+      if (!base::length(lines)) break
+      line_positions <- base::which(base::nzchar(base::trimws(lines)))
+      text <- lines[line_positions]
+      if (!base::length(text)) {
+        line_number <- line_number + base::length(lines)
+        next
+      }
+      escapes <- base::gsub(r"{\\\\}", "", text, perl = TRUE)
+      invalid <- !base::validUTF8(text) | !base::grepl("^[[:space:]]*\\{", text) |
+        base::grepl(r"{\\[uU]0000|\\u[dD][89aAbB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F][0-9a-fA-F]{2})|(?<!\\u[dD][89aAbB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2}}", escapes, perl = TRUE)
+      if (base::any(invalid)) base::stop(base::sprintf("JSONL line %.0f must be a JSON object with valid Unicode and no NUL text", line_number + line_positions[[base::which(invalid)[[1L]]]]), call. = FALSE)
+      invalid_block <- function() {
+        invalid <- base::which(!base::vapply(text, jsonlite::validate, logical(1L)))
+        position <- if (base::length(invalid)) invalid[[1L]] else 1L
+        base::stop(base::sprintf("JSONL line %.0f is not one valid JSON object", line_number + line_positions[[position]]), call. = FALSE)
+      }
+      records <- base::tryCatch(jsonlite::fromJSON(base::paste0("[", base::paste(text, collapse = ","), "]"), simplifyVector = FALSE), error = function(error) invalid_block())
+      if (base::length(records) != base::length(text)) invalid_block()
+      tokens <- base::regmatches(text, base::gregexpr(r"{"(?:[^"\\]|\\.)*"|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?}", text, perl = TRUE))
+      records <- base::lapply(base::seq_along(records), function(index) {
+        record <- records[[index]]
+        if (!base::is.list(record) || base::anyDuplicated(base::names(record))) {
+          base::stop(base::sprintf("JSONL line %.0f has duplicate or unsupported fields", line_number + line_positions[[index]]), call. = FALSE)
+        }
+        kinds <- base::vapply(record, base::typeof, character(1L), USE.NAMES = FALSE)
+        if (base::any(!kinds %in% c("NULL", "integer", "double", "character", "logical") | (kinds != "NULL" & base::lengths(record) != 1L))) base::stop(base::sprintf("JSONL line %.0f contains nested values; native R requires scalar columns", line_number + line_positions[[index]]), call. = FALSE)
+        kinds[kinds == "NULL"] <- "missing"
+        kinds[kinds %in% c("integer", "double")] <- "number"
+        # Retain numeric lexemes before JSON parsing can round integers or erase negative zero.
+        numbers <- tokens[[index]][!base::startsWith(tokens[[index]], '"')]
+        numeric_fields <- base::which(kinds == "number")
+        if (base::length(numbers) != base::length(numeric_fields)) base::stop("JSONL contains an unsupported numeric literal", call. = FALSE)
+        record[numeric_fields] <- numbers
+        base::attr(record, "json_kinds") <- kinds
+        record
+      })
+      names <- base::unique(base::unlist(base::lapply(records, base::names), use.names = FALSE))
+      positions <- base::lapply(records, function(record) base::match(names, base::names(record)))
+      kind_rows <- base::lapply(base::seq_along(records), function(row) {
+        kinds <- base::attr(records[[row]], "json_kinds")[positions[[row]]]
+        kinds[base::is.na(kinds)] <- "missing"
+        kinds
+      })
+      kind_matrix <- base::do.call(base::rbind, kind_rows)
+      value_matrix <- base::do.call(base::rbind, base::lapply(base::seq_along(records), function(row) {
+        values <- records[[row]][positions[[row]]]
+        values[kind_rows[[row]] == "missing"] <- list(NA)
+        values
+      }))
+      chunk_kinds <- character(base::length(names))
+      chunk <- base::lapply(base::seq_along(names), function(column) {
+        kinds <- kind_matrix[, column]
+        present <- base::unique(kinds[kinds != "missing"])
+        if (base::length(present) > 1L) base::stop("JSONL column contains mixed scalar types; native R requires one scalar type per column", call. = FALSE)
+        chunk_kinds[[column]] <<- if (base::length(present)) present else "missing"
+        base::unlist(value_matrix[, column], use.names = FALSE)
+      })
+      chunks[[base::length(chunks) + 1L]] <- base::structure(chunk, names = names, json_kinds = chunk_kinds, rows = base::length(records))
+      line_number <- line_number + base::length(lines)
+    }
+    row_count <- base::sum(base::vapply(chunks, base::attr, integer(1L), "rows"))
+    names <- base::unique(base::unlist(base::lapply(chunks, base::names), use.names = FALSE))
+    columns <- base::lapply(names, function(name) {
+      positions <- base::vapply(chunks, function(chunk) base::match(name, base::names(chunk)), integer(1L))
+      kinds <- base::vapply(base::seq_along(chunks), function(index) {
+        if (base::is.na(positions[[index]])) "missing" else base::attr(chunks[[index]], "json_kinds")[[positions[[index]]]]
+      }, character(1L))
+      present <- base::unique(kinds[kinds != "missing"])
+      if (base::length(present) > 1L) base::stop("JSONL column contains mixed scalar types; native R requires one scalar type per column", call. = FALSE)
+      if (!base::length(present)) return(base::rep(NA, row_count))
+      values <- base::unlist(base::lapply(base::seq_along(chunks), function(index) {
+        if (base::is.na(positions[[index]])) base::rep(NA, base::attr(chunks[[index]], "rows")) else chunks[[index]][[positions[[index]]]]
+      }), use.names = FALSE)
+      if (present != "number") return(values)
+      text <- values
+      numbers <- base::as.double(text)
+      if (base::any(!base::is.finite(numbers) & !base::is.na(text))) base::stop("JSONL number is outside the finite native R range", call. = FALSE)
+      if (base::any(numbers == 0 & !base::grepl("^-?0(\\.0+)?([eE][+-]?[0-9]+)?$", text), na.rm = TRUE)) base::stop("JSONL number underflows the native R range", call. = FALSE)
+      integer_text <- base::is.na(text) | base::grepl("^-?[0-9]+$", text)
+      if (base::any(integer_text & base::abs(numbers) > 9007199254740991, na.rm = TRUE)) {
+        if (!base::all(integer_text) || base::any(text == "-0", na.rm = TRUE)) base::stop("JSONL cannot mix large exact integers with floating-point values or negative zero in one native R column", call. = FALSE)
+        require_package("bit64", message = "R JSONL integer64 input requires bit64. Run install.packages('bit64') in the selected R runtime, then reopen the file.")
+        integers <- base::suppressWarnings(bit64::as.integer64(text))
+        canonical <- base::sub("^-0$", "0", text)
+        if (base::any((base::is.na(integers) | base::as.character(integers) != canonical) & !base::is.na(text))) base::stop("JSONL integer cannot be represented exactly as native integer64", call. = FALSE)
+        return(integers)
+      }
+      if (base::all(integer_text) && !base::any(text == "-0", na.rm = TRUE) &&
+          base::all(numbers >= -.Machine$integer.max & numbers <= .Machine$integer.max, na.rm = TRUE)) return(base::as.integer(numbers))
+      numbers
+    })
+    base::structure(columns, names = if (base::is.null(names)) character() else names, class = "data.frame", row.names = base::.set_row_names(row_count))
+  }
+
+  excel_sheet_names <- function(path, require_readxl = openwrangler_r_frame_contract$require_readxl) {
+    require_readxl()
+    sheets <- readxl::excel_sheets(path)
+    if (!base::is.character(sheets) || !base::length(sheets) || base::length(sheets) > 4096L ||
+        base::anyNA(sheets) || base::any(!base::validUTF8(sheets)) || base::any(!base::nzchar(sheets)) ||
+        base::anyDuplicated(sheets) || base::sum(base::nchar(sheets, type = "bytes")) > 65536L ||
+        base::any(base::vapply(sheets, function(name) base::sum(1L + (base::utf8ToInt(name) > 65535L)), integer(1L)) > 1024L)) {
+      base::stop("Excel sheet names exceed the supported metadata bounds", call. = FALSE)
+    }
+    sheets
+  }
+
+  load_excel_source <- function(path, sheet = 1, require_readxl = openwrangler_r_frame_contract$require_readxl) {
+    sheets <- excel_sheet_names(path, require_readxl)
+    if (base::is.character(sheet)) {
+      if (base::length(sheet) != 1L || base::is.na(sheet) || !sheet %in% sheets) base::stop("The selected Excel sheet is unavailable", call. = FALSE)
+    } else if (!base::is.numeric(sheet) || base::length(sheet) != 1L || base::is.na(sheet) || sheet < 1 || sheet > base::length(sheets) || sheet != base::floor(sheet)) {
+      base::stop("The selected Excel sheet index is unavailable", call. = FALSE)
+    }
+    cells <- base::withCallingHandlers(
+      readxl::read_excel(path, sheet = sheet, col_types = "list", na = "", trim_ws = FALSE,
+        progress = FALSE, .name_repair = "minimal"),
+      warning = function(warning) base::stop(base::conditionMessage(warning), call. = FALSE)
+    )
+    columns <- base::lapply(base::seq_along(cells), function(position) {
+      values <- cells[[position]]
+      kinds <- base::vapply(values, function(value) {
+        if (base::length(value) != 1L || base::is.list(value)) base::stop("Excel contains an unsupported cell", call. = FALSE)
+        if (base::is.na(value)) return("missing")
+        if (base::identical(base::class(value), c("POSIXct", "POSIXt"))) return("datetime")
+        if (base::is.object(value)) base::stop("Excel contains an unsupported cell class", call. = FALSE)
+        if (base::is.numeric(value)) return("number")
+        if (base::is.logical(value)) return("logical")
+        if (base::is.character(value)) return("text")
+        base::stop("Excel contains an unsupported cell type", call. = FALSE)
+      }, character(1L), USE.NAMES = FALSE)
+      present <- base::unique(kinds[kinds != "missing"])
+      if (base::length(present) > 1L) base::stop(base::sprintf("Excel column %d contains mixed cell types; native R requires one scalar type per column", position), call. = FALSE)
+      if (!base::length(present)) return(base::rep(NA, base::length(values)))
+      if (present == "text") return(base::vapply(values, function(value) if (base::is.na(value)) NA_character_ else value, character(1L), USE.NAMES = FALSE))
+      if (present == "logical") return(base::vapply(values, function(value) if (base::is.na(value)) NA else value, logical(1L), USE.NAMES = FALSE))
+      numbers <- base::vapply(values, function(value) if (base::is.na(value)) NA_real_ else base::as.double(value), double(1L), USE.NAMES = FALSE)
+      if (present == "datetime") return(base::structure(numbers, class = c("POSIXct", "POSIXt"), tzone = "UTC"))
+      numbers
+    })
+    base::structure(columns, names = base::names(cells), class = "data.frame", row.names = base::.set_row_names(base::nrow(cells)))
+  }
+
+  is_absolute_local_path <- function(path) {
+    if (.Platform$OS.type == "windows") {
+      grepl("^[A-Za-z]:[/\\\\]", path, perl = TRUE) ||
+        (grepl("^[/\\\\]{2}[^/\\\\]+[/\\\\][^/\\\\]+(?:[/\\\\]|\\z)", path, perl = TRUE) &&
+          !grepl("^[/\\\\]{2}[?.][/\\\\]", path, perl = TRUE))
+    } else startsWith(path, "/")
+  }
+
+  validate_file_source <- function(source) {
+    source <- exact_record(source, c("path", "format"), "file source", c("header", "delimiter", "encoding", "quoteChar", "sheetName", "sheetIndex"))
+    source$path <- bounded_text(source$path, "file source.path", 65536L)
+    if (!is_absolute_local_path(source$path) || grepl("[\r\n]", source$path)) abort("invalid_source", "R files require an absolute local path")
+    source$format <- bounded_text(source$format, "file source.format", 16L)
+    if (identical(source$format, "csv")) {
+      source <- exact_record(source, c("path", "format", "header", "delimiter", "encoding", "quoteChar"), "CSV file source")
+      if (!is.logical(source$header) || length(source$header) != 1L || is.na(source$header)) abort("invalid_source", "R CSV header must be logical")
+      source$delimiter <- bounded_text(source$delimiter, "file source.delimiter", 1L)
+      source$quoteChar <- bounded_text(source$quoteChar, "file source.quoteChar", 1L)
+      source$encoding <- bounded_text(source$encoding, "file source.encoding", 16L)
+      if (!source$encoding %in% c("utf-8", "utf8-lossy", "utf-16le", "utf-16be", "iso-8859-1", "windows-1252")) abort("invalid_source", "R CSV encoding is unsupported")
+      if (!grepl("^[\\t -~]\\z", source$delimiter, perl = TRUE) || !grepl("^[\\t -~]\\z", source$quoteChar, perl = TRUE) || source$delimiter == source$quoteChar) abort("invalid_source", "R CSV requires different ASCII delimiter and quote characters, without record endings")
+    } else if (source$format %in% c("parquet", "jsonl")) {
+      source <- exact_record(source, c("path", "format"), "file source")
+    } else if (identical(source$format, "excel")) {
+      if (identical("sheetName" %in% names(source), "sheetIndex" %in% names(source))) abort("invalid_source", "R Excel requires exactly one sheet name or index")
+      if ("sheetName" %in% names(source)) {
+        source <- exact_record(source, c("path", "format", "sheetName"), "Excel file source")
+        source$sheetName <- bounded_text(source$sheetName, "file source.sheetName", 65536L)
+        if (identical(source$sheetName, "")) abort("invalid_source", "R Excel sheet name must not be empty")
+      } else {
+        source <- exact_record(source, c("path", "format", "sheetIndex"), "Excel file source")
+        source$sheetIndex <- whole_number(source$sheetIndex, "file source.sheetIndex", 9007199254740991)
+      }
+    } else {
+      abort("invalid_source", "R file format is unsupported")
+    }
+    source
+  }
+
+  load_file_source <- function(source, maximum_columns) {
+    source <- validate_file_source(source)
+    switch(source$format,
+      csv = load_csv_source(source$path, source$header, source$delimiter, source$encoding, source$quoteChar, maximum_columns),
+      parquet = load_parquet_source(source$path),
+      jsonl = load_jsonl_source(source$path),
+      excel = load_excel_source(source$path, if ("sheetName" %in% names(source)) source$sheetName else source$sheetIndex + 1)
+    )
+  }
+
+  decode_lookup_file <- function(value, label) {
+    file <- exact_record(value, c("path", "format"), label)
+    format <- bounded_text(file$format, paste0(label, ".format"), 16L)
+    extensions <- list(csv = ".csv", tsv = ".tsv", parquet = ".parquet", jsonl = c(".jsonl", ".ndjson"))
+    if (!format %in% names(extensions)) abort("invalid_request", sprintf("%s.format must be csv, tsv, parquet or jsonl.", label))
+    path <- bounded_text(file$path, paste0(label, ".path"), 16384L)
+    if (identical(path, "") || nchar(path, type = "chars") > 4096L) {
+      abort("invalid_request", sprintf("%s.path must be a non-empty path of at most 4,096 characters.", label))
+    }
+    if (!is_absolute_local_path(path)) abort("invalid_request", sprintf("%s.path must be absolute.", label))
+    if (!any(endsWith(tolower(path), extensions[[format]]))) {
+      abort("invalid_request", sprintf("%s.path must end in %s.", label, paste(extensions[[format]], collapse = " or ")))
+    }
+    list(path = path, format = format)
+  }
+
+  lookup_files <- new.env(parent = emptyenv())
+  lookup_files$entries <- list()
+
+  lookup_file_version <- function(path) {
+    info <- file.info(path, extra_cols = FALSE)
+    if (is.na(info$size) || isTRUE(info$isdir)) return(NULL)
+    c(info$size, as.double(info$mtime), as.double(info$ctime))
+  }
+
+  # Sessions reuse the two most recent lookup files while each keeps its size and timestamps.
+  read_lookup_file <- function(file, frame_contract) {
+    key <- paste0(file$format, ":", file$path)
+    before <- lookup_file_version(file$path)
+    entry <- lookup_files$entries[[key]]
+    if (!is.null(entry) && !is.null(before) && identical(entry$version, before)) return(entry$value)
+    value <- frame_contract$lookup_columns_helpers$lookup_columns_read(file$path, function() switch(file$format,
+      csv = load_csv_source(file$path, TRUE, ",", "utf-8", "\"", frame_contract$limits$columns),
+      tsv = load_csv_source(file$path, TRUE, "\t", "utf-8", "\"", frame_contract$limits$columns),
+      parquet = load_parquet_source(file$path),
+      jsonl = load_jsonl_source(file$path)
+    ))
+    if (!is.null(before) && identical(lookup_file_version(file$path), before)) {
+      entries <- lookup_files$entries[names(lookup_files$entries) != key]
+      entries[[key]] <- list(version = before, value = value)
+      lookup_files$entries <- utils::tail(entries, 2L)
+    }
+    value
+  }
+
+  }, envir = envir)
+}

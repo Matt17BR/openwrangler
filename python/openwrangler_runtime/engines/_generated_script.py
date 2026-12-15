@@ -102,3 +102,44 @@ class GeneratedScript:
                 lines.append("")
             lines.extend(f"    {line}" if line else "" for line in block)
         return "\n".join(lines) + "\n"
+
+    def prune_unused_imports(self) -> None:
+        """Drop any import line whose bound names are not referenced in the rendered function body."""
+
+        if not self.imports:
+            return
+        tree = ast.parse(self.render("df"))
+        entry = tree.body[0]
+        assert isinstance(entry, ast.FunctionDef)
+        loaded = {node.id for node in ast.walk(entry) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+        kept: list[str] = []
+        for line in self.imports:
+            stmt = ast.parse(line).body[0]
+            if isinstance(stmt, ast.Import):
+                names = [alias for alias in stmt.names if (alias.asname or alias.name.split(".")[0]) in loaded]
+                if names:
+                    kept.append("import " + ", ".join(f"{a.name} as {a.asname}" if a.asname else a.name for a in names))
+            elif isinstance(stmt, ast.ImportFrom):
+                names = [alias for alias in stmt.names if (alias.asname or alias.name) in loaded]
+                if names:
+                    mod = stmt.module or ""
+                    kept.append(
+                        f"from {mod} import "
+                        + ", ".join(f"{a.name} as {a.asname}" if a.asname else a.name for a in names)
+                    )
+            else:
+                kept.append(line)
+        self.imports = kept
+
+
+def add_imports_for_fill_expression(script: GeneratedScript, expr: str) -> None:
+    """Add stdlib imports required by literal constructors in a fill expression."""
+
+    if "Decimal(" in expr:
+        script.add_import("from decimal import Decimal")
+    if "datetime." in expr or "datetime(" in expr:
+        script.add_import("from datetime import datetime")
+    if "date." in expr or "date(" in expr:
+        script.add_import("from datetime import date")
+    if "timedelta(" in expr:
+        script.add_import("from datetime import timedelta")

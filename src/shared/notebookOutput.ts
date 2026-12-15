@@ -1,6 +1,7 @@
 import type { ColumnSummary, GridPage, LiveGridPage, SessionMetadata } from "./protocol";
 import { PROTOCOL_VERSION } from "./protocol";
 import { isOpenWranglerResponse } from "./protocolValidation";
+import { isRecord } from "./runtimeGuards";
 
 export const OPEN_WRANGLER_MIME_V2 = "application/vnd.openwrangler.viewer.v2+json";
 export const NOTEBOOK_OUTPUT_DEFAULT_CAPTURE_ROWS = 200;
@@ -314,8 +315,4 @@ function exceedsCodePointLimit(value: string, maximum: number): boolean {
     if (count > maximum) return true;
   }
   return false;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

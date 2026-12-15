@@ -24,7 +24,15 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
-from ._generated_checks import CheckedColumn, CheckSegment, NewColumnName, iter_bound_references, plan_check_segments
+from ._generated_checks import (
+    CheckedColumn,
+    CheckSegment,
+    NewColumnName,
+    iter_bound_references,
+    plan_check_segments,
+    segment_stop,
+    step_produced_names,
+)
 from ._generated_script import TYPE_ERROR_HELPER, GeneratedScript, expected_columns
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
@@ -134,7 +142,7 @@ def compile_pandas_plan(
     for index, step in enumerate(plan):
         segment = segments_by_start.get(index)
         if segment is not None:
-            stop = _segment_stop(plan, segment.start)
+            stop = segment_stop(plan, segment.start)
             check_lines = _build_segment_checks(script, plan, segment, stop, positional=positional)
             script.add_checks(check_lines, after_custom_code=segment.start > 0)
 
@@ -159,7 +167,7 @@ def compile_pandas_plan(
         script.add_step(kind, step_lines)
 
     _prune_unused_helpers(script)
-    _prune_unused_imports(script)
+    script.prune_unused_imports()
     rendered = script.render("df")
     if custom_code_added:
         rendered = _restore_custom_code_literals(rendered, plan)
@@ -223,13 +231,6 @@ def _plan_needs_initial_copy(plan: Sequence[Mapping[str, Any]], *, positional: b
         return True
     first_kind = str(plan[0]["kind"])
     return first_kind not in first_replaces
-
-
-def _segment_stop(plan: Sequence[Mapping[str, Any]], start: int) -> int:
-    for index in range(start, len(plan)):
-        if plan[index]["kind"] == "customCode":
-            return index
-    return len(plan)
 
 
 def _pandas_time_zone(raw_type: Any) -> str | None:
@@ -689,50 +690,6 @@ def _collect_by_example_requirements(program: Mapping[str, Any], require: Any) -
         _collect_by_example_requirements(program["input"], require)
 
 
-def _step_produced_names(step: Mapping[str, Any]) -> list[str]:
-    kind = str(step["kind"])
-    params = step["params"]
-    if kind in {"renameColumn", "cloneColumn"}:
-        return [str(params["newName"])]
-    if kind in {
-        "formula",
-        "conditionalColumn",
-        "markDuplicates",
-        "textLength",
-        "denseRank",
-        "extractRegexGroup",
-        "byExample",
-    }:
-        return [str(params["newColumn"])]
-    if kind in {
-        "findReplace",
-        "stripText",
-        "splitText",
-        "capitalizeText",
-        "lowerText",
-        "upperText",
-        "roundNumber",
-        "floorNumber",
-        "ceilNumber",
-        "minMaxScale",
-        "formatDatetime",
-    }:
-        return [str(params["newColumn"])] if params.get("newColumn") else []
-    if kind == "splitTextColumns":
-        return [str(name) for name in params.get("newColumns", [])]
-    if kind == "lookupColumns":
-        return [str(col["newColumn"]) for col in params.get("columns", [])]
-    if kind == "pivotLonger":
-        return [str(params["labelColumn"]), str(params["valueColumn"])]
-    if kind == "pivotWider":
-        return [str(out["name"]) for out in params.get("outputs", [])]
-    if kind == "castColumn":
-        return [bound_column_name(params["column"], kind)]
-    if kind == "groupBy":
-        return [str(agg["alias"]) for agg in params.get("aggregations", [])]
-    return []
-
-
 def _step_removed_names(step: Mapping[str, Any]) -> list[str]:
     kind = str(step["kind"])
     params = step["params"]
@@ -769,7 +726,7 @@ def _build_segment_checks(
     for index in range(segment.start, stop):
         produced_before[index] = set(running_produced)
         removed_before[index] = set(running_removed)
-        running_produced.update(_step_produced_names(plan[index]))
+        running_produced.update(step_produced_names(plan[index]))
         running_removed.update(_step_removed_names(plan[index]))
 
     active_ids: set[str] = set()
@@ -5104,30 +5061,6 @@ def _prune_unused_helpers(script: GeneratedScript) -> None:
             if dep in script.helpers and dep not in reachable:
                 queue.append(dep)
     script.helpers = {name: lines for name, lines in script.helpers.items() if name in reachable}
-
-
-def _prune_unused_imports(script: GeneratedScript) -> None:
-    """Drop any import line whose bound names are not referenced in the rendered function body."""
-
-    code = script.render("df")
-    tree = ast.parse(code)
-    entry = tree.body[0]
-    assert isinstance(entry, ast.FunctionDef)
-    loaded = {node.id for node in ast.walk(entry) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
-    kept: list[str] = []
-    for line in script.imports:
-        stmt = ast.parse(line).body[0]
-        if isinstance(stmt, ast.Import):
-            if any((alias.asname or alias.name.split(".")[0]) in loaded for alias in stmt.names):
-                kept.append(line)
-        elif isinstance(stmt, ast.ImportFrom):
-            used = [alias for alias in stmt.names if (alias.asname or alias.name) in loaded]
-            if used:
-                names = ", ".join(f"{alias.name} as {alias.asname}" if alias.asname else alias.name for alias in used)
-                kept.append(f"from {stmt.module} import {names}")
-        else:
-            kept.append(line)
-    script.imports = kept
 
 
 def _restore_custom_code_literals(rendered: str, plan: Sequence[Mapping[str, Any]]) -> str:

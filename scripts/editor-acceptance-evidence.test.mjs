@@ -130,3 +130,19 @@ async function readEvidenceTree(root) {
   }
   return parts.join("\n");
 }
+
+test("preserves ANSI-colored Playwright assertion diagnostics instead of suppressing them", () => {
+  const esc = String.fromCharCode(0x1b);
+  const playwrightError = `locator.waitFor: Timeout 10000ms exceeded.\n${esc}[2mCall log:${esc}[22m\n${esc}[2m  - waiting for locator('td')${esc}[22m`;
+  assert.equal(
+    redactEditorAcceptanceText(playwrightError, []),
+    "locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for locator('td')"
+  );
+  const jsonResult = JSON.stringify({ ok: false, error: playwrightError });
+  const redactedJson = redactEditorAcceptanceJson(jsonResult, []);
+  assert.ok(redactedJson);
+  assert.deepEqual(JSON.parse(redactedJson), {
+    ok: false,
+    error: "locator.waitFor: Timeout 10000ms exceeded.\nCall log:\n  - waiting for locator('td')"
+  });
+});

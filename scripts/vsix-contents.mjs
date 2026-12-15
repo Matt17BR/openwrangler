@@ -30,7 +30,7 @@ export const allowedVsixEntryPatterns = [
   /^extension\/python\/openwrangler_runtime\/engines\/[^/]+\.py$/u,
   /^extension\/r\/$/u,
   /^extension\/r\/openwrangler_runtime\/$/u,
-  /^extension\/r\/openwrangler_runtime\/(?:frame_contract|interactive_agent|kernel_agent|kernel_exports|process_agent)\.R$/u,
+  /^extension\/r\/openwrangler_runtime\/[a-z0-9_]+\.R$/u,
   /^extension\/r\/openwrangler_runtime\/windows-job-supervisor\.ps1$/u
 ];
 
