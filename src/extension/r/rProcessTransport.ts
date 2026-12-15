@@ -19,6 +19,7 @@ import {
   RDependencyError
 } from "./rDependencyRequirements";
 import type { RKernelBridgeTransport } from "./rKernelBridgeTransport";
+import { REQUIRED_R_RUNTIME_FILES } from "./rKernelRuntimeBundle";
 import {
   decodeRKernelResponseJson,
   encodeRKernelRequest,
@@ -1068,11 +1069,7 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
     const runtimeRoot = path.resolve(this.options.runtimeRoot);
     const processAgent = path.join(runtimeRoot, "process_agent.R");
     await Promise.all([
-      access(path.join(runtimeRoot, "frame_contract.R"), fsConstants.R_OK),
-      access(path.join(runtimeRoot, "kernel_exports.R"), fsConstants.R_OK),
-      access(path.join(runtimeRoot, "kernel_file_io.R"), fsConstants.R_OK),
-      access(path.join(runtimeRoot, "kernel_codegen.R"), fsConstants.R_OK),
-      access(path.join(runtimeRoot, "kernel_agent.R"), fsConstants.R_OK),
+      ...REQUIRED_R_RUNTIME_FILES.map((name) => access(path.join(runtimeRoot, name), fsConstants.R_OK)),
       access(processAgent, fsConstants.R_OK),
       ...(process.platform === "win32"
         ? [access(path.join(runtimeRoot, "windows-job-supervisor.ps1"), fsConstants.R_OK)]
