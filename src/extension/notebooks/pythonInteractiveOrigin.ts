@@ -8,6 +8,7 @@ import { findLiterateCodeChunkAtLine } from "../literateDocumentChunks";
 import { isSoleOpenNotebookDocument } from "./notebookProvenance";
 import { captureSessionSourceFiles } from "../sessionOrigin";
 import type { SessionSourceProtection } from "../files/safeFileExport";
+import { isRecord } from "../../shared/runtimeGuards";
 
 const PYTHON_CELL_MARKER = /^\s*#\s*(?:%%|<codecell>|In\[\d*?\]|In\[ \])/u;
 const MARKDOWN_CELL_MARKER = /^\s*#\s*(?:%%\s*\[markdown\]|<markdowncell>)/iu;
@@ -479,8 +480,4 @@ export function isOnlyNewInteractiveWindow(
 
 export function isUnchangedPythonOrigin(origin: PythonCellOrigin): boolean {
   return origin.literateOrigin ? isUnchangedLiterateDocumentOrigin(origin.literateOrigin) : isExactPythonOrigin(origin);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

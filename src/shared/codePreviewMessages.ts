@@ -5,6 +5,7 @@ import {
   codePreviewUtf8ByteLength,
   isCanonicalCodePreviewText
 } from "./codePreviewLimits";
+import { hasExactKeys } from "./runtimeGuards";
 
 export interface CodePreviewChange {
   readonly from: number;
@@ -182,10 +183,4 @@ function isUuid(value: unknown): value is string {
   return (
     typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value)
   );
-}
-
-function hasExactKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const actual = Object.keys(value);
-  return actual.length === keys.length && keys.every((key) => Object.prototype.hasOwnProperty.call(value, key));
 }
