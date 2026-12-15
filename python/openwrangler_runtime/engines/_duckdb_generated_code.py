@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
@@ -21,8 +20,15 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
-from ._generated_checks import CheckedColumn, CheckSegment, NewColumnName, plan_check_segments
-from ._generated_script import GeneratedScript, expected_columns
+from ._generated_checks import (
+    CheckedColumn,
+    CheckSegment,
+    NewColumnName,
+    plan_check_segments,
+    segment_stop,
+    step_produced_names,
+)
+from ._generated_script import GeneratedScript, add_imports_for_fill_expression, expected_columns
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
     INTERNAL_ROW_ID_PREFIX,
@@ -102,7 +108,7 @@ def compile_duckdb_plan(
     for index, step in enumerate(plan):
         segment = segments_by_start.get(index)
         if segment is not None:
-            stop = _segment_stop(plan, segment.start)
+            stop = segment_stop(plan, segment.start)
             check_lines = _build_segment_checks(script, plan, segment, stop)
             script.add_checks(check_lines, after_custom_code=segment.start > 0)
 
@@ -152,18 +158,11 @@ def compile_duckdb_plan(
         _add_validate_result_helper(script, has_custom_code=has_custom_code)
         script.blocks.append(["validate_result(df)"])
 
-    _prune_unused_imports(script)
+    script.prune_unused_imports()
     rendered = script.render("df")
     if custom_code_added:
         rendered = _restore_custom_code_literals(rendered, plan)
     return rendered
-
-
-def _segment_stop(plan: Sequence[Mapping[str, Any]], start: int) -> int:
-    for index in range(start, len(plan)):
-        if plan[index]["kind"] == "customCode":
-            return index
-    return len(plan)
 
 
 def _quote_ident(value: Any) -> str:
@@ -344,52 +343,6 @@ def _duckdb_family_condition(type_expr: str, family: str, time_zone: Any) -> tup
     return "True", expected_columns(family)
 
 
-def _step_produced_names(step: Mapping[str, Any]) -> list[str]:
-    kind = str(step["kind"])
-    params = step["params"]
-    if kind in {"renameColumn", "cloneColumn"}:
-        return [str(params["newName"])]
-    if kind in {
-        "formula",
-        "conditionalColumn",
-        "markDuplicates",
-        "textLength",
-        "denseRank",
-        "extractRegexGroup",
-        "byExample",
-    }:
-        return [str(params["newColumn"])]
-    if kind in {
-        "findReplace",
-        "stripText",
-        "splitText",
-        "capitalizeText",
-        "lowerText",
-        "upperText",
-        "roundNumber",
-        "floorNumber",
-        "ceilNumber",
-        "minMaxScale",
-        "formatDatetime",
-    }:
-        return [str(params["newColumn"])] if params.get("newColumn") else []
-    if kind == "splitTextColumns":
-        return [str(name) for name in params.get("newColumns", [])]
-    if kind == "extractStructFields":
-        return [str(field["newColumn"]) for field in params.get("fields", [])]
-    if kind == "lookupColumns":
-        return [str(col["newColumn"]) for col in params.get("columns", [])]
-    if kind == "pivotLonger":
-        return [str(params["labelColumn"]), str(params["valueColumn"])]
-    if kind == "pivotWider":
-        return [str(out["name"]) for out in params.get("outputs", [])]
-    if kind == "castColumn":
-        return [bound_column_name(params["column"], kind)]
-    if kind == "groupBy":
-        return [str(agg["alias"]) for agg in params.get("aggregations", [])]
-    return []
-
-
 def _build_segment_checks(
     script: GeneratedScript,
     plan: Sequence[Mapping[str, Any]],
@@ -411,7 +364,7 @@ def _build_segment_checks(
         elif step_kind == "dropColumns":
             for col in step_params.get("columns", []):
                 removed.add(bound_column_name(col, step_kind).casefold())
-        running.update(_step_produced_names(step))
+        running.update(step_produced_names(step))
 
     required_by_id: dict[str, tuple[str, Any]] = {}
     for index in range(segment.start, stop):
@@ -1570,7 +1523,7 @@ def _compile_fill_missing(
 
     # Literal value fill.
     fill_value_expr = generated_fill_replacement_expression(replacement)
-    _add_imports_for_fill_expression(script, fill_value_expr)
+    add_imports_for_fill_expression(script, fill_value_expr)
 
     if family == "string" or kind == "string":
         return [
@@ -1641,17 +1594,6 @@ def _compile_fill_missing(
     # Generic fallback when family wasn't recorded.
     _add_fill_literal_helper(script)
     return [f"df = fill_literal(df, {column!r}, {kind!r}, {fill_value_expr})"]
-
-
-def _add_imports_for_fill_expression(script: GeneratedScript, expr: str) -> None:
-    if "Decimal(" in expr:
-        script.add_import("from decimal import Decimal")
-    if "datetime." in expr or "datetime(" in expr:
-        script.add_import("from datetime import datetime")
-    if "date." in expr or "date(" in expr:
-        script.add_import("from datetime import date")
-    if "timedelta(" in expr:
-        script.add_import("from datetime import timedelta")
 
 
 # ---------------------------------------------------------------------------
@@ -3654,33 +3596,6 @@ def _add_replace_matches_helper(script: GeneratedScript) -> None:
             ),
         ],
     )
-
-
-def _prune_unused_imports(script: GeneratedScript) -> None:
-    if not script.imports:
-        return
-    probe = script.render("df")
-    tree = ast.parse(probe)
-    entry = tree.body[0]
-    assert isinstance(entry, ast.FunctionDef)
-    loaded = {node.id for node in ast.walk(entry) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
-    kept: list[str] = []
-    for line in script.imports:
-        stmt = ast.parse(line).body[0]
-        if isinstance(stmt, ast.Import):
-            names = [alias for alias in stmt.names if (alias.asname or alias.name.split(".")[0]) in loaded]
-            if names:
-                kept.append("import " + ", ".join(f"{a.name} as {a.asname}" if a.asname else a.name for a in names))
-        elif isinstance(stmt, ast.ImportFrom):
-            names = [alias for alias in stmt.names if (alias.asname or alias.name) in loaded]
-            if names:
-                mod = stmt.module or ""
-                kept.append(
-                    f"from {mod} import " + ", ".join(f"{a.name} as {a.asname}" if a.asname else a.name for a in names)
-                )
-        else:
-            kept.append(line)
-    script.imports = kept
 
 
 def _restore_custom_code_literals(rendered: str, plan: Sequence[Mapping[str, Any]]) -> str:

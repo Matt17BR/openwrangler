@@ -1,7 +1,6 @@
 import * as assert from "node:assert/strict";
 import {
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -898,19 +897,11 @@ export function createReleasedRDocumentJourney({
             "R document exports must not retain sibling temporary files."
           );
           const privateExportRoot = path.join(processRoot, "exports");
-          const cleanedExports = readdirSync(privateExportRoot, { withFileTypes: true });
-          assert.equal(cleanedExports.length, 2, "Each R export must leave only its scrubbed private artifact.");
-          for (const entry of cleanedExports) {
-            assert.match(entry.name, /^\.openwrangler-cleanup-[A-Za-z0-9]+$/u);
-            assert.equal(entry.isDirectory(), true, "Private export cleanup must use an owned directory.");
-            const cleanupDirectory = path.join(privateExportRoot, entry.name);
-            assert.deepEqual(readdirSync(cleanupDirectory), ["artifact"]);
-            const artifactPath = path.join(cleanupDirectory, "artifact");
-            const artifact = lstatSync(artifactPath);
-            assert.equal(artifact.isFile(), true, "The scrubbed export artifact must be a regular file.");
-            assert.equal(artifact.nlink, 1, "The scrubbed export artifact must not have another link.");
-            assert.equal(artifact.size, 0, "Private R export bytes must be scrubbed.");
-          }
+          assert.deepEqual(
+            readdirSync(privateExportRoot),
+            [],
+            "Private R export artifacts must be removed after export."
+          );
           assert.equal(sourceDocument.getText(), sourceTextBefore, "Export must not edit the open R source document.");
           assert.equal(
             sourceDocument.version,
