@@ -1,9 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -37,6 +41,19 @@ function requireRealDirectory(directory, label) {
     throw new Error(`The ${label} must be a real directory.`);
   }
   return realpathSync(directory);
+}
+
+function readRegularFileNoFollow(filePath, invalidMessage) {
+  const fd = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) {
+      throw new Error(invalidMessage);
+    }
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function isSafeRelativePath(value) {
@@ -173,11 +190,7 @@ export function sealEditorAcceptanceEvidence({ evidenceRoot, artifactParent, rec
       if (!isSafeRelativePath(entry.path)) throw new Error("A retained evidence file has an unsafe relative path.");
       const sourcePath = resolve(receipt.target, entry.path);
       requireContainedPath(receipt.target, sourcePath, "retained evidence file");
-      const stat = lstatSync(sourcePath);
-      if (!stat.isFile() || stat.isSymbolicLink()) {
-        throw new Error("A retained evidence file must be a regular file.");
-      }
-      const bytes = readFileSync(sourcePath);
+      const bytes = readRegularFileNoFollow(sourcePath, "A retained evidence file must be a regular file.");
       sourceBytes += bytes.length;
       if (sourceBytes > MAX_SEALED_SOURCE_BYTES) {
         throw new Error(`Sealed editor evidence exceeds its ${MAX_SEALED_SOURCE_BYTES}-byte source budget.`);
@@ -227,11 +240,10 @@ export function assertSealedEditorAcceptanceArtifact(receipt) {
   }
   requireRealDirectory(receipt.parent.path, "sealed editor evidence parent");
   requireContainedPath(receipt.parent.path, receipt.path, "sealed evidence artifact");
-  const stat = lstatSync(receipt.path);
-  if (!stat.isFile() || stat.isSymbolicLink()) {
-    throw new Error("The sealed evidence artifact no longer matches its pinned identity.");
-  }
-  const bytes = readFileSync(receipt.path);
+  const bytes = readRegularFileNoFollow(
+    receipt.path,
+    "The sealed evidence artifact no longer matches its pinned identity."
+  );
   if (
     BigInt(bytes.length) !== receipt.snapshot.size ||
     createHash("sha256").update(bytes).digest("hex") !== receipt.sha256
