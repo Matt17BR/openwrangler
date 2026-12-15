@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -14,6 +15,7 @@ import {
   preflightAcceptancePython
 } from "./packaged-python-preflight.mjs";
 import {
+  acquireVerifiedPySparkArtifact,
   createJupyterAcceptanceCoreKernelPython,
   createJupyterAcceptanceKernelPython,
   RELEASED_PYSPARK_PRERELEASE_DENIAL_DISTRIBUTION
@@ -301,5 +303,40 @@ test("core environment keeps its smaller package boundary", async (t) => {
   assert.deepEqual(
     install.args.filter((argument) => argument.includes("==")),
     ["ipykernel==6.30.1", "jupyter-client==8.9.1", "pandas==2.3.3"]
+  );
+});
+
+test("acquireVerifiedPySparkArtifact verifies exact size and SHA-256 and disposes cleanly", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "openwrangler-pyspark-artifact-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const payload = Buffer.from("fake-pyspark-sdist-bytes", "utf8");
+  const sha256 = createHash("sha256").update(payload).digest("hex");
+  const distribution = {
+    schemaVersion: 1,
+    mode: "stable-qualification",
+    package: "pyspark",
+    version: "4.2.0",
+    filename: "pyspark-4.2.0.tar.gz",
+    url: "https://files.pythonhosted.org/packages/test/pyspark-4.2.0.tar.gz",
+    size: payload.length,
+    sha256
+  };
+  const artifact = await acquireVerifiedPySparkArtifact(root, distribution, {
+    fetchImpl: async () => new Response(payload, { status: 200 })
+  });
+  assert.equal(artifact.sha256, sha256);
+  assert.equal(artifact.size, payload.length);
+  assert.deepEqual(readFileSync(artifact.path), payload);
+  await artifact.dispose();
+  assert.equal(existsSync(artifact.path), false);
+  await artifact.dispose();
+
+  const badRoot = mkdtempSync(join(tmpdir(), "openwrangler-pyspark-artifact-bad-"));
+  t.after(() => rmSync(badRoot, { recursive: true, force: true }));
+  await assert.rejects(
+    acquireVerifiedPySparkArtifact(badRoot, distribution, {
+      fetchImpl: async () => new Response(Buffer.from("corrupted-pyspark-bytes!", "utf8"), { status: 200 })
+    }),
+    /SHA-256|failed/u
   );
 });
