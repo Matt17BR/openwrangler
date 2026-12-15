@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import type { DataDiff, SessionMetadata } from "../shared/protocol";
+import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import { operationByKind } from "../shared/operations";
+import { sessionOpenProgressHeading } from "./appState";
 import { draftDiffLabels, fillMissingResultLabel } from "./draftResultPresentation";
 
 export function CopiedPlanBanner({
@@ -171,5 +173,117 @@ export function TerminalOpenErrorView({
         </span>
       )}
     </main>
+  );
+}
+
+export function ForegroundErrorBanner({
+  message,
+  code,
+  installDependencyAction,
+  runtimeDependencyInstallPending,
+  canReconnectLiveSession,
+  liveSessionReconnectPending,
+  canRetryFailedPage,
+  onReconnectLiveSession,
+  onRetryFailedPage
+}: {
+  message: string;
+  code: string | undefined;
+  installDependencyAction: ReactNode;
+  runtimeDependencyInstallPending: boolean;
+  canReconnectLiveSession: boolean;
+  liveSessionReconnectPending: boolean;
+  canRetryFailedPage: boolean;
+  onReconnectLiveSession: () => void;
+  onRetryFailedPage: () => void;
+}) {
+  return (
+    <div className="errorBanner" role="alert">
+      <span>{message}</span>
+      {installDependencyAction}
+      {runtimeDependencyInstallPending && (
+        <span role="status" aria-live="polite">
+          Package setup in progress. Confirm installation in the editor if prompted.
+        </span>
+      )}
+      {canReconnectLiveSession && (
+        <button
+          type="button"
+          className="secondaryButton"
+          disabled={liveSessionReconnectPending}
+          aria-busy={liveSessionReconnectPending || undefined}
+          onClick={onReconnectLiveSession}
+        >
+          {liveSessionReconnectPending ? "Reconnecting…" : "Reconnect"}
+        </button>
+      )}
+      {canRetryFailedPage && code !== "pyspark_connect_state_lost" && (
+        <button type="button" className="secondaryButton" onClick={onRetryFailedPage}>
+          Retry page
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function SessionEmptyState({
+  inspectionMode,
+  sessionOpenProgress
+}: {
+  inspectionMode: boolean;
+  sessionOpenProgress: SessionOpenProgressStage | undefined;
+}) {
+  return (
+    <div
+      className={`emptyState${sessionOpenProgress ? " sessionOpenStatus" : ""}`}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      {inspectionMode ? (
+        "Loading selected-step inspection…"
+      ) : sessionOpenProgress ? (
+        <>
+          <strong>{sessionOpenProgressHeading(sessionOpenProgress)}</strong>
+          {sessionOpenProgress === "preparingSparkView" && (
+            <p>Loading the first page without counting every row… The exact total appears after the last page.</p>
+          )}
+        </>
+      ) : (
+        "Opening session…"
+      )}
+    </div>
+  );
+}
+
+export function SessionActivityOverlay({
+  sessionModeChangePending,
+  sessionModeChangeTarget,
+  importActivity,
+  onCancelImportChange
+}: {
+  sessionModeChangePending: boolean;
+  sessionModeChangeTarget: "viewing" | "editing" | undefined;
+  importActivity: { activity: string; pendingEngine: string | undefined } | undefined;
+  onCancelImportChange: () => void;
+}) {
+  if (sessionModeChangePending) {
+    return (
+      <span className="sessionModeChangeStatus" role="status" aria-live="polite" aria-atomic="true">
+        Opening {sessionModeChangeTarget === "viewing" ? "Viewing" : "Editing"} mode…
+      </span>
+    );
+  }
+  if (!importActivity) return null;
+  return (
+    <div className="sessionModeChangeStatus importActivityStatus">
+      <span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />
+      <span role="status" aria-live="polite" aria-atomic="true">
+        {importActivity.activity}
+      </span>
+      <button type="button" className="toolbarButton" onClick={onCancelImportChange}>
+        Cancel
+      </button>
+    </div>
   );
 }
