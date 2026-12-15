@@ -12,6 +12,9 @@ const WINDOWS_PYTHON_PATH =
 const WINDOWS_R_PATH = /(?:windows-job-supervisor|rPrivateArtifactBoundary|rProcessTransport)/u;
 const WINDOWS_UNIT_TEST_PATH =
   /^src\/test\/(?:dependencyInstaller|pythonDependencyPep440|processShutdown|kernelRuntimeBootstrap|rPrivateArtifactBoundary)\.unit\.test\.ts$/u;
+const R_TEST_SUPPORT_PATH =
+  /^src\/test\/(?:rExportTestOptions\.ts|rKernelBridgeTestFixtures\.ts|extensionHost\/releasedRGeneratedCode\.ts)$/u;
+const SHARED_TEST_RUNTIME_PATH = /^src\/test\/vscode\.mock\.ts$/u;
 const PYTHON_EXTENSION_PATH =
   /^src\/extension\/(?:.*(?:python|dependency|jupyter|notebook|session|workspace)|extension\.ts)/iu;
 const PYTHON_SCRIPT_PATH = /^scripts\/(?:python|run-pyright|sync-|check-remote-jupyter|remote-jupyter)/u;
@@ -112,22 +115,29 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
       continue;
     }
 
-    if (path.startsWith("src/webviews/") || /^src\/test\/[^/]+\.component\.test\.tsx$/u.test(path)) {
+    if (path.startsWith("src/webviews/")) {
       continue;
     }
 
-    if (/^src\/test\/[^/]+\.unit\.test\.tsx?$/u.test(path)) {
-      if (WINDOWS_UNIT_TEST_PATH.test(path)) windowsOmittable = false;
+    if (path === "src/test/pythonEnvironment.smoke.ts") {
+      pythonOmittable = false;
       continue;
     }
 
-    if (path.startsWith("src/test/extensionHost/")) {
+    if (SHARED_TEST_RUNTIME_PATH.test(path)) {
+      rOmittable = false;
+      windowsOmittable = false;
       continue;
     }
 
-    if (/^src\/test\/r[^/]+\.cross\.test\.ts$/u.test(path)) {
+    if (/^src\/test\/r[^/]+\.(?:cross|integration)\.test\.ts$/u.test(path) || R_TEST_SUPPORT_PATH.test(path)) {
       rOmittable = false;
       if (WINDOWS_R_PATH.test(path)) windowsOmittable = false;
+      continue;
+    }
+
+    if (path.startsWith("src/test/")) {
+      if (WINDOWS_UNIT_TEST_PATH.test(path)) windowsOmittable = false;
       continue;
     }
 
