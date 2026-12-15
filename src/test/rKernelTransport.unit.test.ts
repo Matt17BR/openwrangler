@@ -4709,6 +4709,8 @@ function testRuntimeFiles(): Readonly<Record<string, string>> {
   return {
     "frame_contract.R": "openwrangler_r_frame_contract <- list()\n",
     "kernel_exports.R": "openwrangler_r_kernel_exports <- list()\n",
+    "kernel_file_io.R": "openwrangler_r_kernel_file_io_attach <- function(envir) invisible(NULL)\n",
+    "kernel_codegen.R": "openwrangler_r_kernel_codegen_attach <- function(envir) invisible(NULL)\n",
     "kernel_agent.R": "openwrangler_r_kernel_agent <- list()\n"
   };
 }

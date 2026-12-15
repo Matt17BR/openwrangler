@@ -28,6 +28,8 @@ export function rInteractiveRuntimeBundleId(runtimeRoot: string): string {
   const serialized = JSON.stringify({
     "frame_contract.R": files["frame_contract.R"],
     "kernel_exports.R": files["kernel_exports.R"],
+    "kernel_file_io.R": files["kernel_file_io.R"],
+    "kernel_codegen.R": files["kernel_codegen.R"],
     "kernel_agent.R": files["kernel_agent.R"],
     "interactive_agent.R": readFileSync(path.join(runtimeRoot, "openwrangler_runtime", "interactive_agent.R"), "utf8")
   });
