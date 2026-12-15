@@ -5,7 +5,6 @@ import type {
   OperationKind,
   SessionMetadata,
   SessionOpenedResponse,
-  StepInspectionResponse,
   TransformStep
 } from "../shared/protocol";
 import { dataBackendLabel, isExactGridPage, supportsViewingCapability } from "../shared/protocol";
@@ -20,12 +19,11 @@ import {
   type FilterModel,
   type ViewFilterRemovalTarget
 } from "../shared/filterModel";
-import { encodeGridViewState, type GridViewState, type SerializedGridViewState } from "../shared/viewState";
+import { encodeGridViewState, type SerializedGridViewState } from "../shared/viewState";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import type { SessionPresentation } from "../shared/sessionRecovery";
 import { canEditLatestStep, canStartOperation, operationByKind, supportsOperation } from "../shared/operations";
 import { ActiveFilterBar, type FilterBarRequestLifecycle } from "./filters/ActiveFilterBar";
-import { FilterPanel } from "./filters/FilterPanel";
 import {
   confirmLatestFilterUndo,
   emptyConfirmedFilterHistory,
@@ -36,13 +34,21 @@ import {
 } from "./filters/filterHistory";
 import { DataGrid, type VisibleColumnRange } from "./grid/DataGrid";
 import { isReplaceShortcut } from "./grid/useGridFind";
-import { SummaryPanel, summaryPanelId, summaryTabId, type SummaryPanelView } from "./summary/SummaryPanel";
+import type { SummaryPanelView } from "./summary/SummaryPanel";
 import type { ProfileValueMode } from "./profileValueMode";
 import { OperationBuilder } from "./operations/OperationBuilder";
 import { publishLookupFileState } from "./operations/lookupFileChannel";
 import { StepInspectionPanel } from "./StepInspectionPanel";
 import { AppToolbar } from "./AppToolbar";
-import { CopiedPlanBanner, DraftReviewBanner, TerminalOpenErrorView } from "./AppBanners";
+import { AppInsightsDrawer } from "./AppInsightsDrawer";
+import {
+  CopiedPlanBanner,
+  DraftReviewBanner,
+  ForegroundErrorBanner,
+  SessionActivityOverlay,
+  SessionEmptyState,
+  TerminalOpenErrorView
+} from "./AppBanners";
 import {
   canRestoreFocusTo,
   isEditableKeyboardTarget,
@@ -50,6 +56,7 @@ import {
   scheduleWebviewFocusRestoration
 } from "./appWebviewConfig";
 import { useFindAndReplaceLifecycle } from "./useFindAndReplaceLifecycle";
+import { useStepInspectionLifecycle } from "./useStepInspectionLifecycle";
 import { useRefState } from "./useRefState";
 import { vscode } from "./vscodeApi";
 import { reportWebviewFailure } from "./WebviewErrorBoundary";
@@ -61,7 +68,6 @@ import {
   sameFilterModel,
   sameFilterRules,
   sameSortRules,
-  sessionOpenProgressHeading,
   withoutDatasetStats,
   type ApplyFilterOptions,
   type ColumnRevealRequest,
@@ -73,7 +79,6 @@ import {
   type OperationIntent,
   type PageRequestOptions,
   type PendingPageRequest,
-  type PendingStepInspection,
   type QueuedOperationIntent,
   type QueuedStepSelection,
   type ViewSortActionTarget
@@ -134,18 +139,9 @@ export function App() {
   const [draftWarnings, setDraftWarnings] = useState<string[]>([]);
   const [copiedPlanPending, storeCopiedPlanPending, copiedPlanPendingRef] = useRefState(false);
   const [keepingCopiedPlan, setKeepingCopiedPlan] = useState(false);
-  const [stepInspection, storeStepInspection, stepInspectionRef] = useRefState<StepInspectionResponse | undefined>(
-    undefined
-  );
-  const [pendingStepInspection, storePendingStepInspection, pendingStepInspectionRef] = useRefState<
-    PendingStepInspection | undefined
-  >(undefined);
-  const [stepInspectionTarget, storeStepInspectionTarget, stepInspectionTargetRef] = useRefState<
-    PendingStepInspection | undefined
-  >(undefined);
-  const [stepInspectionError, setStepInspectionError] = useState<string | undefined>();
   const [draftBefore, setDraftBefore] = useState<DiffBeforeState | undefined>();
   const [activeViewContextId, setActiveViewContextId] = useState("");
+  const isStepInspectingRef = useRef(false);
   const {
     acceptedSynchronization,
     acceptSynchronization,
@@ -224,7 +220,6 @@ export function App() {
   const importOptionsUiBusyRef = useRef(true);
   const confirmedColumnWindow = useRef<ColumnWindow>(initialColumnWindow());
   const desiredColumnWindow = useRef<ColumnWindow>(initialColumnWindow());
-  const inspectionColumnWindow = useRef<ColumnWindow>(initialColumnWindow());
   const planActionReturnFocus = useRef<HTMLButtonElement | null>(null);
 
   const restoreCleaningPlanFocus = useCallback(
@@ -324,12 +319,12 @@ export function App() {
         confirmed &&
         confirmed.viewContextId === viewContextId &&
         !isImportOptionsPending() &&
-        !stepInspectionTargetRef.current &&
+        !isStepInspectingRef.current &&
         foregroundRequest.current !== "mutation" &&
         (!pendingPage || pendingPage.viewContextId === confirmed.viewContextId)
       );
     },
-    [isImportOptionsPending, stepInspectionTargetRef]
+    [isImportOptionsPending]
   );
 
   const readConfirmedProfileView = useCallback(() => {
@@ -373,6 +368,54 @@ export function App() {
       suspended: importOptionsPending,
       viewContextId: activeViewContextId
     }
+  });
+
+  const clearEditStepIntent = useCallback(() => {
+    setQueuedOperationIntent((current) => (current?.action === "editStep" ? undefined : current));
+  }, []);
+  const reportForegroundErrorMessage = useCallback((message: string) => {
+    setForegroundError({ message });
+  }, []);
+  const closeSidePanelWithoutFocusRestore = useCallback(() => {
+    closeSidePanelState({ restoreFocus: false });
+  }, [closeSidePanelState]);
+
+  const {
+    stepInspection,
+    stepInspectionRef,
+    pendingStepInspection,
+    pendingStepInspectionRef,
+    stepInspectionTarget,
+    stepInspectionTargetRef,
+    stepInspectionError,
+    inspectionColumnWindowRef,
+    inspectionMode,
+    displayMetadata,
+    displayPage,
+    selectedInspectionStep,
+    inspectionGridViewState,
+    resetStepInspection,
+    clearStepInspection,
+    requestStepInspection,
+    handleStepInspectionCleared,
+    handleStepInspectionResult
+  } = useStepInspectionLifecycle({
+    metadata,
+    metadataRef,
+    page,
+    gridViewState,
+    pageSize,
+    initialColumnWindow: initialColumnWindow(),
+    confirmedColumnWindow,
+    foregroundRequest,
+    latestPageRequest,
+    isStepInspectingRef,
+    onClearEditStepIntent: clearEditStepIntent,
+    onSetProjectionLoading: setProjectionLoading,
+    onForegroundError: reportForegroundErrorMessage,
+    onSuspendProfiling: suspendProfiling,
+    onResumeProfiling: restartProfilingForConfirmedView,
+    onCloseSidePanelWithoutFocusRestore: closeSidePanelWithoutFocusRestore
   });
 
   useEffect(() => {
@@ -444,21 +487,6 @@ export function App() {
       restartProfilingForConfirmedView();
     },
     [confirmView, restartProfilingForConfirmedView, restoreProfileState, storeFilterModel, storeMetadata]
-  );
-
-  const clearStepInspection = useCallback(
-    (notifyHost = true, resumeProfiling = true) => {
-      setQueuedOperationIntent((current) => (current?.action === "editStep" ? undefined : current));
-      storePendingStepInspection(undefined);
-      storeStepInspection(undefined);
-      storeStepInspectionTarget(undefined);
-      inspectionColumnWindow.current = { ...confirmedColumnWindow.current };
-      setProjectionLoading(false);
-      setStepInspectionError(undefined);
-      if (notifyHost) vscode.postMessage({ kind: "clearStepInspection" });
-      if (resumeProfiling) restartProfilingForConfirmedView();
-    },
-    [restartProfilingForConfirmedView, storePendingStepInspection, storeStepInspection, storeStepInspectionTarget]
   );
 
   const requestOperationIntent = useCallback(
@@ -536,65 +564,6 @@ export function App() {
       openOperationDialog,
       stepInspectionRef,
       stepInspectionTargetRef
-    ]
-  );
-
-  const requestStepInspection = useCallback(
-    (
-      stepId: string,
-      offset = 0,
-      columnWindow = inspectionColumnWindow.current,
-      reason: PendingStepInspection["reason"] = "selection"
-    ) => {
-      const currentMetadata = metadataRef.current;
-      if (foregroundRequest.current) {
-        if (latestPageRequest.current?.reason === "projection") {
-          setForegroundError({
-            message: "Wait for the visible columns to finish loading before inspecting a cleaning step."
-          });
-        }
-        return;
-      }
-      if (!currentMetadata?.steps.some((step) => step.id === stepId)) {
-        return;
-      }
-      const previousTarget = stepInspectionTargetRef.current;
-      const requestedWindow =
-        previousTarget?.stepId !== stepId && reason === "selection" ? confirmedColumnWindow.current : columnWindow;
-      const normalizedWindow = {
-        offset: Math.max(0, Math.floor(requestedWindow.offset)),
-        limit: Math.max(1, Math.min(256, Math.floor(requestedWindow.limit)))
-      };
-      inspectionColumnWindow.current = normalizedWindow;
-      const pending: PendingStepInspection = { stepId, offset, columnWindow: normalizedWindow, reason };
-      storeStepInspectionTarget(pending);
-      storePendingStepInspection(pending);
-      setProjectionLoading(reason === "projection");
-      if (stepInspectionRef.current?.stepId !== stepId) storeStepInspection(undefined);
-      setStepInspectionError(undefined);
-      suspendProfiling();
-      closeSidePanelState({ restoreFocus: false });
-      vscode.postMessage({
-        kind: "runtimeRequest",
-        request: {
-          kind: "inspectStep",
-          stepId,
-          offset,
-          limit: pageSize,
-          columnOffset: normalizedWindow.offset,
-          columnLimit: normalizedWindow.limit
-        }
-      });
-    },
-    [
-      closeSidePanelState,
-      metadataRef,
-      stepInspectionRef,
-      stepInspectionTargetRef,
-      storePendingStepInspection,
-      storeStepInspection,
-      storeStepInspectionTarget,
-      suspendProfiling
     ]
   );
 
@@ -766,8 +735,6 @@ export function App() {
     [pageRef, restoreConfirmedViewState, restoreGridViewport]
   );
 
-  const inspectionMode = Boolean(stepInspectionTarget);
-
   const previewStep = (step: TransformStep, replaceStepId?: string) => {
     if (!supportsOperation(metadataRef.current?.capabilities, step.kind)) {
       setForegroundError({ message: "That cleaning operation is not available for the current dataframe." });
@@ -830,10 +797,7 @@ export function App() {
       resetGridViewState();
       storeCopiedPlanPending(false);
       setKeepingCopiedPlan(false);
-      storePendingStepInspection(undefined);
-      storeStepInspection(undefined);
-      storeStepInspectionTarget(undefined);
-      setStepInspectionError(undefined);
+      resetStepInspection();
       setDraftBefore(undefined);
       setDiff(undefined);
       setRemainingMissingCells(undefined);
@@ -857,7 +821,7 @@ export function App() {
       const openedWindow = columnWindowFromPage(response.metadata, response.page, initialColumnWindow());
       confirmedColumnWindow.current = openedWindow;
       desiredColumnWindow.current = openedWindow;
-      inspectionColumnWindow.current = openedWindow;
+      inspectionColumnWindowRef.current = openedWindow;
     };
     const handleMessage = (event: MessageEvent<unknown>) => {
       if (event.origin !== window.location.origin) return;
@@ -1021,55 +985,11 @@ export function App() {
         return;
       }
       if (response.kind === "stepInspectionCleared") {
-        if (stepInspectionTargetRef.current || pendingStepInspectionRef.current || stepInspectionRef.current) {
-          clearStepInspection(false, response.resumeProfiling);
-        }
+        handleStepInspectionCleared(response.resumeProfiling);
         return;
       }
       if (response.kind === "stepInspectionResult") {
-        const pending = pendingStepInspectionRef.current;
-        if (
-          !pending ||
-          pending.stepId !== response.stepId ||
-          pending.offset !== response.offset ||
-          pageSize !== response.limit ||
-          pending.columnWindow.offset !== response.columnOffset ||
-          pending.columnWindow.limit !== response.columnLimit
-        ) {
-          return;
-        }
-        storePendingStepInspection(undefined);
-        setProjectionLoading(false);
-        const result = response.response;
-        if (result.kind === "error") {
-          setStepInspectionError(result.message);
-          return;
-        }
-        if (result.kind === "cancelled") {
-          setStepInspectionError(
-            "Loading the step was cancelled. Your confirmed data is unchanged. Choose Show confirmed data, then select the step again."
-          );
-          return;
-        }
-        const currentMetadata = metadataRef.current;
-        if (
-          result.stepId !== response.stepId ||
-          result.revision !== currentMetadata?.revision ||
-          result.inputPage.offset !== response.offset ||
-          result.outputPage.offset !== response.offset
-        ) {
-          setStepInspectionError(
-            "Open Wrangler could not safely show the step. Your confirmed data is unchanged. Choose Show confirmed data, then select the step again."
-          );
-          return;
-        }
-        inspectionColumnWindow.current = columnWindowFromPage(
-          { ...currentMetadata, schema: result.outputSchema },
-          result.outputPage,
-          pending.columnWindow
-        );
-        storeStepInspection(result);
-        setStepInspectionError(undefined);
+        handleStepInspectionResult(response);
         return;
       }
       if (response.kind === "viewState") {
@@ -1491,7 +1411,7 @@ export function App() {
         confirmedColumnWindow.current = columnWindowFromPage(nextMetadata, response.page, pendingPage.columnWindow);
         if (recovery) {
           desiredColumnWindow.current = confirmedColumnWindow.current;
-          inspectionColumnWindow.current = confirmedColumnWindow.current;
+          inspectionColumnWindowRef.current = confirmedColumnWindow.current;
           installPresentation(recovery.presentation);
           if (recoveredViewState) restoreHostGridViewState(recoveredViewState);
         }
@@ -1540,7 +1460,7 @@ export function App() {
         const mutationWindow = columnWindowFromPage(nextMetadata, response.page, desiredColumnWindow.current);
         confirmedColumnWindow.current = mutationWindow;
         desiredColumnWindow.current = mutationWindow;
-        inspectionColumnWindow.current = mutationWindow;
+        inspectionColumnWindowRef.current = mutationWindow;
         if (response.kind === "stepPreview") {
           const addedColumnName = response.diff.addedColumns[0];
           const addedColumn = nextMetadata.schema.find((column) => column.name === addedColumnName);
@@ -1623,12 +1543,14 @@ export function App() {
     failedPageRequestRef,
     goToColumnRequestRef,
     gridViewStateRef,
+    handleStepInspectionCleared,
+    handleStepInspectionResult,
+    inspectionColumnWindowRef,
     isImportOptionsPending,
     isModeChangePending,
     metadataRef,
     nextViewRequestId,
     openSidePanel,
-    pendingStepInspectionRef,
     closeEditingDialog,
     reconcileSidePanelAvailability,
     requestFindRef,
@@ -1639,6 +1561,7 @@ export function App() {
     requestStatsForConfirmedView,
     resetConfirmedFilterHistory,
     resetGridViewState,
+    resetStepInspection,
     restoreHostGridViewState,
     settleModeChange,
     restartProfilingAfterMutation,
@@ -1660,9 +1583,6 @@ export function App() {
     setImportOptionsRequestPending,
     storeMetadata,
     storePage,
-    storePendingStepInspection,
-    storeStepInspection,
-    storeStepInspectionTarget,
     updateImportOptionsPending
   ]);
 
@@ -1764,33 +1684,6 @@ export function App() {
     requestStepInspection
   ]);
 
-  const displayMetadata = useMemo<SessionMetadata | undefined>(() => {
-    if (!metadata || !stepInspection) return metadata;
-    const shape = { rows: stepInspection.outputPage.totalRows, columns: stepInspection.outputSchema.length };
-    return {
-      ...metadata,
-      shape,
-      filteredShape: shape,
-      schema: stepInspection.outputSchema,
-      ...(metadata.backend === "pandas" ? { rowAxis: stepInspection.outputRowAxis } : {})
-    };
-  }, [metadata, stepInspection]);
-  const displayPage = inspectionMode
-    ? pendingStepInspection?.reason === "selection" || pendingStepInspection?.reason === "row"
-      ? undefined
-      : stepInspection?.outputPage
-    : page;
-  const selectedInspectionStep = metadata?.steps.find((step) => step.id === stepInspectionTarget?.stepId);
-  const inspectionGridViewState = useMemo<GridViewState>(() => {
-    const columnIds = new Set(stepInspection?.outputSchema.map((column) => column.id) ?? []);
-    return {
-      columnWidths: new Map([...gridViewState.columnWidths].filter(([columnId]) => columnIds.has(columnId))),
-      viewport: {
-        firstVisibleRow: stepInspection?.outputPage.offset ?? stepInspectionTarget?.offset ?? 0,
-        scrollLeft: gridViewState.viewport.scrollLeft
-      }
-    };
-  }, [gridViewState.columnWidths, gridViewState.viewport.scrollLeft, stepInspection, stepInspectionTarget]);
   const snapshotMode = metadata?.source.kind === "notebookOutput";
   const filterSupported = metadata ? supportsViewingCapability(metadata.capabilities, "filter") : true;
   const sortSupported = metadata ? supportsViewingCapability(metadata.capabilities, "sort") : true;
@@ -1889,7 +1782,7 @@ export function App() {
         currentInspection.outputSchema.length,
         webviewConfig.fetchColumnBlockSize
       );
-      inspectionColumnWindow.current = window;
+      inspectionColumnWindowRef.current = window;
       if (pageCoversColumnWindow(inspectionMetadata, currentInspection.outputPage, window)) return;
       const pending = pendingStepInspectionRef.current;
       if (pending) return;
@@ -2336,33 +2229,21 @@ export function App() {
         >
           <section className="gridShell">
             {foregroundError && !foregroundError.form && (
-              <div className="errorBanner" role="alert">
-                <span>{foregroundError.message}</span>
-                {installDependencyAction}
-                {runtimeDependencyInstallPending && (
-                  <span role="status" aria-live="polite">
-                    Package setup in progress. Confirm installation in the editor if prompted.
-                  </span>
-                )}
-                {foregroundError.code === "pyspark_connect_state_lost" &&
+              <ForegroundErrorBanner
+                message={foregroundError.message}
+                code={foregroundError.code}
+                installDependencyAction={installDependencyAction}
+                runtimeDependencyInstallPending={runtimeDependencyInstallPending}
+                canReconnectLiveSession={Boolean(
+                  foregroundError.code === "pyspark_connect_state_lost" &&
                   metadata?.backend === "pyspark" &&
-                  metadata.source.kind === "notebookVariable" && (
-                    <button
-                      type="button"
-                      className="secondaryButton"
-                      disabled={liveSessionReconnectPending}
-                      aria-busy={liveSessionReconnectPending || undefined}
-                      onClick={reconnectLiveSession}
-                    >
-                      {liveSessionReconnectPending ? "Reconnecting…" : "Reconnect"}
-                    </button>
-                  )}
-                {failedPageRequest && foregroundError.code !== "pyspark_connect_state_lost" && (
-                  <button type="button" className="secondaryButton" onClick={retryFailedPage}>
-                    Retry page
-                  </button>
+                  metadata.source.kind === "notebookVariable"
                 )}
-              </div>
+                liveSessionReconnectPending={liveSessionReconnectPending}
+                canRetryFailedPage={Boolean(failedPageRequest)}
+                onReconnectLiveSession={reconnectLiveSession}
+                onRetryFailedPage={retryFailedPage}
+              />
             )}
             {backgroundDiagnosticMessages.length > 0 && (
               <div className="errorBanner" role="status" aria-label="Profiling diagnostics">
@@ -2406,7 +2287,7 @@ export function App() {
                 onProfileValueModeChange={sidePanelOpen ? undefined : setProfileValueMode}
                 onPage={(offset) => {
                   const stepId = stepInspectionTarget?.stepId;
-                  if (stepId) requestStepInspection(stepId, offset, inspectionColumnWindow.current, "row");
+                  if (stepId) requestStepInspection(stepId, offset, inspectionColumnWindowRef.current, "row");
                   else
                     requestPage(offset, filterModelRef.current, {
                       columnWindow: desiredColumnWindow.current,
@@ -2505,123 +2386,63 @@ export function App() {
                 onViewStateChange={inspectionMode || importOptionsPending ? () => undefined : publishGridViewState}
               />
             ) : (
-              <div
-                className={`emptyState${sessionOpenProgress ? " sessionOpenStatus" : ""}`}
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-              >
-                {inspectionMode ? (
-                  "Loading selected-step inspection…"
-                ) : sessionOpenProgress ? (
-                  <>
-                    <strong>{sessionOpenProgressHeading(sessionOpenProgress)}</strong>
-                    {sessionOpenProgress === "preparingSparkView" && (
-                      <p>
-                        Loading the first page without counting every row… The exact total appears after the last page.
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  "Opening session…"
-                )}
-              </div>
+              <SessionEmptyState inspectionMode={inspectionMode} sessionOpenProgress={sessionOpenProgress} />
             )}
           </section>
           {sidePanelOpen && !inspectionMode && (profileSupported || filterPanelSupported) && (
-            <aside id="openwrangler-insights-panel" className="sidebar" aria-label={sidePanelLabel}>
-              <div className="drawerHeader">
-                <strong>{profileSupported ? "Column profiles" : filterPanelLabel}</strong>
-                <button
-                  type="button"
-                  className="iconButton codicon codicon-close"
-                  aria-label="Close panel"
-                  onClick={closeSidePanel}
-                />
-              </div>
-              <SummaryPanel
-                metadata={metadata}
-                summaries={summaries}
-                statsPending={datasetStatsPending}
-                statsError={backgroundDiagnostics.get("stats")?.message}
-                onRequestStats={() => requestStatsForConfirmedView()}
-                statsRequestDisabled={loading || projectionLoading || mutationPending || importOptionsPending}
-                schemaById={schemaById}
-                selectedColumnId={selectedSummaryColumnId}
-                activeView={summaryPanelView}
-                profileSupported={profileSupported}
-                filtersSupported={filterPanelSupported}
-                viewFiltersSupported={filterSupported}
-                filtersDisabled={mutationPending || importOptionsPending}
-                filtersLabel={filterPanelLabel}
-                filterModel={filterModel}
-                profileValueMode={profileValueMode}
-                onSelectView={selectSummaryPanelView}
-                onProfileValueModeChange={setProfileValueMode}
-                onShowMoreValues={
-                  filterSupported && columnValuesSupported && !mutationPending && !importOptionsPending
-                    ? (column) => {
-                        setFilterPanelTarget((current) => ({ column, openKey: current.openKey + 1 }));
-                        selectSidePanelView("filters");
-                        requestValues(column);
-                      }
-                    : undefined
-                }
-                onApplyFilterModel={applyFilters}
-              />
-              {summaryPanelView === "filters" && (
-                <div
-                  id={summaryPanelId("filters")}
-                  className="filtersViewContent"
-                  role="tabpanel"
-                  aria-labelledby={summaryTabId("filters")}
-                >
-                  <FilterPanel
-                    key={JSON.stringify([metadata?.sessionId, filterPanelTarget.openKey])}
-                    metadata={metadata}
-                    model={filterModel}
-                    failedSort={failedPageRequest?.changesView ? failedPageRequest.model.sort : undefined}
-                    values={columnValues}
-                    canSearchValues={
-                      activeViewContextId !== "" &&
-                      (pageRequestLifecycle.pendingViewContextId === undefined ||
-                        pageRequestLifecycle.pendingViewContextId === activeViewContextId)
+            <AppInsightsDrawer
+              metadata={metadata}
+              summaries={summaries}
+              datasetStatsPending={datasetStatsPending}
+              statsError={backgroundDiagnostics.get("stats")?.message}
+              statsRequestDisabled={loading || projectionLoading || mutationPending || importOptionsPending}
+              schemaById={schemaById}
+              selectedSummaryColumnId={selectedSummaryColumnId}
+              summaryPanelView={summaryPanelView}
+              profileSupported={profileSupported}
+              filterPanelSupported={filterPanelSupported}
+              filterSupported={filterSupported}
+              sortSupported={sortSupported}
+              columnValuesSupported={columnValuesSupported}
+              filterPanelLabel={filterPanelLabel}
+              sidePanelLabel={sidePanelLabel}
+              filterModel={filterModel}
+              failedSort={failedPageRequest?.changesView ? failedPageRequest.model.sort : undefined}
+              columnValues={columnValues}
+              canSearchValues={
+                activeViewContextId !== "" &&
+                (pageRequestLifecycle.pendingViewContextId === undefined ||
+                  pageRequestLifecycle.pendingViewContextId === activeViewContextId)
+              }
+              filterPanelTarget={filterPanelTarget}
+              defaultAdvancedFilter={webviewConfig.filterMode === "advanced"}
+              filtersDisabled={mutationPending || importOptionsPending}
+              profileValueMode={profileValueMode}
+              onClose={closeSidePanel}
+              onRequestStats={() => requestStatsForConfirmedView()}
+              onSelectView={selectSummaryPanelView}
+              onProfileValueModeChange={setProfileValueMode}
+              onShowMoreValues={
+                filterSupported && columnValuesSupported && !mutationPending && !importOptionsPending
+                  ? (column) => {
+                      setFilterPanelTarget((current) => ({ column, openKey: current.openKey + 1 }));
+                      selectSidePanelView("filters");
+                      requestValues(column);
                     }
-                    columnRequest={filterPanelTarget}
-                    defaultAdvanced={webviewConfig.filterMode === "advanced"}
-                    disabled={mutationPending || importOptionsPending}
-                    filterSupported={filterSupported}
-                    sortSupported={sortSupported}
-                    columnValuesSupported={columnValuesSupported}
-                    onApply={applyFilters}
-                    onRequestValues={requestValues}
-                  />
-                </div>
-              )}
-            </aside>
+                  : undefined
+              }
+              onApplyFilterModel={applyFilters}
+              onRequestValues={requestValues}
+            />
           )}
         </section>
       </div>
-      {sessionModeChangePending && (
-        <span className="sessionModeChangeStatus" role="status" aria-live="polite" aria-atomic="true">
-          Opening {sessionModeChangeTarget === "viewing" ? "Viewing" : "Editing"} mode…
-        </span>
-      )}
-      {importActivity && !sessionModeChangePending && (
-        <div className="sessionModeChangeStatus importActivityStatus">
-          <span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />
-          <span role="status" aria-live="polite" aria-atomic="true">
-            {importActivity.activity}
-          </span>
-          <button
-            type="button"
-            className="toolbarButton"
-            onClick={() => vscode.postMessage({ kind: "cancelImportChange" })}
-          >
-            Cancel
-          </button>
-        </div>
-      )}
+      <SessionActivityOverlay
+        sessionModeChangePending={sessionModeChangePending}
+        sessionModeChangeTarget={sessionModeChangeTarget}
+        importActivity={importActivity}
+        onCancelImportChange={() => vscode.postMessage({ kind: "cancelImportChange" })}
+      />
       {metadata && operationDialog && (
         <OperationBuilder
           key={`${operationDialog.kind ?? "none"}:${operationDialog.editingStep?.id ?? "new"}`}
