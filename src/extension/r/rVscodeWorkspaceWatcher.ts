@@ -5,6 +5,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { RDataframeFlavor } from "./rFrameContract";
 import type { RProcessVariableDescriptor, RProcessVariableDiscovery } from "./rProcessTransport";
+import { isRecord } from "../../shared/runtimeGuards";
 
 const REQUEST_MAX_BYTES = 64 * 1_024;
 const WORKSPACE_MAX_BYTES = 4 * 1_024 * 1_024;
@@ -662,10 +663,6 @@ function sameIdentity(left: BigIntStats, right: BigIntStats): boolean {
 
 function discoverySignature(discovery: RProcessVariableDiscovery): string {
   return JSON.stringify(discovery);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isAbsolutePath(value: unknown): value is string {

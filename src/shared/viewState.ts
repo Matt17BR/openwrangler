@@ -1,4 +1,5 @@
 import type { FilterModel } from "./filterModel";
+import { hasExactKeys, isRecord } from "./runtimeGuards";
 
 export interface GridViewportState {
   firstVisibleRow: number;
@@ -152,21 +153,5 @@ function isBoundedPosition(value: unknown, integer: boolean): value is number {
     value >= 0 &&
     value <= Number.MAX_SAFE_INTEGER &&
     (!integer || Number.isSafeInteger(value))
-  );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional]);
-  return (
-    required.every((key) => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every((key) => allowed.has(key))
   );
 }
