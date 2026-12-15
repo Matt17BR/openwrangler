@@ -1070,6 +1070,8 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
     await Promise.all([
       access(path.join(runtimeRoot, "frame_contract.R"), fsConstants.R_OK),
       access(path.join(runtimeRoot, "kernel_exports.R"), fsConstants.R_OK),
+      access(path.join(runtimeRoot, "kernel_file_io.R"), fsConstants.R_OK),
+      access(path.join(runtimeRoot, "kernel_codegen.R"), fsConstants.R_OK),
       access(path.join(runtimeRoot, "kernel_agent.R"), fsConstants.R_OK),
       access(processAgent, fsConstants.R_OK),
       ...(process.platform === "win32"
