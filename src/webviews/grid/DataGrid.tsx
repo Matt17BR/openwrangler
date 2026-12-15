@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import type {
-  CellValue,
   ColumnFilter,
   ColumnSchema,
   ColumnSummary,
@@ -14,12 +13,7 @@ import type {
 import { cellMatchesFind } from "../../shared/find";
 import { liveGridLogicalRowExtent, liveGridPageHasMore, sourceDisplayLabel } from "../../shared/protocol";
 import type { SortDirection, SortRule } from "../../shared/filterModel";
-import {
-  countViewColumnNames,
-  supportsTypedViewComparison,
-  viewCellSelectionFilter,
-  viewColumnNameUnavailableReason
-} from "../../shared/filterModel";
+import { countViewColumnNames } from "../../shared/filterModel";
 import { setGridColumnWidth, type GridViewState } from "../../shared/viewState";
 import {
   createRowScrollModel,
@@ -28,9 +22,10 @@ import {
   type RowScrollModel,
   scrollTopForLogicalRow
 } from "./rowScrollModel";
-import { GridClipboardControls, useGridClipboard } from "./GridClipboardControls";
-import { GoToRow } from "./GoToRow";
+import { useGridClipboard } from "./GridClipboardControls";
 import { FindBar } from "./FindBar";
+import { GridDataCell, gridCellControlTarget } from "./GridDataCell";
+import { GridColumnChangesBanner, GridStatusBar } from "./GridStatusBar";
 import {
   isFindableColumn,
   useGridFind,
@@ -129,7 +124,6 @@ interface ScrollInputs {
 }
 
 const scrollQuantizationTolerance = 1;
-const maximumRenderedCellCharacters = 4_096;
 const gridSelectionInstructions =
   "Drag across cells or use Shift+click or Shift+Arrow to select a rectangular range. Select a column header or press Ctrl/Cmd+Space on it to prepare the whole filtered and sorted column for copying. Ctrl/Cmd+click starts a new selection; non-contiguous selections are not supported.";
 const defaultViewState: GridViewState = { columnWidths: new Map(), viewport: { firstVisibleRow: 0, scrollLeft: 0 } };
@@ -1154,35 +1148,7 @@ export function DataGrid({
         </div>
       )}
 
-      {diffPresentation && (diffPresentation.addedColumns.length > 0 || diffPresentation.removedColumns.length > 0) && (
-        <section className="gridColumnChanges" aria-label="Column changes">
-          <strong>Column changes</strong>
-          <ul>
-            {diffPresentation.addedColumns.map((column, index) => (
-              <li
-                key={`added-${column.name}-${index}`}
-                className="gridColumnChange"
-                data-diff-state="added"
-                aria-label={`Added column ${column.name}${column.rawType ? `, type ${column.rawType}` : ""}`}
-              >
-                <span className="codicon codicon-add" aria-hidden="true" />
-                <span>Added: {column.name}</span>
-              </li>
-            ))}
-            {diffPresentation.removedColumns.map((column, index) => (
-              <li
-                key={`removed-${column.name}-${index}`}
-                className="gridColumnChange"
-                data-diff-state="removed"
-                aria-label={`Removed column ${column.name}${column.rawType ? `, previous type ${column.rawType}` : ""}`}
-              >
-                <span className="codicon codicon-remove" aria-hidden="true" />
-                <span>Removed: {column.name}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <GridColumnChangesBanner diffPresentation={diffPresentation} />
 
       <div className="tableScroller" ref={scrollerRef} data-testid="data-grid-scroller">
         <table
@@ -1320,272 +1286,48 @@ export function DataGrid({
                       (findHighlight.columnId === undefined || findHighlight.columnId === column.id) &&
                       cellMatchesFind(cell, column.type, findHighlight));
                   const diffCell = diffPresentation?.cell(row.id, column.id);
-                  const changedCell = diffCell?.state === "changed";
-                  const addedColumn = diffPresentation?.addedColumnIds.has(column.id) ?? false;
-                  const displayCell = gridCellPresentation(cell);
-                  const renderedCell = boundedGridText(displayCell.text);
-                  const accessibleLabel =
-                    diffCell?.accessibilityLabel ??
-                    (cellUnavailable ? `Loading ${column.name}, row ${row.rowNumber + 1}` : undefined);
-                  const columnNameUnavailableReason = viewColumnNameUnavailableReason(
-                    column.name,
-                    viewColumnNameCounts.get(column.name) ?? 0
-                  );
-                  const cellFilterUnavailableReason = viewControlsDisabled
-                    ? viewControlsDisabledReason
-                    : filterControlsDisabled
-                      ? filterControlsDisabledReason
-                      : columnNameUnavailableReason
-                        ? columnNameUnavailableReason
-                        : projecting || cellUnavailable
-                          ? "Wait for this cell to finish loading before filtering by value."
-                          : !cell || !supportsTypedViewComparison(column.type)
-                            ? `Filtering by individual ${column.rawType} values is unavailable.`
-                            : onApplyCellFilter === undefined
-                              ? "Filtering by individual cell values is unavailable for this dataframe."
-                              : undefined;
                   const cellMenuOpen =
                     cellFilterMenuTarget?.row === row.rowNumber && cellFilterMenuTarget.columnId === column.id;
                   const cellMenuOpensAbove =
                     row.rowNumber >=
                     viewport.firstVisibleRow + Math.max(2, Math.floor(viewport.height / gridRowHeight) - 4);
-                  const cellMenuId = `cell-filter-menu-${row.rowNumber}-${column.position}`;
-                  const closeCellMenu = (restoreFocus = false) =>
-                    cellActionMenu.close(cellFilterMenuTarget, restoreFocus);
-                  const openCellMenu = (clipboardSelection?: "column" | "range") => {
-                    reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
-                    const target = { row: row.rowNumber, column: column.position };
-                    if (!clipboardSelection) {
-                      setFocusedCell(target);
-                      gridClipboard.resetSelection(target);
-                    }
-                    cellActionMenu.open({
-                      ...target,
-                      columnId: column.id,
-                      clipboardSelection,
-                      returnFocus: clipboardSelection === "range" ? focusedCell : target,
-                      selectionGeneration: gridClipboard.getSelectionGeneration()
-                    });
-                  };
-                  const copySelection = async () => {
-                    const operation = cellActionMenu.beginOperation(
-                      cellFilterMenuTarget,
-                      gridClipboard.getSelectionGeneration()
-                    );
-                    if (!operation || operation.owner.row !== row.rowNumber || operation.owner.columnId !== column.id) {
-                      return;
-                    }
-                    const completed =
-                      operation.owner.clipboardSelection === "column"
-                        ? await gridClipboard.copyColumn(operation.ownsResult)
-                        : await gridClipboard.copy("range", operation.ownsResult);
-                    if (completed) cellActionMenu.completeOperation(operation, true);
-                  };
-                  const filterAction = (action: "include" | "exclude") => {
-                    if (cellFilterUnavailableReason || !cell || !onApplyCellFilter) return;
-                    closeCellMenu(true);
-                    onApplyCellFilter(viewCellSelectionFilter(column, cell, action));
-                  };
                   return (
-                    <td
+                    <GridDataCell
                       key={`${row.id}-${column.id}`}
-                      data-grid-row={row.rowNumber}
-                      data-grid-column={column.position}
-                      aria-colindex={column.position + 2}
-                      aria-selected={clipboardSelected}
-                      aria-label={accessibleLabel ?? displayCell.accessibilityLabel ?? renderedCell ?? ""}
-                      data-diff-state={changedCell ? "changed" : addedColumn ? "added" : undefined}
-                      data-clipboard-selected={clipboardSelected ? "true" : undefined}
-                      data-find-match={findCurrent ? "current" : findMatch ? "match" : undefined}
-                      tabIndex={rovingRow === row.rowNumber && rovingColumn === column.position ? 0 : -1}
-                      className={[
-                        "gridCell",
-                        cell?.isNull || cell?.isNaN ? "missingCell" : "",
-                        viewState.selectedColumnId === column.id ? "selectedColumn" : "",
-                        clipboardSelected ? "gridClipboardSelected" : "",
-                        changedCell ? "diffChangedCell" : "",
-                        addedColumn ? "diffAddedColumn" : "",
-                        findCurrent ? "findCurrentMatch" : findMatch ? "findMatch" : "",
-                        cellMenuOpen ? "cellFilterMenuOpen" : ""
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      title={accessibleLabel ?? displayCell.title ?? renderedCell}
-                      onFocus={(event) => {
-                        if (event.target !== event.currentTarget) return;
-                        const pointerFocusRequest = pointerSelectionFocusRequest.current;
-                        const preserveClipboardSelection =
-                          pointerDragIsActive() ||
-                          (pointerFocusRequest?.row === row.rowNumber &&
-                            pointerFocusRequest.column === column.position);
-                        focusRequested.current = false;
-                        pointerSelectionFocusRequest.current = undefined;
-                        setFocusedCell({ row: row.rowNumber, column: column.position });
-                        if (!preserveClipboardSelection) {
-                          gridClipboard.focusCell({ row: row.rowNumber, column: column.position });
-                        }
-                        reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
-                      }}
-                      onPointerDown={(event) => {
-                        if (event.button === 2 && clipboardMenuSelection) {
-                          event.preventDefault();
-                          return;
-                        }
-                        if (event.button !== 0 || gridCellControlTarget(event.target, event.currentTarget)) return;
-                        dismissCellActionMenu();
-                        cancelPointerDrag(undefined, false);
-                        pointerSelectionFocusRequest.current = undefined;
-                        const start = { row: row.rowNumber, column: column.position };
-                        const modifierStartsNewSelection = event.ctrlKey || event.metaKey;
-                        gridClipboard.selectCell(start, event.shiftKey && !modifierStartsNewSelection);
-                        setFocusedCell(start);
-                        reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
-                        if (event.pointerType === "touch") return;
-
-                        beginPointerDrag(event, start, {
-                          columnCount: metadata.schema.length,
-                          rowCount: logicalRowExtent,
-                          onMove: (coordinate) => {
-                            gridClipboard.selectCell(coordinate, true);
-                            setFocusedCell(coordinate);
-                            const selectedColumnId = metadata.schema[coordinate.column]?.id;
-                            if (selectedColumnId) {
-                              reportViewState({ ...viewStateRef.current, selectedColumnId });
-                            }
-                          }
-                        });
-                      }}
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        openCellMenu(clipboardMenuSelection);
-                      }}
-                      onKeyDown={(event) => {
-                        if (
-                          event.target === event.currentTarget &&
-                          (event.ctrlKey || event.metaKey) &&
-                          event.key.toLowerCase() === "c"
-                        ) {
-                          event.preventDefault();
-                          if (gridClipboard.isColumnSelected(column.id)) void gridClipboard.copyColumn();
-                          else void gridClipboard.copy("range");
-                          return;
-                        }
-                        if (
-                          event.target === event.currentTarget &&
-                          (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))
-                        ) {
-                          event.preventDefault();
-                          openCellMenu(clipboardMenuSelection);
-                          return;
-                        }
-                        if (event.target !== event.currentTarget) return;
-                        navigateGrid(event, row.rowNumber, column.position, metadata.schema.length, logicalRowExtent);
-                      }}
-                    >
-                      <span className="gridCellText" title={displayCell.title ?? renderedCell}>
-                        {renderedCell}
-                      </span>
-                      <button
-                        type="button"
-                        className="cellFilterButton codicon codicon-filter"
-                        tabIndex={-1}
-                        aria-label={`Filter ${column.name} by this cell`}
-                        aria-haspopup="menu"
-                        aria-expanded={cellMenuOpen}
-                        aria-controls={cellMenuOpen ? cellMenuId : undefined}
-                        title={cellFilterUnavailableReason ?? `Filter ${column.name} by this cell`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          if (cellMenuOpen) closeCellMenu(true);
-                          else openCellMenu();
-                        }}
-                      />
-                      {cellMenuOpen && (
-                        <div
-                          id={cellMenuId}
-                          className={`cellFilterMenuPopup${cellMenuOpensAbove ? " openAbove" : ""}`}
-                          role="menu"
-                          tabIndex={-1}
-                          aria-label={
-                            cellFilterMenuTarget?.clipboardSelection === "range"
-                              ? `Cell and range actions for ${column.name}`
-                              : cellFilterMenuTarget?.clipboardSelection === "column"
-                                ? `Cell and column actions for ${column.name}`
-                                : `Filter ${column.name} by this cell`
-                          }
-                          onKeyDown={(event) => {
-                            if (event.key === "Escape") {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              closeCellMenu(true);
-                              return;
-                            }
-                            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-                            const actions = [
-                              ...event.currentTarget.querySelectorAll<HTMLButtonElement>("button")
-                            ].filter((button) => !button.disabled);
-                            if (actions.length === 0) return;
-                            const current = actions.indexOf(document.activeElement as HTMLButtonElement);
-                            const next =
-                              event.key === "Home"
-                                ? 0
-                                : event.key === "End"
-                                  ? actions.length - 1
-                                  : event.key === "ArrowDown"
-                                    ? (current + 1) % actions.length
-                                    : (current - 1 + actions.length) % actions.length;
-                            event.preventDefault();
-                            event.stopPropagation();
-                            actions[next]?.focus({ preventScroll: true });
-                          }}
-                        >
-                          {cellFilterUnavailableReason && (
-                            <span className="cellFilterMenuNotice">{cellFilterUnavailableReason}</span>
-                          )}
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={cellFilterUnavailableReason !== undefined}
-                            title={cellFilterUnavailableReason}
-                            onClick={() => filterAction("include")}
-                          >
-                            {cellFilterActionLabel(cell, "include")}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={cellFilterUnavailableReason !== undefined}
-                            title={cellFilterUnavailableReason}
-                            onClick={() => filterAction("exclude")}
-                          >
-                            {cellFilterActionLabel(cell, "exclude")}
-                          </button>
-                          {cellFilterMenuTarget?.clipboardSelection && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={
-                                cellFilterMenuTarget.clipboardSelection === "column"
-                                  ? gridClipboard.columnCopyAction(column).disabled
-                                  : !gridClipboard.results.range.ok
-                              }
-                              title={
-                                cellFilterMenuTarget.clipboardSelection === "column"
-                                  ? gridClipboard.columnCopyAction(column).title
-                                  : gridClipboard.results.range.ok
-                                    ? "Copy selected cells"
-                                    : gridClipboard.results.range.reason
-                              }
-                              onClick={() => void copySelection()}
-                            >
-                              {cellFilterMenuTarget.clipboardSelection === "column"
-                                ? gridClipboard.columnCopyAction(column).menuLabel
-                                : "Copy selection"}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
+                      rowId={row.id}
+                      rowNumber={row.rowNumber}
+                      column={column}
+                      cell={cell}
+                      cellUnavailable={cellUnavailable}
+                      selectedColumn={viewState.selectedColumnId === column.id}
+                      clipboardSelected={clipboardSelected}
+                      clipboardMenuSelection={clipboardMenuSelection}
+                      findCurrent={findCurrent}
+                      findMatch={findMatch}
+                      changedCell={diffCell?.state === "changed"}
+                      addedColumn={diffPresentation?.addedColumnIds.has(column.id) ?? false}
+                      diffAccessibilityLabel={diffCell?.accessibilityLabel}
+                      rovingTabIndex={rovingRow === row.rowNumber && rovingColumn === column.position}
+                      viewColumnNameCount={viewColumnNameCounts.get(column.name) ?? 0}
+                      viewControlsDisabled={viewControlsDisabled}
+                      viewControlsDisabledReason={viewControlsDisabledReason}
+                      filterControlsDisabled={filterControlsDisabled}
+                      filterControlsDisabledReason={filterControlsDisabledReason}
+                      projecting={projecting}
+                      cellMenuOpen={cellMenuOpen}
+                      cellMenuOpensAbove={cellMenuOpensAbove}
+                      focusedCell={focusedCell}
+                      gridClipboard={gridClipboard}
+                      cellActionMenu={cellActionMenu}
+                      onApplyCellFilter={onApplyCellFilter}
+                      onCellFocus={handleCellFocus}
+                      onCellPointerDown={handleCellPointerDown}
+                      onCellKeyDown={handleCellKeyDown}
+                      onSelectColumnId={(columnId) =>
+                        reportViewState({ ...viewStateRef.current, selectedColumnId: columnId })
+                      }
+                      onSetFocusedCell={setFocusedCell}
+                    />
                   );
                 })}
                 {rightSpacerWidth > 0 && <td className="virtualSpacer" aria-hidden="true" />}
@@ -1599,77 +1341,83 @@ export function DataGrid({
           </tbody>
         </table>
       </div>
-      <div className="gridStatusBar">
-        <button
-          type="button"
-          className="gridNavigationButton"
-          aria-label="Previous block"
-          disabled={busy || page.offset === 0}
-          onClick={() => goToPage(page.offset - pageSize)}
-        >
-          <span className="codicon codicon-chevron-left" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="gridNavigationButton"
-          aria-label="Next block"
-          disabled={busy || !hasMoreRows}
-          onClick={() => goToPage(page.offset + pageSize)}
-        >
-          <span className="codicon codicon-chevron-right" aria-hidden="true" />
-        </button>
-        <span className="gridRowLocator">
-          <span
-            className="visibleRowsStatus"
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-            aria-label="Loaded rows"
-            onClick={() => {
-              if (addressableRowCount > 0) setGoToRowOpen(true);
-            }}
-          >
-            {page.totalRows === 0
-              ? "No rows"
-              : page.totalRows === null
-                ? `Rows ${(page.offset + 1).toLocaleString()} to ${(
-                    page.offset + page.rows.length
-                  ).toLocaleString()} · total appears after the last page`
-                : `Rows ${(page.offset + 1).toLocaleString()} to ${Math.min(
-                    page.offset + page.rows.length,
-                    page.totalRows
-                  ).toLocaleString()} of ${page.totalRows.toLocaleString()}`}
-          </span>
-          <span className="gridRowActions">
-            {onFindCells && (
-              <button
-                type="button"
-                className="gridNavigationButton"
-                aria-label="Find"
-                aria-keyshortcuts="Control+F"
-                title="Find (Ctrl+F)"
-                onClick={() => find.request("open")}
-              >
-                <span className="codicon codicon-search" aria-hidden="true" />
-              </button>
-            )}
-            <GoToRow
-              rowCount={addressableRowCount}
-              open={goToRowOpen}
-              busy={busy}
-              onOpenChange={setGoToRowOpen}
-              onGoToRow={goToRow}
-            />
-          </span>
-        </span>
-        <span id={gridSelectionInstructionsId} className="gridClipboardAnnouncement">
-          {gridSelectionInstructions}
-        </span>
-        <GridClipboardControls controller={gridClipboard} />
-        {headerProfileControls}
-      </div>
+      <GridStatusBar
+        page={page}
+        pageSize={pageSize}
+        busy={busy}
+        hasMoreRows={hasMoreRows}
+        addressableRowCount={addressableRowCount}
+        goToRowOpen={goToRowOpen}
+        onGoToRowOpenChange={setGoToRowOpen}
+        onGoToPage={goToPage}
+        onGoToRow={goToRow}
+        showFindButton={Boolean(onFindCells)}
+        onOpenFind={() => find.request("open")}
+        gridSelectionInstructionsId={gridSelectionInstructionsId}
+        gridSelectionInstructions={gridSelectionInstructions}
+        gridClipboard={gridClipboard}
+        headerProfileControls={headerProfileControls}
+      />
     </div>
   );
+
+  function handleCellFocus(rowNumber: number, columnPosition: number, columnId: string): void {
+    const pointerFocusRequest = pointerSelectionFocusRequest.current;
+    const preserveClipboardSelection =
+      pointerDragIsActive() ||
+      (pointerFocusRequest?.row === rowNumber && pointerFocusRequest.column === columnPosition);
+    focusRequested.current = false;
+    pointerSelectionFocusRequest.current = undefined;
+    setFocusedCell({ row: rowNumber, column: columnPosition });
+    if (!preserveClipboardSelection) {
+      gridClipboard.focusCell({ row: rowNumber, column: columnPosition });
+    }
+    reportViewState({ ...viewStateRef.current, selectedColumnId: columnId });
+  }
+
+  function handleCellPointerDown(
+    event: ReactPointerEvent<HTMLTableCellElement>,
+    rowNumber: number,
+    columnPosition: number,
+    columnId: string,
+    clipboardMenuSelection: "column" | "range" | undefined
+  ): void {
+    if (event.button === 2 && clipboardMenuSelection) {
+      event.preventDefault();
+      return;
+    }
+    if (event.button !== 0 || gridCellControlTarget(event.target, event.currentTarget)) return;
+    dismissCellActionMenu();
+    cancelPointerDrag(undefined, false);
+    pointerSelectionFocusRequest.current = undefined;
+    const start = { row: rowNumber, column: columnPosition };
+    const modifierStartsNewSelection = event.ctrlKey || event.metaKey;
+    gridClipboard.selectCell(start, event.shiftKey && !modifierStartsNewSelection);
+    setFocusedCell(start);
+    reportViewState({ ...viewStateRef.current, selectedColumnId: columnId });
+    if (event.pointerType === "touch") return;
+
+    beginPointerDrag(event, start, {
+      columnCount: metadata.schema.length,
+      rowCount: logicalRowExtent,
+      onMove: (coordinate) => {
+        gridClipboard.selectCell(coordinate, true);
+        setFocusedCell(coordinate);
+        const selectedColumnId = metadata.schema[coordinate.column]?.id;
+        if (selectedColumnId) {
+          reportViewState({ ...viewStateRef.current, selectedColumnId });
+        }
+      }
+    });
+  }
+
+  function handleCellKeyDown(
+    event: ReactKeyboardEvent<HTMLTableCellElement>,
+    rowNumber: number,
+    columnPosition: number
+  ): void {
+    navigateGrid(event, rowNumber, columnPosition, metadata.schema.length, logicalRowExtent);
+  }
 
   function navigateGrid(
     event: ReactKeyboardEvent<HTMLTableCellElement>,
@@ -1741,53 +1489,6 @@ export function DataGrid({
     });
     if (block !== page.offset) goToPage(nextRow, true);
   }
-}
-
-function boundedGridText(value: string | undefined): string | undefined {
-  if (value === undefined || value.length <= maximumRenderedCellCharacters) return value;
-  let end = maximumRenderedCellCharacters;
-  const finalCodeUnit = value.charCodeAt(end - 1);
-  if (finalCodeUnit >= 0xd800 && finalCodeUnit <= 0xdbff) end -= 1;
-  return `${value.slice(0, end)}…`;
-}
-
-const maximumGridNumberSignificantDigits = 12;
-
-function gridCellPresentation(cell: CellValue | undefined): {
-  text: string | undefined;
-  title?: string;
-  accessibilityLabel?: string;
-} {
-  if (cell?.isNull) return { text: cell.display, accessibilityLabel: "Null value" };
-  if (cell?.kind === "string") {
-    if (cell.display.length === 0) return { text: cell.display, accessibilityLabel: "Empty string" };
-    if (/^\s+$/u.test(cell.display)) return { text: cell.display, accessibilityLabel: "Whitespace string" };
-  }
-  if (
-    cell?.kind !== "number" ||
-    typeof cell.raw !== "number" ||
-    !Number.isFinite(cell.raw) ||
-    cell.display !== String(cell.raw)
-  ) {
-    return { text: cell?.display };
-  }
-
-  const text = Object.is(cell.raw, -0)
-    ? "-0"
-    : String(Number.parseFloat(cell.raw.toPrecision(maximumGridNumberSignificantDigits)));
-  return text === cell.display ? { text } : { text, title: cell.display };
-}
-
-function cellFilterActionLabel(cell: CellValue | undefined, action: "include" | "exclude"): string {
-  if (cell?.isNull) return action === "include" ? "Keep only null values" : "Exclude null values";
-  if (cell?.isNaN) return action === "include" ? "Keep only NaN values" : "Exclude NaN values";
-  return action === "include" ? "Keep only this value" : "Exclude this value";
-}
-
-function gridCellControlTarget(target: EventTarget, cell: HTMLTableCellElement): boolean {
-  if (!(target instanceof Element)) return false;
-  const control = target.closest("button, [role='menu'], [role='menuitem']");
-  return control !== null && control !== cell;
 }
 
 function selectedColumnPosition(schema: ColumnSchema[], selectedColumnId: string | undefined): number {
