@@ -10,7 +10,6 @@ export const REMOTE_R_JUPYTER_INPUT_PATH = resolve(REPOSITORY_ROOT, "scripts", "
 export const REMOTE_R_JUPYTER_LOCK_PATH = resolve(REPOSITORY_ROOT, "scripts", "remote-jupyter", "requirements.r.txt");
 export const REMOTE_JUPYTER_DIRECT_DEPENDENCIES = Object.freeze([
   "duckdb",
-  "fsspec",
   "ipykernel",
   "jupyter-server",
   "pandas",
@@ -169,7 +168,7 @@ function validateFixtureLock(inputText, lockText, directDependencies, { minimumP
 
 export function validateRemoteJupyterLock(inputText, lockText) {
   const result = validateFixtureLock(inputText, lockText, REMOTE_JUPYTER_DIRECT_DEPENDENCIES, {
-    minimumPackages: 51
+    minimumPackages: 50
   });
   if (!result.lockedEntries.some(({ name }) => name === "polars-runtime-32")) {
     fail("requirements.txt must retain the native Polars runtime wheel.");

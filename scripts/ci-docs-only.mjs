@@ -8,7 +8,7 @@ const DOC_ROOT_FILES = new Set(["README.md", "CHANGELOG.md", "CONTRIBUTING.md", 
 const SPARK_PYTHON_PATH =
   /(?:spark|pyproject\.toml$|^python\/openwrangler_runtime\/(?:__init__|session|protocol|kernel_agent)\.py$)/iu;
 const WINDOWS_PYTHON_PATH =
-  /(?:dependency_guard|dependency_integrity|_pep440|export_target|duckdb_export_filesystem|duckdb_engine|trusted_pickle_to_parquet|pyproject\.toml$)/u;
+  /(?:dependency_guard|dependency_integrity|_pep440|export_target|duckdb_engine|trusted_pickle_to_parquet|pyproject\.toml$)/u;
 const WINDOWS_R_PATH = /(?:windows-job-supervisor|rPrivateArtifactBoundary)/u;
 const WINDOWS_UNIT_TEST_PATH =
   /^src\/test\/(?:dependencyInstaller|pythonDependencyPep440|processShutdown|kernelRuntimeBootstrap|rPrivateArtifactBoundary)\.unit\.test\.ts$/u;

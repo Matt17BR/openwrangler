@@ -1241,12 +1241,12 @@ def test_duckdb_parquet_refuses_out_of_capacity_after_a_valid_row(tmp_path: Path
     engine = DuckDBEngine()
     try:
         with (
-            ExportTarget(destination, *identity).pinned_writer_path() as writer,
             pytest.raises(EngineError, match="DECIMAL"),
+            ExportTarget(destination, *identity).pinned_writer_path() as writer,
         ):
             engine.export_data(source, writer, {"format": "parquet"})
-        # A native write may leave partial unpublished bytes; publication requires success.
-        assert _regular_file_identity(destination) == identity
+        # DuckDB removes partial output on query error; if kept, identity stays unchanged.
+        assert not destination.exists() or _regular_file_identity(destination) == identity
         assert source.fetchall() == before and source.types == types
     finally:
         engine.close()
@@ -1333,11 +1333,11 @@ def test_duckdb_parquet_refuses_altered_temporal_values(tmp_path: Path, expressi
     engine = DuckDBEngine()
     try:
         with (
-            ExportTarget(destination, *identity).pinned_writer_path() as writer,
             pytest.raises(EngineError, match="cannot preserve.*temporal"),
+            ExportTarget(destination, *identity).pinned_writer_path() as writer,
         ):
             engine.export_data(source, writer, {"format": "parquet"})
-        assert _regular_file_identity(destination) == identity
+        assert not destination.exists() or _regular_file_identity(destination) == identity
         assert source.project('"_ow_nested_0"::VARCHAR, "_ow_nested_1"').fetchall() == before
         assert source.types == types and source.columns == columns
     finally:
@@ -1382,8 +1382,8 @@ def test_duckdb_parquet_preserves_supported_nested_temporal_values(
             identity = _regular_file_identity(destination)
             refuses = legacy_refuses_values and duckdb.__version__ == "1.5.4" and shape == "values"
             with (
-                ExportTarget(destination, *identity).pinned_writer_path() as writer,
                 pytest.raises(EngineError, match="cannot preserve.*temporal") if refuses else nullcontext(),
+                ExportTarget(destination, *identity).pinned_writer_path() as writer,
             ):
                 engine.export_data(selected, writer, {"format": "parquet"})
             if not refuses:
@@ -1393,7 +1393,7 @@ def test_duckdb_parquet_preserves_supported_nested_temporal_values(
                     == expected.project("\"value 'quoted'\"::VARCHAR").fetchall()
                 )
                 assert loaded.types == expected.types and loaded.columns == expected.columns
-            assert _regular_file_identity(destination) == identity
+            assert (not destination.exists() and refuses) or _regular_file_identity(destination) == identity
         assert source.project("\"value 'quoted'\"::VARCHAR").fetchall() == before
     finally:
         engine.close()
@@ -1435,10 +1435,10 @@ def test_duckdb_parquet_map_keys_retain_native_midnight_identity(tmp_path: Path,
     engine = DuckDBEngine()
     try:
         with (
-            ExportTarget(destination, *_regular_file_identity(destination)).pinned_writer_path() as writer,
             nullcontext()
             if duckdb.__version__ == "1.5.4"
             else pytest.raises(EngineError, match="cannot preserve.*temporal"),
+            ExportTarget(destination, *_regular_file_identity(destination)).pinned_writer_path() as writer,
         ):
             engine.export_data(source, writer, {"format": "parquet"})
         if duckdb.__version__ == "1.5.4":

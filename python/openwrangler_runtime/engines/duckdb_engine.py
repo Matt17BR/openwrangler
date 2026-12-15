@@ -26,7 +26,6 @@ from ..duckdb_tables import (
     validate_database_name,
     validated_database_tables,
 )
-from ..export_target import ExportWriterPath
 from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
 from ..lookup import check_lookup_columns, lookup_duplicate_message
 from ..operations import formula_scalar_value
@@ -2207,8 +2206,7 @@ class DuckDBEngine(DataFrameEngine):
         query = "SELECT * FROM ow" if row_id is None else f"SELECT * EXCLUDE ({_quote_ident(row_id)}) FROM ow"
         try:
             with self._terminal_connection(frame) as (connection, source_sql):
-                destination = path if isinstance(path, ExportWriterPath) else os.fspath(path)
-                _write_relation_export(connection, _compose_sql(source_sql, query), destination, normalized)
+                _write_relation_export(connection, _compose_sql(source_sql, query), os.fspath(path), normalized)
         except EngineError:
             raise
         except Exception as error:
@@ -3718,7 +3716,7 @@ def _parquet_temporal_condition(
 def _write_relation_export(
     connection: Any,
     sql: str,
-    path: str | ExportWriterPath,
+    path: str,
     options: ExportOptions,
 ) -> None:
     """Write through a temporary relation that dies before connection close."""
@@ -3808,37 +3806,6 @@ def _write_relation_export(
                     for column, dtype in zip(map(_quote_ident, relation.columns), relation.types, strict=True)
                 )
             )
-        if isinstance(path, ExportWriterPath):
-            try:
-                from .duckdb_export_filesystem import registered_duckdb_export_writer
-            except ImportError as error:
-                raise EngineError(
-                    "DuckDB export needs the fsspec package in this Python environment. "
-                    "Install fsspec, then export again."
-                ) from error
-
-            with (
-                path.open_binary_writer() as writer,
-                registered_duckdb_export_writer(
-                    connection, writer, format_name, copy_statement=metadata is not None
-                ) as destination,
-            ):
-                try:
-                    if format_name == "csv":
-                        relation.write_csv(
-                            destination,
-                            use_tmp_file=False,
-                            sep=options["delimiter"],
-                            quotechar=options["quoteChar"],
-                            escapechar=options["quoteChar"],
-                            encoding=options["encoding"],
-                            header=options["header"],
-                        )
-                    else:
-                        _write_parquet(connection, relation, sql, destination, metadata)
-                finally:
-                    relation = None
-            return
         # The host has already reserved this exact inode. DuckDB's default
         # temporary-file publication would replace it before the host can
         # revalidate and commit the shared export transaction.
