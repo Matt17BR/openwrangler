@@ -25,15 +25,20 @@ from ..portable_regex import (
     portable_regex_contract,
 )
 from ._generated_checks import (
-    CheckedColumn,
     CheckSegment,
     NewColumnName,
     iter_bound_references,
     plan_check_segments,
+    resolve_segment_checked_columns,
+    segment_produced_before,
     segment_stop,
-    step_produced_names,
 )
-from ._generated_script import TYPE_ERROR_HELPER, GeneratedScript, expected_columns
+from ._generated_script import (
+    TYPE_ERROR_HELPER,
+    GeneratedScript,
+    expected_columns,
+    restore_custom_code_literals,
+)
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
     INTERNAL_ROW_ID_PREFIX,
@@ -166,11 +171,11 @@ def compile_pandas_plan(
         step_lines = _compile_pandas_step(script, step, index, positional=positional)
         script.add_step(kind, step_lines)
 
-    _prune_unused_helpers(script)
+    script.prune_unused_helpers()
     script.prune_unused_imports()
     rendered = script.render("df")
     if custom_code_added:
-        rendered = _restore_custom_code_literals(rendered, plan)
+        rendered = restore_custom_code_literals(rendered, plan)
     return rendered
 
 
@@ -719,14 +724,11 @@ def _build_segment_checks(
     if positional:
         return _build_positional_segment_checks(plan, segment, stop)
 
-    produced_before: dict[int, set[str]] = {}
+    produced_before = segment_produced_before(plan, segment.start, stop)
     removed_before: dict[int, set[str]] = {}
-    running_produced: set[str] = set()
     running_removed: set[str] = set()
     for index in range(segment.start, stop):
-        produced_before[index] = set(running_produced)
         removed_before[index] = set(running_removed)
-        running_produced.update(step_produced_names(plan[index]))
         running_removed.update(_step_removed_names(plan[index]))
 
     active_ids: set[str] = set()
@@ -734,39 +736,16 @@ def _build_segment_checks(
         for ref in _active_bound_references(plan[index]):
             active_ids.add(str(ref["id"]))
 
-    required_by_id: dict[str, tuple[str, Any, str | None]] = {}
-    reshaped = False
-    for index in range(segment.start, stop):
-        step = plan[index]
-        if not reshaped:
-            mutated = produced_before[index]
-            for col_id, spec in _step_family_requirements(step).items():
-                if col_id in required_by_id:
-                    continue
-                ref_name = next(
-                    (str(c.reference["name"]) for c in segment.columns if str(c.reference["id"]) == col_id),
-                    None,
-                )
-                if ref_name is not None and ref_name in mutated:
-                    continue
-                required_by_id[col_id] = spec
-        if step["kind"] in {"groupBy", "pivotWider", "pivotLonger"}:
-            reshaped = True
-
-    input_names: list[str] = []
-    checked_columns: list[tuple[CheckedColumn, str, Any, str | None]] = []
-    for checked in segment.columns:
-        col_id = str(checked.reference["id"])
-        if col_id not in active_ids:
-            continue
-        name = str(checked.reference["name"])
-        if name in produced_before.get(checked.step_index, set()):
-            continue
-        if name not in input_names:
-            input_names.append(name)
-        spec = required_by_id.get(col_id)
-        if spec is not None:
-            checked_columns.append((checked, spec[0], spec[1], spec[2]))
+    input_names, resolved = resolve_segment_checked_columns(
+        plan,
+        segment,
+        stop,
+        produced_before,
+        _step_family_requirements,
+        active_ids=active_ids,
+        reshape_kinds=frozenset({"groupBy", "pivotWider", "pivotLonger"}),
+    )
+    checked_columns = [(checked, spec[0], spec[1], spec[2]) for checked, spec in resolved]
 
     self_checking_kinds = {"pivotLonger", "pivotWider", "splitTextColumns", "extractRegexGroup", "lookupColumns"}
     static_new_names: list[NewColumnName] = []
@@ -5032,45 +5011,3 @@ def _add_compact_group_by_helper(script: GeneratedScript, *, include_int_sum: bo
             "    return result",
         ],
     )
-
-
-def _prune_unused_helpers(script: GeneratedScript) -> None:
-    """Drop any nested helper that is unreachable from the script body."""
-
-    if not script.helpers:
-        return
-
-    # Compute identifiers referenced by each helper and by the script blocks.
-    def refs_in(lines: Sequence[str]) -> set[str]:
-        tree = ast.parse("\n".join(lines))
-        return {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
-
-    block_refs: set[str] = set()
-    for block in script.blocks:
-        block_refs.update(refs_in(block))
-
-    helper_refs = {name: refs_in(lines) for name, lines in script.helpers.items()}
-    reachable: set[str] = set()
-    queue = [name for name in script.helpers if name in block_refs]
-    while queue:
-        current = queue.pop()
-        if current in reachable:
-            continue
-        reachable.add(current)
-        for dep in helper_refs.get(current, ()):
-            if dep in script.helpers and dep not in reachable:
-                queue.append(dep)
-    script.helpers = {name: lines for name, lines in script.helpers.items() if name in reachable}
-
-
-def _restore_custom_code_literals(rendered: str, plan: Sequence[Mapping[str, Any]]) -> str:
-    """Keep Custom Code triple-quoted literals unindented so multiline strings preserve exact indentation."""
-
-    for _index, step in enumerate(plan):
-        if step["kind"] != "customCode":
-            continue
-        source = str(step["params"]["code"]).replace("\\", "\\\\").replace('"', '\\"')
-        indented_block = "\n".join(f"    {line}" if line else "" for line in f'"""{source}"""'.splitlines())
-        raw_block = f'"""{source}"""'
-        rendered = rendered.replace(indented_block, raw_block, 1)
-    return rendered

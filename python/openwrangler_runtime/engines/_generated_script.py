@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
+from ..custom_code_scope import custom_code_prelude_lines
 from ..operations import OPERATION_BY_KIND
 
 REGENERATE_ADVICE = "Open the new data in Open Wrangler and generate the code again."
@@ -103,6 +106,33 @@ class GeneratedScript:
             lines.extend(f"    {line}" if line else "" for line in block)
         return "\n".join(lines) + "\n"
 
+    def prune_unused_helpers(self) -> None:
+        """Drop any nested helper unreachable from the script's check or step blocks."""
+
+        if not self.helpers:
+            return
+
+        def refs_in(lines: Sequence[str]) -> set[str]:
+            tree = ast.parse("\n".join(lines))
+            return {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+
+        block_refs: set[str] = set()
+        for block in self.blocks:
+            block_refs.update(refs_in(block))
+
+        helper_refs = {name: refs_in(lines) for name, lines in self.helpers.items()}
+        reachable: set[str] = set()
+        queue = [name for name in self.helpers if name in block_refs]
+        while queue:
+            current = queue.pop()
+            if current in reachable:
+                continue
+            reachable.add(current)
+            for dep in helper_refs.get(current, ()):
+                if dep in self.helpers and dep not in reachable:
+                    queue.append(dep)
+        self.helpers = {name: lines for name, lines in self.helpers.items() if name in reachable}
+
     def prune_unused_imports(self) -> None:
         """Drop any import line whose bound names are not referenced in the rendered function body."""
 
@@ -130,6 +160,27 @@ class GeneratedScript:
             else:
                 kept.append(line)
         self.imports = kept
+
+
+def add_custom_code_prelude(script: GeneratedScript) -> None:
+    """Register the shared ``compile_custom_code`` helper and its builtins import."""
+
+    prelude = custom_code_prelude_lines()
+    script.add_import(prelude[0])
+    def_lines = [line for line in prelude[1:] if line]
+    script.add_helper("compile_custom_code", def_lines)
+
+
+def restore_custom_code_literals(rendered: str, plan: Sequence[Mapping[str, Any]]) -> str:
+    """Keep Custom Code triple-quoted literals unindented so multiline strings preserve exact indentation."""
+
+    for step in plan:
+        if step["kind"] != "customCode":
+            continue
+        source = str(step["params"]["code"]).replace("\\", "\\\\").replace('"', '\\"')
+        indented = "\n".join(f"    {line}" if line else "" for line in f'"""{source}"""'.splitlines())
+        rendered = rendered.replace(indented, f'"""{source}"""', 1)
+    return rendered
 
 
 def add_imports_for_fill_expression(script: GeneratedScript, expr: str) -> None:
