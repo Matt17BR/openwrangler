@@ -9,7 +9,7 @@ const SPARK_PYTHON_PATH =
   /(?:spark|pyproject\.toml$|^python\/openwrangler_runtime\/(?:__init__|session|protocol|kernel_agent)\.py$)/iu;
 const WINDOWS_PYTHON_PATH =
   /(?:dependency_guard|dependency_integrity|_pep440|export_target|duckdb_engine|trusted_pickle_to_parquet|pyproject\.toml$)/u;
-const WINDOWS_R_PATH = /(?:windows-job-supervisor|rPrivateArtifactBoundary)/u;
+const WINDOWS_R_PATH = /(?:windows-job-supervisor|rPrivateArtifactBoundary|rProcessTransport)/u;
 const WINDOWS_UNIT_TEST_PATH =
   /^src\/test\/(?:dependencyInstaller|pythonDependencyPep440|processShutdown|kernelRuntimeBootstrap|rPrivateArtifactBoundary)\.unit\.test\.ts$/u;
 const PYTHON_EXTENSION_PATH =
@@ -122,6 +122,18 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
     }
 
     if (path.startsWith("src/test/extensionHost/")) {
+      continue;
+    }
+
+    if (/^src\/test\/r[^/]+\.cross\.test\.ts$/u.test(path)) {
+      rOmittable = false;
+      if (WINDOWS_R_PATH.test(path)) windowsOmittable = false;
+      continue;
+    }
+
+    if (path.startsWith("src/extension/r/")) {
+      rOmittable = false;
+      if (WINDOWS_R_PATH.test(path)) windowsOmittable = false;
       continue;
     }
 

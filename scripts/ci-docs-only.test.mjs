@@ -173,6 +173,26 @@ test("R edits run native R and skip Python; Windows supervisor edits also enable
       });
     }
   );
+
+  withMergeRepo(
+    {
+      "src/extension/r/rInteractiveSessionTransport.ts": "1\n",
+      "src/test/rFrameContract.cross.test.ts": "1\n"
+    },
+    (cwd) => {
+      writeRepoFile(cwd, "src/extension/r/rInteractiveSessionTransport.ts", "2\n");
+      writeRepoFile(cwd, "src/test/rFrameContract.cross.test.ts", "2\n");
+    },
+    (cwd, env) => {
+      assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
+        docsOnly: false,
+        rOmittable: false,
+        pythonOmittable: true,
+        nativeSparkOmittable: false,
+        windowsOmittable: true
+      });
+    }
+  );
 });
 
 test("webview, component test, and doc-script edits skip Python, R, and Windows", () => {
