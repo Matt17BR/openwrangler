@@ -120,8 +120,16 @@ def test_authority_rejects_bad_ranges_qualification_and_duplicate_names(
         invalid.append((bad_exclusion, "invalid_authority_range"))
 
     exact_exclusion = copy.deepcopy(baseline)
-    exact_dependency = next(entry for entry in exact_exclusion["dependencies"] if entry["exactVersion"] is not None)
-    exact_dependency["excludedVersions"] = [exact_dependency["exactVersion"]]
+    exact_dependency = exact_exclusion["dependencies"][0]
+    exact_dependency["exactVersion"] = "1.35.2"
+    exact_dependency["minimumVersion"] = None
+    exact_dependency["maximumVersionExclusive"] = None
+    exact_dependency["qualification"] = {
+        "cohortKind": "exact",
+        "minimumStatus": "qualified",
+        "qualifiedCases": [{"pythonVersion": "3.12", "version": "1.35.2"}],
+    }
+    exact_dependency["excludedVersions"] = ["1.35.2"]
     invalid.append((exact_exclusion, "invalid_authority_range"))
 
     duplicate = copy.deepcopy(baseline)
@@ -442,13 +450,6 @@ def _exercise_dependency(dependency: authority.Dependency, module: Any, tmp_path
         finally:
             connection.close()
         return
-    if dependency.identifier == "fsspec":
-        filesystem = module.filesystem("memory")
-        path = "/openwrangler-authority-probe"
-        filesystem.pipe(path, b"qualified")
-        assert filesystem.cat(path) == b"qualified"
-        filesystem.rm(path)
-        return
     if dependency.identifier == "pytz":
         from datetime import datetime
 
@@ -706,20 +707,20 @@ def test_exact_cohort_probe_checks_each_member_then_runtime_once(
 
 
 def test_qualified_module_binding_rejects_wrong_version() -> None:
-    dependency = next(item for item in authority.load_authority() if item.identifier == "fsspec")
+    dependency = next(item for item in authority.load_authority() if item.identifier == "pytz")
     with pytest.raises(AssertionError, match="^qualified_distribution_version_mismatch$"):
         _import_qualified_module(dependency, "0.0.0")
 
 
 def test_qualified_module_binding_rejects_local_shadowing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    pytest.importorskip("fsspec")
-    dependency = next(item for item in authority.load_authority() if item.identifier == "fsspec")
+    pytest.importorskip("pytz")
+    dependency = next(item for item in authority.load_authority() if item.identifier == "pytz")
     observed_version = importlib.metadata.version(dependency.distribution)
     shadow = tmp_path / "shadow"
     shadow.mkdir()
-    (shadow / "fsspec.py").write_text("SHADOWED = True\n", encoding="utf-8")
+    (shadow / "pytz.py").write_text("SHADOWED = True\n", encoding="utf-8")
     saved_modules = {
-        name: module for name, module in tuple(sys.modules.items()) if name == "fsspec" or name.startswith("fsspec.")
+        name: module for name, module in tuple(sys.modules.items()) if name == "pytz" or name.startswith("pytz.")
     }
     for name in saved_modules:
         sys.modules.pop(name, None)
@@ -733,7 +734,7 @@ def test_qualified_module_binding_rejects_local_shadowing(tmp_path: Path, monkey
             _import_qualified_module(dependency, observed_version)
     finally:
         for name in tuple(sys.modules):
-            if name == "fsspec" or name.startswith("fsspec."):
+            if name == "pytz" or name.startswith("pytz."):
                 sys.modules.pop(name, None)
         sys.modules.update(saved_modules)
 

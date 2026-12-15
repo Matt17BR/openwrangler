@@ -53,15 +53,15 @@ test("fails closed on malformed project-license inputs", () => {
   );
 });
 
-test("requires the selected-environment fsspec notice", () => {
+test("requires the selected-environment Polars notice", () => {
   assert.deepEqual(inspectDependencyLicensePolicy({ root, lock, notices }).errors, []);
   assert.deepEqual(
     inspectDependencyLicensePolicy({
       root,
       lock,
-      notices: notices.replace("fsspec: BSD-3-Clause License", "fsspec: MIT License")
+      notices: notices.replaceAll("Polars", "OtherEngine")
     }).errors,
-    ["THIRD_PARTY_NOTICES.md is missing fsspec: BSD-3-Clause License."]
+    ["THIRD_PARTY_NOTICES.md is missing Polars."]
   );
 });
 

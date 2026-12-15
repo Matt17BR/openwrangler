@@ -23,7 +23,7 @@ describe("Python environment requirements", () => {
     expect(backendImportCapabilityFailure("duckdb", source)).toBeUndefined();
     const discoverySource = { ...source, importOptions: undefined };
     expect(backendImportCapabilityFailure("duckdb", discoverySource)).toBeUndefined();
-    const modules = ["duckdb", "fsspec", "pytz"];
+    const modules = ["duckdb", "pytz"];
     expect(requiredDependencies("duckdb", source).map((item) => item.importModule)).toEqual(modules);
     expect(requiredDependencies("duckdb", discoverySource).map((item) => item.importModule)).toEqual(modules);
   });
@@ -50,12 +50,6 @@ describe("Python environment requirements", () => {
         installSpec: "duckdb>=1.5.4,<3",
         minimumVersion: "1.5.4",
         maximumVersionExclusive: "3"
-      },
-      {
-        importModule: "fsspec",
-        distribution: "fsspec",
-        installSpec: "fsspec==2026.9.0",
-        exactVersion: "2026.9.0"
       },
       {
         importModule: "pytz",

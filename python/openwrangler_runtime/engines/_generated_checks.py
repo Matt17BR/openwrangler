@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .._column_binding import step_output_collision_checks
-from .base import is_bound_column_reference
+from .base import bound_column_name, is_bound_column_reference
 
 # Only these steps drop columns they don't name, so an unexpected input column can't reach later steps.
 _SCHEMA_REPLACING_KINDS = frozenset({"selectColumns", "groupBy"})
@@ -113,3 +113,60 @@ def _added_names(step: Mapping[str, Any]) -> Iterator[tuple[str, bool]]:
     for name, _label, replacing in step_output_collision_checks(step):
         if replacing is None or replacing["name"] != name:
             yield str(name), False
+
+
+def segment_stop(plan: Sequence[Mapping[str, Any]], start: int) -> int:
+    """Return the exclusive end index of the check segment beginning at ``start``."""
+
+    for index in range(start, len(plan)):
+        if plan[index]["kind"] == "customCode":
+            return index
+    return len(plan)
+
+
+def step_produced_names(step: Mapping[str, Any]) -> list[str]:
+    """Return column names produced or replaced in-place by one bound step."""
+
+    kind = str(step["kind"])
+    params = step["params"]
+    if kind in {"renameColumn", "cloneColumn"}:
+        return [str(params["newName"])]
+    if kind in {
+        "formula",
+        "conditionalColumn",
+        "markDuplicates",
+        "textLength",
+        "denseRank",
+        "extractRegexGroup",
+        "byExample",
+    }:
+        return [str(params["newColumn"])]
+    if kind in {
+        "findReplace",
+        "stripText",
+        "splitText",
+        "capitalizeText",
+        "lowerText",
+        "upperText",
+        "roundNumber",
+        "floorNumber",
+        "ceilNumber",
+        "minMaxScale",
+        "formatDatetime",
+    }:
+        return [str(params["newColumn"])] if params.get("newColumn") else []
+    if kind == "splitTextColumns":
+        return [str(name) for name in params.get("newColumns", [])]
+    if kind == "extractStructFields":
+        return [str(field["newColumn"]) for field in params.get("fields", [])]
+    if kind == "lookupColumns":
+        return [str(col["newColumn"]) for col in params.get("columns", [])]
+    if kind == "pivotLonger":
+        return [str(params["labelColumn"]), str(params["valueColumn"])]
+    if kind == "pivotWider":
+        return [str(out["name"]) for out in params.get("outputs", [])]
+    if kind == "castColumn":
+        return [bound_column_name(params["column"], kind)]
+    if kind == "groupBy":
+        return [str(agg["alias"]) for agg in params.get("aggregations", [])]
+    return []

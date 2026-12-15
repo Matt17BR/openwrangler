@@ -41,6 +41,7 @@ import {
   isTransformStep
 } from "../../shared/protocolValidation";
 import { MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "../../shared/lookupColumns";
+import { hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
 
 export const R_KERNEL_TRANSPORT_VERSION = 18 as const;
 export const R_KERNEL_MAX_REQUEST_BYTES = 16 * 1_024 * 1_024;
@@ -3226,10 +3227,6 @@ function exactRecord(
   return value;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function identifier(value: unknown, label: string): string {
   if (typeof value !== "string" || !identifierPattern.test(value)) fail(`${label} must be a canonical UUID.`);
   return value;
@@ -3258,20 +3255,6 @@ function boundedBase64(value: unknown, label: string, maximumBytes: number): Uin
     fail(`${label} exceeds its decoded byte limit or is not canonical base64.`);
   }
   return Uint8Array.from(decoded);
-}
-
-function hasUnpairedSurrogate(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const unit = value.charCodeAt(index);
-    if (unit >= 0xd800 && unit <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
-      index += 1;
-    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function boundedInteger(value: unknown, label: string, maximum: number): number {

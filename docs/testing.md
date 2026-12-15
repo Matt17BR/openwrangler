@@ -24,7 +24,7 @@ pytest python/tests/test_pandas_engine.py
 OPEN_WRANGLER_R_FRAME_CASE=profiling Rscript r/tests/frame_contract.R
 Rscript r/tests/kernel_agent.R
 Rscript r/tests/generated_code_contract.R
-npm run test:r-contracts
+npm run test:r-contract
 
 # Local webview accessibility & screenshot harness (local only, requires Playwright)
 npm run test:webview-acceptance

@@ -90,8 +90,11 @@ class ExportTarget:
     def pinned_writer_path(self) -> Generator[ExportWriterPath, None, None]:
         writer_path = ExportWriterPath(self.path, self.device, self.inode)
         if sys.platform == "win32":
-            with self._pinned_windows_writer_path():
-                yield writer_path
+            # Avoid holding a concurrent Win32 handle while native writers (such as DuckDB)
+            # open the reserved temporary file directly; verify identity before and after.
+            self.assert_unchanged()
+            yield writer_path
+            self._sync_and_verify()
             return
 
         descriptor = _open_regular_file(self.path)
@@ -114,39 +117,26 @@ class ExportTarget:
         else:
             os.close(descriptor)
 
-    @contextmanager
-    def _pinned_windows_writer_path(self) -> Generator[None, None, None]:
-        from .windows_file_handle import WindowsFileHandleValidationError, WindowsPinnedExportTarget
-
+    def _sync_and_verify(self) -> None:
         try:
-            pinned = WindowsPinnedExportTarget.open(self.path, (self.device, self.inode))
-        except WindowsFileHandleValidationError as error:
+            descriptor = _open_regular_file(self.path)
+        except (OSError, ValueError) as error:
             raise ExportTargetError("Open Wrangler's host-owned temporary export file changed unexpectedly.") from error
         try:
-            self.assert_unchanged()
-            yield
-            pinned.assert_unchanged()
-            self.assert_unchanged()
-            pinned.sync()
-            pinned.assert_unchanged()
-            self.assert_unchanged()
-        except WindowsFileHandleValidationError as error:
-            validation_error = ExportTargetError(
-                "Open Wrangler's host-owned temporary export file changed unexpectedly."
-            )
-            try:
-                pinned.close()
-            except BaseException as close_error:
-                _add_cleanup_note(validation_error, close_error, "Windows export target pin cleanup")
-            raise validation_error from error
+            if _descriptor_identity(descriptor) != (self.device, self.inode):
+                raise ExportTargetError("Open Wrangler's host-owned temporary export file changed unexpectedly.")
+            os.fsync(descriptor)
+            if _descriptor_identity(descriptor) != (self.device, self.inode):
+                raise ExportTargetError("Open Wrangler's host-owned temporary export file changed unexpectedly.")
         except BaseException as error:
             try:
-                pinned.close()
+                os.close(descriptor)
             except BaseException as close_error:
-                _raise_with_cleanup(error, close_error, "Windows export target pin cleanup")
+                _raise_with_cleanup(error, close_error, "Export sync descriptor cleanup")
             raise
         else:
-            pinned.close()
+            os.close(descriptor)
+        self.assert_unchanged()
 
 
 def _identity_component(value: object, label: str) -> int:
@@ -164,20 +154,10 @@ def _open_regular_file(path: Path) -> int:
     details = path.lstat()
     if not stat.S_ISREG(details.st_mode) or stat.S_ISLNK(details.st_mode) or details.st_nlink != 1:
         raise ExportTargetError("Python data export accepts only the host's singly linked regular temporary file.")
-    if sys.platform == "win32":
-        from .windows_file_handle import WindowsFileHandleValidationError, open_regular_file_descriptor
-
-        try:
-            descriptor = open_regular_file_descriptor(path)
-        except WindowsFileHandleValidationError as error:
-            raise ExportTargetError(
-                "Python data export accepts only the host's singly linked regular temporary file."
-            ) from error
-    else:
-        flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0)
-        if hasattr(os, "O_NOFOLLOW"):
-            flags |= os.O_NOFOLLOW
-        descriptor = os.open(path, flags)
+    flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0)
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(path, flags)
     try:
         descriptor_details = os.fstat(descriptor)
         if not stat.S_ISREG(descriptor_details.st_mode) or descriptor_details.st_nlink != 1:
@@ -199,45 +179,18 @@ def _raise_with_cleanup(error: BaseException, cleanup_error: BaseException, labe
 
 
 def _add_cleanup_note(error: BaseException, cleanup_error: BaseException, label: str) -> None:
-    note = f"{label} also failed: {_bounded_cleanup_detail(cleanup_error)}"
-    add_exception_note(error, note)
-
-
-def _bounded_cleanup_detail(error: BaseException) -> str:
-    from .windows_file_handle import WindowsFileHandleCleanupError
-
-    if isinstance(error, WindowsFileHandleCleanupError) and error.errors:
-        children = "; ".join(f"{type(item).__name__}: {item}" for item in error.errors)
-        detail = f"{type(error).__name__} ({children})"
-    else:
-        detail = f"{type(error).__name__}: {error}"
-    return detail[:512]
+    detail = f"{type(cleanup_error).__name__}: {cleanup_error}"[:512]
+    add_exception_note(error, f"{label} also failed: {detail}")
 
 
 def _regular_file_identity(path: Path) -> tuple[int, int]:
     descriptor = _open_regular_file(path)
     try:
-        identity = _descriptor_identity(descriptor)
-        current_descriptor = _open_regular_file(path)
-        try:
-            if _descriptor_identity(current_descriptor) != identity:
-                raise ExportTargetError("Open Wrangler's host-owned temporary export file changed unexpectedly.")
-        finally:
-            os.close(current_descriptor)
-        return identity
+        return _descriptor_identity(descriptor)
     finally:
         os.close(descriptor)
 
 
 def _descriptor_identity(descriptor: int) -> tuple[int, int]:
-    if sys.platform != "win32":
-        details = os.fstat(descriptor)
-        return int(details.st_dev), int(details.st_ino)
-    from .windows_file_handle import WindowsFileHandleValidationError, descriptor_identity
-
-    try:
-        return descriptor_identity(descriptor)
-    except WindowsFileHandleValidationError as error:
-        raise ExportTargetError(
-            "Python data export accepts only the host's singly linked regular temporary file."
-        ) from error
+    details = os.fstat(descriptor)
+    return int(details.st_dev), int(details.st_ino)

@@ -2411,7 +2411,7 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
     const supportingPackageExplanation =
       selectedFailure?.backend === "duckdb" &&
       !missingTarget.dependencies.some((dependency) => dependency.importModule === "duckdb")
-        ? " DuckDB is available. Open Wrangler also requires fsspec for exports and pytz for timezone-aware values."
+        ? " DuckDB is available. Open Wrangler also requires pytz for timezone-aware values."
         : "";
     return {
       missingTarget,

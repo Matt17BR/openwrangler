@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PYTHON_NOTEBOOKS_PROFILE } from "./packaged-python-jupyter.mjs";
@@ -8,25 +8,21 @@ export const ACCEPTANCE_PYTHON_INTERPRETER_ERROR = "OW_ACCEPTANCE_PYTHON_INTERPR
 export const ACCEPTANCE_PYTHON_DEPENDENCY_ERROR = "OW_ACCEPTANCE_PYTHON_DEPENDENCIES";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const FSSPEC_VERSION = JSON.parse(
-  readFileSync(join(root, "python", "runtime-dependencies.json"), "utf8")
-).dependencies.find((dependency) => dependency.distribution === "fsspec").exactVersion;
 const INTERPRETER_FAILURE_EXIT = 10;
 const DEPENDENCY_FAILURE_EXIT = 20;
 const PROFILES = Object.freeze({
   "interpreter-only": Object.freeze([]),
   "repository-command": Object.freeze([]),
-  editor: Object.freeze(["pandas", "polars", "duckdb", "fsspec", "openpyxl", "pyarrow"]),
-  "editor-jupyter": Object.freeze(["pandas", "polars", "duckdb", "fsspec", "openpyxl", "pyarrow", "ipykernel"]),
+  editor: Object.freeze(["pandas", "polars", "duckdb", "openpyxl", "pyarrow"]),
+  "editor-jupyter": Object.freeze(["pandas", "polars", "duckdb", "openpyxl", "pyarrow", "ipykernel"]),
   "jupyter-bootstrap": Object.freeze(["venv", "ensurepip"]),
   "jupyter-host": Object.freeze(["jupyter_client"]),
-  "jupyter-host-files": Object.freeze(["jupyter_client", "pandas", "polars", "duckdb", "fsspec", "pyarrow"]),
-  "jupyter-host-literate": Object.freeze(["jupyter_client", "ipykernel", "pandas", "polars", "duckdb", "fsspec"]),
+  "jupyter-host-files": Object.freeze(["jupyter_client", "pandas", "polars", "duckdb", "pyarrow"]),
+  "jupyter-host-literate": Object.freeze(["jupyter_client", "ipykernel", "pandas", "polars", "duckdb"]),
   visual: Object.freeze([
     "pandas",
     "polars",
     "duckdb",
-    "fsspec",
     "nbformat",
     "nbclient",
     "ipykernel",
@@ -47,14 +43,12 @@ const PROFILE_LABELS = Object.freeze({
 });
 const PROBE_SOURCE = [
   "import importlib",
-  "import importlib.metadata",
   "import sys",
   `if not ((3, 10) <= sys.version_info[:2] <= (3, 14)): raise SystemExit(${INTERPRETER_FAILURE_EXIT})`,
   "sys.path.insert(0, sys.argv.pop(1))",
   "for name in sys.argv[1:]:",
   "    try:",
   "        importlib.import_module(name)",
-  `        if name == "fsspec" and importlib.metadata.version(name) != ${JSON.stringify(FSSPEC_VERSION)}: raise ValueError`,
   `    except BaseException: raise SystemExit(${DEPENDENCY_FAILURE_EXIT})`
 ].join("\n");
 

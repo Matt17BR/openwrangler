@@ -7139,10 +7139,10 @@ def test_duckdb_grouped_integer_export_matches_generated_code_and_refuses_hidden
         rejected_generated = tmp_path / "unpublished-generated.parquet"
         identity = reserve_export_target(rejected_generated)
         with (
+            pytest.raises(EngineError, match="DECIMAL"),
             ExportTarget(
                 rejected_generated, int(identity["device"]), int(identity["inode"])
             ).pinned_writer_path() as writer,
-            pytest.raises(EngineError, match="DECIMAL"),
         ):
             export_generated_native(engine, generated, duckdb.default_connection(), writer, export_options("parquet"))
         assert manager.get_page(session_id, applied["revision"], 0, 10, {"filters": [], "sort": []}) == confirmed
@@ -7436,7 +7436,10 @@ def test_duckdb_temporal_export_matches_generated_code_and_refuses_hidden_loss(t
                         export_generated_native(
                             engine, generated, duckdb.default_connection(), writer, export_options("parquet")
                         )
-            assert _regular_file_identity(destination) == (int(identity["device"]), int(identity["inode"]))
+            assert not destination.exists() or _regular_file_identity(destination) == (
+                int(identity["device"]),
+                int(identity["inode"]),
+            )
         assert manager.get_page(session_id, applied["revision"], 0, 10, {"filters": [], "sort": []}) == confirmed
         fallback = tmp_path / "exact.csv"
         assert (
@@ -7850,26 +7853,6 @@ def test_duckdb_notebook_editing_waits_for_the_caller_transaction(
             else:
                 connection.execute("ROLLBACK")
             assert manager.preview_step(session_id, 0, clone, 0, 10)["kind"] == "stepPreview"
-        finally:
-            manager.close_all()
-
-
-def test_duckdb_notebook_export_names_a_missing_fsspec_package(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    with duckdb.connect() as connection:
-        source = notebook_relation_source(monkeypatch, connection.sql("SELECT 1 AS id"), connection)
-        manager = SessionManager(EngineRegistry((("duckdb", DuckDBEngine),)))
-        try:
-            opened = manager.open_session(source, backend="duckdb", mode="editing", page_size=10)
-            monkeypatch.setitem(sys.modules, "openwrangler_runtime.engines.duckdb_export_filesystem", None)
-            output = tmp_path / "out.csv"
-            with pytest.raises(EngineError, match="DuckDB export needs the fsspec package in this Python environment"):
-                manager.export_data(
-                    opened["metadata"]["sessionId"],
-                    0,
-                    str(output),
-                    export_options("csv"),
-                    reserve_export_target(output),
-                )
         finally:
             manager.close_all()
 

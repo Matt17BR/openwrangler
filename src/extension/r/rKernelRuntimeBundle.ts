@@ -7,7 +7,17 @@ import { buildRDependencyPreflightCode } from "./rDependencyRequirements";
 export const R_KERNEL_RUNTIME_BINDING = ".openwrangler_r_kernel_runtime_872e5b61";
 const runtimeOwnerToken = "openwrangler-native-r-runtime-v1";
 const defaultTransportOwnerToken = "openwrangler-default-r-transport-v1";
-const requiredRuntimeFiles = Object.freeze(["frame_contract.R", "kernel_exports.R", "kernel_agent.R"] as const);
+export const REQUIRED_R_RUNTIME_FILES = Object.freeze([
+  "frame_profiling.R",
+  "frame_transforms.R",
+  "frame_export.R",
+  "frame_contract.R",
+  "kernel_exports.R",
+  "kernel_file_io.R",
+  "kernel_codegen.R",
+  "kernel_agent.R"
+] as const);
+const requiredRuntimeFiles = REQUIRED_R_RUNTIME_FILES;
 
 export function readRRuntimeFiles(runtimeRoot: string): Readonly<Record<string, string>> {
   return Object.freeze(

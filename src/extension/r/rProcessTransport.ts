@@ -19,6 +19,7 @@ import {
   RDependencyError
 } from "./rDependencyRequirements";
 import type { RKernelBridgeTransport } from "./rKernelBridgeTransport";
+import { REQUIRED_R_RUNTIME_FILES } from "./rKernelRuntimeBundle";
 import {
   decodeRKernelResponseJson,
   encodeRKernelRequest,
@@ -50,6 +51,7 @@ import {
   rPrivateArtifactFailureRequiresContainerPreservation,
   streamAndRemoveRPrivateArtifact
 } from "./rPrivateArtifactBoundary";
+import { hasControlCharacter, hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
 
 const PROCESS_PROTOCOL_VERSION = 1;
 const MAX_READY_BYTES = 64 * 1_024;
@@ -1067,9 +1069,7 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
     const runtimeRoot = path.resolve(this.options.runtimeRoot);
     const processAgent = path.join(runtimeRoot, "process_agent.R");
     await Promise.all([
-      access(path.join(runtimeRoot, "frame_contract.R"), fsConstants.R_OK),
-      access(path.join(runtimeRoot, "kernel_exports.R"), fsConstants.R_OK),
-      access(path.join(runtimeRoot, "kernel_agent.R"), fsConstants.R_OK),
+      ...REQUIRED_R_RUNTIME_FILES.map((name) => access(path.join(runtimeRoot, name), fsConstants.R_OK)),
       access(processAgent, fsConstants.R_OK),
       ...(process.platform === "win32"
         ? [access(path.join(runtimeRoot, "windows-job-supervisor.ps1"), fsConstants.R_OK)]
@@ -1658,10 +1658,6 @@ function isNoSuchProcess(error: unknown): boolean {
   return isRecord(error) && error.code === "ESRCH";
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isBoundedText(value: unknown, maximumBytes: number): value is string {
   return (
     typeof value === "string" &&
@@ -1674,26 +1670,4 @@ function isBoundedText(value: unknown, maximumBytes: number): value is string {
 
 function isRDataframeFlavor(value: unknown): value is RDataframeFlavor {
   return value === "r.data.frame" || value === "r.tibble" || value === "r.data.table";
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const unit = value.charCodeAt(index);
-    if (unit <= 0x1f || unit === 0x7f) return true;
-  }
-  return false;
-}
-
-function hasUnpairedSurrogate(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const unit = value.charCodeAt(index);
-    if (unit >= 0xd800 && unit <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
-      index += 1;
-    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
-      return true;
-    }
-  }
-  return false;
 }

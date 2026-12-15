@@ -46,7 +46,17 @@ describe.skipIf(!enabled)("plain R process transport", () => {
       const processParent = resolve(temporaryParent, "processes");
       await mkdir(controlledRuntime);
       await mkdir(processParent);
-      for (const file of ["frame_contract.R", "kernel_exports.R", "kernel_agent.R", "process_agent.R"])
+      for (const file of [
+        "frame_profiling.R",
+        "frame_transforms.R",
+        "frame_export.R",
+        "frame_contract.R",
+        "kernel_exports.R",
+        "kernel_file_io.R",
+        "kernel_codegen.R",
+        "kernel_agent.R",
+        "process_agent.R"
+      ])
         await writeFile(resolve(controlledRuntime, file), await readFile(resolve(runtimeRoot, file)));
       await writeFile(
         resolve(controlledRuntime, "windows-job-supervisor.ps1"),

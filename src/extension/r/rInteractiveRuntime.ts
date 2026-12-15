@@ -26,9 +26,7 @@ export interface RInteractiveDispatchContext {
 export function rInteractiveRuntimeBundleId(runtimeRoot: string): string {
   const files = readRRuntimeFiles(runtimeRoot);
   const serialized = JSON.stringify({
-    "frame_contract.R": files["frame_contract.R"],
-    "kernel_exports.R": files["kernel_exports.R"],
-    "kernel_agent.R": files["kernel_agent.R"],
+    ...files,
     "interactive_agent.R": readFileSync(path.join(runtimeRoot, "openwrangler_runtime", "interactive_agent.R"), "utf8")
   });
   return createHash("sha256").update(serialized).digest("hex").slice(0, 16);

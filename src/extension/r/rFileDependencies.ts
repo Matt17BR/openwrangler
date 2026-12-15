@@ -16,6 +16,7 @@ import {
 import { startRDependencyProcess } from "./rDependencyProcess";
 import { readRPrivateArtifact } from "./rPrivateArtifactBoundary";
 import type { RProcessFileSource } from "./rProcessTransport";
+import { hasControlCharacter } from "../../shared/runtimeGuards";
 
 const CRAN_REPOSITORY = "https://cloud.r-project.org";
 const MAX_PROBE_BYTES = 64 * 1024;
@@ -393,11 +394,4 @@ async function installFailureDetail(reportPath: string): Promise<string> {
   } catch {
     return "";
   }
-}
-
-function hasControlCharacter(value: string): boolean {
-  return Array.from(value).some((character) => {
-    const point = character.codePointAt(0)!;
-    return point < 32 || point === 127;
-  });
 }
