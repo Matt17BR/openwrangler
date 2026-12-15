@@ -1381,12 +1381,12 @@ describe("interactive R session transport", () => {
       temporaryParent,
       artifactOperations: {
         ...base,
-        async rename(sourcePath, destinationPath) {
-          if (failResponseRemoval && basename(dirname(sourcePath)) === "responses") {
+        async unlink(filePath) {
+          if (failResponseRemoval && basename(dirname(filePath)) === "responses") {
             failResponseRemoval = false;
-            throw new Error("simulated response quarantine failure");
+            throw new Error("simulated response unlink failure");
           }
-          await base.rename(sourcePath, destinationPath);
+          await base.unlink(filePath);
         }
       },
       runSelection: async (code) => {
@@ -1428,15 +1428,21 @@ describe("interactive R session transport", () => {
       temporaryParent,
       artifactOperations: {
         ...base,
-        async rename(sourcePath, destinationPath) {
-          if (!replacementPath && basename(dirname(sourcePath)) === "responses") {
-            const contents = await readFile(sourcePath);
-            displacedPath = resolve(dirname(sourcePath), "displaced-owned-response.json");
-            await rename(sourcePath, displacedPath);
-            await writeFile(sourcePath, Buffer.alloc(contents.byteLength, 0x78), { mode: 0o600 });
-            replacementPath = destinationPath;
-          }
-          await base.rename(sourcePath, destinationPath);
+        async open(filePath, flags) {
+          const handle = await base.open(filePath, flags);
+          if (replacementPath || basename(dirname(filePath)) !== "responses") return handle;
+          return {
+            stat: (options) => handle.stat(options),
+            read: (buffer, offset, length, position) => handle.read(buffer, offset, length, position),
+            async close() {
+              await handle.close();
+              const contents = await readFile(filePath);
+              displacedPath = resolve(dirname(filePath), "displaced-owned-response.json");
+              await rename(filePath, displacedPath);
+              await writeFile(filePath, Buffer.alloc(contents.byteLength, 0x78), { mode: 0o600 });
+              replacementPath = filePath;
+            }
+          };
         }
       },
       runSelection: async (code) => {
@@ -1463,19 +1469,23 @@ describe("interactive R session transport", () => {
     const temporaryParent = await mkdtemp(resolve(tmpdir(), "ow-r-live-request-swap-unit-"));
     let replacementPath: string | undefined;
     let displacedPath: string | undefined;
+    let seenRequestCreate = false;
     const base = createNodeRPrivateArtifactOperations();
     const transport = new RInteractiveSessionTransport({ extensionPath: repositoryRoot } as vscode.ExtensionContext, {
       temporaryParent,
       artifactOperations: {
         ...base,
-        async rename(sourcePath, destinationPath) {
-          if (!replacementPath && basename(dirname(sourcePath)) === "requests") {
-            displacedPath = resolve(dirname(sourcePath), "displaced-owned-request.json");
-            await rename(sourcePath, displacedPath);
-            await writeFile(sourcePath, "replacement", { mode: 0o600 });
-            replacementPath = destinationPath;
+        async lstat(filePath) {
+          const current = await base.lstat(filePath);
+          if (!replacementPath && basename(dirname(filePath)) === "requests" && seenRequestCreate) {
+            displacedPath = resolve(dirname(filePath), "displaced-owned-request.json");
+            await rename(filePath, displacedPath);
+            await writeFile(filePath, "replacement", { mode: 0o600 });
+            replacementPath = filePath;
+            return base.lstat(filePath);
           }
-          await base.rename(sourcePath, destinationPath);
+          if (basename(dirname(filePath)) === "requests") seenRequestCreate = true;
+          return current;
         }
       },
       runSelection: async (code) => {
@@ -1507,12 +1517,12 @@ describe("interactive R session transport", () => {
       temporaryParent,
       artifactOperations: {
         ...base,
-        async rename(sourcePath, destinationPath) {
-          if (!failedRequestRemoval && basename(dirname(sourcePath)) === "requests") {
+        async unlink(filePath) {
+          if (!failedRequestRemoval && basename(dirname(filePath)) === "requests") {
             failedRequestRemoval = true;
             throw new Error("simulated ordinary request cleanup error");
           }
-          await base.rename(sourcePath, destinationPath);
+          await base.unlink(filePath);
         }
       },
       runSelection: async (code) => {
