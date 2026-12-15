@@ -8,6 +8,7 @@ import { buildRDependencyPreflightCode, R_DEPENDENCY_DIAGNOSTIC_PREFIX } from ".
 import type { RDataframeFlavor } from "./rFrameContract";
 import { captureSessionSourceFiles } from "../sessionOrigin";
 import type { SessionSourceProtection } from "../files/safeFileExport";
+import { hasControlCharacter, hasExactKeys, hasUnpairedSurrogate } from "../../shared/runtimeGuards";
 
 const R_DISCOVERY_PROTOCOL_VERSION = 1;
 const MAX_DISCOVERY_VARIABLES = 256;
@@ -615,11 +616,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const keys = Object.keys(value);
-  return keys.length === expected.length && keys.every((key) => expected.includes(key));
-}
-
 function isBoundedVariableName(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -628,28 +624,6 @@ function isBoundedVariableName(value: unknown): value is string {
     !hasUnpairedSurrogate(value) &&
     Buffer.byteLength(value, "utf8") <= MAX_DISCOVERY_NAME_BYTES
   );
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const unit = value.charCodeAt(index);
-    if (unit <= 0x1f || unit === 0x7f) return true;
-  }
-  return false;
-}
-
-function hasUnpairedSurrogate(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const unit = value.charCodeAt(index);
-    if (unit >= 0xd800 && unit <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
-      index += 1;
-    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function isRDataframeFlavor(value: unknown): value is RDataframeFlavor {

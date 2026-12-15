@@ -1,3 +1,4 @@
+import { isRecord } from "../../shared/runtimeGuards";
 export const R_FRAME_CONTRACT_VERSION = 7 as const;
 
 export const R_FRAME_CONTRACT_LIMITS = Object.freeze({
@@ -824,10 +825,6 @@ function exactRecord(
     fail("R frame object has missing or unknown fields.");
   }
   return value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function arraysEqual(left: readonly string[], right: readonly string[]): boolean {

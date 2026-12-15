@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Jupyter, Kernel } from "@vscode/jupyter-extension";
 import * as vscode from "vscode";
 import type { DataBackend } from "../../shared/protocol";
+import { hasExactKeys } from "../../shared/runtimeGuards";
 import { DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS } from "../configuration";
 import { buildNotebookExecutionCode } from "./notebookExecutionScope";
 import { KernelGenerationBinding, withKernelTimeout } from "./kernelLifecycle";
@@ -836,12 +837,6 @@ function isNotebookVariableType(value: string): value is NotebookVariableType {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value).sort();
-  const sortedExpected = [...expected].sort();
-  return actual.length === sortedExpected.length && actual.every((key, index) => key === sortedExpected[index]);
 }
 
 function malformedDiscoveryResponse(): NotebookVariableDiscoveryError {

@@ -10,6 +10,7 @@ import {
   type PersistedSessionState,
   type SerializedPersistedSessionState
 } from "./sessionPersistence";
+import { isRecord } from "../shared/runtimeGuards";
 
 export type SessionPersistenceFailureKind = "read" | "save" | "rollback" | "runtime-replacement";
 
@@ -738,10 +739,6 @@ function loadableSessionValue(value: unknown): unknown {
   const pending = pendingCurrentCommit(value) ?? pendingReplacement(value);
   if (!pending) return value;
   return pending.hadPreviousState ? pending.previousState : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isPersistenceRoot(value: unknown): value is Record<string, unknown> {
