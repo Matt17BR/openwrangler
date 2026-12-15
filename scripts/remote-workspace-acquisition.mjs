@@ -3,7 +3,6 @@ import {
   accessSync,
   closeSync,
   constants,
-  createReadStream,
   fstatSync,
   fsyncSync,
   lstatSync,
@@ -17,7 +16,7 @@ import {
   writeSync
 } from "node:fs";
 import { request as httpsRequest } from "node:https";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readBoundedRegularFile } from "./bounded-file-read.mjs";
 import { createEditorAcceptanceEnvironment, runBoundedEditorCommand } from "./editor-acceptance.mjs";
 
@@ -30,19 +29,6 @@ const COMMAND_OUTPUT_LIMIT_BYTES = 32 * 1024;
 const MAX_ARCHIVE_ENTRIES = 5_000;
 const MAX_ARCHIVE_PATH_BYTES = 8 * 1024;
 const PINNED_VSCODE_CLIENT_LICENSE_SHA256 = "318c800dec8b7a7d4faa013f4d688680c6fdb591c3516c939f6214e702586b0c";
-const TARGET_KEYS = new Set([
-  "archiveRoot",
-  "artifactName",
-  "decodedBytes",
-  "decodedSha256",
-  "format",
-  "identity",
-  "redirectUrl",
-  "url",
-  "wireBytes",
-  "wireContentEncoding",
-  "wireSha256"
-]);
 
 export const PINNED_VSCODE_CLIENT_TARGET = Object.freeze({
   archiveRoot: "VSCode-linux-x64",
@@ -83,13 +69,13 @@ export async function acquirePinnedVSCodeClient(
     );
   }
   const exactInspectionPython = resolveRemoteInspectionPython(inspectionPython);
-  const parentReceipt = privateDirectoryReceipt(parent);
-  const root = join(parentReceipt.path, `vscode-client-${randomUUID()}`);
+  const parentRoot = assertPrivateDirectory(parent);
+  const root = join(parentRoot.path, `vscode-client-${randomUUID()}`);
   mkdirSync(root, { mode: 0o700 });
-  const rootReceipt = privateDirectoryReceipt(root, parentReceipt.canonicalPath);
+  const rootDir = assertPrivateDirectory(root, parentRoot.canonicalPath);
   const target = validatePinnedVSCodeClientTarget(PINNED_VSCODE_CLIENT_TARGET);
-  const artifact = await downloadArtifact(target, rootReceipt, { openResponse });
-  const installationRoot = join(rootReceipt.path, "installation");
+  const artifact = await downloadArtifact(target, rootDir, { openResponse });
+  const installationRoot = join(rootDir.path, "installation");
   mkdirSync(installationRoot, { mode: 0o700 });
   await extractTar(artifact, installationRoot, {
     archiveRoot: target.archiveRoot,
@@ -113,32 +99,28 @@ export async function acquirePinnedVSCodeClient(
 
 export async function downloadPinnedVSCodeClientArtifact(
   rawTarget,
-  rootReceipt,
+  rootDir,
   { openResponse = openHttpsResponse, timeoutMs = DOWNLOAD_TIMEOUT_MS } = {}
 ) {
   const target = validatePinnedVSCodeClientTarget(rawTarget);
-  assertPrivateDirectoryReceipt(rootReceipt);
+  const verifiedRoot = assertPrivateDirectory(rootDir?.path ?? rootDir);
   if (typeof openResponse !== "function") {
     throw new Error("Pinned VS Code client acquisition requires an HTTPS response provider.");
   }
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > DOWNLOAD_TIMEOUT_MS) {
     throw new Error(`Pinned VS Code client download timeout must be no larger than ${DOWNLOAD_TIMEOUT_MS} ms.`);
   }
-  const wirePath = join(rootReceipt.path, `.vscode-wire-${randomUUID()}.tmp`);
-  const finalPath = join(rootReceipt.path, target.artifactName);
-  assertDirectChild(rootReceipt.path, wirePath);
-  assertDirectChild(rootReceipt.path, finalPath);
-  requireAbsentPath(finalPath);
+  const wirePath = join(verifiedRoot.path, `.vscode-wire-${randomUUID()}.tmp`);
+  const finalPath = join(verifiedRoot.path, target.artifactName);
   const descriptor = openSync(
     wirePath,
     constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
     0o600
   );
-  const opened = fstatSync(descriptor, { bigint: true });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let closed = false;
   let completed = false;
-  let publishedSnapshot;
   try {
     let response = await openResponse(target.url, { signal: controller.signal });
     if (target.redirectUrl) {
@@ -152,7 +134,7 @@ export async function downloadPinnedVSCodeClientArtifact(
       const chunk = Buffer.from(rawChunk);
       bytes += chunk.length;
       if (bytes > target.wireBytes) {
-        throw new Error("The pinned VS Code client artifact exceeded its exact wire-size receipt.");
+        throw new Error("The pinned VS Code client artifact exceeded its pinned wire size.");
       }
       digest.update(chunk);
       let offset = 0;
@@ -165,33 +147,34 @@ export async function downloadPinnedVSCodeClientArtifact(
       }
     }
     if (bytes !== target.wireBytes || digest.digest("hex") !== target.wireSha256) {
-      throw new Error("The pinned VS Code client artifact did not match its exact wire receipt.");
+      throw new Error("The pinned VS Code client artifact did not match its pinned wire checksum.");
     }
     fsyncSync(descriptor);
-    assertOpenFileUnchanged(descriptor, wirePath, opened, target.wireBytes);
     closeSync(descriptor);
-
+    closed = true;
     renameSync(wirePath, finalPath);
-    publishedSnapshot = lstatSync(finalPath, { bigint: true });
-    const receipt = immutableFileReceipt(finalPath, rootReceipt.canonicalPath);
-    if (
-      receipt.snapshot.size !== BigInt(target.decodedBytes) ||
-      (await hashReceipt(receipt)) !== target.decodedSha256
-    ) {
-      throw new Error("The published pinned VS Code client artifact changed before use.");
-    }
     completed = true;
-    return Object.freeze({ ...receipt, sha256: target.decodedSha256, target });
+    return Object.freeze({
+      path: finalPath,
+      canonicalPath: realpathSync(finalPath),
+      sha256: target.decodedSha256,
+      target
+    });
   } finally {
     clearTimeout(timer);
-    if (!completed) {
+    if (!closed) {
       try {
         closeSync(descriptor);
       } catch {
         // The original acquisition error remains authoritative.
       }
-      removeIdentifiedTemporary(wirePath, opened);
-      if (publishedSnapshot) removeIdentifiedTemporary(finalPath, publishedSnapshot);
+    }
+    if (!completed) {
+      try {
+        unlinkSync(wirePath);
+      } catch {
+        // Ignore missing temporary file during failed download cleanup.
+      }
     }
   }
 }
@@ -208,8 +191,8 @@ export function validatePinnedVSCodeClientTarget(target) {
   if (
     !target ||
     typeof target !== "object" ||
-    Object.keys(target).sort().join(",") !== [...TARGET_KEYS].sort().join(",") ||
     target.identity !== "vscode" ||
+    typeof target.artifactName !== "string" ||
     basename(target.artifactName) !== target.artifactName ||
     !/^[A-Za-z0-9._-]+$/u.test(target.artifactName) ||
     target.format !== "tar.gz" ||
@@ -221,8 +204,6 @@ export function validatePinnedVSCodeClientTarget(target) {
     redirectUrl.hostname !== "vscode.download.prss.microsoft.com" ||
     !Number.isSafeInteger(target.wireBytes) ||
     target.wireBytes <= 0 ||
-    !Number.isSafeInteger(target.decodedBytes) ||
-    target.decodedBytes <= 0 ||
     target.decodedBytes !== target.wireBytes ||
     !/^[0-9a-f]{64}$/u.test(target.wireSha256) ||
     target.decodedSha256 !== target.wireSha256 ||
@@ -276,32 +257,25 @@ export function validateTarManifest(entries, { archiveRoot, maximumEntries = MAX
   }
   return Object.freeze({ entries: entries.length });
 }
+
 export async function extractPinnedVSCodeClientTar(
   artifact,
   destination,
   {
     archiveRoot = artifact?.target?.archiveRoot,
     runCommand = runBoundedEditorCommand,
-    beforeArtifactSpawnForTest,
     inspectionPython = process.env.OPEN_WRANGLER_REMOTE_INSPECTION_PYTHON
   } = {}
 ) {
   if (!artifact?.path || artifact.target?.format !== "tar.gz") {
-    throw new Error("Pinned VS Code client extraction requires a validated tar artifact receipt.");
+    throw new Error("Pinned VS Code client extraction requires a validated tar artifact.");
   }
-  await assertPinnedVSCodeClientArtifactReceipt(artifact);
-  const destinationReceipt = privateDirectoryReceipt(destination);
+  const destinationDir = assertPrivateDirectory(destination);
   const listing = await inspectTarManifest(artifact.path, {
     archiveRoot,
     inspectionPython: resolveRemoteInspectionPython(inspectionPython),
-    runCommand,
-    beforeSpawnCheck: pinnedVSCodeClientArtifactPreSpawnCheck(
-      artifact,
-      "Pinned VS Code client tar inspection",
-      beforeArtifactSpawnForTest
-    )
+    runCommand
   });
-  await assertPinnedVSCodeClientArtifactReceipt(artifact);
   validateTarManifest(listing, { archiveRoot });
   const args = [
     "--extract",
@@ -309,7 +283,7 @@ export async function extractPinnedVSCodeClientTar(
     "--file",
     artifact.path,
     "--directory",
-    destinationReceipt.path,
+    destinationDir.path,
     "--no-same-owner",
     "--no-same-permissions",
     "--delay-directory-restore",
@@ -321,21 +295,15 @@ export async function extractPinnedVSCodeClientTar(
       executable: "/usr/bin/tar",
       args,
       environment: createEditorAcceptanceEnvironment(),
-      label: `Pinned ${artifact.target.identity} extraction`,
-      beforeSpawnCheck: pinnedVSCodeClientArtifactPreSpawnCheck(
-        artifact,
-        `Pinned ${artifact.target.identity} extraction`,
-        beforeArtifactSpawnForTest
-      )
+      label: `Pinned ${artifact.target.identity} extraction`
     },
     { timeoutMs: COMMAND_TIMEOUT_MS, maxOutputBytes: COMMAND_OUTPUT_LIMIT_BYTES }
   );
-  await assertPinnedVSCodeClientArtifactReceipt(artifact);
-  assertPrivateDirectoryReceipt(destinationReceipt);
-  return destinationReceipt;
+  return destinationDir;
 }
+
 export function validatePinnedVSCodeClientInstallation(clientRoot) {
-  const client = privateDirectoryReceipt(clientRoot);
+  const client = assertPrivateDirectory(clientRoot);
   const product = readBoundedJson(
     join(client.path, "resources", "app", "product.json"),
     2 * 1024 * 1024,
@@ -346,15 +314,29 @@ export function validatePinnedVSCodeClientInstallation(clientRoot) {
     2 * 1024 * 1024,
     client.canonicalPath
   );
-  assertVSCodeProduct(product);
+  if (
+    product?.nameLong !== "Visual Studio Code" ||
+    product?.nameShort !== "Code" ||
+    product?.applicationName !== "code" ||
+    product?.version !== PINNED_VSCODE_VERSION ||
+    product?.commit !== PINNED_VSCODE_COMMIT ||
+    product?.quality !== "stable"
+  ) {
+    throw new Error("The pinned VS Code product identity drifted.");
+  }
   if (packageJson.name !== "Code" || packageJson.version !== PINNED_VSCODE_VERSION) {
     throw new Error("The pinned VS Code client package identity drifted.");
   }
-  if (
-    hashBoundedFile(join(client.path, "resources", "app", "LICENSE.rtf"), 2 * 1024 * 1024, client.canonicalPath) !==
-    PINNED_VSCODE_CLIENT_LICENSE_SHA256
-  ) {
-    throw new Error("The pinned VS Code client license receipt drifted.");
+  const licenseHash = createHash("sha256")
+    .update(
+      readBoundedRegularFile(join(client.path, "resources", "app", "LICENSE.rtf"), 2 * 1024 * 1024, {
+        containedBy: client.canonicalPath,
+        label: "Pinned VS Code runtime or license"
+      })
+    )
+    .digest("hex");
+  if (licenseHash !== PINNED_VSCODE_CLIENT_LICENSE_SHA256) {
+    throw new Error("The pinned VS Code client license checksum drifted.");
   }
   return Object.freeze({
     executable: assertContainedRegularFile(client.canonicalPath, join(client.path, "code")),
@@ -363,35 +345,6 @@ export function validatePinnedVSCodeClientInstallation(clientRoot) {
     version: PINNED_VSCODE_VERSION,
     commit: PINNED_VSCODE_COMMIT
   });
-}
-
-async function inspectTarManifest(path, { archiveRoot, inspectionPython, runCommand, beforeSpawnCheck }) {
-  const script = [
-    "import json,sys,tarfile",
-    "p=sys.argv[1]",
-    "with tarfile.open(p,'r:gz') as t:",
-    " m=t.getmembers()",
-    " if len(m)>5000: raise SystemExit(43)",
-    " for x in m:",
-    "  k='directory' if x.isdir() else 'file' if x.isfile() else 'forbidden'",
-    "  print(json.dumps({'name':x.name,'type':k},ensure_ascii=True,separators=(',',':')))"
-  ].join("\n");
-  const result = await runCommand(
-    {
-      executable: inspectionPython,
-      args: ["-I", "-c", script, path],
-      environment: createEditorAcceptanceEnvironment(),
-      label: "Pinned VS Code client tar inspection",
-      beforeSpawnCheck
-    },
-    { timeoutMs: COMMAND_TIMEOUT_MS, maxOutputBytes: 1024 * 1024 }
-  );
-  const entries = result.stdout
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
-  validateTarManifest(entries, { archiveRoot });
-  return entries;
 }
 
 export function resolveRemoteInspectionPython(value = process.env.OPEN_WRANGLER_REMOTE_INSPECTION_PYTHON) {
@@ -410,6 +363,35 @@ export function resolveRemoteInspectionPython(value = process.env.OPEN_WRANGLER_
   }
   return value;
 }
+
+async function inspectTarManifest(tarPath, { archiveRoot, inspectionPython, runCommand }) {
+  const script = [
+    "import json,sys,tarfile",
+    "p=sys.argv[1]",
+    "with tarfile.open(p,'r:gz') as t:",
+    " m=t.getmembers()",
+    " if len(m)>5000: raise SystemExit(43)",
+    " for x in m:",
+    "  k='directory' if x.isdir() else 'file' if x.isfile() else 'forbidden'",
+    "  print(json.dumps({'name':x.name,'type':k},ensure_ascii=True,separators=(',',':')))"
+  ].join("\n");
+  const result = await runCommand(
+    {
+      executable: inspectionPython,
+      args: ["-I", "-c", script, tarPath],
+      environment: createEditorAcceptanceEnvironment(),
+      label: "Pinned VS Code client tar inspection"
+    },
+    { timeoutMs: COMMAND_TIMEOUT_MS, maxOutputBytes: 1024 * 1024 }
+  );
+  const entries = result.stdout
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  validateTarManifest(entries, { archiveRoot });
+  return entries;
+}
+
 function openHttpsResponse(url, { signal }) {
   return new Promise((resolveResponse, reject) => {
     const request = httpsRequest(
@@ -467,48 +449,6 @@ function hasControlCharacters(value) {
   return false;
 }
 
-function assertVSCodeProduct(product) {
-  if (
-    product?.nameLong !== "Visual Studio Code" ||
-    product?.nameShort !== "Code" ||
-    product?.applicationName !== "code" ||
-    product?.version !== PINNED_VSCODE_VERSION ||
-    product?.commit !== PINNED_VSCODE_COMMIT ||
-    product?.quality !== "stable"
-  ) {
-    throw new Error("The pinned VS Code product identity drifted.");
-  }
-}
-
-function readBoundedJson(path, maximumBytes, containedBy) {
-  return JSON.parse(
-    readBoundedRegularFile(path, maximumBytes, {
-      containedBy,
-      label: "Pinned VS Code metadata"
-    }).toString("utf8")
-  );
-}
-
-function hashBoundedFile(path, maximumBytes, containedBy) {
-  return createHash("sha256")
-    .update(
-      readBoundedRegularFile(path, maximumBytes, {
-        containedBy,
-        label: "Pinned VS Code runtime or license"
-      })
-    )
-    .digest("hex");
-}
-
-function assertContainedRegularFile(root, path) {
-  const metadata = lstatSync(path);
-  if (!metadata.isFile() || metadata.isSymbolicLink()) {
-    throw new Error("The pinned VS Code installation is incomplete.");
-  }
-  assertContainedPath(root, realpathSync(path));
-  return path;
-}
-
 function isExactHttpsUrl(url, raw) {
   return (
     url.href === raw &&
@@ -520,11 +460,21 @@ function isExactHttpsUrl(url, raw) {
     !raw.includes("\\")
   );
 }
-function privateDirectoryReceipt(path, containedBy) {
-  if (typeof path !== "string" || !isAbsolute(path)) {
+
+function readBoundedJson(filePath, maximumBytes, containedBy) {
+  return JSON.parse(
+    readBoundedRegularFile(filePath, maximumBytes, {
+      containedBy,
+      label: "Pinned VS Code metadata"
+    }).toString("utf8")
+  );
+}
+
+function assertPrivateDirectory(dirPath, containedBy) {
+  if (typeof dirPath !== "string" || !isAbsolute(dirPath)) {
     throw new Error("Pinned VS Code client acquisition requires an absolute private directory.");
   }
-  const resolved = resolve(path);
+  const resolved = resolve(dirPath);
   const metadata = lstatSync(resolved, { bigint: true });
   if (
     !metadata.isDirectory() ||
@@ -535,203 +485,25 @@ function privateDirectoryReceipt(path, containedBy) {
   }
   const canonicalPath = realpathSync(resolved);
   if (containedBy) assertContainedPath(containedBy, canonicalPath);
-  return Object.freeze({ path: resolved, canonicalPath, snapshot: Object.freeze(directorySnapshot(metadata)) });
+  return Object.freeze({ path: resolved, canonicalPath });
 }
 
-function assertPrivateDirectoryReceipt(receipt) {
-  if (!receipt?.path || !receipt?.canonicalPath || !receipt?.snapshot) {
-    throw new Error("Pinned VS Code client acquisition requires an immutable private-root receipt.");
-  }
-  const current = lstatSync(receipt.path, { bigint: true });
-  if (
-    !current.isDirectory() ||
-    current.isSymbolicLink() ||
-    realpathSync(receipt.path) !== receipt.canonicalPath ||
-    !sameDirectoryIdentity(directorySnapshot(current), receipt.snapshot)
-  ) {
-    throw new Error("The pinned VS Code client private root changed during acquisition.");
-  }
-}
-
-function immutableFileReceipt(path, containedBy) {
-  const metadata = lstatSync(path, { bigint: true });
-  if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.nlink !== 1n) {
-    throw new Error("A pinned VS Code client artifact must be one private regular file.");
-  }
-  const canonicalPath = realpathSync(path);
-  assertContainedPath(containedBy, canonicalPath);
-  return Object.freeze({ path, canonicalPath, snapshot: Object.freeze(fileSnapshot(metadata)) });
-}
-
-export async function assertPinnedVSCodeClientArtifactReceipt(artifact, { afterHashOpen } = {}) {
-  const target = assertPinnedVSCodeClientArtifactIdentity(artifact);
-  const receipt = immutableFileReceipt(artifact.path, dirname(artifact.canonicalPath));
-  if (
-    !sameFileSnapshot(receipt.snapshot, artifact.snapshot) ||
-    (await hashReceipt(receipt, { afterOpen: afterHashOpen })) !== target.decodedSha256
-  ) {
-    throw new Error("The pinned VS Code client artifact receipt changed before use.");
-  }
-}
-
-function assertPinnedVSCodeClientArtifactIdentity(artifact) {
-  const target = validatePinnedVSCodeClientTarget(artifact?.target);
-  if (
-    !artifact ||
-    typeof artifact !== "object" ||
-    artifact.sha256 !== target.decodedSha256 ||
-    artifact.snapshot?.size !== BigInt(target.decodedBytes) ||
-    typeof artifact.path !== "string" ||
-    typeof artifact.canonicalPath !== "string" ||
-    realpathSync(artifact.path) !== artifact.canonicalPath
-  ) {
-    throw new Error("The pinned VS Code client artifact receipt changed before use.");
-  }
-  const receipt = immutableFileReceipt(artifact.path, dirname(artifact.canonicalPath));
-  if (!sameFileSnapshot(receipt.snapshot, artifact.snapshot)) {
-    throw new Error("The pinned VS Code client artifact receipt changed before use.");
-  }
-  return target;
-}
-
-function pinnedVSCodeClientArtifactPreSpawnCheck(artifact, label, beforeArtifactSpawnForTest) {
-  return () => {
-    const hookResult = beforeArtifactSpawnForTest?.(Object.freeze({ label, path: artifact.path }));
-    if (hookResult !== undefined) {
-      throw new Error(
-        "Pinned VS Code client extraction launch-race hooks must complete synchronously without a result."
-      );
-    }
-    assertPinnedVSCodeClientArtifactIdentity(artifact);
-  };
-}
-
-async function hashReceipt(receipt, { afterOpen } = {}) {
-  const descriptor = openSync(receipt.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+function assertContainedRegularFile(root, filePath) {
+  const fd = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
-    const opened = fileSnapshot(fstatSync(descriptor, { bigint: true }));
-    if (!sameFileSnapshot(opened, receipt.snapshot)) {
-      throw new Error("The pinned VS Code client artifact changed before hashing.");
+    if (!fstatSync(fd).isFile()) {
+      throw new Error("The pinned VS Code installation is incomplete.");
     }
-    if (afterOpen !== undefined) {
-      if (typeof afterOpen !== "function") {
-        throw new Error("The pinned VS Code client artifact hash hook is malformed.");
-      }
-      await afterOpen();
-    }
-    const digest = createHash("sha256");
-    for await (const chunk of createReadStream(undefined, { fd: descriptor, autoClose: false })) {
-      digest.update(chunk);
-    }
-    const completed = fileSnapshot(fstatSync(descriptor, { bigint: true }));
-    const named = lstatSync(receipt.path, { bigint: true });
-    if (
-      !sameFileSnapshot(completed, receipt.snapshot) ||
-      !named.isFile() ||
-      named.isSymbolicLink() ||
-      !sameFileSnapshot(fileSnapshot(named), receipt.snapshot)
-    ) {
-      throw new Error("The pinned VS Code client artifact changed while hashing.");
-    }
-    return digest.digest("hex");
   } finally {
-    closeSync(descriptor);
+    closeSync(fd);
   }
-}
-
-function assertOpenFileUnchanged(descriptor, path, opened, expectedBytes) {
-  const completed = fstatSync(descriptor, { bigint: true });
-  const named = lstatSync(path, { bigint: true });
-  if (
-    completed.dev !== opened.dev ||
-    completed.ino !== opened.ino ||
-    named.dev !== opened.dev ||
-    named.ino !== opened.ino ||
-    !named.isFile() ||
-    named.isSymbolicLink() ||
-    named.nlink !== 1n ||
-    named.size !== BigInt(expectedBytes)
-  ) {
-    throw new Error("The pinned VS Code client artifact changed during download.");
-  }
-}
-
-function directorySnapshot(metadata) {
-  return { dev: metadata.dev, ino: metadata.ino, mode: metadata.mode, birthtimeNs: metadata.birthtimeNs };
-}
-
-function fileSnapshot(metadata) {
-  return {
-    dev: metadata.dev,
-    ino: metadata.ino,
-    mode: metadata.mode,
-    nlink: metadata.nlink,
-    size: metadata.size,
-    mtimeNs: metadata.mtimeNs,
-    ctimeNs: metadata.ctimeNs,
-    birthtimeNs: metadata.birthtimeNs
-  };
-}
-
-function sameDirectoryIdentity(left, right) {
-  return (
-    left.dev === right.dev &&
-    left.ino === right.ino &&
-    left.mode === right.mode &&
-    left.birthtimeNs === right.birthtimeNs
-  );
-}
-
-function sameFileSnapshot(left, right) {
-  return (
-    left.dev === right.dev &&
-    left.ino === right.ino &&
-    left.mode === right.mode &&
-    left.nlink === right.nlink &&
-    left.size === right.size &&
-    left.mtimeNs === right.mtimeNs &&
-    left.ctimeNs === right.ctimeNs &&
-    left.birthtimeNs === right.birthtimeNs
-  );
+  assertContainedPath(root, realpathSync(filePath));
+  return filePath;
 }
 
 function assertContainedPath(root, candidate) {
   const relation = relative(root, candidate);
   if (!relation || relation === ".." || relation.startsWith(`..${sep}`) || isAbsolute(relation)) {
     throw new Error("Pinned VS Code client acquisition escaped its private root.");
-  }
-}
-
-function assertDirectChild(root, candidate) {
-  const relation = relative(root, candidate);
-  if (!relation || relation.includes(sep) || relation === ".." || isAbsolute(relation)) {
-    throw new Error("Pinned VS Code client acquisition requires a direct private-root child.");
-  }
-}
-
-function requireAbsentPath(path) {
-  try {
-    lstatSync(path);
-  } catch (error) {
-    if (error?.code === "ENOENT") return;
-    throw error;
-  }
-  throw new Error("Pinned VS Code client acquisition refuses to replace an existing path.");
-}
-
-function removeIdentifiedTemporary(path, expected) {
-  try {
-    const current = lstatSync(path, { bigint: true });
-    if (
-      current.isFile() &&
-      !current.isSymbolicLink() &&
-      current.nlink === 1n &&
-      current.dev === expected.dev &&
-      current.ino === expected.ino
-    ) {
-      unlinkSync(path);
-    }
-  } catch {
-    // The caller-owned private root remains available for fail-closed cleanup.
   }
 }
