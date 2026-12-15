@@ -1,4 +1,5 @@
 import { isRLibrary, type DataBackend, type RLibrary, type SessionMetadata } from "./protocol";
+import { hasExactKeys } from "./runtimeGuards";
 
 type RDataframeFlavor = NonNullable<SessionMetadata["rDataframeFlavor"]>;
 
@@ -100,10 +101,4 @@ function isPythonDataframeFlavor(value: unknown): value is Exclude<DataBackend, 
 
 function isRDataframeFlavor(value: unknown): value is RDataframeFlavor {
   return value === "r.data.frame" || value === "r.tibble" || value === "r.data.table";
-}
-
-function hasExactKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const actual = Object.keys(value);
-  return actual.length === keys.length && keys.every((key) => Object.prototype.hasOwnProperty.call(value, key));
 }

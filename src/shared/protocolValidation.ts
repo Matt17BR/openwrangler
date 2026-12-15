@@ -59,6 +59,7 @@ import {
   MAX_LOOKUP_KEYS,
   MAX_LOOKUP_OUTPUTS
 } from "./lookupColumns";
+import { isRecord } from "./runtimeGuards";
 
 type UnknownRecord = Record<string, unknown>;
 type ValueGuard = (value: unknown) => boolean;
@@ -2237,10 +2238,6 @@ function isSessionRequest(candidate: UnknownRecord): boolean {
 
 function optional(record: UnknownRecord, key: string, guard: ValueGuard): boolean {
   return !Object.prototype.hasOwnProperty.call(record, key) || guard(record[key]);
-}
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isString(value: unknown): value is string {

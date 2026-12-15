@@ -4,6 +4,7 @@ import { isLookupFile, isOpenWranglerRequest } from "../shared/protocolValidatio
 import { isRecoveryViewContextId } from "../shared/sessionRecovery";
 import { decodeGridViewState, isBoundedViewId, type GridViewState } from "../shared/viewState";
 import { isWebviewFailurePhase, type WebviewFailurePhase } from "../shared/webviewFailure";
+import { hasExactKeys, isRecord } from "../shared/runtimeGuards";
 
 export interface WebviewMessageDecodeContext {
   sessionId: string | undefined;
@@ -254,10 +255,6 @@ export function decodeWebviewMessage(
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isRendererControlId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9]{32}$/u.test(value);
 }
@@ -289,16 +286,4 @@ function isPositiveBoundedInteger(value: unknown, maximum: number): value is num
 
 function isSessionMode(value: unknown): value is SessionMode {
   return value === "viewing" || value === "editing";
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional]);
-  return (
-    required.every((key) => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every((key) => allowed.has(key))
-  );
 }

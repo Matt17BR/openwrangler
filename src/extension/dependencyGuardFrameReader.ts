@@ -1,4 +1,5 @@
 import { TextDecoder } from "node:util";
+import { isRecord } from "../shared/runtimeGuards";
 
 export const DEPENDENCY_GUARD_MAX_FRAME_BYTES = 65_536;
 
@@ -220,10 +221,6 @@ function dependencyGuardOutputBytes(chunk: unknown): Buffer | undefined {
   if (chunk instanceof Uint8Array) return Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
   if (typeof chunk === "string") return Buffer.from(chunk, "utf8");
   return undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function asError(error: unknown): Error {

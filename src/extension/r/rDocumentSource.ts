@@ -7,6 +7,7 @@ import {
   openingMarkdownOpaqueContainer,
   type MarkdownOpaqueContainer
 } from "../markdownOpaqueContainers";
+import { hasUnpairedSurrogate } from "../../shared/runtimeGuards";
 
 const MAX_DOCUMENT_BYTES = 64 * 1_024 * 1_024;
 const MAX_RUNNABLE_R_CHUNKS = 1_024;
@@ -521,18 +522,4 @@ function assertBoundedUnicodeSource(source: string): void {
   if (Buffer.byteLength(source, "utf8") > MAX_DOCUMENT_BYTES) {
     throw new RangeError("The R document exceeds the supported 64 MiB source limit.");
   }
-}
-
-function hasUnpairedSurrogate(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (next < 0xdc00 || next > 0xdfff) return true;
-      index += 1;
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      return true;
-    }
-  }
-  return false;
 }
