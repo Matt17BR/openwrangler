@@ -6233,19 +6233,23 @@ openwrangler_r_kernel_agent <- local({
 
   load_sibling_module <- function(attach_name, filename) {
     if (exists(attach_name, inherits = TRUE)) return(get(attach_name, inherits = TRUE))
-    ofile <- NULL
+    source_path <- NULL
     for (idx in rev(seq_len(sys.nframe()))) {
-      candidate <- tryCatch(get("ofile", envir = sys.frame(idx), inherits = FALSE), error = function(e) NULL)
-      if (is.character(candidate) && length(candidate) == 1L && nzchar(candidate) && grepl("kernel_agent\\.R$", candidate)) {
-        ofile <- candidate
-        break
+      frame <- sys.frame(idx)
+      for (var_name in c("ofile", "file")) {
+        candidate <- tryCatch(get(var_name, envir = frame, inherits = FALSE), error = function(e) NULL)
+        if (is.character(candidate) && length(candidate) == 1L && nzchar(candidate) && grepl("kernel_agent\\.R$", candidate)) {
+          source_path <- candidate
+          break
+        }
       }
+      if (!is.null(source_path)) break
     }
-    if (is.null(ofile)) {
+    if (is.null(source_path)) {
       stop(sprintf("Open Wrangler requires %s before kernel_agent.R.", filename), call. = FALSE)
     }
     sibling_env <- new.env(parent = baseenv())
-    sys.source(file.path(dirname(ofile), filename), envir = sibling_env, keep.source = FALSE)
+    sys.source(file.path(dirname(source_path), filename), envir = sibling_env, keep.source = FALSE)
     get(attach_name, envir = sibling_env, inherits = FALSE)
   }
   load_sibling_module("openwrangler_r_kernel_file_io_attach", "kernel_file_io.R")(environment())
