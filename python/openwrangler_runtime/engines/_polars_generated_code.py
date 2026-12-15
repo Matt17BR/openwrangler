@@ -11,7 +11,6 @@ from typing import Any
 
 from ..custom_code_scope import (
     custom_code_definition_lines,
-    custom_code_prelude_lines,
     custom_code_step_lines,
 )
 from ..operations import formula_scalar_value
@@ -23,14 +22,20 @@ from ..portable_regex import (
     portable_regex_contract,
 )
 from ._generated_checks import (
-    CheckedColumn,
     CheckSegment,
     NewColumnName,
     plan_check_segments,
+    resolve_segment_checked_columns,
+    segment_produced_before,
     segment_stop,
-    step_produced_names,
 )
-from ._generated_script import GeneratedScript, add_imports_for_fill_expression, expected_columns
+from ._generated_script import (
+    GeneratedScript,
+    add_custom_code_prelude,
+    add_imports_for_fill_expression,
+    expected_columns,
+    restore_custom_code_literals,
+)
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
     INTERNAL_ROW_ID_PREFIX,
@@ -77,7 +82,7 @@ def compile_polars_plan(
         kind = str(step["kind"])
         if kind == "customCode":
             if not custom_code_added:
-                _add_custom_code_helpers(script)
+                add_custom_code_prelude(script)
                 custom_code_added = True
             script.add_import("import polars as pl")
             definition = [
@@ -100,7 +105,7 @@ def compile_polars_plan(
     script.prune_unused_imports()
     rendered = script.render("df")
     if custom_code_added:
-        rendered = _restore_custom_code_literals(rendered, plan)
+        rendered = restore_custom_code_literals(rendered, plan)
     return rendered
 
 
@@ -255,37 +260,15 @@ def _build_segment_checks(
     segment: CheckSegment,
     stop: int,
 ) -> list[str]:
-    produced_before: dict[int, set[str]] = {}
-    running: set[str] = set()
-    for index in range(segment.start, stop):
-        produced_before[index] = set(running)
-        running.update(step_produced_names(plan[index]))
-
-    required_by_id: dict[str, tuple[str, Any]] = {}
-    for index in range(segment.start, stop):
-        step = plan[index]
-        mutated = produced_before[index]
-        for col_id, spec in _step_family_requirements(step).items():
-            # Skip requirements from steps that run after an in-place cast or column creation.
-            if col_id in required_by_id:
-                continue
-            ref_name = next(
-                (str(c.reference["name"]) for c in segment.columns if str(c.reference["id"]) == col_id),
-                None,
-            )
-            if ref_name is not None and ref_name in mutated:
-                continue
-            required_by_id[col_id] = spec
-
-    checked_columns: list[tuple[CheckedColumn, str, Any]] = []
-    for checked in segment.columns:
-        name = str(checked.reference["name"])
-        if name in produced_before.get(checked.step_index, set()):
-            continue
-        col_id = str(checked.reference["id"])
-        spec = required_by_id.get(col_id)
-        if spec is not None:
-            checked_columns.append((checked, spec[0], spec[1]))
+    produced_before = segment_produced_before(plan, segment.start, stop)
+    _, resolved = resolve_segment_checked_columns(
+        plan,
+        segment,
+        stop,
+        produced_before,
+        _step_family_requirements,
+    )
+    checked_columns = [(checked, spec[0], spec[1]) for checked, spec in resolved]
 
     # Filter out new_names that belong to operations that check their own collisions with specific messages.
     self_checked_kinds = {
@@ -662,25 +645,6 @@ def _add_exact_columns_helper(script: GeneratedScript) -> None:
             "    return cs.by_index([positions[name] for name in names])",
         ],
     )
-
-
-def _add_custom_code_helpers(script: GeneratedScript) -> None:
-    prelude = custom_code_prelude_lines()
-    script.add_import(prelude[0])
-    def_lines = [line for line in prelude[1:] if line]
-    script.add_helper("compile_custom_code", def_lines)
-
-
-def _restore_custom_code_literals(rendered: str, plan: Sequence[Mapping[str, Any]]) -> str:
-    # Keep raw multiline user code string lines at column 0 so indentation never alters user source.
-    for _index, step in enumerate(plan):
-        if step["kind"] != "customCode":
-            continue
-        source = str(step["params"]["code"]).replace("\\", "\\\\").replace('"', '\\"')
-        indented = "\n".join(f"    {line}" if line else "" for line in f'"""{source}"""'.splitlines())
-        raw = f'"""{source}"""'
-        rendered = rendered.replace(indented, raw, 1)
-    return rendered
 
 
 # ---------------------------------------------------------------------------

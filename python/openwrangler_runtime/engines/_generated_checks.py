@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 from .._column_binding import step_output_collision_checks
 from .base import bound_column_name, is_bound_column_reference
+
+_SpecT = TypeVar("_SpecT")
 
 # Only these steps drop columns they don't name, so an unexpected input column can't reach later steps.
 _SCHEMA_REPLACING_KINDS = frozenset({"selectColumns", "groupBy"})
@@ -122,6 +124,63 @@ def segment_stop(plan: Sequence[Mapping[str, Any]], start: int) -> int:
         if plan[index]["kind"] == "customCode":
             return index
     return len(plan)
+
+
+def segment_produced_before(plan: Sequence[Mapping[str, Any]], start: int, stop: int) -> dict[int, set[str]]:
+    """Return ``{step_index: names_produced_by_earlier_steps_in_segment}``."""
+
+    produced_before: dict[int, set[str]] = {}
+    running: set[str] = set()
+    for index in range(start, stop):
+        produced_before[index] = set(running)
+        running.update(step_produced_names(plan[index]))
+    return produced_before
+
+
+def resolve_segment_checked_columns(
+    plan: Sequence[Mapping[str, Any]],
+    segment: CheckSegment,
+    stop: int,
+    produced_before: Mapping[int, set[str]],
+    step_requirements: Callable[[Mapping[str, Any]], Mapping[str, _SpecT]],
+    *,
+    active_ids: set[str] | None = None,
+    reshape_kinds: frozenset[str] = frozenset(),
+) -> tuple[list[str], list[tuple[CheckedColumn, _SpecT]]]:
+    """Resolve input column names and required family specs for one check segment."""
+
+    col_names_by_id = {str(c.reference["id"]): str(c.reference["name"]) for c in segment.columns}
+    required_by_id: dict[str, _SpecT] = {}
+    reshaped = False
+    for index in range(segment.start, stop):
+        step = plan[index]
+        if not reshaped:
+            mutated = produced_before[index]
+            for col_id, spec in step_requirements(step).items():
+                if col_id in required_by_id:
+                    continue
+                ref_name = col_names_by_id.get(col_id)
+                if ref_name is not None and ref_name in mutated:
+                    continue
+                required_by_id[col_id] = spec
+        if reshape_kinds and step["kind"] in reshape_kinds:
+            reshaped = True
+
+    input_names: list[str] = []
+    checked_columns: list[tuple[CheckedColumn, _SpecT]] = []
+    for checked in segment.columns:
+        col_id = str(checked.reference["id"])
+        if active_ids is not None and col_id not in active_ids:
+            continue
+        name = str(checked.reference["name"])
+        if name in produced_before.get(checked.step_index, set()):
+            continue
+        if name not in input_names:
+            input_names.append(name)
+        spec = required_by_id.get(col_id)
+        if spec is not None:
+            checked_columns.append((checked, spec))
+    return input_names, checked_columns
 
 
 def step_produced_names(step: Mapping[str, Any]) -> list[str]:
