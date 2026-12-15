@@ -285,6 +285,9 @@ openwrangler_r_interactive_agent <- local({
     }
     if (is.null(existing)) {
       runtime <- new.env(hash = TRUE, parent = baseenv())
+      sys.source(file.path(runtime_root, "frame_profiling.R"), envir = runtime, keep.source = FALSE)
+      sys.source(file.path(runtime_root, "frame_transforms.R"), envir = runtime, keep.source = FALSE)
+      sys.source(file.path(runtime_root, "frame_export.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "frame_contract.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "kernel_exports.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "kernel_file_io.R"), envir = runtime, keep.source = FALSE)
