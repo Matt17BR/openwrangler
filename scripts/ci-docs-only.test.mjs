@@ -195,17 +195,19 @@ test("R edits run native R and skip Python; Windows supervisor edits also enable
   );
 });
 
-test("webview, component test, and doc-script edits skip Python, R, and Windows", () => {
+test("webview, component test, TS test harness, and doc-script edits skip Python, R, and Windows", () => {
   withMergeRepo(
     {
       "src/webviews/App.tsx": "a\n",
       "src/test/app.component.test.tsx": "b\n",
+      "src/test/webviewPanelTestHarness.ts": "h\n",
       "scripts/check-docs.mjs": "c\n",
       "scripts/obsolete.mjs": "d\n"
     },
     (cwd) => {
       writeRepoFile(cwd, "src/webviews/App.tsx", "a2\n");
       writeRepoFile(cwd, "src/test/app.component.test.tsx", "b2\n");
+      writeRepoFile(cwd, "src/test/webviewPanelTestHarness.ts", "h2\n");
       writeRepoFile(cwd, "scripts/check-docs.mjs", "c2\n");
       rmSync(join(cwd, "scripts/obsolete.mjs"));
     },
@@ -213,6 +215,22 @@ test("webview, component test, and doc-script edits skip Python, R, and Windows"
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
         docsOnly: false,
         rOmittable: true,
+        pythonOmittable: true,
+        nativeSparkOmittable: false,
+        windowsOmittable: true
+      });
+    }
+  );
+
+  withMergeRepo(
+    { "src/test/rExportTestOptions.ts": "1\n" },
+    (cwd) => {
+      writeRepoFile(cwd, "src/test/rExportTestOptions.ts", "2\n");
+    },
+    (cwd, env) => {
+      assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
+        docsOnly: false,
+        rOmittable: false,
         pythonOmittable: true,
         nativeSparkOmittable: false,
         windowsOmittable: true
