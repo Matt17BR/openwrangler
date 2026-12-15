@@ -967,9 +967,9 @@ def test_duckdb_result_validation_preserves_native_complex_values(empty: bool) -
         )
         assert generated.columns == ["OW", "amount", "items", "nested", "zero", "missing"]
         assert generated.types == types
-        for rows in (frame.fetchall(), generated.fetchall()):
-            assert rows == expected
-            for row in rows:
+        for fetched_rows in (frame.fetchall(), generated.fetchall()):
+            assert fetched_rows == expected
+            for row in fetched_rows:
                 assert row[3]["zero"].hex() == row[4].hex() == "-0x0.0p+0"
         assert frame.columns[0] == "ow"
         assert frame.types == types
