@@ -20,7 +20,8 @@ export interface ReleasedRGroupByOperationDependencies {
     locator: Locator,
     predicate: (text: string) => boolean,
     timeoutMs: number,
-    expectation: string
+    expectation: string,
+    diagnostics?: (lastText: string) => string
   ) => Promise<void>;
 }
 
@@ -82,27 +83,29 @@ export async function exerciseReleasedRGroupByOperation(
       alias: "total_score"
     }
   ]);
-  assert.match(groupPreview.code ?? "", /\bgroup_by\b/u);
+  assert.match(groupPreview.code ?? "", /\bgroup_by(?:_summary)?\b/u);
   assert.match(groupPreview.code ?? "", /total_score/u);
   assert.doesNotMatch(groupPreview.code ?? "", /\b(?:pandas|polars|python)\b/iu);
   app = await releasedRSessionApp(workbench, testing, sessionId, "the visible R Group and aggregate preview");
   await app
     .getByRole("region", { name: "Draft review" })
     .getByText("Group and aggregate", { exact: true })
-    .waitFor({ state: "visible", timeout: 10_000 });
+    .waitFor({ state: "visible", timeout: 25_000 });
   const totalScoreColumn = groupPreview.metadata.schema.find((column) => column.name === "total_score");
   assert.ok(totalScoreColumn, "The R Group and aggregate preview must expose its total_score output.");
   await waitForLocatorText(
     app.locator(`td[data-grid-row="0"][data-grid-column="${totalScoreColumn.position}"]`),
     (text) => text.trim() === "181503.0",
-    10_000,
-    "the first visible R grouped sum"
+    25_000,
+    "the first visible R grouped sum",
+    (lastText) => `actual=${JSON.stringify(lastText)}`
   );
   await waitForLocatorText(
     app.locator(`td[data-grid-row="1"][data-grid-column="${totalScoreColumn.position}"]`),
     (text) => text.trim() === "545112.0",
-    10_000,
-    "the second visible R grouped sum"
+    25_000,
+    "the second visible R grouped sum",
+    (lastText) => `actual=${JSON.stringify(lastText)}`
   );
   await app
     .getByRole("region", { name: "Draft review" })

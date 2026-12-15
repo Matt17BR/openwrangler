@@ -19,13 +19,8 @@ import { parseStrictJson } from "./strict-json.mjs";
 const MAX_LOG_FILES = 24;
 const MAX_LOG_BYTES = 512 * 1024;
 const MAX_TOTAL_LOG_BYTES = 8 * 1024 * 1024;
-// Failure collection is synchronous and happens after the editor phase deadline. Count every candidate,
-// including missing or rejected files, and charge every opened regular file before scanning it so a hostile
-// profile cannot turn redaction into an unbounded post-failure read loop.
 const MAX_EVIDENCE_SOURCE_CANDIDATES = 64;
 const MAX_TOTAL_EVIDENCE_SCAN_BYTES = 64 * 1024 * 1024;
-// A single source is scanned completely for private-key markers before its bounded tail can be retained.
-// Rejecting larger files before that scan keeps failure collection deterministic under hostile profiles.
 const MAX_EVIDENCE_SOURCE_BYTES = 16 * 1024 * 1024;
 const MAX_JSON_EVIDENCE_DEPTH = 64;
 const MAX_JSON_EVIDENCE_ENTRIES = 100_000;
@@ -35,73 +30,33 @@ const MAX_FAILURE_DEPTH = 8;
 const MAX_FAILURE_ENTRIES = 256;
 export const EDITOR_ACCEPTANCE_FAILURE_STRING_MAX_BYTES = 8 * 1024;
 const OVERSIZED_DIAGNOSTIC_MARKER = "<diagnostic-omitted-size-budget>";
-// Converting an arbitrary BigInt to decimal allocates the complete digit string before a text cap can run.
-// Preserve ordinary diagnostic values while replacing anything beyond this fixed comparison-only bound.
 const MAX_FAILURE_BIGINT_DIGITS = 1_024;
 const MAX_FAILURE_BIGINT_ABSOLUTE = 10n ** BigInt(MAX_FAILURE_BIGINT_DIGITS);
 const MAX_FAILURE_LIST_ENTRIES = 256;
 const MAX_PATH_METADATA_BYTES = 1_024;
-// Security escapes are normalized at most this deeply. A still-decodable escape after the final pass is
-// rejected instead of retained. Every admitted source is already capped at 16 MiB, so evidence is decoded,
-// normalized, and redacted as one bounded value before its retained tail is selected. This avoids heuristic
-// cross-chunk state that nested escape encodings could otherwise defeat.
-const MAX_SECURITY_NORMALIZATION_PASSES = 16;
-// Credential redaction is intentionally conservative for unusually long logical lines. Complex
-// credential syntax is scanned only after this bound, while long lines without quotes, user-info,
-// or a credential marker bypass the credential patterns unchanged. This keeps every complex pattern
-// invocation bounded without retaining a long line that could contain an unrecognized or
-// unterminated credential value.
-const MAX_COMPLEX_REDACTION_LINE_CODE_UNITS = 8 * 1024;
-const LONG_LINE_CREDENTIAL_MARKER =
-  /(?:authorization|auth|cookie|password|passwd|pwd|passphrase|connection|api|account|private|access|refresh|signing|session|encryption|shared|sas|secret|credential|token|pat|bearer|basic|x-amz|x-goog|signature|client|gh[pousr]_|github_pat_|npm_|glpat-|xox[baprs]-|sk-(?:proj-)?|hf_|pypi-|owr_|eyj)/giu;
+
+const ANSI_CSI_SEQUENCE = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;?]*[ -/]*[@-~]`, "gu");
+const PEM_PRIVATE_KEY = /-----BEGIN [^\r\n]*PRIVATE KEY(?: [A-Z0-9_-]+)*-----/iu;
+const SSH2_PRIVATE_KEY = /-{4,5}\s*BEGIN SSH2 (?:ENCRYPTED )?PRIVATE KEY\s*-{4,5}/iu;
 const SECRET_HEADER = /((?:authorization|cookie)\s*[:=]\s*)[^\r\n]*/giu;
 const JSON_SECRET_FIELD =
-  /("(?:[^"\\]|\\.)*(?:authorization|auth|cookie|password|passwd|secret|credential|api(?:[_-]|[^\S\r\n]{1,8})?key|account(?:[_-]|[^\S\r\n]{1,8})?key|private(?:[_-]|[^\S\r\n]{1,8})?key|access(?:[_-]|[^\S\r\n]{1,8})?(?:token|key(?:(?:[_-]|[^\S\r\n]{1,8})?id)?)|refresh(?:[_-]|[^\S\r\n]{1,8})?token|signing(?:[_-]|[^\S\r\n]{1,8})?key|token)(?:[^"\\]|\\.)*"\s*:\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,}\r\n]*)/giu;
-const SINGLE_QUOTED_SECRET_FIELD =
-  /('(?:[^'\\]|\\.)*(?:authorization|auth|cookie|password|passwd|secret|credential|api(?:[_-]|[^\S\r\n]{1,8})?key|account(?:[_-]|[^\S\r\n]{1,8})?key|private(?:[_-]|[^\S\r\n]{1,8})?key|access(?:[_-]|[^\S\r\n]{1,8})?(?:token|key(?:(?:[_-]|[^\S\r\n]{1,8})?id)?)|refresh(?:[_-]|[^\S\r\n]{1,8})?token|signing(?:[_-]|[^\S\r\n]{1,8})?key|token)(?:[^'\\]|\\.)*'\s*:\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,}\r\n]*)/giu;
+  /("(?:[^"\\]|\\.)*(?:authorization|auth|cookie|password|passwd|secret|credential|api[_-]?key|account[_-]?key|private[_-]?key|access[_-]?(?:token|key(?:[_-]?id)?)|refresh[_-]?token|signing[_-]?key|token)(?:[^"\\]|\\.)*"\s*:\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,}\r\n]*)/giu;
 const SECRET_ASSIGNMENT =
-  /(\b[a-z0-9_.-]*(?:authorization|auth|cookie|password|passwd|secret|credential|api(?:[_-]|[^\S\r\n]{1,8})?key|account(?:[_-]|[^\S\r\n]{1,8})?key|private(?:[_-]|[^\S\r\n]{1,8})?key|access(?:[_-]|[^\S\r\n]{1,8})?(?:token|key(?:(?:[_-]|[^\S\r\n]{1,8})?id)?)|refresh(?:[_-]|[^\S\r\n]{1,8})?token|signing(?:[_-]|[^\S\r\n]{1,8})?key|token)[a-z0-9_.-]*\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;}\]]+)/giu;
-const SECRET_WHITESPACE_ASSIGNMENT =
-  /(\b[a-z0-9_.-]*(?:authorization|auth|cookie|password|passwd|secret|credential|api(?:[_-]|[^\S\r\n]{1,8})?key|account(?:[_-]|[^\S\r\n]{1,8})?key|private(?:[_-]|[^\S\r\n]{1,8})?key|access(?:[_-]|[^\S\r\n]{1,8})?(?:token|key(?:(?:[_-]|[^\S\r\n]{1,8})?id)?)|refresh(?:[_-]|[^\S\r\n]{1,8})?token|signing(?:[_-]|[^\S\r\n]{1,8})?key|token)[a-z0-9_.-]*(?:[^\S\r\n]|\\[bfnrtv])+)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;}\]]+)/giu;
-const PAT_SECRET_FIELD =
-  /("(?:pat|[a-z0-9][a-z0-9_.-]*[_.-]pat)"\s*:\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,}\r\n]*)/giu;
-const SINGLE_QUOTED_PAT_SECRET_FIELD =
-  /('(?:pat|[a-z0-9][a-z0-9_.-]*[_.-]pat)'\s*:\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,}\r\n]*)/giu;
-const PAT_SECRET_ASSIGNMENT =
-  /(\b(?:pat|[a-z0-9][a-z0-9_.-]*[_.-]pat)\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;}\]]+)/giu;
-const PAT_SECRET_WHITESPACE_ASSIGNMENT =
-  /(\b(?:pat|[a-z0-9][a-z0-9_.-]*[_.-]pat)(?:[^\S\r\n]|\\[bfnrtv])+)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;}\]]+)/giu;
+  /(\b[a-z0-9_.-]*(?:authorization|auth|cookie|password|passwd|secret|credential|api[_-]?key|account[_-]?key|private[_-]?key|access[_-]?(?:token|key(?:[_-]?id)?)|refresh[_-]?token|signing[_-]?key|token)[a-z0-9_.-]*\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;}\]]+)/giu;
 const CLI_SECRET_OPTION =
-  /((?:^|[\s,;])--?(?:authorization|auth|cookie|password|passwd|secret|credential|api(?:[_-]|[^\S\r\n]{1,8})?key|account(?:[_-]|[^\S\r\n]{1,8})?key|private(?:[_-]|[^\S\r\n]{1,8})?key|access(?:[_-]|[^\S\r\n]{1,8})?(?:token|key(?:(?:[_-]|[^\S\r\n]{1,8})?id)?)|refresh(?:[_-]|[^\S\r\n]{1,8})?token|signing(?:[_-]|[^\S\r\n]{1,8})?key|token|pat|[a-z0-9][a-z0-9_.-]*[_.-]pat)(?:[^\S\r\n]|\\[bfnrtv]|=)+)(?:(?:"(?:[^"\\]|\\.)*")|(?:'(?:[^'\\]|\\.)*')|[^\s,;]+)/gimu;
+  /((?:^|[\s,;])--?(?:authorization|auth|cookie|password|passwd|secret|credential|api[_-]?key|private[_-]?key|access[_-]?token|refresh[_-]?token|token|pat)(?:\s+|=))(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;]+)/gimu;
 const TOKEN_VALUE =
   /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-(?:proj-)?[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{20,}|pypi-[A-Za-z0-9_-]{20,}|owr_[A-Za-z0-9_-]{39}|AIza[A-Za-z0-9_-]{20,}|(?:sk|rk|pk)_live_[A-Za-z0-9]{16,}|ya29\.[A-Za-z0-9_-]{10,}|sq0(?:atp|csp)-[A-Za-z0-9_-]{10,}|(?:AKIA|ASIA|AIDA|AROA|AIPA|ANPA|ANVA|A3T)[A-Z0-9]{16})\b|\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/gu;
 const BEARER_VALUE = /\bBearer\s+[A-Za-z0-9._~+/=-]+/giu;
 const BASIC_VALUE = /\bBasic\s+[A-Za-z0-9._~+/-]{2,}={0,2}/giu;
 const URL_USER_INFO = /(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s?#@]+@/giu;
 const SIGNED_QUERY_PARAMETER =
-  /([?&](?:x-amz-(?:signature|credential|security-token)|x-goog-(?:signature|credential|security-token)|signature|sig|credential|aws(?:[_-]|[^\S\r\n]{1,8})?access(?:[_-]|[^\S\r\n]{1,8})?key(?:[_-]|[^\S\r\n]{1,8})?id|access(?:[_-]|[^\S\r\n]{1,8})?(?:token|key(?:(?:[_-]|[^\S\r\n]{1,8})?id)?)|auth(?:orization)?|api(?:[_-]|[^\S\r\n]{1,8})?key|private(?:[_-]|[^\S\r\n]{1,8})?key|key|token|code|client(?:[_-]|[^\S\r\n]{1,8})?secret|password|passwd)=)[^&#\s]*/giu;
+  /([?&](?:x-amz-(?:signature|credential|security-token)|x-goog-(?:signature|credential|security-token)|signature|sig|credential|aws[_-]?access[_-]?key[_-]?id|access[_-]?(?:token|key(?:[_-]?id)?)|auth(?:orization)?|api[_-]?key|private[_-]?key|key|token|code|client[_-]?secret|password|passwd)=)[^&#\s]*/giu;
 const UNIX_DBUS_ADDRESS = /\bunix:(?=[^\s\r\n]*(?:path|abstract)=)[^\s\r\n]*/giu;
-const HUMAN_SECRET_SEPARATOR = String.raw`(?:[._-]|[^\S\r\n]+)?`;
-const SECRET_KEY_SOURCE = String.raw`(?:authorization|auth|cookie|password|passwd|pwd|(?:ssh${HUMAN_SECRET_SEPARATOR})?passphrase|connection${HUMAN_SECRET_SEPARATOR}string|api${HUMAN_SECRET_SEPARATOR}key|account${HUMAN_SECRET_SEPARATOR}key|private${HUMAN_SECRET_SEPARATOR}key|(?:aws${HUMAN_SECRET_SEPARATOR})?access${HUMAN_SECRET_SEPARATOR}(?:token|key(?:${HUMAN_SECRET_SEPARATOR}id)?)|refresh${HUMAN_SECRET_SEPARATOR}token|signing${HUMAN_SECRET_SEPARATOR}key|session${HUMAN_SECRET_SEPARATOR}key|encryption${HUMAN_SECRET_SEPARATOR}key|shared${HUMAN_SECRET_SEPARATOR}access${HUMAN_SECRET_SEPARATOR}(?:signature|key)|sas${HUMAN_SECRET_SEPARATOR}token|secret${HUMAN_SECRET_SEPARATOR}key|(?:client${HUMAN_SECRET_SEPARATOR})?secret|credential|token)`;
-const SECRET_KEY = new RegExp(SECRET_KEY_SOURCE, "iu");
-const HUMAN_SECRET_KEY = new RegExp(String.raw`(?:${SECRET_KEY_SOURCE}s?|pat)`, "giu");
-const STRUCTURED_SECRET_KEY = new RegExp(String.raw`^(?:(?:${SECRET_KEY_SOURCE})s?|pat)$`, "iu");
+const SECRET_KEY =
+  /(?:authorization|auth|cookie|password|passwd|pwd|passphrase|connection[_-]?string|api[_-]?key|account[_-]?key|private[_-]?key|access[_-]?(?:token|key(?:[_-]?id)?)|refresh[_-]?token|signing[_-]?key|session[_-]?key|encryption[_-]?key|shared[_-]?access[_-]?(?:signature|key)|sas[_-]?token|secret|credential|token)/iu;
 const PAT_SECRET_KEY = /^(?:pat|[a-z0-9][a-z0-9_.-]*[_.-]pat)$/iu;
-const CLIENT_KEY_DATA_NAME = /^client(?:[._-]|[^\S\r\n]+)?key(?:[._-]|[^\S\r\n]+)?data$/iu;
-const CLIENT_KEY_DATA_FIELD =
-  /(?:^|[^a-z0-9])(?:["'])?client(?:[._-]|[^\S\r\n]+)?key(?:[._-]|[^\S\r\n]+)?data(?:["'])?[^\S\r\n]*[:=]/iu;
-const PEM_PRIVATE_KEY = /-----BEGIN [^\r\n]*PRIVATE KEY(?: [A-Z0-9_-]+)*-----/iu;
-const SSH2_PRIVATE_KEY = /-{4,5}\s*BEGIN SSH2 (?:ENCRYPTED )?PRIVATE KEY\s*-{4,5}/iu;
-const PUTTY_PRIVATE_KEY_HEADER = /PuTTY-User-Key-File-\d+:/iu;
-const PUTTY_PRIVATE_KEY_LINES = /Private-Lines:\s*[1-9][0-9]*/iu;
-const SIGNIFY_PRIVATE_KEY_HEADER =
-  /^[^\S\r\n]*untrusted comment:[^\S\r\n]*(?:minisign[^\S\r\n]+encrypted|signify)[^\S\r\n]+secret[^\S\r\n]+key[^\S\r\n]*\r?$/imu;
-const EXTENDED_PRIVATE_KEY = /(?:^|[^A-Za-z0-9])(?:xprv|tprv)[1-9A-HJ-NP-Za-km-z]{100,115}(?![A-Za-z0-9])/u;
-const AGE_PRIVATE_KEY = /\bAGE-SECRET-KEY-1[0-9A-Z]{40,100}\b/iu;
-const PASERK_PRIVATE_KEY = /(?:^|[^A-Za-z0-9_])k[1-4]\.secret\.[A-Za-z0-9_-]{40,256}(?![A-Za-z0-9_-])/u;
 const UNICODE_FORMAT_CONTROL = /\p{Cf}/u;
-const UNSAFE_HTML_FORMAT_ENTITY =
-  /&(?:shy|zwnj|zwj|lrm|rlm|NoBreak|ApplyFunction|af|InvisibleTimes|it|InvisibleComma|ic|Negative(?:Medium|Thick|Thin|VeryThin)Space);/iu;
 
 export function clearEditorAcceptanceEvidence(evidenceRoot) {
   if (typeof evidenceRoot !== "string" || evidenceRoot.length === 0) {
@@ -178,11 +133,7 @@ export function retainEditorAcceptanceEvidence({
     requireContainedPath(isolatedProfile, resolve(phaseProgressPath), `acceptance progress for ${progressPhase}`);
   }
 
-  const lexicalReplacements = createFailureReplacements({
-    isolatedProfile,
-    isolatedRoot,
-    allHostHomes
-  });
+  const lexicalReplacements = createFailureReplacements({ isolatedProfile, isolatedRoot, allHostHomes });
   if (evidenceMode === "metadata-only") {
     const { target, editorKey } = prepareEvidenceTarget({
       retainedRoot,
@@ -243,13 +194,7 @@ export function retainEditorAcceptanceEvidence({
     canonicalIsolatedRoot,
     allHostHomes
   });
-  const { target, editorKey } = prepareEvidenceTarget({
-    retainedRoot,
-    editor,
-    phase,
-    attempt,
-    replacements
-  });
+  const { target, editorKey } = prepareEvidenceTarget({ retainedRoot, editor, phase, attempt, replacements });
 
   const copiedFiles = [];
   const skippedFiles = [];
@@ -497,34 +442,20 @@ function writeFailureMetadata({
   });
 }
 
+function stripAnsiCsiSequences(text) {
+  return text.replaceAll(ANSI_CSI_SEQUENCE, "");
+}
+
 export function redactEditorAcceptanceText(text, replacements = []) {
   try {
-    let redacted = String(text);
-    if (containsBinaryControl(redacted) || containsEncodedBinaryControl(redacted)) return undefined;
-    if (containsPrivateKeyContainer(redacted) || containsStructuredSecretContainer(redacted)) return undefined;
-    // Protect literal paths before security-escape normalization. A valid Windows
-    // component such as `\x64` is syntactically indistinguishable from an encoded
-    // character, so normalization can intentionally change it before a later match.
+    let redacted = stripAnsiCsiSequences(String(text));
+    if (containsBinaryControl(redacted)) return undefined;
+    if (containsPrivateKeyContainer(redacted)) return undefined;
     for (const [source, replacement] of replacements) {
       if (source) redacted = replaceKnownPath(redacted, source, replacement);
     }
-    // Redact complete raw credential values before decoding reserved delimiters.
-    // Otherwise `%26` inside a signed query or `%2F` inside URI userinfo can become
-    // a boundary that leaves the remainder of the original secret visible.
-    redacted = redactCredentialSyntax(redacted, false);
-    if (redacted === undefined) return undefined;
-    redacted = normalizeSecurityEscapes(redacted);
-    if (redacted === undefined) return undefined;
-    if (containsBinaryControl(redacted) || containsEncodedBinaryControl(redacted)) return undefined;
-    if (containsPrivateKeyContainer(redacted) || containsStructuredSecretContainer(redacted)) return undefined;
-    // A second pass catches encoded/escaped representations revealed above.
-    for (const [source, replacement] of replacements) {
-      if (source) redacted = replaceKnownPath(redacted, source, replacement);
-    }
-    return redactCredentialSyntax(redacted, true);
+    return redactCredentialSyntax(redacted);
   } catch {
-    // Evidence is diagnostic-only. Any regex/decoder/runtime limit must omit the
-    // candidate instead of aborting the failure bundle or retaining raw text.
     return undefined;
   }
 }
@@ -536,10 +467,6 @@ export function redactEditorAcceptanceJson(text, replacements = [], maxBytes = M
     const state = { entries: 0, failed: false };
     const redacted = redactJsonEvidenceValue(value, replacements, state, 0);
     if (state.failed) return undefined;
-    // Scan a multiline canonical form so a valid minified result does not trip the
-    // text redactor's long-line guard while composite private-key checks still run.
-    const canonicalSource = JSON.stringify(value, null, 2);
-    if (redactEditorAcceptanceText(canonicalSource, replacements) === undefined) return undefined;
     const serialized = `${JSON.stringify(redacted)}\n`;
     return Buffer.byteLength(serialized, "utf8") <= maxBytes ? serialized : undefined;
   } catch {
@@ -564,37 +491,33 @@ function redactJsonEvidenceValue(value, replacements, state, depth) {
   if (typeof value === "boolean" || value === null) return value;
   if (Array.isArray(value)) {
     const result = [];
-    for (const item of value) {
-      if (!consumeJsonEvidenceEntry(state)) return result;
-      result.push(redactJsonEvidenceValue(item, replacements, state, depth + 1));
-      if (state.failed) return result;
+    for (const child of value) {
+      if (!consumeJsonEvidenceEntry(state)) return null;
+      result.push(redactJsonEvidenceValue(child, replacements, state, depth + 1));
+      if (state.failed) return null;
     }
     return result;
   }
-  if (typeof value !== "object") {
-    state.failed = true;
-    return null;
-  }
-
-  const result = Object.create(null);
-  for (const [rawKey, item] of Object.entries(value)) {
-    if (!consumeJsonEvidenceEntry(state)) return result;
-    const normalizedKey = normalizeSecurityEscapes(rawKey);
-    if (normalizedKey === undefined) {
-      state.failed = true;
-      return result;
+  if (typeof value === "object") {
+    const result = Object.create(null);
+    for (const [rawKey, child] of Object.entries(value)) {
+      if (!consumeJsonEvidenceEntry(state)) return null;
+      if (isSecretKey(rawKey)) {
+        result[uniqueStructuredKey(result, "<redacted-key>")] = "<redacted>";
+        continue;
+      }
+      const redactedKey = redactEditorAcceptanceText(rawKey, replacements);
+      if (redactedKey === undefined) {
+        state.failed = true;
+        return null;
+      }
+      result[uniqueStructuredKey(result, redactedKey)] = redactJsonEvidenceValue(child, replacements, state, depth + 1);
+      if (state.failed) return null;
     }
-    const secretKey = isSecretKey(rawKey) || isSecretKey(normalizedKey) || isStructuredSecretName(rawKey);
-    const redactedKey = secretKey ? "<redacted-key>" : redactEditorAcceptanceText(rawKey, replacements);
-    if (redactedKey === undefined) {
-      state.failed = true;
-      return result;
-    }
-    const key = uniqueStructuredKey(result, redactedKey);
-    result[key] = secretKey ? "<redacted>" : redactJsonEvidenceValue(item, replacements, state, depth + 1);
-    if (state.failed) return result;
+    return result;
   }
-  return result;
+  state.failed = true;
+  return null;
 }
 
 function consumeJsonEvidenceEntry(state) {
@@ -604,750 +527,50 @@ function consumeJsonEvidenceEntry(state) {
   return false;
 }
 
-function redactCredentialSyntax(text, includeHumanLines) {
-  // The human-readable pass is first a fail-closed validator. Its redacted output is
-  // intentionally applied only after the precise syntax pass so URI and structured
-  // credential matchers still see the complete original line.
-  if (redactHumanSecretLines(text) === undefined) return undefined;
-  const precise = transformCredentialLines(text, (line) =>
-    line
-      .replace(JSON_SECRET_FIELD, '$1"<redacted>"')
-      .replace(SINGLE_QUOTED_SECRET_FIELD, "$1'<redacted>'")
-      .replace(PAT_SECRET_FIELD, '$1"<redacted>"')
-      .replace(SINGLE_QUOTED_PAT_SECRET_FIELD, "$1'<redacted>'")
-      .replace(SECRET_HEADER, "$1<redacted>")
-      .replace(CLI_SECRET_OPTION, "$1<redacted>")
-      .replace(PAT_SECRET_ASSIGNMENT, "$1<redacted>")
-      .replace(PAT_SECRET_WHITESPACE_ASSIGNMENT, "$1<redacted>")
-      .replace(SECRET_ASSIGNMENT, "$1<redacted>")
-      .replace(SECRET_WHITESPACE_ASSIGNMENT, "$1<redacted>")
-      .replace(TOKEN_VALUE, "<redacted>")
-      .replace(BEARER_VALUE, "Bearer <redacted>")
-      .replace(BASIC_VALUE, "Basic <redacted>")
-      .replace(URL_USER_INFO, "$1<redacted>@")
-      .replace(SIGNED_QUERY_PARAMETER, "$1<redacted>")
-      .replace(UNIX_DBUS_ADDRESS, "unix:<redacted>")
-  );
-  if (precise === undefined) return undefined;
-  return includeHumanLines ? redactHumanSecretLines(precise) : precise;
-}
-
-function redactHumanSecretLines(text) {
-  return transformCredentialLines(text, (line) => {
-    const redacted = redactHumanSecretLine(line);
-    if (redacted.reject || redacted.redactNextValueLine) return undefined;
-    return redacted.text;
-  });
-}
-
-function transformCredentialLines(text, transform) {
-  const output = [];
-  let cursor = 0;
-  while (cursor < text.length) {
-    let lineEnd = cursor;
-    let sawQuoteOrUserInfo = false;
-    while (lineEnd < text.length && text[lineEnd] !== "\r" && text[lineEnd] !== "\n") {
-      const character = text[lineEnd];
-      if (character === '"' || character === "'" || character === "@") sawQuoteOrUserInfo = true;
-      lineEnd += 1;
-      if (sawQuoteOrUserInfo && lineEnd - cursor > MAX_COMPLEX_REDACTION_LINE_CODE_UNITS) return undefined;
-    }
-    const line = text.slice(cursor, lineEnd);
-    const requiresComplexScan = line.length <= MAX_COMPLEX_REDACTION_LINE_CODE_UNITS;
-    if (!requiresComplexScan && longLineContainsCredentialMarker(line)) return undefined;
-    let separatorEnd = lineEnd;
-    if (text[separatorEnd] === "\r") separatorEnd += 1;
-    if (text[separatorEnd] === "\n") separatorEnd += 1;
-    // A long punctuation-only line cannot satisfy any credential/key/token pattern. Preserve it
-    // without invoking a regular expression whose work could otherwise depend on its full length.
-    const redacted = requiresComplexScan ? transform(line) : line;
-    if (redacted === undefined) return undefined;
-    output.push(redacted);
-    output.push(text.slice(lineEnd, separatorEnd));
-    cursor = separatorEnd;
-  }
-  if (text.length === 0) return text;
-  return output.join("");
-}
-
-function longLineContainsCredentialMarker(line) {
-  LONG_LINE_CREDENTIAL_MARKER.lastIndex = 0;
-  const match = LONG_LINE_CREDENTIAL_MARKER.exec(line);
-  LONG_LINE_CREDENTIAL_MARKER.lastIndex = 0;
-  return match !== null;
-}
-
-function redactHumanSecretLine(line) {
-  HUMAN_SECRET_KEY.lastIndex = 0;
-  let match;
-  while ((match = HUMAN_SECRET_KEY.exec(line)) !== null) {
-    const start = match.index;
-    const end = start + match[0].length;
-    if (isHumanSecretIdentifierCharacter(line[start - 1]) || isHumanSecretIdentifierCharacter(line[end])) continue;
-
-    const quotedLabel = quotedSpanContaining(line, start, end);
-    let valueStart = quotedLabel?.end ?? end;
-    if (quotedLabel) {
-      const afterQuotedLabel = consumeHorizontalWhitespace(line, valueStart);
-      if (!/^(?::|=|=>|->|\bis\b|\bvalue\b)/iu.test(line.slice(afterQuotedLabel))) continue;
-    }
-    valueStart = consumeHorizontalWhitespace(line, valueStart);
-
-    let sawConnector = false;
-    for (let connectorCount = 0; connectorCount < 2; connectorCount += 1) {
-      const connector = /^(?:is|value)(?=$|[^a-z0-9])/iu.exec(line.slice(valueStart));
-      if (!connector) break;
-      sawConnector = true;
-      valueStart += connector[0].length;
-      valueStart = consumeHorizontalWhitespace(line, valueStart);
-    }
-    const punctuationStart = valueStart;
-    while (valueStart < line.length && /[:=\->]/u.test(line[valueStart])) valueStart += 1;
-    if (valueStart > punctuationStart) sawConnector = true;
-    valueStart = consumeHorizontalWhitespace(line, valueStart);
-
-    if (valueStart >= line.length) {
-      const prefixBeforeLabel = line.slice(0, start).trim();
-      const keyOnlyPrefix = /^[-'"[{(]*[a-z0-9_.-]*$/iu.test(prefixBeforeLabel);
-      return {
-        text: line,
-        redactNextValueLine: sawConnector || keyOnlyPrefix
-      };
-    }
-
-    if (line[valueStart] === "|" || line[valueStart] === ">" || line[valueStart] === "[" || line[valueStart] === "{") {
-      return { text: line, redactNextValueLine: false, reject: true };
-    }
-
-    let valueQuote;
-    if (line[valueStart] === '"' || line[valueStart] === "'") {
-      valueQuote = line[valueStart];
-      valueStart += 1;
-      if (!hasClosingQuote(line, valueStart, valueQuote)) {
-        return { text: line, redactNextValueLine: false, reject: true };
-      }
-    }
-    return {
-      text: `${line.slice(0, valueStart)}<redacted>${valueQuote ?? ""}`,
-      redactNextValueLine: false
-    };
-  }
-  return { text: line, redactNextValueLine: false };
-}
-
-function quotedSpanContaining(text, start, end) {
-  let quote;
-  let quoteStart = -1;
-  let escaped = false;
-  for (let cursor = 0; cursor < text.length; cursor += 1) {
-    const character = text[cursor];
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (character === "\\") {
-      escaped = true;
-      continue;
-    }
-    if (quote === undefined) {
-      if (character === '"' || character === "'") {
-        quote = character;
-        quoteStart = cursor;
-      }
-      continue;
-    }
-    if (character !== quote) continue;
-    if (quoteStart < start && cursor >= end) return { start: quoteStart, end: cursor + 1 };
-    quote = undefined;
-    quoteStart = -1;
-  }
-  return undefined;
-}
-
-function hasClosingQuote(text, start, quote) {
-  let escaped = false;
-  for (let cursor = start; cursor < text.length; cursor += 1) {
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (text[cursor] === "\\") {
-      escaped = true;
-      continue;
-    }
-    if (text[cursor] === quote) return true;
-  }
-  return false;
-}
-
-function consumeHorizontalWhitespace(text, start) {
-  let cursor = start;
-  while (cursor < text.length && /[^\S\r\n]/u.test(text[cursor])) cursor += 1;
-  return cursor;
-}
-
-function isHumanSecretIdentifierCharacter(character) {
-  return typeof character === "string" && /^[a-z0-9]$/iu.test(character);
+function redactCredentialSyntax(text) {
+  return text
+    .replaceAll(URL_USER_INFO, "$1<redacted>@")
+    .replaceAll(SIGNED_QUERY_PARAMETER, "$1<redacted>")
+    .replaceAll(UNIX_DBUS_ADDRESS, "unix:<redacted>")
+    .replaceAll(SECRET_HEADER, "$1<redacted>")
+    .replaceAll(JSON_SECRET_FIELD, "$1<redacted>")
+    .replaceAll(CLI_SECRET_OPTION, "$1<redacted>")
+    .replaceAll(SECRET_ASSIGNMENT, "$1<redacted>")
+    .replaceAll(BEARER_VALUE, "Bearer <redacted>")
+    .replaceAll(BASIC_VALUE, "Basic <redacted>")
+    .replaceAll(TOKEN_VALUE, "<redacted>");
 }
 
 function replaceKnownPath(text, sourceValue, replacement) {
   const source = String(sourceValue);
-  const windowsPath = /^[a-z]:[\\/]/iu.test(source) || /^\\\\[^\\]/u.test(source);
-  const variants = new Map();
-  const addVariant = (
-    value,
-    insensitivePrefixLength = windowsPath ? Number.POSITIVE_INFINITY : 0,
-    boundary = false
-  ) => {
-    if (!value) return;
-    const previous = variants.get(value) ?? { insensitivePrefixLength: 0, boundary: false };
-    variants.set(value, {
-      insensitivePrefixLength: Math.max(previous.insensitivePrefixLength, insensitivePrefixLength),
-      boundary: previous.boundary || boundary
-    });
-  };
-  addVariant(source);
-  const forward = source.replaceAll("\\", "/");
-  addVariant(forward);
-  if (windowsPath) addVariant(forward.replaceAll("/", "\\"));
-
-  const uriPaths = [forward];
-  const extendedUnc = /^\/\/\?\/UNC\/([^/]+)\/(.+)$/iu.exec(forward);
-  if (extendedUnc) {
-    const normalizedUnc = `//${extendedUnc[1]}/${extendedUnc[2]}`;
-    addVariant(normalizedUnc, Number.POSITIVE_INFINITY, true);
-    addVariant(normalizedUnc.replaceAll("/", "\\"), Number.POSITIVE_INFINITY, true);
-    uriPaths.push(normalizedUnc);
-  }
-  const ordinaryUnc = /^\/\/(?!\?\/UNC\/)([^/]+)\/(.+)$/iu.exec(forward);
-  if (ordinaryUnc) {
-    const diagnosticUnc = `//?/UNC/${ordinaryUnc[1]}/${ordinaryUnc[2]}`;
-    addVariant(diagnosticUnc);
-    addVariant(diagnosticUnc.replaceAll("/", "\\"));
-  }
-  for (const uriPath of uriPaths) {
-    for (const fileUri of fileUriVariants(uriPath, windowsPath)) {
-      addVariant(fileUri.value, windowsPath ? Number.POSITIVE_INFINITY : fileUri.insensitivePrefixLength, true);
-    }
-    // VS Code notebook-cell and remote URIs have dynamic scheme/authority portions.
-    // Redact the exact encoded source path wherever it appears instead of attempting
-    // to enumerate remote authorities or notebook-cell fragments.
-    for (const encodedPath of encodedUriPathVariants(uriPath, windowsPath)) {
-      if (encodedPath !== uriPath) {
-        addVariant(encodedPath, windowsPath ? Number.POSITIVE_INFINITY : 0, true);
-      }
-    }
-  }
-  for (const [variant, options] of [...variants]) {
-    addVariant(variant.replaceAll("\\", "\\\\"), options.insensitivePrefixLength, options.boundary);
-    addVariant(variant.replaceAll("/", "\\/"), options.insensitivePrefixLength, options.boundary);
-  }
-
-  let result = text;
-  for (const [variant, options] of [...variants].sort((left, right) => right[0].length - left[0].length)) {
-    const pattern = pathVariantPattern(variant, options.insensitivePrefixLength, options.boundary);
-    result = result.replace(new RegExp(pattern, windowsPath ? "giu" : "gu"), () => replacement);
-  }
-  return result;
-}
-
-function encodedUriPathVariants(forwardPath, windowsPath) {
-  if (!windowsPath) {
-    return forwardPath.startsWith("/") ? [`/${encodePathSegments(forwardPath.slice(1))}`] : [];
-  }
-  const driveMatch = /^([a-z]):(?:\/(.*))?$/iu.exec(forwardPath);
-  if (driveMatch) {
-    const drive = driveMatch[1];
-    const suffix = encodePathSegments(driveMatch[2] ?? "");
-    return [`/${drive}:/${suffix}`, `/${drive}%3A/${suffix}`];
-  }
-  const uncMatch = /^\/\/([^/]+)(?:\/(.*))?$/u.exec(forwardPath);
-  if (!uncMatch) return [];
-  return [`//${uncMatch[1]}/${encodePathSegments(uncMatch[2] ?? "")}`];
-}
-
-function fileUriVariants(forwardPath, windowsPath) {
-  const variants = [];
-  if (windowsPath) {
-    const driveMatch = /^([a-z]):(?:\/(.*))?$/iu.exec(forwardPath);
-    if (driveMatch) {
-      const drive = driveMatch[1];
-      const suffix = driveMatch[2] ?? "";
-      const encodedSuffix = encodePathSegments(suffix);
-      variants.push(
-        { value: `file:///${drive}:/${suffix}`, insensitivePrefixLength: 8 },
-        { value: `file:///${drive}:/${encodedSuffix}`, insensitivePrefixLength: 8 },
-        { value: `file:///${drive}%3A/${encodedSuffix}`, insensitivePrefixLength: 8 },
-        { value: `file://localhost/${drive}:/${suffix}`, insensitivePrefixLength: "file://localhost".length },
-        {
-          value: `file://localhost/${drive}:/${encodedSuffix}`,
-          insensitivePrefixLength: "file://localhost".length
-        },
-        {
-          value: `file://localhost/${drive}%3A/${encodedSuffix}`,
-          insensitivePrefixLength: "file://localhost".length
-        },
-        {
-          value: `vscode-file://vscode-app/${drive}:/${encodedSuffix}`,
-          insensitivePrefixLength: "vscode-file://vscode-app".length
-        },
-        {
-          value: `vscode-file://vscode-app/${drive}%3A/${encodedSuffix}`,
-          insensitivePrefixLength: "vscode-file://vscode-app".length
-        },
-        {
-          value: `vscode-userdata:/${drive}:/${encodedSuffix}`,
-          insensitivePrefixLength: "vscode-userdata:".length
-        },
-        {
-          value: `vscode-userdata:/${drive}%3A/${encodedSuffix}`,
-          insensitivePrefixLength: "vscode-userdata:".length
-        }
-      );
-      return variants;
-    }
-    const uncMatch = /^\/\/([^/]+)(?:\/(.*))?$/u.exec(forwardPath);
-    if (uncMatch) {
-      const host = uncMatch[1];
-      const suffix = uncMatch[2] ?? "";
-      const prefixLength = `file://${host}`.length;
-      variants.push(
-        { value: `file://${host}/${suffix}`, insensitivePrefixLength: prefixLength },
-        { value: `file://${host}/${encodePathSegments(suffix)}`, insensitivePrefixLength: prefixLength }
-      );
-    }
-    return variants;
-  }
-  if (forwardPath.startsWith("/")) {
-    variants.push(
-      { value: `file://${forwardPath}`, insensitivePrefixLength: "file://".length },
-      { value: `file:///${encodePathSegments(forwardPath.slice(1))}`, insensitivePrefixLength: "file://".length },
-      {
-        value: `file://localhost${forwardPath}`,
-        insensitivePrefixLength: "file://localhost".length
-      },
-      {
-        value: `file://localhost/${encodePathSegments(forwardPath.slice(1))}`,
-        insensitivePrefixLength: "file://localhost".length
-      },
-      {
-        value: `vscode-file://vscode-app/${encodePathSegments(forwardPath.slice(1))}`,
-        insensitivePrefixLength: "vscode-file://vscode-app".length
-      },
-      {
-        value: `vscode-userdata:/${encodePathSegments(forwardPath.slice(1))}`,
-        insensitivePrefixLength: "vscode-userdata:".length
-      }
-    );
-  }
-  return variants;
-}
-
-function encodePathSegments(path) {
-  return path
+  const forward = source.replaceAll("\\", "/").replace(/\/+$/u, "");
+  if (!forward) return text;
+  const windows = forward.replaceAll("/", "\\");
+  const encodedForward = forward
     .split("/")
     .map((segment) => encodeURIComponent(segment))
     .join("/");
-}
-
-function pathVariantPattern(value, insensitivePrefixLength, boundary) {
-  let pattern = "";
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-    if (character === "%" && /^[0-9a-f]{2}$/iu.test(value.slice(index + 1, index + 3))) {
-      pattern += `%${caseInsensitiveHexDigit(value[index + 1])}${caseInsensitiveHexDigit(value[index + 2])}`;
-      index += 2;
-      continue;
-    }
-    if (index < insensitivePrefixLength && /^[a-z]$/iu.test(character)) {
-      pattern += `[${character.toLowerCase()}${character.toUpperCase()}]`;
-      continue;
-    }
-    pattern += character.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  }
-  return boundary ? `${pattern}(?=$|[\\/?#:\\s"'(),;}\\]])` : pattern;
-}
-
-function caseInsensitiveHexDigit(character) {
-  return /^[a-f]$/iu.test(character) ? `[${character.toLowerCase()}${character.toUpperCase()}]` : character;
-}
-
-function normalizeSecurityEscapes(text) {
-  let normalized = text;
-  for (let pass = 0; pass < MAX_SECURITY_NORMALIZATION_PASSES; pass += 1) {
-    const result = normalizeSecurityEscapesOnce(normalized);
-    if (!result.changed) return normalized;
-    normalized = result.text;
-  }
-  // Deeper encodings are not useful diagnostics. Fail closed instead of retaining
-  // content whose security-relevant syntax has not reached a fixed point.
-  return undefined;
-}
-
-function normalizeSecurityEscapesOnce(text) {
-  const backslash = normalizeBackslashSecurityEscapesOnce(text);
-  const percent = normalizePercentSecurityEscapesOnce(backslash.text);
-  const html = normalizeHtmlSecurityEntitiesOnce(percent.text);
-  return { text: html.text, changed: backslash.changed || percent.changed || html.changed };
-}
-
-function normalizeBackslashSecurityEscapesOnce(text) {
-  const parts = [];
-  let cursor = 0;
-  let searchFrom = 0;
-  while (searchFrom < text.length) {
-    const slashStart = text.indexOf("\\", searchFrom);
-    if (slashStart < 0) break;
-    let marker = slashStart;
-    while (marker < text.length && text.charCodeAt(marker) === 0x5c) marker += 1;
-    const escape = parseSecurityEscape(text, marker);
-    if (!escape) {
-      searchFrom = marker;
-      continue;
-    }
-    parts.push(text.slice(cursor, slashStart), escape.character);
-    cursor = escape.end;
-    searchFrom = escape.end;
-  }
-  if (parts.length === 0) return { text, changed: false };
-  parts.push(text.slice(cursor));
-  return { text: parts.join(""), changed: true };
-}
-
-function normalizePercentSecurityEscapesOnce(text) {
-  const parts = [];
-  let cursor = 0;
-  for (let index = 0; index + 2 < text.length; index += 1) {
-    if (text[index] !== "%" || !isHex(text.slice(index + 1, index + 3), 2, 2)) continue;
-    const character = String.fromCharCode(Number.parseInt(text.slice(index + 1, index + 3), 16));
-    if (!isSecuritySyntaxCharacter(character)) continue;
-    parts.push(text.slice(cursor, index), character);
-    cursor = index + 3;
-    index += 2;
-  }
-  if (parts.length === 0) return { text, changed: false };
-  parts.push(text.slice(cursor));
-  return { text: parts.join(""), changed: true };
-}
-
-function normalizeHtmlSecurityEntitiesOnce(text) {
-  const named = new Map([
-    ["amp", "&"],
-    ["apos", "'"],
-    ["colon", ":"],
-    ["commat", "@"],
-    ["equals", "="],
-    ["gt", ">"],
-    ["lt", "<"],
-    ["newline", "\n"],
-    ["num", "#"],
-    ["percnt", "%"],
-    ["quest", "?"],
-    ["quot", '"'],
-    ["sol", "/"],
-    ["tab", "\t"]
+  const variants = new Set([
+    source,
+    forward,
+    windows,
+    windows.replaceAll("\\", "\\\\"),
+    `file://${forward.startsWith("/") ? forward : `/${forward}`}`,
+    `file://${encodedForward.startsWith("/") ? encodedForward : `/${encodedForward}`}`
   ]);
-  let changed = false;
-  const normalized = text.replace(/&(?:#(?:x[0-9a-f]{1,6}|[0-9]{1,7})|[a-z]+);/giu, (entity) => {
-    const body = entity.slice(1, -1).toLowerCase();
-    let character;
-    if (body.startsWith("#x")) character = String.fromCodePoint(Number.parseInt(body.slice(2), 16));
-    else if (body.startsWith("#")) character = String.fromCodePoint(Number.parseInt(body.slice(1), 10));
-    else character = named.get(body);
-    if (character === undefined || !isSecuritySyntaxCharacter(character)) return entity;
-    changed = true;
-    return character;
-  });
-  return { text: normalized, changed };
-}
-
-function containsPrivateKeyContainer(text) {
-  return (
-    PEM_PRIVATE_KEY.test(text) ||
-    SSH2_PRIVATE_KEY.test(text) ||
-    (PUTTY_PRIVATE_KEY_HEADER.test(text) && PUTTY_PRIVATE_KEY_LINES.test(text)) ||
-    SIGNIFY_PRIVATE_KEY_HEADER.test(text) ||
-    CLIENT_KEY_DATA_FIELD.test(text) ||
-    EXTENDED_PRIVATE_KEY.test(text) ||
-    AGE_PRIVATE_KEY.test(text) ||
-    PASERK_PRIVATE_KEY.test(text) ||
-    containsPrivateJsonKeyContainer(text) ||
-    Boolean(scanXmlStructuredContainers(text) & XML_PRIVATE_KEY_CONTAINER)
-  );
-}
-
-function containsStructuredSecretContainer(text) {
-  return Boolean(scanXmlStructuredContainers(text) & XML_SECRET_VALUE_CONTAINER);
-}
-
-const JSON_KEY_TYPE = 1;
-const JSON_PRIVATE_D = 2;
-const JSON_RSA_MODULUS = 4;
-const JSON_RSA_EXPONENT = 8;
-const JSON_RSA_PRIVATE_COMPONENT = 16;
-const JSON_DSA_P = 32;
-const JSON_DSA_Q = 64;
-const JSON_DSA_G = 128;
-const JSON_DSA_Y = 256;
-const JSON_DSA_X = 512;
-const JSON_EC_CURVE = 1_024;
-const MAX_STRUCTURED_OBJECT_DEPTH = 64;
-
-function containsPrivateJsonKeyContainer(text) {
-  const objectMasks = [];
-  for (let cursor = 0; cursor < text.length; cursor += 1) {
-    const character = text[cursor];
-    if (character === '"' || character === "'") {
-      const quoted = readQuotedStructuredToken(text, cursor, character);
-      cursor = quoted.end - 1;
-      if (!quoted.closed || objectMasks.length === 0) continue;
-      let separator = quoted.end;
-      while (separator < text.length && /[^\S\r\n]/u.test(text[separator])) separator += 1;
-      if (text[separator] !== ":") continue;
-      const normalizedKey = normalizeSecurityEscapes(quoted.value);
-      if (normalizedKey === undefined) return true;
-      const bit = privateJsonKeyBit(normalizedKey.trim().toLowerCase());
-      if (bit === 0) continue;
-      const index = objectMasks.length - 1;
-      objectMasks[index] |= bit;
-      const mask = objectMasks[index];
-      if (
-        (mask & JSON_KEY_TYPE && mask & JSON_PRIVATE_D) ||
-        (mask & JSON_RSA_MODULUS && mask & JSON_RSA_EXPONENT && mask & JSON_RSA_PRIVATE_COMPONENT) ||
-        (mask & JSON_DSA_P && mask & JSON_DSA_Q && mask & JSON_DSA_G && mask & JSON_DSA_Y && mask & JSON_DSA_X) ||
-        (mask & JSON_EC_CURVE && mask & JSON_DSA_Q && mask & JSON_PRIVATE_D)
-      ) {
-        return true;
-      }
-      continue;
-    }
-    if (character === "{") {
-      if (objectMasks.length >= MAX_STRUCTURED_OBJECT_DEPTH) return true;
-      objectMasks.push(0);
-    } else if (character === "}" && objectMasks.length > 0) {
-      objectMasks.pop();
-    }
-  }
-  return false;
-}
-
-function privateJsonKeyBit(key) {
-  if (key === "kty") return JSON_KEY_TYPE;
-  if (key === "d") return JSON_PRIVATE_D | JSON_RSA_PRIVATE_COMPONENT;
-  if (key === "modulus") return JSON_RSA_MODULUS;
-  if (key === "exponent") return JSON_RSA_EXPONENT;
-  if (key === "p") return JSON_RSA_PRIVATE_COMPONENT | JSON_DSA_P;
-  if (key === "q") return JSON_RSA_PRIVATE_COMPONENT | JSON_DSA_Q;
-  if (key === "g") return JSON_DSA_G;
-  if (key === "y") return JSON_DSA_Y;
-  if (key === "x") return JSON_DSA_X;
-  if (key === "curve") return JSON_EC_CURVE;
-  if (key === "dp" || key === "dq" || key === "inverseq") return JSON_RSA_PRIVATE_COMPONENT;
-  return 0;
-}
-
-function readQuotedStructuredToken(text, start, quote) {
-  let escaped = false;
-  for (let cursor = start + 1; cursor < text.length; cursor += 1) {
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (text[cursor] === "\\") {
-      escaped = true;
-      continue;
-    }
-    if (text[cursor] === quote) {
-      return { value: text.slice(start + 1, cursor), end: cursor + 1, closed: true };
-    }
-  }
-  return { value: "", end: text.length, closed: false };
-}
-
-const XML_PRIVATE_KEY_CONTAINER = 1;
-const XML_SECRET_VALUE_CONTAINER = 2;
-const XML_SECRET_VALUE_TAGS = new Set(["data", "string", "value"]);
-const XML_RSA_PRIVATE_COMPONENTS = new Set(["d", "p", "q", "dp", "dq", "inverseq"]);
-const MAX_STRUCTURED_SECRET_NAME_CHARACTERS = 512;
-
-function scanXmlStructuredContainers(text) {
-  let result = 0;
-  let cursor = 0;
-  let rsaDepth = 0;
-  let dsaDepth = 0;
-  let keyContentStart;
-  let pendingPlistSecret = false;
-
-  while (cursor < text.length) {
-    const tagStart = text.indexOf("<", cursor);
-    if (tagStart < 0) break;
-    if (pendingPlistSecret && text.slice(cursor, tagStart).trim().length > 0) pendingPlistSecret = false;
-    const tag = readXmlStructuredTag(text, tagStart);
-    if (!tag) {
-      cursor = tagStart + 1;
-      continue;
-    }
-    cursor = tag.end;
-    if (tag.special) continue;
-
-    if (pendingPlistSecret) {
-      if (!tag.closing && XML_SECRET_VALUE_TAGS.has(tag.localName)) {
-        result |= XML_SECRET_VALUE_CONTAINER;
-      }
-      pendingPlistSecret = false;
-    }
-
-    if (tag.closing) {
-      if (tag.localName === "key" && keyContentStart !== undefined) {
-        const rawName = text.slice(keyContentStart, tagStart);
-        pendingPlistSecret = isStructuredSecretName(rawName);
-        keyContentStart = undefined;
-      }
-      if (tag.localName === "rsakeyvalue" && rsaDepth > 0) rsaDepth -= 1;
-      if (tag.localName === "dsakeyvalue" && dsaDepth > 0) dsaDepth -= 1;
-      continue;
-    }
-
-    if (rsaDepth > 0 && XML_RSA_PRIVATE_COMPONENTS.has(tag.localName)) {
-      result |= XML_PRIVATE_KEY_CONTAINER;
-    }
-    if (dsaDepth > 0 && tag.localName === "x") result |= XML_PRIVATE_KEY_CONTAINER;
-    if (tag.localName === "rsakeyvalue" && !tag.selfClosing) rsaDepth += 1;
-    if (tag.localName === "dsakeyvalue" && !tag.selfClosing) dsaDepth += 1;
-
-    if (keyContentStart !== undefined && tag.localName !== "key") keyContentStart = undefined;
-    if (tag.localName === "key" && !tag.selfClosing) keyContentStart = tag.end;
-
-    if (
-      (tag.localName === "property" || tag.localName === "entry" || tag.localName === "setting") &&
-      hasStructuredSecretAttribute(text.slice(tag.nameEnd, tag.end - 1))
-    ) {
-      result |= XML_SECRET_VALUE_CONTAINER;
-    }
-
-    if (result === (XML_PRIVATE_KEY_CONTAINER | XML_SECRET_VALUE_CONTAINER)) break;
+  let result = text;
+  for (const variant of [...variants].sort((a, b) => b.length - a.length)) {
+    if (variant) result = result.replaceAll(variant, replacement);
   }
   return result;
 }
 
-function readXmlStructuredTag(text, start) {
-  if (text.startsWith("<!--", start)) {
-    const close = text.indexOf("-->", start + 4);
-    return { end: close < 0 ? text.length : close + 3, special: true };
-  }
-  if (text.startsWith("<![CDATA[", start)) {
-    const close = text.indexOf("]]>", start + 9);
-    return { end: close < 0 ? text.length : close + 3, special: true };
-  }
-  if (text.startsWith("<?", start)) {
-    const close = text.indexOf("?>", start + 2);
-    return { end: close < 0 ? text.length : close + 2, special: true };
-  }
-
-  let nameStart = start + 1;
-  while (nameStart < text.length && /[^\S\r\n]/u.test(text[nameStart])) nameStart += 1;
-  let closing = false;
-  if (text[nameStart] === "/") {
-    closing = true;
-    nameStart += 1;
-    while (nameStart < text.length && /[^\S\r\n]/u.test(text[nameStart])) nameStart += 1;
-  }
-  if (text[nameStart] === "!") {
-    const end = findXmlStructuredTagEnd(text, nameStart + 1);
-    return { end, special: true };
-  }
-  let nameEnd = nameStart;
-  while (nameEnd < text.length && /[a-z0-9_.:-]/iu.test(text[nameEnd])) nameEnd += 1;
-  if (nameEnd === nameStart) return undefined;
-  const end = findXmlStructuredTagEnd(text, nameEnd);
-  if (end <= nameEnd) return undefined;
-  let last = end - 2;
-  while (last > nameEnd && /[^\S\r\n]/u.test(text[last])) last -= 1;
-  const qualifiedName = text.slice(nameStart, nameEnd).toLowerCase();
-  return {
-    end,
-    nameEnd,
-    localName: qualifiedName.slice(qualifiedName.lastIndexOf(":") + 1),
-    closing,
-    selfClosing: !closing && text[last] === "/",
-    special: false
-  };
-}
-
-function findXmlStructuredTagEnd(text, start) {
-  let quote;
-  for (let cursor = start; cursor < text.length; cursor += 1) {
-    const character = text[cursor];
-    if (quote !== undefined) {
-      if (character === quote) quote = undefined;
-      continue;
-    }
-    if (character === '"' || character === "'") quote = character;
-    else if (character === ">") return cursor + 1;
-  }
-  return text.length;
-}
-
-function hasStructuredSecretAttribute(attributes) {
-  const expression = /\b(?:name|key)[^\S\r\n]*=[^\S\r\n]*(?:"([^"]*)"|'([^']*)')/giu;
-  let match;
-  while ((match = expression.exec(attributes)) !== null) {
-    if (isStructuredSecretName(match[1] ?? match[2])) return true;
-  }
-  return false;
-}
-
-function isStructuredSecretName(value) {
-  if (typeof value !== "string" || value.length > MAX_STRUCTURED_SECRET_NAME_CHARACTERS) return false;
-  const normalized = normalizeSecurityEscapes(value);
-  if (normalized === undefined) return true;
-  const name = normalized.trim();
-  return STRUCTURED_SECRET_KEY.test(name) || PAT_SECRET_KEY.test(name) || CLIENT_KEY_DATA_NAME.test(name);
+function containsPrivateKeyContainer(text) {
+  return PEM_PRIVATE_KEY.test(text) || SSH2_PRIVATE_KEY.test(text);
 }
 
 function isSecretKey(value) {
   return SECRET_KEY.test(value) || PAT_SECRET_KEY.test(value);
-}
-
-function parseSecurityEscape(text, marker) {
-  if (text[marker] === "/" || text[marker] === '"' || text[marker] === "'") {
-    return { character: text[marker], end: marker + 1 };
-  }
-  let hexadecimal;
-  let end;
-  if (text.slice(marker, marker + 3).toLowerCase() === "u00" && isHex(text.slice(marker + 3, marker + 5), 2, 2)) {
-    hexadecimal = text.slice(marker + 3, marker + 5);
-    end = marker + 5;
-  } else if (text[marker]?.toLowerCase() === "x" && isHex(text.slice(marker + 1, marker + 3), 2, 2)) {
-    hexadecimal = text.slice(marker + 1, marker + 3);
-    end = marker + 3;
-  } else if (text.slice(marker, marker + 2).toLowerCase() === "u{") {
-    const close = text.indexOf("}", marker + 2);
-    if (close < 0 || !isHex(text.slice(marker + 2, close), 1, 6)) return undefined;
-    hexadecimal = text.slice(marker + 2, close);
-    end = close + 1;
-  } else {
-    return undefined;
-  }
-  const value = Number.parseInt(hexadecimal, 16);
-  if (!Number.isSafeInteger(value) || value > 0x10ffff) return undefined;
-  const character = String.fromCodePoint(value);
-  return isSecuritySyntaxCharacter(character) ? { character, end } : undefined;
-}
-
-function isHex(value, minimum, maximum) {
-  if (value.length < minimum || value.length > maximum) return false;
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (!((code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x46) || (code >= 0x61 && code <= 0x66))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function isSecuritySyntaxCharacter(character) {
-  return /^[a-z0-9_./:?&=@+%<>\\ '"{}[\],;\t\r\n-]$/iu.test(character);
 }
 
 function redactStructuredValue(value, replacements) {
@@ -1428,9 +651,6 @@ function redactFailureBigInt(value, replacements) {
 
 function redactFailureText(value, replacements, byteLimit = EDITOR_ACCEPTANCE_FAILURE_STRING_MAX_BYTES) {
   const raw = String(value);
-  // Never truncate an unredacted diagnostic. Doing so can remove the trailing
-  // `@`, query delimiter, or private-key label terminator that makes the secret
-  // recognizable to the redactor. Oversized values retain no source content.
   if (raw.length > byteLimit || Buffer.byteLength(raw, "utf8") > byteLimit) {
     return boundedUtf8Head(OVERSIZED_DIAGNOSTIC_MARKER, byteLimit);
   }
@@ -1440,10 +660,6 @@ function redactFailureText(value, replacements, byteLimit = EDITOR_ACCEPTANCE_FA
 
 function redactPathMetadata(path, replacements) {
   const raw = String(path);
-  // Credential syntax may span path separators (`token=/secret`) or be percent/
-  // backslash encoded. Inspect the complete bounded path before doing any shaping;
-  // truncating or segment-wise redaction could remove the delimiter that proves it
-  // contains a secret.
   if (raw.length > MAX_PATH_METADATA_BYTES || Buffer.byteLength(raw, "utf8") > MAX_PATH_METADATA_BYTES) {
     return OVERSIZED_DIAGNOSTIC_MARKER;
   }
@@ -1507,13 +723,12 @@ function readEvidenceUtf8Source(descriptor, size, byteLimit) {
   }
   let text;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    text = stripAnsiCsiSequences(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     throw new EvidenceFileError("not-utf8");
   }
   if (containsBinaryControl(text)) throw new EvidenceFileError("binary");
-  const normalized = normalizeSecurityEscapes(text);
-  if (normalized === undefined || containsPrivateKeyContainer(normalized)) throw new EvidenceFileError("private-key");
+  if (containsPrivateKeyContainer(text)) throw new EvidenceFileError("private-key");
   return { text, sourceBytes: size, truncated: size > byteLimit };
 }
 
@@ -1531,8 +746,6 @@ function readEvidenceUtf8Tail(path, canonicalProfile, byteLimit, sourceBudget) {
     if (!opened.isFile() || opened.nlink > 1n) {
       throw new EvidenceFileError(opened.nlink > 1n ? "multiple-links" : "not-regular");
     }
-    // The descriptor is the authority. Only after it is open do we compare the
-    // path and canonical containment against that exact file identity.
     assertOpenEvidencePath(path, canonicalProfile, descriptor, opened);
     if (opened.size < 0n || opened.size > BigInt(MAX_EVIDENCE_SOURCE_BYTES)) {
       throw new EvidenceFileError("source-too-large");
@@ -1661,8 +874,7 @@ function readBoundedDirectoryChildren(path, canonicalProfile, expected, limit) {
         descriptor = undefined;
         return [];
       }
-      const descriptorPath = directoryDescriptorPath(descriptor);
-      directory = opendirSync(descriptorPath, { bufferSize: Math.min(32, limit) });
+      directory = opendirSync(`/proc/self/fd/${descriptor}`, { bufferSize: Math.min(32, limit) });
     }
   } catch {
     if (descriptor !== undefined) closeSync(descriptor);
@@ -1714,10 +926,6 @@ function containedProfileEntry(path, canonicalProfile) {
   }
   if (!sameImmutableFileSnapshot(initial, current)) return undefined;
   return { snapshot: current };
-}
-
-function directoryDescriptorPath(descriptor) {
-  return `/proc/self/fd/${descriptor}`;
 }
 
 function safeMetadataSize(size) {
@@ -1895,51 +1103,6 @@ function containsBinaryControl(text) {
   return false;
 }
 
-function containsEncodedBinaryControl(text) {
-  if (/\\(?:e|0*33)\[/iu.test(text)) return true;
-  if (UNSAFE_HTML_FORMAT_ENTITY.test(text)) return true;
-  const surrogatePairs = /\\u(d[89ab][0-9a-f]{2})\\u(d[c-f][0-9a-f]{2})/giu;
-  let surrogateMatch;
-  while ((surrogateMatch = surrogatePairs.exec(text)) !== null) {
-    const high = Number.parseInt(surrogateMatch[1], 16);
-    const low = Number.parseInt(surrogateMatch[2], 16);
-    const codePoint = (high - 0xd800) * 0x400 + (low - 0xdc00) + 0x10000;
-    if (isBinaryControlCodePoint(codePoint)) return true;
-  }
-  const patterns = [
-    { expression: /%([0-9a-f]{2})/giu, radix: 16 },
-    { expression: /\\x([0-9a-f]{2})/giu, radix: 16 },
-    { expression: /\\u([0-9a-f]{4})/giu, radix: 16 },
-    { expression: /\\u\{([0-9a-f]{1,6})\}/giu, radix: 16 },
-    { expression: /&#x([0-9a-f]{1,6});/giu, radix: 16 },
-    { expression: /&#([0-9]{1,7});/gu, radix: 10 }
-  ];
-  for (const { expression, radix } of patterns) {
-    let match;
-    while ((match = expression.exec(text)) !== null) {
-      const codePoint = Number.parseInt(match[1], radix);
-      if (Number.isSafeInteger(codePoint) && codePoint <= 0x10ffff && isBinaryControlCodePoint(codePoint)) {
-        return true;
-      }
-    }
-  }
-  const percentRuns = /(?:%[0-9a-f]{2})+/giu;
-  let percentMatch;
-  while ((percentMatch = percentRuns.exec(text)) !== null) {
-    const encoded = percentMatch[0];
-    const bytes = new Uint8Array(encoded.length / 3);
-    for (let index = 0; index < bytes.length; index += 1) {
-      bytes[index] = Number.parseInt(encoded.slice(index * 3 + 1, index * 3 + 3), 16);
-    }
-    try {
-      if (containsBinaryControl(new TextDecoder("utf-8", { fatal: true }).decode(bytes))) return true;
-    } catch {
-      if (bytes.some((value) => value >= 0x80)) return true;
-    }
-  }
-  return false;
-}
-
 function isBinaryControlCodePoint(codePoint) {
   return (
     codePoint <= 0x08 ||
@@ -1950,9 +1113,7 @@ function isBinaryControlCodePoint(codePoint) {
     (codePoint >= 0x80 && codePoint <= 0x9f) ||
     codePoint === 0x2028 ||
     codePoint === 0x2029 ||
-    UNICODE_FORMAT_CONTROL.test(String.fromCodePoint(codePoint)) ||
-    (codePoint >= 0xfe00 && codePoint <= 0xfe0f) ||
-    (codePoint >= 0xe0100 && codePoint <= 0xe01ef)
+    UNICODE_FORMAT_CONTROL.test(String.fromCodePoint(codePoint))
   );
 }
 
