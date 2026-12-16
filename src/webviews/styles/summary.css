@@ -331,3 +331,132 @@ dd {
   gap: 4px;
   margin-top: 8px;
 }
+
+.summaryCompleteness {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 10px;
+}
+
+.summaryCompletenessTrack {
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.2));
+  border-radius: 999px;
+  display: flex;
+  height: 5px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.summaryCompletenessValid {
+  background: var(--vscode-charts-blue, #3794ff);
+  display: block;
+  height: 100%;
+}
+
+.summaryCompletenessMissing {
+  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  display: block;
+  height: 100%;
+}
+
+.summaryCompletenessMeta {
+  color: var(--vscode-descriptionForeground);
+  display: flex;
+  font-size: var(--ow-font-size-caption);
+  font-variant-numeric: tabular-nums;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.summaryCompletenessMeta strong {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+}
+
+.summaryCompletenessWarning {
+  color: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  font-weight: 600;
+}
+
+.summaryQuickTransforms {
+  border-top: 1px solid var(--vscode-panel-border);
+  margin-top: 14px;
+  padding-top: 2px;
+}
+
+.summaryQuickTransformsHeader {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.summaryQuickTransformsColumn {
+  color: var(--vscode-descriptionForeground);
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: var(--ow-font-size-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summaryQuickTransformList {
+  display: grid;
+  gap: 5px;
+}
+
+.quickTransformButton {
+  align-items: center;
+  background: var(--vscode-editorWidget-background, transparent);
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 4px;
+  color: var(--vscode-foreground);
+  display: grid;
+  font-size: var(--ow-font-size-small);
+  gap: 7px;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  min-height: 28px;
+  padding: 4px 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.quickTransformButton.primary {
+  background: color-mix(
+    in srgb,
+    var(--vscode-focusBorder, #0078d4) 14%,
+    var(--vscode-editorWidget-background, transparent)
+  );
+  border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 55%, var(--vscode-panel-border));
+}
+
+.quickTransformButton:not(:disabled):hover,
+.quickTransformButton:not(:disabled):focus-visible {
+  background: var(--vscode-list-hoverBackground);
+  border-color: var(--vscode-focusBorder, #0078d4);
+}
+
+.quickTransformButton > .codicon {
+  color: var(--vscode-charts-blue, #3794ff);
+  font-size: 13px;
+}
+
+.quickTransformLabel {
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quickTransformHint {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--ow-font-size-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.quickTransformChevron {
+  color: var(--vscode-descriptionForeground) !important;
+  font-size: 11px !important;
+}

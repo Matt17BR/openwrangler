@@ -92,6 +92,8 @@ interface DataGridProps {
   profilesDisabled?: boolean;
   profilesDisabledReason?: string;
   profileValueMode?: ProfileValueMode;
+  hasFloatingDraftDock?: boolean;
+  suppressColumnChangesBanner?: boolean;
   onProfileValueModeChange?(mode: ProfileValueMode): void;
   sortRules?: SortRule[];
   onPage(offset: number): void;
@@ -167,6 +169,8 @@ export function DataGrid({
   profilesDisabled = false,
   profilesDisabledReason = "Column profiles are unavailable for this dataframe.",
   profileValueMode = "count",
+  hasFloatingDraftDock = false,
+  suppressColumnChangesBanner = false,
   onProfileValueModeChange,
   sortRules = metadata.filterModel.sort,
   onPage,
@@ -500,8 +504,11 @@ export function DataGrid({
     [onApplyProfileFilter, reportViewState]
   );
   const {
+    beginHeaderProfileResize,
+    completenessForColumn,
     controls: headerProfileControls,
     headerRef: headerProfilesRef,
+    headerResizeHandle,
     renderColumnProfile
   } = useGridHeaderProfiles({
     backend: metadata.backend,
@@ -1137,8 +1144,40 @@ export function DataGrid({
   }, [find, findRequest]);
   const findHighlight = find.highlight;
 
+  const selectedNumericRange = useMemo(() => {
+    const selectedId = viewState.selectedColumnId;
+    if (!selectedId) return undefined;
+    const column = metadata.schema.find((candidate) => candidate.id === selectedId);
+    if (!column || (column.type !== "integer" && column.type !== "float" && column.type !== "decimal")) {
+      return undefined;
+    }
+    const summary = summaries.find((candidate) => candidate.columnId === selectedId);
+    if (
+      summary?.numeric &&
+      typeof summary.numeric.min === "number" &&
+      typeof summary.numeric.max === "number" &&
+      Number.isFinite(summary.numeric.min) &&
+      Number.isFinite(summary.numeric.max) &&
+      summary.numeric.max > summary.numeric.min
+    ) {
+      return { columnId: selectedId, min: summary.numeric.min, max: summary.numeric.max };
+    }
+    const localPosition = pageColumnPositionById.get(selectedId);
+    if (localPosition === undefined) return undefined;
+    let min = Infinity;
+    let max = -Infinity;
+    for (const row of page.rows) {
+      const value = row.values[localPosition];
+      if (value?.kind === "number" && typeof value.raw === "number" && Number.isFinite(value.raw)) {
+        if (value.raw < min) min = value.raw;
+        if (value.raw > max) max = value.raw;
+      }
+    }
+    return Number.isFinite(min) && Number.isFinite(max) && max > min ? { columnId: selectedId, min, max } : undefined;
+  }, [metadata.schema, page.rows, pageColumnPositionById, summaries, viewState.selectedColumnId]);
+
   return (
-    <div className="dataGrid">
+    <div className={`dataGrid${hasFloatingDraftDock ? " hasFloatingDraftDock" : ""}`}>
       {find.open && <FindBar controller={find} schema={metadata.schema} {...(replace ? { replace } : {})} />}
       {page.totalRows === 0 && metadata.schema.length === 0 && (
         <div className="emptyState" role="status">
@@ -1148,7 +1187,7 @@ export function DataGrid({
         </div>
       )}
 
-      <GridColumnChangesBanner diffPresentation={diffPresentation} />
+      {!suppressColumnChangesBanner && <GridColumnChangesBanner diffPresentation={diffPresentation} />}
 
       <div className="tableScroller" ref={scrollerRef} data-testid="data-grid-scroller">
         <table
@@ -1184,6 +1223,7 @@ export function DataGrid({
                 style={{ width: rowHeaderWidth, maxWidth: rowHeaderWidth }}
               >
                 {rowAxisHeader ?? (hasRowLabels ? "Row" : "#")}
+                {headerResizeHandle}
               </th>
               {leftSpacerWidth > 0 && <th className="virtualSpacer" aria-hidden="true" />}
               {visibleColumns.map((column) => {
@@ -1199,7 +1239,9 @@ export function DataGrid({
                     clipboardAction={gridClipboard.columnCopyAction(column)}
                     logicalViewOwner={logicalViewContext}
                     added={diffPresentation?.addedColumnIds.has(column.id) ?? false}
+                    completeness={completenessForColumn(column.id)}
                     headerProfile={(filterAvailable) => renderColumnProfile(column, filterAvailable)}
+                    onBeginProfileResize={beginHeaderProfileResize}
                     viewControlsDisabled={viewControlsDisabled}
                     viewControlsDisabledReason={viewControlsDisabledReason}
                     filterControlsDisabled={filterControlsDisabled}
@@ -1291,6 +1333,21 @@ export function DataGrid({
                   const cellMenuOpensAbove =
                     row.rowNumber >=
                     viewport.firstVisibleRow + Math.max(2, Math.floor(viewport.height / gridRowHeight) - 4);
+                  const inlineBarRatio =
+                    selectedNumericRange &&
+                    selectedNumericRange.columnId === column.id &&
+                    cell?.kind === "number" &&
+                    typeof cell.raw === "number" &&
+                    Number.isFinite(cell.raw)
+                      ? Math.max(
+                          0.02,
+                          Math.min(
+                            1,
+                            (cell.raw - selectedNumericRange.min) /
+                              (selectedNumericRange.max - selectedNumericRange.min)
+                          )
+                        )
+                      : undefined;
                   return (
                     <GridDataCell
                       key={`${row.id}-${column.id}`}
@@ -1300,6 +1357,7 @@ export function DataGrid({
                       cell={cell}
                       cellUnavailable={cellUnavailable}
                       selectedColumn={viewState.selectedColumnId === column.id}
+                      inlineBarRatio={inlineBarRatio}
                       clipboardSelected={clipboardSelected}
                       clipboardMenuSelection={clipboardMenuSelection}
                       findCurrent={findCurrent}

@@ -1,6 +1,14 @@
 @media (max-width: 1100px) {
+  .layout.schemaRailOpen {
+    grid-template-columns: 204px minmax(0, 1fr);
+  }
+
   .layout.sidePanelOpen {
     grid-template-columns: minmax(0, 1fr) 360px;
+  }
+
+  .layout.schemaRailOpen.sidePanelOpen {
+    grid-template-columns: 200px minmax(0, 1fr) 340px;
   }
 
   .toolbar {
@@ -47,9 +55,33 @@
 }
 
 @media (max-width: 620px) {
-  .layout.sidePanelOpen {
+  .layout.schemaRailOpen,
+  .layout.sidePanelOpen,
+  .layout.schemaRailOpen.sidePanelOpen {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) minmax(180px, 40vh);
+  }
+
+  .schemaRail {
+    border-bottom: 1px solid var(--vscode-panel-border);
+    border-right: 0;
+    max-height: 36vh;
+  }
+
+  .draftReviewFloatingDock {
+    backdrop-filter: none;
+    border-radius: 0;
+    bottom: auto;
+    box-shadow: none;
+    left: auto;
+    max-width: none;
+    position: static;
+    transform: none;
+    width: auto;
+  }
+
+  .dataGrid.hasFloatingDraftDock .tableScroller {
+    padding-bottom: 0;
   }
 
   .sidebar {

@@ -51,6 +51,7 @@ export function DraftReviewBanner({
   remainingMissingCells,
   draftWarnings,
   disabled,
+  floating = false,
   projectionStatusId,
   projectionActionTitle,
   onDiscard,
@@ -62,18 +63,48 @@ export function DraftReviewBanner({
   remainingMissingCells: number | undefined;
   draftWarnings: string[];
   disabled: boolean;
+  floating?: boolean;
   projectionStatusId: string | undefined;
   projectionActionTitle: string | undefined;
   onDiscard: (target: HTMLButtonElement) => void;
   onApply: (target: HTMLButtonElement) => void;
 }) {
+  const addedColumns = diff?.addedColumns ?? [];
+  const removedColumns = diff?.removedColumns ?? [];
+  const useFloatingDock = floating && draftWarnings.length === 0;
   return (
-    <section className="draftReview" aria-label="Draft review">
+    <section className={`draftReview${useFloatingDock ? " draftReviewFloatingDock" : ""}`} aria-label="Draft review">
       <div className="draftReviewHeading">
         <span className="codicon codicon-beaker" aria-hidden="true" />
         <span className="draftReviewLabel">Draft review</span>
         <strong>{operationByKind(draftStep.kind).title}</strong>
       </div>
+      {(addedColumns.length > 0 || removedColumns.length > 0) && (
+        <ul className="draftColumnChips" aria-label="Column changes">
+          {addedColumns.map((columnName, index) => (
+            <li
+              key={`added-${columnName}-${index}`}
+              className="gridColumnChange"
+              data-diff-state="added"
+              aria-label={`Added column ${columnName}`}
+            >
+              <span className="codicon codicon-add" aria-hidden="true" />
+              <span>{columnName}</span>
+            </li>
+          ))}
+          {removedColumns.map((columnName, index) => (
+            <li
+              key={`removed-${columnName}-${index}`}
+              className="gridColumnChange"
+              data-diff-state="removed"
+              aria-label={`Removed column ${columnName}`}
+            >
+              <span className="codicon codicon-remove" aria-hidden="true" />
+              <span>{columnName}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {diff && (
         <div className="diffStats draftReviewDiff" aria-label="Data diff summary">
           {draftDiffLabels(diff, visibleRowCount).map((label) => (

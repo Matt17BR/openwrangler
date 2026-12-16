@@ -16,6 +16,7 @@ export interface GridDataCellProps {
   cell: CellValue | undefined;
   cellUnavailable: boolean;
   selectedColumn: boolean;
+  inlineBarRatio?: number;
   clipboardSelected: boolean;
   clipboardMenuSelection: "column" | "range" | undefined;
   findCurrent: boolean;
@@ -59,6 +60,7 @@ export function GridDataCell({
   cell,
   cellUnavailable,
   selectedColumn,
+  inlineBarRatio,
   clipboardSelected,
   clipboardMenuSelection,
   findCurrent,
@@ -138,6 +140,10 @@ export function GridDataCell({
     onApplyCellFilter(viewCellSelectionFilter(column, cell, action));
   };
 
+  const isNumericColumn = column.type === "integer" || column.type === "float" || column.type === "decimal";
+  const showInlineValueBar =
+    inlineBarRatio !== undefined && isNumericColumn && !cellUnavailable && !cell?.isNull && !cell?.isNaN;
+
   return (
     <td
       key={`${rowId}-${column.id}`}
@@ -152,8 +158,10 @@ export function GridDataCell({
       tabIndex={rovingTabIndex ? 0 : -1}
       className={[
         "gridCell",
+        isNumericColumn ? "numericCell" : "",
         cell?.isNull || cell?.isNaN ? "missingCell" : "",
         selectedColumn ? "selectedColumn" : "",
+        showInlineValueBar ? "hasInlineBar" : "",
         clipboardSelected ? "gridClipboardSelected" : "",
         changedCell ? "diffChangedCell" : "",
         addedColumn ? "diffAddedColumn" : "",
@@ -197,6 +205,13 @@ export function GridDataCell({
         onCellKeyDown(event, rowNumber, column.position);
       }}
     >
+      {showInlineValueBar && (
+        <span
+          className="gridCellValueBar"
+          aria-hidden="true"
+          style={{ width: `${Math.round(inlineBarRatio * 100)}%` }}
+        />
+      )}
       <span className="gridCellText" title={displayCell.title ?? renderedCell}>
         {renderedCell}
       </span>

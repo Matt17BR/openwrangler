@@ -2,6 +2,7 @@
 @import "./styles/application.css";
 @import "./styles/column-search.css";
 @import "./styles/workspace.css";
+@import "./styles/schema-rail.css";
 @import "./styles/filters.css";
 @import "./styles/grid.css";
 @import "./styles/grid-column-controls.css";

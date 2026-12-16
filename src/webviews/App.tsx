@@ -41,6 +41,7 @@ import { publishLookupFileState } from "./operations/lookupFileChannel";
 import { StepInspectionPanel } from "./StepInspectionPanel";
 import { AppToolbar } from "./AppToolbar";
 import { AppInsightsDrawer } from "./AppInsightsDrawer";
+import { SchemaRail } from "./SchemaRail";
 import {
   CopiedPlanBanner,
   DraftReviewBanner,
@@ -105,6 +106,15 @@ const webviewConfig = readWebviewConfig();
 const pageSize = webviewConfig.fetchBlockSize;
 const viewRequestEpoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 let lastViewRequestSequence = 0;
+
+function isWideSchemaViewport(): boolean {
+  if (typeof window === "undefined") return false;
+  const bodyWidth = document.body?.clientWidth ?? 0;
+  const rootWidth = document.documentElement?.clientWidth ?? 0;
+  const measured = bodyWidth > 0 ? bodyWidth : rootWidth;
+  const effectiveWidth = measured > 0 ? Math.min(window.innerWidth, measured) : window.innerWidth;
+  return effectiveWidth >= 1120;
+}
 
 export function App() {
   const [metadata, storeMetadata, metadataRef] = useRefState<SessionMetadata | undefined>(undefined);
@@ -205,6 +215,25 @@ export function App() {
     scheduleFocusRestoration: scheduleWebviewFocusRestoration,
     canRestoreFocus: canRestoreFocusTo
   });
+  const [schemaRailPreference, setSchemaRailPreference] = useState<boolean | undefined>(undefined);
+  const [wideSchemaViewport, setWideSchemaViewport] = useState(() => isWideSchemaViewport());
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const update = () => setWideSchemaViewport(isWideSchemaViewport());
+    update();
+    window.addEventListener("resize", update);
+    const observedRoot = document.body ?? document.documentElement;
+    const resizeObserver =
+      typeof ResizeObserver === "function" && observedRoot ? new ResizeObserver(update) : undefined;
+    if (resizeObserver && observedRoot) {
+      resizeObserver.observe(observedRoot);
+    }
+    return () => {
+      window.removeEventListener("resize", update);
+      resizeObserver?.disconnect();
+    };
+  }, []);
+  const schemaRailOpen = schemaRailPreference ?? wideSchemaViewport;
   const clearFilterColumnActionRef = useRef<(target: ViewFilterRemovalTarget) => void>(() => undefined);
   const [goToRowRequestId, setGoToRowRequestId] = useState(0);
   const requestGoToRowRef = useRef<() => boolean>(() => false);
@@ -2090,6 +2119,15 @@ export function App() {
       </button>
     ) : null;
 
+  const draftActive = Boolean(metadata && metadata.mode === "editing" && metadata.draftStep);
+  const hasFloatingDraftDock = draftActive && draftWarnings.length === 0;
+  const schemaRailVisible = Boolean(displayMetadata && schemaRailOpen && !inspectionMode);
+  const draftAddedColumnIds = useMemo(() => {
+    const addedNames = new Set(diff?.addedColumns ?? []);
+    if (addedNames.size === 0 || !displayMetadata) return undefined;
+    return new Set(displayMetadata.schema.filter((column) => addedNames.has(column.name)).map((column) => column.id));
+  }, [diff, displayMetadata]);
+
   if (foregroundError && !metadata) {
     return (
       <TerminalOpenErrorView
@@ -2150,9 +2188,11 @@ export function App() {
           filterPanelLabel={filterPanelLabel}
           sidePanelLabel={sidePanelLabel}
           sidePanelOpen={sidePanelOpen}
+          schemaRailOpen={schemaRailVisible}
           projectionStatusId={projectionStatusId}
           projectionActionTitle={projectionActionTitle}
           copiedPlanTitle={copiedPlanTitle}
+          onToggleSchemaRail={() => setSchemaRailPreference(!schemaRailOpen)}
           onRequestImportOptionsChange={requestImportOptionsChange}
           onRequestOperationIntent={requestOperationIntent}
           onSendPlanAction={sendPlanAction}
@@ -2178,21 +2218,6 @@ export function App() {
               flushGridViewState();
               vscode.postMessage({ kind: "keepCopiedPlan" });
             }}
-          />
-        )}
-
-        {metadata && metadata.mode === "editing" && metadata.draftStep && (
-          <DraftReviewBanner
-            draftStep={metadata.draftStep}
-            diff={diff}
-            visibleRowCount={displayPage?.rows.length ?? 0}
-            remainingMissingCells={remainingMissingCells}
-            draftWarnings={draftWarnings}
-            disabled={loading || projectionLoading || importOptionsPending}
-            projectionStatusId={projectionStatusId}
-            projectionActionTitle={projectionActionTitle}
-            onDiscard={(target) => sendPlanAction("discardDraft", target)}
-            onApply={(target) => sendPlanAction("applyDraft", target)}
           />
         )}
 
@@ -2224,9 +2249,19 @@ export function App() {
         )}
 
         <section
-          className={`layout${sidePanelOpen ? " sidePanelOpen" : ""}`}
+          className={`layout${schemaRailVisible ? " schemaRailOpen" : ""}${sidePanelOpen ? " sidePanelOpen" : ""}`}
           aria-busy={importActivity ? true : undefined}
         >
+          {schemaRailVisible && displayMetadata && (
+            <SchemaRail
+              metadata={displayMetadata}
+              summaries={inspectionMode ? [] : summaries}
+              selectedColumnId={gridViewState.selectedColumnId}
+              addedColumnIds={draftAddedColumnIds}
+              onSelectColumn={requestColumnReveal}
+              onClose={() => setSchemaRailPreference(false)}
+            />
+          )}
           <section className="gridShell">
             {foregroundError && !foregroundError.form && (
               <ForegroundErrorBanner
@@ -2284,6 +2319,8 @@ export function App() {
                 page={displayPage}
                 summaries={inspectionMode ? [] : summaries}
                 profileValueMode={profileValueMode}
+                hasFloatingDraftDock={hasFloatingDraftDock}
+                suppressColumnChangesBanner={draftActive}
                 onProfileValueModeChange={sidePanelOpen ? undefined : setProfileValueMode}
                 onPage={(offset) => {
                   const stepId = stepInspectionTarget?.stepId;
@@ -2388,6 +2425,21 @@ export function App() {
             ) : (
               <SessionEmptyState inspectionMode={inspectionMode} sessionOpenProgress={sessionOpenProgress} />
             )}
+            {metadata && metadata.mode === "editing" && metadata.draftStep && (
+              <DraftReviewBanner
+                draftStep={metadata.draftStep}
+                diff={diff}
+                visibleRowCount={displayPage?.rows.length ?? 0}
+                remainingMissingCells={remainingMissingCells}
+                draftWarnings={draftWarnings}
+                disabled={loading || projectionLoading || importOptionsPending}
+                floating={hasFloatingDraftDock}
+                projectionStatusId={projectionStatusId}
+                projectionActionTitle={projectionActionTitle}
+                onDiscard={(target) => sendPlanAction("discardDraft", target)}
+                onApply={(target) => sendPlanAction("applyDraft", target)}
+              />
+            )}
           </section>
           {sidePanelOpen && !inspectionMode && (profileSupported || filterPanelSupported) && (
             <AppInsightsDrawer
@@ -2433,6 +2485,7 @@ export function App() {
               }
               onApplyFilterModel={applyFilters}
               onRequestValues={requestValues}
+              onQuickTransform={(operationKind) => requestOperationIntent({ action: "open", operationKind })}
             />
           )}
         </section>

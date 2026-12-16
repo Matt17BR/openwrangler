@@ -1220,17 +1220,29 @@ describe("DataGrid", () => {
       "True 3False 1"
     );
     const categoricalChart = screen.getByRole("img", {
-      name: "categorical distribution: alpha: 300 (30%), beta: 200 (20%), gamma: 100 (10%), Other: 400 (40%)."
+      name: "categorical distribution: alpha: 300 (30%), beta: 200 (20%), Other: 500 (50%)."
     });
-    expect(categoricalChart).toHaveTextContent("alpha300beta200gamma100Other400");
+    expect(categoricalChart).toHaveTextContent("alpha300beta200Other500");
+    expect(within(categoricalChart).queryByText("gamma")).not.toBeInTheDocument();
     expect(within(categoricalChart).queryByText("delta")).not.toBeInTheDocument();
     const otherRow = within(categoricalChart).getByText("Other").closest(".categoryMiniRow");
-    expect(otherRow?.querySelector("small")).toHaveAttribute("title", "Other: 400 (40%)");
+    expect(otherRow?.querySelector("small")).toHaveAttribute("title", "Other: 500 (50%)");
     expect(otherRow?.querySelector("i")).toHaveStyle({ width: "100%" });
     expect(within(categoricalChart).getByText("alpha").closest(".categoryMiniRow")?.querySelector("i")).toHaveStyle({
-      width: "75%"
+      width: "60%"
     });
     expect(within(categoricalChart).getByText("alpha")).toHaveAttribute("title", "alpha");
+    // Vertically expanding header profiles increases top categories from 2 up to 5.
+    const profileSlider = screen.getByRole("slider", { name: "Resize column header profiles" });
+    fireEvent.keyDown(profileSlider, { key: "ArrowDown" });
+    expect(
+      screen.getByRole("img", {
+        name: "categorical distribution: alpha: 300 (30%), beta: 200 (20%), gamma: 100 (10%), Other: 400 (40%)."
+      })
+    ).toHaveTextContent("alpha300beta200gamma100Other400");
+    fireEvent.keyDown(profileSlider, { key: "End" });
+    expect(profileSlider).toHaveAttribute("aria-valuenow", "5");
+    expect(within(screen.getByRole("img", { name: /^categorical distribution:/u })).getByText("delta")).toBeVisible();
     expect(
       screen.getByRole("img", {
         name: "datetime distribution: minimum 2024-01-01, maximum 2024-04-01."
@@ -1282,6 +1294,7 @@ describe("DataGrid", () => {
     expect(onApplyProfileFilter.mock.lastCall?.[0].valueFilter.selectedValues).toEqual([
       valueActionChoices[1].selectionValue
     ]);
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Resize column header profiles" }), { key: "ArrowDown" });
     fireEvent.click(screen.getByRole("button", { name: /^Filter city to Berlin;/u }));
     expect(onApplyProfileFilter.mock.lastCall?.[0].valueFilter.selectedValues).toEqual(["Berlin"]);
   });

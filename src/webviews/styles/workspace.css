@@ -6,8 +6,16 @@
   position: relative;
 }
 
+.layout.schemaRailOpen {
+  grid-template-columns: 224px minmax(0, 1fr);
+}
+
 .layout.sidePanelOpen {
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+}
+
+.layout.schemaRailOpen.sidePanelOpen {
+  grid-template-columns: 224px minmax(0, 1fr) minmax(310px, 380px);
 }
 
 .sidebar {
