@@ -6,7 +6,6 @@ import {
   constants,
   existsSync,
   fstatSync,
-  fsyncSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -16,7 +15,6 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  writeSync,
   writeFileSync
 } from "node:fs";
 import { createServer } from "node:net";
@@ -27,18 +25,49 @@ import { Transform } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { resolveCliPathFromVSCodeExecutablePath } from "@vscode/test-electron";
-import { SaxesParser } from "saxes";
-import { open as openZip } from "yauzl";
 import {
   EDITOR_ACCEPTANCE_FAILURE_STRING_MAX_BYTES,
   redactEditorAcceptanceText
 } from "./editor-acceptance-evidence.mjs";
+import {
+  describeEditorAcceptanceHarnessFailure,
+  EDITOR_ACCEPTANCE_PROGRESS_MAX_BYTES,
+  EDITOR_ACCEPTANCE_PROGRESS_PROTOCOL,
+  EDITOR_HARNESS_ERROR_MAX_CHARACTERS,
+  EDITOR_HARNESS_RESULT_MAX_BYTES,
+  OVERSIZED_EDITOR_DIAGNOSTIC,
+  serializeEditorAcceptanceHarnessOutcome,
+  writeEditorAcceptanceHarness,
+  writeEditorSettings,
+  writeFakeJupyterExtension
+} from "./editor-acceptance-harness-writers.mjs";
+import {
+  assertJupyterExtensionAcceptanceVsixSnapshot,
+  sameImmutablePathSnapshot,
+  stageJupyterExtensionAcceptanceVsix,
+  validateJupyterExtensionAcceptanceVsix
+} from "./editor-acceptance-jupyter-vsix.mjs";
 import {
   createEditorAcceptancePrivateRootReceipt,
   removeEditorAcceptancePrivateRoot
 } from "./packaged-editor-orchestration.mjs";
 import { PUBLIC_MEDIA_PIXEL_RATIO } from "./public-media-contract.mjs";
 import { parseStrictJson } from "./strict-json.mjs";
+
+export {
+  assertJupyterExtensionAcceptanceVsixSnapshot,
+  describeEditorAcceptanceHarnessFailure,
+  EDITOR_ACCEPTANCE_PROGRESS_MAX_BYTES,
+  EDITOR_ACCEPTANCE_PROGRESS_PROTOCOL,
+  EDITOR_HARNESS_ERROR_MAX_CHARACTERS,
+  EDITOR_HARNESS_RESULT_MAX_BYTES,
+  serializeEditorAcceptanceHarnessOutcome,
+  stageJupyterExtensionAcceptanceVsix,
+  validateJupyterExtensionAcceptanceVsix,
+  writeEditorAcceptanceHarness,
+  writeEditorSettings,
+  writeFakeJupyterExtension
+};
 
 const DISPLAY_MODE_ENV = "OPEN_WRANGLER_EDITOR_DISPLAY";
 const XVFB_EXECUTABLE_ENV = "OPEN_WRANGLER_XVFB_EXECUTABLE";
@@ -59,31 +88,10 @@ export const PINNED_JUPYTER_EXTENSION_VERSION = "2025.9.1";
 export const PINNED_JUPYTER_EXTENSION_ID = `ms-toolsai.jupyter@${PINNED_JUPYTER_EXTENSION_VERSION}`;
 export const PINNED_DATA_WRANGLER_EXTENSION_VERSION = "1.24.2";
 export const PINNED_DATA_WRANGLER_EXTENSION_ID = `ms-toolsai.datawrangler@${PINNED_DATA_WRANGLER_EXTENSION_VERSION}`;
-const JUPYTER_VSIX_MANIFEST_ENTRY = "extension.vsixmanifest";
-const JUPYTER_VSIX_MANIFEST_MAX_BYTES = 256 * 1024;
-const JUPYTER_VSIX_MAX_ENTRIES = 100_000;
-const JUPYTER_VSIX_MAX_NATIVE_PAYLOADS = 1_024;
-const JUPYTER_VSIX_NATIVE_PAYLOAD_MAX_BYTES = 32 * 1024 * 1024;
-const JUPYTER_VSIX_NATIVE_PAYLOAD_TOTAL_MAX_BYTES = 128 * 1024 * 1024;
-const JUPYTER_VSIX_NATIVE_HEADER_MAX_BYTES = 4 * 1024;
-const JUPYTER_VSIX_MAX_BYTES = 512 * 1024 * 1024;
-const JUPYTER_VSIX_MANIFEST_NAMESPACE = "http://schemas.microsoft.com/developer/vsx-schema/2011";
-const JUPYTER_ZEROMQ_PREBUILD =
-  /^extension\/dist\/node_modules\/(zeromq|zeromqold)\/prebuilds\/([^/]+)\/([^/]+\.node)$/u;
-const INVALID_JUPYTER_VSIX = "The real Jupyter-extension VSIX could not be validated as a bounded VSIX archive.";
-const INCOMPATIBLE_JUPYTER_VSIX_TARGET =
-  "The real Jupyter-extension VSIX target platform is incompatible with this acceptance host.";
-const INCOMPATIBLE_JUPYTER_ZEROMQ =
-  "The real Jupyter-extension VSIX does not contain a compatible native ZeroMQ payload for this acceptance host.";
-const JUPYTER_VSIX_SNAPSHOT_RECEIPT = Symbol("openWranglerJupyterVsixSnapshotReceipt");
 export const EDITOR_ACCEPTANCE_PHASE_TIMEOUT_MS = 300_000;
 export const EDITOR_ACCEPTANCE_INACTIVITY_TIMEOUT_MS = 180_000;
 export const EDITOR_ACCEPTANCE_RESULT_MAX_BYTES = 1024 * 1024;
-export const EDITOR_ACCEPTANCE_PROGRESS_MAX_BYTES = 1024;
-export const EDITOR_ACCEPTANCE_PROGRESS_PROTOCOL = 1;
 export const EDITOR_COMMAND_OUTPUT_MAX_BYTES = 1024 * 1024;
-export const EDITOR_HARNESS_ERROR_MAX_CHARACTERS = 16_000;
-export const EDITOR_HARNESS_RESULT_MAX_BYTES = 128 * 1024;
 export const EDITOR_ACCEPTANCE_ARTIFACT_RECEIPT_PROTOCOL = "openwrangler-editor-acceptance-artifact-receipt-v1";
 export const EDITOR_DOWNLOAD_ATTEMPT_TIMEOUT_MS = 300_000;
 export const EDITOR_DOWNLOAD_RESULT_MAX_BYTES = 32 * 1024;
@@ -164,8 +172,6 @@ const EDITOR_DEBUG_PORT_RELEASE_GRACE_MS = 100;
 export const MACOS_EDITOR_IPC_PATH_LIMIT_BYTES = 103;
 const LINUX_EDITOR_IPC_PATH_LIMIT_BYTES = 108;
 const LINUX_EDITOR_IPC_SUFFIX_BUDGET_BYTES = 64;
-const OVERSIZED_EDITOR_DIAGNOSTIC =
-  "Diagnostic text was suppressed because its complete value exceeded the fixed safety limit.";
 const SENSITIVE_EDITOR_DIAGNOSTIC = "Sensitive harness details were suppressed.";
 const INCOMPLETE_EDITOR_OUTPUT_DIAGNOSTIC =
   "Editor output was suppressed because complete stream closure could not be verified.";
@@ -298,404 +304,6 @@ export function resolveDataWranglerExtensionAcceptanceInstallTarget(environment 
   return PINNED_DATA_WRANGLER_EXTENSION_ID;
 }
 
-export function stageJupyterExtensionAcceptanceVsix(source, destination) {
-  let sourceDescriptor;
-  let destinationDescriptor;
-  let destinationCreated = false;
-  let staged = false;
-  try {
-    sourceDescriptor = openSync(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const sourceOpened = fstatSync(sourceDescriptor, { bigint: true });
-    if (
-      !sourceOpened.isFile() ||
-      sourceOpened.isSymbolicLink() ||
-      sourceOpened.size <= 0n ||
-      sourceOpened.size > BigInt(JUPYTER_VSIX_MAX_BYTES)
-    ) {
-      throw new Error(INVALID_JUPYTER_VSIX);
-    }
-
-    destinationDescriptor = openSync(
-      destination,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-      0o400
-    );
-    destinationCreated = true;
-    const buffer = Buffer.allocUnsafe(1024 * 1024);
-    let copied = 0n;
-    while (copied < sourceOpened.size) {
-      const remaining = sourceOpened.size - copied;
-      const requested = Number(remaining < BigInt(buffer.length) ? remaining : BigInt(buffer.length));
-      const bytesRead = readSync(sourceDescriptor, buffer, 0, requested, null);
-      if (bytesRead === 0) {
-        throw new Error(INVALID_JUPYTER_VSIX);
-      }
-      let written = 0;
-      while (written < bytesRead) {
-        const bytesWritten = writeSync(destinationDescriptor, buffer, written, bytesRead - written);
-        if (bytesWritten === 0) {
-          throw new Error(INVALID_JUPYTER_VSIX);
-        }
-        written += bytesWritten;
-      }
-      copied += BigInt(bytesRead);
-    }
-    fsyncSync(destinationDescriptor);
-    const sourceCompleted = fstatSync(sourceDescriptor, { bigint: true });
-    const destinationCompleted = fstatSync(destinationDescriptor, { bigint: true });
-    if (
-      !sameImmutablePathSnapshot(sourceCompleted, sourceOpened) ||
-      !destinationCompleted.isFile() ||
-      destinationCompleted.isSymbolicLink() ||
-      destinationCompleted.size !== sourceOpened.size ||
-      destinationCompleted.nlink !== 1n
-    ) {
-      throw new Error(INVALID_JUPYTER_VSIX);
-    }
-    staged = true;
-    return Object.freeze({
-      [JUPYTER_VSIX_SNAPSHOT_RECEIPT]: true,
-      path: destination,
-      metadata: destinationCompleted
-    });
-  } catch {
-    throw new Error(INVALID_JUPYTER_VSIX);
-  } finally {
-    if (destinationDescriptor !== undefined) closeSync(destinationDescriptor);
-    if (sourceDescriptor !== undefined) closeSync(sourceDescriptor);
-    if (destinationCreated && !staged) {
-      rmSync(destination, { force: true });
-    }
-  }
-}
-
-export function assertJupyterExtensionAcceptanceVsixSnapshot(receipt) {
-  if (
-    receipt?.[JUPYTER_VSIX_SNAPSHOT_RECEIPT] !== true ||
-    typeof receipt.path !== "string" ||
-    receipt.metadata === undefined
-  ) {
-    throw new Error(INVALID_JUPYTER_VSIX);
-  }
-  let current;
-  try {
-    current = lstatSync(receipt.path, { bigint: true });
-  } catch {
-    throw new Error(INVALID_JUPYTER_VSIX);
-  }
-  if (current.isSymbolicLink() || !current.isFile() || !sameImmutablePathSnapshot(current, receipt.metadata)) {
-    throw new Error(INVALID_JUPYTER_VSIX);
-  }
-  return receipt.path;
-}
-
-function currentJupyterVsixHost() {
-  const architecture = process.arch === "arm" ? "armhf" : process.arch;
-  if (!["x64", "arm64", "armhf"].includes(architecture)) {
-    throw new Error(INCOMPATIBLE_JUPYTER_VSIX_TARGET);
-  }
-  if (process.platform !== "linux") {
-    return { platform: process.platform, architecture };
-  }
-
-  let report;
-  try {
-    report = process.report?.getReport();
-  } catch {
-    // A disabled diagnostic report is handled by the fixed fail-closed error below.
-  }
-  const glibcVersion = report?.header?.glibcVersionRuntime;
-  if (typeof glibcVersion === "string" && glibcVersion.length > 0) {
-    return { platform: "linux", architecture, libc: "glibc" };
-  }
-  if (
-    existsSync("/etc/alpine-release") ||
-    report?.sharedObjects?.some((entry) => typeof entry === "string" && entry.toLowerCase().includes("musl"))
-  ) {
-    return { platform: "linux", architecture, libc: "musl" };
-  }
-  throw new Error(INCOMPATIBLE_JUPYTER_VSIX_TARGET);
-}
-
-function expectedJupyterVsixTarget(host) {
-  if (host.platform === "linux") {
-    if (!["glibc", "musl"].includes(host.libc)) {
-      throw new Error(INCOMPATIBLE_JUPYTER_VSIX_TARGET);
-    }
-    return `${host.libc === "musl" ? "alpine" : "linux"}-${host.architecture}`;
-  }
-  if (!["darwin", "win32"].includes(host.platform)) {
-    throw new Error(INCOMPATIBLE_JUPYTER_VSIX_TARGET);
-  }
-  return `${host.platform}-${host.architecture}`;
-}
-
-function parseJupyterVsixTargetPlatform(manifest) {
-  const elementPath = [];
-  const parser = new SaxesParser({ xmlns: true });
-  let identityCount = 0;
-  let targetPlatform;
-
-  parser.on("doctype", () => {
-    throw new Error(INVALID_JUPYTER_VSIX);
-  });
-  parser.on("opentag", (tag) => {
-    elementPath.push({ name: tag.name, uri: tag.uri });
-    if (
-      elementPath.length !== 3 ||
-      elementPath[0]?.name !== "PackageManifest" ||
-      elementPath[0]?.uri !== JUPYTER_VSIX_MANIFEST_NAMESPACE ||
-      elementPath[1]?.name !== "Metadata" ||
-      elementPath[1]?.uri !== JUPYTER_VSIX_MANIFEST_NAMESPACE ||
-      tag.name !== "Identity" ||
-      tag.uri !== JUPYTER_VSIX_MANIFEST_NAMESPACE
-    ) {
-      return;
-    }
-    identityCount += 1;
-    const attribute = Object.values(tag.attributes).find(
-      (candidate) =>
-        typeof candidate === "object" &&
-        candidate.name === "TargetPlatform" &&
-        candidate.prefix === "" &&
-        candidate.local === "TargetPlatform" &&
-        candidate.uri === ""
-    );
-    if (attribute !== undefined) {
-      if (typeof attribute.value !== "string" || attribute.value.trim() !== attribute.value) {
-        throw new Error(INVALID_JUPYTER_VSIX);
-      }
-      targetPlatform = attribute.value.toLowerCase();
-    }
-  });
-  parser.on("closetag", () => {
-    elementPath.pop();
-  });
-  try {
-    parser.write(manifest).close();
-  } catch {
-    throw new Error(INVALID_JUPYTER_VSIX);
-  }
-  if (identityCount !== 1) {
-    throw new Error(INVALID_JUPYTER_VSIX);
-  }
-  return targetPlatform;
-}
-
-function openJupyterVsix(vsix) {
-  return new Promise((resolveZip, rejectZip) => {
-    openZip(vsix, { autoClose: true, lazyEntries: true, validateEntrySizes: true }, (error, archive) => {
-      if (error || archive === undefined) {
-        rejectZip(new Error(INVALID_JUPYTER_VSIX));
-        return;
-      }
-      resolveZip(archive);
-    });
-  });
-}
-
-function readBoundedJupyterVsixManifest(archive, entry) {
-  if (entry.uncompressedSize > JUPYTER_VSIX_MANIFEST_MAX_BYTES) {
-    return Promise.reject(new Error(INVALID_JUPYTER_VSIX));
-  }
-  return new Promise((resolveManifest, rejectManifest) => {
-    archive.openReadStream(entry, (openError, stream) => {
-      if (openError || stream === undefined) {
-        rejectManifest(new Error(INVALID_JUPYTER_VSIX));
-        return;
-      }
-      const chunks = [];
-      let total = 0;
-      stream.on("data", (chunk) => {
-        total += chunk.length;
-        if (total > JUPYTER_VSIX_MANIFEST_MAX_BYTES) {
-          stream.destroy(new Error(INVALID_JUPYTER_VSIX));
-          return;
-        }
-        chunks.push(chunk);
-      });
-      stream.once("error", () => rejectManifest(new Error(INVALID_JUPYTER_VSIX)));
-      stream.once("end", () => resolveManifest(Buffer.concat(chunks, total).toString("utf8")));
-    });
-  });
-}
-
-function readBoundedJupyterNativeHeader(archive, entry) {
-  if (
-    entry.uncompressedSize <= 0 ||
-    entry.uncompressedSize > JUPYTER_VSIX_NATIVE_PAYLOAD_MAX_BYTES ||
-    entry.fileName.endsWith("/")
-  ) {
-    return Promise.reject(new Error(INVALID_JUPYTER_VSIX));
-  }
-  return new Promise((resolveHeader, rejectHeader) => {
-    archive.openReadStream(entry, (openError, stream) => {
-      if (openError || stream === undefined) {
-        rejectHeader(new Error(INVALID_JUPYTER_VSIX));
-        return;
-      }
-      const header = Buffer.alloc(Math.min(entry.uncompressedSize, JUPYTER_VSIX_NATIVE_HEADER_MAX_BYTES));
-      let headerBytes = 0;
-      let total = 0;
-      stream.on("data", (chunk) => {
-        total += chunk.length;
-        if (total > JUPYTER_VSIX_NATIVE_PAYLOAD_MAX_BYTES) {
-          stream.destroy(new Error(INVALID_JUPYTER_VSIX));
-          return;
-        }
-        if (headerBytes < header.length) {
-          headerBytes += chunk.copy(header, headerBytes, 0, header.length - headerBytes);
-        }
-      });
-      stream.once("error", () => rejectHeader(new Error(INVALID_JUPYTER_VSIX)));
-      stream.once("end", () => {
-        if (total !== entry.uncompressedSize || headerBytes === 0) {
-          rejectHeader(new Error(INVALID_JUPYTER_VSIX));
-          return;
-        }
-        resolveHeader(header.subarray(0, headerBytes));
-      });
-    });
-  });
-}
-
-async function inspectJupyterExtensionVsix(vsix) {
-  const archive = await openJupyterVsix(vsix);
-  return new Promise((resolveInspection, rejectInspection) => {
-    let settled = false;
-    let entryCount = 0;
-    let manifest;
-    let nativePayloadBytes = 0;
-    const nativePayloads = [];
-    const rejectInvalid = () => {
-      if (settled) return;
-      settled = true;
-      archive.close();
-      rejectInspection(new Error(INVALID_JUPYTER_VSIX));
-    };
-
-    archive.once("error", rejectInvalid);
-    archive.on("entry", (entry) => {
-      entryCount += 1;
-      if (entryCount > JUPYTER_VSIX_MAX_ENTRIES) {
-        rejectInvalid();
-        return;
-      }
-      const nativePayload = JUPYTER_ZEROMQ_PREBUILD.exec(entry.fileName);
-      if (nativePayload?.[1] === "zeromq") {
-        nativePayloadBytes += entry.uncompressedSize;
-        if (nativePayloads.length >= JUPYTER_VSIX_MAX_NATIVE_PAYLOADS) {
-          rejectInvalid();
-          return;
-        }
-        if (nativePayloadBytes > JUPYTER_VSIX_NATIVE_PAYLOAD_TOTAL_MAX_BYTES) {
-          rejectInvalid();
-          return;
-        }
-        void readBoundedJupyterNativeHeader(archive, entry).then((header) => {
-          if (settled) return;
-          nativePayloads.push({
-            packageName: nativePayload[1],
-            platform: nativePayload[2],
-            filename: nativePayload[3],
-            header
-          });
-          archive.readEntry();
-        }, rejectInvalid);
-        return;
-      }
-      if (entry.fileName !== JUPYTER_VSIX_MANIFEST_ENTRY) {
-        archive.readEntry();
-        return;
-      }
-      if (manifest !== undefined || entry.fileName.endsWith("/")) {
-        rejectInvalid();
-        return;
-      }
-      manifest = null;
-      void readBoundedJupyterVsixManifest(archive, entry).then((contents) => {
-        if (settled) return;
-        manifest = contents;
-        archive.readEntry();
-      }, rejectInvalid);
-    });
-    archive.once("end", () => {
-      if (settled) return;
-      settled = true;
-      if (typeof manifest !== "string") {
-        rejectInspection(new Error(INVALID_JUPYTER_VSIX));
-        return;
-      }
-      resolveInspection({ manifest, nativePayloads });
-    });
-    archive.readEntry();
-  });
-}
-
-function jupyterZeroMqPayloadMatchesHost(payload, host) {
-  const nativePlatform = host.platform === "linux" ? "linux" : host.platform;
-  if (payload.platform !== `${nativePlatform}-${host.architecture}`) {
-    return false;
-  }
-  if (host.platform !== "linux") {
-    return jupyterNativeHeaderMatchesHost(payload.header, host);
-  }
-  const requiredSuffix = host.libc === "musl" ? ".musl.node" : ".glibc.node";
-  return payload.filename.endsWith(requiredSuffix) && jupyterNativeHeaderMatchesHost(payload.header, host);
-}
-
-function jupyterNativeHeaderMatchesHost(header, host) {
-  if (host.platform === "linux") {
-    if (header.length < 20 || !header.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46])) || header[5] !== 1) {
-      return false;
-    }
-    const expectedClass = host.architecture === "armhf" ? 1 : 2;
-    const expectedMachine = { x64: 62, arm64: 183, armhf: 40 }[host.architecture];
-    return header[4] === expectedClass && header.readUInt16LE(18) === expectedMachine;
-  }
-  if (host.platform === "win32") {
-    if (header.length < 64 || header[0] !== 0x4d || header[1] !== 0x5a) {
-      return false;
-    }
-    const peOffset = header.readUInt32LE(60);
-    if (peOffset + 6 > header.length || header.readUInt32LE(peOffset) !== 0x00004550) {
-      return false;
-    }
-    const expectedMachine = { x64: 0x8664, arm64: 0xaa64, armhf: 0x01c4 }[host.architecture];
-    return header.readUInt16LE(peOffset + 4) === expectedMachine;
-  }
-  if (host.platform === "darwin") {
-    if (header.length < 8 || header.readUInt32LE(0) !== 0xfeedfacf) {
-      return false;
-    }
-    const expectedCpu = { x64: 0x01000007, arm64: 0x0100000c, armhf: 12 }[host.architecture];
-    return header.readUInt32LE(4) === expectedCpu;
-  }
-  return false;
-}
-
-export async function validateJupyterExtensionAcceptanceVsix(vsix, host = currentJupyterVsixHost()) {
-  let inspection;
-  try {
-    inspection = await inspectJupyterExtensionVsix(vsix);
-  } catch {
-    throw new Error(INVALID_JUPYTER_VSIX);
-  }
-  const targetPlatform = parseJupyterVsixTargetPlatform(inspection.manifest);
-  const expectedTarget = expectedJupyterVsixTarget(host);
-  const portableTargets =
-    host.platform === "darwin"
-      ? new Set([undefined, "universal", "darwin-universal"])
-      : new Set([undefined, "universal"]);
-  if (targetPlatform !== expectedTarget && !portableTargets.has(targetPlatform)) {
-    throw new Error(INCOMPATIBLE_JUPYTER_VSIX_TARGET);
-  }
-
-  const modernPayloads = inspection.nativePayloads.filter((payload) => payload.packageName === "zeromq");
-  if (!modernPayloads.some((payload) => jupyterZeroMqPayloadMatchesHost(payload, host))) {
-    throw new Error(INCOMPATIBLE_JUPYTER_ZEROMQ);
-  }
-}
 const INCOMPLETE_XVFB_DIAGNOSTIC =
   "Xvfb stderr was suppressed because its complete stream contents were not available.";
 const UNREADABLE_EDITOR_DIAGNOSTIC = "Unreadable acceptance failure";
@@ -979,33 +587,6 @@ function isSensitiveEditorEnvironmentValue(value) {
   // though it contains no credential. Every actual credential substitution
   // uses the redaction marker below; private-key material fails with undefined.
   return redacted === undefined || redacted.includes("<redacted");
-}
-
-export function describeEditorAcceptanceHarnessFailure(error) {
-  let description;
-  try {
-    description = error instanceof Error ? error.stack || error.message : String(error);
-  } catch {
-    description = "Acceptance failed with an unreadable thrown value.";
-  }
-  if (description.length <= EDITOR_HARNESS_ERROR_MAX_CHARACTERS) return description;
-  return OVERSIZED_EDITOR_DIAGNOSTIC;
-}
-
-export function serializeEditorAcceptanceHarnessOutcome(outcome, fallbackEnvelope = {}) {
-  try {
-    const serialized = JSON.stringify(outcome);
-    if (Buffer.byteLength(serialized, "utf8") <= EDITOR_HARNESS_RESULT_MAX_BYTES) return serialized;
-  } catch {
-    // The fixed fallback below remains valid and bounded.
-  }
-  return JSON.stringify({
-    protocol: fallbackEnvelope.protocol,
-    runId: fallbackEnvelope.runId,
-    phase: fallbackEnvelope.phase,
-    ok: false,
-    error: "Acceptance result could not be serialized within its bounded envelope."
-  });
 }
 
 export async function startIsolatedEditorDisplay({
@@ -2824,19 +2405,6 @@ function sameDirectoryPathIdentity(current, expected) {
   );
 }
 
-function sameImmutablePathSnapshot(current, expected) {
-  return (
-    current.dev === expected.dev &&
-    current.ino === expected.ino &&
-    current.mode === expected.mode &&
-    current.nlink === expected.nlink &&
-    current.size === expected.size &&
-    current.mtimeNs === expected.mtimeNs &&
-    current.ctimeNs === expected.ctimeNs &&
-    current.birthtimeNs === expected.birthtimeNs
-  );
-}
-
 export function spawnOwnedEditorProcess(
   executable,
   args,
@@ -3066,7 +2634,6 @@ export async function runBoundedEditorCommand(
     args = [],
     environment = createEditorAcceptanceEnvironment(),
     label = "Editor command",
-    beforeSpawn,
     beforeSpawnCheck,
     input
   },
@@ -3138,16 +2705,9 @@ export async function runBoundedEditorCommand(
     );
   }
   let child;
-  let launchPreparation;
   try {
     if (beforeSpawnCheck !== undefined && typeof beforeSpawnCheck !== "function") {
       throw new Error("An editor command pre-spawn check must be one synchronous callback.");
-    }
-    if (beforeSpawn !== undefined) {
-      if (platform === "win32" || typeof beforeSpawn !== "function") {
-        throw new Error("An editor command pre-spawn seal must be one synchronous POSIX callback.");
-      }
-      launchPreparation = normalizeEditorCommandLaunchPreparation(beforeSpawn());
     }
     if (beforeSpawnCheck?.() !== undefined) {
       throw new Error("An editor command pre-spawn check must complete synchronously without a result.");
@@ -3155,33 +2715,16 @@ export async function runBoundedEditorCommand(
     const launchProcess = spawnProcess ?? spawnOwnedEditorProcess;
     child = launchProcess(
       executable,
-      launchPreparation?.args ?? args,
+      args,
       {
         detached: platform !== "win32",
         env: environment,
         windowsHide: true,
-        stdio: [
-          input === undefined ? "ignore" : "pipe",
-          "pipe",
-          "pipe",
-          ...(launchPreparation?.inheritedFileDescriptors ?? [])
-        ]
+        stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"]
       },
       { platform, supervisorReceipt }
     );
   } catch (error) {
-    try {
-      launchPreparation?.release();
-    } catch (releaseError) {
-      throw editorCommandError(
-        label,
-        "could not start or release its sealed launch inputs",
-        startedAt,
-        "",
-        "",
-        new AggregateError([error, releaseError], "Editor launch preparation failed.")
-      );
-    }
     if (supervisorReceipt && editorProcessTreeMayBeLive(error)) {
       unsafeWindowsJobSupervisorRoots.add(supervisorReceipt.buildRoot);
     }
@@ -3276,7 +2819,6 @@ export async function runBoundedEditorCommand(
   const isRunning = () => child.exitCode === null && child.signalCode === null && child.pid !== undefined;
   let terminationError;
   let stdioError;
-  let launchReleaseError;
   try {
     await terminateEditorChild(child, exit, isRunning, platform !== "win32", 0, {
       platform,
@@ -3296,11 +2838,6 @@ export async function runBoundedEditorCommand(
       destroyCapturedCommandStdio(child);
     } catch (error) {
       stdioError = error;
-    }
-    try {
-      launchPreparation?.release();
-    } catch (error) {
-      launchReleaseError = error;
     }
   }
 
@@ -3356,7 +2893,7 @@ export async function runBoundedEditorCommand(
     );
   }
 
-  const resourceFailures = [terminationError, stdioError, launchReleaseError].filter(Boolean);
+  const resourceFailures = [terminationError, stdioError].filter(Boolean);
   if (resourceFailures.length > 0) {
     if (supervisorReceipt && resourceFailures.some((error) => editorProcessTreeMayBeLive(error))) {
       unsafeWindowsJobSupervisorRoots.add(supervisorReceipt.buildRoot);
@@ -3370,37 +2907,6 @@ export async function runBoundedEditorCommand(
   }
   if (commandFailure) throw commandFailure;
   return { stdout, stderr };
-}
-
-function normalizeEditorCommandLaunchPreparation(value) {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    Object.keys(value).sort().join(",") !== "args,inheritedFileDescriptors,release" ||
-    !Array.isArray(value.args) ||
-    value.args.length > 16_384 ||
-    !value.args.every(
-      (entry) => typeof entry === "string" && Buffer.byteLength(entry, "utf8") <= 16_384 && !/[\0\r\n]/u.test(entry)
-    ) ||
-    !Array.isArray(value.inheritedFileDescriptors) ||
-    value.inheritedFileDescriptors.length > 256 ||
-    !value.inheritedFileDescriptors.every(
-      (descriptor, index, descriptors) =>
-        Number.isSafeInteger(descriptor) &&
-        descriptor >= 3 &&
-        descriptor <= 2_147_483_647 &&
-        descriptors.indexOf(descriptor) === index
-    ) ||
-    typeof value.release !== "function"
-  ) {
-    throw new Error("An editor command pre-spawn seal returned a malformed launch preparation.");
-  }
-  return Object.freeze({
-    args: Object.freeze([...value.args]),
-    inheritedFileDescriptors: Object.freeze([...value.inheritedFileDescriptors]),
-    release: value.release
-  });
 }
 
 export async function runBoundedEditorCliCommand(
@@ -3485,338 +2991,6 @@ function editorCommandError(label, detail, startedAt, stdout, stderr, cause) {
     .join("\n");
   const message = `${label} ${detail} after ${Math.max(0, Math.round(performance.now() - startedAt))} ms.${output ? `\n${output}` : ""}`;
   return new Error(message, cause ? { cause } : undefined);
-}
-
-export function writeEditorAcceptanceHarness(directory) {
-  mkdirSync(directory, { recursive: true });
-  writeFileSync(
-    resolve(directory, "package.json"),
-    JSON.stringify({
-      name: "openwrangler-packaged-test-harness",
-      displayName: "Open Wrangler packaged test harness",
-      version: "0.0.0",
-      publisher: "openwrangler-tests",
-      engines: { vscode: "^1.106.0" },
-      extensionKind: ["workspace"],
-      main: "./extension.js",
-      files: ["extension.js"],
-      activationEvents: ["*"],
-      capabilities: {
-        untrustedWorkspaces: {
-          supported: true
-        }
-      },
-      contributes: {
-        customEditors: [
-          {
-            viewType: "openwrangler-tests.csvEditor",
-            displayName: "Acceptance CSV Editor",
-            selector: [{ filenamePattern: "*.csv" }],
-            priority: "option"
-          }
-        ]
-      }
-    })
-  );
-  writeFileSync(
-    resolve(directory, "extension.js"),
-    `const fs = require("node:fs");
-	const crypto = require("node:crypto");
-	const vscode = require("vscode");
-
-	function publishProgressFile(targetPath, contents) {
-	  const temporaryPath = targetPath + "." + process.pid + "." + crypto.randomUUID() + ".tmp";
-	  try {
-	    fs.writeFileSync(temporaryPath, contents, { encoding: "utf8", flag: "wx", mode: 0o600 });
-	    const temporary = fs.lstatSync(temporaryPath, { bigint: true });
-	    if (!temporary.isFile() || temporary.isSymbolicLink() || temporary.nlink !== 1n) {
-	      throw new Error("The editor acceptance progress temporary is not exclusively owned.");
-	    }
-	    fs.renameSync(temporaryPath, targetPath);
-	  } finally {
-	    try { fs.rmSync(temporaryPath, { force: true }); } catch {}
-	  }
-	}
-
-	function recordProgress(runId, phase, checkpoint) {
-	  const progressPath = process.env.OPEN_WRANGLER_TEST_PROGRESS;
-	  if (!progressPath) return;
-	  const serialized = JSON.stringify({ protocol: ${EDITOR_ACCEPTANCE_PROGRESS_PROTOCOL}, runId, phase, checkpoint }) + "\\n";
-	  if (Buffer.byteLength(serialized, "utf8") > ${EDITOR_ACCEPTANCE_PROGRESS_MAX_BYTES}) {
-	    throw new Error("The editor acceptance progress envelope exceeded its fixed byte limit.");
-	  }
-	  publishProgressFile(progressPath, serialized);
-	  const signalPath = progressPath + "." + runId.replaceAll("-", "") + "." + phase + ".heartbeat";
-	  publishProgressFile(signalPath, "");
-	}
-
-const EDITOR_HARNESS_ERROR_MAX_CHARACTERS = ${EDITOR_HARNESS_ERROR_MAX_CHARACTERS};
-const EDITOR_HARNESS_RESULT_MAX_BYTES = ${EDITOR_HARNESS_RESULT_MAX_BYTES};
-const OVERSIZED_EDITOR_DIAGNOSTIC = ${JSON.stringify(OVERSIZED_EDITOR_DIAGNOSTIC)};
-const describeFailure = ${describeEditorAcceptanceHarnessFailure.toString()};
-const serializeOutcome = ${serializeEditorAcceptanceHarnessOutcome.toString()};
-
-exports.activate = async function (context) {
-  const phase = process.env.OPEN_WRANGLER_TEST_PHASE || "unknown";
-  const runId = process.env.OPEN_WRANGLER_TEST_RUN_ID || "missing-run-id";
-  const envelope = { protocol: 1, runId, phase };
-  recordProgress(runId, phase, phase + ":harness-start");
-  context.subscriptions.push(vscode.window.registerCustomEditorProvider("openwrangler-tests.csvEditor", {
-    openCustomDocument(uri) {
-      return { uri, dispose() {} };
-    },
-    resolveCustomEditor(document, panel) {
-      panel.webview.html = '<!doctype html><html><body><main aria-label="Acceptance CSV Editor">Third-party CSV editor acceptance double</main></body></html>';
-    }
-  }));
-  let outcome;
-  try {
-    const evidence = await require(process.env.OPEN_WRANGLER_TEST_MODULE).run();
-    outcome = evidence === undefined ? { ...envelope, ok: true } : { ...envelope, ok: true, evidence };
-  } catch (error) {
-    const description = describeFailure(error);
-    outcome = { ...envelope, ok: false, error: description };
-  }
-  const resultPath = process.env.OPEN_WRANGLER_TEST_RESULT;
-  const temporaryResultPath = resultPath + "." + process.pid + "." + crypto.randomUUID() + ".tmp";
-  try {
-    fs.writeFileSync(temporaryResultPath, serializeOutcome(outcome, envelope), { encoding: "utf8", flag: "wx" });
-    fs.renameSync(temporaryResultPath, resultPath);
-  } finally {
-    try { fs.rmSync(temporaryResultPath, { force: true }); } catch {}
-  }
-  setTimeout(() => void vscode.commands.executeCommand("workbench.action.quit"), 2_000);
-  setTimeout(() => void vscode.commands.executeCommand("workbench.action.closeWindow"), 500);
-};
-`
-  );
-}
-
-export function writeEditorSettings(userDataDirectory, settings) {
-  const userDirectory = resolve(userDataDirectory, "User");
-  const settingsPath = resolve(userDirectory, "settings.json");
-  mkdirSync(userDirectory, { recursive: true });
-  writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
-}
-
-export function writeFakeJupyterExtension(directory) {
-  mkdirSync(directory, { recursive: true });
-  writeFileSync(
-    resolve(directory, "package.json"),
-    JSON.stringify({
-      name: "jupyter",
-      displayName: "Open Wrangler stable Jupyter API acceptance double",
-      version: "0.0.0",
-      publisher: "ms-toolsai",
-      engines: { vscode: "^1.106.0" },
-      main: "./extension.js",
-      activationEvents: []
-    })
-  );
-  writeFileSync(
-    resolve(directory, "kernel_server.py"),
-    `import base64
-import contextlib
-import io
-import json
-import sys
-import traceback
-
-namespace = vars(sys.modules["__main__"])
-for line in sys.stdin:
-    try:
-        request = json.loads(line)
-        code = base64.b64decode(request["code"]).decode("utf-8")
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            exec(compile(code, "<openwrangler-kernel>", "exec"), namespace, namespace)
-        response = {"id": request["id"], "ok": True, "text": output.getvalue()}
-    except BaseException:
-        response = {
-            "id": request.get("id", "unknown") if "request" in locals() else "unknown",
-            "ok": False,
-            "error": traceback.format_exc(),
-        }
-    print(json.dumps(response), flush=True)
-`
-  );
-  writeFileSync(
-    resolve(directory, "extension.js"),
-    `const { spawn } = require("node:child_process");
-const path = require("node:path");
-const readline = require("node:readline");
-
-let denied = false;
-let denialCalls = 0;
-let generation = 0;
-const kernels = new Map();
-const kernelLookupCalls = new Map();
-
-class AcceptanceKernel {
-  constructor(key) {
-    this.key = key;
-    this.generation = ++generation;
-    this.status = "idle";
-    this.language = "python";
-    this.onDidChangeStatus = () => ({ dispose() {} });
-    this.process = undefined;
-    this.pending = new Map();
-    this.invalidated = false;
-    this.executions = 0;
-  }
-
-  executeCode(code, token) {
-    const execution = this.executeText(code, token);
-    return (async function* () {
-      const text = await execution;
-      yield {
-        items: [{ mime: "application/x.notebook.stream.stdout", data: Buffer.from(text, "utf8") }],
-        metadata: {}
-      };
-    })();
-  }
-
-  executeText(code, token) {
-    if (this.invalidated) return Promise.reject(new Error("kernel restarted"));
-    if (token && token.isCancellationRequested) return Promise.reject(new Error("cancelled"));
-    const process = this.ensureProcess();
-    const id = String(this.generation) + "-" + String(++this.executions);
-    return new Promise((resolve, reject) => {
-      const cancellation = token && token.onCancellationRequested
-        ? token.onCancellationRequested(() => {
-            this.pending.delete(id);
-            reject(new Error("cancelled"));
-          })
-        : undefined;
-      this.pending.set(id, {
-        resolve: (value) => {
-          if (cancellation) cancellation.dispose();
-          resolve(value);
-        },
-        reject: (error) => {
-          if (cancellation) cancellation.dispose();
-          reject(error);
-        }
-      });
-      process.stdin.write(JSON.stringify({ id, code: Buffer.from(code, "utf8").toString("base64") }) + "\\n");
-    });
-  }
-
-  ensureProcess() {
-    if (this.process) return this.process;
-    const executable = process.env.OPEN_WRANGLER_TEST_PYTHON;
-    if (!executable) throw new Error("The acceptance kernel requires its exact prepared Python interpreter.");
-    const child = spawn(executable, [path.join(__dirname, "kernel_server.py")], {
-      cwd: __dirname,
-      env: { ...process.env, PYTHONPATH: "" }
-    });
-    const lines = readline.createInterface({ input: child.stdout });
-    lines.on("line", (line) => {
-      let response;
-      try { response = JSON.parse(line); } catch (error) { return; }
-      const pending = this.pending.get(response.id);
-      if (!pending) return;
-      this.pending.delete(response.id);
-      if (response.ok) pending.resolve(response.text || "");
-      else pending.reject(new Error(response.error || "kernel execution failed"));
-    });
-    child.stderr.on("data", (chunk) => process.stderr.write(chunk));
-    child.on("exit", () => {
-      if (this.process === child) this.process = undefined;
-      for (const pending of this.pending.values()) pending.reject(new Error("kernel process exited"));
-      this.pending.clear();
-    });
-    this.process = child;
-    return child;
-  }
-
-  invalidate() {
-    this.invalidated = true;
-    const child = this.process;
-    this.process = undefined;
-    if (child) child.kill();
-    for (const pending of this.pending.values()) pending.reject(new Error("kernel restarted"));
-    this.pending.clear();
-  }
-}
-
-function keyFor(uri) {
-  return uri && uri.toString ? uri.toString() : String(uri);
-}
-
-function kernelFor(uri) {
-  const key = keyFor(uri);
-  let kernel = kernels.get(key);
-  if (!kernel) {
-    kernel = new AcceptanceKernel(key);
-    kernels.set(key, kernel);
-  }
-  return kernel;
-}
-
-async function executeForTesting(kernel, code) {
-  let text = "";
-  for await (const output of kernel.executeCode(code)) {
-    for (const item of output.items || []) {
-      if (item.mime === "application/x.notebook.stream.stdout") text += Buffer.from(item.data).toString("utf8");
-    }
-  }
-  return text;
-}
-
-const api = {
-  kernels: {
-    getKernel(uri) {
-      const key = keyFor(uri);
-      kernelLookupCalls.set(key, (kernelLookupCalls.get(key) || 0) + 1);
-      if (denied) {
-        denialCalls += 1;
-        throw new Error("Jupyter kernel access denied for acceptance testing");
-      }
-      // Match @vscode/jupyter-extension's stable contract: getKernel() only
-      // returns a user-started kernel and must never synthesize one for an
-      // API lookup. The testing.execute()/restart() helpers below model the
-      // user-owned start paths used by packaged acceptance.
-      return kernels.get(key);
-    }
-  },
-  testing: {
-    execute(uri, code) {
-      return executeForTesting(kernelFor(uri), code);
-    },
-    async restart(uri, setupCode) {
-      const key = keyFor(uri);
-      const previous = kernels.get(key);
-      if (previous) previous.invalidate();
-      const replacement = new AcceptanceKernel(key);
-      kernels.set(key, replacement);
-      if (setupCode) await executeForTesting(replacement, setupCode);
-      return replacement.generation;
-    },
-    setDenied(value) {
-      denied = Boolean(value);
-    },
-    denialCalls() {
-      return denialCalls;
-    },
-    stats(uri) {
-      const kernel = kernels.get(keyFor(uri));
-      return kernel ? { generation: kernel.generation, executions: kernel.executions } : undefined;
-    },
-    lookupCalls(uri) {
-      return kernelLookupCalls.get(keyFor(uri)) || 0;
-    }
-  }
-};
-
-exports.activate = function () { return api; };
-exports.deactivate = function () {
-  for (const kernel of kernels.values()) kernel.invalidate();
-  kernels.clear();
-  kernelLookupCalls.clear();
-};
-`
-  );
 }
 
 export function createAcceptanceProgressEnvelope(runId, phase, checkpoint) {

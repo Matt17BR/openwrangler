@@ -32,6 +32,8 @@ export const MARKETPLACE_RECOVERY_PATHS = Object.freeze([
   "scripts/cursor-acquisition.mjs",
   "scripts/download-canonical-github-release.mjs",
   "scripts/editor-acceptance-evidence.mjs",
+  "scripts/editor-acceptance-harness-writers.mjs",
+  "scripts/editor-acceptance-jupyter-vsix.mjs",
   "scripts/editor-acceptance.mjs",
   "scripts/installed-performance-report.mjs",
   "scripts/installed-performance-system.mjs",
