@@ -16,7 +16,9 @@ function GridColumnHeaderComponent({
   clipboardAction,
   logicalViewOwner,
   added,
+  completeness,
   headerProfile,
+  onBeginProfileResize,
   viewControlsDisabled,
   viewControlsDisabledReason,
   filterControlsDisabled,
@@ -48,7 +50,9 @@ function GridColumnHeaderComponent({
   };
   logicalViewOwner: string;
   added: boolean;
+  completeness?: { validRatio: number; missingRatio: number };
   headerProfile(filterAvailable: boolean): ReactNode;
+  onBeginProfileResize?: PointerEventHandler<HTMLElement>;
   viewControlsDisabled: boolean;
   viewControlsDisabledReason: string;
   filterControlsDisabled: boolean;
@@ -237,6 +241,17 @@ function GridColumnHeaderComponent({
         onSelect();
       }}
     >
+      {completeness && (
+        <span className="columnHealthBar" aria-hidden="true">
+          <span className="columnHealthValid" style={{ width: `${Math.round(completeness.validRatio * 100)}%` }} />
+          {completeness.missingRatio > 0 && (
+            <span
+              className="columnHealthMissing"
+              style={{ width: `${Math.max(2, Math.round(completeness.missingRatio * 100))}%` }}
+            />
+          )}
+        </span>
+      )}
       <div className="columnHeader">
         <span className="columnTitle" title={column.name}>
           {column.name}
@@ -404,6 +419,14 @@ function GridColumnHeaderComponent({
         />
       </div>
       {headerProfile(!filterUnavailable && !comparisonUnavailable)}
+      {onBeginProfileResize && (
+        <span
+          className="headerProfileDragEdge"
+          aria-hidden="true"
+          title="Drag vertically to resize header profiles"
+          onPointerDown={onBeginProfileResize}
+        />
+      )}
     </th>
   );
 }

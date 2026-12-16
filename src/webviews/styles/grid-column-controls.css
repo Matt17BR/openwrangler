@@ -18,7 +18,7 @@ th small {
 .columnMetaRow {
   align-items: center;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
   justify-content: space-between;
   min-height: var(--column-header-control-target);
@@ -47,11 +47,10 @@ th small {
   align-items: center;
   display: flex;
   flex: 0 0 auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px;
   justify-content: flex-end;
   max-width: 100%;
-  min-width: min(100%, calc(var(--column-header-control-target) + var(--column-header-control-target) + 2px));
 }
 
 .columnSortIndicator {

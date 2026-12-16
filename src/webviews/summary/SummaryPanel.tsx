@@ -1,6 +1,7 @@
 import { memo, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import type { ColumnSchema, ColumnSummary, SessionMetadata, ValueCount } from "../../shared/protocol";
+import type { ColumnSchema, ColumnSummary, OperationKind, SessionMetadata, ValueCount } from "../../shared/protocol";
 import { formatSessionRowCount } from "../../shared/protocol";
+import { canStartOperation, supportsOperation } from "../../shared/operations";
 import type { ColumnFilter, FilterModel } from "../../shared/filterModel";
 import {
   countViewColumnNames,
@@ -49,6 +50,7 @@ interface SummaryPanelProps {
   onProfileValueModeChange?(mode: ProfileValueMode): void;
   onShowMoreValues?(column: string): void;
   onApplyFilterModel?(model: FilterModel): void;
+  onQuickTransform?(kind: OperationKind): void;
 }
 
 const summaryViews: readonly SummaryPanelView[] = ["column", "dataset", "filters"];
@@ -74,7 +76,8 @@ function SummaryPanelComponent({
   onSelectView,
   onProfileValueModeChange,
   onShowMoreValues,
-  onApplyFilterModel
+  onApplyFilterModel,
+  onQuickTransform
 }: SummaryPanelProps) {
   const resolvedColumnId =
     selectedColumnId && schemaById.has(selectedColumnId) ? selectedColumnId : metadata?.schema[0]?.id;
@@ -129,6 +132,7 @@ function SummaryPanelComponent({
             onProfileValueModeChange={onProfileValueModeChange}
             onShowMoreValues={onShowMoreValues}
             onApplyFilterModel={onApplyFilterModel}
+            onQuickTransform={onQuickTransform}
           />
         </div>
       )}
@@ -171,7 +175,8 @@ function SelectedColumnSummary({
   profileValueMode,
   onProfileValueModeChange,
   onShowMoreValues,
-  onApplyFilterModel
+  onApplyFilterModel,
+  onQuickTransform
 }: {
   metadata: SessionMetadata | undefined;
   schema: ColumnSchema | undefined;
@@ -183,6 +188,7 @@ function SelectedColumnSummary({
   onProfileValueModeChange?: (mode: ProfileValueMode) => void;
   onShowMoreValues?: (column: string) => void;
   onApplyFilterModel?: (model: FilterModel) => void;
+  onQuickTransform?: (kind: OperationKind) => void;
 }) {
   if (!metadata) {
     return (
@@ -260,6 +266,8 @@ function SelectedColumnSummary({
         </p>
       ) : (
         <>
+          <ColumnCompletenessBar summary={summary} />
+
           <dl className="summaryStatGrid">
             <dt>Rows</dt>
             <dd>{summary.totalCount.toLocaleString()}</dd>
@@ -342,9 +350,159 @@ function SelectedColumnSummary({
                 : undefined
             }
           />
+
+          {onQuickTransform && !filtersDisabled && canStartOperation(metadata) && (
+            <QuickTransformActions
+              metadata={metadata}
+              schema={schema}
+              summary={summary}
+              onQuickTransform={onQuickTransform}
+            />
+          )}
         </>
       )}
     </>
+  );
+}
+
+function ColumnCompletenessBar({ summary }: { summary: ColumnSummary }) {
+  if (summary.totalCount <= 0) return null;
+  const missingCount = Math.min(summary.totalCount, summary.nullCount + summary.nanCount);
+  const validCount = Math.max(0, summary.totalCount - missingCount);
+  const validPercent = (validCount / summary.totalCount) * 100;
+  const missingPercent = (missingCount / summary.totalCount) * 100;
+  return (
+    <div className="summaryCompleteness">
+      <div className="summaryCompletenessTrack" aria-hidden="true">
+        <span className="summaryCompletenessValid" style={{ width: `${validPercent}%` }} />
+        {missingCount > 0 && (
+          <span className="summaryCompletenessMissing" style={{ width: `${Math.max(1.5, missingPercent)}%` }} />
+        )}
+      </div>
+      <div className="summaryCompletenessMeta">
+        <span>
+          <strong>{validPercent.toFixed(validPercent === 100 || validPercent === 0 ? 0 : 2)}%</strong> valid (
+          {validCount.toLocaleString()})
+        </span>
+        <span className={missingCount > 0 ? "summaryCompletenessWarning" : undefined}>
+          {summary.nullCount.toLocaleString()} null
+          {summary.nanCount > 0 ? ` · ${summary.nanCount.toLocaleString()} NaN` : ""}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function QuickTransformActions({
+  metadata,
+  schema,
+  summary,
+  onQuickTransform
+}: {
+  metadata: SessionMetadata;
+  schema: ColumnSchema;
+  summary: ColumnSummary;
+  onQuickTransform: (kind: OperationKind) => void;
+}) {
+  const missingCount = summary.nullCount + summary.nanCount;
+  const isNumeric = schema.type === "integer" || schema.type === "float" || schema.type === "decimal";
+  const isTemporal = schema.type === "date" || schema.type === "datetime";
+  const actions: Array<{
+    kind: OperationKind;
+    icon: string;
+    label: string;
+    hint: string;
+    primary?: boolean;
+  }> = [];
+
+  if (missingCount > 0 && supportsOperation(metadata.capabilities, "fillMissingValues")) {
+    const medianHint =
+      isNumeric && summary.numeric && typeof summary.numeric.median === "number"
+        ? `median ${formatNumber(summary.numeric.median)}`
+        : "fill values";
+    actions.push({
+      kind: "fillMissingValues",
+      icon: "codicon-wand",
+      label: `Fill ${missingCount.toLocaleString()} ${missingCount === 1 ? "null" : "nulls"}`,
+      hint: medianHint,
+      primary: true
+    });
+  }
+  if (missingCount > 0 && supportsOperation(metadata.capabilities, "dropMissingRows")) {
+    actions.push({
+      kind: "dropMissingRows",
+      icon: "codicon-trash",
+      label: "Drop missing rows",
+      hint: `${missingCount.toLocaleString()} ${missingCount === 1 ? "row" : "rows"}`
+    });
+  }
+  if (isNumeric && supportsOperation(metadata.capabilities, "roundNumber")) {
+    actions.push({
+      kind: "roundNumber",
+      icon: "codicon-symbol-numeric",
+      label: "Round decimals",
+      hint: schema.rawType
+    });
+  }
+  if (schema.type === "string" && supportsOperation(metadata.capabilities, "stripText")) {
+    actions.push({
+      kind: "stripText",
+      icon: "codicon-whitespace",
+      label: "Trim whitespace",
+      hint: schema.name
+    });
+  }
+  if (schema.type === "string" && supportsOperation(metadata.capabilities, "findReplace")) {
+    actions.push({
+      kind: "findReplace",
+      icon: "codicon-replace",
+      label: "Find and replace",
+      hint: schema.name
+    });
+  }
+  if (isTemporal && supportsOperation(metadata.capabilities, "formatDatetime")) {
+    actions.push({
+      kind: "formatDatetime",
+      icon: "codicon-calendar",
+      label: "Format datetime",
+      hint: schema.rawType
+    });
+  }
+  if (supportsOperation(metadata.capabilities, "formula")) {
+    actions.push({
+      kind: "formula",
+      icon: "codicon-add",
+      label: "Formula column",
+      hint: `from ${schema.name}`
+    });
+  }
+
+  if (actions.length === 0) return null;
+
+  return (
+    <section className="summaryQuickTransforms" aria-labelledby={`summary-quick-transforms-${summary.columnId}`}>
+      <div className="summaryQuickTransformsHeader">
+        <h3 id={`summary-quick-transforms-${summary.columnId}`}>Quick transforms</h3>
+        <span className="summaryQuickTransformsColumn" title={schema.name}>
+          {schema.name}
+        </span>
+      </div>
+      <div className="summaryQuickTransformList">
+        {actions.slice(0, 4).map((action) => (
+          <button
+            key={action.kind}
+            type="button"
+            className={`quickTransformButton${action.primary ? " primary" : ""}`}
+            onClick={() => onQuickTransform(action.kind)}
+          >
+            <span className={`codicon ${action.icon}`} aria-hidden="true" />
+            <span className="quickTransformLabel">{action.label}</span>
+            <span className="quickTransformHint">{action.hint}</span>
+            <span className="codicon codicon-chevron-right quickTransformChevron" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 

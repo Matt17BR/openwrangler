@@ -7,6 +7,7 @@ interface NumericHistogramProps {
   visualization: NumericVisualization;
   summary?: NumericSummary;
   compact?: boolean;
+  compactHeight?: number;
   valueMode?: ProfileValueMode;
   percentDenominator?: number;
   selectionDisabledReason?: string;
@@ -29,6 +30,7 @@ function NumericHistogramComponent({
   visualization,
   summary,
   compact = false,
+  compactHeight = 36,
   valueMode = "count",
   percentDenominator,
   selectionDisabledReason,
@@ -40,9 +42,12 @@ function NumericHistogramComponent({
   );
   const [hoveredBin, setHoveredBin] = useState<ActiveHistogramBin>();
   const [focusedBin, setFocusedBin] = useState<ActiveHistogramBin>();
+  const [scaleMode, setScaleMode] = useState<"linear" | "log">("linear");
+  const effectiveScale = compact ? "linear" : scaleMode;
   const maximumCount = Math.max(1, ...visualization.bins.map((bin) => bin.count));
+  const maximumLogCount = Math.max(1, Math.log10(maximumCount + 1));
   const width = compact ? 160 : 320;
-  const height = compact ? 36 : 92;
+  const height = compact ? compactHeight : 96;
   const barWidth = visualization.bins.length > 0 ? width / visualization.bins.length : width;
   const formatEdge = useMemo(() => histogramEdgeFormatter(summary), [summary]);
   const rangeStart = visualization.bins.at(0)?.min;
@@ -77,6 +82,43 @@ function NumericHistogramComponent({
       )
     : "No finite values";
 
+  const barHeights = useMemo(
+    () =>
+      visualization.bins.map((bin) => {
+        if (effectiveScale === "log") {
+          return bin.count <= 0 ? 2 : Math.max(2, (Math.log10(bin.count + 1) / maximumLogCount) * height);
+        }
+        return Math.max(2, (bin.count / maximumCount) * height);
+      }),
+    [effectiveScale, height, maximumCount, maximumLogCount, visualization.bins]
+  );
+
+  const densityPaths = useMemo(
+    () => buildDensityCurvePaths(barHeights, barWidth, height),
+    [barHeights, barWidth, height]
+  );
+
+  const referenceMarkers = useMemo(() => {
+    if (compact || !summary || rangeStart === undefined || rangeEnd === undefined || rangeEnd <= rangeStart) {
+      return [];
+    }
+    const span = rangeEnd - rangeStart;
+    const markers: Array<{ key: string; label: string; x: number; tone: "median" | "mean" }> = [];
+    if (typeof summary.median === "number" && Number.isFinite(summary.median)) {
+      const ratio = (summary.median - rangeStart) / span;
+      if (ratio >= 0 && ratio <= 1) {
+        markers.push({ key: "median", label: "Med", x: ratio * width, tone: "median" });
+      }
+    }
+    if (typeof summary.mean === "number" && Number.isFinite(summary.mean)) {
+      const ratio = (summary.mean - rangeStart) / span;
+      if (ratio >= 0 && ratio <= 1) {
+        markers.push({ key: "mean", label: "Mean", x: ratio * width, tone: "mean" });
+      }
+    }
+    return markers;
+  }, [compact, rangeEnd, rangeStart, summary, width]);
+
   const binIndexAt = (clientX: number, element: Element): number => {
     const bounds = element.getBoundingClientRect();
     if (visualization.bins.length <= 1 || bounds.width <= 0) return 0;
@@ -103,9 +145,32 @@ function NumericHistogramComponent({
       role={interactive ? "group" : undefined}
       aria-label={interactive ? chartLabel : undefined}
     >
+      {!compact && visualization.bins.length > 0 && (
+        <span className="numericHistogramToolbar">
+          {referenceMarkers.length > 0 && (
+            <span className="numericHistogramLegend" aria-hidden="true">
+              {referenceMarkers.map((marker) => (
+                <span key={marker.key} className={`numericHistogramLegendItem tone-${marker.tone}`}>
+                  <i />
+                  {marker.label}
+                </span>
+              ))}
+            </span>
+          )}
+          <span className="segmentedControl numericHistogramScaleToggle" role="group" aria-label="Histogram scale">
+            <button type="button" aria-pressed={scaleMode === "linear"} onClick={() => setScaleMode("linear")}>
+              Linear
+            </button>
+            <button type="button" aria-pressed={scaleMode === "log"} onClick={() => setScaleMode("log")}>
+              Log
+            </button>
+          </span>
+        </span>
+      )}
       <span className="numericHistogramChart">
         <svg
           className="miniChart"
+          style={compact ? { height: `${height}px` } : undefined}
           viewBox={`0 0 ${width} ${height}`}
           preserveAspectRatio="none"
           role={interactive ? undefined : "img"}
@@ -121,8 +186,9 @@ function NumericHistogramComponent({
           onPointerLeave={interactive ? undefined : () => setHoveredBin(undefined)}
           onPointerCancel={interactive ? undefined : () => setHoveredBin(undefined)}
         >
+          {densityPaths && <path className="numericHistogramArea" d={densityPaths.area} aria-hidden="true" />}
           {visualization.bins.map((bin, index) => {
-            const barHeight = Math.max(2, (bin.count / maximumCount) * height);
+            const barHeight = barHeights[index] ?? 2;
             return (
               <g
                 className={`numericHistogramBin${activeBinIndex === index ? " active" : ""}`}
@@ -139,6 +205,18 @@ function NumericHistogramComponent({
               </g>
             );
           })}
+          {densityPaths && <path className="numericHistogramCurve" d={densityPaths.line} aria-hidden="true" />}
+          {referenceMarkers.map((marker) => (
+            <line
+              key={marker.key}
+              className={`numericHistogramReferenceLine tone-${marker.tone}`}
+              x1={marker.x}
+              x2={marker.x}
+              y1={0}
+              y2={height}
+              aria-hidden="true"
+            />
+          ))}
         </svg>
         {interactive && visualization.bins.length > 0 && (
           <button
@@ -241,4 +319,38 @@ export function histogramEdgeFormatter(summary: NumericSummary | undefined): (va
     while (digits < maximumInteriorEdgeDigits && Number(value.toPrecision(digits)) !== value) digits += 1;
     return new Intl.NumberFormat(undefined, { maximumSignificantDigits: digits }).format(value);
   };
+}
+
+function buildDensityCurvePaths(
+  barHeights: readonly number[],
+  barWidth: number,
+  height: number
+): { line: string; area: string } | undefined {
+  if (barHeights.length < 2) return undefined;
+  // Smooth 3-point weighted moving average of bin heights so the fitted contour
+  // follows the underlying distribution cleanly without sharp jagged steps.
+  const smoothed = barHeights.map((value, index) => {
+    const prev = barHeights[Math.max(0, index - 1)] ?? value;
+    const next = barHeights[Math.min(barHeights.length - 1, index + 1)] ?? value;
+    return 0.25 * prev + 0.5 * value + 0.25 * next;
+  });
+  const points = smoothed.map((value, index) => ({
+    x: (index + 0.5) * barWidth,
+    y: Math.max(1.5, Math.min(height - 1, height - value))
+  }));
+  const format = (n: number) => Number(n.toFixed(2));
+  let line = `M ${format(points[0].x)} ${format(points[0].y)}`;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = Math.max(1, Math.min(height, p1.y + (p2.y - p0.y) / 6));
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = Math.max(1, Math.min(height, p2.y - (p3.y - p1.y) / 6));
+    line += ` C ${format(cp1x)} ${format(cp1y)}, ${format(cp2x)} ${format(cp2y)}, ${format(p2.x)} ${format(p2.y)}`;
+  }
+  const area = `${line} L ${format(points[points.length - 1].x)} ${format(height)} L ${format(points[0].x)} ${format(height)} Z`;
+  return { line, area };
 }

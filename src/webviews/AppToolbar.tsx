@@ -29,9 +29,11 @@ export interface AppToolbarProps {
   filterPanelLabel: string;
   sidePanelLabel: string;
   sidePanelOpen: boolean;
+  schemaRailOpen: boolean;
   projectionStatusId: string | undefined;
   projectionActionTitle: string | undefined;
   copiedPlanTitle: string | undefined;
+  onToggleSchemaRail: () => void;
   onRequestImportOptionsChange: (actionId?: string, trigger?: HTMLButtonElement) => void;
   onRequestOperationIntent: (intent: OperationIntent) => void;
   onSendPlanAction: (
@@ -66,9 +68,11 @@ export function AppToolbar({
   filterPanelLabel,
   sidePanelLabel,
   sidePanelOpen,
+  schemaRailOpen,
   projectionStatusId,
   projectionActionTitle,
   copiedPlanTitle,
+  onToggleSchemaRail,
   onRequestImportOptionsChange,
   onRequestOperationIntent,
   onSendPlanAction,
@@ -95,10 +99,23 @@ export function AppToolbar({
   return (
     <header className={metadata && sessionModeAction(metadata) ? "toolbar toolbarWithSessionModeAction" : "toolbar"}>
       <div className="toolbarIdentity">
-        <strong title={sourceLabel}>{sourceLabel ?? "Loading dataframe..."}</strong>
-        <span aria-label={visibleShapeLabel} title={visibleShapeTitle}>
-          {visibleShapeText}
-        </span>
+        {metadata && (
+          <button
+            type="button"
+            className={`schemaRailToggle codicon ${schemaRailOpen ? "codicon-layout-sidebar-left" : "codicon-layout-sidebar-left-off"}`}
+            aria-label="Toggle schema rail"
+            aria-expanded={schemaRailOpen}
+            aria-controls="openwrangler-schema-rail"
+            title={schemaRailOpen ? "Hide schema rail" : "Show schema rail"}
+            onClick={onToggleSchemaRail}
+          />
+        )}
+        <div className="toolbarIdentityText">
+          <strong title={sourceLabel}>{sourceLabel ?? "Loading dataframe..."}</strong>
+          <span aria-label={visibleShapeLabel} title={visibleShapeTitle}>
+            {visibleShapeText}
+          </span>
+        </div>
       </div>
       {metadata && (
         <div className="toolbarActions">

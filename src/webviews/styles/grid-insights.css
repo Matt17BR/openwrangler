@@ -55,15 +55,23 @@ thead:has(.numericHistogram) {
 }
 
 thead:has(.categoryMiniChart > :nth-child(2)) {
-  --header-distribution-size: 64px;
+  --header-distribution-size: 56px;
 }
 
 thead:has(.categoryMiniChart > :nth-child(3)) {
-  --header-distribution-size: 97px;
+  --header-distribution-size: 82px;
 }
 
 thead:has(.categoryMiniChart > :nth-child(4)) {
-  --header-distribution-size: 125px;
+  --header-distribution-size: 108px;
+}
+
+thead:has(.categoryMiniChart > :nth-child(5)) {
+  --header-distribution-size: 134px;
+}
+
+thead:has(.categoryMiniChart > :nth-child(6)) {
+  --header-distribution-size: 160px;
 }
 
 .columnInsight.compact > .summaryDistribution {
@@ -84,8 +92,82 @@ thead:has(.categoryMiniChart > :nth-child(4)) {
 }
 
 .miniChart .numericHistogramBar {
-  fill: var(--vscode-charts-blue, #3794ff);
+  fill: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 78%, transparent);
   pointer-events: none;
+}
+
+.numericHistogramArea {
+  fill: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 14%, transparent);
+  pointer-events: none;
+}
+
+.numericHistogramCurve {
+  fill: none;
+  pointer-events: none;
+  stroke: var(--vscode-charts-blue, #3794ff);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.numericHistogramReferenceLine {
+  pointer-events: none;
+  stroke-dasharray: 2 2;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.numericHistogramReferenceLine.tone-median {
+  stroke: var(--vscode-foreground);
+  opacity: 0.85;
+}
+
+.numericHistogramReferenceLine.tone-mean {
+  stroke: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+}
+
+.numericHistogramToolbar {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.numericHistogramLegend {
+  align-items: center;
+  color: var(--vscode-descriptionForeground);
+  display: inline-flex;
+  font-size: var(--ow-font-size-caption);
+  gap: 8px;
+}
+
+.numericHistogramLegendItem {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.numericHistogramLegendItem i {
+  border-top: 2px dashed var(--vscode-foreground);
+  display: inline-block;
+  width: 10px;
+}
+
+.numericHistogramLegendItem.tone-mean i {
+  border-top-color: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+}
+
+.numericHistogramScaleToggle {
+  margin-left: auto;
+}
+
+.numericHistogramScaleToggle button {
+  font-size: var(--ow-font-size-caption);
+  min-height: 20px;
+  min-width: 34px;
+  padding: 1px 6px;
 }
 
 .numericHistogramBin.active .numericHistogramBar {

@@ -1,4 +1,4 @@
-import type { ColumnSchema, ColumnSummary, SessionMetadata, ValuesResponse } from "../shared/protocol";
+import type { ColumnSchema, ColumnSummary, OperationKind, SessionMetadata, ValuesResponse } from "../shared/protocol";
 import type { FilterModel, SortRule } from "../shared/filterModel";
 import { FilterPanel } from "./filters/FilterPanel";
 import { SummaryPanel, summaryPanelId, summaryTabId, type SummaryPanelView } from "./summary/SummaryPanel";
@@ -35,6 +35,7 @@ export interface AppInsightsDrawerProps {
   onShowMoreValues: ((column: string) => void) | undefined;
   onApplyFilterModel: (model: FilterModel) => void;
   onRequestValues: (column: string, query?: string) => void;
+  onQuickTransform?: (kind: OperationKind) => void;
 }
 
 export function AppInsightsDrawer({
@@ -67,7 +68,8 @@ export function AppInsightsDrawer({
   onProfileValueModeChange,
   onShowMoreValues,
   onApplyFilterModel,
-  onRequestValues
+  onRequestValues,
+  onQuickTransform
 }: AppInsightsDrawerProps) {
   return (
     <aside id="openwrangler-insights-panel" className="sidebar" aria-label={sidePanelLabel}>
@@ -96,6 +98,7 @@ export function AppInsightsDrawer({
         onProfileValueModeChange={onProfileValueModeChange}
         onShowMoreValues={onShowMoreValues}
         onApplyFilterModel={onApplyFilterModel}
+        onQuickTransform={onQuickTransform}
       />
       {summaryPanelView === "filters" && (
         <div

@@ -1,5 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+  RefObject
+} from "react";
 import type {
   ColumnFilter,
   ColumnSchema,
@@ -26,6 +31,9 @@ import { NumericHistogram } from "../visualizations/NumericHistogram";
 import { gridRowHeight } from "./rowScrollModel";
 
 const headerProfileFitTolerance = 1;
+const MIN_HEADER_CATEGORY_ROWS = 2;
+const MAX_HEADER_CATEGORY_ROWS = 5;
+const HEADER_PROFILE_STEP_PX = 22;
 const compactHeaderProfilesDescription =
   "Header profile distributions are temporarily hidden until the grid has enough room.";
 const restoredHeaderProfilesDescription = "Header profile distributions are visible again.";
@@ -66,9 +74,54 @@ export function useGridHeaderProfiles({
   const fitDescriptionId = useId();
   const startsWithProfilesOff = backend === "pyspark";
   const [showProfiles, setShowProfiles] = useState(startsWithProfilesOff || disabled ? false : insightsOnOpen);
+  const [headerCategoryLimit, setHeaderCategoryLimit] = useState(MIN_HEADER_CATEGORY_ROWS);
   const [fitState, setFitState] = useState({ compact: false, sessionId });
   const [fitAnnouncement, setFitAnnouncement] = useState({ message: "", sessionId });
   const compact = showProfiles && !disabled && fitState.sessionId === sessionId && fitState.compact;
+  const compactHistogramHeight = 36 + (headerCategoryLimit - MIN_HEADER_CATEGORY_ROWS) * 12;
+  const beginHeaderProfileResize = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (disabled || !showProfiles || compact) return;
+      event.preventDefault();
+      const startY = event.clientY;
+      const startLimit = headerCategoryLimit;
+      const onPointerMove = (moveEvent: PointerEvent) => {
+        const deltaSteps = Math.round((moveEvent.clientY - startY) / HEADER_PROFILE_STEP_PX);
+        const nextLimit = Math.max(
+          MIN_HEADER_CATEGORY_ROWS,
+          Math.min(MAX_HEADER_CATEGORY_ROWS, startLimit + deltaSteps)
+        );
+        setHeaderCategoryLimit(nextLimit);
+      };
+      const stop = () => {
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerup", stop);
+        window.removeEventListener("pointercancel", stop);
+      };
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", stop);
+      window.addEventListener("pointercancel", stop);
+    },
+    [compact, disabled, headerCategoryLimit, showProfiles]
+  );
+  const resizeHeaderProfileWithKeyboard = useCallback(
+    (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+      if (disabled || !showProfiles || compact) return;
+      if (event.key === "ArrowDown") {
+        setHeaderCategoryLimit((current) => Math.min(MAX_HEADER_CATEGORY_ROWS, current + 1));
+      } else if (event.key === "ArrowUp") {
+        setHeaderCategoryLimit((current) => Math.max(MIN_HEADER_CATEGORY_ROWS, current - 1));
+      } else if (event.key === "Home") {
+        setHeaderCategoryLimit(MIN_HEADER_CATEGORY_ROWS);
+      } else if (event.key === "End") {
+        setHeaderCategoryLimit(MAX_HEADER_CATEGORY_ROWS);
+      } else {
+        return;
+      }
+      event.preventDefault();
+    },
+    [compact, disabled, showProfiles]
+  );
   const fitStatusText =
     !showProfiles || disabled
       ? ""
@@ -162,6 +215,7 @@ export function useGridHeaderProfiles({
     fitAnnouncement.sessionId,
     fitState.compact,
     fitState.sessionId,
+    headerCategoryLimit,
     scrollerRef,
     sessionId,
     showProfiles,
@@ -169,6 +223,17 @@ export function useGridHeaderProfiles({
     valueMode,
     visibleColumns
   ]);
+
+  const completenessForColumn = useCallback(
+    (columnId: string): { validRatio: number; missingRatio: number } | undefined => {
+      const summary = summaryByColumnId.get(columnId);
+      if (!summary || summary.totalCount <= 0) return undefined;
+      const missingCount = Math.min(summary.totalCount, summary.nullCount + summary.nanCount);
+      const missingRatio = missingCount / summary.totalCount;
+      return { validRatio: Math.max(0, 1 - missingRatio), missingRatio };
+    },
+    [summaryByColumnId]
+  );
 
   const renderColumnProfile = (column: ColumnSchema, filterAvailable: boolean): ReactNode => {
     if (!showProfiles) return null;
@@ -178,7 +243,7 @@ export function useGridHeaderProfiles({
     const applyFilter =
       filterAvailable && onApplyFilter ? (filter: ColumnFilter): void => onApplyFilter(column, filter) : undefined;
     return (
-      <div className={`columnInsight${compact ? " compact" : ""}`}>
+      <div className={`columnInsight${compact ? " compact" : ""}`} data-profile-rows={headerCategoryLimit}>
         <div className="exactSummaryStats">
           <HeaderProfileValue
             label="Missing"
@@ -202,12 +267,32 @@ export function useGridHeaderProfiles({
             column={column}
             valueMode={valueMode}
             denominator={distributionDenominator}
+            categoryLimit={headerCategoryLimit}
+            compactHistogramHeight={compactHistogramHeight}
             onApplyFilter={applyFilter}
           />
         </div>
       </div>
     );
   };
+
+  const headerResizeHandle =
+    showProfiles && !disabled && !compact ? (
+      <button
+        type="button"
+        className="headerProfileResizeHandle"
+        role="slider"
+        aria-label="Resize column header profiles"
+        aria-orientation="vertical"
+        aria-valuemin={MIN_HEADER_CATEGORY_ROWS}
+        aria-valuemax={MAX_HEADER_CATEGORY_ROWS}
+        aria-valuenow={headerCategoryLimit}
+        aria-valuetext={`Showing up to ${headerCategoryLimit} top category rows`}
+        title={`Drag vertically to expand header profiles (${headerCategoryLimit} of ${MAX_HEADER_CATEGORY_ROWS} top categories)`}
+        onPointerDown={beginHeaderProfileResize}
+        onKeyDown={resizeHeaderProfileWithKeyboard}
+      />
+    ) : null;
 
   const controls = (
     <div className="gridProfileControls">
@@ -263,7 +348,14 @@ export function useGridHeaderProfiles({
     </div>
   );
 
-  return { controls, headerRef, renderColumnProfile };
+  return {
+    beginHeaderProfileResize: showProfiles && !disabled && !compact ? beginHeaderProfileResize : undefined,
+    completenessForColumn,
+    controls,
+    headerRef,
+    headerResizeHandle,
+    renderColumnProfile
+  };
 }
 
 function profileHeaderHeight(header: HTMLTableSectionElement, compact: boolean): number {
@@ -333,6 +425,8 @@ function MiniChart({
   column,
   valueMode,
   denominator,
+  categoryLimit,
+  compactHistogramHeight,
   onApplyFilter
 }: {
   visualization: ColumnVisualization | undefined;
@@ -340,6 +434,8 @@ function MiniChart({
   column: ColumnSchema;
   valueMode: ProfileValueMode;
   denominator: number;
+  categoryLimit: number;
+  compactHistogramHeight: number;
   onApplyFilter?: (filter: ColumnFilter) => void;
 }) {
   if (!visualization) return <span className="miniChart emptyInsight">No chart</span>;
@@ -349,6 +445,7 @@ function MiniChart({
         visualization={visualization}
         summary={numericSummary}
         compact
+        compactHeight={compactHistogramHeight}
         valueMode={valueMode}
         percentDenominator={denominator}
         selectionDisabledReason={
@@ -412,9 +509,9 @@ function MiniChart({
     );
   }
   if (visualization.kind === "categorical") {
-    const visibleCategories = visualization.categories.slice(0, 3);
+    const visibleCategories = visualization.categories.slice(0, categoryLimit);
     const otherCount = visualization.categories
-      .slice(3)
+      .slice(categoryLimit)
       .reduce((count, category) => count + category.count, visualization.otherCount);
     const max = Math.max(1, ...visibleCategories.map((category) => category.count), otherCount);
     const categoryLabel = [

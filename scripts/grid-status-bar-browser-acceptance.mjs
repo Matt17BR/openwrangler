@@ -20,7 +20,7 @@ export async function verifyGridStatusBarBrowserAcceptance(browser, harnessDirec
     {
       harness: "grid-zoom-0-8.html",
       width: 1280,
-      expectedDataGridWidth: 1600,
+      expectedDataGridWidth: 1376,
       range: "Rows 1 to 4 of 4",
       previousDisabled: true,
       nextDisabled: true,
@@ -29,7 +29,7 @@ export async function verifyGridStatusBarBrowserAcceptance(browser, harnessDirec
     {
       harness: "grid-view.html",
       width: 1280,
-      expectedDataGridWidth: 1280,
+      expectedDataGridWidth: 1056,
       range: "Rows 1 to 4 of 4",
       previousDisabled: true,
       nextDisabled: true,
@@ -105,7 +105,7 @@ export async function verifyGridStatusBarBrowserAcceptance(browser, harnessDirec
     {
       harness: "summary-families-dark-zoom-200.html",
       width: 1280,
-      expectedDataGridWidth: 200,
+      expectedDataGridWidth: 240,
       range: "Rows 1 to 4 of 6",
       previousDisabled: true,
       nextDisabled: false,
@@ -115,7 +115,7 @@ export async function verifyGridStatusBarBrowserAcceptance(browser, harnessDirec
     {
       harness: "summary-families-dark-zoom-200.html",
       width: 1280,
-      expectedDataGridWidth: 200,
+      expectedDataGridWidth: 240,
       range: "Rows 99,999,997 to 100,000,000 of 100,000,000",
       previousDisabled: true,
       nextDisabled: false,
