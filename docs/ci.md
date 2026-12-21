@@ -66,5 +66,5 @@ Heavy multi-OS packaged editor and Jupyter acceptance runs symmetrically across 
 - `release-candidate.yml` builds one canonical candidate artifact, audits dependencies, and qualifies it across pinned
   VS Code, pinned Cursor, and a Linux, macOS and Windows R notebook matrix.
 - `stable-release.yml` promotes a qualified candidate without rebuilding (GitHub Deployment environment `stable`).
-- `open-vsx-promotion.yml` publishes verified release artifacts to Open VSX (GitHub Deployment environment
-  `publishing`, which holds the `OVSX_PAT` secret).
+- `open-vsx-promotion.yml` publishes verified release artifacts to Open VSX using GitHub OIDC Trusted Publishing (no
+  stored `OVSX_PAT` secret or separate `publishing` deployment environment).
