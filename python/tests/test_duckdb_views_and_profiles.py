@@ -322,10 +322,10 @@ def test_duckdb_extract_struct_fields_refuses_metadata_before_source_evaluation(
             )
             exec(engine.compile_plan([valid]), namespace)
             result = namespace["clean_data"](source)
-            # Existing generated result validation consumes the plan once, before the caller's fetch.
-            assert calls == [0, 1, 2]
+            # Without an unconditional validate_result scan, the generated relation stays lazy until fetch.
+            assert calls == []
             assert result.project("selected").fetchall() == [(0,), (1,), (2,)]
-            assert calls == [0, 1, 2, 0, 1, 2]
+            assert calls == [0, 1, 2]
         finally:
             engine.close()
 
