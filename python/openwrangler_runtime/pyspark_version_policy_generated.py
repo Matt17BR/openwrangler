@@ -1,4 +1,4 @@
-# Generated from fixtures/pyspark-version-contract.json. Do not edit.
+# Synchronized with fixtures/pyspark-version-contract.json (checked by test_pyspark_engine.py and kernelBridge tests).
 from __future__ import annotations
 
 MAX_PYSPARK_VERSION_CHARACTERS = 64

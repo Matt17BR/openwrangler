@@ -63,7 +63,7 @@
         "minimumStatus": "qualified",
         "qualifiedCases": [
           { "pythonVersion": "3.12", "version": "2.3.3" },
-          { "pythonVersion": "3.12", "version": "3.0.5" }
+          { "pythonVersion": "3.12", "version": "3.1.2" }
         ]
       }
     },
