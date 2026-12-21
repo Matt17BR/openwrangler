@@ -90,7 +90,7 @@ def marked(adapter: Any, source: Any, positions: list[int]) -> tuple[Any, Any, d
     code = adapter.compile_plan([bound])
     assert "openwrangler_runtime" not in code
     if isinstance(adapter, PandasEngine):
-        assert "def _open_wrangler_take_rows(" not in code
+        assert "def take_rows(" not in code
     namespace: dict[str, Any] = {}
     exec(code, namespace)
     return adapter.apply_transform(source, bound), namespace["clean_data"](source), bound, code
@@ -397,7 +397,7 @@ def test_duckdb_mark_rejects_casefold_output_collision_live_and_generated() -> N
 
 
 @pytest.mark.parametrize("values", [[], [2, 2, 1, None]], ids=["empty", "populated"])
-def test_generated_mark_rechecks_occupied_outputs_after_binding(engine, values):
+def test_mark_rejects_occupied_outputs_at_binding_and_duckdb_generated(engine, values):
     adapter, _ = engine
     source = native_frame(engine, values, "BIGINT")
     lineage = source_lineage(adapter.schema(source))

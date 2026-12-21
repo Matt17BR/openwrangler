@@ -20,6 +20,7 @@ import { readBoundedRegularFile } from "./bounded-file-read.mjs";
 import { createEditorAcceptanceEnvironment, runBoundedEditorCommand } from "./editor-acceptance.mjs";
 
 export const PINNED_CURSOR_VERSION = "3.13.10";
+// Cursor 3.13.10's product.json commit (ac1f0) genuinely differs from its CDN path hash (ac1f7); verified by RC v2.7.0.
 export const PINNED_CURSOR_PRODUCT_COMMIT = "4f02290ccd9304f0e6bf8ee85f6e9106f02ac1f0";
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 const EXTRACTION_TIMEOUT_MS = 5 * 60_000;

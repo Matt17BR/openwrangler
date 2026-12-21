@@ -59,12 +59,12 @@ The Pandas and Polars rows below are required for stable releases.
 ## Sessions and generated code
 
 - Viewing filters, sorts, find, and profiles never alter the cleaning plan or underlying source.
-- Every editing backend generates readable, type-checked standalone code (Python or R) matching live execution, with one top-level column/type check block and only the helpers needed by the plan.
+- Every editing backend generates readable, standalone code (Python or R) matching live execution, with only the helpers needed by the plan.
 - Polars and DuckDB Custom Code captures materialize their result before paging; DuckDB file custom results may use temporary disk storage.
 
 ## Cleaning operations
 
-- All 39 cleaning operations are supported across Pandas, Polars, DuckDB (experimental file editing and retained notebook relations), and native R (`base`, `dplyr`, `data.table`, `collapse`), including Lookup Columns (join from another file by key), Pivot Wider/Longer, Mark Duplicate Groups, Fill Missing Values, One-hot and Multi-label Binarize, By Example synthesis, and Custom Code.
+- All 39 cleaning operations are defined across the catalog, with these engine-specific exclusions: Pandas omits `extractStructFields` and `explodeList`; DuckDB omits `explodeList`, and retained DuckDB notebook relations exclude `customCode`. Native R (`base`, `dplyr`, `data.table`, `collapse`) supports all 39 operations, including Lookup Columns (join from another file by key), Pivot Wider/Longer, Mark Duplicate Groups, Fill Missing Values, One-hot and Multi-label Binarize, By Example synthesis, and Custom Code.
 - Convert Type follows the shared contract in `fixtures/convert-type-contract.json`, including Duration to Text in the shared `timedelta` format. List and Struct to Text stay uniformly unoffered across every engine until they share a text format.
 - One-hot duration column names use the shared `timedelta` spelling across every engine. Multi-label splits multi-character delimiters literally across Pandas 2, Pandas 3, Polars, DuckDB, and R.
 

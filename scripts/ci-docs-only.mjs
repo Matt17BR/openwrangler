@@ -17,9 +17,10 @@ const R_TEST_SUPPORT_PATH =
 const SHARED_TEST_RUNTIME_PATH = /^src\/test\/vscode\.mock\.ts$/u;
 const PYTHON_EXTENSION_PATH =
   /^src\/extension\/(?:.*(?:python|dependency|jupyter|notebook|session|workspace)|extension\.ts)/iu;
-const PYTHON_SCRIPT_PATH = /^scripts\/(?:python|run-pyright|sync-|check-remote-jupyter|remote-jupyter)/u;
-const R_SCRIPT_PATH = /^scripts\/(?:r-|run-r-|jupyter-acceptance|editor-acceptance|packaged-editor)/u;
-const WINDOWS_SCRIPT_PATH = /^scripts\/(?:windows-job-supervisor|editor-acceptance|python|run-pyright)/u;
+const PYTHON_SCRIPT_PATH = /^scripts\/(?:python|run-python|run-pyright|packaged-python-|remote-jupyter)/u;
+const R_SCRIPT_PATH = /^scripts\/(?:r-|run-r-|jupyter-acceptance|editor-acceptance|packaged-editor|packaged-r-)/u;
+const WINDOWS_SCRIPT_PATH =
+  /^scripts\/(?:windows-job-supervisor|editor-acceptance|python|run-python|run-pyright|packaged-python-)/u;
 
 function isRegularFileRecord(header) {
   return (

@@ -2180,20 +2180,20 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         if (anyNA(names_values) || any(!names_values %in% output_keys)) {
           abort("invalid-view-value", "Every Pivot wider names-from value must match one declared output key")
         }
-        if (!requireNamespace("data.table", quietly = TRUE)) {
-          abort("missing-package", "Pivot wider requires the data.table package")
-        }
-        identifier_values <- lapply(retained_positions, function(position) {
-          column <- snapshot[[position]]
-          semantics <- schema[[position]]$semantics
-          if (identical(semantics$kind, "double") && is.double(column) && !is.object(column)) {
-            column[is.nan(column)] <- NA_real_
-          }
-          column
-        })
         if (length(retained_positions) == 0L) {
           group_ids <- if (row_count == 0L) integer() else rep.int(1L, row_count)
         } else {
+          if (!requireNamespace("data.table", quietly = TRUE)) {
+            abort("missing-package", "Pivot wider requires the data.table package")
+          }
+          identifier_values <- lapply(retained_positions, function(position) {
+            column <- snapshot[[position]]
+            semantics <- schema[[position]]$semantics
+            if (identical(semantics$kind, "double") && is.double(column) && !is.object(column)) {
+              column[is.nan(column)] <- NA_real_
+            }
+            column
+          })
           identifiers <- data.table::as.data.table(lapply(identifier_values, function(column) {
             if (clock_is_column(column)) as.integer(vctrs::vec_group_id(column)) else column
           }))

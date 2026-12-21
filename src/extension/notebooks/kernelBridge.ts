@@ -1723,7 +1723,10 @@ else:
         __ow_cell_probe_backend = "polars"
     elif __ow_cell_probe_isinstance(__ow_cell_probe_value, "duckdb", ("DuckDBPyRelation",)):
         __ow_cell_probe_backend = "duckdb"
-    elif __ow_cell_probe_isinstance(__ow_cell_probe_value, "pyspark.sql", ("DataFrame",)):
+    elif any(
+        __ow_cell_probe_isinstance(__ow_cell_probe_value, _mod, ("DataFrame",))
+        for _mod in ("pyspark.sql", "pyspark.sql.dataframe", "pyspark.sql.classic.dataframe", "pyspark.sql.connect.dataframe")
+    ):
         __ow_cell_probe_backend = "pyspark"
     __ow_cell_probe_result = {
         "ok": __ow_cell_probe_backend is not None,

@@ -22,7 +22,7 @@ import {
 } from "./protocolValidation.fixtures";
 
 describe("protocol-v4 response validation", () => {
-  it("requires live v3 envelopes and metadata while accepting a valid follow-up after old v2", () => {
+  it("requires live v4 envelopes and metadata while accepting a valid follow-up after old v2", () => {
     const request = { kind: "initialize" };
     const oldRequest = { protocolVersion: 2, requestId: "old", priority: "interactive", request };
     expect(isRuntimeRequestEnvelope(oldRequest)).toBe(false);

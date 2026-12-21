@@ -23,10 +23,7 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
-from ._generated_script import (
-    GeneratedScript,
-    restore_custom_code_literals,
-)
+from ._generated_script import GeneratedScript
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
     INTERNAL_ROW_ID_PREFIX,
@@ -155,10 +152,7 @@ def compile_pandas_plan(
 
     script.prune_unused_helpers()
     script.prune_unused_imports()
-    rendered = script.render("df")
-    if custom_code_added:
-        rendered = restore_custom_code_literals(rendered, plan)
-    return rendered
+    return script.render("df")
 
 
 def _looks_non_string_label(name: str) -> bool:

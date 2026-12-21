@@ -25,7 +25,6 @@ from ._generated_script import (
     GeneratedScript,
     add_custom_code_prelude,
     add_imports_for_fill_expression,
-    restore_custom_code_literals,
 )
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
@@ -87,10 +86,7 @@ def compile_polars_plan(
         script.add_step(kind, step_lines)
 
     script.prune_unused_imports()
-    rendered = script.render("df")
-    if custom_code_added:
-        rendered = restore_custom_code_literals(rendered, plan)
-    return rendered
+    return script.render("df")
 
 
 def _polars_time_zone(raw_type: Any) -> str | None:
@@ -1830,7 +1826,8 @@ def _compile_round_number(script: GeneratedScript, params: Mapping[str, Any]) ->
         f"    rounded = round_decimals(values, dtype, {decimals!r})",
         "else:",
         (
-            f"    rounded = values.cast(pl.Float64, strict=False).round({decimals!r}) if {decimals!r} >= 0 "
+            f"    rounded = values.cast(pl.Float64, strict=False) if {decimals!r} >= 324 "
+            f"else values.cast(pl.Float64, strict=False).round({decimals!r}) if {decimals!r} >= 0 "
             f"else round_negative_floats(values.cast(pl.Float64, strict=False), {decimals!r})"
         ),
         f"df = df.with_columns(rounded.alias({target!r}))",

@@ -55,6 +55,7 @@ export function persistenceKey(source: SessionSource, backend: DataBackend, rLib
     path: source.path ?? null,
     uri: source.uri ?? null,
     variableName: source.variableName ?? null,
+    ...(source.duckdbConnection !== undefined ? { duckdbConnection: source.duckdbConnection } : {}),
     label: source.label,
     importOptions: source.importOptions ?? null
   });

@@ -342,7 +342,7 @@ export async function verifyRegistryReleaseArtifactFromCheckout({
   const requireRWindowsJobSupervisor = releaseTreeHasRWindowsJobSupervisor(canonicalRoot, tagCommit);
   const requireVendoredJsYaml = releaseTreeHasVendoredJsYaml(canonicalRoot, tagCommit);
   if (releaseVersionRequiresRFrameContract(source.version) && !requireRFrameContract) {
-    throw new Error("Open Wrangler 2 release sources must include the native R frame contract.");
+    throw new Error("Open Wrangler 1.99+ and 2.x release sources must include the native R frame contract.");
   }
   if (releaseVersionRequiresVendoredJsYaml(source.version) && !requireVendoredJsYaml) {
     throw new Error("Open Wrangler 1.99.3 and newer release sources must include the vendored js-yaml marker.");

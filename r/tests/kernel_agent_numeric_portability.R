@@ -801,7 +801,7 @@ for (precise_text in c("1.2345678901234567", "1e-100", "0.5")) {
   assert_identical(
     precise_preview$retainedStep$params$examples[[1L]]$output,
     precise_value,
-    "protocol v14 changed a retained by-example double"
+    "transport v18 changed a retained by-example double"
   )
   live <- get("snapshot", envir = latest_full_capture, inherits = FALSE)
   assert_identical(live$`precise double`, rep(precise_value, 2L), "live R changed a by-example double")

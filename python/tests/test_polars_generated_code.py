@@ -460,3 +460,25 @@ def test_generated_polars_code_omits_defensive_preamble_and_reuses_across_numeri
         assert reused["projected_revenue"].to_list() == pytest.approx([11.5, 23.0])
     finally:
         engine.close()
+
+
+def test_polars_generic_round_fallback_guards_decimals_324() -> None:
+    from openwrangler_runtime.engines._generated_script import GeneratedScript
+    from openwrangler_runtime.engines._polars_generated_code import _compile_polars_step
+
+    script = GeneratedScript(function_name="clean_data", parameters="df")
+    step = {
+        "id": "round-wide",
+        "kind": "roundNumber",
+        "params": {
+            "column": {"id": "c0", "name": "value", "position": 0},
+            "decimals": 324,
+        },
+    }
+    lines = _compile_polars_step(script, step, 0)
+    script.add_step("roundNumber", lines)
+    code = script.render("df")
+    assert ">= 324" in code
+    clean_data = _compile_fn(code)
+    source = pl.DataFrame({"value": [1.25, 2.5]})
+    assert clean_data(source)["value"].to_list() == [1.25, 2.5]

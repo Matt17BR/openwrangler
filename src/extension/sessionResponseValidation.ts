@@ -210,7 +210,9 @@ function canonicalImmutableSource(source: SessionSource): SessionSource {
       "hasHeader",
       "lineEnding",
       "sheetName",
-      "sheetIndex"
+      "sheetIndex",
+      "duckdbSchema",
+      "duckdbTable"
     ] as const) {
       if (importOptions[key] === undefined) delete importOptions[key];
     }

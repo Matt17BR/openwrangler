@@ -4714,10 +4714,7 @@ def test_pandas_arrow_formula_capacity_mixed_plan_keeps_by_example_and_custom_co
                 if operand == "reversed":
                     params.update({"leftColumn": lineage[2], "rightColumn": lineage[0]})
         elif kind == "customCode":
-            params = {
-                "code": "_open_wrangler_formula_result = None\n_open_wrangler_formula = None\n"
-                "_open_wrangler_arrow_formula_repair = None\n_pandas_formula = None\nresult = df"
-            }
+            params = {"code": "formula_result = None\nformula_op = None\narrow_formula_repair = None\nresult = df"}
         else:
             params = {
                 "sourceColumns": [lineage[-1]],
@@ -4731,7 +4728,7 @@ def test_pandas_arrow_formula_capacity_mixed_plan_keeps_by_example_and_custom_co
         plan.append(operation)
     code = runtime.compile_plan(plan)
     assert code.count("def formula_result(") == 1
-    assert "def modulo_op(" not in code
+    assert "def modulo_values(" not in code
     assert "def formula_result(" not in runtime.compile_plan([plan[2]])
     namespace: dict[str, Any] = {
         "formula_result": object(),

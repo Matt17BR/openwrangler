@@ -206,7 +206,7 @@ describe("session persistence", () => {
     ).toBeUndefined();
   });
 
-  it("rejects PySpark state until live-notebook recovery is supported", () => {
+  it("rejects PySpark state because the viewing-only backend is excluded from persisted sessions", () => {
     const state = {
       backend: "pyspark",
       cleaning: { steps: [] },
@@ -494,5 +494,20 @@ describe("session persistence", () => {
         }
       })
     ).toBeUndefined();
+  });
+
+  it("distinguishes persisted DuckDB notebook keys by duckdbConnection", () => {
+    const baseSource = {
+      kind: "notebookVariable" as const,
+      uri: "file:///workspace/analysis.ipynb",
+      variableName: "rel",
+      label: "rel"
+    };
+    const keyA = persistenceKey({ ...baseSource, duckdbConnection: { kind: "variable", name: "conn_a" } }, "duckdb");
+    const keyB = persistenceKey({ ...baseSource, duckdbConnection: { kind: "variable", name: "conn_b" } }, "duckdb");
+    const keyNone = persistenceKey(baseSource, "duckdb");
+    expect(keyA).not.toBe(keyB);
+    expect(keyA).not.toBe(keyNone);
+    expect(JSON.parse(keyNone)).not.toHaveProperty("duckdbConnection");
   });
 });

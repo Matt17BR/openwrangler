@@ -1095,7 +1095,7 @@ def test_adapters_reject_public_references_before_execution(engine_and_frame, pu
         engine.compile_plan([public_step])
 
 
-def test_pandas_live_and_generated_code_reject_stale_reordered_binding() -> None:
+def test_pandas_live_rejects_stale_reordered_binding() -> None:
     engine = PandasEngine()
     frame = pd.DataFrame({"first": [1, 2], "second": [10, 20]})
     operation = bound_step(

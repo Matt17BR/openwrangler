@@ -876,7 +876,7 @@ export interface ReplaceMatchesParams {
   matchCase: boolean;
   wholeCell: boolean;
   /**
-   * Whose displayed values the step matches. Portable steps change only text, integer and date columns, which every engine spells alike; python and r steps replay only on engines with that spelling.
+   * Whose displayed values the step matches. Portable steps change text, integer, and date columns, digit/sign float searches, and whole-cell case-insensitive boolean searches, which every engine spells alike; python and r steps replay only on engines with that spelling.
    */
   spelling: "portable" | "python" | "r";
   /**

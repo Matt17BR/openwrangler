@@ -146,10 +146,7 @@ def compile_duckdb_plan(
         script.blocks.append(["validate_result(df)"])
 
     script.prune_unused_imports()
-    rendered = script.render("df")
-    if custom_code_added:
-        rendered = _restore_custom_code_literals(rendered, plan)
-    return rendered
+    return script.render("df")
 
 
 def _quote_ident(value: Any) -> str:
@@ -3349,17 +3346,3 @@ def _add_replace_matches_helper(script: GeneratedScript) -> None:
             ),
         ],
     )
-
-
-def _restore_custom_code_literals(rendered: str, plan: Sequence[Mapping[str, Any]]) -> str:
-    for _index, step in enumerate(plan):
-        if step["kind"] != "customCode":
-            continue
-        code = str(step["params"]["code"])
-        if "\n" not in code:
-            continue
-        raw_lines = code.splitlines()
-        indented_tail = "\n".join(f"    {line}" if line else "" for line in raw_lines[1:])
-        original_tail = "\n".join(raw_lines[1:])
-        rendered = rendered.replace(f"\n{indented_tail}", f"\n{original_tail}", 1)
-    return rendered

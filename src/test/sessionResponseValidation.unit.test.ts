@@ -590,6 +590,40 @@ describe("session response validation", () => {
     expect(delegate.request).toHaveBeenCalledOnce();
   });
 
+  it("canonicalizes undefined duckdbSchema and duckdbTable import options", () => {
+    const request: OpenSessionRequest = {
+      kind: "openSession",
+      source: {
+        kind: "file",
+        label: "warehouse.duckdb",
+        path: "/workspace/warehouse.duckdb",
+        importOptions: { duckdbSchema: undefined, duckdbTable: undefined }
+      },
+      backend: "duckdb",
+      mode: "viewing",
+      pageSize: 10,
+      columnOffset: 0,
+      columnLimit: 2
+    };
+    const response: SessionOpenedResponse = {
+      kind: "sessionOpened",
+      metadata: {
+        ...metadata,
+        backend: "duckdb",
+        mode: "viewing",
+        source: {
+          kind: "file",
+          label: "warehouse.duckdb",
+          path: "/workspace/warehouse.duckdb",
+          importOptions: {}
+        }
+      },
+      page: { ...page, limit: 10 },
+      summaries: []
+    };
+    expect(sessionOpenedResponseMismatch(request, response)).toBeUndefined();
+  });
+
   it("normalizes undefined nested import options without weakening present source values", () => {
     const request: OpenSessionRequest = {
       kind: "openSession",

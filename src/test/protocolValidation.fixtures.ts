@@ -110,7 +110,7 @@ const summaries = [
 ];
 
 const responses: OpenWranglerResponse[] = [
-  { kind: "initialized", protocolVersion: 4, runtimeVersion: "0.3.0", capabilities },
+  { kind: "initialized", protocolVersion: 4, runtimeVersion: "2.7.0", capabilities },
   { kind: "sessionOpened", metadata, page, summaries },
   { kind: "page", revision: 3, viewRequestId: "view-1", page, metadata },
   { kind: "summary", revision: 3, viewRequestId: "view-1", summaries },

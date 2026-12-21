@@ -1746,7 +1746,7 @@ assert_identical(
   sprintf(
     "R Formula rejected source NaN or infinity: %s",
     if (identical(formula_nonfinite_preview$kind, "error")) {
-      paste(formula_nonfinite_preview$error$code, formula_nonfinite_preview$error$message, sep = ": ")
+      paste(formula_nonfinite_preview$code, formula_nonfinite_preview$message, sep = ": ")
     } else {
       format(formula_nonfinite_preview)
     }
@@ -4210,7 +4210,7 @@ for (value in by_example_numeric_roundtrip) {
   decoded <- jsonlite::fromJSON(encoded, simplifyVector = FALSE)$value
   by_example_assert(
     identical(as.double(decoded), as.double(value)),
-    sprintf("protocol v14 did not round-trip finite double %s", format(value, digits = 17L))
+    sprintf("transport v18 did not round-trip finite double %s", format(value, digits = 17L))
   )
 }
 for (warning_count in 0:2) {
@@ -4219,7 +4219,7 @@ for (warning_count in 0:2) {
   assert_identical(
     decoded$warnings,
     as.list(sprintf("warning-%d", seq_len(warning_count))),
-    sprintf("protocol v14 did not retain a %d-element warnings array", warning_count)
+    sprintf("transport v18 did not retain a %d-element warnings array", warning_count)
   )
 }
 

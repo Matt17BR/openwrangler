@@ -22,7 +22,7 @@ pytest python/tests/test_pandas_engine.py
 
 # Native R contract suites
 OPEN_WRANGLER_R_FRAME_CASE=profiling Rscript r/tests/frame_contract.R
-Rscript r/tests/kernel_agent.R
+OPEN_WRANGLER_R_KERNEL_CASE=numeric-portability Rscript r/tests/kernel_agent.R
 Rscript r/tests/generated_code_contract.R
 npm run test:r-contract
 

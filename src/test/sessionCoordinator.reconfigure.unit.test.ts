@@ -1146,7 +1146,7 @@ describe("SessionCoordinator file-session reconfiguration", () => {
           return {
             kind: "initialized",
             protocolVersion: 4,
-            runtimeVersion: "0.3.0",
+            runtimeVersion: "2.7.0",
             capabilities: capabilities()
           };
         }
