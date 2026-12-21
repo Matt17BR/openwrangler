@@ -193,21 +193,6 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
     }
   );
 
-  it("reports missing R discovery packages with an actionable message", () => {
-    expect(() =>
-      parseRNotebookVariableDiscoveryOutput(framed(MARKER, { protocolVersion: 1, error: "missing_jsonlite" }), MARKER)
-    ).toThrow('install.packages("jsonlite")');
-    expect(() =>
-      parseRNotebookVariableDiscoveryOutput(framed(MARKER, { protocolVersion: 1, error: "missing_rlang" }), MARKER)
-    ).toThrow('install.packages("rlang")');
-    expect(() =>
-      parseRNotebookVariableDiscoveryOutput(
-        framed(MARKER, { protocolVersion: 1, error: "missing_jsonlite_rlang" }),
-        MARKER
-      )
-    ).toThrow('install.packages(c("jsonlite", "rlang"))');
-  });
-
   it("uses the public Jupyter API, the exact selected R kernel, and a never-cancelled token", async () => {
     const document = notebookDocument();
     setWorkspaceState(true, document);

@@ -3599,37 +3599,6 @@ openwrangler_r_kernel_agent <- local({
         params = list(keys = keys, aggregations = aggregations)
       ))
     }
-    if (!kind %in% c(
-      "renameColumn",
-      "cloneColumn",
-      "dropColumns",
-      "selectColumns",
-      "formula",
-      "textLength",
-      "oneHotEncode",
-      "multiLabelBinarize",
-      "lowerText",
-      "upperText",
-      "capitalizeText",
-      "stripText",
-      "splitText",
-      "splitTextColumns",
-      "pivotLonger",
-      "pivotWider",
-      "extractRegexGroup",
-      "findReplace",
-      "denseRank",
-      "markDuplicates",
-      "minMaxScale",
-      "roundNumber",
-      "floorNumber",
-      "ceilNumber",
-      "formatDatetime",
-      "fillMissingValues",
-      "castColumn"
-    )) {
-      abort("unsupported_operation", sprintf("The native R runtime does not support %s", kind))
-    }
     abort("unsupported_operation", sprintf("The native R runtime does not support %s", kind))
   }
 

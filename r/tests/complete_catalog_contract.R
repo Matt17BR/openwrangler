@@ -770,8 +770,7 @@ for (index in seq_along(catalog_cases)) {
   )
 }
 
-# Reuse the small catalog fixtures and expected-value assertions across library
-# execution. Lifecycle, large frames and boundary matrices retain their owners.
+# Reuse the small catalog fixtures and expected-value assertions across libraries.
 for (library in c("dplyr", "data.table", "collapse")) {
   for (index in seq_along(catalog_cases)) {
     kind <- names(catalog_cases)[[index]]
@@ -1410,8 +1409,7 @@ local({
   }
 })
 
-# Fill modes have distinct compiler branches. Their small selected-library cases
-# share the catalog live/generated owner; the kernel owner keeps full lifecycles.
+# Exercise each fill-mode compiler branch across selected libraries.
 selected_fill_cases <- list(
   fallback = list(
     step = function(frame, id) step_with(id, "fillMissingValues", list(

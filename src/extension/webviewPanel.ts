@@ -329,9 +329,8 @@ export class OpenWranglerPanel {
     if (process.env.OPEN_WRANGLER_EXTENSION_TESTS !== "1") return false;
     const target = OpenWranglerPanel.visiblePanelForSession(sessionId);
     if (!target?.hasHydratedRenderer()) return false;
-    // Replace only the physical document. Keeping the host's renderer receipt,
-    // watchdog, session, and runtime untouched reproduces an editor that
-    // silently retires a hydrated webview after accepting a publication.
+    // Replace only the physical document while keeping the host receipt,
+    // session, and runtime intact to reproduce a silently retired webview.
     target.panel.webview.html = RETIRED_RENDERER_TEST_HTML;
     return true;
   }
@@ -369,8 +368,8 @@ export class OpenWranglerPanel {
       }
       if (target.hasHydratedRenderer()) return true;
       if (!target.isRendererSynchronizableForSession(sessionId)) return false;
-      // A normal renderer pull may have replaced the marker while this
-      // readiness-aware test path was waiting. Never retire that newer generation.
+      // A concurrent renderer pull may have replaced the marker while waiting.
+      // Never retire that newer generation.
       if (target.rendererSync.currentSynchronization !== current) return target.hasHydratedRenderer();
     }
 

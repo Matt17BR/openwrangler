@@ -880,7 +880,7 @@ assert_identical(
   "generated R Formula changed a subclassed source"
 )
 
-# Under #1744, untouched columns are not inspected; verify an NA name on an
+# Untouched columns are not inspected; verify an NA name on an
 # untouched column does not break or mutate the generated Formula execution.
 formula_name_source <- formula_before
 base::names(formula_name_source)[[3L]] <- NA_character_
@@ -1071,7 +1071,7 @@ assert_identical(
 )
 invisible(dispatch("closeSession", list(sessionId = formula_result_name_session_id)))
 
-# Under #1744, generated R code checks only columns the plan uses and does not
+# Generated R code checks only columns the plan uses and does not
 # reject untouched columns with extra attributes, classes, or payload budgets.
 formula_column_attribute_source <- formula_before
 base::attr(formula_column_attribute_source$text, "evil") <- "unsupported"
@@ -2278,7 +2278,7 @@ assert_identical(
   "a zero-column replay published a generated R result"
 )
 
-# Under #1744, generated Format Datetime does not impose Open Wrangler's UI column-count
+# Generated Format Datetime does not impose Open Wrangler's UI column-count
 # limit or inspect untouched columns; verify the wide replay succeeds without mutating source.
 datetime_replay_oversized <- datetime_replay_maximum
 datetime_replay_oversized[["extra_2048"]] <- c(1L, 2L)
@@ -3307,7 +3307,7 @@ formula_datetime_s3_isolation_child <- function(frame_contract_path, kernel_expo
     assert_no_calls(sprintf("live %s", case_name))
   }
 
-  # Under #1744, generated R code uses idiomatic names(df), ncol(df), and is.na(x)
+  # Generated R code uses idiomatic names(df), ncol(df), and is.na(x)
   # inside base::evalq(..., parent = base::baseenv()). Restore ordinary data.frame /
   # Date S3 methods before evaluating generated code, while keeping sort.character
   # and anyDuplicated.character poisoned.
@@ -5391,7 +5391,7 @@ assert_identical(
   "generated valid semantic-metadata evaluation mutated its source"
 )
 
-# Under #1744, generated R code checks column families rather than auditing
+# Generated R code checks column families rather than auditing
 # nested attributes on factor levels or difftime units; verify it still leaves
 # caller inputs untouched.
 invalid_factor_source <- unserialize(metadata_source_before)
@@ -6291,7 +6291,7 @@ assign(
   latin1_generated_overflow_source,
   envir = latin1_overflow_environment
 )
-# Under #1744, generated R code does not enforce the UI 8192-byte cell limit;
+# Generated R code does not enforce the UI 8192-byte cell limit;
 # verify it runs cleanly on long text without mutating the source.
 eval(parse(text = latin1_apply$code), envir = latin1_overflow_environment)
 assert_identical(

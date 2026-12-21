@@ -57,7 +57,7 @@ const previewPackage = Object.freeze({
 });
 const posixTest = process.platform === "win32" ? test.skip : test;
 
-test("canonical artifact CLI permits preview and stable authoring but refuses retired evidence authoring", () => {
+test("canonical artifact CLI permits preview and stable flags and rejects unknown flags", () => {
   assert.deepEqual(parseCanonicalReleaseArtifactArguments(["candidate.vsix", "--out-dir", "release"]), {
     candidatePath: "candidate.vsix",
     outputDirectory: "release",

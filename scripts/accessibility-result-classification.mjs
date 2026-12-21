@@ -1,12 +1,10 @@
-export const AXE_MACHINE_RESULT_PREFIX = "OPEN_WRANGLER_AXE_RESULT ";
-export const AXE_SCAN_RESULT_PROTOCOL = "openwrangler-axe-scan-result-v1";
-export const AXE_RUN_RESULT_PROTOCOL = "openwrangler-axe-run-result-v1";
+const AXE_MACHINE_RESULT_PREFIX = "OPEN_WRANGLER_AXE_RESULT ";
+const AXE_SCAN_RESULT_PROTOCOL = "openwrangler-axe-scan-result-v1";
+const AXE_RUN_RESULT_PROTOCOL = "openwrangler-axe-run-result-v1";
 export const AXE_RESULT_LIMITS = Object.freeze({
   scans: 128,
   findingsPerScan: 256,
-  findingsPerRun: 512,
   diagnosticNodesPerFinding: 5,
-  harnessCodePoints: 256,
   idCodePoints: 128,
   helpCodePoints: 512,
   targetCodePoints: 512,

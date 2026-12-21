@@ -160,8 +160,7 @@ def _open_wrangler_arrow_formula_repair(
                 except pa.ArrowInvalid:
                     result = pc.cast(result, pa.int64())
             except pa.ArrowInvalid:
-                # Preserve the original repair path and its refusal.
-                del first, second, result
+                pass
             else:
                 return pd.Series(pd.arrays.ArrowExtensionArray(result), index=left.index, name=left.name)
 

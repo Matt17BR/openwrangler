@@ -192,12 +192,12 @@ function createCredentialLease(token) {
       const current = lstatSync(path);
       if (current.isFile() && !current.isSymbolicLink()) unlinkSync(path);
     } catch {
-      // The original setup error remains authoritative.
+      // Ignore cleanup errors.
     }
     try {
       rmdirSync(root);
     } catch {
-      // The original setup error remains authoritative.
+      // Ignore cleanup errors.
     }
     throw error;
   }

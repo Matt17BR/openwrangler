@@ -40,10 +40,6 @@ export const LOCK_ROOTS = Object.freeze({
   ]),
   fixtures: Object.freeze([])
 });
-export const NATIVE_R_CANDIDATE_PACKAGE_SPECS = Object.freeze(
-  [...LOCK_ROOTS.runtime, ...LOCK_ROOTS.fixtures].map((name) => `any::${name}`)
-);
-export const NATIVE_R_CANDIDATE_CACHE_VERSION = `native-r-contract-v${LOCK_RESOLVER_VERSION}`;
 export const SNAPSHOT_DATE = "2026-08-14";
 export const SNAPSHOT_HOST = "packagemanager.posit.co";
 export const LOCK_LIMITS = Object.freeze({

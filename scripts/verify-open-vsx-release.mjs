@@ -1,17 +1,11 @@
-import { execFileSync } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseStrictJson } from "./strict-json.mjs";
-import { verifyCanonicalReleaseArtifact } from "./verify-canonical-release-artifact.mjs";
 import { inspectVsixArchive } from "./vsix-archive.mjs";
 
 const OPEN_VSX_ROOT = "https://open-vsx.org";
 const OPEN_VSX_NAMESPACE = "Matt17BR";
 const OPEN_VSX_EXTENSION = "openwrangler";
 const OPEN_VSX_DISPLAY_NAME = "Open Wrangler";
-const FULL_COMMIT = /^[0-9a-f]{40}$/u;
 const LOWER_SHA256 = /^[0-9a-f]{64}$/u;
 const STABLE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
 const METADATA_MAX_BYTES = 1024 * 1024;
@@ -300,57 +294,4 @@ export async function waitForOpenVsxRelease({
     if (attempt < attempts) await delay(delayMs);
   }
   throw new Error(`Open VSX did not expose the accepted ${channel} release within the verification window.`);
-}
-
-function exactHead(root) {
-  const commit = execFileSync("git", ["rev-parse", "--verify", "HEAD^{commit}"], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 4096,
-    timeout: 10_000,
-    windowsHide: true
-  }).trim();
-  if (!FULL_COMMIT.test(commit)) {
-    throw new Error("The checked-out release source did not resolve to one full Git commit.");
-  }
-  return commit;
-}
-
-async function runCli() {
-  if (process.argv.length !== 4 || (process.argv[3] !== "--preflight" && process.argv[3] !== "--verify")) {
-    throw new Error("Pass one canonical artifact directory and either --preflight or --verify.");
-  }
-  const root = realpathSync.native(resolve(import.meta.dirname, ".."));
-  const directory = resolve(process.argv[2]);
-  const receipt = await verifyCanonicalReleaseArtifact({
-    directory,
-    expectedCommit: process.env.EXPECTED_SHA,
-    releaseTag: process.env.RELEASE_TAG,
-    sourceCommit: exactHead(root),
-    sourcePackageJson: readFileSync(join(root, "package.json"), "utf8")
-  });
-  const candidateBytes = readFileSync(receipt.candidatePath);
-  const options = {
-    candidateBytes,
-    candidateSha256: receipt.candidateSha256,
-    version: receipt.version
-  };
-  if (process.argv[3] === "--preflight") {
-    const result = await verifyOpenVsxReleaseOnce(options);
-    if (result.status === "transient") {
-      throw new Error("Open VSX preflight could not distinguish an absent release from a registry outage.");
-    }
-    console.log(
-      result.status === "exact"
-        ? `Open VSX already serves the exact ${receipt.extensionId} ${receipt.version} VSIX.`
-        : `Open VSX ${receipt.extensionId} ${receipt.version} is available for exact publication.`
-    );
-    return;
-  }
-  const result = await waitForOpenVsxRelease(options);
-  console.log(`Open VSX serves the exact ${receipt.extensionId} ${result.version} VSIX from ${result.publishedBy}.`);
-}
-
-if (process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  await runCli();
 }

@@ -378,22 +378,6 @@ export function parseRNotebookVariableDiscoveryOutput(output: string, marker: st
     throw malformedDiscoveryResponse();
   }
   if (
-    isPlainRecord(parsed) &&
-    hasExactKeys(parsed, ["error", "protocolVersion"]) &&
-    parsed.protocolVersion === R_DISCOVERY_PROTOCOL_VERSION
-  ) {
-    if (parsed.error === "missing_jsonlite") {
-      throw missingRPackage("jsonlite");
-    }
-    if (parsed.error === "missing_rlang") {
-      throw missingRPackage("rlang");
-    }
-    if (parsed.error === "missing_jsonlite_rlang") {
-      throw missingRPackages();
-    }
-    throw malformedDiscoveryResponse();
-  }
-  if (
     !isPlainRecord(parsed) ||
     !hasExactKeys(parsed, ["protocolVersion", "truncated", "variables"]) ||
     parsed.protocolVersion !== R_DISCOVERY_PROTOCOL_VERSION ||
@@ -685,12 +669,6 @@ function isMissingPackageMessage(message: string): boolean {
 function missingRPackage(packageName: "jsonlite" | "rlang"): RNotebookVariableDiscoveryError {
   return new RNotebookVariableDiscoveryError(
     `Run install.packages("${packageName}") in the selected R kernel, then try again.`
-  );
-}
-
-function missingRPackages(): RNotebookVariableDiscoveryError {
-  return new RNotebookVariableDiscoveryError(
-    'Run install.packages(c("jsonlite", "rlang")) in the selected R kernel, then try again.'
   );
 }
 

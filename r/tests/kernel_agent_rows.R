@@ -151,7 +151,7 @@ local({
     list(kind = "predicate", operator = "contains", value = "af\u00c9"),
     "boolean", list(trueValue = TRUE, falseValue = FALSE, missingValue = NULL), c(NA, TRUE, TRUE, TRUE, FALSE))
 })
-# Generated Conditional Column has no aggregate output cap: long text repeated past the former 64 MiB limit is kept.
+# Generated Conditional Column keeps repeated long text without an aggregate output cap.
 conditional_large <- conditional_roundtrip(c(1, 2), "float", list(kind = "predicate", operator = "gte", value = 1),
   "string", list(trueValue = strrep("x", 8192L), falseValue = "", missingValue = NULL), rep(strrep("x", 8192L), 2L))
 conditional_generated <- new.env(parent = baseenv())
