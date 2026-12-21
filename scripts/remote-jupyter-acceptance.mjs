@@ -164,10 +164,8 @@ export async function runRemoteJupyterAcceptanceLifecycle(
   } catch (error) {
     if (remoteJupyterOwnershipMayBeLive(error)) {
       notifyRemoteJupyterOwnershipUncertain(onOwnershipUncertain, error);
-      cleanupError = error;
-    } else {
-      cleanupError = error;
     }
+    cleanupError = error;
   }
   if (!cleanupError) {
     try {

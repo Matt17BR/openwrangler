@@ -140,8 +140,7 @@ export async function chooseEngineSwitchPlan(
     : target.portableSteps > 0
       ? { label: `Replay the first ${stepsText(target.portableSteps)}`, plan: { steps: target.portableSteps } }
       : undefined;
-  if (!conflicting) {
-    if (!blocked) return "current";
+  if (!conflicting && blocked) {
     const fresh = "Start without steps";
     const choices = draftOnly
       ? metadata.steps.length > 0
@@ -159,6 +158,7 @@ export async function chooseEngineSwitchPlan(
     if (keep && choice === keep.label) return keep.plan;
     return choice === fresh ? { steps: 0 } : undefined;
   }
+  if (!conflicting) return "current";
   const restore = "Restore saved work";
   const carry = blocked ? keep : { label: "Use this tab's work", plan: "current" as const };
   const choice = await vscode.window.showWarningMessage(

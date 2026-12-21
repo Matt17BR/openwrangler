@@ -173,13 +173,6 @@ function executorMetadata(yaml: string | undefined): ExecutorMetadata {
     if (parsed === undefined || parsed === null) return "implicit";
     if (!isPlainStringRecord(parsed)) return "unknown";
 
-    const keys = Object.keys(parsed);
-    for (const key of keys) {
-      const normalized = key.toLowerCase();
-      if ((normalized === "engine" || normalized === "jupyter" || normalized === "knitr") && key !== normalized) {
-        return "unknown";
-      }
-    }
     const sawEngine = Object.hasOwn(parsed, "engine");
     const sawKnitr = Object.hasOwn(parsed, "knitr");
     const sawJupyter = Object.hasOwn(parsed, "jupyter");

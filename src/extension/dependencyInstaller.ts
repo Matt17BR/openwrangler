@@ -768,10 +768,6 @@ function startDependencyGuardCommand<Result>(
       settleCompletion(combined);
       return;
     }
-    if (!resultReceived) {
-      settleCompletion(new DependencyGuardProtocolError(mode, "the helper closed without a result frame"));
-      return;
-    }
     settleCompletion(result as Result);
   });
 

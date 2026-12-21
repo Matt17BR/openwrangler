@@ -141,7 +141,7 @@ def _process_memory_snapshot(pid: int) -> dict[str, Any]:
                 "rssBytes": None,
                 "peakRssBytes": peak_bytes,
             }
-        except (ImportError, OSError, ValueError):
+        except (AttributeError, ImportError, OSError, ValueError):
             pass
 
     if os.name == "posix":

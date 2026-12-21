@@ -495,7 +495,14 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
     const document = notebookDocument();
     setWorkspaceState(true, document);
     const executeCode = vi.fn();
-    const getKernel = vi.fn(async () => ({ language: "python", executeCode }) as unknown as Kernel);
+    const getKernel = vi.fn(
+      async () =>
+        ({
+          language: "python",
+          executeCode,
+          onDidChangeStatus: () => ({ dispose: () => undefined })
+        }) as unknown as Kernel
+    );
     installJupyterMock(getKernel);
 
     await expect(discoverRNotebookVariables(document)).rejects.toThrow("requires an R notebook kernel");

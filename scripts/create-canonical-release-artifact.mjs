@@ -382,6 +382,7 @@ function syncDirectory(path) {
 
 function writeOwnedFile(path, bytes) {
   let descriptor;
+  let created = false;
   let receipt;
   let failure;
   try {
@@ -394,6 +395,7 @@ function writeOwnedFile(path, bytes) {
         (constants.O_CLOEXEC ?? 0),
       0o600
     );
+    created = true;
     const opened = fstatSync(descriptor, { bigint: true });
     if (!opened.isFile() || opened.nlink !== 1n || !isCurrentUserOwned(opened)) {
       throw new Error(`Canonical release output ownership could not be established: ${basename(path)}.`);
@@ -439,6 +441,7 @@ function writeOwnedFile(path, bytes) {
     }
   }
   if (failure !== undefined) {
+    if (!created) throw failure;
     let cleanupError;
     if (receipt !== undefined) {
       try {

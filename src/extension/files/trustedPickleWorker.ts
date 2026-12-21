@@ -108,6 +108,9 @@ export interface TrustedPickleWorkingDirectory {
 }
 
 export async function runTrustedPickleWorker(options: TrustedPickleWorkerOptions): Promise<void> {
+  if (options.sourcePath.includes("\0") || options.destinationPath.includes("\0")) {
+    throw new Error("Pickle conversion paths cannot contain NUL bytes.");
+  }
   assertAbsolutePath(options.executable, "Python executable");
   assertAbsolutePath(options.helperPath, "Pickle converter helper");
   assertAbsolutePath(options.sourcePath, "Pickle source");
@@ -116,9 +119,6 @@ export async function runTrustedPickleWorker(options: TrustedPickleWorkerOptions
     ...fileIdentityArgs(options.destinationIdentity),
     ...fingerprintArgs(options.sourceFingerprint)
   ];
-  if (options.sourcePath.includes("\0") || options.destinationPath.includes("\0")) {
-    throw new Error("Pickle conversion paths cannot contain NUL bytes.");
-  }
   if (options.signal?.aborted) throw new TrustedPickleConversionCancelledError();
 
   const timeoutMs = options.timeoutMs ?? TRUSTED_PICKLE_CONVERSION_TIMEOUT_MS;

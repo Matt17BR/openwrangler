@@ -46,9 +46,6 @@ const wholeColumnOwnsCopyReason = "A whole column is selected. Use Copy column."
 let nextGridClipboardSettlementReceiptId = 0;
 
 function nextGridClipboardSettlementReceipt(): number {
-  if (nextGridClipboardSettlementReceiptId >= Number.MAX_SAFE_INTEGER) {
-    throw new Error("The clipboard settlement receipt sequence is exhausted.");
-  }
   nextGridClipboardSettlementReceiptId += 1;
   return nextGridClipboardSettlementReceiptId;
 }

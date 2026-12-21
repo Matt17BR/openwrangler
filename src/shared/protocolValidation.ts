@@ -477,9 +477,8 @@ function isStepPreviewResponse(candidate: UnknownRecord): boolean {
     isString(candidate.code) &&
     optional(candidate, "remainingMissingCells", isNonNegativeInteger) &&
     (candidate.remainingMissingCells === undefined ||
-      (isNonNegativeInteger(candidate.remainingMissingCells) &&
-        (candidate.metadata.shape.rows === null ||
-          candidate.remainingMissingCells <= candidate.metadata.shape.rows))) &&
+      candidate.metadata.shape.rows === null ||
+      (candidate.remainingMissingCells as number) <= candidate.metadata.shape.rows) &&
     (candidate.metadata.draftStep?.kind === "fillMissingValues") === (candidate.remainingMissingCells !== undefined) &&
     optional(candidate, "warnings", (warnings) => isArrayOf(warnings, isString))
   );
@@ -1121,34 +1120,24 @@ export function isTransformStep(value: unknown): value is TransformStep {
         return false;
       }
       const targetColumnId = params.column.id;
-      if (!isRecord(params.replacement)) return true;
+      const replacement = params.replacement as import("./protocol").FillMissingReplacement;
       if (
-        params.replacement.kind === "fallbackColumns" &&
-        Array.isArray(params.replacement.columns) &&
-        params.replacement.columns.some((reference) => isRecord(reference) && reference.id === targetColumnId)
+        replacement.kind === "fallbackColumns" &&
+        replacement.columns.some((reference) => reference.id === targetColumnId)
       ) {
         return false;
       }
       if (
-        params.replacement.kind === "groupedStatistic" &&
-        Array.isArray(params.replacement.keys) &&
-        params.replacement.keys.some((reference) => isRecord(reference) && reference.id === targetColumnId)
+        replacement.kind === "groupedStatistic" &&
+        replacement.keys.some((reference) => reference.id === targetColumnId)
       ) {
         return false;
       }
-      if (
-        params.replacement.kind === "linearInterpolation" &&
-        isRecord(params.replacement.coordinate) &&
-        params.replacement.coordinate.id === targetColumnId
-      ) {
+      if (replacement.kind === "linearInterpolation" && replacement.coordinate.id === targetColumnId) {
         return false;
       }
       return !(
-        params.replacement.kind === "directional" &&
-        Array.isArray(params.replacement.orderBy) &&
-        params.replacement.orderBy.some(
-          (rule) => isRecord(rule) && isRecord(rule.column) && rule.column.id === targetColumnId
-        )
+        replacement.kind === "directional" && replacement.orderBy.some((rule) => rule.column.id === targetColumnId)
       );
     }
     case "dropDuplicates": {
