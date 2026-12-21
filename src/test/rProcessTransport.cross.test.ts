@@ -787,7 +787,7 @@ describe.skipIf(!enabled)("plain R process transport", () => {
         [2, "note", "pear"],
         [3, "label", "pear pie"]
       ]);
-      expect(preview.code).toContain("replace_helpers");
+      expect(preview.code).toContain("replace_text_matches");
       const applied = await bridge.request({ kind: "applyDraft", sessionId, revision: 1, ...window });
       expect(applied.kind).toBe("planUpdated");
 
