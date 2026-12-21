@@ -43,6 +43,7 @@ export function createRFileBridge(context: vscode.ExtensionContext, source: Sess
       throw new FileBackendUnavailableError("Native R CSV/TSV requires delimited-text import options.");
     }
     const encoding = (options.encoding ?? "utf-8").toLowerCase();
+    // lineEnding is accepted without forwarding because native R parses LF, CRLF, and CR records natively.
     fileSource = Object.freeze({
       path: source.path,
       format: "csv",

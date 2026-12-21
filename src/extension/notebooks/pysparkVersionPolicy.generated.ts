@@ -1,4 +1,4 @@
-/* Generated from fixtures/pyspark-version-contract.json. Do not edit. */
+/* Synchronized with fixtures/pyspark-version-contract.json (verified by test_pyspark_engine.py and kernelBridge.unit.test.ts). */
 export const MAX_PYSPARK_VERSION_CHARACTERS = 64;
 export const PYSPARK_SUPPORTED_MAJOR = "4";
 export const PYSPARK_SUPPORTED_MINOR = "2";
