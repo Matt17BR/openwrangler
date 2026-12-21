@@ -116,8 +116,8 @@ function notifyRemoteJupyterOwnershipUncertain(callback, error) {
  * Runs one editor phase against an already-started remote fixture.
  *
  * An editor ownership failure is fail-closed: the Docker client state lives
- * below the editor's private profile, so even attempting fixture cleanup would
- * access a path that invariant 40 requires the caller to leave untouched.
+ * below the editor's private profile, so attempting fixture cleanup would
+ * touch a path the caller must leave untouched after an ownership fault.
  */
 export async function runRemoteJupyterAcceptanceLifecycle(
   fixture,

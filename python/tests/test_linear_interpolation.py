@@ -678,10 +678,10 @@ def test_pandas_linear_interpolation_mixed_plan_keeps_helpers_local_and_source_u
             "kind": "customCode",
             "params": {
                 "code": (
-                    "assert '_open_wrangler_fill_linear_gaps' not in globals()\n"
-                    "assert '_open_wrangler_linear_interpolation_weight' not in globals()\n"
-                    "_open_wrangler_fill_linear_gaps = 99\n"
-                    "_open_wrangler_linear_interpolation_weight = 99\nresult = df\n"
+                    "assert 'fill_linear_gaps' not in globals()\n"
+                    "assert 'linear_interpolation_weight' not in globals()\n"
+                    "fill_linear_gaps = 99\n"
+                    "linear_interpolation_weight = 99\nresult = df\n"
                 )
             },
         },
@@ -692,9 +692,9 @@ def test_pandas_linear_interpolation_mixed_plan_keeps_helpers_local_and_source_u
         live = engine.apply_transform(live, step)
     caller_names = [
         "list",
-        "_open_wrangler_fill_linear_gaps",
-        "_open_wrangler_linear_interpolation_weight",
-        "_open_wrangler_finite_interpolation_anchor",
+        "fill_linear_gaps",
+        "linear_interpolation_weight",
+        "finite_interpolation_anchor",
     ]
     if empty:
         caller_names.append("type")

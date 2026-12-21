@@ -100,7 +100,17 @@ const EDITOR_ACCEPTANCE_POLL_INTERVAL_MS = 100;
 const R_ACCEPTANCE_TIMED_CHECKPOINTS = new Set([
   "jupyter-r:file:start",
   "jupyter-r:file:complete",
-  ...["comprehensive", "platform-lifecycle", "representative"].flatMap((profile) =>
+  "jupyter-r:variable-discovery:start",
+  "jupyter-r:variable-discovery:complete",
+  ...[
+    "comprehensive",
+    "platform-lifecycle",
+    "representative",
+    "categorical-operations",
+    "value-operations",
+    "pivot-wider",
+    "kernel-restart"
+  ].flatMap((profile) =>
     ["notebook", "grid", "editing", "collapse-open", "native-viewing", "native-editing", "document", "restart"].flatMap(
       (section) => ["start", "complete"].map((boundary) => `jupyter-r:coverage:${profile}:${section}:${boundary}`)
     )
@@ -133,7 +143,14 @@ const R_ACCEPTANCE_TIMED_CHECKPOINTS = new Set([
     "clone-preview-discard",
     "clone-preview-apply-inspect-edit-undo",
     "text-length-preview-discard",
-    "text-length-preview-apply-undo"
+    "text-length-preview-apply-undo",
+    "formula-preview-apply-undo",
+    "format-datetime-preview-apply-undo",
+    "group-by-preview-apply-undo",
+    "one-hot-preview-apply-undo",
+    "multi-label-preview-apply-undo",
+    "persistent-sort",
+    "drop-code-preview"
   ].map((stage) => `jupyter-r:editing:${stage}`)
 ]);
 const VIEWING_QUERY_TIMED_CHECKPOINTS = new Set(

@@ -87,8 +87,8 @@ values, `Home` for 2 rows, and `End` for 5 rows.
 ## Schema Rail
 
 The toolbar's **Toggle schema rail** button opens or closes the collapsible Schema Rail beside the grid. It lists every
-column with its type badge, completeness bar, missing percentage, and any active draft change badge (`+NEW`, `MOD`, or
-`DEL`), and includes a live search box to filter wide schemas. At viewports narrower than 1340px, the Schema Rail
+column with its type badge, completeness bar, missing percentage, and the `+NEW` draft badge for added columns, and
+includes a live search box to filter wide schemas. At viewports narrower than 1340px, the Schema Rail
 yields automatically when **Column profiles** opens so the grid remains readable; you can still toggle it open
 manually. Selecting a row jumps to and selects that column in the grid.
 
@@ -185,7 +185,7 @@ Inside the webview, the edit-latest and cleaning-undo shortcuts are ignored whil
 select, or editable content so they do not replace the control's editing behavior. `Escape` closes the highest-priority
 surface in this order: the operation dialog, an applied-step inspection, the profiles drawer, then a draft. While a
 draft preview is active, the **Floating Draft Action Dock** (`role="region"`, `aria-label="Draft review"`) keeps
-**Apply step**, **Edit draft**, and **Discard** anchored at the bottom of the grid viewport with `Ctrl/Cmd+Enter` and
+**Apply step** and **Discard** anchored at the bottom of the grid viewport with `Ctrl/Cmd+Enter` and
 `Escape` shortcuts preserved.
 
 If focused **Undo** removes the last applied step, focus moves to **Add step** after the confirmed response. This

@@ -115,7 +115,7 @@ export type RProcessFileSource = { readonly path: string } & (
 );
 
 export type RProcessSessionTransportOptions = {
-  /** Directory containing frame_contract.R, kernel_exports.R, kernel_agent.R, and process_agent.R. */
+  /** Directory containing the eight REQUIRED_R_RUNTIME_FILES plus process_agent.R. */
   readonly runtimeRoot: string;
   /** Absolute resolver-confirmed executable; never searched relative to the workspace. */
   readonly rscriptPath: string;
@@ -1373,7 +1373,7 @@ function createOwnedProcess(
     if (observation.includes(attestation)) windowsJob.attested = true;
     // Discard arbitrary R output. Only fixed supervisor codes become diagnostics.
     const code =
-      /OPEN_WRANGLER_WINDOWS_SUPERVISOR_ERROR:(bootstrap|platform|wrapper|protocol|create-process|assign-job|resume-process|create-job|configure-job|termination-timeout)\r?\n/u.exec(
+      /OPEN_WRANGLER_WINDOWS_SUPERVISOR_ERROR:(bootstrap|platform|wrapper|protocol|control-handle|control-inheritance|create-job|configure-job|open-null|create-input-pipe|input-inheritance|output-handle|error-handle|duplicate-output|duplicate-error|attribute-size|attribute-init|attribute-handles|create-process|assign-job|resume-process|query-job|terminate-job|target-exit|wait-target|closed-job|termination-timeout|attestation|native|internal)\r?\n/u.exec(
         observation.toString("utf8")
       )?.[1];
     if (code) windowsJob.failure = code;

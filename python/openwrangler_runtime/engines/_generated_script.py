@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
 
 from ..custom_code_scope import custom_code_prelude_lines
 from ..operations import OPERATION_BY_KIND
@@ -118,18 +117,6 @@ def add_custom_code_prelude(script: GeneratedScript) -> None:
     script.add_import(prelude[0])
     def_lines = [line for line in prelude[1:] if line]
     script.add_helper("compile_custom_code", def_lines)
-
-
-def restore_custom_code_literals(rendered: str, plan: Sequence[Mapping[str, Any]]) -> str:
-    """Keep Custom Code triple-quoted literals unindented so multiline strings preserve exact indentation."""
-
-    for step in plan:
-        if step["kind"] != "customCode":
-            continue
-        source = str(step["params"]["code"]).replace("\\", "\\\\").replace('"', '\\"')
-        indented = "\n".join(f"    {line}" if line else "" for line in f'"""{source}"""'.splitlines())
-        rendered = rendered.replace(indented, f'"""{source}"""', 1)
-    return rendered
 
 
 def add_imports_for_fill_expression(script: GeneratedScript, expr: str) -> None:

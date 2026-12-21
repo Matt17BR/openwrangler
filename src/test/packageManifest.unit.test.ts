@@ -571,49 +571,119 @@ describe("notebook launch contributions", () => {
   });
 
   it("selects exactly one notebook action surface for every supported toolbar state", () => {
-    const actionSurfaces = (notebookType: string, globalToolbar: boolean | undefined, forceEditorTitle: boolean) => {
-      const notebook = notebookType === "jupyter-notebook";
-      const interactive = notebookType === "interactive";
+    const evaluateWhen = (clause: string, context: Record<string, string | boolean | undefined>): boolean => {
+      const tokens = clause.match(/&&|\|\||==|!=|[()!]|[A-Za-z0-9_.'-]+/gu) ?? [];
+      let index = 0;
+      const readAtom = (): string | boolean | undefined => {
+        const token = tokens[index++];
+        if (token === "true") return true;
+        if (token === "false") return false;
+        if (token && /^'.*'$/u.test(token)) return token.slice(1, -1);
+        if (!token) return undefined;
+        return Object.prototype.hasOwnProperty.call(context, token) ? context[token] : token;
+      };
+      const parsePrimary = (): boolean => {
+        const token = tokens[index];
+        if (token === "(") {
+          index++;
+          const value = parseOr();
+          expect(tokens[index++]).toBe(")");
+          return value;
+        }
+        if (token === "!") {
+          index++;
+          return !parsePrimary();
+        }
+        const left = readAtom();
+        const op = tokens[index];
+        if (op === "==" || op === "!=") {
+          index++;
+          const right = readAtom();
+          return op === "==" ? left === right : left !== right;
+        }
+        return Boolean(left);
+      };
+      const parseAnd = (): boolean => {
+        let value = parsePrimary();
+        while (tokens[index] === "&&") {
+          index++;
+          value = parsePrimary() && value;
+        }
+        return value;
+      };
+      const parseOr = (): boolean => {
+        let value = parseAnd();
+        while (tokens[index] === "||") {
+          index++;
+          value = parseAnd() || value;
+        }
+        return value;
+      };
+      const result = parseOr();
+      expect(index).toBe(tokens.length);
+      return result;
+    };
+
+    const whenFor = (menu: "editor/title" | "notebook/toolbar" | "interactive/toolbar"): string => {
+      const entry = manifest.contributes?.menus?.[menu]?.find(
+        (candidate) => candidate.command === "openWrangler.openNotebookVariable"
+      );
+      expect(entry?.when).toBeTruthy();
+      return entry!.when!;
+    };
+
+    const editorTitleWhen = whenFor("editor/title");
+    const notebookToolbarWhen = whenFor("notebook/toolbar");
+    const interactiveToolbarWhen = whenFor("interactive/toolbar");
+
+    const surfacesFor = (notebookType: string, globalToolbar: boolean | undefined, forceEditorTitle: boolean) => {
+      const context = {
+        isWorkspaceTrusted: true,
+        notebookType,
+        activeEditor: notebookType === "interactive" ? "workbench.editor.interactive" : undefined,
+        "config.notebook.globalToolbar": globalToolbar,
+        "openWrangler.forceNotebookEditorTitleAction": forceEditorTitle
+      };
       return {
-        notebookToolbar: notebook && globalToolbar === true && !forceEditorTitle,
-        interactiveToolbar: interactive && !forceEditorTitle,
-        editorTitle: (notebook && (globalToolbar !== true || forceEditorTitle)) || (interactive && forceEditorTitle)
+        notebookToolbar: notebookType === "jupyter-notebook" && evaluateWhen(notebookToolbarWhen, context),
+        interactiveToolbar: notebookType === "interactive" && evaluateWhen(interactiveToolbarWhen, context),
+        editorTitle: evaluateWhen(editorTitleWhen, context)
       };
     };
 
-    expect(actionSurfaces("jupyter-notebook", true, false)).toEqual({
+    expect(surfacesFor("jupyter-notebook", true, false)).toEqual({
       notebookToolbar: true,
       interactiveToolbar: false,
       editorTitle: false
     });
-    expect(actionSurfaces("jupyter-notebook", false, false)).toEqual({
+    expect(surfacesFor("jupyter-notebook", false, false)).toEqual({
       notebookToolbar: false,
       interactiveToolbar: false,
       editorTitle: true
     });
-    expect(actionSurfaces("jupyter-notebook", undefined, false)).toEqual({
+    expect(surfacesFor("jupyter-notebook", undefined, false)).toEqual({
       notebookToolbar: false,
       interactiveToolbar: false,
       editorTitle: true
     });
-    expect(actionSurfaces("jupyter-notebook", true, true)).toEqual({
+    expect(surfacesFor("jupyter-notebook", true, true)).toEqual({
       notebookToolbar: false,
       interactiveToolbar: false,
       editorTitle: true
     });
     for (const globalToolbar of [true, false, undefined]) {
-      expect(actionSurfaces("interactive", globalToolbar, false)).toEqual({
+      expect(surfacesFor("interactive", globalToolbar, false)).toEqual({
         notebookToolbar: false,
         interactiveToolbar: true,
         editorTitle: false
       });
-      expect(actionSurfaces("interactive", globalToolbar, true)).toEqual({
+      expect(surfacesFor("interactive", globalToolbar, true)).toEqual({
         notebookToolbar: false,
         interactiveToolbar: false,
         editorTitle: true
       });
     }
-    expect(actionSurfaces("quarto-notebook", true, false)).toEqual({
+    expect(surfacesFor("quarto-notebook", true, false)).toEqual({
       notebookToolbar: false,
       interactiveToolbar: false,
       editorTitle: false

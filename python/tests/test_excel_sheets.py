@@ -61,3 +61,16 @@ def test_rejects_non_excel_sources(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="only .xls or .xlsx"):
         list_excel_sheet_names(source, "pandas")
+
+
+def test_sheet_name_total_limit_counts_utf8_bytes() -> None:
+    from openwrangler_runtime.excel_sheets import _validated_sheet_names
+
+    # 300 sheets * 80 two-byte characters = 24,000 chars (< 65,536) but 48,000 bytes (ok)
+    ok_names = [f"{i:03d}" + "é" * 80 for i in range(300)]
+    assert len(_validated_sheet_names(ok_names)) == 300
+
+    # 200 sheets * 120 three-byte characters = 24,000 chars (< 65,536) but > 72,000 UTF-8 bytes (rejected)
+    too_many_bytes = [f"{i:03d}" + "中" * 120 for i in range(200)]
+    with pytest.raises(ValueError, match="too much worksheet-name data"):
+        _validated_sheet_names(too_many_bytes)

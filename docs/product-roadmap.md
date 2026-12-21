@@ -47,9 +47,9 @@ owners and costs.
 
 ## Released-product comparison
 
-The latest reviewed [dated report](performance/2026-09-19-release-preparation/review.md) measures the final development
+The most recent checked-in [dated report](performance/2026-09-19-release-preparation/review.md) measures the final development
 package prepared for Open Wrangler 2.6 and Microsoft Data Wrangler through public interfaces in an isolated local
-VS Code instance. It records paired CSV routes and native R managed-document observations, with setup failures and
+VS Code instance (a fresh comparison rerun is pending for v2.8 release preparation). It records paired CSV routes and native R managed-document observations, with setup failures and
 measurement limits. Earlier notebook, DuckDB and Spark results retain their original source attribution in the linked
 prior report. The comparison preceded immutable release qualification. For every stable release, rerun the advertised comparison
 on the final integrated product and refresh public screenshots under
@@ -72,11 +72,11 @@ observations and tradeoffs; it does not require another redesign or duplicate ca
 
 The v2.8 workbench redesign ([issue #1830](https://github.com/Matt17BR/openwrangler/issues/1830), implemented in
 [PR #1859](https://github.com/Matt17BR/openwrangler/pull/1859)) built on that foundation with a collapsible Schema Rail
-(column search, type badges, completeness bars, and `+NEW` / `MOD` / `DEL` draft change badges), 3px inline
+(column search, type badges, completeness bars, and `+NEW` draft badges for added columns), 3px inline
 completeness bars, fitted density curves on numeric histograms, a vertical resize handle expanding categorical top
 values from 2 to 5 rows, subtle inline value bars for selected numeric columns, an actionable **Column profiles**
 inspector with **Linear** / **Log** scale toggles, median and mean reference markers, and one-click **Quick
-transforms**, plus the **Floating Draft Action Dock** (`Apply step`, `Edit draft`, `Discard`). Ongoing structural
+transforms**, plus the **Floating Draft Action Dock** (`Apply step`, `Discard`). Ongoing structural
 simplification across TypeScript, Python, R, tests, and CI is tracked in
 [issue #1829](https://github.com/Matt17BR/openwrangler/issues/1829).
 

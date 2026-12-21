@@ -161,7 +161,7 @@ def test_streaming_preflight_counts_every_generated_custom_line(engine_name: str
     index = 4_999
     rendered_lines = [
         *[f"    {line}" if line else "" for line in custom_code_prelude_lines()],
-        *custom_code_definition_lines(code, index=index, prefix="    "),
+        *[f"    {line}" for line in custom_code_definition_lines(code, index=index) if line],
         *custom_code_step_lines(prefix="    ", engine_name=engine_name, index=index),
     ]
 

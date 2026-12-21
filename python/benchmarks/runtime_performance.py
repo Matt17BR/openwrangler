@@ -547,9 +547,8 @@ def measure_fixture(
     first_open_cache_drop = _drop_source_file_cache(path)
 
     # Every sample owns a new manager/session, so runtime metadata and page
-    # caches cannot leak across opens. The OS source cache is deliberately not
-    # controlled: sample 1 is reported separately and samples 2+ represent the
-    # warm-source reopen behavior used by the release gate.
+    # caches cannot leak across opens. Sample 1 explicitly evicts the OS source
+    # cache above; samples 2+ leave it warm for the release gate's reopen metric.
     for sample in range(FRESH_MANAGER_OPEN_SAMPLES):
         sample_manager = SessionManager()
         started = perf_counter()

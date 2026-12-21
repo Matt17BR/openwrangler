@@ -2912,7 +2912,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       };
     });
     const available = Math.floor(dimensions.clientWidth - dimensions.rowHeaderWidth);
-    assert.ok(available >= 600, "The 1280-pixel native-view overview must fit three complete workflow columns.");
+    assert.ok(available >= 600, "The 1440-pixel native-view overview must fit three complete workflow columns.");
     const widths = [Math.floor(available * 0.4), Math.floor(available * 0.27)];
     widths.push(available - widths.reduce((sum, width) => sum + width, 0));
     assert.ok(
@@ -3569,7 +3569,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
           .map((label) => label.textContent?.replace(/\s+/gu, " ").trim() ?? "")
       };
     });
-    assert.ok(geometry.headingCount >= 4, "The Open Wrangler sidebar must show all four native view headings.");
+    assert.ok(geometry.headingCount >= 5, "The Open Wrangler sidebar must show all five native view headings.");
     assert.deepEqual(geometry.clippedHeadings, []);
     assert.deepEqual(geometry.clippedRows, []);
   }

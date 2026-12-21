@@ -184,10 +184,8 @@ def custom_code_generated_utf8_bytes(
 
     fixed_definition_lines = [
         f"    {_custom_code_source_name(index)} = (",
-        '""""""',
+        '    """"""',
         "    )",
-        "",
-        "",
     ]
     return (
         code_utf8_bytes

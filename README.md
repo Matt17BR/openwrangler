@@ -156,22 +156,23 @@ experimental.
 
 ## Supported dataframes
 
-| Dataframe or source                               | View    | Cleaning and generated code         | Data export                |
-| ------------------------------------------------- | ------- | ----------------------------------- | -------------------------- |
-| Pandas files and live dataframes                  | Yes     | Pandas Python                       | CSV / Parquet              |
-| Polars files and live dataframes                  | Yes     | Polars Python                       | CSV / Parquet              |
-| DuckDB CSV / TSV / Parquet / JSONL (experimental) | Yes     | Supported operations, DuckDB Python | CSV / Parquet              |
-| DuckDB database tables and views (experimental)   | Yes     | Unavailable                         | Unavailable                |
-| DuckDB notebook relations                         | Yes     | Supported operations, DuckDB Python | CSV / Parquet              |
-| Local PySpark Classic / Connect notebooks         | Bounded | Unavailable                         | Unavailable                |
-| R base data.frame, tibble, data.table             | Yes     | Supported operations, native R      | CSV / Parquet, with limits |
+| Dataframe or source                               | View    | Cleaning and generated code                                               | Data export                |
+| ------------------------------------------------- | ------- | ------------------------------------------------------------------------- | -------------------------- |
+| Pandas files and live dataframes                  | Yes     | Pandas Python                                                             | CSV / Parquet              |
+| Polars files and live dataframes                  | Yes     | Polars Python                                                             | CSV / Parquet              |
+| DuckDB CSV / TSV / Parquet / JSONL (experimental) | Yes     | Supported operations, DuckDB Python                                       | CSV / Parquet              |
+| DuckDB database tables and views (experimental)   | Yes     | Unavailable                                                               | Unavailable                |
+| DuckDB notebook relations                         | Yes     | Supported operations (except Custom Code and Explode List), DuckDB Python | CSV / Parquet              |
+| Local PySpark Classic / Connect notebooks         | Bounded | Unavailable                                                               | Unavailable                |
+| R base data.frame, tibble, data.table             | Yes     | Supported operations, native R                                            | CSV / Parquet, with limits |
 
 **Open Wrangler: Open DuckDB Table** browses the tables and views of a local database. A view runs once when opened,
 and its viewer shows a fixed copy of the rows. Close the viewers before writing to the database.
 
-In the [latest local performance comparison](https://github.com/Matt17BR/openwrangler/blob/main/docs/performance/2026-09-19-release-preparation/review.md),
+In the checked-in [2.6 release-preparation performance comparison](https://github.com/Matt17BR/openwrangler/blob/main/docs/performance/2026-09-19-release-preparation/review.md),
 Polars had the shortest median times for opening the tested CSV files and showing column profiles. The report also
-covers native R and the limits of its six-column synthetic fixtures.
+covers native R and the limits of its six-column synthetic fixtures. A fresh comparison rerun is tracked for the next
+release cycle.
 
 ## Compatibility and limits
 

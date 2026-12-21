@@ -33,7 +33,7 @@ actionable **Column profiles** inspector, and native Activity Bar views together
 <a href="images/readme/gallery/sidebar-overview.png"><img alt="Operations, Summary, Filters and Sorts, and Cleaning Steps beside a dataframe draft" src="images/readme/gallery/sidebar-overview.png" width="960"></a>
 
 Native views hold operation shortcuts, summary, viewing state, and cleaning history beside the grid. The Schema Rail
-shows column types, search, completeness bars, and `+NEW`, `MOD`, and `DEL` draft change badges; it yields
+shows column types, search, completeness bars, and `+NEW` draft badges for added columns; it yields
 automatically below 1340px when **Column profiles** opens so the grid stays roomy. Open sidebars and Code Preview reduce
 the data area, so smaller windows require scrolling or panel resizing. Viewing filters and sorts remain separate from
 cleaning steps.
@@ -103,8 +103,8 @@ unfinished fields.
 <a href="images/readme/workflow.png"><img alt="A Polars formula draft with ordered viewing sorts, highlighted added values, Apply and Discard, and generated code" src="images/readme/workflow.png" width="960"></a>
 
 Every operation follows draft -> preview -> apply or discard. During preview, the **Floating Draft Action Dock** keeps
-**Apply step**, **Edit draft**, and **Discard** anchored at the bottom of the grid while the Schema Rail marks draft
-changes (`+NEW`, `MOD`, `DEL`). The visible result and executable engine-native code are available before a step joins
+**Apply step** and **Discard** anchored at the bottom of the grid while the Schema Rail marks added columns
+(`+NEW`). The visible result and executable engine-native code are available before a step joins
 the plan.
 
 <table>

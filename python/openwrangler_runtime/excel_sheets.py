@@ -9,7 +9,7 @@ ExcelBackend = Literal["pandas", "polars"]
 
 _MAX_SHEETS = 4_096
 _MAX_SHEET_NAME_CHARACTERS = 1_024
-_MAX_TOTAL_SHEET_NAME_CHARACTERS = 65_536
+_MAX_TOTAL_SHEET_NAME_BYTES = 65_536
 
 
 def list_excel_sheet_names(source: str | Path, backend: ExcelBackend) -> list[str]:
@@ -40,12 +40,12 @@ def _validated_sheet_names(values: object) -> list[str]:
 
     names: list[str] = []
     seen: set[str] = set()
-    total_characters = 0
+    total_bytes = 0
     for value in values:
         if not isinstance(value, str) or not value or len(value) > _MAX_SHEET_NAME_CHARACTERS:
             raise ValueError("The workbook returned an invalid worksheet name.")
-        total_characters += len(value)
-        if total_characters > _MAX_TOTAL_SHEET_NAME_CHARACTERS:
+        total_bytes += len(value.encode("utf-8"))
+        if total_bytes > _MAX_TOTAL_SHEET_NAME_BYTES:
             raise ValueError("The workbook returned too much worksheet-name data.")
         if value in seen:
             raise ValueError("The workbook returned duplicate worksheet names.")
