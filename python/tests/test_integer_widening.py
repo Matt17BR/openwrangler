@@ -106,7 +106,6 @@ def test_integer_group_sum_widens_before_overflow_in_live_and_generated_code(eng
         function = ast.parse(engine.compile_plan([operation])).body[0]
         assert isinstance(function, ast.FunctionDef)
         assert [node.name for node in function.body if isinstance(node, ast.FunctionDef)] == [
-            "type_error",
             "checked_integer_sum",
         ]
 
@@ -341,7 +340,6 @@ def test_by_example_integer_arithmetic_widens_before_overflow_in_live_and_genera
         function = module.body[0]
         assert isinstance(function, ast.FunctionDef)
         assert [node.name for node in function.body if isinstance(node, ast.FunctionDef)] == [
-            "type_error",
             *arithmetic_helpers,
             "checked_integer_sum",
         ]

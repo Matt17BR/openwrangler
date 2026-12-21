@@ -309,20 +309,10 @@ function writeHarnessFiles() {
             codeDialect: "python.polars"
           }
         };
-        const scrollToTransform = () => {
-          const scroller = document.querySelector(".cm-scroller");
-          if (scroller) {
-            scroller.scrollTop = scroller.scrollHeight;
-          }
-        };
         if (document.querySelector(".cm-content")) {
           window.dispatchEvent(new MessageEvent("message", { data: payload, origin: window.location.origin }));
-          setTimeout(scrollToTransform, 120);
-          setTimeout(scrollToTransform, 360);
         } else {
           window.__owCodePending = payload;
-          setTimeout(scrollToTransform, 240);
-          setTimeout(scrollToTransform, 480);
         }
       }
     });

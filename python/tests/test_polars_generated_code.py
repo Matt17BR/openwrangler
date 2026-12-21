@@ -30,51 +30,51 @@ PLANS = load_generated_code_plans()
 # Keep these close to current output so accidental generic-helper regressions fail loudly.
 ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "sortRows": 12,
-    "filterRows": 24,
-    "dropMissingRows": 24,
+    "filterRows": 12,
+    "dropMissingRows": 12,
     "fillMissingValues": 12,
-    "dropDuplicates": 10,
-    "markDuplicates": 16,
-    "selectColumns": 10,
-    "dropColumns": 10,
-    "renameColumn": 14,
-    "cloneColumn": 16,
-    "extractStructFields": 66,
-    "explodeList": 74,
-    "castColumn": 24,
-    "formula": 28,
-    "conditionalColumn": 26,
-    "textLength": 16,
-    "oneHotEncode": 62,
-    "multiLabelBinarize": 58,
-    "findReplace": 16,
-    "replaceMatches": 74,
-    "stripText": 16,
-    "splitText": 16,
-    "splitTextColumns": 20,
-    "extractRegexGroup": 18,
-    "capitalizeText": 16,
-    "lowerText": 16,
-    "upperText": 16,
-    "denseRank": 26,
-    "minMaxScale": 42,
-    "roundNumber": 26,
-    "floorNumber": 26,
-    "ceilNumber": 26,
-    "formatDatetime": 26,
-    "pivotLonger": 56,
-    "pivotWider": 76,
-    "lookupColumns": 115,
-    "groupBy": 58,
-    "byExample": 16,
-    "customCode": 46,
+    "dropDuplicates": 9,
+    "markDuplicates": 12,
+    "selectColumns": 9,
+    "dropColumns": 9,
+    "renameColumn": 9,
+    "cloneColumn": 12,
+    "extractStructFields": 52,
+    "explodeList": 60,
+    "castColumn": 12,
+    "formula": 12,
+    "conditionalColumn": 12,
+    "textLength": 12,
+    "oneHotEncode": 63,
+    "multiLabelBinarize": 56,
+    "findReplace": 12,
+    "replaceMatches": 56,
+    "stripText": 12,
+    "splitText": 12,
+    "splitTextColumns": 18,
+    "extractRegexGroup": 16,
+    "capitalizeText": 12,
+    "lowerText": 12,
+    "upperText": 12,
+    "denseRank": 12,
+    "minMaxScale": 25,
+    "roundNumber": 12,
+    "floorNumber": 12,
+    "ceilNumber": 12,
+    "formatDatetime": 12,
+    "pivotLonger": 52,
+    "pivotWider": 72,
+    "lookupColumns": 110,
+    "groupBy": 38,
+    "byExample": 12,
+    "customCode": 44,
 }
 
 MULTI_STEP_LINE_LIMITS: dict[str, int] = {
-    "tidy-customer-order": 46,
-    "active-region-summary": 68,
-    "tag-features": 82,
-    "reshape-prices": 72,
+    "tidy-customer-order": 26,
+    "active-region-summary": 49,
+    "tag-features": 78,
+    "reshape-prices": 64,
 }
 
 
@@ -435,77 +435,28 @@ def test_duration_family_generated_code_matches_live_for_every_unit(
         engine.close()
 
 
-def test_generated_checks_stop_on_missing_collision_family_and_timezone_mismatch() -> None:
+def test_generated_polars_code_omits_defensive_preamble_and_reuses_across_numeric_types() -> None:
     engine = PolarsEngine()
     try:
-        source = pl.DataFrame(
-            {
-                "units": pl.Series([1, 2], dtype=pl.Int64),
-                "ts": pl.Series([datetime(2025, 1, 2, tzinfo=timezone.utc), None], dtype=pl.Datetime("us", "UTC")),
-            }
-        )
+        source = pl.DataFrame({"revenue": pl.Series([10.5, 20.0], dtype=pl.Float64)})
         specs = [
             {
                 "kind": "formula",
                 "params": {
-                    "leftColumn": {"$col": "units"},
-                    "operator": "add",
-                    "value": "1",
-                    "newColumn": "next_units",
+                    "leftColumn": {"$col": "revenue"},
+                    "operator": "multiply",
+                    "value": 1.15,
+                    "newColumn": "projected_revenue",
                 },
-            },
-            {
-                "kind": "formatDatetime",
-                "params": {"column": {"$col": "ts"}, "format": "%Y-%m-%d", "newColumn": "day"},
-            },
+            }
         ]
         bound, _ = _bind_steps(engine, source, specs)
-        clean_data = _compile_fn(engine.compile_plan(bound))
-
-        with pytest.raises(KeyError, match="units"):
-            clean_data(source.drop("units"))
-
-        with pytest.raises(ValueError, match="next_units"):
-            clean_data(source.with_columns(pl.lit(0).alias("next_units")))
-
-        with pytest.raises(TypeError, match="Column 'units' is Float64, but this code was generated for integer"):
-            clean_data(source.with_columns(pl.col("units").cast(pl.Float64)))
-
-        with pytest.raises(TypeError, match="datetime columns in UTC"):
-            clean_data(source.with_columns(pl.col("ts").dt.replace_time_zone(None)))
-
-        with pytest.raises(TypeError, match="datetime columns in UTC"):
-            clean_data(source.with_columns(pl.col("ts").dt.convert_time_zone("America/New_York")))
-    finally:
-        engine.close()
-
-
-def test_post_custom_code_check_block_stops_when_custom_code_changes_family() -> None:
-    engine = PolarsEngine()
-    try:
-        source = pl.DataFrame({"units": pl.Series([1, 2], dtype=pl.Int64)})
-        specs = [
-            {"kind": "customCode", "params": {"code": "result = df.with_columns(pl.col('units') + 1)"}},
-            {
-                "kind": "formula",
-                "params": {
-                    "leftColumn": {"$col": "units"},
-                    "operator": "add",
-                    "value": "5",
-                    "newColumn": "total",
-                },
-            },
-        ]
-        bound, live = _bind_steps(engine, source, specs)
         code = engine.compile_plan(bound)
-        assert_readable_python(code, bound)
-        assert "# Stop if the custom code changed columns the next steps use." in code
+        assert "type_error" not in code
+        assert "# Stop if" not in code
+        assert len(code.splitlines()) <= 8
         clean_data = _compile_fn(code)
-        assert_same_result(engine, live, clean_data(source))
-
-        mutated = code.replace("pl.col('units') + 1", "pl.col('units').cast(pl.String)")
-        broken_fn = _compile_fn(mutated)
-        with pytest.raises(TypeError, match="Column 'units' is String, but this code was generated for integer"):
-            broken_fn(source)
+        reused = clean_data(pl.DataFrame({"revenue": pl.Series([10, 20], dtype=pl.Int64)}))
+        assert reused["projected_revenue"].to_list() == pytest.approx([11.5, 23.0])
     finally:
         engine.close()

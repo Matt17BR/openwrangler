@@ -27,51 +27,51 @@ PLANS = load_generated_code_plans()
 
 # Per-operation line limits for fixtures/generated-code-plans.json.
 ONE_STEP_LINE_LIMITS: dict[str, int] = {
-    "sortRows": 28,
-    "filterRows": 30,
-    "dropMissingRows": 30,
-    "fillMissingValues": 32,
-    "dropDuplicates": 90,
-    "markDuplicates": 90,
-    "selectColumns": 16,
-    "dropColumns": 14,
-    "renameColumn": 18,
-    "cloneColumn": 25,
-    "extractStructFields": 68,
-    "castColumn": 32,
-    "formula": 38,
-    "conditionalColumn": 35,
-    "textLength": 25,
-    "oneHotEncode": 135,
-    "multiLabelBinarize": 130,
-    "findReplace": 25,
-    "replaceMatches": 220,
-    "stripText": 25,
-    "splitText": 25,
-    "splitTextColumns": 25,
-    "extractRegexGroup": 28,
-    "capitalizeText": 25,
-    "lowerText": 25,
-    "upperText": 25,
-    "denseRank": 50,
-    "minMaxScale": 45,
-    "roundNumber": 35,
-    "floorNumber": 35,
-    "ceilNumber": 35,
-    "formatDatetime": 36,
-    "pivotLonger": 105,
-    "pivotWider": 165,
-    "lookupColumns": 175,
-    "groupBy": 45,
-    "byExample": 25,
-    "customCode": 135,
+    "sortRows": 16,
+    "filterRows": 9,
+    "dropMissingRows": 9,
+    "fillMissingValues": 10,
+    "dropDuplicates": 78,
+    "markDuplicates": 78,
+    "selectColumns": 11,
+    "dropColumns": 9,
+    "renameColumn": 9,
+    "cloneColumn": 9,
+    "extractStructFields": 43,
+    "castColumn": 9,
+    "formula": 9,
+    "conditionalColumn": 9,
+    "textLength": 9,
+    "oneHotEncode": 122,
+    "multiLabelBinarize": 117,
+    "findReplace": 9,
+    "replaceMatches": 192,
+    "stripText": 9,
+    "splitText": 9,
+    "splitTextColumns": 12,
+    "extractRegexGroup": 15,
+    "capitalizeText": 9,
+    "lowerText": 9,
+    "upperText": 9,
+    "denseRank": 26,
+    "minMaxScale": 18,
+    "roundNumber": 9,
+    "floorNumber": 9,
+    "ceilNumber": 9,
+    "formatDatetime": 11,
+    "pivotLonger": 94,
+    "pivotWider": 148,
+    "lookupColumns": 158,
+    "groupBy": 23,
+    "byExample": 9,
+    "customCode": 110,
 }
 
 MULTI_STEP_LINE_LIMITS: dict[str, int] = {
-    "tidy-customer-order": 130,
-    "active-region-summary": 65,
-    "tag-features": 155,
-    "reshape-prices": 145,
+    "tidy-customer-order": 98,
+    "active-region-summary": 39,
+    "tag-features": 136,
+    "reshape-prices": 126,
 }
 
 
@@ -319,88 +319,29 @@ def test_decimal_family_generated_code_matches_live_for_every_scale(sql_type: st
         engine.close()
 
 
-def test_generated_checks_stop_on_missing_collision_family_and_timezone_mismatch() -> None:
+def test_generated_duckdb_code_omits_defensive_preamble_stays_lazy_and_reuses_across_numeric_types() -> None:
     engine = DuckDBEngine()
     try:
-        source = duckdb.sql(
-            "SELECT * FROM (VALUES (1::BIGINT, TIMESTAMPTZ '2025-01-02 00:00:00+00'), (2, NULL)) t(units, ts)"
-        )
+        source = duckdb.sql("SELECT * FROM (VALUES (10.5::DOUBLE), (20.0)) t(revenue)")
         specs = [
             {
                 "kind": "formula",
                 "params": {
-                    "leftColumn": {"$col": "units"},
-                    "operator": "add",
-                    "value": "1",
-                    "newColumn": "next_units",
+                    "leftColumn": {"$col": "revenue"},
+                    "operator": "multiply",
+                    "value": 1.15,
+                    "newColumn": "projected_revenue",
                 },
-            },
-            {
-                "kind": "filterRows",
-                "params": {
-                    "filterModel": {
-                        "logic": "and",
-                        "filters": [
-                            {
-                                "column": {"$col": "ts"},
-                                "type": "datetime",
-                                "logic": "and",
-                                "predicates": [
-                                    {"kind": "predicate", "operator": "gte", "value": "2025-01-01T00:00:00+00:00"}
-                                ],
-                            }
-                        ],
-                        "sort": [],
-                    }
-                },
-            },
+            }
         ]
         bound, _ = _bind_steps(engine, source, specs)
-        clean_data = _compile_fn(engine.compile_plan(bound))
-
-        with pytest.raises(KeyError, match="units"):
-            clean_data(duckdb.sql("SELECT TIMESTAMPTZ '2025-01-02 00:00:00+00' AS ts"))
-
-        with pytest.raises(ValueError, match="next_units"):
-            clean_data(source.project("*, 0 AS NEXT_UNITS"))
-
-        with pytest.raises(TypeError, match="Column 'units' is DOUBLE, but this code was generated for integer"):
-            clean_data(source.project("CAST(units AS DOUBLE) AS units, ts"))
-
-        with pytest.raises(TypeError, match="timezone-aware datetime columns"):
-            clean_data(source.project("units, CAST(ts AS TIMESTAMP) AS ts"))
-    finally:
-        engine.close()
-
-
-def test_post_custom_code_check_block_stops_when_custom_code_changes_family() -> None:
-    engine = DuckDBEngine()
-    try:
-        with duckdb.connect() as connection:
-            source = connection.sql("SELECT * FROM (VALUES (1::BIGINT), (2)) t(units)")
-            specs = [
-                {"kind": "customCode", "params": {"code": "result = df.project('units + 1 AS units')"}},
-                {
-                    "kind": "formula",
-                    "params": {
-                        "leftColumn": {"$col": "units"},
-                        "operator": "add",
-                        "value": "5",
-                        "newColumn": "total",
-                    },
-                },
-            ]
-            bound, _ = _bind_steps(engine, source, specs)
-            code = engine.compile_plan(bound)
-            assert_readable_python(code, bound)
-            assert "# Stop if the custom code changed columns the next steps use." in code
-            clean_data = _compile_fn(code)
-            assert clean_data(source, connection=connection).fetchall() == [(2, 7), (3, 8)]
-
-            mutated = code.replace("units + 1 AS units", "CAST(units AS VARCHAR) AS units")
-            broken_fn = _compile_fn(mutated)
-            with pytest.raises(TypeError, match="Column 'units' is VARCHAR, but this code was generated for integer"):
-                broken_fn(source, connection=connection)
-            assert connection.sql("SELECT view_name FROM duckdb_views() WHERE NOT internal").fetchall() == []
+        code = engine.compile_plan(bound)
+        assert "type_error" not in code
+        assert "# Stop if" not in code
+        assert "validate_result" not in code
+        assert len(code.splitlines()) <= 8
+        clean_data = _compile_fn(code)
+        reused = clean_data(duckdb.sql("SELECT * FROM (VALUES (10::BIGINT), (20)) t(revenue)"))
+        assert [row[0] for row in reused.project("projected_revenue").fetchall()] == pytest.approx([11.5, 23.0])
     finally:
         engine.close()

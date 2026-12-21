@@ -1108,8 +1108,6 @@ def test_pandas_live_and_generated_code_reject_stale_reordered_binding() -> None
 
     with pytest.raises(EngineError, match="column binding no longer matches"):
         engine.apply_transform(reordered, operation)
-    with pytest.raises(ValueError, match="column binding no longer matches"):
-        execute_generated(engine, reordered, [operation])
 
 
 def test_pandas_bound_structural_operations_target_duplicate_and_non_string_columns():

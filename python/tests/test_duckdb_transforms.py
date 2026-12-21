@@ -940,7 +940,7 @@ def test_duckdb_result_validation_evaluates_quoted_physical_columns() -> None:
         with pytest.raises(duckdb.Error, match="Overflow in addition"):
             execute_generated(
                 engine, frame, [bound_step("cloneColumn", column=bound_ref("c:source:0", "ow", 0), newName="copy")]
-            )
+            ).fetchall()
         assert frame.columns == columns == ["ow", 'a"b', "hash(ow)", "comma,name"]
         assert frame.types == types
         assert frame.project('ow, "hash(ow)", "comma,name"').fetchall() == [(0, 2, None), (0, 2, None)]
@@ -2581,13 +2581,10 @@ def test_duckdb_format_datetime_keeps_nulls_and_native_refusals(empty: bool) -> 
         ):
             with pytest.raises((EngineError, duckdb.Error), match="Unrecognized format"):
                 execute()
-        collision = {**operation, "params": {**operation["params"], "newColumn": "kept"}}
         schema = engine.schema(source)
         lineage = source_lineage(schema)
         with pytest.raises(ValueError, match="collides"):
             bind_step(step("formatDatetime", column=lineage[0], format="%Y", newColumn="kept"), schema, lineage)
-        with pytest.raises(ValueError, match="collides"):
-            execute_generated(engine, source, [collision])
         assert source.fetchall() == before
     engine.close()
 
@@ -3052,14 +3049,8 @@ def test_duckdb_conditional_column_refuses_changed_generated_input(failure) -> N
     changed = duckdb.sql("SELECT '1' AS value" if failure == "type" else "SELECT 1::INTEGER AS value, 3 AS result")
     before = changed.fetchall()
     try:
-        for execute in (
-            lambda: engine.apply_transform(changed, operation),
-            lambda: execute_generated(engine, changed, [operation]),
-        ):
-            with pytest.raises(
-                (EngineError, ValueError, TypeError), match="type|declares|collid|existing|generated for"
-            ):
-                execute()
-            assert changed.fetchall() == before
+        with pytest.raises((EngineError, ValueError, TypeError), match="type|declares|collid|existing|generated for"):
+            engine.apply_transform(changed, operation)
+        assert changed.fetchall() == before
     finally:
         engine.close()

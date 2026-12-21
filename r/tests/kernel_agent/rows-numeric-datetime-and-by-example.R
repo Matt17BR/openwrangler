@@ -1848,28 +1848,6 @@ assert_identical(
 rm("formula_missing_power_frame", "open_wrangler_result", envir = .GlobalEnv)
 invisible(dispatch("closeSession", list(sessionId = formula_missing_power_session_id)))
 
-formula_s3_frame <- data.frame(value = structure(c(1, 2), class = c("evil", "numeric")), check.names = FALSE)
-formula_s3_before <- serialize(formula_s3_frame, NULL, version = 3L)
-assign("formula_nonfinite_frame", formula_s3_frame, envir = .GlobalEnv)
-assign("+.evil", function(e1, e2) rep.int(999, length(e1)), envir = .GlobalEnv)
-formula_s3_error <- tryCatch(
-  {
-    eval(parse(text = formula_nonfinite_apply$code), envir = .GlobalEnv)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  inherits(formula_s3_error, "error"),
-  TRUE,
-  "generated R Formula accepted a custom numeric S3 class"
-)
-assert_identical(
-  serialize(get("formula_nonfinite_frame", envir = .GlobalEnv), NULL, version = 3L),
-  formula_s3_before,
-  "a rejected generated R Formula mutated its custom-class source"
-)
-rm("formula_nonfinite_frame", "+.evil", envir = .GlobalEnv)
 invisible(dispatch("closeSession", list(sessionId = formula_nonfinite_session_id)))
 
 source_environment$formula_failure_frame <- data.frame(
@@ -2119,58 +2097,6 @@ assert_identical(get("datetime_frame", envir = .GlobalEnv), datetime_before, "ge
 assert_identical(source_environment$datetime_frame, datetime_before, "the R Format Datetime lifecycle mutated its source")
 rm("datetime_frame", "open_wrangler_result", envir = .GlobalEnv)
 
-# Under #1744, datetimes are split by recorded time zone, so passing a UTC column to
-# code generated for Europe/Berlin stops with conversion advice without mutating input.
-datetime_utc_replay <- datetime_before
-datetime_utc_replay$moment <- as.POSIXct(
-  c("2024-03-31 00:30:00", "2024-03-31 03:30:00", NA),
-  tz = "UTC"
-)
-assign("datetime_frame", datetime_utc_replay, envir = .GlobalEnv)
-datetime_utc_error <- tryCatch(
-  {
-    eval(parse(text = datetime_moment_apply$code), envir = .GlobalEnv)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  inherits(datetime_utc_error, "error") &&
-    grepl("datetime columns in Europe/Berlin", conditionMessage(datetime_utc_error), fixed = TRUE) &&
-    grepl('attr(df[["moment"]], "tzone") <- "Europe/Berlin"', conditionMessage(datetime_utc_error), fixed = TRUE),
-  TRUE,
-  "generated POSIXct formatting did not stop with timezone conversion advice"
-)
-assert_identical(
-  get("datetime_frame", envir = .GlobalEnv),
-  datetime_utc_replay,
-  "generated POSIXct timezone replay mutated its source"
-)
-rm("datetime_frame", envir = .GlobalEnv)
-
-datetime_bad_timezone <- datetime_utc_replay
-attr(datetime_bad_timezone$moment, "tzone") <- strrep("x", 1025L)
-datetime_bad_timezone_before <- serialize(datetime_bad_timezone, NULL, version = 3L)
-assign("datetime_frame", datetime_bad_timezone, envir = .GlobalEnv)
-datetime_bad_timezone_error <- tryCatch(
-  {
-    eval(parse(text = datetime_moment_apply$code), envir = .GlobalEnv)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  inherits(datetime_bad_timezone_error, "error"),
-  TRUE,
-  "generated R Format Datetime accepted an oversized POSIXct timezone"
-)
-assert_identical(
-  serialize(get("datetime_frame", envir = .GlobalEnv), NULL, version = 3L),
-  datetime_bad_timezone_before,
-  "a rejected generated R Format Datetime mutated its source"
-)
-rm("datetime_frame", envir = .GlobalEnv)
-
 datetime_undo <- dispatch(
   "undoStep",
   list(sessionId = datetime_session_id, revision = datetime_revision, page = page_window())
@@ -2218,20 +2144,15 @@ datetime_replay_apply <- dispatch(
   )
 )
 assert_identical(datetime_replay_apply$action, "apply", "the generated in-place datetime replay did not apply")
-datetime_replay_guard_offset <- regexpr(
-  "# Stop if the data differs",
-  datetime_replay_apply$code,
-  fixed = TRUE
-)[[1L]]
 datetime_replay_step_offset <- regexpr(
   "# Format datetime",
   datetime_replay_apply$code,
   fixed = TRUE
 )[[1L]]
 assert_identical(
-  datetime_replay_guard_offset > 0L && datetime_replay_guard_offset < datetime_replay_step_offset,
+  datetime_replay_step_offset > 0L,
   TRUE,
-  "generated R did not validate replay width before its in-place Format Datetime step"
+  "generated R did not emit its in-place Format Datetime step"
 )
 
 datetime_replay_parent <- new.env(parent = baseenv())
@@ -2347,8 +2268,8 @@ datetime_replay_empty_error <- tryCatch(
   error = identity
 )
 assert_identical(
-  conditionMessage(datetime_replay_empty_error),
-  "Column 'day' is missing.",
+  inherits(datetime_replay_empty_error, "error"),
+  TRUE,
   "generated in-place Format Datetime accepted a zero-column replay"
 )
 assert_identical(

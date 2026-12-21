@@ -32,50 +32,50 @@ UNSUPPORTED_PANDAS_ONE_STEP = {"extractStructFields", "explodeList"}
 # Per-operation line limits for fixtures/generated-code-plans.json across Pandas 2 and Pandas 3.
 # Keep these close to current output so accidental generic-helper regressions fail loudly.
 ONE_STEP_LINE_LIMITS: dict[str, int] = {
-    "sortRows": 70,
-    "filterRows": 52,
-    "dropMissingRows": 20,
-    "fillMissingValues": 20,
-    "dropDuplicates": 96,
-    "markDuplicates": 54,
-    "selectColumns": 18,
-    "dropColumns": 18,
-    "renameColumn": 22,
-    "cloneColumn": 22,
-    "castColumn": 122,
-    "formula": 96,
-    "conditionalColumn": 80,
-    "textLength": 54,
-    "oneHotEncode": 55,
-    "multiLabelBinarize": 80,
-    "findReplace": 54,
-    "replaceMatches": 78,
-    "stripText": 54,
-    "splitText": 54,
-    "splitTextColumns": 62,
-    "extractRegexGroup": 62,
-    "capitalizeText": 54,
-    "lowerText": 54,
-    "upperText": 54,
-    "denseRank": 78,
-    "minMaxScale": 124,
-    "roundNumber": 80,
-    "floorNumber": 72,
-    "ceilNumber": 72,
-    "formatDatetime": 78,
-    "pivotLonger": 55,
-    "pivotWider": 740,
-    "lookupColumns": 340,
-    "groupBy": 180,
-    "byExample": 105,
-    "customCode": 55,
+    "sortRows": 10,
+    "filterRows": 14,
+    "dropMissingRows": 12,
+    "fillMissingValues": 12,
+    "dropDuplicates": 18,
+    "markDuplicates": 20,
+    "selectColumns": 9,
+    "dropColumns": 9,
+    "renameColumn": 11,
+    "cloneColumn": 11,
+    "castColumn": 112,
+    "formula": 12,
+    "conditionalColumn": 18,
+    "textLength": 12,
+    "oneHotEncode": 46,
+    "multiLabelBinarize": 44,
+    "findReplace": 12,
+    "replaceMatches": 38,
+    "stripText": 12,
+    "splitText": 12,
+    "splitTextColumns": 21,
+    "extractRegexGroup": 21,
+    "capitalizeText": 12,
+    "lowerText": 12,
+    "upperText": 12,
+    "denseRank": 16,
+    "minMaxScale": 64,
+    "roundNumber": 21,
+    "floorNumber": 13,
+    "ceilNumber": 13,
+    "formatDatetime": 13,
+    "pivotLonger": 44,
+    "pivotWider": 724,
+    "lookupColumns": 328,
+    "groupBy": 72,
+    "byExample": 16,
+    "customCode": 52,
 }
 
 MULTI_STEP_LINE_LIMITS: dict[str, int] = {
-    "tidy-customer-order": 138,
-    "active-region-summary": 192,
-    "tag-features": 108,
-    "reshape-prices": 72,
+    "tidy-customer-order": 24,
+    "active-region-summary": 84,
+    "tag-features": 66,
+    "reshape-prices": 60,
 }
 
 
@@ -494,91 +494,29 @@ def test_duration_family_generated_code_matches_live_for_every_unit(unit: str) -
         engine.close()
 
 
-def test_generated_checks_stop_on_missing_repeated_collision_family_mixed_object_and_timezone() -> None:
+def test_generated_pandas_code_omits_defensive_preamble_and_reuses_across_numeric_types() -> None:
     engine = PandasEngine()
     try:
-        source = pd.DataFrame(
-            {
-                "units": pd.Series([1, 2], dtype="int64"),
-                "label": pd.Series(["a", "b"], dtype="string"),
-                "ts": pd.Series([datetime(2025, 1, 2, tzinfo=timezone.utc), None], dtype="datetime64[us, UTC]"),
-            }
-        )
+        source = pd.DataFrame({"revenue": pd.Series([10.5, 20.0], dtype="float64")})
         specs = [
             {
                 "kind": "formula",
                 "params": {
-                    "leftColumn": {"$col": "units"},
-                    "operator": "add",
-                    "value": "1",
-                    "newColumn": "next_units",
+                    "leftColumn": {"$col": "revenue"},
+                    "operator": "multiply",
+                    "value": 1.15,
+                    "newColumn": "projected_revenue",
                 },
-            },
-            {
-                "kind": "upperText",
-                "params": {"column": {"$col": "label"}, "newColumn": "upper_label"},
-            },
-            {
-                "kind": "formatDatetime",
-                "params": {"column": {"$col": "ts"}, "format": "%Y-%m-%d", "newColumn": "day"},
-            },
+            }
         ]
         bound, _ = _bind_steps(engine, source, specs)
-        clean_data = _compile_fn(engine.compile_plan(bound))
-
-        with pytest.raises(KeyError, match="units"):
-            clean_data(source.drop(columns=["units"]))
-
-        repeated = pd.concat([source, source[["units"]]], axis=1)
-        with pytest.raises(ValueError, match="appears more than once"):
-            clean_data(repeated)
-
-        with pytest.raises(ValueError, match="next_units"):
-            clean_data(source.assign(next_units=[0, 0]))
-
-        with pytest.raises(TypeError, match="Column 'units' is float64, but this code was generated for integer"):
-            clean_data(source.assign(units=source["units"].astype("float64")))
-
-        mixed = source.assign(label=pd.Series(["a", 123], dtype=object))
-        with pytest.raises(TypeError, match="mixed-value object"):
-            clean_data(mixed)
-
-        with pytest.raises(TypeError, match="datetime columns in UTC"):
-            clean_data(source.assign(ts=source["ts"].dt.tz_localize(None)))
-
-        converted = source.assign(ts=source["ts"].dt.tz_convert("America/New_York"))
-        with pytest.raises(TypeError, match=r"df\['ts'\] = df\['ts'\]\.dt\.tz_convert\('UTC'\)"):
-            clean_data(converted)
-    finally:
-        engine.close()
-
-
-def test_post_custom_code_check_block_stops_when_custom_code_changes_family() -> None:
-    engine = PandasEngine()
-    try:
-        source = pd.DataFrame({"units": pd.Series([1, 2], dtype="int64")})
-        specs = [
-            {"kind": "customCode", "params": {"code": "result = df.assign(units=df['units'] + 1)"}},
-            {
-                "kind": "formula",
-                "params": {
-                    "leftColumn": {"$col": "units"},
-                    "operator": "add",
-                    "value": "5",
-                    "newColumn": "total",
-                },
-            },
-        ]
-        bound, live = _bind_steps(engine, source, specs)
         code = engine.compile_plan(bound)
-        assert_readable_python(code, bound)
-        assert "# Stop if the custom code changed columns the next steps use." in code
+        assert "type_error" not in code
+        assert "is_float_column" not in code
+        assert "# Stop if" not in code
+        assert len(code.splitlines()) <= 8
         clean_data = _compile_fn(code)
-        assert_same_result(engine, live, clean_data(source))
-
-        mutated = code.replace("df['units'] + 1", "df['units'].astype('string')")
-        broken_fn = _compile_fn(mutated)
-        with pytest.raises(TypeError, match="Column 'units' is string, but this code was generated for integer"):
-            broken_fn(source)
+        reused = clean_data(pd.DataFrame({"revenue": pd.Series([10, 20], dtype="int64")}))
+        assert reused["projected_revenue"].to_list() == pytest.approx([11.5, 23.0])
     finally:
         engine.close()

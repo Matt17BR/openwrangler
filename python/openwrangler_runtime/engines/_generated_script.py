@@ -10,31 +10,10 @@ from typing import Any
 from ..custom_code_scope import custom_code_prelude_lines
 from ..operations import OPERATION_BY_KIND
 
-REGENERATE_ADVICE = "Open the new data in Open Wrangler and generate the code again."
-CHECK_COMMENT = "# Stop if the data differs from the data this code was generated for."
-CUSTOM_CODE_CHECK_COMMENT = "# Stop if the custom code changed columns the next steps use."
-
-TYPE_ERROR_HELPER = (
-    f"def type_error(column, found, expected, advice={REGENERATE_ADVICE!r}):",
-    '    """Return the error for a column whose type differs from the type this code was generated for."""',
-    '    return TypeError(f"Column {column!r} is {found}, but this code was generated for {expected}. {advice}")',
-)
-
-_FAMILY_WORDS = {"string": "text", "object": "mixed-value object"}
-_BARE_CONDITIONS = (ast.Attribute, ast.Call, ast.Constant, ast.Name, ast.Subscript)
-
-
-def expected_columns(column_type: str, time_zone: str | None = None) -> str:
-    """Return how a stop message names the columns this code was generated for, such as ``integer columns``."""
-
-    if column_type == "datetime":
-        return f"datetime columns in {time_zone}" if time_zone else "datetime columns without a time zone"
-    return f"{_FAMILY_WORDS.get(column_type, column_type)} columns"
-
 
 @dataclass
 class GeneratedScript:
-    """One ``def clean_data(df):`` script: imports, nested helpers, then check and step blocks."""
+    """One ``def clean_data(df):`` script: imports, nested helpers, then step blocks."""
 
     function_name: str = "clean_data"
     parameters: str = "df"
@@ -54,36 +33,6 @@ class GeneratedScript:
         if not lines or not lines[0].startswith(f"def {name}("):
             raise ValueError(f"Helper {name!r} must start with its def line.")
         self.helpers.setdefault(name, lines)
-
-    def add_checks(self, lines: list[str], *, after_custom_code: bool = False) -> None:
-        """Add a check block, which is omitted when it has no lines."""
-
-        if lines:
-            self.blocks.append([CUSTOM_CODE_CHECK_COMMENT if after_custom_code else CHECK_COMMENT, *lines])
-
-    def type_check(
-        self,
-        condition: str,
-        column: str,
-        found: str,
-        expected: str,
-        *,
-        conversion: str | None = None,
-    ) -> list[str]:
-        """Return check lines that raise the shared ``type_error`` unless ``condition`` holds.
-
-        ``column`` and ``found`` are Python expressions for the column label and its native type; ``expected`` comes
-        from ``expected_columns``. ``conversion`` is one exact statement to run first, offered only when it can't
-        change a value.
-        """
-
-        self.add_helper("type_error", list(TYPE_ERROR_HELPER))
-        if not isinstance(ast.parse(condition, mode="eval").body, _BARE_CONDITIONS):
-            condition = f"({condition})"
-        arguments = [column, found, repr(expected)]
-        if conversion is not None:
-            arguments.append(repr(f"Run this first: {conversion}"))
-        return [f"if not {condition}:", f"    raise type_error({', '.join(arguments)})"]
 
     def add_step(self, kind: str, lines: list[str]) -> None:
         """Add one step's lines under a comment holding the operation's catalog title."""
