@@ -1969,7 +1969,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "Select columns with dplyr while preserving the input data frame class.",
         c(
           "select_columns <- function(df, cols) {",
-          "  out <- if (is.character(cols)) dplyr::select(df, dplyr::all_of(cols)) else dplyr::select(df, dplyr::all_of(cols))",
+          "  out <- dplyr::select(df, dplyr::all_of(cols))",
           "  restore_frame(out, df, kept_names = names(out))",
           "}"
         )

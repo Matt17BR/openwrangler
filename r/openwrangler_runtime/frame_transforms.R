@@ -340,9 +340,6 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         masks <- profile_missing_masks(column, descriptor$semantics)
         masks$null | masks$nan
       }
-      for (index in seq_along(arms)) {
-        if (identical(result_type, "string") && !is.null(arms[[index]])) bounded_operation_output(arms[[index]], "Conditional Column")
-      }
       missing_scalar <- if (identical(result_type, "string")) NA_character_ else NA
       values <- rep.int(missing_scalar, length(matched))
       if (!is.null(arms$trueValue)) values[matched & !missing] <- arms$trueValue

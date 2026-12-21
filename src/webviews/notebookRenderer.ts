@@ -80,7 +80,9 @@ export function activate(context: RendererContext): RendererApi {
     // Both contributions deliberately share this bundle, and VS Code supplies
     // the same context capabilities to each. Register the dependent hook once
     // while always returning the ordinary MIME renderer API.
-    htmlUpgradeRegistration ??= activateHtmlUpgrade(context).catch(() => undefined);
+    htmlUpgradeRegistration ??= activateHtmlUpgrade(context).catch(() => {
+      htmlUpgradeRegistration = undefined;
+    });
   }
   return {
     renderOutputItem(outputItem, element) {

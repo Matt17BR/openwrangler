@@ -379,7 +379,12 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
       );
       if (!isCurrent()) return undefined;
       return { tables, isCurrent };
-    } catch {
+    } catch (error) {
+      if (!controller.signal.aborted && !this.disposed) {
+        this.output.appendLine(
+          `Could not list tables in DuckDB database ${source.label}: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
       if (!isCurrent()) return undefined;
       return {
         kind: "error",

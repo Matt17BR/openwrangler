@@ -572,8 +572,12 @@ function isJupyterApi(value: unknown): value is Jupyter {
 
 function isKernel(value: unknown): value is Kernel {
   if (typeof value !== "object" || value === null) return false;
-  const candidate = value as { executeCode?: unknown; language?: unknown };
-  return typeof candidate.executeCode === "function" && typeof candidate.language === "string";
+  const candidate = value as { executeCode?: unknown; language?: unknown; onDidChangeStatus?: unknown };
+  return (
+    typeof candidate.executeCode === "function" &&
+    typeof candidate.language === "string" &&
+    typeof candidate.onDidChangeStatus === "function"
+  );
 }
 
 function isKernelOutput(value: unknown): value is { readonly items: readonly unknown[] } {

@@ -119,12 +119,7 @@ export function useCellActionMenuLifecycle({
           ) {
             return false;
           }
-          return (
-            mountedRef.current &&
-            targetRef.current === owner &&
-            operationGenerationRef.current === generation &&
-            viewContextRef.current === owner.viewContextId
-          );
+          return true;
         }
       };
     },

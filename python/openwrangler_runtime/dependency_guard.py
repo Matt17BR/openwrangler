@@ -363,19 +363,19 @@ def _normalize_dependency(value: Any, *, code: str, for_probe: bool = False) -> 
         exact = _bounded_string(exact, maximum=VERSION_FIELD_MAX_LENGTH, code=code)
         try:
             exact_version = _pep440_version(exact)
-        except BaseException:
+        except Exception:
             _fail(code)
     if minimum is not None:
         minimum = _bounded_string(minimum, maximum=VERSION_FIELD_MAX_LENGTH, code=code)
         try:
             minimum_version = _pep440_version(minimum)
-        except BaseException:
+        except Exception:
             _fail(code)
     if maximum is not None:
         maximum = _bounded_string(maximum, maximum=VERSION_FIELD_MAX_LENGTH, code=code)
         try:
             maximum_version = _pep440_version(maximum)
-        except BaseException:
+        except Exception:
             _fail(code)
     for parsed_version in (exact_version, minimum_version, maximum_version):
         if parsed_version is not None and (parsed_version.is_prerelease or parsed_version.is_devrelease):
@@ -392,7 +392,7 @@ def _normalize_dependency(value: Any, *, code: str, for_probe: bool = False) -> 
     try:
         requirement = _pep440_requirement(install_spec)
         expected_specifier = _pep440_specifier(constraints)
-    except BaseException:
+    except Exception:
         _fail(code)
     if (
         requirement.extras
@@ -416,7 +416,7 @@ def _normalize_dependency(value: Any, *, code: str, for_probe: bool = False) -> 
                 _fail(code)
             try:
                 excluded_version = _pep440_version(exclusion.version)
-            except BaseException:
+            except Exception:
                 _fail(code)
             if (
                 str(excluded_version) != exclusion.version
@@ -1225,7 +1225,7 @@ def _dependency_version_supported(dependency: dict[str, Any], observed: str) -> 
         requirement = _pep440_requirement(dependency["installSpec"])
         parsed = _pep440_specifier(str(requirement.specifier))
         return bool(parsed.contains(_pep440_version(observed), prereleases=False))
-    except BaseException:
+    except Exception:
         return False
 
 
@@ -1286,7 +1286,7 @@ def _distribution_owns_module(distribution: Any, module: Any) -> bool:
                 continue
             if _is_regular_non_symlink(candidate) and os.path.samefile(candidate, origin):
                 return True
-    except BaseException:
+    except Exception:
         return False
     return False
 
@@ -1300,7 +1300,7 @@ def _validate_dependency(dependency: dict[str, Any]) -> None:
         distribution = importlib.metadata.distribution(dependency["distribution"])
         module = importlib.import_module(dependency["importModule"])
         observed = distribution.version
-    except BaseException:
+    except Exception:
         _fail("validation_failed")
     _bounded_string(observed, maximum=VERSION_FIELD_MAX_LENGTH, code="validation_failed")
     if not _dependency_version_supported(dependency, observed):

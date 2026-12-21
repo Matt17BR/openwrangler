@@ -2227,10 +2227,9 @@ class PolarsEngine(DataFrameEngine):
         return result.fill_null(False) & valid
 
     def _nan_count(self, series: Any) -> int:
-        try:
-            return int(series.is_nan().sum())
-        except Exception:
+        if not series.dtype.is_float():
             return 0
+        return int(series.is_nan().sum())
 
     def apply_transform(self, frame: Any, step: Mapping[str, Any]) -> Any:
         import polars as pl

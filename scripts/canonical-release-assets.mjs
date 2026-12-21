@@ -251,6 +251,12 @@ export async function withPinnedCanonicalReleaseAssets(directory, operation, hoo
   } catch (error) {
     closeError = error;
   }
+  if (operationError !== undefined && closeError !== undefined) {
+    throw new AggregateError(
+      [operationError, closeError],
+      "Canonical release asset operation and descriptor cleanup failed."
+    );
+  }
   if (operationError !== undefined) throw operationError;
   if (closeError !== undefined) throw closeError;
   return result;

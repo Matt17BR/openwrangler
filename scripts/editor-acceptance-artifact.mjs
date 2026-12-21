@@ -43,12 +43,15 @@ function requireRealDirectory(directory, label) {
   return realpathSync(directory);
 }
 
-function readRegularFileNoFollow(filePath, invalidMessage) {
+function readRegularFileNoFollow(filePath, invalidMessage, maxBytes) {
   const fd = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile()) {
       throw new Error(invalidMessage);
+    }
+    if (stat.size > maxBytes) {
+      throw new Error(`Sealed editor evidence exceeds its ${maxBytes}-byte budget.`);
     }
     return readFileSync(fd);
   } finally {
@@ -190,11 +193,13 @@ export function sealEditorAcceptanceEvidence({ evidenceRoot, artifactParent, rec
       if (!isSafeRelativePath(entry.path)) throw new Error("A retained evidence file has an unsafe relative path.");
       const sourcePath = resolve(receipt.target, entry.path);
       requireContainedPath(receipt.target, sourcePath, "retained evidence file");
-      const bytes = readRegularFileNoFollow(sourcePath, "A retained evidence file must be a regular file.");
+      const remainingSourceBytes = MAX_SEALED_SOURCE_BYTES - sourceBytes;
+      const bytes = readRegularFileNoFollow(
+        sourcePath,
+        "A retained evidence file must be a regular file.",
+        remainingSourceBytes
+      );
       sourceBytes += bytes.length;
-      if (sourceBytes > MAX_SEALED_SOURCE_BYTES) {
-        throw new Error(`Sealed editor evidence exceeds its ${MAX_SEALED_SOURCE_BYTES}-byte source budget.`);
-      }
       let text;
       try {
         text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -242,7 +247,8 @@ export function assertSealedEditorAcceptanceArtifact(receipt) {
   requireContainedPath(receipt.parent.path, receipt.path, "sealed evidence artifact");
   const bytes = readRegularFileNoFollow(
     receipt.path,
-    "The sealed evidence artifact no longer matches its pinned identity."
+    "The sealed evidence artifact no longer matches its pinned identity.",
+    MAX_SEALED_ARTIFACT_BYTES
   );
   if (
     BigInt(bytes.length) !== receipt.snapshot.size ||

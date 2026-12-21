@@ -193,6 +193,9 @@ def _measurement_summary(samples: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+SCHEMA = "openwrangler-eager-numeric-profile-v1"
+
+
 def _load_baseline(path: Path, candidate: dict[str, Any]) -> dict[str, Any]:
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
@@ -200,7 +203,7 @@ def _load_baseline(path: Path, candidate: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError("The eager numeric profile baseline report is unavailable or malformed.") from error
     if (
         not isinstance(report, dict)
-        or report.get("schema") != "openwrangler-eager-numeric-profile-v1"
+        or report.get("schema") != SCHEMA
         or report.get("backend") != candidate["backend"]
         or report.get("backendVersion") != candidate["backendVersion"]
         or report.get("rows") != candidate["rows"]
@@ -253,7 +256,7 @@ def main() -> None:
         _run_sample(arguments.backend, arguments.rows, arguments.timeout_seconds) for _index in range(arguments.samples)
     ]
     report: dict[str, Any] = {
-        "schema": "openwrangler-eager-numeric-profile-v1",
+        "schema": SCHEMA,
         "backend": arguments.backend,
         "backendVersion": samples[0]["backendVersion"],
         "rows": arguments.rows,

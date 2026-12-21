@@ -377,7 +377,7 @@ class _DuckDBNotebookTerminal:
                 with suppress(BaseException):
                     self._view_oid = self._current_view_oid()
             raise
-        # Each query replaces the view on DuckDB 1.x. Observe its new identity
+        # Each query replaces the view on DuckDB 1.5 and 2.0. Observe its new identity
         # before source execution, which could itself change the caller's catalog.
         if self._view_oid is not None:
             self._view_oid = self._current_view_oid()
