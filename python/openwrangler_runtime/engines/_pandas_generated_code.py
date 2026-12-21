@@ -301,7 +301,7 @@ def _assign_new_column(name: str, expr: str, *, positional: bool, name_expr: str
 
 
 # ---------------------------------------------------------------------------
-# AST sanitizer for adapting battle-tested live helpers on exotic paths
+# AST sanitizer for adapting live runtime helpers on exotic paths
 # ---------------------------------------------------------------------------
 
 
@@ -764,7 +764,7 @@ def _compile_pandas_step(
         return _compile_pivot_longer(script, params, positional=positional)
 
     if kind == "pivotWider":
-        return _compile_pivot_wider(script, params, positional=positional)
+        return _compile_pivot_wider(script, params, positional=positional, compact=bool(step.get("_owCompactPivot")))
 
     if kind == "lookupColumns":
         return _compile_lookup_columns(script, params, positional=positional)
@@ -1451,7 +1451,7 @@ def _compile_fill_missing(
         ):
             return [f"df[{bound_column_name(ref, 'fillMissingValues')!r}] = {target_expr}.fillna({value_expr})"]
 
-        if not positional and family == "float" and rep_kind in {"number", "integer"} and not _is_exotic_raw(raw):
+        if not positional and family == "float" and rep_kind in {"float", "integer"} and not _is_exotic_raw(raw):
             return [f"df[{bound_column_name(ref, 'fillMissingValues')!r}] = {target_expr}.fillna({value_expr})"]
 
         if not positional and family == "boolean" and rep_kind == "boolean" and raw in {"bool", "boolean"}:
@@ -1590,8 +1590,44 @@ def _compile_cast_column(
         expr = f"datetime_result(scalar_values({raw_expr}), {dtype!r})"
         return [_assign_in_place(ref, "castColumn", expr, positional=positional)]
 
-    _add_cast_values_helper(script)
     raw = _ref_raw_type(ref)
+    family, _ = _ref_family(ref)
+    if (
+        not positional
+        and dtype in {"integer", "float", "boolean"}
+        and family in {"string", "integer", "float", "boolean"}
+        and not _is_exotic_raw(raw)
+        and raw not in {"object", "category"}
+    ):
+        if family == "boolean":
+            target_dtype = {"integer": "Int64", "float": "Float64", "boolean": "boolean"}[dtype]
+            expr = f"{raw_expr}.astype({target_dtype!r})"
+        elif family == "integer" and dtype == "float" or family == "float" and dtype == "float":
+            expr = f"{raw_expr}.astype('Float64')"
+        elif family == "integer" and dtype == "boolean":
+            expr = f"{raw_expr}.ne(0).astype('boolean')"
+        elif family == "integer" and dtype == "integer" and raw not in {"uint64", "UInt64"}:
+            expr = f"{raw_expr}.astype('Int64')"
+        elif family == "integer" and dtype == "integer":
+            expr = f"{raw_expr}.where({raw_expr} < 2**63).astype('Int64')"
+        elif family == "string" and dtype == "float":
+            _add_compact_cast_helper(script, "cast_text_to_float")
+            expr = f"cast_text_to_float({raw_expr})"
+        elif family == "string" and dtype == "integer":
+            _add_compact_cast_helper(script, "cast_text_to_integer")
+            expr = f"cast_text_to_integer({raw_expr})"
+        elif family == "string" and dtype == "boolean":
+            _add_compact_cast_helper(script, "cast_text_to_boolean")
+            expr = f"cast_text_to_boolean({raw_expr})"
+        elif family == "float" and dtype == "integer":
+            _add_compact_cast_helper(script, "cast_float_to_integer")
+            expr = f"cast_float_to_integer({raw_expr})"
+        else:
+            _add_compact_cast_helper(script, "cast_float_to_boolean")
+            expr = f"cast_float_to_boolean({raw_expr})"
+        return [_assign_in_place(ref, "castColumn", expr, positional=positional)]
+
+    _add_cast_values_helper(script)
     if not positional and not _is_exotic_raw(raw):
         arg = raw_expr
     else:
@@ -1956,7 +1992,27 @@ def _compile_min_max_scale(
     if _is_arrow_dict_raw(raw) or positional:
         _add_decode_dictionary_helper(script)
         raw_expr = f"decode_dictionary({raw_expr})"
-    _add_min_max_scale_helper(script)
+    if not positional and raw in {
+        "float32",
+        "float64",
+        "Float32",
+        "Float64",
+        "int8",
+        "int16",
+        "int32",
+        "uint8",
+        "uint16",
+        "uint32",
+        "Int8",
+        "Int16",
+        "Int32",
+        "UInt8",
+        "UInt16",
+        "UInt32",
+    }:
+        _add_compact_min_max_scale_helper(script)
+    else:
+        _add_min_max_scale_helper(script)
     expr = f"min_max_scale({raw_expr})"
     if in_place:
         return [_assign_in_place(ref, "minMaxScale", expr, positional=positional)]
@@ -2081,10 +2137,22 @@ def _compile_pivot_wider(
     params: Mapping[str, Any],
     *,
     positional: bool,
+    compact: bool = False,
 ) -> list[str]:
-    _add_pivot_wider_helper(script)
     names_ref = params["namesFrom"]
     values_ref = params["valuesFrom"]
+    if not positional and compact:
+        from ..pivot_wider import pivot_wider_key_value
+
+        _add_compact_pivot_wider_helper(script)
+        names_col = bound_column_name(names_ref, "pivotWider")
+        values_col = bound_column_name(values_ref, "pivotWider")
+        pairs = [
+            (pivot_wider_key_value(output["key"], "pivotWider.outputs.key"), str(output["name"]))
+            for output in params["outputs"]
+        ]
+        return [f"df = pivot_wider(df, {names_col!r}, {values_col!r}, {pairs!r})"]
+    _add_pivot_wider_helper(script)
     outputs = [{"key": output["key"], "name": output["name"]} for output in params["outputs"]]
     if positional:
         names_pos = bound_column_position(names_ref, "pivotWider")
@@ -2101,24 +2169,24 @@ def _compile_lookup_columns(
     *,
     positional: bool,
 ) -> list[str]:
-    _add_lookup_helpers(script)
     file_info = params["file"]
     outputs = [(str(col["lookupColumn"]), str(col["newColumn"])) for col in params["columns"]]
-    if positional:
-        keys = [
-            (bound_column_position(key["column"], "lookupColumns"), str(key["lookupColumn"])) for key in params["keys"]
+    if not positional:
+        file_format = str(file_info["format"])
+        _add_compact_read_lookup_helper(script, file_format)
+        _add_compact_lookup_columns_helper(script)
+        keys_by_name = [
+            (bound_column_name(key["column"], "lookupColumns"), str(key["lookupColumn"])) for key in params["keys"]
         ]
         return [
-            f"lookup = read_lookup({file_info['path']!r}, {file_info['format']!r})",
-            f"df = lookup_columns(df, lookup, {keys!r}, {outputs!r}, column_semantic_type)",
+            f"lookup = read_lookup({file_info['path']!r})",
+            f"df = lookup_columns(df, lookup, {keys_by_name!r}, {outputs!r})",
         ]
-    keys_by_name = [
-        (bound_column_name(key["column"], "lookupColumns"), str(key["lookupColumn"])) for key in params["keys"]
-    ]
+    _add_lookup_helpers(script)
+    keys = [(bound_column_position(key["column"], "lookupColumns"), str(key["lookupColumn"])) for key in params["keys"]]
     return [
         f"lookup = read_lookup({file_info['path']!r}, {file_info['format']!r})",
-        f"keys = [(df.columns.get_loc(column), target) for column, target in {keys_by_name!r}]",
-        f"df = lookup_columns(df, lookup, keys, {outputs!r}, column_semantic_type)",
+        f"df = lookup_columns(df, lookup, {keys!r}, {outputs!r}, column_semantic_type)",
     ]
 
 
@@ -2489,7 +2557,7 @@ def _add_text_key_helper(script: GeneratedScript) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Battle-tested Live-Adapted Helpers (emitted only when needed)
+# Live-Adapted Helpers (emitted only when needed)
 # ---------------------------------------------------------------------------
 
 
@@ -3286,6 +3354,7 @@ def _add_duration_to_text_helper(script: GeneratedScript) -> None:
             "    scales = {",
             "        'W': (604800, 1), 'D': (86400, 1), 'h': (3600, 1), 'm': (60, 1), 's': (1, 1),",
             "        'ms': (1, 1_000), 'us': (1, 1_000_000), 'ns': (1, 1_000_000_000),",
+            "        'ps': (1, 10**12), 'fs': (1, 10**15), 'as': (1, 10**18),",
             "    }",
             "    out = []",
             "    for value in series.tolist():",
@@ -3524,6 +3593,378 @@ def _add_group_key_helpers(script: GeneratedScript) -> None:
         "_pandas_restore_group_key",
         "restore_group_key",
         "Restore original group-key values after grouping.",
+    )
+
+
+def _add_compact_cast_helper(script: GeneratedScript, helper_name: str) -> None:
+    script.add_import("import numpy as np")
+    script.add_import("import pandas as pd")
+    if helper_name == "cast_text_to_float":
+        script.add_helper(
+            "cast_text_to_float",
+            [
+                "def cast_text_to_float(series):",
+                '    """Parse numeric strings into nullable Float64, leaving invalid or non-finite values missing."""',
+                "    text = series.astype('string').str.strip(' \\t\\r\\n')",
+                (
+                    "    valid = text.str.fullmatch("
+                    "r'[+-]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?').fillna(False)"
+                ),
+                "    parsed = text.where(valid).astype('Float64')",
+                "    return parsed.where(np.isfinite(parsed.to_numpy(dtype=np.float64, na_value=np.nan)))",
+            ],
+        )
+    elif helper_name == "cast_text_to_integer":
+        script.add_helper(
+            "cast_text_to_integer",
+            [
+                "def cast_text_to_integer(series):",
+                '    """Parse base-10 integer strings into nullable Int64 within signed 64-bit bounds."""',
+                "    text = series.astype('string').str.strip(' \\t\\r\\n')",
+                "    valid = text.str.fullmatch(r'[+-]?[0-9]+').fillna(False).to_numpy(dtype=bool)",
+                "    digits = text.str.lstrip('+-').str.lstrip('0').str.len().fillna(0).to_numpy(dtype=np.int64)",
+                "    data, missing = np.zeros(len(series), dtype=np.int64), np.ones(len(series), dtype=bool)",
+                "    short = valid & (digits <= 18)",
+                "    data[short] = text[short].str.lstrip('+').astype('Int64').to_numpy(dtype=np.int64)",
+                "    missing[short] = False",
+                "    for pos in np.flatnonzero(valid & (digits == 19)):",
+                "        number = int(text.iloc[pos])",
+                "        if -(2**63) <= number < 2**63:",
+                "            data[pos], missing[pos] = number, False",
+                "    return pd.Series(pd.arrays.IntegerArray(data, missing), index=series.index, name=series.name)",
+            ],
+        )
+    elif helper_name == "cast_text_to_boolean":
+        script.add_helper(
+            "cast_text_to_boolean",
+            [
+                "def cast_text_to_boolean(series):",
+                '    """Parse true/false text values into nullable boolean."""',
+                "    text = series.astype('string').str.strip(' \\t\\r\\n')",
+                "    out = pd.Series(pd.NA, index=series.index, name=series.name, dtype='boolean')",
+                "    out[text.str.fullmatch(r'[Tt][Rr][Uu][Ee]').fillna(False)] = True",
+                "    out[text.str.fullmatch(r'[Ff][Aa][Ll][Ss][Ee]').fillna(False)] = False",
+                "    return out",
+            ],
+        )
+    elif helper_name == "cast_float_to_integer":
+        script.add_helper(
+            "cast_float_to_integer",
+            [
+                "def cast_float_to_integer(series):",
+                '    """Truncate finite floats within signed 64-bit bounds into nullable Int64."""',
+                "    numbers = series.to_numpy(dtype=np.float64, na_value=np.nan)",
+                "    truncated = np.trunc(numbers)",
+                (
+                    "    present = (series.notna().to_numpy(dtype=bool) & np.isfinite(numbers)"
+                    " & (truncated >= -(2.0**63)) & (truncated < 2.0**63))"
+                ),
+                "    data = np.zeros(len(series), dtype=np.int64)",
+                "    data[present] = truncated[present].astype(np.int64)",
+                "    return pd.Series(pd.arrays.IntegerArray(data, ~present), index=series.index, name=series.name)",
+            ],
+        )
+    else:
+        script.add_helper(
+            "cast_float_to_boolean",
+            [
+                "def cast_float_to_boolean(series):",
+                '    """Convert non-NaN floats into nullable boolean using zero as false."""',
+                "    numbers = series.to_numpy(dtype=np.float64, na_value=np.nan)",
+                "    present = series.notna().to_numpy(dtype=bool) & ~np.isnan(numbers)",
+                "    data = np.zeros(len(series), dtype=bool)",
+                "    data[present] = numbers[present] != 0",
+                "    return pd.Series(pd.arrays.BooleanArray(data, ~present), index=series.index, name=series.name)",
+            ],
+        )
+
+
+def _add_compact_min_max_scale_helper(script: GeneratedScript) -> None:
+    script.add_import("import numpy as np")
+    script.add_import("import pandas as pd")
+    script.add_helper(
+        "min_max_scale",
+        [
+            "def min_max_scale(series):",
+            '    """Scale finite numeric values linearly into [0, 1]."""',
+            "    dtype = 'Float64' if isinstance(series.dtype, pd.api.extensions.ExtensionDtype) else 'float64'",
+            "    numeric = series.astype(dtype)",
+            "    finite = numeric.where(np.isfinite(numeric))",
+            "    if not finite.notna().any():",
+            "        return finite",
+            "    lo, hi = float(finite.min()), float(finite.max())",
+            "    span = hi - lo",
+            "    if pd.isna(span) or span == 0:",
+            "        return finite.where(finite.isna(), 0.0)",
+            "    return (finite - lo) / span if np.isfinite(span) else (finite / 2 - lo / 2) / (hi / 2 - lo / 2)",
+        ],
+    )
+
+
+def _add_compact_pivot_wider_helper(script: GeneratedScript) -> None:
+    script.add_import("import numpy as np")
+    script.add_import("import pandas as pd")
+    prefix = INTERNAL_ROW_ID_PREFIX.casefold()
+    script.add_helper(
+        "pivot_wider",
+        [
+            "def pivot_wider(df, names_from, values_from, outputs):",
+            '    """Pivot unique identifier-and-key rows into declared output columns."""',
+            (
+                "    id_cols = [col for col in df.columns if col not in (names_from, values_from)"
+                f" and not str(col).casefold().startswith({prefix!r})]"
+            ),
+            "    keys = [key for key, _ in outputs]",
+            "    out_names = [name for _, name in outputs]",
+            "    def fold(v):",
+            '        """Fold ASCII case and German sharp s for collision checks."""',
+            "        return ''.join(",
+            "            chr(ord(c) + 32) if 'A' <= c <= 'Z' else 'ss' if c in {'ß', 'ẞ'} else c for c in v",
+            "        )",
+            "    folded_out = [fold(name) for name in out_names]",
+            f"    if any(name.casefold().startswith({prefix!r}) for name in out_names):",
+            (
+                "        raise ValueError(\"Pivot wider would create Open Wrangler's reserved private "
+                'row-identity column.")'
+            ),
+            "    if len(set(folded_out)) != len(folded_out) or (set(folded_out) & {fold(str(c)) for c in id_cols}):",
+            "        raise ValueError('Pivot wider output names must not collide case-insensitively.')",
+            "    names, values = df[names_from], df[values_from]",
+            "    bad_type = names.map(lambda v: not isinstance(v, str), na_action=None).astype(bool)",
+            "    if (names.isna() | bad_type | ~names.isin(keys)).any():",
+            "        raise ValueError('Every Pivot wider namesFrom value must match a declared typed key.')",
+            "    if id_cols:",
+            "        codes = df.groupby(id_cols, sort=False, dropna=False, observed=True).ngroup()",
+            "        result = df.loc[~codes.duplicated(), id_cols].reset_index(drop=True)",
+            "        for id_col in id_cols:",
+            "            if str(result[id_col].dtype) == 'str':",
+            "                result[id_col] = result[id_col].astype('string')",
+            "        group_count = len(result)",
+            "    else:",
+            "        group_count = 1 if len(df) else 0",
+            "        codes = pd.Series([0] * len(df), dtype='int64')",
+            "        result = pd.DataFrame(index=range(group_count))",
+            "    if pd.DataFrame({'g': codes.to_numpy(), 'k': names.to_numpy()}).duplicated().any():",
+            "        raise ValueError('Pivot wider found duplicate identifier-and-key rows.')",
+            "    dtype = values.dtype",
+            "    for key_val, out_name in outputs:",
+            "        if isinstance(dtype, pd.CategoricalDtype):",
+            "            cat = pd.Categorical(",
+            "                [None] * group_count, categories=dtype.categories, ordered=dtype.ordered",
+            "            )",
+            "            col = pd.Series(cat, name=out_name)",
+            "        elif pd.api.types.is_integer_dtype(dtype):",
+            "            unsigned = pd.api.types.is_unsigned_integer_dtype(dtype)",
+            "            int_dt = pd.UInt64Dtype() if unsigned else pd.Int64Dtype()",
+            "            col = pd.Series(pd.array([pd.NA] * group_count, dtype=int_dt), name=out_name)",
+            "        elif pd.api.types.is_bool_dtype(dtype):",
+            "            col = pd.Series(pd.array([pd.NA] * group_count, dtype=pd.BooleanDtype()), name=out_name)",
+            "        elif isinstance(dtype, np.dtype) and pd.api.types.is_float_dtype(dtype):",
+            "            col = pd.Series(np.full(group_count, np.nan, dtype=dtype), name=out_name)",
+            "        else:",
+            "            col = pd.Series(pd.array([pd.NA] * group_count, dtype=dtype), name=out_name)",
+            "        mask = names.eq(key_val)",
+            "        target = codes.loc[mask].astype('int64').to_list()",
+            "        if target:",
+            "            col.iloc[target] = values.loc[mask].array",
+            "        result[out_name] = col.array",
+            "    result.columns = pd.Index(list(result.columns), dtype='object', tupleize_cols=False)",
+            "    return result.reset_index(drop=True)",
+        ],
+    )
+
+
+def _add_compact_read_lookup_helper(script: GeneratedScript, file_format: str) -> None:
+    script.add_import("import pandas as pd")
+    if file_format in {"csv", "tsv"}:
+        sep = "\\t" if file_format == "tsv" else ","
+        body = [
+            "    try:",
+            "        try:",
+            f"            frame = pd.read_csv(path, sep='{sep}', encoding='utf-8', dtype_backend='numpy_nullable')",
+            "        except pd.errors.EmptyDataError:",
+            "            frame = pd.DataFrame()",
+            "    except (OSError, ValueError) as error:",
+            '        raise ValueError(f"Couldn\'t read the lookup file {path!r}: {error}") from error',
+            "    return frame.reset_index(drop=True)",
+        ]
+    elif file_format == "parquet":
+        body = [
+            "    import pyarrow as pa",
+            "    import pyarrow.parquet as pq",
+            "    nullable = {",
+            "        pa.bool_(): pd.BooleanDtype(),",
+            "        pa.string(): pd.StringDtype(),",
+            "        pa.large_string(): pd.StringDtype(),",
+            "    }",
+            "    for bits in (8, 16, 32, 64):",
+            "        nullable[getattr(pa, f'int{bits}')()] = getattr(pd, f'Int{bits}Dtype')()",
+            "        nullable[getattr(pa, f'uint{bits}')()] = getattr(pd, f'UInt{bits}Dtype')()",
+            "    def mapper(arrow_type):",
+            '        """Keep Parquet floats, decimals, and dates Arrow-backed."""',
+            "        if pa.types.is_floating(arrow_type) or pa.types.is_decimal(arrow_type):",
+            "            return pd.ArrowDtype(arrow_type)",
+            "        if pa.types.is_date(arrow_type):",
+            "            return pd.ArrowDtype(arrow_type)",
+            "        return nullable.get(arrow_type)",
+            "    try:",
+            "        frame = pq.read_table(path).to_pandas(types_mapper=mapper)",
+            "        if any(name is not None for name in frame.index.names):",
+            "            frame = frame.reset_index()",
+            "    except (OSError, ValueError) as error:",
+            '        raise ValueError(f"Couldn\'t read the lookup file {path!r}: {error}") from error',
+            "    return frame.reset_index(drop=True)",
+        ]
+    else:
+        body = [
+            "    try:",
+            "        frame = pd.read_json(path, lines=True, dtype_backend='numpy_nullable')",
+            "    except (OSError, ValueError) as error:",
+            '        raise ValueError(f"Couldn\'t read the lookup file {path!r}: {error}") from error',
+            "    return frame.reset_index(drop=True)",
+        ]
+    script.add_helper(
+        "read_lookup",
+        [
+            "def read_lookup(path):",
+            '    """Read a lookup file with nullable Pandas dtypes."""',
+            *body,
+        ],
+    )
+
+
+def _add_compact_lookup_columns_helper(script: GeneratedScript) -> None:
+    script.add_import("import numpy as np")
+    script.add_import("import pandas as pd")
+    script.add_helper(
+        "lookup_columns",
+        [
+            "def lookup_columns(df, lookup, keys, outputs):",
+            '    """Append columns matched by exact unique lookup keys while preserving row order."""',
+            "    def fold(name):",
+            '        """Fold ASCII case and German sharp s for collision checks."""',
+            "        return ''.join(",
+            "            chr(ord(c) + 32) if 'A' <= c <= 'Z' else 'ss' if c in {'ß', 'ẞ'} else c for c in name",
+            "        )",
+            "    def col_kind(series):",
+            '        """Classify a Pandas Series into its lookup semantic type."""',
+            "        dt = series.dtype",
+            "        arrow = getattr(dt, 'pyarrow_dtype', None)",
+            "        if arrow is not None:",
+            "            import pyarrow as pa",
+            "            if pa.types.is_struct(arrow): return 'struct'",
+            "            if pa.types.is_list(arrow) or pa.types.is_large_list(arrow): return 'list'",
+            "            if pa.types.is_date(arrow): return 'date'",
+            "            if pa.types.is_timestamp(arrow): return 'datetime'",
+            "            if pa.types.is_duration(arrow): return 'duration'",
+            "            if pa.types.is_decimal(arrow): return 'decimal'",
+            "        if dt == object:",
+            "            inferred = pd.api.types.infer_dtype(series, skipna=True)",
+            "            if inferred in {'string', 'unicode'}: return 'string'",
+            "            if inferred == 'boolean': return 'boolean'",
+            "            if inferred == 'integer': return 'integer'",
+            "            if inferred in {'floating', 'mixed-integer-float'}: return 'float'",
+            "            if inferred == 'date': return 'date'",
+            "            sample = series.dropna()",
+            "            if len(sample) and isinstance(sample.iloc[0], dict): return 'struct'",
+            "            if len(sample) and isinstance(sample.iloc[0], (list, np.ndarray)): return 'list'",
+            "            return 'unknown'",
+            "        if pd.api.types.is_bool_dtype(dt): return 'boolean'",
+            "        if pd.api.types.is_integer_dtype(dt): return 'integer'",
+            "        if pd.api.types.is_float_dtype(dt): return 'float'",
+            "        if pd.api.types.is_datetime64_any_dtype(dt): return 'datetime'",
+            "        if pd.api.types.is_timedelta64_dtype(dt): return 'duration'",
+            "        if pd.api.types.is_string_dtype(dt): return 'string'",
+            "        return 'unknown'",
+            "    def spell(v):",
+            '        """Format a duplicate key scalar identically to live lookup errors."""',
+            "        if isinstance(v, bool): return 'true' if v else 'false'",
+            "        if isinstance(v, str):",
+            "            return '\"' + v.replace('\\\\', '\\\\\\\\').replace('\"', '\\\\\"') + '\"'",
+            "        return str(v)",
+            "    label = {'string': 'text', 'boolean': 'Boolean'}",
+            "    copyable = {'string', 'integer', 'float', 'decimal', 'boolean', 'date', 'datetime', 'duration'}",
+            "    lookup_names = [str(name) for name in lookup.columns]",
+            "    for needed in [*(rk for _, rk in keys), *(lo for lo, _ in outputs)]:",
+            "        if needed not in lookup_names:",
+            "            raise ValueError(f'The lookup file has no column named {needed!r}.')",
+            "        if lookup_names.count(needed) > 1:",
+            "            raise ValueError(f'The lookup file has more than one column named {needed!r}.')",
+            "    for lo, _ in outputs:",
+            "        kind = col_kind(lookup.iloc[:, lookup_names.index(lo)])",
+            "        if kind not in copyable:",
+            '            raise ValueError(f"Lookup column {lo!r} holds {kind} values, which can\'t be added.")',
+            "    taken = {fold(str(name)): str(name) for name in df.columns}",
+            "    for _, new_col in outputs:",
+            "        key = fold(new_col)",
+            "        if key in taken:",
+            "            raise ValueError(",
+            "                f'Look up columns would add {new_col!r}, '",
+            "                f'but the data already has a column named {taken[key]!r}.'",
+            "            )",
+            "        taken[key] = new_col",
+            "    key_kinds = []",
+            "    for left_col, right_col in keys:",
+            "        lk, rk = col_kind(df[left_col]), col_kind(lookup.iloc[:, lookup_names.index(right_col)])",
+            "        if lk != rk:",
+            "            raise ValueError(",
+            '                f"Can\'t match {left_col!r} ({label.get(lk, lk)}) "',
+            '                f"with lookup column {right_col!r} ({label.get(rk, rk)}). "',
+            "                'Key columns must have the same type.'",
+            "            )",
+            "        key_kinds.append(rk)",
+            "    def norm_part(series, kind):",
+            '        """Normalize one key column to Python scalars for exact dict matching."""',
+            "        vals = series.to_numpy(dtype=object, na_value=None)",
+            "        present = ~np.asarray(series.isna(), dtype=bool)",
+            "        if kind == 'integer':",
+            "            return [int(v) if ok else None for v, ok in zip(vals, present)]",
+            "        if kind == 'boolean':",
+            "            return [bool(v) if ok else None for v, ok in zip(vals, present)]",
+            "        return [v if ok else None for v, ok in zip(vals, present)]",
+            "    right_parts = [",
+            "        norm_part(lookup.iloc[:, lookup_names.index(rk)], k) for (_, rk), k in zip(keys, key_kinds)",
+            "    ]",
+            "    index = {}",
+            "    for row_idx, row_key in enumerate(zip(*right_parts)):",
+            "        if any(v is None for v in row_key):",
+            "            continue",
+            "        if row_key in index:",
+            "            parts = ' and '.join(f'{rk} = {spell(v)}' for (_, rk), v in zip(keys, row_key))",
+            "            raise ValueError(",
+            "                f'The lookup file has more than one row where {parts}. '",
+            "                'Each key must match at most one row.'",
+            "            )",
+            "        index[row_key] = row_idx",
+            "    left_parts = [norm_part(df[lk], k) for (lk, _), k in zip(keys, key_kinds)]",
+            "    matched_gen = (",
+            "        -1 if any(v is None for v in rk) else index.get(rk, -1) for rk in zip(*left_parts)",
+            "    )",
+            "    positions = np.fromiter(matched_gen, dtype=np.int64, count=len(df))",
+            "    matched = positions >= 0",
+            "    added = []",
+            "    for lo, new_col in outputs:",
+            "        series = lookup.iloc[:, lookup_names.index(lo)]",
+            "        dt = series.dtype",
+            "        if isinstance(dt, np.dtype) and dt.kind == 'O':",
+            "            vals = np.full(len(df), None, dtype=object)",
+            "            vals[matched] = series.to_numpy()[positions[matched]]",
+            "            added.append(pd.Series(vals, index=df.index, dtype=object, name=new_col))",
+            "            continue",
+            "        arr = series.array",
+            "        if isinstance(dt, np.dtype) and dt.kind in 'biuf':",
+            "            data, mask = series.to_numpy(), np.zeros(len(series), dtype=bool)",
+            "            if dt.kind == 'b':",
+            "                arr = pd.arrays.BooleanArray(data, mask)",
+            "            elif dt.kind == 'f':",
+            "                arr = pd.arrays.FloatingArray(",
+            "                    data.astype(np.float64 if dt.itemsize > 4 else np.float32), mask",
+            "                )",
+            "            else:",
+            "                arr = pd.arrays.IntegerArray(data, mask)",
+            "        added.append(pd.Series(arr.take(positions, allow_fill=True), index=df.index, name=new_col))",
+            "    return pd.concat([df, *added], axis=1)",
+        ],
     )
 
 

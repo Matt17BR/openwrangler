@@ -42,7 +42,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "dropColumns": 9,
     "renameColumn": 11,
     "cloneColumn": 11,
-    "castColumn": 112,
+    "castColumn": 12,
     "formula": 12,
     "conditionalColumn": 18,
     "textLength": 12,
@@ -58,14 +58,14 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "lowerText": 12,
     "upperText": 12,
     "denseRank": 16,
-    "minMaxScale": 64,
+    "minMaxScale": 28,
     "roundNumber": 21,
     "floorNumber": 13,
     "ceilNumber": 13,
     "formatDatetime": 13,
     "pivotLonger": 44,
-    "pivotWider": 724,
-    "lookupColumns": 328,
+    "pivotWider": 66,
+    "lookupColumns": 152,
     "groupBy": 72,
     "byExample": 16,
     "customCode": 52,
@@ -518,5 +518,113 @@ def test_generated_pandas_code_omits_defensive_preamble_and_reuses_across_numeri
         clean_data = _compile_fn(code)
         reused = clean_data(pd.DataFrame({"revenue": pd.Series([10, 20], dtype="int64")}))
         assert reused["projected_revenue"].to_list() == pytest.approx([11.5, 23.0])
+    finally:
+        engine.close()
+
+
+def test_compact_pandas_lookup_rejects_duplicate_and_non_copyable_columns(tmp_path: Path) -> None:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    engine = PandasEngine()
+    try:
+        bin_path = tmp_path / "bin.parquet"
+        pq.write_table(
+            pa.table([pa.array([1]), pa.array([b"xy"])], names=["id", "raw"]),
+            bin_path,
+        )
+        src = pd.DataFrame({"id": pd.Series([1, 2], dtype="Int64")})
+        schema = engine.schema(src)
+        lineage = source_lineage(schema)
+        step = bind_step(
+            validate_step(
+                {
+                    "id": "l1",
+                    "kind": "lookupColumns",
+                    "params": {
+                        "file": {"path": str(bin_path), "format": "parquet"},
+                        "keys": [{"column": lineage[0], "lookupColumn": "id"}],
+                        "columns": [{"lookupColumn": "raw", "newColumn": "raw"}],
+                    },
+                }
+            ),
+            schema,
+            lineage,
+        )
+        code = engine.compile_plan([step])
+        clean_data = _compile_fn(code)
+        with pytest.raises(ValueError, match="can't be added"):
+            clean_data(src)
+        # Verify duplicate lookup column names are rejected even when a reader yields them.
+        dup_path = tmp_path / "dup.parquet"
+        pq.write_table(
+            pa.table([pa.array([1]), pa.array(["a"]), pa.array(["b"])], names=["id", "val", "val"]), dup_path
+        )
+        dup_step = bind_step(
+            validate_step(
+                {
+                    "id": "l2",
+                    "kind": "lookupColumns",
+                    "params": {
+                        "file": {"path": str(dup_path), "format": "parquet"},
+                        "keys": [{"column": lineage[0], "lookupColumn": "id"}],
+                        "columns": [{"lookupColumn": "val", "newColumn": "val"}],
+                    },
+                }
+            ),
+            schema,
+            lineage,
+        )
+        dup_code = engine.compile_plan([dup_step]).replace(
+            "lookup = read_lookup(",
+            "lookup = __dup_df # ",
+        )
+        ns: dict[str, Any] = {"__dup_df": pd.DataFrame([[1, "a", "b"]], columns=pd.Index(["id", "val", "val"]))}
+        exec(dup_code, ns, ns)
+        with pytest.raises(ValueError, match="more than one column named 'val'"):
+            ns["clean_data"](src)
+    finally:
+        engine.close()
+
+
+def test_compact_pandas_pivot_wider_excludes_internal_row_id_column() -> None:
+    from openwrangler_runtime.engines.base import INTERNAL_ROW_ID_PREFIX, typed_selection_value
+
+    engine = PandasEngine()
+    try:
+        src = pd.DataFrame(
+            {
+                "grp": pd.Series(["a", "a"], dtype="string"),
+                "key": pd.Series(["x", "y"], dtype="string"),
+                "val": pd.Series([1, 2], dtype="Int64"),
+            }
+        )
+        schema = engine.schema(src)
+        lineage = source_lineage(schema)
+        step = bind_step(
+            validate_step(
+                {
+                    "id": "p1",
+                    "kind": "pivotWider",
+                    "params": {
+                        "namesFrom": lineage[1],
+                        "valuesFrom": lineage[2],
+                        "outputs": [
+                            {"key": typed_selection_value("x", "string"), "name": "x_out"},
+                            {"key": typed_selection_value("y", "string"), "name": "y_out"},
+                        ],
+                    },
+                }
+            ),
+            schema,
+            lineage,
+        )
+        assert step.get("_owCompactPivot") is True
+        clean_data = _compile_fn(engine.compile_plan([step]))
+        with_internal = src.assign(**{f"{INTERNAL_ROW_ID_PREFIX}0": [10, 20]})
+        result = clean_data(with_internal)
+        assert list(result.columns) == ["grp", "x_out", "y_out"]
+        assert result["x_out"].to_list() == [1]
+        assert result["y_out"].to_list() == [2]
     finally:
         engine.close()
