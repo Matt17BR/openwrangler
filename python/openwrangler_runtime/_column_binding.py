@@ -753,6 +753,52 @@ def _bind_step_body(
             checked_pivot_wider_column_count(len(context.columns), len(outputs))
         except ValueError as error:
             raise ColumnBindingError(str(error)) from error
+        plain_id_raws = {
+            "string",
+            "str",
+            "int8",
+            "int16",
+            "int32",
+            "int64",
+            "uint8",
+            "uint16",
+            "uint32",
+            "uint64",
+            "Int8",
+            "Int16",
+            "Int32",
+            "Int64",
+            "UInt8",
+            "UInt16",
+            "UInt32",
+            "UInt64",
+            "float32",
+            "float64",
+            "Float32",
+            "Float64",
+            "bool",
+            "boolean",
+            "category",
+        }
+        names_id = str(params["namesFrom"]["id"])
+        values_id = str(params["valuesFrom"]["id"])
+        names_col = next((c for c in context.columns if c.identifier == names_id), None)
+        values_col = next((c for c in context.columns if c.identifier == values_id), None)
+        id_cols = [c for c in context.columns if c.identifier not in {names_id, values_id}]
+        if (
+            not context.duplicate_names
+            and names_col is not None
+            and values_col is not None
+            and all(c.native_raw_type and isinstance(c.name, str) for c in context.columns)
+            and names_col.semantic_type == "string"
+            and names_col.raw_type in {"string", "str", "object", "category"}
+            and all(c.raw_type in plain_id_raws for c in id_cols)
+            and values_col.raw_type != "object"
+            and not values_col.raw_type.startswith(("Sparse", "extension<"))
+            and not values_col.raw_type.endswith("[pyarrow]")
+            and "dictionary" not in values_col.raw_type
+        ):
+            bound["_owCompactPivot"] = True
         return bound
 
     if kind == "groupBy":
