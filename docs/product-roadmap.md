@@ -38,12 +38,12 @@ the later corrections do not change the displayed public screenshot states.
 The [operation support guide](feature-parity.md#cleaning-operations) records the engine-specific scope of
 Explode List and Extract Struct Fields.
 
-The [R viewing-performance investigation](https://github.com/Matt17BR/openwrangler/issues/1622) for
-[Open Wrangler 2.7](https://github.com/Matt17BR/openwrangler/milestone/18) delivered measured improvements to shared
-filtering, sorting and text profiles while retaining exact native semantics. Headers and drawers keep one complete
-summary; the measured extra reductions did not establish a net benefit from partial results. The
-[architecture decision](architecture.md#viewing-and-profiling) records the retained owners and costs.
-These changes are unreleased.
+The [R viewing-performance investigation](https://github.com/Matt17BR/openwrangler/issues/1622) shipped in
+[Open Wrangler 2.7.0](https://github.com/Matt17BR/openwrangler/releases/tag/v2.7.0) on 14 December 2026 alongside
+**Look up columns**, **Go to row**, **Find** and **Replace**, DuckDB relation editing, and cross-engine performance
+improvements. Headers and drawers keep one complete summary; the measured extra reductions did not establish a net
+benefit from partial results. The [architecture decision](architecture.md#viewing-and-profiling) records the retained
+owners and costs.
 
 ## Released-product comparison
 
@@ -70,8 +70,15 @@ The corrections, wide and narrow workflow checks, keyboard/accessibility checks 
 [#1574](https://github.com/Matt17BR/openwrangler/pull/1574), completing the selected design issue. The issue retains the
 observations and tradeoffs; it does not require another redesign or duplicate capture.
 
-A materially different [future visual direction](https://github.com/Matt17BR/openwrangler/milestone/17) remains
-unselected. The implemented improvements do not establish that direction or authorize a major-version bump.
+The v2.8 workbench redesign ([issue #1830](https://github.com/Matt17BR/openwrangler/issues/1830), implemented in
+[PR #1859](https://github.com/Matt17BR/openwrangler/pull/1859)) built on that foundation with a collapsible Schema Rail
+(column search, type badges, completeness bars, and `+NEW` / `MOD` / `DEL` draft change badges), 3px inline
+completeness bars, fitted density curves on numeric histograms, a vertical resize handle expanding categorical top
+values from 2 to 5 rows, subtle inline value bars for selected numeric columns, an actionable **Column profiles**
+inspector with **Linear** / **Log** scale toggles, median and mean reference markers, and one-click **Quick
+transforms**, plus the **Floating Draft Action Dock** (`Apply step`, `Edit draft`, `Discard`). Ongoing structural
+simplification across TypeScript, Python, R, tests, and CI is tracked in
+[issue #1829](https://github.com/Matt17BR/openwrangler/issues/1829).
 
 ## Feature proposals
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import type {
   ColumnFilter,
   ColumnSchema,
@@ -93,6 +93,7 @@ interface DataGridProps {
   profilesDisabledReason?: string;
   profileValueMode?: ProfileValueMode;
   hasFloatingDraftDock?: boolean;
+  floatingOverlay?: ReactNode;
   suppressColumnChangesBanner?: boolean;
   onProfileValueModeChange?(mode: ProfileValueMode): void;
   sortRules?: SortRule[];
@@ -170,6 +171,7 @@ export function DataGrid({
   profilesDisabledReason = "Column profiles are unavailable for this dataframe.",
   profileValueMode = "count",
   hasFloatingDraftDock = false,
+  floatingOverlay,
   suppressColumnChangesBanner = false,
   onProfileValueModeChange,
   sortRules = metadata.filterModel.sort,
@@ -1189,215 +1191,218 @@ export function DataGrid({
 
       {!suppressColumnChangesBanner && <GridColumnChangesBanner diffPresentation={diffPresentation} />}
 
-      <div className="tableScroller" ref={scrollerRef} data-testid="data-grid-scroller">
-        <table
-          role="grid"
-          className={narrowHeaderStats ? "narrowHeaderStats" : undefined}
-          style={{
-            width: rowHeaderWidth + totalColumnWidth,
-            minWidth: rowHeaderWidth + totalColumnWidth,
-            userSelect: "none",
-            WebkitUserSelect: "none"
-          }}
-          aria-busy={busy || projecting}
-          aria-label={`Data grid for ${sourceDisplayLabel(metadata.source)}`}
-          aria-describedby={gridSelectionInstructionsId}
-          aria-multiselectable="true"
-          aria-rowcount={page.totalRows === null ? -1 : page.totalRows + 1}
-          aria-colcount={metadata.schema.length + 1}
-          title={gridSelectionInstructions}
-        >
-          <colgroup>
-            <col style={{ width: rowHeaderWidth }} />
-            {leftSpacerWidth > 0 && <col style={{ width: leftSpacerWidth }} />}
-            {visibleColumns.map((column) => (
-              <col key={column.id} style={{ width: widths[column.position] }} />
-            ))}
-            {rightSpacerWidth > 0 && <col style={{ width: rightSpacerWidth }} />}
-          </colgroup>
-          <thead ref={headerProfilesRef}>
-            <tr>
-              <th
-                className={`rowHeader${hasRowLabels ? " labeledRowHeader" : ""}`}
-                aria-label={rowAxisHeader ? `${rowAxisHeader} row labels` : hasRowLabels ? "Row label" : "Row number"}
-                style={{ width: rowHeaderWidth, maxWidth: rowHeaderWidth }}
-              >
-                {rowAxisHeader ?? (hasRowLabels ? "Row" : "#")}
-                {headerResizeHandle}
-              </th>
-              {leftSpacerWidth > 0 && <th className="virtualSpacer" aria-hidden="true" />}
-              {visibleColumns.map((column) => {
-                const activeSortIndex = sortRules.findIndex((rule) => rule.column === column.name);
-                return (
-                  <GridColumnHeader
-                    key={column.id}
-                    column={column}
-                    ariaColumnIndex={column.position + 2}
-                    width={widths[column.position]}
-                    selected={viewState.selectedColumnId === column.id}
-                    clipboardSelected={gridClipboard.isColumnSelected(column.id)}
-                    clipboardAction={gridClipboard.columnCopyAction(column)}
-                    logicalViewOwner={logicalViewContext}
-                    added={diffPresentation?.addedColumnIds.has(column.id) ?? false}
-                    completeness={completenessForColumn(column.id)}
-                    headerProfile={(filterAvailable) => renderColumnProfile(column, filterAvailable)}
-                    onBeginProfileResize={beginHeaderProfileResize}
-                    viewControlsDisabled={viewControlsDisabled}
-                    viewControlsDisabledReason={viewControlsDisabledReason}
-                    filterControlsDisabled={filterControlsDisabled}
-                    filterControlsDisabledReason={filterControlsDisabledReason}
-                    sortControlsDisabled={sortControlsDisabled}
-                    sortControlsDisabledReason={sortControlsDisabledReason}
-                    viewColumnNameCount={viewColumnNameCounts.get(column.name) ?? 0}
-                    activeSort={activeSortIndex < 0 ? undefined : sortRules[activeSortIndex]}
-                    activeSortIndex={activeSortIndex < 0 ? undefined : activeSortIndex}
-                    sortCount={sortRules.length}
-                    onOpenFilter={(name) => {
-                      reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
-                      onOpenFilter(name);
-                    }}
-                    onSortColumn={onSortColumn}
-                    onClearSortColumn={onClearSortColumn}
-                    onSelect={() => {
-                      reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
-                      gridClipboard.selectColumn(column);
-                    }}
-                    onCopy={() => gridClipboard.copyColumn(column)}
-                    onBeginResize={beginColumnResize}
-                    onResize={(width) =>
-                      reportViewState({
-                        ...viewStateRef.current,
-                        columnWidths: setGridColumnWidth(viewStateRef.current.columnWidths, column.id, width)
-                      })
-                    }
-                  />
-                );
-              })}
-              {rightSpacerWidth > 0 && <th className="virtualSpacer" aria-hidden="true" />}
-            </tr>
-          </thead>
-          <tbody>
-            {topSpacerHeight > 0 && (
-              <tr className="virtualRowSpacer" aria-hidden="true">
-                <td colSpan={renderedColumnCount} style={{ height: topSpacerHeight }} />
-              </tr>
-            )}
-            {visibleRows.map((row) => (
-              <tr key={row.id} aria-rowindex={row.rowNumber + 2} style={{ height: gridRowHeight }}>
-                <td
+      <div className="dataGridViewport">
+        <div className="tableScroller" ref={scrollerRef} data-testid="data-grid-scroller">
+          <table
+            role="grid"
+            className={narrowHeaderStats ? "narrowHeaderStats" : undefined}
+            style={{
+              width: rowHeaderWidth + totalColumnWidth,
+              minWidth: rowHeaderWidth + totalColumnWidth,
+              userSelect: "none",
+              WebkitUserSelect: "none"
+            }}
+            aria-busy={busy || projecting}
+            aria-label={`Data grid for ${sourceDisplayLabel(metadata.source)}`}
+            aria-describedby={gridSelectionInstructionsId}
+            aria-multiselectable="true"
+            aria-rowcount={page.totalRows === null ? -1 : page.totalRows + 1}
+            aria-colcount={metadata.schema.length + 1}
+            title={gridSelectionInstructions}
+          >
+            <colgroup>
+              <col style={{ width: rowHeaderWidth }} />
+              {leftSpacerWidth > 0 && <col style={{ width: leftSpacerWidth }} />}
+              {visibleColumns.map((column) => (
+                <col key={column.id} style={{ width: widths[column.position] }} />
+              ))}
+              {rightSpacerWidth > 0 && <col style={{ width: rightSpacerWidth }} />}
+            </colgroup>
+            <thead ref={headerProfilesRef}>
+              <tr>
+                <th
                   className={`rowHeader${hasRowLabels ? " labeledRowHeader" : ""}`}
-                  role="rowheader"
-                  aria-colindex={1}
-                  aria-label={
-                    row.rowLabel === undefined
-                      ? `Row ${row.rowNumber + 1}`
-                      : `Row ${row.rowNumber + 1}, ${rowAxisHeader ?? "label"} ${row.rowLabel}`
-                  }
-                  title={
-                    row.rowLabel === undefined
-                      ? `Row ${row.rowNumber + 1}`
-                      : `${row.rowLabel} (row ${row.rowNumber + 1})`
-                  }
+                  aria-label={rowAxisHeader ? `${rowAxisHeader} row labels` : hasRowLabels ? "Row label" : "Row number"}
                   style={{ width: rowHeaderWidth, maxWidth: rowHeaderWidth }}
                 >
-                  <span className="rowHeaderText">{row.rowLabel ?? row.rowNumber + 1}</span>
-                </td>
-                {leftSpacerWidth > 0 && <td className="virtualSpacer" aria-hidden="true" />}
+                  {rowAxisHeader ?? (hasRowLabels ? "Row" : "#")}
+                  {headerResizeHandle}
+                </th>
+                {leftSpacerWidth > 0 && <th className="virtualSpacer" aria-hidden="true" />}
                 {visibleColumns.map((column) => {
-                  const localColumnPosition = pageColumnPositionById.get(column.id);
-                  const cell = localColumnPosition === undefined ? undefined : row.values[localColumnPosition];
-                  const cellUnavailable = localColumnPosition === undefined;
-                  const clipboardSelected = gridClipboard.isSelected({
-                    row: row.rowNumber,
-                    column: column.position
-                  });
-                  const clipboardMenuSelection = gridClipboard.isColumnSelected(column.id)
-                    ? "column"
-                    : gridClipboard.isRangeSelected({
-                          row: row.rowNumber,
-                          column: column.position
-                        })
-                      ? "range"
-                      : undefined;
-                  const findCurrent =
-                    findHighlight?.current?.row === row.rowNumber && findHighlight.current.columnId === column.id;
-                  const findMatch =
-                    findCurrent ||
-                    (findHighlight !== undefined &&
-                      cell !== undefined &&
-                      (findHighlight.columnId === undefined || findHighlight.columnId === column.id) &&
-                      cellMatchesFind(cell, column.type, findHighlight));
-                  const diffCell = diffPresentation?.cell(row.id, column.id);
-                  const cellMenuOpen =
-                    cellFilterMenuTarget?.row === row.rowNumber && cellFilterMenuTarget.columnId === column.id;
-                  const cellMenuOpensAbove =
-                    row.rowNumber >=
-                    viewport.firstVisibleRow + Math.max(2, Math.floor(viewport.height / gridRowHeight) - 4);
-                  const inlineBarRatio =
-                    selectedNumericRange &&
-                    selectedNumericRange.columnId === column.id &&
-                    cell?.kind === "number" &&
-                    typeof cell.raw === "number" &&
-                    Number.isFinite(cell.raw)
-                      ? Math.max(
-                          0.02,
-                          Math.min(
-                            1,
-                            (cell.raw - selectedNumericRange.min) /
-                              (selectedNumericRange.max - selectedNumericRange.min)
-                          )
-                        )
-                      : undefined;
+                  const activeSortIndex = sortRules.findIndex((rule) => rule.column === column.name);
                   return (
-                    <GridDataCell
-                      key={`${row.id}-${column.id}`}
-                      rowId={row.id}
-                      rowNumber={row.rowNumber}
+                    <GridColumnHeader
+                      key={column.id}
                       column={column}
-                      cell={cell}
-                      cellUnavailable={cellUnavailable}
-                      selectedColumn={viewState.selectedColumnId === column.id}
-                      inlineBarRatio={inlineBarRatio}
-                      clipboardSelected={clipboardSelected}
-                      clipboardMenuSelection={clipboardMenuSelection}
-                      findCurrent={findCurrent}
-                      findMatch={findMatch}
-                      changedCell={diffCell?.state === "changed"}
-                      addedColumn={diffPresentation?.addedColumnIds.has(column.id) ?? false}
-                      diffAccessibilityLabel={diffCell?.accessibilityLabel}
-                      rovingTabIndex={rovingRow === row.rowNumber && rovingColumn === column.position}
-                      viewColumnNameCount={viewColumnNameCounts.get(column.name) ?? 0}
+                      ariaColumnIndex={column.position + 2}
+                      width={widths[column.position]}
+                      selected={viewState.selectedColumnId === column.id}
+                      clipboardSelected={gridClipboard.isColumnSelected(column.id)}
+                      clipboardAction={gridClipboard.columnCopyAction(column)}
+                      logicalViewOwner={logicalViewContext}
+                      added={diffPresentation?.addedColumnIds.has(column.id) ?? false}
+                      completeness={completenessForColumn(column.id)}
+                      headerProfile={(filterAvailable) => renderColumnProfile(column, filterAvailable)}
+                      onBeginProfileResize={beginHeaderProfileResize}
                       viewControlsDisabled={viewControlsDisabled}
                       viewControlsDisabledReason={viewControlsDisabledReason}
                       filterControlsDisabled={filterControlsDisabled}
                       filterControlsDisabledReason={filterControlsDisabledReason}
-                      projecting={projecting}
-                      cellMenuOpen={cellMenuOpen}
-                      cellMenuOpensAbove={cellMenuOpensAbove}
-                      focusedCell={focusedCell}
-                      gridClipboard={gridClipboard}
-                      cellActionMenu={cellActionMenu}
-                      onApplyCellFilter={onApplyCellFilter}
-                      onCellFocus={handleCellFocus}
-                      onCellPointerDown={handleCellPointerDown}
-                      onCellKeyDown={handleCellKeyDown}
-                      onSelectColumnId={(columnId) =>
-                        reportViewState({ ...viewStateRef.current, selectedColumnId: columnId })
+                      sortControlsDisabled={sortControlsDisabled}
+                      sortControlsDisabledReason={sortControlsDisabledReason}
+                      viewColumnNameCount={viewColumnNameCounts.get(column.name) ?? 0}
+                      activeSort={activeSortIndex < 0 ? undefined : sortRules[activeSortIndex]}
+                      activeSortIndex={activeSortIndex < 0 ? undefined : activeSortIndex}
+                      sortCount={sortRules.length}
+                      onOpenFilter={(name) => {
+                        reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
+                        onOpenFilter(name);
+                      }}
+                      onSortColumn={onSortColumn}
+                      onClearSortColumn={onClearSortColumn}
+                      onSelect={() => {
+                        reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
+                        gridClipboard.selectColumn(column);
+                      }}
+                      onCopy={() => gridClipboard.copyColumn(column)}
+                      onBeginResize={beginColumnResize}
+                      onResize={(width) =>
+                        reportViewState({
+                          ...viewStateRef.current,
+                          columnWidths: setGridColumnWidth(viewStateRef.current.columnWidths, column.id, width)
+                        })
                       }
-                      onSetFocusedCell={setFocusedCell}
                     />
                   );
                 })}
-                {rightSpacerWidth > 0 && <td className="virtualSpacer" aria-hidden="true" />}
+                {rightSpacerWidth > 0 && <th className="virtualSpacer" aria-hidden="true" />}
               </tr>
-            ))}
-            {bottomSpacerHeight > 0 && (
-              <tr className="virtualRowSpacer" aria-hidden="true">
-                <td colSpan={renderedColumnCount} style={{ height: bottomSpacerHeight }} />
-              </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {topSpacerHeight > 0 && (
+                <tr className="virtualRowSpacer" aria-hidden="true">
+                  <td colSpan={renderedColumnCount} style={{ height: topSpacerHeight }} />
+                </tr>
+              )}
+              {visibleRows.map((row) => (
+                <tr key={row.id} aria-rowindex={row.rowNumber + 2} style={{ height: gridRowHeight }}>
+                  <td
+                    className={`rowHeader${hasRowLabels ? " labeledRowHeader" : ""}`}
+                    role="rowheader"
+                    aria-colindex={1}
+                    aria-label={
+                      row.rowLabel === undefined
+                        ? `Row ${row.rowNumber + 1}`
+                        : `Row ${row.rowNumber + 1}, ${rowAxisHeader ?? "label"} ${row.rowLabel}`
+                    }
+                    title={
+                      row.rowLabel === undefined
+                        ? `Row ${row.rowNumber + 1}`
+                        : `${row.rowLabel} (row ${row.rowNumber + 1})`
+                    }
+                    style={{ width: rowHeaderWidth, maxWidth: rowHeaderWidth }}
+                  >
+                    <span className="rowHeaderText">{row.rowLabel ?? row.rowNumber + 1}</span>
+                  </td>
+                  {leftSpacerWidth > 0 && <td className="virtualSpacer" aria-hidden="true" />}
+                  {visibleColumns.map((column) => {
+                    const localColumnPosition = pageColumnPositionById.get(column.id);
+                    const cell = localColumnPosition === undefined ? undefined : row.values[localColumnPosition];
+                    const cellUnavailable = localColumnPosition === undefined;
+                    const clipboardSelected = gridClipboard.isSelected({
+                      row: row.rowNumber,
+                      column: column.position
+                    });
+                    const clipboardMenuSelection = gridClipboard.isColumnSelected(column.id)
+                      ? "column"
+                      : gridClipboard.isRangeSelected({
+                            row: row.rowNumber,
+                            column: column.position
+                          })
+                        ? "range"
+                        : undefined;
+                    const findCurrent =
+                      findHighlight?.current?.row === row.rowNumber && findHighlight.current.columnId === column.id;
+                    const findMatch =
+                      findCurrent ||
+                      (findHighlight !== undefined &&
+                        cell !== undefined &&
+                        (findHighlight.columnId === undefined || findHighlight.columnId === column.id) &&
+                        cellMatchesFind(cell, column.type, findHighlight));
+                    const diffCell = diffPresentation?.cell(row.id, column.id);
+                    const cellMenuOpen =
+                      cellFilterMenuTarget?.row === row.rowNumber && cellFilterMenuTarget.columnId === column.id;
+                    const cellMenuOpensAbove =
+                      row.rowNumber >=
+                      viewport.firstVisibleRow + Math.max(2, Math.floor(viewport.height / gridRowHeight) - 4);
+                    const inlineBarRatio =
+                      selectedNumericRange &&
+                      selectedNumericRange.columnId === column.id &&
+                      cell?.kind === "number" &&
+                      typeof cell.raw === "number" &&
+                      Number.isFinite(cell.raw)
+                        ? Math.max(
+                            0.02,
+                            Math.min(
+                              1,
+                              (cell.raw - selectedNumericRange.min) /
+                                (selectedNumericRange.max - selectedNumericRange.min)
+                            )
+                          )
+                        : undefined;
+                    return (
+                      <GridDataCell
+                        key={`${row.id}-${column.id}`}
+                        rowId={row.id}
+                        rowNumber={row.rowNumber}
+                        column={column}
+                        cell={cell}
+                        cellUnavailable={cellUnavailable}
+                        selectedColumn={viewState.selectedColumnId === column.id}
+                        inlineBarRatio={inlineBarRatio}
+                        clipboardSelected={clipboardSelected}
+                        clipboardMenuSelection={clipboardMenuSelection}
+                        findCurrent={findCurrent}
+                        findMatch={findMatch}
+                        changedCell={diffCell?.state === "changed"}
+                        addedColumn={diffPresentation?.addedColumnIds.has(column.id) ?? false}
+                        diffAccessibilityLabel={diffCell?.accessibilityLabel}
+                        rovingTabIndex={rovingRow === row.rowNumber && rovingColumn === column.position}
+                        viewColumnNameCount={viewColumnNameCounts.get(column.name) ?? 0}
+                        viewControlsDisabled={viewControlsDisabled}
+                        viewControlsDisabledReason={viewControlsDisabledReason}
+                        filterControlsDisabled={filterControlsDisabled}
+                        filterControlsDisabledReason={filterControlsDisabledReason}
+                        projecting={projecting}
+                        cellMenuOpen={cellMenuOpen}
+                        cellMenuOpensAbove={cellMenuOpensAbove}
+                        focusedCell={focusedCell}
+                        gridClipboard={gridClipboard}
+                        cellActionMenu={cellActionMenu}
+                        onApplyCellFilter={onApplyCellFilter}
+                        onCellFocus={handleCellFocus}
+                        onCellPointerDown={handleCellPointerDown}
+                        onCellKeyDown={handleCellKeyDown}
+                        onSelectColumnId={(columnId) =>
+                          reportViewState({ ...viewStateRef.current, selectedColumnId: columnId })
+                        }
+                        onSetFocusedCell={setFocusedCell}
+                      />
+                    );
+                  })}
+                  {rightSpacerWidth > 0 && <td className="virtualSpacer" aria-hidden="true" />}
+                </tr>
+              ))}
+              {bottomSpacerHeight > 0 && (
+                <tr className="virtualRowSpacer" aria-hidden="true">
+                  <td colSpan={renderedColumnCount} style={{ height: bottomSpacerHeight }} />
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {floatingOverlay}
       </div>
       <GridStatusBar
         page={page}

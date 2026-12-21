@@ -11,6 +11,10 @@ export interface SchemaRailProps {
   onClose: () => void;
 }
 
+export function defaultSchemaRailOpen(viewportWidth: number, sidePanelOpen: boolean): boolean {
+  return viewportWidth >= (sidePanelOpen ? 1340 : 1120);
+}
+
 function SchemaRailComponent({
   metadata,
   summaries,

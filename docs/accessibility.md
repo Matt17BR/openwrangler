@@ -80,7 +80,17 @@ The cell filter menu focuses its first enabled action, or the menu itself when n
 
 Column headers are separate Tab stops. `Enter` or `Space` selects a focused header. Header menus contain the filter
 and sort actions available for that column. A column's **Resize** control accepts `Arrow Left` and `Arrow Right` in
-10-pixel steps, `Home` for the 80-pixel minimum, and `End` for the 640-pixel maximum.
+10-pixel steps, `Home` for the 80-pixel minimum, and `End` for the 640-pixel maximum. Categorical header profiles also
+expose a vertical resize handle (`role="slider"`): press `Arrow Down` and `Arrow Up` to step between 2 and 5 visible top
+values, `Home` for 2 rows, and `End` for 5 rows.
+
+## Schema Rail
+
+The toolbar's **Toggle schema rail** button opens or closes the collapsible Schema Rail beside the grid. It lists every
+column with its type badge, completeness bar, missing percentage, and any active draft change badge (`+NEW`, `MOD`, or
+`DEL`), and includes a live search box to filter wide schemas. At viewports narrower than 1340px, the Schema Rail
+yields automatically when **Column profiles** opens so the grid remains readable; you can still toggle it open
+manually. Selecting a row jumps to and selects that column in the grid.
 
 ## Finding a column
 
@@ -133,6 +143,8 @@ grid cell. A deliberate focus move is preserved.
 
 When filtering is available, a numeric histogram has one keyboard focus target for the complete chart. Its accessible
 name and tooltip identify the current interval, row count, percentage, and whether the upper boundary is included.
+Numeric histograms plot a fitted density curve, and the **Column profiles** inspector adds **Linear** and **Log**
+scale toggles, median and mean reference markers, and one-click **Quick transforms** buttons for the selected column.
 
 | Key                          | Result                            |
 | ---------------------------- | --------------------------------- |
@@ -171,7 +183,10 @@ state:
 
 Inside the webview, the edit-latest and cleaning-undo shortcuts are ignored while focus is in an input, textarea,
 select, or editable content so they do not replace the control's editing behavior. `Escape` closes the highest-priority
-surface in this order: the operation dialog, an applied-step inspection, the profiles drawer, then a draft.
+surface in this order: the operation dialog, an applied-step inspection, the profiles drawer, then a draft. While a
+draft preview is active, the **Floating Draft Action Dock** (`role="region"`, `aria-label="Draft review"`) keeps
+**Apply step**, **Edit draft**, and **Discard** anchored at the bottom of the grid viewport with `Ctrl/Cmd+Enter` and
+`Escape` shortcuts preserved.
 
 If focused **Undo** removes the last applied step, focus moves to **Add step** after the confirmed response. This
 restoration occurs only while that Undo control remains the focus origin and the webview still owns focus.

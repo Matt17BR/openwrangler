@@ -8,9 +8,9 @@ vi.mock("../webviews/vscodeApi", () => ({
   vscode: { postMessage, getState: () => undefined, setState: () => undefined }
 }));
 vi.mock("../webviews/grid/DataGrid", () => ({
-  DataGrid: (props: unknown) => {
+  DataGrid: (props: { floatingOverlay?: React.ReactNode }) => {
     dataGridProps(props);
-    return null;
+    return props.floatingOverlay ?? null;
   }
 }));
 
