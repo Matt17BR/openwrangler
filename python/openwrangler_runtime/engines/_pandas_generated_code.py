@@ -294,9 +294,7 @@ def _assign_new_column(name: str, expr: str, *, positional: bool, name_expr: str
     return f"df[{label}] = {expr}"
 
 
-# ---------------------------------------------------------------------------
 # AST sanitizer for adapting live runtime helpers on exotic paths
-# ---------------------------------------------------------------------------
 
 
 class _LiveHelperSanitizer(ast.NodeTransformer):
@@ -590,9 +588,7 @@ def _add_live_helper(
     script.add_helper(name, list(lines))
 
 
-# ---------------------------------------------------------------------------
 # Step compilation
-# ---------------------------------------------------------------------------
 
 
 def _compile_pandas_step(
@@ -813,9 +809,7 @@ def _string_series_expr(
     return f"string_values({expr})"
 
 
-# ---------------------------------------------------------------------------
 # Sort Rows
-# ---------------------------------------------------------------------------
 
 
 def _can_use_native_sort(rules: Sequence[Mapping[str, Any]], *, positional: bool) -> bool:
@@ -873,9 +867,7 @@ def _compile_sort_rows(
     return lines
 
 
-# ---------------------------------------------------------------------------
 # Filter Rows & Conditional Column
-# ---------------------------------------------------------------------------
 
 
 def _format_typed_literal(
@@ -1324,9 +1316,7 @@ def _compile_conditional_column(
     return lines
 
 
-# ---------------------------------------------------------------------------
 # Fill Missing Values
-# ---------------------------------------------------------------------------
 
 
 def _compile_fill_missing(
@@ -1472,9 +1462,7 @@ def _compile_fill_missing(
     ]
 
 
-# ---------------------------------------------------------------------------
 # Drop / Mark Duplicates
-# ---------------------------------------------------------------------------
 
 
 def _can_use_native_duplicates(cols: Sequence[Mapping[str, Any]] | None, *, positional: bool) -> bool:
@@ -1551,9 +1539,7 @@ def _compile_duplicates(
     return lines
 
 
-# ---------------------------------------------------------------------------
 # Cast Column
-# ---------------------------------------------------------------------------
 
 
 def _compile_cast_column(
@@ -1630,9 +1616,7 @@ def _compile_cast_column(
     return [_assign_in_place(ref, "castColumn", f"cast_values({arg}, {dtype!r})", positional=positional)]
 
 
-# ---------------------------------------------------------------------------
 # Formula
-# ---------------------------------------------------------------------------
 
 
 def _compile_formula(
@@ -1712,9 +1696,7 @@ def _compile_formula(
     ]
 
 
-# ---------------------------------------------------------------------------
 # Text Operations
-# ---------------------------------------------------------------------------
 
 
 def _compile_text_op(
@@ -1856,9 +1838,7 @@ def _compile_extract_regex_group(
     return lines
 
 
-# ---------------------------------------------------------------------------
 # One-Hot Encode & Multi-Label Binarize
-# ---------------------------------------------------------------------------
 
 
 def _compile_one_hot_encode(
@@ -1925,9 +1905,7 @@ def _compile_multi_label_binarize(
     ]
 
 
-# ---------------------------------------------------------------------------
 # Numeric Ops: Dense Rank, Min-Max Scale, Round, Floor, Ceil
-# ---------------------------------------------------------------------------
 
 
 def _compile_dense_rank(
@@ -2063,9 +2041,7 @@ def _compile_round_floor_ceil(
     return [*prefix_lines, _assign_new_column(str(target), expr, positional=positional, name_expr=name_expr)]
 
 
-# ---------------------------------------------------------------------------
 # Format Datetime
-# ---------------------------------------------------------------------------
 
 
 def _compile_format_datetime(
@@ -2100,9 +2076,7 @@ def _compile_format_datetime(
     return [*prefix_lines, _assign_new_column(str(target), expr, positional=positional, name_expr=name_expr)]
 
 
-# ---------------------------------------------------------------------------
 # Pivot Longer, Pivot Wider, Lookup Columns, Replace Matches
-# ---------------------------------------------------------------------------
 
 
 def _compile_pivot_longer(
@@ -2243,9 +2217,7 @@ def _compile_replace_matches(
     return lines
 
 
-# ---------------------------------------------------------------------------
 # Group By
-# ---------------------------------------------------------------------------
 
 
 def _can_use_compact_group_by(
@@ -2359,9 +2331,7 @@ def _compile_group_by(
     ]
 
 
-# ---------------------------------------------------------------------------
 # By Example
-# ---------------------------------------------------------------------------
 
 
 def _compile_by_example(
@@ -2468,9 +2438,7 @@ def _compile_by_example_string(script: GeneratedScript, program: Mapping[str, An
     return f"string_values({expr})"
 
 
-# ---------------------------------------------------------------------------
 # Family Check Helpers (compact, exact across every member of each family)
-# ---------------------------------------------------------------------------
 
 
 def _add_is_null_scalar_helper(script: GeneratedScript) -> None:
@@ -2550,9 +2518,7 @@ def _add_text_key_helper(script: GeneratedScript) -> None:
     )
 
 
-# ---------------------------------------------------------------------------
 # Live-Adapted Helpers (emitted only when needed)
-# ---------------------------------------------------------------------------
 
 
 def _add_decode_dictionary_helper(script: GeneratedScript) -> None:

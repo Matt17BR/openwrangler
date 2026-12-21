@@ -83,7 +83,7 @@ def assert_same_relation(left: Any, right: Any) -> None:
 
 
 def reference_header_stats(engine: DuckDBEngine, frame: Any) -> dict[str, Any]:
-    """Preserve the former two-query dataset-statistics semantics for comparison."""
+    """Compute dataset statistics via two separate queries for comparison against fused results."""
 
     plan = engine.normalize(frame)
     visible = engine._visible_columns(plan)

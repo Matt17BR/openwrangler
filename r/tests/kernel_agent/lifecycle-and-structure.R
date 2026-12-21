@@ -436,7 +436,7 @@ local({
       assert_identical(exported$local$type$ToString(), "timestamp[ns]", "Parquet civil timestamp acquired a timezone")
       assert_identical(exported$utc$type$ToString(), "timestamp[ns, tz=UTC]", "Parquet instant lost UTC semantics")
       bytes <- readBin(precise_path, "raw", file.size(precise_path))
-      # Under #1744, cloning a column does not depend on its family; changing a datetime
+      # Cloning a column does not depend on its family; changing a datetime
       # column's timezone stops steps that depend on that datetime column (verified below).
       writeBin(bytes, precise_path)
       reference <- list(id = "r:c:0", name = "local")
@@ -2287,7 +2287,7 @@ local({
     assign("C_plus_integer64", original_plus, envir = namespace)
     lockBinding("C_plus_integer64", namespace)
   }, add = TRUE)
-  # Under #1744, scalar one-hot code only binds the integer64 routines it actually
+  # Scalar one-hot code only binds the integer64 routines it actually
   # uses (is_na and as_character), not unused addition primitives.
   assert_identical(
     grepl("C_plus_integer64", categorical_scalar_apply$code, fixed = TRUE),

@@ -4462,7 +4462,7 @@ def _duckdb_temporal_output(expression: str, dtype: Any, depth: int = 0) -> str 
         dtype = sqltype(dtype)
     if dtype.id == "timestamp_ns":
         return _duckdb_timestamp_ns_text(expression)
-    # Union fetch discards its member tag. Keep that existing boundary unchanged.
+    # Union fetch discards its member tag.
     if dtype.id not in {"list", "array", "struct", "map"}:
         return None
     children = [(name, child) for name, child in dtype.children if isinstance(child, DuckDBPyType)]

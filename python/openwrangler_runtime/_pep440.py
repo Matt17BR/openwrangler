@@ -297,10 +297,6 @@ class Specifier:
             raise InvalidSpecifier(f"Compatible release requires at least two release segments: {spec!r}")
         self._parsed = parsed
 
-    @property
-    def _allows_prereleases(self) -> bool:
-        return self._parsed is not None and self._parsed.is_prerelease and self.operator != "!="
-
     def _matches_wildcard(self, candidate: Version) -> bool:
         assert self._wildcard_release is not None and self._wildcard_epoch is not None
         if candidate.epoch != self._wildcard_epoch:

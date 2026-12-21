@@ -7,7 +7,7 @@ import type {
   SessionMetadata,
   ValuesResponse
 } from "../shared/protocol";
-import { isViewFilterRemovalTarget, type FilterModel, type ViewFilterRemovalTarget } from "../shared/filterModel";
+import { isViewFilterRemovalTarget, type FilterModel } from "../shared/filterModel";
 import { operationKinds } from "../shared/operationCatalog.generated";
 import { MAX_LOOKUP_FAILURE_MESSAGE_CHARACTERS, type LookupFileState } from "../shared/lookupColumns";
 import {
@@ -30,7 +30,7 @@ import type { ConfirmedFilterState } from "./filters/filterHistory";
 import type { VisibleColumnRange } from "./grid/DataGrid";
 import { isRecord } from "../shared/runtimeGuards";
 
-export type NonSortEditorAction =
+type NonSortEditorAction =
   | "openOperation"
   | "editLatest"
   | "editStep"
@@ -73,18 +73,6 @@ type OtherEditorActionMessage = {
   stepId?: string;
   column?: string;
 };
-
-type ViewFilterRemovalEditorActionMessage = {
-  kind: "editorAction";
-  action: "clearFilterColumn";
-} & ViewFilterRemovalTarget;
-
-export type EditorActionMessage =
-  | ViewSortEditorActionMessage
-  | ViewFilterRemovalEditorActionMessage
-  | StepEditorActionMessage
-  | { kind: "editorAction"; action: "openDatasetSummary"; expectedSessionId: string; expectedRevision: number }
-  | OtherEditorActionMessage;
 
 export interface ViewSortActionTarget {
   column: string;

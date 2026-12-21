@@ -177,7 +177,7 @@ wide_text_length_source <- as.data.frame(
 )
 wide_text_length_before <- unserialize(serialize(wide_text_length_source, NULL, version = 3L))
 assign("text_length_frame", wide_text_length_source, envir = .GlobalEnv)
-# Under #1744, generated R code does not carry Open Wrangler's UI column-budget guard
+# Generated R code does not carry Open Wrangler's UI column-budget guard
 # on single-column transforms; verify the wide source runs cleanly without mutating input.
 eval(parse(text = text_length_rename_apply$code), envir = .GlobalEnv)
 assert_identical(

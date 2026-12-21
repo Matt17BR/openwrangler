@@ -221,7 +221,7 @@ describe("protocol-v4 request validation", () => {
     ).toBe(false);
   });
 
-  it("accepts DuckDB as a first-class file backend", () => {
+  it("accepts DuckDB as a supported file backend", () => {
     expect(
       isOpenWranglerRequest({
         kind: "openSession",

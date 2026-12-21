@@ -218,9 +218,7 @@ run_r_plan <- function(frame, steps, library, fixture_root) {
     last_code <- applied$code
     step_kinds <- c(step_kinds, spec$kind)
   }
-  # Export live result via RDS-free R session inspection? Use temp parquet/csv or grab committed frame via internal?
-  # Even cleaner: run a no-op export or inspect session$committed? Wait: kernel_agent returns committed via session in agent env OR export!
-  # Let's read committed dataframe directly from agent environment's sessions table for exact R object equality!
+  # Read the committed dataframe from the agent's session store for exact R equality.
   sessions_env <- get("sessions", envir = environment(agent$dispatch_json), inherits = FALSE)
   live <- get(sid, envir = sessions_env, inherits = FALSE)$committed$snapshot
   send("closeSession", list(sessionId = sid))

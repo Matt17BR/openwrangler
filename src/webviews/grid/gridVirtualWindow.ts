@@ -61,7 +61,6 @@ export function createGridVirtualWindow({
   const pageColumnPositionById = new Map(page.columnIds.map((columnId, position) => [columnId, position]));
   const leftSpacerWidth = sum(widths.slice(0, visibleColumnRange.start));
   // Profiling excludes overscan and columns covered by the sticky row header.
-  // Trim the already-rendered window using strict, positive intersections.
   let profileStart = visibleColumnRange.start;
   let profilePosition = leftSpacerWidth;
   while (profileStart < visibleColumnRange.end && profilePosition + widths[profileStart] <= viewport.scrollLeft) {

@@ -29,7 +29,7 @@ export function parseFormulaLiteral(raw: string): FormulaLiteral {
     }
     return Number.isSafeInteger(numeric) ? Number(canonical) : canonical;
   }
-  // Preserve the existing binary64 interpretation and JSON integer/scientific class.
+  // Keep binary64 interpretation and JSON integer/scientific formatting.
   return hasUnsafePlainIntegerValue(numeric) ? BigInt(numeric).toString() : numeric;
 }
 

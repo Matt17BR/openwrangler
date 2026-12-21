@@ -1027,7 +1027,7 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
     expect(harness.posted).not.toContainEqual(expect.objectContaining({ kind: "sessionOpened" }));
   });
 
-  it("routes screenshot-evidence drafts through the live panel snapshot", async () => {
+  it("routes draft previews through the live panel snapshot", async () => {
     const draft = {
       id: "screenshot-uppercase",
       kind: "upperText",
