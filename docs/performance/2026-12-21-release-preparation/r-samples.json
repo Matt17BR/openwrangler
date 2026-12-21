@@ -1,0 +1,35 @@
+{
+  "collectionDate": "2026-12-21",
+  "rVersion": "R version 4.5.2 (2025-10-31)",
+  "packages": {
+    "jsonlite": "2.0.0",
+    "rlang": "1.2.0",
+    "arrow": "25.0.1",
+    "data.table": "1.18.2.1",
+    "dplyr": "1.2.1",
+    "collapse": "2.1.7",
+    "clock": "0.7.4"
+  },
+  "results": [
+    {
+      "rows": 100000,
+      "columns": 6,
+      "csvBytes": 5114559,
+      "csvLoadSeconds": 0.282,
+      "openSamplesMs": [21, 20, 18],
+      "openMedianMs": 20,
+      "amountProfileSamplesMs": [39, 20, 20],
+      "amountProfileMedianMs": 20
+    },
+    {
+      "rows": 1000000,
+      "columns": 6,
+      "csvBytes": 52145245,
+      "csvLoadSeconds": 3.402,
+      "openSamplesMs": [18, 18, 19],
+      "openMedianMs": 18,
+      "amountProfileSamplesMs": [44, 41, 41],
+      "amountProfileMedianMs": 41
+    }
+  ]
+}

@@ -47,15 +47,17 @@ owners and costs.
 
 ## Released-product comparison
 
-The most recent checked-in [dated report](performance/2026-09-19-release-preparation/review.md) measures the final development
-package prepared for Open Wrangler 2.6 and Microsoft Data Wrangler through public interfaces in an isolated local
-VS Code instance (a fresh comparison rerun is pending for v2.8 release preparation). It records paired CSV routes and native R managed-document observations, with setup failures and
-measurement limits. Earlier notebook, DuckDB and Spark results retain their original source attribution in the linked
-prior report. The comparison preceded immutable release qualification. For every stable release, rerun the advertised comparison
-on the final integrated product and refresh public screenshots under
-the [stable-release checklist](releasing.md#stable-release-media-and-comparison-checklist). Preserve earlier dated
-reports and update this pointer when the new results are reviewed and merged. The retired
-[2.4.0 attempt](https://github.com/Matt17BR/openwrangler/issues/1419) remains incomplete; its automation is not being resumed.
+The most recent [dated runtime report](performance/2026-12-21-release-preparation/review.md) records zero-window
+Python (Polars, Pandas, DuckDB) and native R benchmarks collected for Open Wrangler 2.8.0 release preparation. The most
+recent desktop VS Code comparison against Microsoft Data Wrangler remains the preserved
+[2026-09-19 report](performance/2026-09-19-release-preparation/review.md) prepared for Open Wrangler 2.6 through public
+UI controls. Earlier notebook, DuckDB and Spark results retain their original source attribution in the linked prior
+report. Both precede immutable release qualification. For every stable release, rerun the advertised comparison on the
+final integrated product and refresh public screenshots under the
+[stable-release checklist](releasing.md#stable-release-media-and-comparison-checklist). Preserve earlier dated reports
+and update this pointer when new results are reviewed and merged. The retired
+[2.4.0 attempt](https://github.com/Matt17BR/openwrangler/issues/1419) remains incomplete; its automation is not being
+resumed.
 
 ## Workbench design
 

@@ -169,10 +169,10 @@ experimental.
 **Open Wrangler: Open DuckDB Table** browses the tables and views of a local database. A view runs once when opened,
 and its viewer shows a fixed copy of the rows. Close the viewers before writing to the database.
 
-In the checked-in [2.6 release-preparation performance comparison](https://github.com/Matt17BR/openwrangler/blob/main/docs/performance/2026-09-19-release-preparation/review.md),
-Polars had the shortest median times for opening the tested CSV files and showing column profiles. The report also
-covers native R and the limits of its six-column synthetic fixtures. A fresh comparison rerun is tracked for the next
-release cycle.
+The latest [dated runtime benchmark report](https://github.com/Matt17BR/openwrangler/blob/main/docs/performance/2026-12-21-release-preparation/review.md)
+covers Pandas, Polars, DuckDB and native R on deterministic synthetic CSV and Parquet fixtures. The preserved
+[desktop editor comparison](https://github.com/Matt17BR/openwrangler/blob/main/docs/performance/2026-09-19-release-preparation/review.md)
+remains separately attributed with its original host and fixture limits.
 
 ## Compatibility and limits
 

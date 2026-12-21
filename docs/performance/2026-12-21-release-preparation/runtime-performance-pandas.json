@@ -1,0 +1,522 @@
+{
+  "backend": "pandas",
+  "benchmarkMetadata": {
+    "fixtures": "deterministic synthetic integer CSV and Parquet sources only",
+    "measurementBoundary": "Direct Python SessionManager calls and standalone runtime protocol-v4 round trips. These are not VS Code, Cursor, webview, or editor first-paint timings.",
+    "releaseLimitsApplyToBackend": "polars",
+    "selectedBackend": "pandas",
+    "selectedBackendIsReleaseGated": false
+  },
+  "csv": {
+    "backend": "pandas",
+    "cachedColumnOffset": 0,
+    "cachedOffset": 0,
+    "cachedSamplesMs": [
+      6.359, 6.434, 6.342, 6.54, 6.423, 6.442, 6.654, 6.567, 6.55, 6.598, 6.371, 6.5, 6.385, 6.374, 6.379, 6.353, 6.424,
+      6.415, 6.375, 6.501
+    ],
+    "cachedWarmupMs": 6.375,
+    "directRuntimeCacheMissPageP95Ms": 35.854,
+    "directRuntimeCachedPageP95Ms": 6.598,
+    "engineMetadata": {
+      "adapterClass": "openwrangler_runtime.engines.pandas_engine.PandasEngine",
+      "frameTypes": {
+        "committed": "pandas.DataFrame",
+        "filtered": "pandas.DataFrame",
+        "original": "pandas.DataFrame"
+      },
+      "lazyNativeFrames": {
+        "committed": false,
+        "filtered": false,
+        "original": false
+      },
+      "name": "pandas",
+      "nativeFrames": {
+        "committed": true,
+        "filtered": true,
+        "original": true
+      }
+    },
+    "exactRowCounts": true,
+    "expectedColumns": 50,
+    "expectedRows": 100000,
+    "firstMeasuredOpenMs": 275.405,
+    "firstOpenSourceCacheDrop": {
+      "applied": true,
+      "detail": "the kernel accepted a per-file page-cache eviction request",
+      "method": "posix_fadvise(POSIX_FADV_DONTNEED)",
+      "supported": true
+    },
+    "firstVisibleProfileMs": 44.518,
+    "fixtureContract": {
+      "columnNames": [
+        "c00",
+        "c01",
+        "c02",
+        "c03",
+        "c04",
+        "c05",
+        "c06",
+        "c07",
+        "c08",
+        "c09",
+        "c10",
+        "c11",
+        "c12",
+        "c13",
+        "c14",
+        "c15",
+        "c16",
+        "c17",
+        "c18",
+        "c19",
+        "c20",
+        "c21",
+        "c22",
+        "c23",
+        "c24",
+        "c25",
+        "c26",
+        "c27",
+        "c28",
+        "c29",
+        "c30",
+        "c31",
+        "c32",
+        "c33",
+        "c34",
+        "c35",
+        "c36",
+        "c37",
+        "c38",
+        "c39",
+        "c40",
+        "c41",
+        "c42",
+        "c43",
+        "c44",
+        "c45",
+        "c46",
+        "c47",
+        "c48",
+        "c49"
+      ],
+      "columnType": "Int64",
+      "sentinelRows": [0, 50000, 99999],
+      "validated": true
+    },
+    "freshManagerOpenMedianMs": 62.132,
+    "freshManagerOpenSamplesMs": [275.405, 62.132, 63.433, 60.462, 61.146],
+    "initialSummaryCount": 0,
+    "lazyFrames": {
+      "committed": false,
+      "filtered": false,
+      "original": false
+    },
+    "lazyNativeRetained": false,
+    "lazyPolarsRetained": false,
+    "nativeEngineRetained": true,
+    "openMeasurementNotes": {
+      "firstMeasuredOpenMs": "First fresh-manager open after the recorded per-file source-cache eviction request.",
+      "freshManagerOpenMedianMs": "Diagnostic median of all values in freshManagerOpenSamplesMs; not release-gated.",
+      "warmSourceReopenMedianMs": "Median of samples 2+ with a fresh manager per sample and a potentially warm OS source cache."
+    },
+    "pageCache": {
+      "byteLimit": 16777216,
+      "limit": 8,
+      "maxBytes": 1706180,
+      "maxEntries": 8,
+      "observable": true
+    },
+    "path": "100000-50.csv",
+    "profiledColumns": [
+      "c:source:0",
+      "c:source:1",
+      "c:source:2",
+      "c:source:3",
+      "c:source:4",
+      "c:source:5",
+      "c:source:6",
+      "c:source:7"
+    ],
+    "projectedGridColumns": 16,
+    "retainedSessions": 0,
+    "shape": {
+      "columns": 50,
+      "rows": 100000
+    },
+    "stdioTransport": {
+      "backend": "pandas",
+      "boundary": "standalone Python process using canonical protocol-v4 newline-delimited JSON envelopes",
+      "cacheMissColumnOffsets": [16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0],
+      "cacheMissOffsets": [
+        200, 5400, 10600, 15800, 21000, 26400, 31600, 36800, 42000, 47200, 52600, 57800, 63000, 68200, 73400, 78800,
+        84000, 89200, 94400, 99800
+      ],
+      "cacheMissPageP95Ms": 44.063,
+      "cacheMissPageSamplesMs": [
+        40.374, 42.016, 8.684, 43.85, 41.83, 41.94, 8.858, 44.182, 44.063, 41.642, 8.754, 41.554, 41.86, 41.707, 8.881,
+        42.527, 41.122, 42.959, 8.77, 42.819
+      ],
+      "closedCleanly": true,
+      "coldSourceCacheDrop": {
+        "applied": true,
+        "detail": "the kernel accepted a per-file page-cache eviction request",
+        "method": "posix_fadvise(POSIX_FADV_DONTNEED)",
+        "supported": true
+      },
+      "coldSourceOpenRoundTripMs": 77.539,
+      "initializeRoundTripMs": 259.042,
+      "interactivePageOverlappedProfile": true,
+      "openRoundTripMs": 77.539,
+      "pageMinusStatsCompletionMs": -0.941,
+      "pageObservedAfterStatsFinishMs": -0.699711,
+      "pageSendAfterStatsStartMs": 0.210224,
+      "processResources": {
+        "boundary": "standalone Python runtime child only; excludes VS Code, Cursor, extension host, and webview",
+        "maxObservedPeakRssBytes": 227364864,
+        "maxObservedRssBytes": 209883136,
+        "samples": [
+          {
+            "peakRssBytes": 108367872,
+            "rssBytes": 108367872,
+            "sampler": "linux-proc-status",
+            "stage": "initialized",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 227364864,
+            "rssBytes": 202645504,
+            "sampler": "linux-proc-status",
+            "stage": "session-opened",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 227364864,
+            "rssBytes": 209653760,
+            "sampler": "linux-proc-status",
+            "stage": "cache-miss-pages-complete",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 227364864,
+            "rssBytes": 209883136,
+            "sampler": "linux-proc-status",
+            "stage": "profile-contention-complete",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 227364864,
+            "rssBytes": 169881600,
+            "sampler": "linux-proc-status",
+            "stage": "session-closed",
+            "supported": true
+          }
+        ],
+        "supported": true
+      },
+      "responseOrder": ["page", "stats"],
+      "sameSessionContentionColumnOffset": 16,
+      "sameSessionContentionOffset": 0,
+      "sameSessionStatsContendedPageLatencyMs": 44.702,
+      "sameSessionStatsDurationMs": 46.17,
+      "statsActiveWhenPageWasSent": true,
+      "statsCompletedBeforePageWasSent": false,
+      "statsFinishAfterPageSendMs": 45.38224,
+      "statsStartProof": "benchmark-only Pandas header_stats entry/exit events on stderr using system-wide perf_counter_ns. Response-before-exit observation is diagnostic; a later response leaves overlap unproven.",
+      "statsStartedAfterPageWasSent": false
+    },
+    "uncachedColumnOffsets": [16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0],
+    "uncachedOffsets": [
+      200, 5400, 10600, 15800, 21000, 26400, 31600, 36800, 42000, 47200, 52600, 57800, 63000, 68200, 73400, 78800,
+      84000, 89200, 94400, 99800
+    ],
+    "uncachedSamplesMs": [
+      35.854, 32.812, 6.406, 31.909, 32.681, 33.046, 6.411, 32.447, 47.564, 32.855, 6.323, 32.803, 32.752, 32.352,
+      6.349, 31.845, 32.298, 32.786, 6.395, 32.612
+    ],
+    "warmSourceReopenMedianMs": 61.639,
+    "warmSourceReopenSamplesMs": [62.132, 63.433, 60.462, 61.146]
+  },
+  "limits": {
+    "csvColdSourceFirstGridMs": 3000.0,
+    "csvWarmSourceReopenMedianMs": 3000.0,
+    "directRuntimeCacheMissPageP95Ms": 500.0,
+    "directRuntimeCachedPageP95Ms": 100.0,
+    "parquetColdSourceFirstGridMs": 5000.0,
+    "parquetWarmSourceReopenMedianMs": 5000.0,
+    "stdioSameSessionStatsContendedPageLatencyMs": 500.0,
+    "stdioTransportCacheMissPageP95Ms": 500.0
+  },
+  "parquet": {
+    "backend": "pandas",
+    "cachedColumnOffset": 0,
+    "cachedOffset": 0,
+    "cachedSamplesMs": [
+      6.989, 6.983, 7.128, 6.946, 6.943, 6.97, 6.846, 6.749, 6.744, 6.77, 6.848, 6.808, 6.714, 6.617, 6.661, 6.677,
+      6.658, 6.99, 6.701, 6.753
+    ],
+    "cachedWarmupMs": 7.175,
+    "directRuntimeCacheMissPageP95Ms": 37.132,
+    "directRuntimeCachedPageP95Ms": 6.99,
+    "engineMetadata": {
+      "adapterClass": "openwrangler_runtime.engines.pandas_engine.PandasEngine",
+      "frameTypes": {
+        "committed": "pandas.DataFrame",
+        "filtered": "pandas.DataFrame",
+        "original": "pandas.DataFrame"
+      },
+      "lazyNativeFrames": {
+        "committed": false,
+        "filtered": false,
+        "original": false
+      },
+      "name": "pandas",
+      "nativeFrames": {
+        "committed": true,
+        "filtered": true,
+        "original": true
+      }
+    },
+    "exactRowCounts": true,
+    "expectedColumns": 20,
+    "expectedRows": 1000000,
+    "firstMeasuredOpenMs": 102.856,
+    "firstOpenSourceCacheDrop": {
+      "applied": true,
+      "detail": "the kernel accepted a per-file page-cache eviction request",
+      "method": "posix_fadvise(POSIX_FADV_DONTNEED)",
+      "supported": true
+    },
+    "firstVisibleProfileMs": 537.863,
+    "fixtureContract": {
+      "columnNames": [
+        "c00",
+        "c01",
+        "c02",
+        "c03",
+        "c04",
+        "c05",
+        "c06",
+        "c07",
+        "c08",
+        "c09",
+        "c10",
+        "c11",
+        "c12",
+        "c13",
+        "c14",
+        "c15",
+        "c16",
+        "c17",
+        "c18",
+        "c19"
+      ],
+      "columnType": "Int64",
+      "sentinelRows": [0, 500000, 999999],
+      "validated": true
+    },
+    "freshManagerOpenMedianMs": 64.201,
+    "freshManagerOpenSamplesMs": [102.856, 64.538, 64.201, 62.711, 61.915],
+    "initialSummaryCount": 0,
+    "lazyFrames": {
+      "committed": false,
+      "filtered": false,
+      "original": false
+    },
+    "lazyNativeRetained": false,
+    "lazyPolarsRetained": false,
+    "nativeEngineRetained": true,
+    "openMeasurementNotes": {
+      "firstMeasuredOpenMs": "First fresh-manager open after the recorded per-file source-cache eviction request.",
+      "freshManagerOpenMedianMs": "Diagnostic median of all values in freshManagerOpenSamplesMs; not release-gated.",
+      "warmSourceReopenMedianMs": "Median of samples 2+ with a fresh manager per sample and a potentially warm OS source cache."
+    },
+    "pageCache": {
+      "byteLimit": 16777216,
+      "limit": 8,
+      "maxBytes": 1429096,
+      "maxEntries": 8,
+      "observable": true
+    },
+    "path": "1000000-20.parquet",
+    "profiledColumns": [
+      "c:source:0",
+      "c:source:1",
+      "c:source:2",
+      "c:source:3",
+      "c:source:4",
+      "c:source:5",
+      "c:source:6",
+      "c:source:7"
+    ],
+    "projectedGridColumns": 16,
+    "retainedSessions": 0,
+    "shape": {
+      "columns": 20,
+      "rows": 1000000
+    },
+    "stdioTransport": {
+      "backend": "pandas",
+      "boundary": "standalone Python process using canonical protocol-v4 newline-delimited JSON envelopes",
+      "cacheMissColumnOffsets": [16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0],
+      "cacheMissOffsets": [
+        200, 52800, 105400, 158000, 210600, 263200, 315800, 368400, 421000, 473600, 526200, 578800, 631400, 684000,
+        736600, 789200, 841800, 894400, 947000, 999800
+      ],
+      "cacheMissPageP95Ms": 46.934,
+      "cacheMissPageSamplesMs": [
+        14.218, 45.917, 14.488, 46.934, 14.875, 46.288, 14.205, 45.185, 14.211, 44.182, 13.737, 46.404, 16.773, 44.981,
+        13.984, 45.307, 16.313, 47.752, 14.989, 45.062
+      ],
+      "closedCleanly": true,
+      "coldSourceCacheDrop": {
+        "applied": true,
+        "detail": "the kernel accepted a per-file page-cache eviction request",
+        "method": "posix_fadvise(POSIX_FADV_DONTNEED)",
+        "supported": true
+      },
+      "coldSourceOpenRoundTripMs": 118.076,
+      "initializeRoundTripMs": 284.614,
+      "interactivePageOverlappedProfile": true,
+      "openRoundTripMs": 118.076,
+      "pageMinusStatsCompletionMs": -36.375,
+      "pageObservedAfterStatsFinishMs": -36.121693,
+      "pageSendAfterStatsStartMs": 0.150286,
+      "processResources": {
+        "boundary": "standalone Python runtime child only; excludes VS Code, Cursor, extension host, and webview",
+        "maxObservedPeakRssBytes": 719462400,
+        "maxObservedRssBytes": 672976896,
+        "samples": [
+          {
+            "peakRssBytes": 108302336,
+            "rssBytes": 108302336,
+            "sampler": "linux-proc-status",
+            "stage": "initialized",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 649830400,
+            "rssBytes": 649830400,
+            "sampler": "linux-proc-status",
+            "stage": "session-opened",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 655810560,
+            "rssBytes": 655810560,
+            "sampler": "linux-proc-status",
+            "stage": "cache-miss-pages-complete",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 719462400,
+            "rssBytes": 672976896,
+            "sampler": "linux-proc-status",
+            "stage": "profile-contention-complete",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 719462400,
+            "rssBytes": 672976896,
+            "sampler": "linux-proc-status",
+            "stage": "session-closed",
+            "supported": true
+          }
+        ],
+        "supported": true
+      },
+      "responseOrder": ["page", "stats"],
+      "sameSessionContentionColumnOffset": 16,
+      "sameSessionContentionOffset": 0,
+      "sameSessionStatsContendedPageLatencyMs": 16.911,
+      "sameSessionStatsDurationMs": 53.941,
+      "statsActiveWhenPageWasSent": true,
+      "statsCompletedBeforePageWasSent": false,
+      "statsFinishAfterPageSendMs": 53.010015,
+      "statsStartProof": "benchmark-only Pandas header_stats entry/exit events on stderr using system-wide perf_counter_ns. Response-before-exit observation is diagnostic; a later response leaves overlap unproven.",
+      "statsStartedAfterPageWasSent": false
+    },
+    "uncachedColumnOffsets": [16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0],
+    "uncachedOffsets": [
+      200, 52800, 105400, 158000, 210600, 263200, 315800, 368400, 421000, 473600, 526200, 578800, 631400, 684000,
+      736600, 789200, 841800, 894400, 947000, 999800
+    ],
+    "uncachedSamplesMs": [
+      11.28, 33.931, 10.803, 35.628, 11.121, 36.719, 11.677, 35.922, 11.042, 35.794, 11.272, 36.163, 11.061, 36.1,
+      10.975, 53.729, 11.65, 37.132, 10.87, 35.921
+    ],
+    "warmSourceReopenMedianMs": 63.456,
+    "warmSourceReopenSamplesMs": [64.538, 64.201, 62.711, 61.915]
+  },
+  "processResources": {
+    "boundary": "benchmark driver, Polars fixture generation/validation, and in-process direct runtime; excludes standalone child samples and editor processes",
+    "maxObservedPeakRssBytes": 948424704,
+    "maxObservedRssBytes": 885870592,
+    "samples": [
+      {
+        "peakRssBytes": 53202944,
+        "rssBytes": 53202944,
+        "sampler": "linux-proc-status",
+        "stage": "benchmark-started",
+        "supported": true
+      },
+      {
+        "peakRssBytes": 367144960,
+        "rssBytes": 352284672,
+        "sampler": "linux-proc-status",
+        "stage": "fixtures-ready",
+        "supported": true
+      },
+      {
+        "peakRssBytes": 948424704,
+        "rssBytes": 885870592,
+        "sampler": "linux-proc-status",
+        "stage": "benchmark-complete",
+        "supported": true
+      }
+    ],
+    "supported": true
+  },
+  "provenance": {
+    "generatedAtUtc": "2026-12-21T22:58:49.408549+00:00",
+    "machine": {
+      "architecture": "x86_64",
+      "cpuModel": "Intel(R) Core(TM) Ultra 9 185H",
+      "logicalCpuCount": 22,
+      "operatingSystem": "Linux",
+      "operatingSystemRelease": "7.0.0-48-generic",
+      "totalMemoryBytes": 65499017216
+    },
+    "packages": {
+      "duckdb": "2.0.1",
+      "openwrangler-runtime": "2.6.0",
+      "pandas": "3.1.2",
+      "polars": "1.44.2",
+      "pyarrow": "25.0.1"
+    },
+    "runtime": {
+      "openWranglerRuntimeVersion": "2.7.0",
+      "pythonImplementation": "CPython",
+      "pythonVersion": "3.12.13"
+    },
+    "selectedBackend": "pandas",
+    "source": {
+      "commit": "7160e00989b6548ad8e0562628e8db32fd690541",
+      "trackedWorktreeDirty": false
+    }
+  },
+  "releaseGateMetrics": {
+    "coldSourceCacheDropProof": "*.stdioTransport.coldSourceCacheDrop.applied (must be true)",
+    "csvColdSourceFirstGridMs": "csv.stdioTransport.coldSourceOpenRoundTripMs",
+    "csvWarmSourceReopenMedianMs": "csv.warmSourceReopenMedianMs",
+    "directRuntimeCacheMissPageP95Ms": "*.directRuntimeCacheMissPageP95Ms",
+    "directRuntimeCachedPageP95Ms": "*.directRuntimeCachedPageP95Ms",
+    "parquetColdSourceFirstGridMs": "parquet.stdioTransport.coldSourceOpenRoundTripMs",
+    "parquetWarmSourceReopenMedianMs": "parquet.warmSourceReopenMedianMs",
+    "stdioSameSessionActiveProfileProof": "*.stdioTransport.statsActiveWhenPageWasSent (must be true)",
+    "stdioSameSessionStatsContendedPageLatencyMs": "*.stdioTransport.sameSessionStatsContendedPageLatencyMs",
+    "stdioTransportCacheMissPageP95Ms": "*.stdioTransport.cacheMissPageP95Ms"
+  },
+  "smoke": false
+}
