@@ -15,13 +15,15 @@ make changes visually, and keep the generated Python or R code.
   <a href="https://github.com/Matt17BR/openwrangler/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Matt17BR/openwrangler" alt="MIT license"></a>
 </p>
 
-<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/explore.png"><img alt="A Polars dataframe in VS Code with missing-value counts, column distributions and a detailed revenue profile" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/explore.png" width="960"></a>
+<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/workbench-explore.gif"><img alt="Animated Open Wrangler demo showing the Schema Rail, completeness bars, fitted density curves, resizable top categories, inline numeric value bars, and actionable Column profiles inspector with Linear and Log histogram scaling and live filtering" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/workbench-explore.gif" width="960"></a>
 
-_Inspect missing values and distributions beside the rows you are exploring._
+_Explore your data with the Schema Rail, completeness bars, fitted density curves, inline value bars, and one-click filters._
 
-Select a column to see its profile, then click a category or histogram bin to filter the view. Search for columns,
-jump to a row with `Ctrl+G`, find cells with `Ctrl+F`, combine filters, order sort keys, and copy selections. The dataset summary shows empty
-fields, unusual values and repeated records before you decide what to change.
+Open the Schema Rail to scan column types, search wide schemas, and check missing-value bars. Numeric headers plot
+histograms with fitted density curves, categorical headers resize vertically from 2 to 5 top values, and selecting a
+numeric column reveals subtle inline value bars in the grid. Open **Column profiles** for Linear or Log histogram
+scaling, median and mean markers, and one-click Quick Transforms. Jump to a row with `Ctrl+G`, find cells with `Ctrl+F`,
+combine filters, order sort keys, and copy selections.
 
 ## Install
 
@@ -77,9 +79,9 @@ Files open in Editing unless `openWrangler.fileStartMode` is set to `viewing`. T
 a file between Pandas, Polars, DuckDB and the R libraries in the same tab and replays your steps. If a step can't run with
 the new engine, Open Wrangler asks before leaving it behind.
 
-<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/workflow.png"><img alt="A Polars formula draft with an added column, Apply and Discard actions, and generated Python code" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/workflow.png" width="960"></a>
+<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/workbench-clean.gif"><img alt="Animated Open Wrangler demo launching a Formula column from Quick Transforms, previewing the +NEW Schema Rail badge and Floating Draft Action Dock, applying the step, and revealing the generated Polars Python code" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/workbench-clean.gif" width="960"></a>
 
-_Preview a new Polars formula column and its generated code before applying it._
+_Launch a Quick Transform, review the draft in the Floating Draft Action Dock with +NEW schema indicators, apply it, and keep the generated Polars code._
 
 Viewing filters and sorts change only what you see. Add a **Filter rows** or **Sort rows** step to make them part of
 the cleaning plan.

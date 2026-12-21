@@ -112,6 +112,7 @@
     "brand:generate": "node scripts/generate-brand-assets.mjs --contact-sheet",
     "brand:check": "node scripts/generate-brand-assets.mjs --check",
     "capture:screenshots": "node scripts/capture-screenshots.mjs",
+    "capture:readme-demo": "node scripts/capture-readme-demo.mjs",
     "compose:readme-media": "node scripts/compose-readme-media.mjs",
     "test:accessibility": "node scripts/test-webview-accessibility.mjs",
     "test:webview-acceptance": "npm run build:webview && npm run capture:screenshots -- --verify && npm run test:accessibility",

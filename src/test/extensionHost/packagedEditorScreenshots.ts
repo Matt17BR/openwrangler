@@ -690,10 +690,10 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     const label = await histogramControl.getAttribute("aria-label");
     assert.equal(
       label,
-      "20,174-21,357: 398 rows (0.4%); lower bound included, upper bound excluded",
+      "20,173.8295 to 21,356.683: 398 rows (0.4%); lower bound included, upper bound excluded",
       "The focused histogram bin must expose its interval, row count, and percentage."
     );
-    assert.equal((await histogramStatus.innerText()).trim(), "20,174-21,357: 398 rows");
+    assert.equal((await histogramStatus.innerText()).trim(), "20,173.8295 to 21,356.683: 398 rows");
     assert.ok(label?.startsWith(`${(await histogramStatus.innerText()).trim()} (`));
     assert.equal(await histogramStatus.getAttribute("title"), label);
     assert.equal(await profiles.getByRole("tooltip").count(), 0);
@@ -709,10 +709,10 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     const percentLabel = await histogramControl.getAttribute("aria-label");
     assert.equal(
       percentLabel,
-      "20,174-21,357: 0.4% (398 rows); lower bound included, upper bound excluded",
+      "20,173.8295 to 21,356.683: 0.4% (398 rows); lower bound included, upper bound excluded",
       "The percentage-mode histogram must lead with the selected value mode while retaining its exact row count."
     );
-    assert.equal((await histogramStatus.innerText()).trim(), "20,174-21,357: 0.4%");
+    assert.equal((await histogramStatus.innerText()).trim(), "20,173.8295 to 21,356.683: 0.4%");
     assert.ok(percentLabel?.startsWith(`${(await histogramStatus.innerText()).trim()} (`));
     assert.equal(await histogramStatus.getAttribute("title"), percentLabel);
     await captureWorkbenchScreenshot(
@@ -821,6 +821,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       const filtersTree = sidebar.getByRole("tree", { name: /Filters\s*\/\s*Sorts/u }).first();
       const nativeFilter = filtersTree.getByRole("treeitem", { name: /^market, 1 selected value/u }).first();
       await nativeFilter.waitFor({ state: "visible", timeout: 10_000 });
+      await fitPackagedProductSceneGrid(testing, workbench, sessionId, marketColumnId);
 
       target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
       app = await exactSessionApp(target.frame, sessionId);
@@ -2379,7 +2380,10 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       };
     });
     const available = Math.floor(dimensions.visibleWidth - dimensions.rowHeaderWidth);
-    assert.ok(available >= 510, "The 1440-pixel product viewport must fit three complete featured columns.");
+    assert.ok(
+      available >= 510,
+      `The 1440-pixel product viewport must fit three complete featured columns (got available=${available}).`
+    );
     const orderWidth = Math.max(160, Math.floor(available * 0.28));
     const marketWidth = Math.max(150, Math.floor(available * 0.28));
     const revenueWidth = available - orderWidth - marketWidth;
@@ -3012,7 +3016,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     const steps = sidebar.getByRole("tree", { name: /Cleaning Steps/u }).first();
     await operations.getByRole("treeitem", { name: /^Sort rows/u }).waitFor({ state: "visible", timeout: 10_000 });
     for (const expected of [
-      /orders\.csv, polars · editing/iu,
+      /orders\.csv, Python · Polars · editing/iu,
       /Shape, 100,000 × 17/u,
       /Selected column, projected_revenue/u,
       /^Missing cells, (?!Profiling)/u,
@@ -3284,7 +3288,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     });
     await summaryTree.waitFor({ state: "visible", timeout: 10_000 });
     for (const expected of [
-      /orders\.csv, polars · editing/iu,
+      /orders\.csv, Python · Polars · editing/iu,
       /Shape, 100,000 × 15/u,
       /Columns, 15/u,
       /Selected column, revenue/u,

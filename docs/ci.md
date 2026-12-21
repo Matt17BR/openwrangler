@@ -61,7 +61,10 @@ Heavy multi-OS packaged editor and Jupyter acceptance runs symmetrically across 
 - `released-jupyter.yml` runs full Linux VS Code and Cursor acceptance (`linux-all`), or targeted `linux-python`,
   `linux-r`, `macos-r` and `windows-r` lanes on manual dispatch.
 - `performance.yml` runs the weekly Polars CSV and Parquet benchmark.
-- `preview-release.yml` packages and publishes daily previews when protected `main` advances.
+- `preview-release.yml` packages and publishes daily previews when protected `main` advances (GitHub Deployment
+  environment `preview`).
 - `release-candidate.yml` builds one canonical candidate artifact, audits dependencies, and qualifies it across pinned
   VS Code, pinned Cursor, and a Linux, macOS and Windows R notebook matrix.
-- `stable-release.yml` promotes a qualified candidate without rebuilding.
+- `stable-release.yml` promotes a qualified candidate without rebuilding (GitHub Deployment environment `stable`).
+- `open-vsx-promotion.yml` publishes verified release artifacts to Open VSX (GitHub Deployment environment
+  `publishing`, which holds the `OVSX_PAT` secret).

@@ -205,6 +205,14 @@
   padding-bottom: 58px;
 }
 
+.dataGridViewport {
+  display: flex;
+  flex: 1 1 0px;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+}
+
 .gridStatusBar {
   display: flex;
   flex-wrap: wrap;

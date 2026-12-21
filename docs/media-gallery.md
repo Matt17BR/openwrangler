@@ -4,23 +4,39 @@ Open Wrangler targets VS Code and editors based on it. These scenes use generate
 in VS Code, with Cursor as one concrete compatibility example. Dataset sizes in the images describe the example, not
 a row or column limit.
 
-[Workbench](#grid-and-sidebar) · [Files](#file-entry-points) ·
+[Demos](#interactive-demos) · [Workbench](#grid-and-sidebar) · [Files](#file-entry-points) ·
 [Explore](#filters-profiles-sorts-and-column-search) · [Clean](#cleaning-drafts-and-history) ·
 [Export](#export-code-and-cleaned-data) · [Notebooks](#notebook-dataframes) ·
 [R](#r-notebooks-and-documents) ·
 [Editors](#editor-and-theme-support)
 
+## Interactive demos
+
+<a href="images/readme/workbench-explore.gif"><img alt="Animated Open Wrangler demo showing the Schema Rail, completeness bars, fitted density curves, resizable top categories, inline numeric value bars, and actionable Column profiles inspector" src="images/readme/workbench-explore.gif" width="960"></a>
+
+Select a numeric column in the Schema Rail to show subtle inline value bars, drag a header profile handle to expand top
+categories from 2 to 5 rows, toggle histogram scale between **Linear** and **Log**, and click a category to filter the
+grid live.
+
+<a href="images/readme/workbench-clean.gif"><img alt="Animated Open Wrangler demo launching Formula column from Quick Transforms, previewing +NEW in the Schema Rail and Floating Draft Action Dock, applying, and viewing generated Polars code" src="images/readme/workbench-clean.gif" width="960"></a>
+
+Start a **Formula column** from **Quick transforms** in **Column profiles**, preview the new column with its `+NEW`
+Schema Rail badge and **Floating Draft Action Dock**, apply the step, and review the generated Polars Python code.
+
 ## Grid and sidebar
 
 <a href="images/readme/explore.png"><img alt="Open Wrangler in VS Code with a Polars dataframe, column summaries, profiles, and native Activity Bar views" src="images/readme/explore.png" width="960"></a>
 
-The workbench places the grid, column summaries, detailed profiles, and editor controls together.
+The workbench places the collapsible Schema Rail, data grid with completeness bars and fitted density curves,
+actionable **Column profiles** inspector, and native Activity Bar views together.
 
 <a href="images/readme/gallery/sidebar-overview.png"><img alt="Operations, Summary, Filters and Sorts, and Cleaning Steps beside a dataframe draft" src="images/readme/gallery/sidebar-overview.png" width="960"></a>
 
-Native views hold operation shortcuts, summary, viewing state and cleaning history beside the grid. The column-profile
-panel opens beside the grid or below it at narrow widths. Open sidebars and Code Preview reduce the data area, so smaller
-windows require scrolling or panel resizing. Viewing filters and sorts remain separate from cleaning steps.
+Native views hold operation shortcuts, summary, viewing state, and cleaning history beside the grid. The Schema Rail
+shows column types, search, completeness bars, and `+NEW`, `MOD`, and `DEL` draft change badges; it yields
+automatically below 1340px when **Column profiles** opens so the grid stays roomy. Open sidebars and Code Preview reduce
+the data area, so smaller windows require scrolling or panel resizing. Viewing filters and sorts remain separate from
+cleaning steps.
 
 ## File entry points
 
@@ -46,13 +62,16 @@ encoding, quote style, and header automatically. **Import options** is an explic
 
 <a href="images/readme/filter-result.png"><img alt="A Polars file session filtered to 14,287 Benelux rows with Filter and Clear in Column profiles and matching native sidebar state" src="images/readme/filter-result.png" width="960"></a>
 
-Click a column header to select it, or click a category or histogram bin in the header or Column profiles to filter.
-The grid, profiles, and Filters / Sorts view stay synchronized. Above the grid, each active rule can be removed, the
-latest filter can be undone, or all filters can be cleared without changing the source.
+Click a column header or Schema Rail entry to select it (numeric columns render subtle inline value bars), drag a
+categorical header profile handle to show 2 to 5 top values, or click a category or histogram bin to filter. Numeric
+histograms include fitted density curves, and **Column profiles** adds **Linear** and **Log** scale controls, median
+and mean markers, and one-click **Quick transforms**. The grid, profiles, and Filters / Sorts view stay synchronized.
+Above the grid, each active rule can be removed, the latest filter can be undone, or all filters can be cleared without
+changing the source.
 
 <table>
   <tr>
-    <td width="50%"><a href="images/readme/gallery/histogram-hover.png"><img alt="Revenue column profile with Counts and % controls and a focused bin showing 20,174 to 21,357: 398 rows" src="images/readme/gallery/histogram-hover.png" width="448"></a></td>
+    <td width="50%"><a href="images/readme/gallery/histogram-hover.png"><img alt="Revenue column profile with Counts and % controls and a focused bin showing 20,173.8295 to 21,356.683: 398 rows" src="images/readme/gallery/histogram-hover.png" width="448"></a></td>
     <td width="50%"><a href="images/readme/gallery/sort-priority.png"><img alt="Two ordered sorts with priority, reorder, edit, and remove controls" src="images/readme/gallery/sort-priority.png" width="448"></a></td>
   </tr>
   <tr>
@@ -83,8 +102,10 @@ unfinished fields.
 
 <a href="images/readme/workflow.png"><img alt="A Polars formula draft with ordered viewing sorts, highlighted added values, Apply and Discard, and generated code" src="images/readme/workflow.png" width="960"></a>
 
-Every operation follows draft → preview → apply or discard. The visible result and executable engine-native code
-are available before a step joins the plan.
+Every operation follows draft -> preview -> apply or discard. During preview, the **Floating Draft Action Dock** keeps
+**Apply step**, **Edit draft**, and **Discard** anchored at the bottom of the grid while the Schema Rail marks draft
+changes (`+NEW`, `MOD`, `DEL`). The visible result and executable engine-native code are available before a step joins
+the plan.
 
 <table>
   <tr>

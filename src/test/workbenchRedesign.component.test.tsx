@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ColumnSummary, LiveGridPage, SessionMetadata } from "../shared/protocol";
-import { SchemaRail } from "../webviews/SchemaRail";
+import { SchemaRail, defaultSchemaRailOpen } from "../webviews/SchemaRail";
 import { DraftReviewBanner } from "../webviews/AppBanners";
 import { DataGrid } from "../webviews/grid/DataGrid";
 import { SummaryPanel } from "../webviews/summary/SummaryPanel";
@@ -288,5 +288,14 @@ describe("v2.8 Workbench Redesign (Schema Rail, Floating Dock, Precision Grid, A
     const roundButton = screen.getByRole("button", { name: /Round decimals/u });
     fireEvent.click(roundButton);
     expect(onQuickTransform).toHaveBeenCalledWith("roundNumber");
+  });
+
+  it("auto-collapses SchemaRail at 1280px when the right inspector is open", () => {
+    expect(defaultSchemaRailOpen(1119, false)).toBe(false);
+    expect(defaultSchemaRailOpen(1120, false)).toBe(true);
+    expect(defaultSchemaRailOpen(1280, false)).toBe(true);
+    expect(defaultSchemaRailOpen(1280, true)).toBe(false);
+    expect(defaultSchemaRailOpen(1339, true)).toBe(false);
+    expect(defaultSchemaRailOpen(1340, true)).toBe(true);
   });
 });

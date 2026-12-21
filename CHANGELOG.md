@@ -4,6 +4,20 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ## [Unreleased]
 
+### Added
+
+- Redesigned workbench UI: collapsible Schema Rail with instant column search, type badges, completeness bars, and draft change indicators (`+NEW`, `MOD`, `DEL`); inline column completeness bars; fitted density curves on numeric histograms; vertical resize handle in categorical header profiles expanding top values from 2 to 5 rows; subtle inline value bars for selected numeric columns; actionable **Column profiles** inspector with **Linear** and **Log** scale toggles, median and mean reference markers, and one-click **Quick transforms**; and a **Floating Draft Action Dock** (`Apply step`, `Edit draft`, `Discard`).
+
+### Changed
+
+- Simplified DuckDB exports (removing the `fsspec` requirement and wrapper shim), export file-lock handling, dependency-guard checks, and internal TypeScript, Python, and R module boundaries.
+- Split GitHub release deployment environments into `stable` and `preview` alongside Open VSX `publishing`.
+
+### Fixed
+
+- Fixed file-export overwrite protection on Windows with Python 3.14, where 64-bit NTFS volume serial numbers in `os.stat().st_dev` differed from Node.js 32-bit device IDs.
+- Fixed standalone Windows dependency-guard execution when `dependency_guard.py` runs outside the `openwrangler_runtime` package import context.
+
 ## [2.7.0] - 2026-12-14
 
 ### Added

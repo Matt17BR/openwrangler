@@ -817,7 +817,7 @@ describe("DataGrid", () => {
     const scroller = screen.getByTestId("data-grid-scroller");
     const statusBar = document.querySelector<HTMLElement>(".gridStatusBar");
     if (!statusBar) throw new Error("Expected the grid status bar.");
-    expect(scroller.nextElementSibling).toBe(statusBar);
+    expect(scroller.closest(".dataGridViewport")?.nextElementSibling).toBe(statusBar);
     expect(statusBar).not.toHaveAttribute("role");
     expect(statusBar).not.toHaveAttribute("aria-live");
 

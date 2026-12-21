@@ -89,8 +89,10 @@
 .toolbarIdentity {
   align-items: center;
   display: flex;
+  flex: 0 0 auto;
   gap: 8px;
-  min-width: 15ch;
+  max-width: 40%;
+  min-width: 0;
 }
 
 .schemaRailToggle {
@@ -329,7 +331,7 @@
   );
   border: 1px solid color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 55%, var(--vscode-panel-border));
   border-radius: 8px;
-  bottom: 38px;
+  bottom: 12px;
   box-shadow:
     0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36)),
     0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 16%, transparent);
