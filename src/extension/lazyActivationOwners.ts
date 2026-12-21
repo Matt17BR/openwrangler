@@ -63,6 +63,7 @@ const NATIVE_VIEW_COMMANDS = [
   "openWrangler.moveViewSortUp",
   "openWrangler.moveViewSortDown",
   "openWrangler.removeViewSort",
+  "openWrangler.internal.openDatasetSummary",
   "openWrangler.startOperation",
   "openWrangler.applyStep",
   "openWrangler.discardStep",

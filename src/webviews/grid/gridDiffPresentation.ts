@@ -72,14 +72,12 @@ export function createGridDiffPresentation(
 
   return {
     addedColumnIds,
-    addedColumns: diff.addedColumns.map((name) => ({
-      name,
-      rawType: schema.find((column) => column.name === name)?.rawType
-    })),
-    removedColumns: diff.removedColumns.map((name) => ({
-      name,
-      rawType: beforeSchema?.find((column) => column.name === name)?.rawType
-    })),
+    addedColumns: resolveColumnSummariesByName(diff.addedColumns, schema, addedColumnIds),
+    removedColumns: resolveColumnSummariesByName(
+      diff.removedColumns,
+      beforeSchema,
+      removedColumnIds(beforeSchema, schema)
+    ),
     cell(rowId, columnId) {
       const row = rowsById.get(rowId);
       const column = schemaById.get(columnId);
@@ -130,6 +128,38 @@ function countNames(names: readonly string[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
   return counts;
+}
+
+function removedColumnIds(
+  beforeSchema: readonly ColumnSchema[] | undefined,
+  schema: readonly ColumnSchema[]
+): ReadonlySet<string> {
+  if (!beforeSchema) return new Set();
+  const afterIds = new Set(schema.map((column) => column.id));
+  return new Set(beforeSchema.filter((column) => !afterIds.has(column.id)).map((column) => column.id));
+}
+
+function resolveColumnSummariesByName(
+  names: readonly string[],
+  schema: readonly ColumnSchema[] | undefined,
+  preferredIds: ReadonlySet<string>
+): ReadonlyArray<{ name: string; rawType: string | undefined }> {
+  const remainingByName = new Map<string, Array<{ id: string; rawType: string }>>();
+  if (schema) {
+    const ordered = [
+      ...schema.filter((column) => preferredIds.has(column.id)),
+      ...schema.filter((column) => !preferredIds.has(column.id))
+    ];
+    for (const column of ordered) {
+      const bucket = remainingByName.get(column.name);
+      if (bucket) bucket.push({ id: column.id, rawType: column.rawType });
+      else remainingByName.set(column.name, [{ id: column.id, rawType: column.rawType }]);
+    }
+  }
+  return names.map((name) => ({
+    name,
+    rawType: remainingByName.get(name)?.shift()?.rawType
+  }));
 }
 
 function sameCellValue(left: CellValue | null | undefined, right: CellValue | null | undefined): boolean {

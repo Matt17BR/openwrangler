@@ -77,6 +77,12 @@ describe("graceful child-process shutdown", () => {
     expect(proc.kill).toHaveBeenCalledWith("SIGKILL");
     await vi.advanceTimersByTimeAsync(20);
     await rejected;
+
+    // A rejected forced termination must not stay cached forever.
+    proc.exitCode = 0;
+    await expect(
+      stopChildProcessGracefully(proc as unknown as ChildProcessWithoutNullStreams, 10, 20)
+    ).resolves.toBeUndefined();
   });
 
   it("force-kills immediately when stdin cannot be ended and still awaits exit", async () => {

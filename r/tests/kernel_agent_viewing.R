@@ -25,6 +25,7 @@ local({
   on.exit(unlink(path), add = TRUE)
   contract <- openwrangler_r_frame_contract
   native_new_cache <- contract$new_file_filter_cache
+  on.exit(contract$new_file_filter_cache <- native_new_cache, add = TRUE)
   cache <- NULL
   cache_count <- 0L
   contract$new_file_filter_cache <- function() {
@@ -98,8 +99,10 @@ local({
   retained_sorts <- cache$sorts
   tracked_sort_rows <- get("build_sorted_row_positions", frame_runtime, inherits = FALSE)
   assign("build_sorted_row_positions", function(...) stop("expected sorting failure"), frame_runtime)
-  failed_sort <- send("getPage", list(sessionId = session_id, page = filtered_window(direction = "desc")))
-  assign("build_sorted_row_positions", tracked_sort_rows, frame_runtime)
+  failed_sort <- tryCatch(
+    send("getPage", list(sessionId = session_id, page = filtered_window(direction = "desc"))),
+    finally = assign("build_sorted_row_positions", tracked_sort_rows, frame_runtime)
+  )
   assert_identical(failed_sort$kind, "error", "the sort failure fixture did not fail")
   assert_identical(cache$rows, retained_rows, "a failed sort replaced cached positions")
   assert_identical(cache$sorts, retained_sorts, "a failed sort replaced cached rules")
@@ -267,9 +270,14 @@ local({
   native_dispose <- exports$dispose
   exports$dispose <- function() stop("expected export disposal failure", call. = FALSE)
   assign("export_lifecycle", exports, agent_environment)
-  disposal <- tryCatch(file_agent$dispose(), error = identity)
-  exports$dispose <- native_dispose
-  assign("export_lifecycle", exports, agent_environment)
+  disposal <- tryCatch(
+    file_agent$dispose(),
+    error = identity,
+    finally = {
+      exports$dispose <- native_dispose
+      assign("export_lifecycle", exports, agent_environment)
+    }
+  )
   assert_identical(inherits(disposal, "error"), TRUE, "the export cleanup fixture did not fail")
   assert_identical(is.null(cache$capture) && is.null(cache$key) && length(cache$rows) == 0L && is.null(cache$sorts), TRUE,
     "failed export cleanup retained the agent's filter owner")
@@ -278,6 +286,10 @@ local({
   sources$.ow_csv_source <- data.table::data.table(label = rep(c("a", "b"), length.out = 200001L), value = seq_len(200001L))
   native_summary_advance <- contract$advance_summary
   native_stats_advance <- contract$advance_dataset_stats
+  on.exit({
+    contract$advance_summary <- native_summary_advance
+    contract$advance_dataset_stats <- native_stats_advance
+  }, add = TRUE)
   contract$advance_summary <- function(state, ...) native_summary_advance(state, maximum_chunks = 1L)
   contract$advance_dataset_stats <- function(state, ...) native_stats_advance(state, maximum_chunks = 1L)
   pending_agent <- openwrangler_r_kernel_agent$new_agent(contract, sources,

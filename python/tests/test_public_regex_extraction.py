@@ -8,11 +8,12 @@ import pandas as pd
 import polars as pl
 import pytest
 
+from openwrangler_runtime.engines import EngineError
 from openwrangler_runtime.engines.duckdb_engine import DuckDBEngine
 from openwrangler_runtime.engines.pandas_engine import PandasEngine
 from openwrangler_runtime.engines.polars_engine import PolarsEngine
 from openwrangler_runtime.operations import OperationError, validate_step
-from openwrangler_runtime.portable_regex import portable_regex_contract
+from openwrangler_runtime.portable_regex import PortableRegexError, portable_regex_contract
 
 TEXT_LIMIT_MESSAGE = (
     "Regex extraction source values must contain at most 8,192 Unicode scalar values and 8,192 UTF-8 bytes."
@@ -114,9 +115,9 @@ def test_public_regex_dialect_specific_classes_fail_before_live_or_generated_exe
     step = regex_step(pattern, 1)
     for engine, frame in frames(["a&~b"]):
         baseline = rows(frame)
-        with pytest.raises(Exception, match="dialect-specific set operators"):
+        with pytest.raises(PortableRegexError, match="dialect-specific set operators"):
             engine.apply_transform(frame, step)
-        with pytest.raises(Exception, match="dialect-specific set operators"):
+        with pytest.raises(PortableRegexError, match="dialect-specific set operators"):
             execute_generated(engine, frame, step)
         assert rows(frame) == baseline
 
@@ -143,7 +144,7 @@ def test_public_regex_generated_rejects_colliding_and_private_outputs_before_exe
 ) -> None:
     for engine, frame in frames(["a"]):
         baseline = rows(frame)
-        with pytest.raises(Exception, match="duplicate|reserved private"):
+        with pytest.raises(ValueError, match="duplicate|reserved private"):
             execute_generated(engine, frame, regex_step("(a)", 1, output))
         assert rows(frame) == baseline
 
@@ -152,7 +153,7 @@ def test_public_regex_generated_rejects_colliding_and_private_outputs_before_exe
 def test_public_regex_generated_rejects_multiline_output_names_before_execution(output: str) -> None:
     for engine, frame in frames(["a"]):
         baseline = rows(frame)
-        with pytest.raises(Exception, match="single-line"):
+        with pytest.raises(ValueError, match="single-line"):
             execute_generated(engine, frame, regex_step("(a)", 1, output))
         assert rows(frame) == baseline
 
@@ -161,9 +162,9 @@ def test_public_regex_duckdb_rejects_casefold_output_before_live_or_generated_ex
     frame = duckdb.sql("SELECT 'a' AS value, 'keep' AS RESULT")
     step = regex_step("(a)", 1, "result")
     baseline = rows(frame)
-    with pytest.raises(Exception, match="differs? only by case"):
+    with pytest.raises(EngineError, match="differs? only by case"):
         DuckDBEngine().apply_transform(frame, step)
-    with pytest.raises(Exception, match="differs? only by case"):
+    with pytest.raises(ValueError, match="differs? only by case"):
         execute_generated(DuckDBEngine(), frame, step)
     assert rows(frame) == baseline
 
@@ -176,9 +177,9 @@ def test_public_regex_text_limit_is_identical_in_live_and_generated_paths(length
             assert rows(engine.apply_transform(frame, step))[0][-1] == "a" * 1_000
             assert rows(execute_generated(engine, frame, step))[0][-1] == "a" * 1_000
         else:
-            with pytest.raises(Exception, match=re.escape(TEXT_LIMIT_MESSAGE)):
+            with pytest.raises(EngineError, match=re.escape(TEXT_LIMIT_MESSAGE)):
                 engine.apply_transform(frame, step)
-            with pytest.raises(Exception, match=re.escape(TEXT_LIMIT_MESSAGE)):
+            with pytest.raises(ValueError, match=re.escape(TEXT_LIMIT_MESSAGE)):
                 execute_generated(engine, frame, step)
 
 
@@ -190,9 +191,9 @@ def test_public_regex_astral_text_limit_is_identical_in_live_and_generated_paths
             assert rows(engine.apply_transform(frame, step))[0][-1] == "😀" * 1_000
             assert rows(execute_generated(engine, frame, step))[0][-1] == "😀" * 1_000
         else:
-            with pytest.raises(Exception, match=re.escape(TEXT_LIMIT_MESSAGE)):
+            with pytest.raises(EngineError, match=re.escape(TEXT_LIMIT_MESSAGE)):
                 engine.apply_transform(frame, step)
-            with pytest.raises(Exception, match=re.escape(TEXT_LIMIT_MESSAGE)):
+            with pytest.raises(ValueError, match=re.escape(TEXT_LIMIT_MESSAGE)):
                 execute_generated(engine, frame, step)
 
 

@@ -115,8 +115,8 @@ def test_pandas_pivot_preserves_distinct_fractional_sparse_identifiers(names: li
             identifiers = pd.Series(np.array([1.5, 1], dtype=object), dtype=pd.SparseDtype("uint64", 1.5))
         except ValueError as error:
             assert "fill_value must be a valid value" in str(error)
-            return
-    assert all(
+            pytest.skip(f"Installed Pandas rejects fractional SparseDtype fill_value: {error}")
+    assert caught and all(
         issubclass(item.category, FutureWarning) and "arbitrary scalar fill_value" in str(item.message)
         for item in caught
     )

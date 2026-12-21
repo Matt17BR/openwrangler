@@ -154,8 +154,9 @@ def install_conversion_guards(monkeypatch: pytest.MonkeyPatch) -> None:
     def reject_conversion(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("DuckDB operations must never convert to Pandas, Polars, or Arrow")
 
-    for method in ("df", "to_df", "fetchdf", "pl", "arrow"):
-        monkeypatch.setattr(duckdb.DuckDBPyRelation, method, reject_conversion)
+    for method in ("df", "to_df", "fetchdf", "pl", "arrow", "fetch_arrow_table", "to_arrow_table"):
+        if hasattr(duckdb.DuckDBPyRelation, method):
+            monkeypatch.setattr(duckdb.DuckDBPyRelation, method, reject_conversion)
 
 
 def first_page_ids(page: dict[str, Any]) -> list[str]:

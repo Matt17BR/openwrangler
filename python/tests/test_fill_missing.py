@@ -46,7 +46,7 @@ def test_pandas_grouped_fill_keeps_exact_sparse_integer_partitions(
         except ValueError as error:
             assert fill_kind == "fractional"
             assert "fill_value must be a valid value" in str(error)
-            return
+            pytest.skip(f"Installed Pandas rejects fractional SparseDtype fill_value: {error}")
     assert all(
         issubclass(item.category, FutureWarning) and "arbitrary scalar fill_value" in str(item.message)
         for item in caught

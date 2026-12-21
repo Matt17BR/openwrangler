@@ -599,7 +599,7 @@ describe("native state and presentation commands", () => {
       ],
       [
         "Open a data file",
-        "Choose CSV, Parquet, Excel, or JSONL",
+        "Choose CSV, TSV, Parquet, Excel, or JSONL",
         expect.objectContaining({ command: "openWrangler.openPath" })
       ]
     ]);
@@ -658,7 +658,7 @@ describe("native state and presentation commands", () => {
       ],
       [
         "Open a data file",
-        "Choose CSV, Parquet, Excel, or JSONL",
+        "Choose CSV, TSV, Parquet, Excel, or JSONL",
         expect.objectContaining({ command: "openWrangler.openPath" })
       ]
     ]);
@@ -681,7 +681,7 @@ describe("native state and presentation commands", () => {
     ).toEqual([
       [
         "Open a data file",
-        "Choose CSV, Parquet, Excel, or JSONL",
+        "Choose CSV, TSV, Parquet, Excel, or JSONL",
         expect.objectContaining({ command: "openWrangler.openPath" })
       ]
     ]);

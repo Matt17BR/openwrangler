@@ -207,13 +207,28 @@ describe("R kernel bridge contract", () => {
     };
     session.draftReplacesStepId = "old";
     session.draftInputSchema = session.schema;
+    session.draftInputRSchema = session.rSchema;
+    session.draftInputRows = 1;
+    session.draftInputIdentityRows = 1;
+    session.draftInputKeyColumnIds = ["r:c:0"];
+    session.draftInputRowNames = "explicit";
+    session.draftInputDataframeFlavor = "r.data.frame";
+    session.draftInputCustomRowIdentities = { first: 0, endExclusive: 1, order: "exact" };
     session.draftBaseFilterModel = { filters: [], sort: [] };
+    session.draftBaseViewChangeEpoch = 3;
     clearDraft(session);
-    expect(session).toMatchObject({ draftInputCustomRowIdentities: undefined });
     expect(session.draftStep).toBeUndefined();
     expect(session.draftReplacesStepId).toBeUndefined();
     expect(session.draftInputSchema).toBeUndefined();
+    expect(session.draftInputRSchema).toBeUndefined();
+    expect(session.draftInputRows).toBeUndefined();
+    expect(session.draftInputIdentityRows).toBeUndefined();
+    expect(session.draftInputKeyColumnIds).toBeUndefined();
+    expect(session.draftInputRowNames).toBeUndefined();
+    expect(session.draftInputDataframeFlavor).toBeUndefined();
+    expect(session.draftInputCustomRowIdentities).toBeUndefined();
     expect(session.draftBaseFilterModel).toBeUndefined();
+    expect(session.draftBaseViewChangeEpoch).toBeUndefined();
   });
 
   it("guards source authority and exact export receipts", () => {

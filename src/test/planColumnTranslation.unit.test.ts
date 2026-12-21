@@ -84,8 +84,27 @@ describe("plan column translation", () => {
     const translated = translatePlanColumns(steps, original, targets);
 
     if (refused) expect(translated).toContain("named after the renamed column “value”");
-    else expect(translated).toMatchObject([{}, steps[1]]);
-    expect(translatePlanColumns(steps.slice(0, 1), original, targets)).not.toBeTypeOf("string");
+    else {
+      expect(translated).toEqual([
+        {
+          id: "derive",
+          kind: "multiLabelBinarize",
+          params: { column: { id: "t:1", name: "price" }, delimiter: "|", prefix: "tag_" }
+        },
+        steps[1]
+      ]);
+    }
+    const expectedSingleParams =
+      derive.kind === "oneHotEncode"
+        ? { columns: [{ id: "t:1", name: "price" }] }
+        : { ...derive.params, column: { id: "t:1", name: "price" } };
+    expect(translatePlanColumns(steps.slice(0, 1), original, targets)).toEqual([
+      {
+        id: "derive",
+        kind: derive.kind,
+        params: expectedSingleParams
+      }
+    ]);
   });
 
   it("refuses a source reference whose name does not match the column at its step", () => {

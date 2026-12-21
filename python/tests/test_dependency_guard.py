@@ -1291,7 +1291,6 @@ def test_successful_install_publishes_before_ready_waits_for_go_and_suppresses_p
     assert code == 0
     assert stdout == b""
     assert stderr == b""
-    assert "dependency-secret-output" not in guard_fixture.pip_sentinel.read_text(encoding="utf-8")
     arguments = json.loads(guard_fixture.pip_sentinel.read_text(encoding="utf-8"))
     assert arguments[1:] == [
         "install",

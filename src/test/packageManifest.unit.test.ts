@@ -333,7 +333,13 @@ describe("file launch contributions", () => {
   });
 
   it("spells out R source casing for VS Code menu matching", () => {
-    const match = /\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/u;
+    const rMenuWhen = manifest.contributes?.menus?.["editor/title"]?.find(
+      (entry) => entry.command === "openWrangler.openRDataframe"
+    )?.when;
+    expect(rMenuWhen).toBeDefined();
+    const matched = rMenuWhen?.match(/resourceExtname =~ \/((?:\\\/|[^/])+)\/([a-z]*)/u);
+    expect(matched).toBeTruthy();
+    const match = new RegExp(matched![1]!, matched![2] || "u");
     for (const first of ["r", "R", "q", "Q"]) {
       for (const middle of ["m", "M"]) {
         for (const last of ["d", "D"]) {
@@ -348,7 +354,13 @@ describe("file launch contributions", () => {
   });
 
   it("keeps the supported extension predicate case-insensitive and closed to unrelated files", () => {
-    const match = /\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls)$/i;
+    const openMenuWhen = manifest.contributes?.menus?.["explorer/context"]?.find(
+      (entry) => entry.command === "openWrangler.openFile"
+    )?.when;
+    expect(openMenuWhen).toBeDefined();
+    const matched = openMenuWhen?.match(/resourceExtname =~ \/((?:\\\/|[^/])+)\/([a-z]*)/u);
+    expect(matched).toBeTruthy();
+    const match = new RegExp(matched![1]!, matched![2] ?? "");
     for (const file of [
       "data.csv",
       "DATA.TSV",

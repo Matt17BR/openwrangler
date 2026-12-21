@@ -8,6 +8,8 @@ import pandas as pd
 import polars as pl
 import pytest
 
+from openwrangler_runtime.engines import EngineError
+from openwrangler_runtime.engines.base import INTERNAL_ROW_ID_PREFIX
 from openwrangler_runtime.engines.duckdb_engine import DuckDBEngine
 from openwrangler_runtime.engines.pandas_engine import PandasEngine
 from openwrangler_runtime.engines.polars_engine import PolarsEngine
@@ -189,10 +191,10 @@ def test_split_text_columns_duckdb_rejects_case_folded_output_collisions_before_
     step["params"]["newColumns"] = new_columns
     baseline = rows(frame)
 
-    with pytest.raises(Exception, match="differ only by case"):
+    with pytest.raises(EngineError, match="differ only by case"):
         DuckDBEngine().apply_transform(frame, step)
     assert rows(frame) == baseline
-    with pytest.raises(Exception, match="differ only by case"):
+    with pytest.raises(ValueError, match="differ only by case"):
         execute_generated(DuckDBEngine(), frame, step)
     assert rows(frame) == baseline
 
@@ -245,10 +247,10 @@ def test_split_text_columns_rejects_all_output_collisions_before_execution(engin
         frame = duckdb.sql("SELECT 'a||b' AS value, 'keep' AS second")
     baseline = rows(frame)
 
-    with pytest.raises(Exception, match="duplicate column names|already exist"):
+    with pytest.raises(EngineError, match="duplicate column names|already exist"):
         engine.apply_transform(frame, split_step())
     assert rows(frame) == baseline
-    with pytest.raises(Exception, match="duplicate column names|already exist"):
+    with pytest.raises(ValueError, match="duplicate column names|already exist"):
         execute_generated(engine, frame)
     assert rows(frame) == baseline
 
@@ -256,7 +258,7 @@ def test_split_text_columns_rejects_all_output_collisions_before_execution(engin
 @pytest.mark.parametrize("engine", [PandasEngine(), PolarsEngine(), DuckDBEngine()])
 def test_split_text_columns_rejects_private_output_names_before_execution(engine: Any) -> None:
     step = split_step()
-    step["params"]["newColumns"] = ["first", "__open_wrangler_internal_row_id_0"]
+    step["params"]["newColumns"] = ["first", f"{INTERNAL_ROW_ID_PREFIX}0"]
     if isinstance(engine, PandasEngine):
         frame: Any = pd.DataFrame({"value": ["a||b"]})
     elif isinstance(engine, PolarsEngine):
@@ -265,10 +267,10 @@ def test_split_text_columns_rejects_private_output_names_before_execution(engine
         frame = duckdb.sql("SELECT 'a||b' AS value")
     baseline = rows(frame)
 
-    with pytest.raises(Exception, match="reserved private row-identity"):
+    with pytest.raises(EngineError, match="reserved private row-identity"):
         engine.apply_transform(frame, step)
     assert rows(frame) == baseline
-    with pytest.raises(Exception, match="reserved private row-identity"):
+    with pytest.raises(ValueError, match="reserved private row-identity"):
         namespace: dict[str, Any] = {}
         exec(engine.compile_plan([step]), namespace, namespace)
         namespace["clean_data"](frame)

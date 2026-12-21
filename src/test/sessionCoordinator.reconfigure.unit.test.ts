@@ -1054,9 +1054,7 @@ describe("SessionCoordinator file-session reconfiguration", () => {
             source: request.source,
             backend: "polars"
           })
-        ),
-      expectedCode: "invalid_runtime_response",
-      expectsCandidateClose: true
+        )
     },
     {
       label: "a candidate that loses requested CR intent",
@@ -1068,70 +1066,60 @@ describe("SessionCoordinator file-session reconfiguration", () => {
             backend: "pandas",
             source: { ...request.source, importOptions: { ...request.source.importOptions, lineEnding: undefined } }
           })
-        ),
-      expectedCode: "invalid_runtime_response",
-      expectsCandidateClose: true
+        )
     }
-  ])(
-    "preserves exact confirmed state after $label",
-    async ({ candidateResponse, expectedCode, expectsCandidateClose }) => {
-      const requestedSource = {
-        ...replacementSource,
-        importOptions: { ...replacementSource.importOptions, lineEnding: "cr" as const }
-      };
-      const closeCalls: CloseRequest[] = [];
-      const candidateRequests: OpenSessionRequest[] = [];
-      const delegateRequest = vi.fn(async (request: OpenWranglerRequest): Promise<OpenWranglerResponse> => {
-        if (request.kind === "openSession" && delegateRequest.mock.calls.length === 1) {
-          return openedFor(
-            request,
-            metadataFor({ runtimeId: "runtime-old", source: initialSource, backend: "pandas" })
-          );
-        }
-        if (request.kind === "openSession") {
-          candidateRequests.push(request);
-          return candidateResponse(request);
-        }
-        if (request.kind === "closeSession") {
-          closeCalls.push(request);
-          return { kind: "sessionClosed", sessionId: request.sessionId };
-        }
-        throw new Error(`Unexpected request: ${request.kind}`);
-      });
-      const coordinator = new SessionCoordinator();
-      const bridge = coordinator.createBridge({ request: delegateRequest });
-      const openedResponse = await bridge.request({ ...openRequest(initialSource), backend: "pandas" });
-      if (openedResponse.kind !== "sessionOpened") throw new Error("Expected a pinned Pandas session.");
-      await bridge.updateViewState?.(openedResponse.metadata.sessionId, {
-        selectedColumnId: "c:value",
-        columnWidths: new Map([["c:value", 271]]),
-        viewport: { firstVisibleRow: 1, scrollLeft: 13 }
-      });
-      const before = structuredClone(coordinator.activeSession());
+  ])("preserves exact confirmed state after $label", async ({ candidateResponse }) => {
+    const requestedSource = {
+      ...replacementSource,
+      importOptions: { ...replacementSource.importOptions, lineEnding: "cr" as const }
+    };
+    const closeCalls: CloseRequest[] = [];
+    const candidateRequests: OpenSessionRequest[] = [];
+    const delegateRequest = vi.fn(async (request: OpenWranglerRequest): Promise<OpenWranglerResponse> => {
+      if (request.kind === "openSession" && delegateRequest.mock.calls.length === 1) {
+        return openedFor(request, metadataFor({ runtimeId: "runtime-old", source: initialSource, backend: "pandas" }));
+      }
+      if (request.kind === "openSession") {
+        candidateRequests.push(request);
+        return candidateResponse(request);
+      }
+      if (request.kind === "closeSession") {
+        closeCalls.push(request);
+        return { kind: "sessionClosed", sessionId: request.sessionId };
+      }
+      throw new Error(`Unexpected request: ${request.kind}`);
+    });
+    const coordinator = new SessionCoordinator();
+    const bridge = coordinator.createBridge({ request: delegateRequest });
+    const openedResponse = await bridge.request({ ...openRequest(initialSource), backend: "pandas" });
+    if (openedResponse.kind !== "sessionOpened") throw new Error("Expected a pinned Pandas session.");
+    await bridge.updateViewState?.(openedResponse.metadata.sessionId, {
+      selectedColumnId: "c:value",
+      columnWidths: new Map([["c:value", 271]]),
+      viewport: { firstVisibleRow: 1, scrollLeft: 13 }
+    });
+    const before = structuredClone(coordinator.activeSession());
 
-      const response = await bridge.reconfigureFileSession!(
-        openedResponse.metadata.sessionId,
-        openedResponse.metadata.revision,
-        requestedSource
-      );
+    const response = await bridge.reconfigureFileSession!(
+      openedResponse.metadata.sessionId,
+      openedResponse.metadata.revision,
+      requestedSource
+    );
 
-      expect(candidateRequests).toHaveLength(1);
-      expect(candidateRequests[0]).toMatchObject({ backend: "pandas", source: requestedSource });
-      expect(response).toMatchObject({ kind: "error", code: expectedCode });
-      expect(coordinator.activeSession()).toEqual(before);
-      expect(coordinator.diagnostics().sessions).toEqual([
-        expect.objectContaining({
-          runtimeId: "runtime-old",
-          publicRevision: openedResponse.metadata.revision,
-          runtimeRevision: openedResponse.metadata.revision
-        })
-      ]);
-      const candidateId = candidateRequests[0].requestedSessionId;
-      expect(closeCalls.filter((request) => request.sessionId === candidateId)).toHaveLength(
-        expectsCandidateClose ? 1 : 0
-      );
-    }
-  );
+    expect(candidateRequests).toHaveLength(1);
+    expect(candidateRequests[0]).toMatchObject({ backend: "pandas", source: requestedSource });
+    expect(response).toMatchObject({ kind: "error", code: "invalid_runtime_response" });
+    expect(coordinator.activeSession()).toEqual(before);
+    expect(coordinator.diagnostics().sessions).toEqual([
+      expect.objectContaining({
+        runtimeId: "runtime-old",
+        publicRevision: openedResponse.metadata.revision,
+        runtimeRevision: openedResponse.metadata.revision
+      })
+    ]);
+    const candidateId = candidateRequests[0].requestedSessionId;
+    expect(closeCalls.filter((request) => request.sessionId === candidateId)).toHaveLength(1);
+  });
 
   it("closes the host-requested candidate identity after an unexpected open response", async () => {
     let requestedCandidateId = "";

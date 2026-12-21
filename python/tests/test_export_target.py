@@ -249,6 +249,25 @@ def test_windows_sync_and_verify_detects_identity_change(tmp_path: Path, monkeyp
     target_path.write_bytes(b"reserved")
     identity = _regular_file_identity(target_path)
     target = ExportTarget(target_path, *identity)
+    displaced = tmp_path / "displaced.csv"
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    with (
+        pytest.raises(ExportTargetError, match="temporary export file changed"),
+        target.pinned_writer_path() as writer_path,
+    ):
+        Path(writer_path).rename(displaced)
+        Path(writer_path).write_bytes(b"foreign replacement")
+
+    assert target_path.read_bytes() == b"foreign replacement"
+    assert displaced.read_bytes() == b"reserved"
+
+
+def test_windows_sync_and_verify_allows_in_place_update(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target_path = tmp_path / "host-reserved.csv"
+    target_path.write_bytes(b"reserved")
+    identity = _regular_file_identity(target_path)
+    target = ExportTarget(target_path, *identity)
     monkeypatch.setattr(sys, "platform", "win32")
 
     with target.pinned_writer_path() as writer_path:

@@ -6,6 +6,7 @@ vi.mock("../webviews/vscodeApi", () => ({
   vscode: { postMessage, getState: () => undefined, setState: () => undefined }
 }));
 
+import { scheduleWebviewFocusRestoration } from "../webviews/appWebviewConfig";
 import { useImportOptionsLifecycle } from "../webviews/importOptionsLifecycle";
 
 describe("import-options request lifecycle", () => {
@@ -99,14 +100,9 @@ describe("import-options request lifecycle", () => {
     const trigger = document.createElement("button");
     document.body.append(trigger);
     trigger.focus();
-    const scheduleFocusRestoration = (restore: () => void): number => {
-      const webviewOwnedFocus = document.hasFocus();
-      return window.requestAnimationFrame(() => {
-        if (!webviewOwnedFocus || !document.hasFocus()) return;
-        restore();
-      });
-    };
-    const { result } = renderHook(() => useImportOptionsLifecycle({ scheduleFocusRestoration }));
+    const { result } = renderHook(() =>
+      useImportOptionsLifecycle({ scheduleFocusRestoration: scheduleWebviewFocusRestoration })
+    );
 
     act(() => result.current.beginRequest(undefined, trigger));
     act(() => result.current.settlePending(false));

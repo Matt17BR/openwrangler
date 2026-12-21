@@ -137,7 +137,7 @@ export function dataSourceNodes(
   return [
     ...notebookLiveVariableNodes(notebookVariables),
     ...rLiveVariableNodes(rVariables),
-    new ViewNode("Open a data file", "Choose CSV, Parquet, Excel, or JSONL", "folder-opened", {
+    new ViewNode("Open a data file", "Choose CSV, TSV, Parquet, Excel, or JSONL", "folder-opened", {
       command: "openWrangler.openPath",
       title: "Open a data file"
     })

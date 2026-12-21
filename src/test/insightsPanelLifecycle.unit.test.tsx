@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { scheduleWebviewFocusRestoration } from "../webviews/appWebviewConfig";
 import { useInsightsPanelLifecycle } from "../webviews/insightsPanelLifecycle";
 
 describe("insights panel lifecycle", () => {
@@ -98,31 +99,42 @@ describe("insights panel lifecycle", () => {
   it("honors webview focus ownership and cancels replaced or unmounted frames", () => {
     const { trigger, close } = appendPanelControls();
     const cancelFrame = vi.spyOn(window, "cancelAnimationFrame");
-    let webviewOwnsFocus = false;
-    const scheduler = createFocusScheduler(() => webviewOwnsFocus);
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 0;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      const id = ++nextFrameId;
+      frames.set(id, callback);
+      return id;
+    });
+    const runLatestFrame = (): void => {
+      const latest = frames.get(nextFrameId);
+      frames.delete(nextFrameId);
+      latest?.(performance.now());
+    };
     const { result, unmount } = renderHook(() =>
-      useInsightsPanelLifecycle({ scheduleFocusRestoration: scheduler.schedule, canRestoreFocus })
+      useInsightsPanelLifecycle({ scheduleFocusRestoration: scheduleWebviewFocusRestoration, canRestoreFocus })
     );
 
     trigger.focus();
     act(() => result.current.openPanel("column", trigger));
-    act(() => scheduler.runLatest());
+    act(() => runLatestFrame());
     expect(document.activeElement).not.toBe(close);
 
+    hasFocus.mockReturnValue(true);
     act(() => result.current.closePanel());
-    act(() => scheduler.runLatest());
+    act(() => runLatestFrame());
     expect(document.activeElement).toBe(trigger);
 
-    webviewOwnsFocus = true;
     act(() => result.current.openPanel("column", trigger));
-    const openFrame = scheduler.latestId();
+    const openFrame = nextFrameId;
     act(() => result.current.closePanel());
     expect(cancelFrame).toHaveBeenCalledWith(openFrame);
-    const closeFrame = scheduler.latestId();
+    const closeFrame = nextFrameId;
 
     act(() => result.current.openPanel("filters", trigger));
     expect(cancelFrame).toHaveBeenCalledWith(closeFrame);
-    const replacementFrame = scheduler.latestId();
+    const replacementFrame = nextFrameId;
 
     unmount();
     expect(cancelFrame).toHaveBeenLastCalledWith(replacementFrame);

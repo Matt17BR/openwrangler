@@ -79,7 +79,7 @@ describe("grid diff presentation", () => {
     expect(presentation?.addedColumns.map(({ name }) => name)).toEqual(["value", "value"]);
     expect(presentation?.removedColumns).toEqual([
       { name: "legacy", rawType: "Boolean" },
-      { name: "legacy", rawType: "Boolean" }
+      { name: "legacy", rawType: "Integer" }
     ]);
     expect(presentation?.cell("r:0", "c:kept")).toBeUndefined();
     expect(presentation?.cell("r:0", "c:new-first")?.state).toBe("added");

@@ -58,7 +58,10 @@ describe("grid view state", () => {
       expect(message.state.columnWidths.size).toBe(1);
     }
     expect(
-      decodeWebviewMessage({ kind: "updateViewState", state: { columnWidths: { __proto__: 160 }, viewport } }, context)
+      decodeWebviewMessage(
+        { kind: "updateViewState", state: { columnWidths: JSON.parse('{"__proto__":160}') as unknown, viewport } },
+        context
+      )
     ).toBeUndefined();
   });
 
