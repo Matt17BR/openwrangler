@@ -237,11 +237,13 @@ To recover Azure Marketplace publication, run the configured Azure Marketplace p
 verifies the existing tag and GitHub Release files and does not rebuild or replace them.
 
 Keep publication credentials out of repository files, workflow text, artifacts, and logs. Release workflows report
-separate GitHub Deployment environments:
+two GitHub Deployment environments:
 
 - `stable`: used by `.github/workflows/stable-release.yml` and linked to the stable GitHub Release.
 - `preview`: used by `.github/workflows/preview-release.yml` and linked to the prerelease GitHub Release.
-- `publishing`: used by `.github/workflows/open-vsx-promotion.yml` for Open VSX publication, where `OVSX_PAT` is stored.
+
+`.github/workflows/open-vsx-promotion.yml` authenticates to Open VSX via GitHub OIDC Trusted Publishing rather than a
+long-lived PAT, so it creates no separate deployment environment.
 
 Public release downloads and registry verification give each request, including its response body, a 15-second
 deadline. Interrupted transports retry within the existing polling budget and report fixed messages without raw

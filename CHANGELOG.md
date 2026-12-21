@@ -12,7 +12,7 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 - Simplified DuckDB exports (removing the `fsspec` requirement and wrapper shim), export file-lock handling, dependency-guard checks, and internal TypeScript, Python, and R module boundaries.
 - Removed upfront defensive schema/type preambles (`type_error` and `# Stop if the data differs...`) from generated Python (Pandas, Polars, DuckDB) and R (base, dplyr, data.table, collapse) cleaning scripts, and stopped emitting unconditional DuckDB full-table `validate_result` scans so generated code stays short, idiomatic, and lazy.
-- Split GitHub release deployment environments into `stable` and `preview` alongside Open VSX `publishing`.
+- Switched Open VSX release publication to GitHub OIDC Trusted Publishing (removing `OVSX_PAT`) and consolidated GitHub Deployment environments to `stable` and `preview`.
 
 ### Fixed
 
