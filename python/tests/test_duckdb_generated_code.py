@@ -1,4 +1,4 @@
-"""Contract tests for readable, type-checked DuckDB generated cleaning code."""
+"""Contract tests for readable DuckDB generated cleaning code."""
 
 from __future__ import annotations
 
@@ -319,7 +319,9 @@ def test_decimal_family_generated_code_matches_live_for_every_scale(sql_type: st
         engine.close()
 
 
-def test_generated_duckdb_code_omits_defensive_preamble_stays_lazy_and_reuses_across_numeric_types() -> None:
+def test_generated_duckdb_code_omits_defensive_preamble_stays_lazy_and_reuses_across_numeric_types(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     engine = DuckDBEngine()
     try:
         source = duckdb.sql("SELECT * FROM (VALUES (10.5::DOUBLE), (20.0)) t(revenue)")
@@ -341,7 +343,27 @@ def test_generated_duckdb_code_omits_defensive_preamble_stays_lazy_and_reuses_ac
         assert "validate_result" not in code
         assert len(code.splitlines()) <= 8
         clean_data = _compile_fn(code)
-        reused = clean_data(duckdb.sql("SELECT * FROM (VALUES (10::BIGINT), (20)) t(revenue)"))
+        reused_source = duckdb.sql("SELECT * FROM (VALUES (10::BIGINT), (20)) t(revenue)")
+        original_fetchall = duckdb.DuckDBPyRelation.fetchall
+        original_fetchone = duckdb.DuckDBPyRelation.fetchone
+        fetches = 0
+
+        def guarded_fetchall(self: Any, *args: Any, **kwargs: Any) -> Any:
+            nonlocal fetches
+            fetches += 1
+            return original_fetchall(self, *args, **kwargs)
+
+        def guarded_fetchone(self: Any, *args: Any, **kwargs: Any) -> Any:
+            nonlocal fetches
+            fetches += 1
+            return original_fetchone(self, *args, **kwargs)
+
+        monkeypatch.setattr(duckdb.DuckDBPyRelation, "fetchall", guarded_fetchall)
+        monkeypatch.setattr(duckdb.DuckDBPyRelation, "fetchone", guarded_fetchone)
+        reused = clean_data(reused_source)
+        assert isinstance(reused, duckdb.DuckDBPyRelation)
+        assert fetches == 0
+        monkeypatch.undo()
         assert [row[0] for row in reused.project("projected_revenue").fetchall()] == pytest.approx([11.5, 23.0])
     finally:
         engine.close()

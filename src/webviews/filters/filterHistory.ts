@@ -62,7 +62,7 @@ export const latestConfirmedFilterUndo = (
     target,
     model: {
       ...(target.logic === undefined ? {} : { logic: target.logic }),
-      filters: structuredClone(target).filters,
+      filters: structuredClone(target.filters),
       sort: current.sort
     }
   };

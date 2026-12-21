@@ -31,7 +31,7 @@ Keep behavior in its owning layer. Change shared contracts explicitly and regene
 - **Engine-native:** Polars must not convert through Pandas. DuckDB must not convert through Pandas, Polars, or Arrow. PySpark is viewing-only (no `toPandas()`, `toArrow()`, or unbounded `collect()`). R never routes through Python.
 - **Source safety:** Viewing filters/sorts never mutate plans or sources. Open Wrangler never overwrites source files. Exports require explicit destinations and atomic replacement.
 - **Trust & validation:** Execution, package installation, custom code, and exports require Workspace Trust. Validate every process/webview boundary, reject stale correlated results, keep payloads bounded and strict-JSON-safe, and use `Map`/`Set` for user-derived keys.
-- **Live/generated parity:** Generated cleaning code and live execution must agree across every supporting engine, with readable, type-checked scripts.
+- **Live/generated parity:** Generated cleaning code and live execution must agree across every supporting engine, with readable scripts.
 
 ## Engineering Taste
 

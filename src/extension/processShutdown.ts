@@ -91,11 +91,9 @@ export function stopChildProcessGracefully(
     }
   });
   stopping.set(proc, shutdown);
-  void shutdown.then(
-    () => {
-      if (stopping.get(proc) === shutdown) stopping.delete(proc);
-    },
-    () => undefined
-  );
+  const clearStopping = (): void => {
+    if (stopping.get(proc) === shutdown) stopping.delete(proc);
+  };
+  void shutdown.then(clearStopping, clearStopping);
   return shutdown;
 }

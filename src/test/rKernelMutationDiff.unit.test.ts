@@ -96,9 +96,26 @@ describe("R kernel mutation diff", () => {
       kind: "castColumn",
       params: { column: reference(1), dtype: "float" }
     };
+    const floatSchema = schema.map((column, index) =>
+      index === 1 ? { ...column, rawType: "numeric", type: "float" as const } : column
+    );
     const input = pageContract([["alpha", "1"]]);
-    const output = pageContract([["alpha", "2"]]);
-    const diff = inspectionDiff(step, schema, schema, input, output, 1, 1);
+    const output: RFramePageContract = {
+      ...pageContract([["alpha", "2"]]),
+      page: {
+        ...pageContract([["alpha", "2"]]).page,
+        rows: [
+          {
+            ...pageContract([["alpha", "2"]]).page.rows[0]!,
+            values: [
+              pageContract([["alpha", "2"]]).page.rows[0]!.values[0]!,
+              { kind: "number", raw: "2", display: "2", isNull: false, isNaN: false }
+            ]
+          }
+        ]
+      }
+    };
+    const diff = inspectionDiff(step, schema, floatSchema, input, output, 1, 1);
     expect(diff).toEqual({
       addedRows: 0,
       removedRows: 0,
@@ -111,7 +128,7 @@ describe("R kernel mutation diff", () => {
           columnId: "b",
           column: "count",
           before: { kind: "integer", raw: "1", display: "1", isNull: false, isNaN: false },
-          after: { kind: "integer", raw: "2", display: "2", isNull: false, isNaN: false }
+          after: { kind: "number", raw: 2, display: "2", isNull: false, isNaN: false }
         }
       ],
       truncated: false
@@ -120,7 +137,7 @@ describe("R kernel mutation diff", () => {
       inspectionDiff(
         step,
         schema,
-        schema,
+        floatSchema,
         input,
         { ...output, page: { ...output.page, rows: [{ ...output.page.rows[0]!, id: "replacement" }] } },
         1,

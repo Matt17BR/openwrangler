@@ -145,7 +145,7 @@ def test_pandas_sparse_group_keys_preserve_logical_representatives(
             # Current Pandas rejects this native input; the supported minimum accepts it.
             assert fill in {1.5, -1.5}
             assert "fill_value must be a valid value" in str(error)
-            return
+            pytest.skip(f"Installed Pandas rejects fractional SparseDtype fill_value: {error}")
     assert all(
         issubclass(item.category, FutureWarning) and "arbitrary scalar fill_value" in str(item.message)
         for item in caught

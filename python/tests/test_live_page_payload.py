@@ -41,6 +41,16 @@ def cell(raw: Any, *, kind: str = "list", display: str = "value") -> dict[str, A
         ({"columnIds": [], "rows": [None]}, "malformed row payload"),
         ({"columnIds": [], "rows": [{"id": "r:0", "values": ()}]}, "malformed row values"),
         ({"columnIds": ["c:0"], "rows": [{"id": "r:0", "values": [None]}]}, "malformed typed cell"),
+        ({"columnIds": [1], "rows": []}, "malformed live page column identities"),
+        ({"columnIds": [], "rows": [{"id": 1, "values": []}]}, "malformed live page row identities"),
+        (
+            {"columnIds": ["c:0"], "rows": [{"id": "r:0", "values": [{"kind": 1, "display": "ok"}]}]},
+            "malformed live page cell kinds",
+        ),
+        (
+            {"columnIds": ["c:0"], "rows": [{"id": "r:0", "values": [{"kind": "string", "display": 1}]}]},
+            "malformed live page cell displays",
+        ),
     ],
 )
 def test_live_page_shape_boundary_rejects_malformed_values(payload: object, message: str) -> None:

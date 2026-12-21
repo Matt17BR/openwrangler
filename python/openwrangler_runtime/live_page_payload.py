@@ -30,14 +30,14 @@ def validate_live_page_payload(page: object) -> int:
     if not _is_list(column_ids) or not _is_list(rows):
         raise LivePagePayloadError("Live paging returned malformed rows or column identities.")
     for column_id in column_ids:
-        _validate_live_page_text(column_id)
+        _validate_live_page_text(column_id, subject="Live page column identities")
 
     cell_count = 0
     remaining_complex_nodes = LIVE_PAGE_COMPLEX_NODE_LIMIT
     for row in rows:
         if not _is_mapping(row):
             raise LivePagePayloadError("Live paging returned a malformed row payload.")
-        _validate_live_page_text(row.get("id"))
+        _validate_live_page_text(row.get("id"), subject="Live page row identities")
         if "rowLabel" in row:
             row_label = row.get("rowLabel")
             if not isinstance(row_label, str):
@@ -59,8 +59,8 @@ def validate_live_page_payload(page: object) -> int:
         for cell in values:
             if not _is_mapping(cell):
                 raise LivePagePayloadError("Live paging returned a malformed typed cell.")
-            _validate_live_page_text(cell.get("kind"))
-            _validate_live_page_text(cell.get("display"))
+            _validate_live_page_text(cell.get("kind"), subject="Live page cell kinds")
+            _validate_live_page_text(cell.get("display"), subject="Live page cell displays")
             raw = cell.get("raw")
             if isinstance(raw, str):
                 _validate_live_page_text(raw)
@@ -98,7 +98,7 @@ def _validate_live_page_text(
     subject: str = "Live page text values",
 ) -> None:
     if not isinstance(value, str):
-        return
+        raise LivePagePayloadError(f"Live paging returned malformed {subject.lower()}.")
     maximum_characters = LIVE_PAGE_TEXT_CHARACTER_LIMIT if maximum_characters is None else maximum_characters
     if len(value) > maximum_characters:
         raise LivePagePayloadError(
@@ -128,7 +128,8 @@ def _validate_live_page_complex_graph(value: object, remaining_nodes: int) -> in
                 f"Live page complex values may contain at most {LIVE_PAGE_COMPLEX_NODE_LIMIT:,} JSON nodes; "
                 f"this page contains at least {consumed:,}. Request fewer rows or columns, or simplify nested values."
             )
-        _validate_live_page_text(current)
+        if isinstance(current, str):
+            _validate_live_page_text(current)
 
         if not _is_complex_container(current):
             continue

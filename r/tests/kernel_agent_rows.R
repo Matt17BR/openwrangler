@@ -178,6 +178,7 @@ for (mark_flavor in c("base", "tibble", "data.table")) {
     mark_environment$frame <- mark_frame
     mark_before <- serialize(mark_environment$frame, NULL, version = 3L)
     mark_agent <- openwrangler_r_kernel_agent$new_agent(instrumented_frame_contract, mark_environment)
+    tryCatch({
     mark_session <- "74747474-7474-4474-8474-747474747474"
     mark_open <- dispatch_with(mark_agent, "openSession", list(sessionId = mark_session, variableName = "frame", page = page_window()))
     mark_columns <- list(list(id = "r:c:1", name = "value"))
@@ -238,6 +239,7 @@ for (mark_flavor in c("base", "tibble", "data.table")) {
       assert_identical(length(gregexpr("duplicate_mask <- function", mark_next_apply$code, fixed = TRUE)[[1L]]), 1L, "Mixed plan repeated its duplicate helper")
     }
     invisible(dispatch_with(mark_agent, "closeSession", list(sessionId = mark_session)))
+    }, finally = mark_agent$dispose())
   }
 }
 

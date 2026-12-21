@@ -4150,7 +4150,13 @@ def test_polars_uint128_column_formula_has_correlated_preview_and_safe_later_pag
             )
         )
         assert response["requestId"] == request_id
-        if pl.__version__.startswith("1.35."):
+        version_parts = pl.__version__.split(".")
+        supported_release = (
+            len(version_parts) == 3
+            and all(part.isdecimal() for part in version_parts)
+            and tuple(int(part) for part in version_parts[:2]) >= (1, 36)
+        )
+        if not supported_release:
             assert response["response"]["kind"] == "error"
             assert "Polars 1.36" in response["response"]["message"]
             assert session.committed is committed and session.revision == revision and session.plan == plan

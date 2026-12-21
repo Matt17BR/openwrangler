@@ -616,11 +616,13 @@ def test_fsyncs_the_exact_reserved_file(tmp_path: Path, monkeypatch: pytest.Monk
     destination = tmp_path / "reserved.tmp"
     pd.DataFrame({"value": [1]}).to_pickle(source)
     destination.touch(mode=0o600)
+    expected_identity = file_identity(destination)
     original_fsync = conversion.os.fsync
-    fsync_calls: list[int] = []
+    fsync_identities: list[tuple[int, int]] = []
 
     def fsync(descriptor: int) -> None:
-        fsync_calls.append(descriptor)
+        details = os.fstat(descriptor)
+        fsync_identities.append((int(details.st_dev), int(details.st_ino)))
         original_fsync(descriptor)
 
     monkeypatch.setattr(conversion.os, "fsync", fsync)
@@ -628,8 +630,8 @@ def test_fsyncs_the_exact_reserved_file(tmp_path: Path, monkeypatch: pytest.Monk
     conversion.convert_trusted_pickle_to_parquet(
         source,
         destination,
-        file_identity(destination),
+        expected_identity,
         source_fingerprint(source),
     )
 
-    assert len(fsync_calls) == 1
+    assert fsync_identities == [expected_identity]

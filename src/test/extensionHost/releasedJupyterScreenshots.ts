@@ -498,7 +498,8 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       };
     });
     assert.ok(preview, "The Pandas notebook action must remain inside its exact rendered preview.");
-    assert.deepEqual(preview, {
+    const { width, height, horizontalOverflow, verticalOverflow, ...previewDetails } = preview;
+    assert.deepEqual(previewDetails, {
       title: "Open Wrangler preview: orders_preview_df (pandas) - 100000 x 12",
       pageStatus: "1-10 of 200 captured · 100,000 total",
       headers: [
@@ -517,10 +518,6 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       ],
       rows: 10,
       pageSize: "10",
-      width: preview?.width,
-      height: preview?.height,
-      horizontalOverflow: preview?.horizontalOverflow,
-      verticalOverflow: preview?.verticalOverflow,
       scrollLeft: 0,
       partialBodyRows: [],
       partialHeaderColumns: [],
@@ -530,24 +527,21 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       actionClipped: false
     });
     assert.ok(
-      preview.width > 0 && preview.height > 0,
-      `The Pandas notebook preview must be fully laid out: ${JSON.stringify({
-        width: preview.width,
-        height: preview.height
-      })}`
+      width > 0 && height > 0,
+      `The Pandas notebook preview must be fully laid out: ${JSON.stringify({ width, height })}`
     );
     assert.ok(
-      preview.horizontalOverflow <= 1,
+      horizontalOverflow <= 1,
       `The Pandas README scene must fit all twelve columns without a partial next-column sliver: ${JSON.stringify({
-        horizontalOverflow: preview.horizontalOverflow,
+        horizontalOverflow,
         partialHeaderColumns: preview.partialHeaderColumns,
         partialBodyColumns: preview.partialBodyColumns
       })}`
     );
     assert.ok(
-      preview.verticalOverflow <= 1,
+      verticalOverflow <= 1,
       `The Pandas README scene must show only complete table rows: ${JSON.stringify({
-        verticalOverflow: preview.verticalOverflow,
+        verticalOverflow,
         partialBodyRows: preview.partialBodyRows
       })}`
     );

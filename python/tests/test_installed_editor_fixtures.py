@@ -63,7 +63,14 @@ def test_installed_editor_fixture_manifest_is_deterministic_and_path_free(tmp_pa
     assert first["fixtures"]["csv"]["columns"] == 8
     assert first["fixtures"]["parquet"]["rows"] == 5_000
     assert first["fixtures"]["parquet"]["columns"] == 8
-    serialized = json.dumps(first, sort_keys=True)
+    without_digests = {
+        **first,
+        "fixtures": {
+            kind: {key: value for key, value in entry.items() if key != "sha256"}
+            for kind, entry in first["fixtures"].items()
+        },
+    }
+    serialized = json.dumps(without_digests, sort_keys=True)
     assert str(tmp_path) not in serialized
     assert "c00" not in serialized
 

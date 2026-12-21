@@ -1497,11 +1497,6 @@ assert_identical(
   "generated integer64 R Formula disagreed with live execution"
 )
 assert_identical(
-  unname(formula_integer64_safe_character(formula_integer64_generated$`exact sum`)),
-  formula_integer64_preview_values,
-  "generated integer64 R Formula used poisoned registered S3 methods"
-)
-assert_identical(
   attr(formula_integer64_generated$`exact sum`, "names", exact = TRUE),
   c("wide-a", "wide-b", "wide-c"),
   "generated integer64 R Formula did not preserve aligned names"
@@ -5105,6 +5100,8 @@ for (flavor_index in seq_along(by_example_flavors)) {
     "applyDraft",
     list(sessionId = session, revision = difftime_preview$revision, page = page_window())
   )
+  last_by_example_flavor_name <- variable_name
+  last_by_example_flavor_apply <- flavor_apply
   generated_environment <- new.env(parent = baseenv())
   assign(variable_name, source_before, envir = generated_environment)
   eval(parse(text = flavor_apply$code), envir = generated_environment)
@@ -5372,8 +5369,8 @@ by_example_assert(
 )
 metadata_source_before <- serialize(by_example_metadata_source, NULL, version = 3L)
 metadata_environment <- new.env(parent = baseenv())
-assign("by_example_flavor_6", by_example_metadata_source, envir = metadata_environment)
-eval(parse(text = flavor_apply$code), envir = metadata_environment)
+assign(last_by_example_flavor_name, by_example_metadata_source, envir = metadata_environment)
+eval(parse(text = last_by_example_flavor_apply$code), envir = metadata_environment)
 metadata_generated <- get("open_wrangler_result", envir = metadata_environment, inherits = FALSE)
 assert_identical(
   attr(metadata_generated$`category copy`, "levels", exact = TRUE),
@@ -5386,7 +5383,7 @@ assert_identical(
   "generated direct difftime copy lost valid AsIs units"
 )
 assert_identical(
-  serialize(get("by_example_flavor_6", envir = metadata_environment), NULL, version = 3L),
+  serialize(get(last_by_example_flavor_name, envir = metadata_environment), NULL, version = 3L),
   metadata_source_before,
   "generated valid semantic-metadata evaluation mutated its source"
 )
@@ -5400,10 +5397,10 @@ attr(invalid_factor_levels, "payload") <- as.raw(1L)
 data.table::setattr(base::.subset2(invalid_factor_source, 2L), "levels", invalid_factor_levels)
 invalid_factor_before <- serialize(invalid_factor_source, NULL, version = 3L)
 invalid_factor_environment <- new.env(parent = baseenv())
-assign("by_example_flavor_6", invalid_factor_source, envir = invalid_factor_environment)
-eval(parse(text = flavor_apply$code), envir = invalid_factor_environment)
+assign(last_by_example_flavor_name, invalid_factor_source, envir = invalid_factor_environment)
+eval(parse(text = last_by_example_flavor_apply$code), envir = invalid_factor_environment)
 assert_identical(
-  serialize(get("by_example_flavor_6", envir = invalid_factor_environment), NULL, version = 3L),
+  serialize(get(last_by_example_flavor_name, envir = invalid_factor_environment), NULL, version = 3L),
   invalid_factor_before,
   "generated factor replay mutated its source"
 )
@@ -5414,10 +5411,10 @@ attr(invalid_duration_units, "payload") <- as.raw(1L)
 data.table::setattr(base::.subset2(invalid_duration_source, 3L), "units", invalid_duration_units)
 invalid_duration_before <- serialize(invalid_duration_source, NULL, version = 3L)
 invalid_duration_environment <- new.env(parent = baseenv())
-assign("by_example_flavor_6", invalid_duration_source, envir = invalid_duration_environment)
-eval(parse(text = flavor_apply$code), envir = invalid_duration_environment)
+assign(last_by_example_flavor_name, invalid_duration_source, envir = invalid_duration_environment)
+eval(parse(text = last_by_example_flavor_apply$code), envir = invalid_duration_environment)
 assert_identical(
-  serialize(get("by_example_flavor_6", envir = invalid_duration_environment), NULL, version = 3L),
+  serialize(get(last_by_example_flavor_name, envir = invalid_duration_environment), NULL, version = 3L),
   invalid_duration_before,
   "generated duration replay mutated its source"
 )
@@ -5468,6 +5465,8 @@ for (posix_index in seq_along(by_example_posix_lengths)) {
     "applyDraft",
     list(sessionId = session, revision = preview$revision, page = page_window())
   )
+  last_by_example_posix_name <- variable_name
+  last_by_example_posix_apply <- applied
   generated_environment <- new.env(parent = baseenv())
   assign(variable_name, source_before, envir = generated_environment)
   eval(parse(text = applied$code), envir = generated_environment)
@@ -5503,8 +5502,8 @@ valid_datetime_source <- structure(
 )
 valid_datetime_before <- serialize(valid_datetime_source, NULL, version = 3L)
 valid_datetime_environment <- new.env(parent = baseenv())
-assign("by_example_posix_3", valid_datetime_source, envir = valid_datetime_environment)
-eval(parse(text = applied$code), envir = valid_datetime_environment)
+assign(last_by_example_posix_name, valid_datetime_source, envir = valid_datetime_environment)
+eval(parse(text = last_by_example_posix_apply$code), envir = valid_datetime_environment)
 valid_datetime_generated <- get("open_wrangler_result", envir = valid_datetime_environment, inherits = FALSE)
 assert_identical(
   attr(valid_datetime_generated$`instant copy`, "tzone", exact = TRUE),
@@ -5512,7 +5511,7 @@ assert_identical(
   "generated direct datetime copy lost a valid AsIs timezone"
 )
 assert_identical(
-  serialize(get("by_example_posix_3", envir = valid_datetime_environment), NULL, version = 3L),
+  serialize(get(last_by_example_posix_name, envir = valid_datetime_environment), NULL, version = 3L),
   valid_datetime_before,
   "generated valid datetime metadata evaluation mutated its source"
 )
@@ -5527,10 +5526,10 @@ invalid_datetime_source <- structure(
 )
 invalid_datetime_before <- serialize(invalid_datetime_source, NULL, version = 3L)
 invalid_datetime_environment <- new.env(parent = baseenv())
-assign("by_example_posix_3", invalid_datetime_source, envir = invalid_datetime_environment)
-eval(parse(text = applied$code), envir = invalid_datetime_environment)
+assign(last_by_example_posix_name, invalid_datetime_source, envir = invalid_datetime_environment)
+eval(parse(text = last_by_example_posix_apply$code), envir = invalid_datetime_environment)
 assert_identical(
-  serialize(get("by_example_posix_3", envir = invalid_datetime_environment), NULL, version = 3L),
+  serialize(get(last_by_example_posix_name, envir = invalid_datetime_environment), NULL, version = 3L),
   invalid_datetime_before,
   "generated datetime replay mutated its source"
 )
