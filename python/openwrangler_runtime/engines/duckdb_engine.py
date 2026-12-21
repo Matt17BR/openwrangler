@@ -1802,6 +1802,8 @@ class DuckDBEngine(DataFrameEngine):
                     stride = None
             else:
                 row_count = self.shape(frame)["rows"]
+            if row_count is None:
+                raise EngineError("Pivot longer requires an exact input row count before execution.")
             try:
                 checked_pivot_longer_row_count(row_count, len(selected))
             except PivotLongerContractError as error:
