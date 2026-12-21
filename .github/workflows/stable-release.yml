@@ -74,7 +74,9 @@ jobs:
     needs: select
     runs-on: ubuntu-24.04
     timeout-minutes: 105
-    environment: publishing
+    environment:
+      name: stable
+      url: https://github.com/${{ github.repository }}/releases/tag/${{ inputs.release_tag }}
     concurrency:
       group: openwrangler-release-publication
       cancel-in-progress: false

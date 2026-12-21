@@ -1188,10 +1188,13 @@ def _pep440_module() -> Any:
     if _PEP440_MODULE is not None:
         return _PEP440_MODULE
     if __package__:
-        from . import _pep440
-
-        _PEP440_MODULE = _pep440
-        return _PEP440_MODULE
+        try:
+            from . import _pep440
+        except ImportError:
+            pass
+        else:
+            _PEP440_MODULE = _pep440
+            return _PEP440_MODULE
     spec = importlib.util.spec_from_file_location("_openwrangler_pep440", PEP440_HELPER)
     if spec is None or spec.loader is None:
         raise ImportError(f"Could not load bundled PEP 440 helper at {PEP440_HELPER}")
