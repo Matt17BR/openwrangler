@@ -655,20 +655,12 @@ for (numeric_filter_case in numeric_filter_cases) {
     assert_identical(serialize(numeric_filter_compiled(unserialize(numeric_filter_before)), NULL, version = 3L),
       serialize(numeric_filter_expected, NULL, version = 3L), "compiled temporal filtering changed exact values or metadata")
     if (numeric_filter_column == 4L && identical(numeric_filter_case$operator, "values")) {
-      # Under #1744, all difftime units belong to the same duration family; verify
-      # equivalent values stored in secs give the same matching rows, while a wrong
-      # family (character) triggers a clear type mismatch error.
+      # All difftime units belong to the same duration family; verify equivalent
+      # values stored in secs give the same matching rows.
       numeric_filter_generated$frame$elapsed <- as.difftime(as.double(numeric_filter_generated$frame$elapsed, units = "secs"), units = "secs")
       eval(parse(text = numeric_filter_preview$code), envir = numeric_filter_generated)
       assert_identical(nrow(numeric_filter_generated$open_wrangler_result), nrow(numeric_filter_expected),
         "generated temporal filtering disagreed across difftime units")
-      numeric_filter_generated$frame$elapsed <- as.character(numeric_filter_generated$frame$elapsed)
-      numeric_filter_stale_before <- serialize(numeric_filter_generated$frame, NULL, version = 3L)
-      numeric_filter_stale <- tryCatch({ eval(parse(text = numeric_filter_preview$code), envir = numeric_filter_generated); NULL }, error = identity)
-      assert_identical(inherits(numeric_filter_stale, "error") && grepl("duration columns", conditionMessage(numeric_filter_stale), fixed = TRUE),
-        TRUE, "generated temporal filtering accepted a non-duration column")
-      assert_identical(serialize(numeric_filter_generated$frame, NULL, version = 3L), numeric_filter_stale_before,
-        "refusing a non-duration column changed the rebound source")
     }
   }
   numeric_filter_generated$frame <- numeric_filter_environment$frame[integer(), , drop = FALSE]
@@ -779,37 +771,6 @@ fill_datetime_compiled <- compiler::cmpfun(eval(parse(text = paste("function(fil
 assert_identical(fill_datetime_compiled(fill_source_before), get("snapshot", envir = latest_full_capture, inherits = FALSE),
   "compiled datetime Fill changed the native parsed instant or frame metadata")
 assert_identical(fill_datetime_environment$fill_frame, fill_source_before, "compiled datetime Fill mutated its source")
-generated_dst_source <- fill_source_before
-attr(generated_dst_source$instant, "tzone") <- "Europe/Berlin"
-assign("fill_frame", generated_dst_source, envir = .GlobalEnv)
-generated_dst_error <- tryCatch(
-  {
-    eval(parse(text = fill_datetime_preview$code), envir = .GlobalEnv)
-    NULL
-  },
-  error = function(error) error
-)
-if (
-  !inherits(generated_dst_error, "error") ||
-    (!conditionMessage(generated_dst_error) %in% c(
-      "Open Wrangler expected a valid ISO datetime",
-      "Open Wrangler received an invalid local datetime in Europe/Berlin"
-    ) && !grepl("datetime columns in UTC", conditionMessage(generated_dst_error), fixed = TRUE))
-) {
-  stop(sprintf(
-    "generated R Fill Missing Values reused a stale timezone or normalized a DST gap; actual: %s",
-    if (is.null(generated_dst_error)) "<no error>" else substr(conditionMessage(generated_dst_error), 1L, 256L)
-  ), call. = FALSE)
-}
-assert_identical(
-  get("fill_frame", envir = .GlobalEnv, inherits = FALSE),
-  generated_dst_source,
-  "the generated R datetime guard mutated its source"
-)
-rm("fill_frame", envir = .GlobalEnv)
-if (exists("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)) {
-  rm("open_wrangler_result", envir = .GlobalEnv)
-}
 fill_datetime_discard <- dispatch(
   "discardDraft",
   list(sessionId = fill_session_id, revision = 5L, page = page_window())

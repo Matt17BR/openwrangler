@@ -1,4 +1,4 @@
-"""Compile bound DuckDB cleaning plans into readable, type-checked Python scripts."""
+"""Compile bound DuckDB cleaning plans into readable Python scripts."""
 
 from __future__ import annotations
 
@@ -19,19 +19,10 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
-from ._generated_checks import (
-    CheckSegment,
-    NewColumnName,
-    plan_check_segments,
-    resolve_segment_checked_columns,
-    segment_produced_before,
-    segment_stop,
-)
 from ._generated_script import (
     GeneratedScript,
     add_custom_code_prelude,
     add_imports_for_fill_expression,
-    expected_columns,
 )
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
@@ -61,16 +52,6 @@ _DUCKDB_INT_TYPES = (
     "UBIGINT",
     "UHUGEINT",
 )
-_SELF_CHECKED_NEW_KINDS = {
-    "pivotLonger",
-    "pivotWider",
-    "extractStructFields",
-    "lookupColumns",
-    "splitTextColumns",
-    "extractRegexGroup",
-    "denseRank",
-    "markDuplicates",
-}
 
 
 def compile_duckdb_plan(
@@ -95,7 +76,6 @@ def compile_duckdb_plan(
         function_name=function_name,
         parameters="df, *, connection" if has_custom_code else "df",
     )
-    segments_by_start = {segment.start: segment for segment in plan_check_segments(plan)}
     custom_code_added = False
 
     if has_custom_code:
@@ -110,12 +90,6 @@ def compile_duckdb_plan(
     _structural = {"renameColumn", "dropColumns", "selectColumns"}
     needs_final_validation = False
     for index, step in enumerate(plan):
-        segment = segments_by_start.get(index)
-        if segment is not None:
-            stop = segment_stop(plan, segment.start)
-            check_lines = _build_segment_checks(script, plan, segment, stop)
-            script.add_checks(check_lines, after_custom_code=segment.start > 0)
-
         kind = str(step["kind"])
         if kind in _structural and needs_final_validation:
             _add_validate_result_helper(script, has_custom_code=has_custom_code)
@@ -140,9 +114,10 @@ def compile_duckdb_plan(
                     "captured = True",
                 ],
             )
-            needs_final_validation = True
+            needs_final_validation = False
             continue
 
+        helpers_before = set(script.helpers)
         step_lines = _compile_duckdb_step(
             script,
             step,
@@ -156,7 +131,15 @@ def compile_duckdb_plan(
         )
         script.add_step(kind, step_lines)
         if kind not in _structural:
-            needs_final_validation = not (step_lines and step_lines[-1] == "validate_result(df)")
+            emits_deferred_error = any("error(" in line for line in step_lines) or any(
+                any("error(" in line for line in script.helpers[name])
+                for name in script.helpers
+                if name not in helpers_before
+            )
+            if emits_deferred_error and not (step_lines and step_lines[-1] == "validate_result(df)"):
+                needs_final_validation = True
+            elif step_lines and step_lines[-1] == "validate_result(df)":
+                needs_final_validation = False
 
     if needs_final_validation:
         _add_validate_result_helper(script, has_custom_code=has_custom_code)
@@ -232,213 +215,6 @@ def _ref_family(reference: Mapping[str, Any] | None) -> tuple[str | None, Any]:
     if family == "datetime":
         return family, ("UTC" if _duckdb_is_aware_raw(raw_type) else None)
     return family, _UNSET_TZ
-
-
-def _step_family_requirements(step: Mapping[str, Any]) -> dict[str, tuple[str, Any]]:
-    kind = str(step["kind"])
-    params = step["params"]
-    required: dict[str, tuple[str, Any]] = {}
-
-    def require(ref: Mapping[str, Any] | None, *, fallback_type: str | None = None, ignore_tz: bool = False) -> None:
-        if not isinstance(ref, Mapping) or "id" not in ref:
-            return
-        family, tz = _ref_family(ref)
-        if family is None and fallback_type is not None:
-            family = fallback_type
-            tz = _UNSET_TZ
-        if ignore_tz:
-            tz = _UNSET_TZ
-        if family is not None:
-            required.setdefault(str(ref["id"]), (family, tz))
-
-    if kind == "filterRows":
-        for column_filter in params["filterModel"].get("filters", []):
-            require(column_filter.get("column"), fallback_type=column_filter.get("type"))
-    elif kind == "conditionalColumn":
-        require(params.get("column"), fallback_type=params.get("columnType"))
-    elif kind == "dropMissingRows":
-        for ref in params.get("columns") or []:
-            require(ref)
-    elif kind == "fillMissingValues":
-        replacement = params["replacement"]
-        if replacement.get("kind") in {
-            "string",
-            "integer",
-            "float",
-            "decimal",
-            "boolean",
-            "date",
-            "datetime",
-            "mean",
-            "median",
-            "mostFrequent",
-        }:
-            require(params.get("column"))
-    elif kind in {"roundNumber", "floorNumber", "ceilNumber", "minMaxScale", "denseRank"}:
-        require(params.get("column"))
-    elif kind == "formatDatetime":
-        require(params.get("column"), ignore_tz=True)
-    elif kind == "castColumn":
-        col = params.get("column")
-        family, _ = _ref_family(col)
-        if params["dtype"] in {"integer", "float", "boolean", "date", "datetime"} or (
-            params["dtype"] == "string" and family == "duration"
-        ):
-            if family == "datetime" and params["dtype"] in {"date", "datetime"}:
-                require(col, ignore_tz=True)
-            else:
-                require(col)
-    elif kind == "formula":
-        require(params.get("leftColumn"))
-        if params.get("rightColumn"):
-            require(params.get("rightColumn"))
-    elif kind == "groupBy":
-        for ref in params.get("keys", []):
-            require(ref)
-        for agg in params.get("aggregations", []):
-            require(agg.get("column"))
-    elif kind == "replaceMatches":
-        for ref in params.get("columns", []):
-            require(ref)
-    elif kind == "extractStructFields":
-        require(params.get("column"))
-    return required
-
-
-def _duckdb_family_condition(type_expr: str, family: str, time_zone: Any) -> tuple[str, str]:
-    if family == "integer":
-        return f"{type_expr} in {_DUCKDB_INT_TYPES!r}", expected_columns("integer")
-    if family == "float":
-        return f"{type_expr} in ('FLOAT', 'DOUBLE', 'REAL')", expected_columns("float")
-    if family == "decimal":
-        return f"{type_expr}.startswith('DECIMAL')", expected_columns("decimal")
-    if family == "boolean":
-        return f"{type_expr} == 'BOOLEAN'", expected_columns("boolean")
-    if family == "string":
-        return (
-            f"{type_expr} in ('VARCHAR', 'UUID') or {type_expr}.startswith(('VARCHAR(', 'CHAR', 'ENUM('))",
-            expected_columns("string"),
-        )
-    if family == "date":
-        return f"{type_expr} == 'DATE'", expected_columns("date")
-    if family == "datetime":
-        if time_zone is _UNSET_TZ:
-            return f"{type_expr}.startswith('TIMESTAMP')", "datetime columns"
-        if time_zone is None:
-            return (
-                f"{type_expr}.startswith('TIMESTAMP') and 'TIME ZONE' not in {type_expr} "
-                f"and 'TIMESTAMPTZ' not in {type_expr}",
-                expected_columns("datetime", None),
-            )
-        return (
-            f"'TIME ZONE' in {type_expr} or 'TIMESTAMPTZ' in {type_expr}",
-            "timezone-aware datetime columns",
-        )
-    if family == "duration":
-        return f"{type_expr} == 'INTERVAL'", expected_columns("duration")
-    if family == "binary":
-        return f"{type_expr} in ('BLOB', 'BIT', 'BYTEA', 'BINARY', 'VARBINARY')", expected_columns("binary")
-    if family == "list":
-        return f"{type_expr}.endswith(']') or {type_expr}.startswith(('LIST', 'ARRAY'))", expected_columns("list")
-    if family == "struct":
-        return f"{type_expr}.startswith(('STRUCT', 'MAP', 'UNION'))", expected_columns("struct")
-    if family == "null":
-        return f"{type_expr} in ('SQLNULL', 'NULL')", expected_columns("null")
-    return "True", expected_columns(family)
-
-
-def _build_segment_checks(
-    script: GeneratedScript,
-    plan: Sequence[Mapping[str, Any]],
-    segment: CheckSegment,
-    stop: int,
-) -> list[str]:
-    produced_before = segment_produced_before(plan, segment.start, stop)
-    removed_before: dict[int, set[str]] = {}
-    removed: set[str] = set()
-    for index in range(segment.start, stop):
-        removed_before[index] = set(removed)
-        step = plan[index]
-        step_kind = str(step["kind"])
-        step_params = step["params"]
-        if step_kind == "renameColumn":
-            removed.add(bound_column_name(step_params["column"], step_kind).casefold())
-        elif step_kind == "dropColumns":
-            for col in step_params.get("columns", []):
-                removed.add(bound_column_name(col, step_kind).casefold())
-
-    _, resolved = resolve_segment_checked_columns(
-        plan,
-        segment,
-        stop,
-        produced_before,
-        _step_family_requirements,
-    )
-    checked_columns = [(checked, spec[0], spec[1]) for checked, spec in resolved]
-
-    static_new_names: list[NewColumnName] = []
-    seen_new: set[str] = set()
-    for item in segment.new_names:
-        step = plan[item.step_index]
-        step_kind = str(step["kind"])
-        if step_kind in _SELF_CHECKED_NEW_KINDS or len(item.name) > 256:
-            continue
-        if item.name.casefold() in removed_before.get(item.step_index, set()):
-            continue
-        # An in-place replacement or case-only rename of the step's own source column is not a collision.
-        source_col = step["params"].get("column")
-        if isinstance(source_col, Mapping) and "name" in source_col:
-            src_name = str(source_col["name"])
-            if item.name == src_name or (step_kind == "renameColumn" and item.name.casefold() == src_name.casefold()):
-                continue
-        if item.name not in seen_new:
-            seen_new.add(item.name)
-            static_new_names.append(item)
-
-    lines: list[str] = [
-        "if len({name.casefold() for name in df.columns}) != len(df.columns):",
-        "    raise ValueError('DuckDB cannot safely address columns whose names differ only by case.')",
-    ]
-    if checked_columns:
-        lines.append("types = {name: str(dtype).upper() for name, dtype in zip(df.columns, df.types, strict=True)}")
-        missing_names = [str(checked.reference["name"]) for checked, _, _ in checked_columns]
-        if len(missing_names) == 1:
-            name = missing_names[0]
-            msg = f"Column {name!r} is missing."
-            lines.extend([f"if {name!r} not in types:", f"    raise KeyError({msg!r})"])
-        else:
-            lines.extend(
-                [
-                    f"missing = [name for name in {missing_names!r} if name not in types]",
-                    "if missing:",
-                    "    raise KeyError(f\"Missing columns: {', '.join(missing)}.\")",
-                ]
-            )
-        for checked, family, time_zone in checked_columns:
-            name = str(checked.reference["name"])
-            type_expr = f"types[{name!r}]"
-            condition, expected_label = _duckdb_family_condition(type_expr, family, time_zone)
-            if condition == "True":
-                continue
-            lines.extend(script.type_check(condition, repr(name), type_expr, expected_label))
-
-    if static_new_names:
-        names = [item.name for item in static_new_names]
-        lines.append("existing_names = {name.casefold() for name in df.columns}")
-        if len(names) == 1:
-            name = names[0]
-            msg = f"Column {name!r} collides with an existing column."
-            lines.extend([f"if {name.casefold()!r} in existing_names:", f"    raise ValueError({msg!r})"])
-        else:
-            lines.extend(
-                [
-                    f"existing = [name for name in {names!r} if name.casefold() in existing_names]",
-                    "if existing:",
-                    "    raise ValueError(f\"Output columns collide with existing columns: {', '.join(existing)}.\")",
-                ]
-            )
-
-    return lines
 
 
 def _assign_lines(target: str, expression_sql: str, *, in_place: bool, long_target: bool = False) -> list[str]:

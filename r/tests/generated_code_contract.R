@@ -237,52 +237,52 @@ fixture_root <- "fixtures/generated-code-lookup"
 libraries <- c("base", "dplyr", "data.table", "collapse")
 
 ONE_STEP_LINE_LIMITS <- c(
-  sortRows = 199L,
-  filterRows = 185L,
-  dropMissingRows = 142L,
-  fillMissingValues = 180L,
-  dropDuplicates = 160L,
-  markDuplicates = 177L,
-  selectColumns = 144L,
-  dropColumns = 146L,
-  renameColumn = 144L,
-  cloneColumn = 160L,
-  extractStructFields = 1403L,
-  explodeList = 1400L,
-  castColumn = 380L,
-  formula = 243L,
-  conditionalColumn = 190L,
-  textLength = 178L,
-  oneHotEncode = 113L,
-  multiLabelBinarize = 128L,
-  findReplace = 181L,
-  replaceMatches = 750L,
-  stripText = 192L,
-  splitText = 197L,
-  splitTextColumns = 202L,
-  extractRegexGroup = 203L,
-  capitalizeText = 191L,
-  lowerText = 196L,
-  upperText = 196L,
-  denseRank = 203L,
-  minMaxScale = 230L,
-  roundNumber = 180L,
-  floorNumber = 180L,
-  ceilNumber = 180L,
-  formatDatetime = 208L,
-  pivotLonger = 234L,
-  pivotWider = 248L,
-  lookupColumns = 729L,
-  groupBy = 761L,
-  byExample = 191L,
-  customCode = 1406L
+  sortRows = 164L,
+  filterRows = 150L,
+  dropMissingRows = 128L,
+  fillMissingValues = 145L,
+  dropDuplicates = 144L,
+  markDuplicates = 162L,
+  selectColumns = 128L,
+  dropColumns = 130L,
+  renameColumn = 129L,
+  cloneColumn = 145L,
+  extractStructFields = 1365L,
+  explodeList = 1365L,
+  castColumn = 356L,
+  formula = 199L,
+  conditionalColumn = 154L,
+  textLength = 142L,
+  oneHotEncode = 99L,
+  multiLabelBinarize = 93L,
+  findReplace = 145L,
+  replaceMatches = 734L,
+  stripText = 156L,
+  splitText = 161L,
+  splitTextColumns = 164L,
+  extractRegexGroup = 167L,
+  capitalizeText = 155L,
+  lowerText = 160L,
+  upperText = 160L,
+  denseRank = 167L,
+  minMaxScale = 194L,
+  roundNumber = 144L,
+  floorNumber = 144L,
+  ceilNumber = 144L,
+  formatDatetime = 154L,
+  pivotLonger = 218L,
+  pivotWider = 211L,
+  lookupColumns = 714L,
+  groupBy = 712L,
+  byExample = 174L,
+  customCode = 1393L
 )
 
 MULTI_STEP_LINE_LIMITS <- c(
-  `tidy-customer-order` = 343L,
-  `active-region-summary` = 1098L,
-  `tag-features` = 285L,
-  `reshape-prices` = 330L
+  `tidy-customer-order` = 291L,
+  `active-region-summary` = 1049L,
+  `tag-features` = 245L,
+  `reshape-prices` = 314L
 )
 
 cat("=== Testing all one-step plans across 4 R libraries ===\n")
@@ -381,41 +381,16 @@ for (lib in libraries) {
 }
 cat("Family parity passed across all 4 R libraries!\n")
 
-cat("=== Testing stop conditions (missing, duplicate, collision, family, timezone advice, customCode re-check) ===\n")
-stop_src <- data.frame(
-  units = c(1L, 2L),
-  ts = as.POSIXct(c("2025-01-02 03:04:05", NA), tz = "UTC"),
-  stringsAsFactors = FALSE
+cat("=== Testing generated code omits defensive preamble and reuses across numeric types ===\n")
+clean_src <- data.frame(revenue = c(10.5, 20.0), stringsAsFactors = FALSE)
+clean_steps <- list(
+  list(kind = "formula", params = list(leftColumn = list(`$column` = "revenue"), operator = "multiply", value = 1.15, newColumn = "projected_revenue"))
 )
-stop_steps <- list(
-  list(kind = "formula", params = list(leftColumn = list(`$column` = "units"), operator = "add", value = "1", newColumn = "next_units")),
-  list(kind = "formatDatetime", params = list(column = list(`$column` = "ts"), format = "%Y-%m-%d", newColumn = "day"))
-)
-stop_res <- run_r_plan(stop_src, stop_steps, "base", fixture_root)
-
-expect_error <- function(code, df_val, pattern, label) {
-  e <- new.env(parent = baseenv()); e$fixture_df <- df_val
-  err <- tryCatch({ eval(parse(text = code, keep.source = FALSE), envir = e); NULL }, error = identity)
-  assert_true(inherits(err, "error"), paste(label, "did not raise an error"))
-  assert_true(grepl(pattern, conditionMessage(err), perl = TRUE), sprintf("%s wrong error: %s (expected /%s/)", label, conditionMessage(err), pattern))
-}
-
-expect_error(stop_res$code, stop_src[, "ts", drop = FALSE], "Column 'units' is missing", "missing column")
-expect_error(stop_res$code, structure(list(units = c(1L, 2L), units = c(3L, 4L), ts = stop_src$ts), class = "data.frame", row.names = c(NA_integer_, -2L)), "Column 'units' appears more than once", "repeated column")
-expect_error(stop_res$code, transform(stop_src, next_units = c(0L, 0L)), "Column 'next_units' already exists", "output collision")
-expect_error(stop_res$code, transform(stop_src, units = as.double(units)), "Column 'units' is numeric, but this code was generated for integer columns", "family mismatch")
-ny_ts <- stop_src$ts; attr(ny_ts, "tzone") <- "America/New_York"
-expect_error(stop_res$code, data.frame(units = stop_src$units, ts = ny_ts), 'attr\\(df\\[\\["ts"\\]\\], "tzone"\\) <- "UTC"', "timezone advice")
-
-# Post-Custom-Code re-check
-cc_src <- data.frame(units = c(1L, 2L), stringsAsFactors = FALSE)
-cc_steps <- list(
-  list(kind = "customCode", params = list(code = list(`$engine` = list(r = "result <- df; result$units <- result$units + 1L")))),
-  list(kind = "formula", params = list(leftColumn = list(`$column` = "units"), operator = "add", value = "5", newColumn = "total"))
-)
-cc_res <- run_r_plan(cc_src, cc_steps, "base", fixture_root)
-assert_true(grepl("# Stop if the custom code changed columns the next steps use.", cc_res$code, fixed = TRUE), "missing post-customCode check comment")
-broken_cc <- sub("result$units + 1L", "as.character(result$units)", cc_res$code, fixed = TRUE)
-expect_error(broken_cc, cc_src, "Column 'units' is character, but this code was generated for integer columns", "post-customCode family stop")
+clean_res <- run_r_plan(clean_src, clean_steps, "base", fixture_root)
+assert_true(!grepl("type_error", clean_res$code, fixed = TRUE), "generated R code should not emit type_error")
+assert_true(!grepl("# Stop if the data differs", clean_res$code, fixed = TRUE), "generated R code should not emit defensive schema guard")
+reused_env <- new.env(parent = baseenv()); reused_env$fixture_df <- data.frame(revenue = c(10L, 20L), stringsAsFactors = FALSE)
+eval(parse(text = clean_res$code, keep.source = FALSE), envir = reused_env)
+assert_identical(reused_env$open_wrangler_result$projected_revenue, c(11.5, 23.0), "float formula script should work on integer column")
 
 cat("ALL R readable generated code contract tests PASSED!\n")

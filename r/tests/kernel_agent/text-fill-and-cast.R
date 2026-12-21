@@ -374,24 +374,6 @@ assert_identical(
   "generated R fallback fill mutated its source"
 )
 rm("open_wrangler_result", envir = .GlobalEnv)
-# Under #1744, character and factor belong to the same text family, while a wrong
-# family (integer) must stop with a clear type error.
-stale_fallback_source <- fallback_fill_before
-stale_fallback_source$first <- seq_len(nrow(stale_fallback_source))
-assign("fallback_fill_frame", stale_fallback_source, envir = .GlobalEnv)
-stale_fallback_error <- tryCatch(
-  {
-    eval(parse(text = fallback_fill_complete_apply$code), envir = .GlobalEnv)
-    NULL
-  },
-  error = identity
-)
-if (is.null(stale_fallback_error) || !grepl("was generated for text columns", conditionMessage(stale_fallback_error), fixed = TRUE)) {
-  stop("generated R fallback fill accepted an incompatible fallback family", call. = FALSE)
-}
-if (exists("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)) {
-  rm("open_wrangler_result", envir = .GlobalEnv)
-}
 rm("fallback_fill_frame", envir = .GlobalEnv)
 fallback_fill_inspection <- inspect_step(
   fallback_fill_session_id,

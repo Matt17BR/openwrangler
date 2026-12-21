@@ -141,26 +141,6 @@ assert_identical(
 )
 rm("text_length_frame", "open_wrangler_result", envir = .GlobalEnv)
 
-assign(
-  "text_length_frame",
-  data.frame(duplicate = 1:3, duplicate = factor(c("a", "b", "c")), number = 1:3, check.names = FALSE),
-  envir = .GlobalEnv
-)
-text_length_generated_type_error <- tryCatch(
-  {
-    eval(parse(text = text_length_rename_apply$code), envir = .GlobalEnv)
-    NULL
-  },
-  error = function(error) error
-)
-if (
-  is.null(text_length_generated_type_error) ||
-    !grepl("this code was generated for text columns", conditionMessage(text_length_generated_type_error), fixed = TRUE)
-) {
-  stop("generated R Text Length did not reject an incompatible source type", call. = FALSE)
-}
-rm("text_length_frame", envir = .GlobalEnv)
-
 invalid_generated_text <- rawToChar(as.raw(0xff))
 Encoding(invalid_generated_text) <- "bytes"
 invalid_generated_text_length_source <- data.frame(

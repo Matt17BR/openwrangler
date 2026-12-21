@@ -46,7 +46,7 @@ Every backend executes natively in its own engine:
 
 - Every editing engine (`pandas`, `polars`, `duckdb`, and R `base`, `dplyr`, `data.table`, `collapse`) generates standalone, readable scripts that match live execution.
 - Each step binds its target column's native type privately (never persisted to saved steps) and maps it to broad type families so scripts emit only the code those families require.
-- Scripts open with one concise column-and-family check block that stops only when a schema or type change could alter behavior, never on benign width/nullability/unit differences within the same family.
+- Scripts omit upfront defensive schema/type preambles so the output stays short, idiomatic, and directly editable across compatible column types. In DuckDB, `validate_result` runs only when a step emits a deferred SQL `error(...)` check.
 - Helpers are emitted only when needed, with plain names and short docstrings, guarded by size and parity contract tests (`fixtures/generated-code-plans.json`).
 
 ### Pandas

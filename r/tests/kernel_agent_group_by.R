@@ -952,12 +952,6 @@ local({
     "} else stopifnot(identical(result, bundle$expected))",
     "stopifnot(identical(isNamespaceLoaded('bit64'), bundle$loads_bit64))",
     "stopifnot(identical(serialize(scope$group_by_cold, NULL, version = 3L), before))",
-    "scope$group_by_cold <- unserialize(before)",
-    "names(scope$group_by_cold)[1L] <- 'stale key'",
-    "scope$open_wrangler_result <- 'prior result'",
-    "failure <- tryCatch({eval(parse(text = bundle$code), envir = scope); NULL}, error = identity)",
-    "stopifnot(inherits(failure, 'error'), grepl('stale|is missing', conditionMessage(failure)))",
-    "stopifnot(identical(scope$open_wrangler_result, 'prior result'))",
     "})()"
   ), cold_script)
   for (case_name in names(cases)) {

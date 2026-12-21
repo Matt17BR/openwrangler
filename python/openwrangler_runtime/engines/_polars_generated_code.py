@@ -1,4 +1,4 @@
-"""Compile bound Polars cleaning plans into readable, type-checked Python scripts."""
+"""Compile bound Polars cleaning plans into readable Python scripts."""
 
 from __future__ import annotations
 
@@ -21,19 +21,10 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
-from ._generated_checks import (
-    CheckSegment,
-    NewColumnName,
-    plan_check_segments,
-    resolve_segment_checked_columns,
-    segment_produced_before,
-    segment_stop,
-)
 from ._generated_script import (
     GeneratedScript,
     add_custom_code_prelude,
     add_imports_for_fill_expression,
-    expected_columns,
     restore_custom_code_literals,
 )
 from .base import (
@@ -69,16 +60,9 @@ def compile_polars_plan(
 
     plan = list(steps)
     script = GeneratedScript(function_name=function_name)
-    segments_by_start = {segment.start: segment for segment in plan_check_segments(plan)}
     custom_code_added = False
 
     for index, step in enumerate(plan):
-        segment = segments_by_start.get(index)
-        if segment is not None:
-            stop = segment_stop(plan, segment.start)
-            check_lines = _build_segment_checks(script, plan, segment, stop)
-            script.add_checks(check_lines, after_custom_code=segment.start > 0)
-
         kind = str(step["kind"])
         if kind == "customCode":
             if not custom_code_added:
@@ -148,217 +132,6 @@ def _cols_expr(script: GeneratedScript, names: Sequence[str], frame: str = "df")
         _add_exact_columns_helper(script)
         return f"exact_columns({frame}, {list(names)!r})"
     return repr(list(names))
-
-
-def _step_family_requirements(step: Mapping[str, Any]) -> dict[str, tuple[str, Any]]:
-    """Return ``{column_id: (family, time_zone)}`` for columns whose emitted step code relies on their family."""
-
-    kind = str(step["kind"])
-    params = step["params"]
-    required: dict[str, tuple[str, Any]] = {}
-
-    def require(ref: Mapping[str, Any] | None, *, fallback_type: str | None = None) -> None:
-        if not isinstance(ref, Mapping) or "id" not in ref:
-            return
-        family, tz = _ref_family(ref)
-        if family is None and fallback_type is not None:
-            family = fallback_type
-            tz = _UNSET_TZ
-        if family is not None:
-            required.setdefault(str(ref["id"]), (family, tz))
-
-    if kind == "filterRows":
-        for column_filter in params["filterModel"].get("filters", []):
-            require(column_filter.get("column"), fallback_type=column_filter.get("type"))
-    elif kind == "conditionalColumn":
-        require(params.get("column"), fallback_type=params.get("columnType"))
-    elif kind == "dropMissingRows":
-        for ref in params.get("columns") or []:
-            require(ref)
-    elif kind == "fillMissingValues":
-        replacement = params["replacement"]
-        if replacement.get("kind") in {"value", "mean", "median", "mostFrequent"}:
-            require(params.get("column"))
-    elif kind in {"roundNumber", "floorNumber", "ceilNumber", "minMaxScale", "denseRank", "formatDatetime"}:
-        require(params.get("column"))
-    elif kind == "castColumn":
-        col = params.get("column")
-        family, _ = _ref_family(col)
-        if params["dtype"] in {"integer", "float", "boolean", "date", "datetime"} or (
-            params["dtype"] == "string" and family == "duration"
-        ):
-            if (
-                family == "datetime"
-                and params["dtype"] in {"date", "datetime"}
-                and isinstance(col, Mapping)
-                and "id" in col
-            ):
-                required.setdefault(str(col["id"]), ("datetime", _UNSET_TZ))
-            else:
-                require(col)
-    elif kind == "formula":
-        require(params.get("leftColumn"))
-        if params.get("rightColumn"):
-            require(params.get("rightColumn"))
-    elif kind == "groupBy":
-        for ref in params.get("keys", []):
-            require(ref)
-        for agg in params.get("aggregations", []):
-            require(agg.get("column"))
-    elif kind == "replaceMatches":
-        for ref in params.get("columns", []):
-            require(ref)
-    elif kind == "extractStructFields" or kind == "explodeList":
-        require(params.get("column"))
-    return required
-
-
-def _polars_family_condition(
-    script: GeneratedScript,
-    dtype_expr: str,
-    family: str,
-    time_zone: str | None,
-) -> tuple[str, str | None]:
-    script.add_import("import polars as pl")
-    if family == "integer":
-        return f"{dtype_expr}.is_integer()", None
-    if family == "float":
-        return f"{dtype_expr}.is_float()", None
-    if family == "decimal":
-        return f"{dtype_expr}.base_type() == pl.Decimal", None
-    if family == "boolean":
-        return f"{dtype_expr} == pl.Boolean", None
-    if family == "string":
-        return f"{dtype_expr}.base_type() in (pl.String, pl.Categorical, pl.Enum)", None
-    if family == "date":
-        return f"{dtype_expr} == pl.Date", None
-    if family == "datetime":
-        if time_zone is _UNSET_TZ:
-            return f"{dtype_expr}.base_type() == pl.Datetime", None
-        if time_zone is None:
-            return f"{dtype_expr}.base_type() == pl.Datetime and {dtype_expr}.time_zone is None", None
-        return (
-            f"{dtype_expr}.base_type() == pl.Datetime and {dtype_expr}.time_zone == {time_zone!r}",
-            None,
-        )
-    if family == "duration":
-        return f"{dtype_expr}.base_type() == pl.Duration", None
-    if family == "binary":
-        return f"{dtype_expr} == pl.Binary", None
-    if family == "list":
-        return f"{dtype_expr}.base_type() in (pl.List, pl.Array)", None
-    if family == "struct":
-        return f"{dtype_expr}.base_type() == pl.Struct", None
-    if family == "null":
-        return f"{dtype_expr} == pl.Null", None
-    return "True", None
-
-
-def _build_segment_checks(
-    script: GeneratedScript,
-    plan: Sequence[Mapping[str, Any]],
-    segment: CheckSegment,
-    stop: int,
-) -> list[str]:
-    produced_before = segment_produced_before(plan, segment.start, stop)
-    _, resolved = resolve_segment_checked_columns(
-        plan,
-        segment,
-        stop,
-        produced_before,
-        _step_family_requirements,
-    )
-    checked_columns = [(checked, spec[0], spec[1]) for checked, spec in resolved]
-
-    # Filter out new_names that belong to operations that check their own collisions with specific messages.
-    self_checked_kinds = {
-        "pivotLonger",
-        "pivotWider",
-        "extractStructFields",
-        "lookupColumns",
-        "splitTextColumns",
-        "extractRegexGroup",
-    }
-    static_new_names: list[NewColumnName] = []
-    seen_new: set[str] = set()
-    for item in segment.new_names:
-        step_kind = str(plan[item.step_index]["kind"])
-        if step_kind in self_checked_kinds:
-            continue
-        if len(item.name) > 256:
-            # Very large output names are bound once inside the step to stay well under the 4 MiB code limit.
-            continue
-        if item.name not in seen_new:
-            seen_new.add(item.name)
-            static_new_names.append(item)
-
-    if not checked_columns and not static_new_names:
-        return []
-
-    lines: list[str] = ["schema = df.collect_schema()"]
-    if checked_columns:
-        missing_names = [str(checked.reference["name"]) for checked, _, _ in checked_columns]
-        if len(missing_names) == 1:
-            name = missing_names[0]
-            msg = f"Column {name!r} is missing."
-            lines.extend(
-                [
-                    f"if {name!r} not in schema:",
-                    f"    raise KeyError({msg!r})",
-                ]
-            )
-        else:
-            lines.extend(
-                [
-                    f"missing = [name for name in {missing_names!r} if name not in schema]",
-                    "if missing:",
-                    "    raise KeyError(f\"Missing columns: {', '.join(missing)}.\")",
-                ]
-            )
-
-    for checked, family, time_zone in checked_columns:
-        name = str(checked.reference["name"])
-        dtype_expr = f"schema[{name!r}]"
-        condition, conversion = _polars_family_condition(script, dtype_expr, family, time_zone)
-        if condition == "True":
-            continue
-        expected_tz = None if time_zone is _UNSET_TZ else time_zone
-        expected_label = (
-            "datetime columns"
-            if family == "datetime" and time_zone is _UNSET_TZ
-            else expected_columns(family, expected_tz)
-        )
-        lines.extend(
-            script.type_check(
-                condition,
-                repr(name),
-                dtype_expr,
-                expected_label,
-                conversion=conversion,
-            )
-        )
-
-    if static_new_names:
-        names = [item.name for item in static_new_names]
-        if len(names) == 1:
-            name = names[0]
-            msg = f"Column {name!r} collides with an existing column."
-            lines.extend(
-                [
-                    f"if {name!r} in schema:",
-                    f"    raise ValueError({msg!r})",
-                ]
-            )
-        else:
-            lines.extend(
-                [
-                    f"existing = [name for name in {names!r} if name in schema]",
-                    "if existing:",
-                    "    raise ValueError(f\"Output columns collide with existing columns: {', '.join(existing)}.\")",
-                ]
-            )
-
-    return lines
 
 
 def _compile_polars_step(

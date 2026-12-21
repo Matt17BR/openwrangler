@@ -1,17 +1,16 @@
-"""Compile bound Pandas cleaning plans into readable, type-checked Python scripts."""
+"""Compile bound Pandas cleaning plans into readable Python scripts."""
 
 from __future__ import annotations
 
 import ast
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from .._column_binding import step_output_collision_checks
 from ..custom_code_scope import (
     custom_code_definition_lines,
     custom_code_prelude_lines,
@@ -24,19 +23,8 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
-from ._generated_checks import (
-    CheckSegment,
-    NewColumnName,
-    iter_bound_references,
-    plan_check_segments,
-    resolve_segment_checked_columns,
-    segment_produced_before,
-    segment_stop,
-)
 from ._generated_script import (
-    TYPE_ERROR_HELPER,
     GeneratedScript,
-    expected_columns,
     restore_custom_code_literals,
 )
 from .base import (
@@ -49,6 +37,7 @@ from .base import (
     bound_column_position,
     coerce_typed_view_value,
     generated_fill_replacement_expression,
+    is_bound_column_reference,
     validate_view_predicate_operator,
 )
 
@@ -135,7 +124,6 @@ def compile_pandas_plan(
 
     positional = _requires_positional_access(plan)
     script = GeneratedScript(function_name=function_name)
-    segments_by_start = {segment.start: segment for segment in plan_check_segments(plan)}
     custom_code_added = False
 
     if not plan:
@@ -145,12 +133,6 @@ def compile_pandas_plan(
     copied = False
 
     for index, step in enumerate(plan):
-        segment = segments_by_start.get(index)
-        if segment is not None:
-            stop = segment_stop(plan, segment.start)
-            check_lines = _build_segment_checks(script, plan, segment, stop, positional=positional)
-            script.add_checks(check_lines, after_custom_code=segment.start > 0)
-
         if needs_initial_copy and not copied:
             script.blocks.append(["df = df.copy()"])
             copied = True
@@ -209,12 +191,23 @@ def _requires_positional_access(plan: Sequence[Mapping[str, Any]]) -> bool:
     return False
 
 
+def _iter_bound_references(value: Any) -> Iterator[Mapping[str, Any]]:
+    if is_bound_column_reference(value):
+        yield value
+    elif isinstance(value, Mapping):
+        for item in value.values():
+            yield from _iter_bound_references(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _iter_bound_references(item)
+
+
 def _active_bound_references(step: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """Return bound column references actually read by the step (skipping unused byExample sourceColumns)."""
 
     if step["kind"] == "byExample" and step["params"]["program"]["kind"] == "literal":
         return []
-    return list(iter_bound_references(step["params"]))
+    return list(_iter_bound_references(step["params"]))
 
 
 def _plan_needs_initial_copy(plan: Sequence[Mapping[str, Any]], *, positional: bool) -> bool:
@@ -601,419 +594,6 @@ def _add_live_helper(
     if extra_renames is None and extra_constants is None:
         _SANITIZED_HELPER_CACHE[cache_key] = lines
     script.add_helper(name, list(lines))
-
-
-# ---------------------------------------------------------------------------
-# Segment checks & family classifiers
-# ---------------------------------------------------------------------------
-
-
-def _step_family_requirements(step: Mapping[str, Any]) -> dict[str, tuple[str, Any, str | None]]:
-    """Return ``{column_id: (family, time_zone, raw_type)}`` for columns whose emitted step code relies on family."""
-
-    kind = str(step["kind"])
-    params = step["params"]
-    required: dict[str, tuple[str, Any, str | None]] = {}
-
-    def require(ref: Mapping[str, Any] | None, *, fallback_type: str | None = None) -> None:
-        if not isinstance(ref, Mapping) or "id" not in ref:
-            return
-        family, tz = _ref_family(ref)
-        raw = _ref_raw_type(ref)
-        if family is None and fallback_type is not None:
-            family = fallback_type
-            tz = _UNSET_TZ
-        if family is not None:
-            required.setdefault(str(ref["id"]), (family, tz, raw))
-
-    if kind == "filterRows":
-        for column_filter in params["filterModel"].get("filters", []):
-            require(column_filter.get("column"), fallback_type=column_filter.get("type"))
-        for rule in params["filterModel"].get("sort", []):
-            require(rule.get("column"))
-    elif kind == "conditionalColumn":
-        require(params.get("column"), fallback_type=params.get("columnType"))
-    elif kind == "sortRows":
-        for rule in params["rules"]:
-            require(rule.get("column"))
-    elif kind == "fillMissingValues":
-        replacement = params["replacement"]
-        if replacement.get("kind") in {"value", "mean", "median", "mostFrequent"}:
-            require(params.get("column"))
-    elif kind in {"roundNumber", "floorNumber", "ceilNumber", "minMaxScale", "denseRank", "formatDatetime"}:
-        require(params.get("column"))
-    elif kind == "castColumn":
-        if ("inputFormat" not in params and params["dtype"] in {"date", "datetime"}) or (
-            params["dtype"] == "string" and _ref_family(params.get("column"))[0] == "duration"
-        ):
-            require(params.get("column"))
-    elif kind == "formula":
-        require(params.get("leftColumn"))
-        if params.get("rightColumn"):
-            require(params.get("rightColumn"))
-    elif kind in {
-        "upperText",
-        "lowerText",
-        "capitalizeText",
-        "stripText",
-        "findReplace",
-        "splitText",
-        "splitTextColumns",
-        "extractRegexGroup",
-        "textLength",
-        "multiLabelBinarize",
-    }:
-        require(params.get("column"))
-    elif kind == "replaceMatches":
-        for ref in params["columns"]:
-            require(ref)
-    elif kind == "groupBy":
-        for ref in params["keys"]:
-            require(ref)
-        for agg in params["aggregations"]:
-            require(agg.get("column"))
-    elif kind in {"dropDuplicates", "markDuplicates"}:
-        for ref in params.get("columns") or []:
-            require(ref)
-    elif kind == "byExample":
-        _collect_by_example_requirements(params["program"], require)
-
-    return required
-
-
-def _collect_by_example_requirements(program: Mapping[str, Any], require: Any) -> None:
-    kind = program["kind"]
-    if kind == "column":
-        require(program.get("column"))
-    elif kind == "concat":
-        for part in program["parts"]:
-            _collect_by_example_requirements(part, require)
-    elif kind == "arithmetic":
-        _collect_by_example_requirements(program["left"], require)
-        _collect_by_example_requirements(program["right"], require)
-    elif "input" in program:
-        _collect_by_example_requirements(program["input"], require)
-
-
-def _step_removed_names(step: Mapping[str, Any]) -> list[str]:
-    kind = str(step["kind"])
-    params = step["params"]
-    if kind == "dropColumns":
-        return [bound_column_name(col, kind) for col in params["columns"]]
-    if kind == "renameColumn":
-        return [bound_column_name(params["column"], kind)]
-    if kind == "pivotLonger":
-        return [bound_column_name(col, kind) for col in params["columns"]]
-    if kind == "pivotWider":
-        return [bound_column_name(params["namesFrom"], kind), bound_column_name(params["valuesFrom"], kind)]
-    if kind == "oneHotEncode" and params.get("dropOriginal", True):
-        return [bound_column_name(col, kind) for col in params["columns"]]
-    if kind == "multiLabelBinarize" and params.get("dropOriginal", False):
-        return [bound_column_name(params["column"], kind)]
-    return []
-
-
-def _build_segment_checks(
-    script: GeneratedScript,
-    plan: Sequence[Mapping[str, Any]],
-    segment: CheckSegment,
-    stop: int,
-    *,
-    positional: bool,
-) -> list[str]:
-    if positional:
-        return _build_positional_segment_checks(plan, segment, stop)
-
-    produced_before = segment_produced_before(plan, segment.start, stop)
-    removed_before: dict[int, set[str]] = {}
-    running_removed: set[str] = set()
-    for index in range(segment.start, stop):
-        removed_before[index] = set(running_removed)
-        running_removed.update(_step_removed_names(plan[index]))
-
-    active_ids: set[str] = set()
-    for index in range(segment.start, stop):
-        for ref in _active_bound_references(plan[index]):
-            active_ids.add(str(ref["id"]))
-
-    input_names, resolved = resolve_segment_checked_columns(
-        plan,
-        segment,
-        stop,
-        produced_before,
-        _step_family_requirements,
-        active_ids=active_ids,
-        reshape_kinds=frozenset({"groupBy", "pivotWider", "pivotLonger"}),
-    )
-    checked_columns = [(checked, spec[0], spec[1], spec[2]) for checked, spec in resolved]
-
-    self_checking_kinds = {"pivotLonger", "pivotWider", "splitTextColumns", "extractRegexGroup", "lookupColumns"}
-    static_new_names: list[NewColumnName] = []
-    seen_new: set[str] = set()
-    for item in segment.new_names:
-        step = plan[item.step_index]
-        if step["kind"] in self_checking_kinds:
-            continue
-        if len(item.name) > 256:
-            # Long output names check collision once inside the step without repeating huge literals.
-            continue
-        if item.name in removed_before.get(item.step_index, set()):
-            continue
-        if item.name in seen_new:
-            continue
-        seen_new.add(item.name)
-        static_new_names.append(item)
-
-    if not input_names and not static_new_names:
-        return []
-
-    lines: list[str] = []
-    if input_names:
-        if len(input_names) == 1:
-            name = input_names[0]
-            lines.extend(
-                [
-                    f"if {name!r} not in df.columns:",
-                    f"    raise KeyError({f'Column {name!r} is missing.'!r})",
-                    f"if (df.columns == {name!r}).sum() > 1:",
-                    f"    raise ValueError({f'Column {name!r} appears more than once.'!r})",
-                ]
-            )
-        else:
-            lines.extend(
-                [
-                    f"for column in {input_names!r}:",
-                    "    if column not in df.columns:",
-                    '        raise KeyError(f"Column {column!r} is missing.")',
-                    "    if (df.columns == column).sum() > 1:",
-                    '        raise ValueError(f"Column {column!r} appears more than once.")',
-                ]
-            )
-
-    for checked, family, time_zone, raw_type in checked_columns:
-        name = str(checked.reference["name"])
-        series_expr = f"df[{name!r}]"
-        lines.extend(_emit_pandas_family_check(script, series_expr, name, family, time_zone, raw_type))
-
-    if static_new_names:
-        names = [item.name for item in static_new_names]
-        if len(names) == 1:
-            target = names[0]
-            msg = f"Output column {target!r} already exists and collides with an existing column."
-            lines.extend(
-                [
-                    f"if any(str(col) == {target!r} for col in df.columns):",
-                    f"    raise ValueError({msg!r})",
-                ]
-            )
-        else:
-            lines.extend(
-                [
-                    "existing_names = {str(col) for col in df.columns}",
-                    f"existing = [name for name in {names!r} if name in existing_names]",
-                    "if existing:",
-                    (
-                        '    raise ValueError(f"Output columns already exist and collide '
-                        "with existing columns: {', '.join(existing)}.\")"
-                    ),
-                ]
-            )
-
-    return lines
-
-
-def _build_positional_segment_checks(
-    plan: Sequence[Mapping[str, Any]],
-    segment: CheckSegment,
-    stop: int,
-) -> list[str]:
-    """Check positional column bindings for legacy bound plans without rawType or with non-string/duplicate names."""
-
-    bindings: list[tuple[int, str]] = []
-    active_ids: set[str] = set()
-    removed_before: dict[int, set[str]] = {}
-    running_removed: set[str] = set()
-    for index in range(segment.start, stop):
-        removed_before[index] = set(running_removed)
-        running_removed.update(_step_removed_names(plan[index]))
-        for ref in _active_bound_references(plan[index]):
-            active_ids.add(str(ref["id"]))
-    for checked in segment.columns:
-        ref = checked.reference
-        if str(ref["id"]) not in active_ids:
-            continue
-        kind = str(plan[checked.step_index]["kind"])
-        binding = (bound_column_position(ref, kind), str(ref["name"]))
-        if binding not in bindings:
-            bindings.append(binding)
-
-    self_checking_kinds = {"pivotLonger", "pivotWider", "splitTextColumns", "extractRegexGroup", "lookupColumns"}
-    output_guards: list[tuple[str, int]] = []
-    seen_guards: set[tuple[str, int]] = set()
-    for index in range(segment.start, stop):
-        step = plan[index]
-        if step["kind"] in self_checking_kinds:
-            continue
-        for name, _, replacing in step_output_collision_checks(step):
-            if not isinstance(name, str) or len(name) > 256:
-                continue
-            if name in removed_before.get(index, set()):
-                continue
-            allowed = int(replacing is not None and str(replacing["name"]) == name)
-            pair = (name, allowed)
-            if pair not in seen_guards:
-                seen_guards.add(pair)
-                output_guards.append(pair)
-
-    lines: list[str] = []
-    if bindings:
-        lines.extend(
-            [
-                f"for position, expected_name in {bindings!r}:",
-                "    if position >= df.shape[1]:",
-                "        raise ValueError('Plan references a column outside its input schema.')",
-                "    if str(df.columns[position]) != expected_name:",
-                "        raise ValueError('Step column binding no longer matches its input schema.')",
-            ]
-        )
-    if output_guards:
-        lines.extend(
-            [
-                f"for output_name, allowed in {output_guards!r}:",
-                "    if sum(str(col) == output_name for col in df.columns) > allowed:",
-                (
-                    "        raise ValueError(f'Output column {output_name!r} already exists and collides with an "
-                    "existing column.')"
-                ),
-            ]
-        )
-    return lines
-
-
-def _emit_pandas_family_check(
-    script: GeneratedScript,
-    series_expr: str,
-    col_name: str,
-    family: str,
-    time_zone: Any,
-    raw_type: str | None,
-) -> list[str]:
-    script.add_import("import pandas as pd")
-    if family == "integer":
-        _add_is_integer_column_helper(script)
-        return script.type_check(
-            f"is_integer_column({series_expr})",
-            repr(col_name),
-            f"str({series_expr}.dtype)",
-            expected_columns("integer"),
-        )
-    if family == "float":
-        _add_is_float_column_helper(script)
-        return script.type_check(
-            f"is_float_column({series_expr})",
-            repr(col_name),
-            f"str({series_expr}.dtype)",
-            expected_columns("float"),
-        )
-    if family == "decimal":
-        _add_is_decimal_column_helper(script)
-        return script.type_check(
-            f"is_decimal_column({series_expr})",
-            repr(col_name),
-            f"str({series_expr}.dtype)",
-            expected_columns("decimal"),
-        )
-    if family == "boolean":
-        _add_is_boolean_column_helper(script)
-        return script.type_check(
-            f"is_boolean_column({series_expr})",
-            repr(col_name),
-            f"str({series_expr}.dtype)",
-            expected_columns("boolean"),
-        )
-    if family == "string":
-        if raw_type == "object":
-            _add_is_text_or_object_column_helper(script)
-            return script.type_check(
-                f"is_text_or_object_column({series_expr})",
-                repr(col_name),
-                f"str({series_expr}.dtype)",
-                expected_columns("string"),
-            )
-        _add_is_text_column_helper(script)
-        _add_dtype_label_helper(script)
-        return script.type_check(
-            f"is_text_column({series_expr})",
-            repr(col_name),
-            f"dtype_label({series_expr})",
-            expected_columns("string"),
-        )
-    if family == "date":
-        _add_is_date_column_helper(script)
-        return script.type_check(
-            f"is_date_column({series_expr})",
-            repr(col_name),
-            f"str({series_expr}.dtype)",
-            expected_columns("date"),
-        )
-    if family == "datetime":
-        _add_is_datetime_column_helper(script)
-        if time_zone is _UNSET_TZ:
-            return script.type_check(
-                f"is_datetime_column({series_expr})",
-                repr(col_name),
-                f"str({series_expr}.dtype)",
-                "datetime columns",
-            )
-        expected_label = expected_columns("datetime", time_zone)
-        if time_zone is None:
-            return script.type_check(
-                f"is_datetime_column({series_expr}, None)",
-                repr(col_name),
-                f"str({series_expr}.dtype)",
-                expected_label,
-            )
-        script.add_helper("type_error", list(TYPE_ERROR_HELPER))
-        conversion = f"Run this first: df[{col_name!r}] = df[{col_name!r}].dt.tz_convert({time_zone!r})"
-        return [
-            f"if not is_datetime_column({series_expr}, {time_zone!r}):",
-            f"    if is_datetime_column({series_expr}) and getattr({series_expr}.dt, 'tz', None) is not None:",
-            f"        raise type_error({col_name!r}, str({series_expr}.dtype), {expected_label!r}, {conversion!r})",
-            f"    raise type_error({col_name!r}, str({series_expr}.dtype), {expected_label!r})",
-        ]
-    if family == "duration":
-        _add_is_duration_column_helper(script)
-        return script.type_check(
-            f"is_duration_column({series_expr})",
-            repr(col_name),
-            f"str({series_expr}.dtype)",
-            expected_columns("duration"),
-        )
-    if family == "binary":
-        _add_is_binary_column_helper(script)
-        return script.type_check(
-            f"is_binary_column({series_expr})",
-            repr(col_name),
-            f"str({series_expr}.dtype)",
-            expected_columns("binary"),
-        )
-    if family == "list":
-        _add_is_list_column_helper(script)
-        return script.type_check(
-            f"is_list_column({series_expr})",
-            repr(col_name),
-            f"str({series_expr}.dtype)",
-            expected_columns("list"),
-        )
-    if family == "struct":
-        _add_is_struct_column_helper(script)
-        return script.type_check(
-            f"is_struct_column({series_expr})",
-            repr(col_name),
-            f"str({series_expr}.dtype)",
-            expected_columns("struct"),
-        )
-    return []
 
 
 # ---------------------------------------------------------------------------
@@ -2890,173 +2470,6 @@ def _add_is_integer_scalar_helper(script: GeneratedScript) -> None:
     )
 
 
-def _add_is_integer_column_helper(script: GeneratedScript) -> None:
-    _add_is_missing_scalar_helper(script)
-    _add_is_integer_scalar_helper(script)
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_integer_column",
-        [
-            "def is_integer_column(series):",
-            '    """Return whether a Series belongs to the integer column family."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.SparseDtype):",
-            "        dtype = dtype.subtype",
-            "    if isinstance(dtype, pd.ArrowDtype) and str(dtype).startswith('dictionary<'):",
-            "        dtype = pd.ArrowDtype(dtype.pyarrow_dtype.value_type)",
-            "    if pd.api.types.is_integer_dtype(dtype):",
-            "        return True",
-            "    if dtype == object:",
-            "        inferred = pd.api.types.infer_dtype(series, skipna=True)",
-            "        if inferred == 'integer':",
-            "            return True",
-            "        if inferred in {'mixed', 'mixed-integer'}:",
-            "            values = [v for v in series.array if not is_missing_scalar(v)]",
-            "            return bool(values) and all(is_integer_scalar(v) for v in values)",
-            "    return False",
-        ],
-    )
-
-
-def _add_is_float_column_helper(script: GeneratedScript) -> None:
-    _add_is_missing_scalar_helper(script)
-    script.add_import("from numbers import Real")
-    script.add_import("import numpy as np")
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_float_column",
-        [
-            "def is_float_column(series):",
-            '    """Return whether a Series belongs to the float column family."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.SparseDtype):",
-            "        dtype = dtype.subtype",
-            "    if isinstance(dtype, pd.ArrowDtype) and str(dtype).startswith('dictionary<'):",
-            "        dtype = pd.ArrowDtype(dtype.pyarrow_dtype.value_type)",
-            "    if pd.api.types.is_float_dtype(dtype):",
-            "        return True",
-            "    if dtype == object:",
-            "        inferred = pd.api.types.infer_dtype(series, skipna=True)",
-            "        if inferred in {'floating', 'mixed-integer-float'}:",
-            "            return True",
-            "        if inferred in {'mixed', 'mixed-integer'}:",
-            "            values = [v for v in series.array if not is_missing_scalar(v)]",
-            (
-                "            return bool(values) and all(isinstance(v, (Real, np.floating)) and not isinstance(v, "
-                "(bool, np.bool_, np.timedelta64)) for v in values)"
-            ),
-            "    return False",
-        ],
-    )
-
-
-def _add_is_decimal_column_helper(script: GeneratedScript) -> None:
-    _add_is_missing_scalar_helper(script)
-    script.add_import("from decimal import Decimal")
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_decimal_column",
-        [
-            "def is_decimal_column(series):",
-            '    """Return whether a Series belongs to the decimal column family."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.ArrowDtype):",
-            "        arrow_type = dtype.pyarrow_dtype",
-            "        if str(arrow_type).startswith('dictionary<'):",
-            "            arrow_type = arrow_type.value_type",
-            "        return str(arrow_type).startswith('decimal')",
-            "    if dtype == object:",
-            "        inferred = pd.api.types.infer_dtype(series, skipna=True)",
-            "        if inferred == 'decimal':",
-            "            return True",
-            "        if inferred in {'mixed', 'mixed-integer'}:",
-            "            values = [v for v in series.array if not is_missing_scalar(v)]",
-            "            return bool(values) and all(isinstance(v, Decimal) for v in values)",
-            "    return False",
-        ],
-    )
-
-
-def _add_is_boolean_column_helper(script: GeneratedScript) -> None:
-    _add_is_missing_scalar_helper(script)
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_boolean_column",
-        [
-            "def is_boolean_column(series):",
-            '    """Return whether a Series belongs to the boolean column family."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.SparseDtype):",
-            "        dtype = dtype.subtype",
-            "    if isinstance(dtype, pd.ArrowDtype):",
-            "        arrow_type = dtype.pyarrow_dtype",
-            "        if str(arrow_type).startswith('dictionary<'):",
-            "            arrow_type = arrow_type.value_type",
-            "        return 'bool' in str(arrow_type).lower()",
-            "    if pd.api.types.is_bool_dtype(dtype):",
-            "        return True",
-            "    if dtype == object:",
-            "        inferred = pd.api.types.infer_dtype(series, skipna=True)",
-            "        if inferred == 'boolean':",
-            "            return True",
-            "        if inferred in {'mixed', 'mixed-integer'}:",
-            "            values = [v for v in series.array if not is_missing_scalar(v)]",
-            "            return bool(values) and all(isinstance(v, bool) for v in values)",
-            "    return False",
-        ],
-    )
-
-
-def _add_is_text_column_helper(script: GeneratedScript) -> None:
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_text_column",
-        [
-            "def is_text_column(series):",
-            '    """Return whether a Series holds text values rather than mixed objects or other types."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.CategoricalDtype):",
-            "        return True",
-            "    if isinstance(dtype, pd.ArrowDtype):",
-            "        arrow_type = dtype.pyarrow_dtype",
-            "        if str(arrow_type).startswith('dictionary<'):",
-            "            arrow_type = arrow_type.value_type",
-            "        text = str(arrow_type).lower()",
-            "        return text in {'string', 'large_string', 'string_view'} or 'uuid' in text",
-            "    if dtype == object:",
-            "        return pd.api.types.infer_dtype(series, skipna=True) in {'string', 'unicode', 'empty'}",
-            "    return bool(pd.api.types.is_string_dtype(dtype)) and getattr(dtype, 'kind', '') != 'S'",
-        ],
-    )
-
-
-def _add_is_text_or_object_column_helper(script: GeneratedScript) -> None:
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_text_or_object_column",
-        [
-            "def is_text_or_object_column(series):",
-            '    """Return whether a Series belongs to the text or mixed-value object family."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.CategoricalDtype):",
-            "        return True",
-            "    if isinstance(dtype, pd.ArrowDtype):",
-            (
-                "        text = str(dtype.pyarrow_dtype.value_type if "
-                "str(dtype.pyarrow_dtype).startswith('dictionary<') else dtype.pyarrow_dtype).lower()"
-            ),
-            "        return text in {'string', 'large_string', 'string_view'} or 'uuid' in text",
-            "    if dtype == object:",
-            "        inferred = pd.api.types.infer_dtype(series, skipna=True)",
-            (
-                "        return inferred not in {'boolean', 'integer', 'floating', 'mixed-integer-float', 'decimal', "
-                "'date', 'datetime', 'datetime64', 'timedelta', 'timedelta64', 'bytes'}"
-            ),
-            "    return bool(pd.api.types.is_string_dtype(dtype)) and getattr(dtype, 'kind', '') != 'S'",
-        ],
-    )
-
-
 def _add_text_key_helper(script: GeneratedScript) -> None:
     script.add_import("import pandas as pd")
     script.add_helper(
@@ -3071,189 +2484,6 @@ def _add_text_key_helper(script: GeneratedScript) -> None:
             "        from uuid import UUID",
             "        return series.map(lambda value: str(value) if isinstance(value, UUID) else value)",
             "    return series",
-        ],
-    )
-
-
-def _add_dtype_label_helper(script: GeneratedScript) -> None:
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "dtype_label",
-        [
-            "def dtype_label(series):",
-            '    """Return a clear type name for error messages, naming mixed-value object columns explicitly."""',
-            "    if series.dtype == object:",
-            "        inferred = pd.api.types.infer_dtype(series, skipna=True)",
-            "        if inferred in {'mixed', 'mixed-integer'}:",
-            "            return 'mixed-value object'",
-            "    return str(series.dtype)",
-        ],
-    )
-
-
-def _add_is_date_column_helper(script: GeneratedScript) -> None:
-    _add_is_missing_scalar_helper(script)
-    script.add_import("from datetime import date, datetime")
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_date_column",
-        [
-            "def is_date_column(series):",
-            '    """Return whether a Series belongs to the date column family."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.ArrowDtype):",
-            "        arrow_type = dtype.pyarrow_dtype",
-            "        if str(arrow_type).startswith('dictionary<'):",
-            "            arrow_type = arrow_type.value_type",
-            "        return str(arrow_type).startswith('date')",
-            "    if dtype == object:",
-            "        inferred = pd.api.types.infer_dtype(series, skipna=True)",
-            "        if inferred in {'date', 'mixed'}:",
-            "            values = [v for v in series.array if not is_missing_scalar(v)]",
-            (
-                "            return bool(values) and all(isinstance(v, date) and not isinstance(v, datetime) for v "
-                "in values)"
-            ),
-            "    return False",
-        ],
-    )
-
-
-def _add_is_datetime_column_helper(script: GeneratedScript) -> None:
-    _add_is_missing_scalar_helper(script)
-    script.add_import("from datetime import datetime")
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_datetime_column",
-        [
-            "def is_datetime_column(series, expected_tz='__any__'):",
-            '    """Return whether a Series belongs to the datetime family and matches any recorded time zone."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.ArrowDtype):",
-            "        arrow_type = dtype.pyarrow_dtype",
-            "        if str(arrow_type).startswith('dictionary<'):",
-            "            arrow_type = arrow_type.value_type",
-            "        if not str(arrow_type).startswith('timestamp['):",
-            "            return False",
-            "        actual_tz = getattr(arrow_type, 'tz', None)",
-            (
-                "        return expected_tz == '__any__' or (actual_tz is None if expected_tz is None else "
-                "str(actual_tz) == expected_tz)"
-            ),
-            "    if isinstance(dtype, pd.DatetimeTZDtype):",
-            "        return expected_tz == '__any__' or (expected_tz is not None and str(dtype.tz) == expected_tz)",
-            "    if pd.api.types.is_datetime64_any_dtype(dtype):",
-            "        return expected_tz == '__any__' or expected_tz is None",
-            "    if dtype == object:",
-            "        inferred = pd.api.types.infer_dtype(series, skipna=True)",
-            "        if inferred in {'datetime', 'datetime64'}:",
-            "            return expected_tz == '__any__'",
-            "        if inferred in {'mixed', 'date'}:",
-            "            values = [v for v in series.array if not is_missing_scalar(v)]",
-            (
-                "            return expected_tz == '__any__' and bool(values) and all(isinstance(v, datetime) for v "
-                "in values)"
-            ),
-            "    return False",
-        ],
-    )
-
-
-def _add_is_duration_column_helper(script: GeneratedScript) -> None:
-    _add_is_missing_scalar_helper(script)
-    script.add_import("from datetime import timedelta")
-    script.add_import("import numpy as np")
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_duration_column",
-        [
-            "def is_duration_column(series):",
-            '    """Return whether a Series belongs to the duration column family."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.SparseDtype):",
-            "        dtype = dtype.subtype",
-            "    if isinstance(dtype, pd.ArrowDtype):",
-            "        arrow_type = dtype.pyarrow_dtype",
-            "        if str(arrow_type).startswith('dictionary<'):",
-            "            arrow_type = arrow_type.value_type",
-            "        return str(arrow_type).startswith('duration[')",
-            "    if pd.api.types.is_timedelta64_dtype(dtype):",
-            "        return True",
-            "    if dtype == object:",
-            "        inferred = pd.api.types.infer_dtype(series, skipna=True)",
-            "        if inferred in {'timedelta', 'timedelta64'}:",
-            "            return True",
-            "        if inferred in {'mixed', 'mixed-integer'}:",
-            "            values = [v for v in series.array if not is_missing_scalar(v)]",
-            "            return bool(values) and all(isinstance(v, (timedelta, np.timedelta64)) for v in values)",
-            "    return False",
-        ],
-    )
-
-
-def _add_is_binary_column_helper(script: GeneratedScript) -> None:
-    _add_is_missing_scalar_helper(script)
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_binary_column",
-        [
-            "def is_binary_column(series):",
-            '    """Return whether a Series belongs to the binary column family."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.ArrowDtype):",
-            "        arrow_type = dtype.pyarrow_dtype",
-            "        if str(arrow_type).startswith('dictionary<'):",
-            "            arrow_type = arrow_type.value_type",
-            "        return 'binary' in str(arrow_type)",
-            "    if getattr(dtype, 'kind', '') == 'S':",
-            "        return True",
-            "    if dtype == object:",
-            "        inferred = pd.api.types.infer_dtype(series, skipna=True)",
-            "        if inferred == 'bytes':",
-            "            return True",
-            "        if inferred == 'mixed':",
-            "            values = [v for v in series.array if not is_missing_scalar(v)]",
-            "            return bool(values) and all(isinstance(v, bytes) for v in values)",
-            "    return False",
-        ],
-    )
-
-
-def _add_is_list_column_helper(script: GeneratedScript) -> None:
-    _add_is_missing_scalar_helper(script)
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_list_column",
-        [
-            "def is_list_column(series):",
-            '    """Return whether a Series belongs to the list column family."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.ArrowDtype):",
-            "        return str(dtype.pyarrow_dtype).startswith(('list<', 'large_list<', 'fixed_size_list<'))",
-            "    if dtype == object:",
-            "        values = [v for v in series.array if not is_missing_scalar(v)]",
-            "        return bool(values) and all(isinstance(v, (list, tuple)) for v in values)",
-            "    return False",
-        ],
-    )
-
-
-def _add_is_struct_column_helper(script: GeneratedScript) -> None:
-    _add_is_missing_scalar_helper(script)
-    script.add_import("from collections.abc import Mapping")
-    script.add_import("import pandas as pd")
-    script.add_helper(
-        "is_struct_column",
-        [
-            "def is_struct_column(series):",
-            '    """Return whether a Series belongs to the struct column family."""',
-            "    dtype = series.dtype",
-            "    if isinstance(dtype, pd.ArrowDtype):",
-            "        return str(dtype.pyarrow_dtype).startswith(('struct<', 'map<'))",
-            "    if dtype == object:",
-            "        values = [v for v in series.array if not is_missing_scalar(v)]",
-            "        return bool(values) and all(isinstance(v, Mapping) for v in values)",
-            "    return False",
         ],
     )
 
