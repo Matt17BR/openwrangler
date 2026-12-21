@@ -247,16 +247,16 @@ ONE_STEP_LINE_LIMITS <- c(
   dropColumns = 130L,
   renameColumn = 129L,
   cloneColumn = 145L,
-  extractStructFields = 1365L,
-  explodeList = 1365L,
-  castColumn = 356L,
+  extractStructFields = 104L,
+  explodeList = 115L,
+  castColumn = 158L,
   formula = 199L,
   conditionalColumn = 154L,
   textLength = 142L,
   oneHotEncode = 99L,
   multiLabelBinarize = 93L,
   findReplace = 145L,
-  replaceMatches = 734L,
+  replaceMatches = 182L,
   stripText = 156L,
   splitText = 161L,
   splitTextColumns = 164L,
@@ -272,15 +272,15 @@ ONE_STEP_LINE_LIMITS <- c(
   formatDatetime = 154L,
   pivotLonger = 218L,
   pivotWider = 211L,
-  lookupColumns = 714L,
-  groupBy = 712L,
+  lookupColumns = 188L,
+  groupBy = 128L,
   byExample = 174L,
-  customCode = 1393L
+  customCode = 86L
 )
 
 MULTI_STEP_LINE_LIMITS <- c(
   `tidy-customer-order` = 291L,
-  `active-region-summary` = 1049L,
+  `active-region-summary` = 263L,
   `tag-features` = 245L,
   `reshape-prices` = 314L
 )

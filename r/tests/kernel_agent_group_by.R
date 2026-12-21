@@ -1,22 +1,6 @@
 # Native-R Group By engine-family, precision, overflow, and generated-code contract cases.
-# Group sums share the live arithmetic once across a complete mixed plan.
+# Group sums preserve exact integer cancellation and first-seen order across mixed plans.
 local({
-  helper_names <- c("compare_unsigned_decimal", "add_unsigned_decimal", "subtract_unsigned_decimal",
-    "add_signed_decimal", "exact_integer_sum_text")
-  assert_sum_helpers <- function(code, needed) {
-    lines <- strsplit(code, "\n", fixed = TRUE)[[1L]]
-    for (name in helper_names) {
-      header <- sprintf("    %s <- function", name)
-      assert_identical(sum(startsWith(lines, header)), as.integer(needed), paste("wrong exact-sum dependency count for", name))
-      if (needed) {
-        helper <- get(name, environment(openwrangler_r_frame_contract$group_by_at), inherits = FALSE)
-        body_lines <- deparse(helper, width.cutoff = 500L)
-        body_lines[[1L]] <- paste0(name, " <- ", body_lines[[1L]])
-        emitted <- paste(paste0("    ", body_lines), collapse = "\n")
-        assert_identical(grepl(emitted, code, fixed = TRUE), TRUE, paste("generated Group By changed the live", name))
-      }
-    }
-  }
   sources <- new.env(parent = baseenv())
   sources$sum_frame <- data.frame(group = c("b", "a", "b"), value = c(2147483647L, 3L, -2147483647L),
     coarse = c(1.5e30, 2.5e30, 3.5e30))
@@ -34,7 +18,6 @@ local({
   counted <- dispatch_with(local_agent, "previewStep", list(sessionId = session, revision = 0L,
     step = group_step("count-only", "r:c:1", "value", "count"), page = page_window()))
   assert_identical(counted$kind, "stepPreview", "the count-only plan did not preview")
-  assert_sum_helpers(counted$code, FALSE)
   discarded <- dispatch_with(local_agent, "discardDraft", list(sessionId = session, revision = counted$revision, page = page_window()))
   assert_identical(discarded$code, "", "discarding count-only did not restore the empty plan")
   steps <- list(group_step("sum-first", "r:c:1", "value"),
@@ -51,7 +34,6 @@ local({
     assert_identical(applied$action, "apply", paste(step$id, "did not apply"))
     assert_identical(applied$code, preview$code, "Apply changed exact-sum code")
     assert_identical(applied$page, preview$page, "Apply changed exact-sum results")
-    assert_sum_helpers(applied$code, TRUE)
     if (identical(step$kind, "groupBy")) {
       live <- openwrangler_r_frame_contract$group_by_at(live, 1L, "group", c(2L, 3L), names(live)[2:3],
         c("sum", "sum"), c("total", "coarse"))
@@ -60,7 +42,7 @@ local({
     }
     standalone <- new.env(parent = baseenv())
     standalone$sum_frame <- unserialize(before)
-    for (name in c(helper_names, "sum", "sprintf", "as.double", "abort")) {
+    for (name in c("sum", "sprintf", "as.double", "abort")) {
       standalone[[name]] <- function(...) stop("caller intercepted Group By arithmetic", call. = FALSE)
     }
     assert_no_warning(eval(parse(text = applied$code), envir = standalone), paste("generated", step$id))

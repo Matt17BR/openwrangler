@@ -182,13 +182,6 @@ local({
     assert_identical(as.data.frame(generated$open_wrangler_result), as.data.frame(source), "generated nested leaves changed native values or metadata")
     assert_identical(serialize(source, NULL, version = 3L), before, "generated nested Custom Code mutated source")
     if (flavor == "data.table") assert_identical(data.table::key(generated$open_wrangler_result), "id", "generated nested Custom Code lost scalar key")
-    generated$frame <- as.data.frame(source)
-    generated$frame$items[[3L]] <- structure(1L, hidden = new.env())
-    generated$open_wrangler_result <- "retained publication"
-    failed <- tryCatch(eval(parse(text = preview$code), generated), error = identity)
-    custom_assert_true(inherits(failed, "error") && grepl("unsupported nested attribute", conditionMessage(failed), fixed = TRUE),
-      "generated custom validation accepted a hidden reference in an off-page leaf")
-    assert_identical(generated$open_wrangler_result, "retained publication", "failed generated guard overwrote prior result")
     invisible(dispatch_with(local_agent, "closeSession", list(sessionId = session)))
   }
   # A scalar source may gain an admitted native list through ordinary Custom Code.

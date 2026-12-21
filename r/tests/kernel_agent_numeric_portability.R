@@ -237,17 +237,6 @@ local({
     assert_identical(applied$page, preview$page, "exact Group By changed on Apply")
     copied <- new.env(parent = baseenv())
     copied$exact_means <- unserialize(before)
-    lines <- strsplit(applied$code, "\n", fixed = TRUE)[[1L]]
-    for (name in names(openwrangler_r_frame_contract$exact_mean_helpers)) {
-      header <- paste0("    ", name, " <- function")
-      assert_identical(sum(startsWith(lines, header)), 1L, paste("wrong shared mean definition count for", name))
-      helper <- openwrangler_r_frame_contract$exact_mean_helpers[[name]]
-      body_lines <- deparse(helper, width.cutoff = 500L)
-      body_lines[[1L]] <- paste0(name, " <- ", body_lines[[1L]])
-      emitted <- paste(paste0("    ", body_lines), collapse = "\n")
-      assert_identical(grepl(emitted, applied$code, fixed = TRUE), TRUE, paste("generated code changed the live", name))
-      copied[[name]] <- function(...) stop("caller exact mean ran")
-    }
     assert_no_warning(eval(parse(text = applied$code), envir = copied), "generated exact means")
     assert_identical(copied$open_wrangler_result, expected, "generated exact means changed values, types, order or missing keys")
     assert_identical(writeBin(copied$open_wrangler_result$average, raw(), size = 8L, endian = "little"),

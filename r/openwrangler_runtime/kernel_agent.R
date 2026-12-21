@@ -4327,7 +4327,8 @@ openwrangler_r_kernel_agent <- local({
       newName = step$params$column$name,
       inPlace = TRUE,
       outputId = step$params$column$id,
-      dtype = step$params$dtype
+      dtype = step$params$dtype,
+      semanticKind = schema[[matches[[1L]]]]$semantics$kind
     )
     if ("inputFormat" %in% names(step$params)) bound$inputFormat <- step$params$inputFormat
     bound
@@ -4374,6 +4375,7 @@ openwrangler_r_kernel_agent <- local({
       kind = step$kind,
       file = step$params$file,
       keys = keys,
+      keyKinds = vapply(keys, function(key) schema[[key$position]]$semantics$kind, character(1L), USE.NAMES = FALSE),
       lookupOutputs = vapply(step$params$columns, `[[`, character(1L), "lookupColumn", USE.NAMES = FALSE),
       newNames = new_names,
       outputIds = step$outputIds
@@ -4404,6 +4406,7 @@ openwrangler_r_kernel_agent <- local({
       id = step$id,
       kind = step$kind,
       positions = positions,
+      semanticKinds = vapply(positions, function(p) schema[[p]]$semantics$kind, character(1L), USE.NAMES = FALSE),
       names = vapply(params$columns, `[[`, character(1L), "name", USE.NAMES = FALSE),
       outputIds = vapply(params$columns, `[[`, character(1L), "id", USE.NAMES = FALSE),
       find = params$find,
