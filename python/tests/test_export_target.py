@@ -80,6 +80,32 @@ def test_node_reserved_identity_authorizes_only_the_matching_pinned_writer(tmp_p
     assert _regular_file_identity(path) == identity
 
 
+def test_windows_64bit_volume_serial_matches_node_32bit_device(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    path = tmp_path / "host-reserved.csv"
+    path.touch()
+    full_serial = (0x7E728B42 << 32) | 0x70921A9D
+    low_serial = full_serial & 0xFFFFFFFF
+    fake_stat = type("FakeStat", (), {"st_dev": full_serial, "st_ino": 281474978149682})()
+    real_fstat = os.fstat
+    real_close = os.close
+    monkeypatch.setattr("openwrangler_runtime.export_target.sys.platform", "win32")
+    monkeypatch.setattr("openwrangler_runtime.export_target._open_regular_file", lambda _path: 999999)
+    monkeypatch.setattr(
+        "openwrangler_runtime.export_target.os.fstat",
+        lambda fd: fake_stat if fd == 999999 else real_fstat(fd),
+    )
+    monkeypatch.setattr(
+        "openwrangler_runtime.export_target.os.close",
+        lambda fd: None if fd == 999999 else real_close(fd),
+    )
+
+    assert _regular_file_identity(path) == (low_serial, 281474978149682)
+    target = ExportTarget.from_request(str(path), {"device": str(low_serial), "inode": "281474978149682"})
+    assert (target.device, target.inode) == (low_serial, 281474978149682)
+
+
 def test_export_target_rejects_relative_and_invalid_identity(tmp_path: Path) -> None:
     with pytest.raises(ExportTargetError, match="absolute"):
         ExportTarget.from_request("relative.csv", {"device": "1", "inode": "2"})

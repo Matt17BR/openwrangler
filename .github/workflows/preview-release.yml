@@ -200,7 +200,9 @@ jobs:
     if: ${{ !cancelled() && needs.package.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: publishing
+    environment:
+      name: preview
+      url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.package.outputs.release-tag }}
     concurrency:
       group: openwrangler-release-publication
       cancel-in-progress: false

@@ -368,13 +368,15 @@ def test_lookup_files_that_cant_serve_the_step_are_refused(tmp_path: Path, backe
         lookup_step(engine, frame, file, [("score", "n")], [("X", "copy")])
 
 
-def test_step_parameters_are_validated_before_any_file_is_read() -> None:
+def test_step_parameters_are_validated_before_any_file_is_read(tmp_path: Path) -> None:
     reference = {"id": "c:source:0", "name": "id"}
     other = {"id": "c:source:1", "name": "other"}
+    absolute_csv = str(tmp_path / "people.csv")
+    absolute_txt = str(tmp_path / "people.txt")
 
     def validate(**overrides: Any) -> None:
         params = {
-            "file": {"path": "/data/people.csv", "format": "csv"},
+            "file": {"path": absolute_csv, "format": "csv"},
             "keys": [{"column": reference, "lookupColumn": "id"}],
             "columns": [{"lookupColumn": "label", "newColumn": "label"}],
             **overrides,
@@ -400,23 +402,28 @@ def test_step_parameters_are_validated_before_any_file_is_read() -> None:
         ),
         ({"columns": [{"lookupColumn": "a", "newColumn": "line\nbreak"}]}, "newColumn"),
         ({"file": {"path": "people.csv", "format": "csv"}}, "path must be absolute."),
-        ({"file": {"path": "/data/people.txt", "format": "csv"}}, "path must end in .csv."),
-        ({"file": {"path": "/data/people.csv", "format": "xlsx"}}, "format must be csv, tsv, parquet or jsonl."),
-        ({"file": {"path": "/data/people.csv"}}, "must contain exactly path and format."),
+        ({"file": {"path": absolute_txt, "format": "csv"}}, "path must end in .csv."),
+        ({"file": {"path": absolute_csv, "format": "xlsx"}}, "format must be csv, tsv, parquet or jsonl."),
+        ({"file": {"path": absolute_csv}}, "must contain exactly path and format."),
     ):
         with pytest.raises(OperationError, match=re.escape(message)):
             validate(**overrides)
 
 
-def test_describe_requests_are_validated() -> None:
+def test_describe_requests_are_validated(tmp_path: Path) -> None:
+    absolute_csv = str(tmp_path / "a.csv")
     request = {
         "kind": "describeLookupFile",
         "sessionId": "s",
         "revision": 0,
-        "file": {"path": "/a.csv", "format": "csv"},
+        "file": {"path": absolute_csv, "format": "csv"},
     }
-    assert decode_request(request)["file"] == {"path": "/a.csv", "format": "csv"}
-    for file in ({"path": "a.csv", "format": "csv"}, {"path": "/a.csv", "format": "parquet"}, {"path": "/a.csv"}):
+    assert decode_request(request)["file"] == {"path": absolute_csv, "format": "csv"}
+    for file in (
+        {"path": "a.csv", "format": "csv"},
+        {"path": absolute_csv, "format": "parquet"},
+        {"path": absolute_csv},
+    ):
         with pytest.raises(ProtocolError):
             decode_request({**request, "file": file})
     with pytest.raises(ProtocolError, match="unknown fields"):
@@ -462,7 +469,8 @@ def test_session_describes_previews_applies_and_rereads_a_changed_lookup_file(tm
         preview = manager.preview_step(session_id, 0, step, 0, 10)
         assert regions(preview) == ["north", None, "south"]
         applied = manager.apply_draft(session_id, preview["revision"], 0, 10)
-        assert "lookup" in applied["code"] and str(lookup_path) in applied["code"]
+        escaped_path = repr(str(lookup_path))[1:-1]
+        assert "lookup" in applied["code"] and (str(lookup_path) in applied["code"] or escaped_path in applied["code"])
         assert regions(applied) == ["north", None, "south"]
         undone = manager.undo_step(session_id, applied["revision"], 0, 10)
         lookup_path.write_text("customer,region\nc2,east\nc3,west\nc4,far\n", encoding="utf-8")

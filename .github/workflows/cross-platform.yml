@@ -43,7 +43,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: python -m pip install -e "python[dev]"
       - run: npm run test:python-environment-smoke
-      - run: |
+      - shell: bash
+        run: |
           python -m pytest python/tests -n auto --dist loadfile --ignore-glob='*test_pyspark_*' -q
           python -m pytest python/tests/test_pyspark_*.py -q
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.installed_only != true }}

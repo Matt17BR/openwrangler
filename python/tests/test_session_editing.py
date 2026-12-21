@@ -905,33 +905,20 @@ def test_export_rejects_a_replaced_host_owned_target_after_runtime_write(tmp_pat
 
     def replace_export(_frame, path, options):
         assert options == export_options("csv", "omit")
-        if sys.platform == "win32":
-            with pytest.raises(OSError) as rename_error:
-                Path(path).rename(displaced_target)
-            assert_windows_sharing_violation(rename_error.value)
-            raise EngineError("Windows prevented export target substitution")
-        else:
-            Path(path).rename(displaced_target)
-            Path(path).write_text("foreign replacement", encoding="utf-8")
-            displaced_target.write_text("cleaned data", encoding="utf-8")
+        Path(path).rename(displaced_target)
+        Path(path).write_text("foreign replacement", encoding="utf-8")
+        displaced_target.write_text("cleaned data", encoding="utf-8")
 
     session = manager.sessions[opened["metadata"]["sessionId"]]
     monkeypatch.setattr(session.engine, "export_data", replace_export)
 
-    expected_error = (
-        "prevented export target substitution" if sys.platform == "win32" else "temporary export file changed"
-    )
-    with pytest.raises(EngineError, match=expected_error):
+    with pytest.raises(EngineError, match="temporary export file changed"):
         manager.export_data(
             opened["metadata"]["sessionId"], 0, str(target), export_options("csv", "omit"), target_identity
         )
 
-    if sys.platform == "win32":
-        assert target.read_bytes() == b""
-        assert not displaced_target.exists()
-    else:
-        assert target.read_text(encoding="utf-8") == "foreign replacement"
-        assert displaced_target.read_text(encoding="utf-8") == "cleaned data"
+    assert target.read_text(encoding="utf-8") == "foreign replacement"
+    assert displaced_target.read_text(encoding="utf-8") == "cleaned data"
     assert source_path.read_text(encoding="utf-8") == "value\n1\n"
 
 
@@ -988,12 +975,7 @@ def test_export_rejects_a_hard_link_added_during_runtime_write(tmp_path, monkeyp
         )
     assert target.read_text(encoding="utf-8") == "cleaned data"
     if hardlink_created:
-        expected_message = (
-            "Open Wrangler's host-owned temporary export file changed unexpectedly."
-            if sys.platform == "win32"
-            else "Python data export accepts only the host's singly linked regular temporary file."
-        )
-        assert str(raised.value) == expected_message
+        assert str(raised.value) == "Python data export accepts only the host's singly linked regular temporary file."
         assert target_alias.read_text(encoding="utf-8") == "cleaned data"
     else:
         assert str(raised.value) == "Windows prevented an export-target hard link"

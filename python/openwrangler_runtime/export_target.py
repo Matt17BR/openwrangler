@@ -74,6 +74,10 @@ class ExportTarget:
         inode = _identity_component(identity["inode"], "inode")
         if device == 0 and inode == 0:
             raise ExportTargetError("Python data export requires a usable host-owned target identity.")
+        if sys.platform == "win32":
+            # Python 3.14 reports 64-bit NTFS VolumeSerialNumber in st_dev while Node.js libuv
+            # reports the matching 32-bit dwVolumeSerialNumber (the low 32 bits).
+            device &= 0xFFFFFFFF
         result = cls(target, device, inode)
         result.assert_unchanged()
         return result
@@ -193,4 +197,7 @@ def _regular_file_identity(path: Path) -> tuple[int, int]:
 
 def _descriptor_identity(descriptor: int) -> tuple[int, int]:
     details = os.fstat(descriptor)
-    return int(details.st_dev), int(details.st_ino)
+    device = int(details.st_dev)
+    if sys.platform == "win32":
+        device &= 0xFFFFFFFF
+    return device, int(details.st_ino)
