@@ -81,7 +81,7 @@ Native R has its own runtime (`r/openwrangler_runtime/`) and execution owners; s
 
 #### Local files
 
-- Local R file sessions run in a dedicated managed R process (`process_agent.R`, with `windows-job-supervisor.ps1` on Windows) so cancellation and crashes stay isolated from interactive R terminals or Jupyter kernels.
+- Local R file sessions run in a dedicated managed R process (`process_agent.R`) so cancellation and crashes stay isolated from interactive R terminals or Jupyter kernels.
 
 #### Viewing and profiling
 

@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -21,7 +21,6 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
 import { performance } from "node:perf_hooks";
-import { Transform } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { resolveCliPathFromVSCodeExecutablePath } from "@vscode/test-electron";
@@ -43,14 +42,9 @@ import {
 } from "./editor-acceptance-harness-writers.mjs";
 import {
   assertJupyterExtensionAcceptanceVsixSnapshot,
-  sameImmutablePathSnapshot,
   stageJupyterExtensionAcceptanceVsix,
   validateJupyterExtensionAcceptanceVsix
 } from "./editor-acceptance-jupyter-vsix.mjs";
-import {
-  createEditorAcceptancePrivateRootReceipt,
-  removeEditorAcceptancePrivateRoot
-} from "./packaged-editor-orchestration.mjs";
 import { PUBLIC_MEDIA_PIXEL_RATIO } from "./public-media-contract.mjs";
 import { parseStrictJson } from "./strict-json.mjs";
 
@@ -169,19 +163,8 @@ const EDITOR_COMMAND_RESOURCE_FAILURE_CODE = "EDITOR_COMMAND_RESOURCE_RELEASE_FA
 const EDITOR_DOWNLOAD_HELPER_PATH = fileURLToPath(new URL("./download-editor.mjs", import.meta.url));
 const DEFAULT_PACKAGED_VSCODE_EXECUTABLE = "/usr/share/code/code";
 const DEFAULT_PACKAGED_VSCODE_CLI = "/usr/share/code/bin/code";
-const WINDOWS_JOB_SUPERVISOR_PATH = fileURLToPath(
-  new URL("../r/openwrangler_runtime/windows-job-supervisor.ps1", import.meta.url)
-);
-const WINDOWS_JOB_OWNERSHIP = Symbol("openWranglerWindowsJobOwnership");
-const WINDOWS_JOB_CAPTURE_STDERR = Symbol("openWranglerWindowsJobCaptureStderr");
 const EDITOR_PROCESS_TREE_UNVERIFIED_CODE = "EDITOR_PROCESS_TREE_UNVERIFIED";
 const ACCEPTANCE_FILE_REPLACED_DURING_READ_CODE = "ACCEPTANCE_FILE_REPLACED_DURING_READ";
-const WINDOWS_JOB_LAUNCH_FRAME_MAX_BYTES = 256 * 1024;
-const WINDOWS_JOB_ATTESTATION_PREFIX = "OPEN_WRANGLER_WINDOWS_JOB_EMPTY:";
-const WINDOWS_JOB_BUILD_TIMEOUT_MS = 300_000;
-const WINDOWS_JOB_BUILD_SETTLEMENT_TIMEOUT_MS = 10_000;
-const WINDOWS_JOB_BUILD_OUTPUT_MAX_BYTES = 16 * 1024;
-const WINDOWS_JOB_EXECUTABLE_MAX_BYTES = 4 * 1024 * 1024;
 const XVFB_DISPLAY_OUTPUT_MAX_BYTES = 64;
 const XVFB_DIAGNOSTIC_MAX_BYTES = 16 * 1024;
 const EDITOR_OUTPUT_CLOSE_TIMEOUT_MS = 5_000;
@@ -1446,1203 +1429,8 @@ export function resolveEditorCliLaunch(
   };
 }
 
-const windowsJobSupervisorBuilds = new Map();
-const unsafeWindowsJobSupervisorRoots = new Set();
-let windowsJobSupervisorFallbackRoot;
-let windowsJobSupervisorFallbackReceipt;
-let removeWindowsJobSupervisorFallbackRoot = false;
-
-export async function prepareWindowsEditorProcessSupervisorWithSignals(environment, options, signalSource = process) {
-  if (!signalSource || typeof signalSource.on !== "function" || typeof signalSource.off !== "function") {
-    throw new Error("The Windows editor Job Object supervisor signal source must support on/off listeners.");
-  }
-  if (options?.buildAbortSignal !== undefined) {
-    throw new Error("The production Windows supervisor signal wrapper owns its build abort signal.");
-  }
-  const controller = new AbortController();
-  const abortForSignal = (signal) => {
-    if (!controller.signal.aborted) {
-      controller.abort(Object.freeze({ reason: "cancelled", signal }));
-    }
-  };
-  const onSigint = () => abortForSignal("SIGINT");
-  const onSigterm = () => abortForSignal("SIGTERM");
-  signalSource.on("SIGINT", onSigint);
-  signalSource.on("SIGTERM", onSigterm);
-  try {
-    return await prepareWindowsEditorProcessSupervisor(environment, {
-      ...options,
-      buildAbortSignal: controller.signal
-    });
-  } finally {
-    signalSource.off("SIGINT", onSigint);
-    signalSource.off("SIGTERM", onSigterm);
-  }
-}
-
-export async function prepareWindowsEditorProcessSupervisor(
-  environment = process.env,
-  {
-    platform = process.platform,
-    spawnProcess = spawn,
-    spawnTaskkillProcess = spawn,
-    buildTimeoutMs = WINDOWS_JOB_BUILD_TIMEOUT_MS,
-    buildSettlementTimeoutMs = WINDOWS_JOB_BUILD_SETTLEMENT_TIMEOUT_MS,
-    buildAbortSignal,
-    terminateBuildProcessTree = terminateWindowsCompilerProcessTree
-  } = {}
-) {
-  if (platform !== "win32") return undefined;
-  if (!Number.isSafeInteger(buildTimeoutMs) || buildTimeoutMs <= 0 || buildTimeoutMs > WINDOWS_JOB_BUILD_TIMEOUT_MS) {
-    throw new Error(
-      `The Windows editor Job Object supervisor build timeout must be a positive safe integer no larger than ${WINDOWS_JOB_BUILD_TIMEOUT_MS}.`
-    );
-  }
-  if (
-    !Number.isSafeInteger(buildSettlementTimeoutMs) ||
-    buildSettlementTimeoutMs <= 0 ||
-    buildSettlementTimeoutMs > WINDOWS_JOB_BUILD_SETTLEMENT_TIMEOUT_MS
-  ) {
-    throw new Error(
-      `The Windows editor Job Object supervisor settlement timeout must be a positive safe integer no larger than ${WINDOWS_JOB_BUILD_SETTLEMENT_TIMEOUT_MS}.`
-    );
-  }
-  if (buildAbortSignal !== undefined && !(buildAbortSignal instanceof AbortSignal)) {
-    throw new Error("The Windows editor Job Object supervisor build abort signal must be an AbortSignal.");
-  }
-  if (typeof terminateBuildProcessTree !== "function") {
-    throw new Error("The Windows editor Job Object supervisor tree terminator must be a function.");
-  }
-  if (typeof spawnTaskkillProcess !== "function") {
-    throw new Error("The Windows editor Job Object supervisor taskkill launcher must be a function.");
-  }
-  const callerStartedAt = performance.now();
-  if (buildAbortSignal?.aborted) {
-    throw windowsSupervisorBuildCallerFailure("cancelled", buildTimeoutMs, 0);
-  }
-  const callerDeadline = callerStartedAt + buildTimeoutMs;
-  // Filtered setup-command environments omit this controlled routing value.
-  // Setup commands still belong to the process-owned acceptance root,
-  // so recover it from the coordinator environment before using a fallback.
-  const configuredRoot = environment[TEMP_ROOT_ENV] ?? process.env[TEMP_ROOT_ENV];
-  let buildRoot;
-  if (typeof configuredRoot === "string" && configuredRoot.length > 0) {
-    if (!isAbsolute(configuredRoot)) {
-      throw new Error("The Windows editor Job Object supervisor requires an absolute private temporary root.");
-    }
-    buildRoot = resolve(configuredRoot);
-  } else {
-    if (!windowsJobSupervisorFallbackRoot) {
-      const parent = resolve(tmpdir(), "ow");
-      mkdirSync(parent, { recursive: true, mode: 0o700 });
-      windowsJobSupervisorFallbackRoot = mkdtempSync(join(parent, "job-"));
-      windowsJobSupervisorFallbackReceipt = createEditorAcceptancePrivateRootReceipt(windowsJobSupervisorFallbackRoot, {
-        containedBy: parent
-      });
-      if (!removeWindowsJobSupervisorFallbackRoot) {
-        removeWindowsJobSupervisorFallbackRoot = true;
-        process.once("exit", () => {
-          if (unsafeWindowsJobSupervisorRoots.has(windowsJobSupervisorFallbackRoot)) return;
-          try {
-            removeEditorAcceptancePrivateRoot(windowsJobSupervisorFallbackReceipt);
-          } catch {
-            // Process exit cannot safely surface cleanup diagnostics. Normal
-            // packaged runs always place the helper under their owned root.
-          }
-        });
-      }
-    }
-    buildRoot = windowsJobSupervisorFallbackRoot;
-  }
-
-  if (buildAbortSignal?.aborted) {
-    throw windowsSupervisorBuildCallerFailure(
-      "cancelled",
-      buildTimeoutMs,
-      windowsSupervisorBuildElapsedMs(callerStartedAt)
-    );
-  }
-  if (windowsSupervisorBuildRemainingMs(callerDeadline) <= 0) {
-    throw windowsSupervisorBuildCallerFailure(
-      "deadline",
-      buildTimeoutMs,
-      windowsSupervisorBuildElapsedMs(callerStartedAt)
-    );
-  }
-
-  if (unsafeWindowsJobSupervisorRoots.has(buildRoot)) {
-    throw unverifiedEditorProcessTreeError(
-      "The Windows editor Job Object supervisor root was previously involved in an unverified process tree and cannot be reused."
-    );
-  }
-
-  let build = windowsJobSupervisorBuilds.get(buildRoot);
-  if (!build) {
-    const controller = new AbortController();
-    build = {
-      buildRoot,
-      controller,
-      waiters: new Set(),
-      settled: false,
-      promise: undefined
-    };
-    build.promise = compileWindowsEditorProcessSupervisor(
-      buildRoot,
-      environment,
-      spawnProcess,
-      WINDOWS_JOB_BUILD_TIMEOUT_MS,
-      WINDOWS_JOB_BUILD_SETTLEMENT_TIMEOUT_MS,
-      controller.signal,
-      terminateBuildProcessTree,
-      spawnTaskkillProcess
-    );
-    windowsJobSupervisorBuilds.set(buildRoot, build);
-    void build.promise.then(
-      () => {
-        build.settled = true;
-      },
-      () => {
-        build.settled = true;
-        if (windowsJobSupervisorBuilds.get(buildRoot) === build) {
-          windowsJobSupervisorBuilds.delete(buildRoot);
-        }
-      }
-    );
-  }
-  return awaitWindowsEditorProcessSupervisorBuild(build, {
-    buildTimeoutMs,
-    buildSettlementTimeoutMs,
-    buildAbortSignal,
-    callerStartedAt,
-    callerDeadline
-  });
-}
-
-async function awaitWindowsEditorProcessSupervisorBuild(
-  build,
-  { buildTimeoutMs, buildSettlementTimeoutMs, buildAbortSignal, callerStartedAt, callerDeadline }
-) {
-  const waiter = { buildSettlementTimeoutMs };
-  build.waiters.add(waiter);
-  const callerDeadlineObservation = createWindowsSupervisorCallerDeadline(callerStartedAt, callerDeadline);
-  let onAbort;
-  let observation;
-  try {
-    const observations = [
-      build.promise.then(
-        (receipt) => ({ kind: "receipt", receipt }),
-        (error) => ({ kind: "build-error", error })
-      ),
-      callerDeadlineObservation.promise
-    ];
-    if (buildAbortSignal) {
-      observations.push(
-        new Promise((resolveAbort) => {
-          onAbort = () => resolveAbort(callerDeadlineObservation.observe("cancelled"));
-          buildAbortSignal.addEventListener("abort", onAbort, { once: true });
-          if (buildAbortSignal.aborted) onAbort();
-        })
-      );
-    }
-    observation = await Promise.race(observations);
-  } finally {
-    callerDeadlineObservation.cancel();
-    if (onAbort) buildAbortSignal.removeEventListener("abort", onAbort);
-    build.waiters.delete(waiter);
-  }
-  if (observation.kind === "receipt") return observation.receipt;
-  if (observation.kind === "build-error") throw observation.error;
-
-  if (!build.settled && build.waiters.size === 0) {
-    build.controller.abort(
-      Object.freeze({
-        reason: observation.kind,
-        timeoutMs: buildTimeoutMs,
-        settlementTimeoutMs: waiter.buildSettlementTimeoutMs
-      })
-    );
-    await build.promise;
-  }
-  throw windowsSupervisorBuildCallerFailure(
-    observation.kind,
-    buildTimeoutMs,
-    observation.elapsedMs,
-    build.waiters.size > 0
-  );
-}
-
-function createWindowsSupervisorCallerDeadline(callerStartedAt, callerDeadline) {
-  let timer;
-  let finished = false;
-  let released = false;
-  const observe = (kind) => ({ kind, elapsedMs: Math.max(0, performance.now() - callerStartedAt) });
-  const promise = new Promise((resolveDeadline) => {
-    const observeDeadline = () => {
-      if (finished) return;
-      const observedAt = performance.now();
-      const remainingMs = Math.max(0, Math.ceil(callerDeadline - observedAt));
-      if (remainingMs > 0) {
-        timer = setTimeout(observeDeadline, remainingMs);
-        return;
-      }
-      finished = true;
-      resolveDeadline({ kind: "deadline", elapsedMs: Math.max(0, observedAt - callerStartedAt) });
-    };
-    observeDeadline();
-  });
-  return Object.freeze({
-    promise,
-    observe,
-    cancel() {
-      if (released) return;
-      released = true;
-      finished = true;
-      clearTimeout(timer);
-    }
-  });
-}
-
-function windowsSupervisorBuildRemainingMs(callerDeadline) {
-  return Math.max(0, Math.ceil(callerDeadline - performance.now()));
-}
-
-function windowsSupervisorBuildElapsedMs(startedAt) {
-  return Math.max(0, performance.now() - startedAt);
-}
-
-function createWindowsSupervisorAbsoluteDeadline(timeoutMs, onDeadline) {
-  let timer;
-  let finished = false;
-  const startedAt = performance.now();
-  const deadlineAt = startedAt + timeoutMs;
-  const promise = new Promise((resolveDeadline) => {
-    const observeDeadline = () => {
-      if (finished) return;
-      const observedAt = performance.now();
-      const remainingMs = Math.max(0, Math.ceil(deadlineAt - observedAt));
-      if (remainingMs > 0) {
-        timer = setTimeout(observeDeadline, remainingMs);
-        return;
-      }
-      finished = true;
-      try {
-        resolveDeadline(onDeadline(observedAt, startedAt));
-      } catch (error) {
-        resolveDeadline(Object.freeze({ kind: "deadline-callback-error", error }));
-      }
-    };
-    timer = setTimeout(observeDeadline, timeoutMs);
-  });
-  return Object.freeze({
-    promise,
-    cancel() {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-    }
-  });
-}
-
-function windowsSupervisorSettlementCallbackFailure(window, error) {
-  const cause =
-    error instanceof Error ? error : new Error("The Windows supervisor settlement dependency threw a non-Error value.");
-  const failure = new Error(`The Windows editor Job Object supervisor ${window} deadline-callback dependency failed.`, {
-    cause
-  });
-  failure.code = "EDITOR_PROCESS_TREE_UNVERIFIED";
-  failure.details = {
-    stage: "windows-supervisor-compilation-settlement",
-    reason: "dependency-failure",
-    window,
-    dependency: "deadline-callback",
-    treeVerifiedStopped: false
-  };
-  return failure;
-}
-
-function windowsSupervisorBuildCallerFailure(reason, limitMs, elapsedMs, buildStillOwned = false, cause) {
-  const failure = new Error(
-    reason === "deadline"
-      ? `The Windows editor Job Object supervisor compilation caller exceeded ${limitMs} ms.`
-      : "The Windows editor Job Object supervisor compilation caller was cancelled.",
-    cause === undefined ? undefined : { cause }
-  );
-  failure.code = reason === "deadline" ? "EDITOR_ACCEPTANCE_STAGE_DEADLINE" : "EDITOR_ACCEPTANCE_STAGE_ABORTED";
-  failure.details = {
-    stage: "windows-supervisor-compilation",
-    reason,
-    elapsedMs,
-    limitMs,
-    buildStillOwned,
-    treeVerifiedStopped: buildStillOwned ? null : true
-  };
-  return failure;
-}
-
-async function compileWindowsEditorProcessSupervisor(
-  buildRoot,
-  environment,
-  spawnProcess,
-  buildTimeoutMs,
-  buildSettlementTimeoutMs,
-  buildAbortSignal,
-  terminateBuildProcessTree,
-  spawnTaskkillProcess
-) {
-  const compileStartedAt = performance.now();
-  mkdirSync(buildRoot, { recursive: true, mode: 0o700 });
-  const outputDirectory = mkdtempSync(join(buildRoot, "job-supervisor-"));
-  const executable = join(outputDirectory, "openwrangler-windows-job-supervisor.exe");
-  const systemRoot =
-    environment.SYSTEMROOT ??
-    environment.SystemRoot ??
-    environment.WINDIR ??
-    process.env.SYSTEMROOT ??
-    process.env.SystemRoot ??
-    process.env.WINDIR ??
-    "C:\\Windows";
-  const powerShell = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const compilerEnvironment = createEditorAcceptanceEnvironmentForPlatform(process.env, {}, "win32");
-  configureEditorAcceptanceTempRoot(buildRoot, compilerEnvironment);
-  if (buildAbortSignal.aborted) {
-    const reason = windowsSupervisorBuildAbortReason(buildAbortSignal);
-    const error = windowsSupervisorBuildCallerFailure(
-      reason,
-      buildTimeoutMs,
-      Math.max(0, performance.now() - compileStartedAt)
-    );
-    throw error;
-  }
-  let child;
-  try {
-    child = spawnProcess(
-      powerShell,
-      [
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        WINDOWS_JOB_SUPERVISOR_PATH,
-        "-CompileTo",
-        executable
-      ],
-      {
-        detached: false,
-        env: compilerEnvironment,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"]
-      }
-    );
-  } catch (error) {
-    throw new Error("The Windows editor Job Object supervisor compilation stage could not start.", { cause: error });
-  }
-  const output = createBoundedCommandOutput(WINDOWS_JOB_BUILD_OUTPUT_MAX_BYTES);
-  const onCompilerStdout = (chunk) => output.append("stdout", chunk);
-  const onCompilerStderr = (chunk) => output.append("stderr", chunk);
-  const releaseCompilerOutputListeners = () => {
-    child.stdout?.off("data", onCompilerStdout);
-    child.stderr?.off("data", onCompilerStderr);
-  };
-  child.stdout?.on("data", onCompilerStdout);
-  child.stderr?.on("data", onCompilerStderr);
-  const closeObserver = createChildCloseObserver(child);
-  const close = closeObserver.promise;
-  let deadlineTimer;
-  let onBuildAbort;
-  const observations = [
-    close.then((state) => ({ kind: "close", state })),
-    new Promise((resolveDeadline) => {
-      deadlineTimer = setTimeout(() => resolveDeadline({ kind: "deadline" }), buildTimeoutMs);
-    })
-  ];
-  if (buildAbortSignal) {
-    observations.push(
-      new Promise((resolveAbort) => {
-        onBuildAbort = () =>
-          resolveAbort({ kind: "build-abort", reason: windowsSupervisorBuildAbortReason(buildAbortSignal) });
-        buildAbortSignal.addEventListener("abort", onBuildAbort, { once: true });
-        if (buildAbortSignal.aborted) onBuildAbort();
-      })
-    );
-  }
-  let observation;
-  try {
-    observation = await Promise.race(observations);
-  } finally {
-    clearTimeout(deadlineTimer);
-    if (onBuildAbort) buildAbortSignal.removeEventListener("abort", onBuildAbort);
-  }
-  if (observation.kind !== "close") {
-    const reason = observation.kind === "build-abort" ? observation.reason : "deadline";
-    const effectiveBuildTimeoutMs =
-      observation.kind === "build-abort" && Number.isSafeInteger(buildAbortSignal.reason?.timeoutMs)
-        ? buildAbortSignal.reason.timeoutMs
-        : buildTimeoutMs;
-    const effectiveBuildSettlementTimeoutMs =
-      observation.kind === "build-abort" && Number.isSafeInteger(buildAbortSignal.reason?.settlementTimeoutMs)
-        ? buildAbortSignal.reason.settlementTimeoutMs
-        : buildSettlementTimeoutMs;
-    const stageMessage =
-      reason === "deadline"
-        ? `The Windows editor Job Object supervisor compilation stage exceeded ${effectiveBuildTimeoutMs} ms.`
-        : "The Windows editor Job Object supervisor compilation stage was cancelled.";
-    const settlement = await settleWindowsCompilerProcessTree(child, closeObserver, {
-      buildSettlementTimeoutMs: effectiveBuildSettlementTimeoutMs,
-      buildRoot,
-      systemRoot,
-      terminateBuildProcessTree,
-      spawnTaskkillProcess,
-      releaseCompilerOutputListeners
-    });
-    if (!settlement.treeVerifiedStopped) {
-      unsafeWindowsJobSupervisorRoots.add(buildRoot);
-      const cause =
-        settlement.errors.length > 1
-          ? new AggregateError(settlement.errors, "The Windows supervisor compiler tree could not settle cleanly.")
-          : settlement.errors[0];
-      const failure = unverifiedEditorProcessTreeError(
-        settlement.compilerClosed
-          ? `${stageMessage} The compiler closed, but its complete process tree or captured native handles were not verified as released.`
-          : `${stageMessage} Its forced tree settlement exceeded ${effectiveBuildSettlementTimeoutMs} ms.`,
-        cause
-      );
-      failure.details = {
-        ...failure.details,
-        stage: "windows-supervisor-compilation",
-        reason,
-        elapsedMs: Math.max(0, performance.now() - compileStartedAt),
-        limitMs: effectiveBuildTimeoutMs,
-        treeVerifiedStopped: false,
-        compilerClosed: settlement.compilerClosed,
-        compilerTreeTerminated: settlement.compilerTreeTerminated,
-        buildTimeoutMs: effectiveBuildTimeoutMs,
-        buildSettlementTimeoutMs: effectiveBuildSettlementTimeoutMs,
-        ...(settlement.deadline ? { settlementDeadline: settlement.deadline } : {})
-      };
-      throw failure;
-    }
-    const settlementCause =
-      settlement.errors.length > 1
-        ? new AggregateError(settlement.errors, "The Windows supervisor compiler settlement retained failures.")
-        : settlement.errors[0];
-    const failure = windowsSupervisorBuildCallerFailure(
-      reason,
-      effectiveBuildTimeoutMs,
-      Math.max(0, performance.now() - compileStartedAt),
-      false,
-      settlementCause
-    );
-    failure.message = stageMessage;
-    failure.details = {
-      ...failure.details,
-      treeVerifiedStopped: true,
-      compilerClosed: true,
-      compilerTreeTerminated: true,
-      buildSettlementTimeoutMs: effectiveBuildSettlementTimeoutMs
-    };
-    throw failure;
-  }
-  releaseCompilerOutputListeners();
-  destroyCapturedCommandStdio(child);
-  const { state } = observation;
-  if (state.error || state.code !== 0 || output.exceeded()) {
-    const reason = output.exceeded() ? "output-limit" : state.error ? state.errorReason : "nonzero-exit";
-    const diagnostic = sanitizeEditorPhaseOutput(output);
-    const error = new Error(
-      `The Windows editor Job Object supervisor compilation stage failed (${reason}; code ${String(state.code ?? "unknown")}; signal ${String(state.signal ?? "none")}).${diagnostic ? `\n${diagnostic}` : ""}`,
-      state.error ? { cause: state.error } : undefined
-    );
-    error.details = { stage: "windows-supervisor-compilation", reason, treeVerifiedStopped: true };
-    throw error;
-  }
-  const snapshot = lstatSync(executable, { bigint: true });
-  if (
-    !snapshot.isFile() ||
-    snapshot.nlink !== 1n ||
-    snapshot.size <= 0n ||
-    snapshot.size > BigInt(WINDOWS_JOB_EXECUTABLE_MAX_BYTES)
-  ) {
-    throw new Error("The compiled Windows editor Job Object supervisor is not a private regular file.");
-  }
-  const rootSnapshot = lstatSync(buildRoot, { bigint: true });
-  const parentSnapshot = lstatSync(outputDirectory, { bigint: true });
-  if (
-    !rootSnapshot.isDirectory() ||
-    rootSnapshot.isSymbolicLink() ||
-    !parentSnapshot.isDirectory() ||
-    parentSnapshot.isSymbolicLink() ||
-    relative(buildRoot, outputDirectory).startsWith("..")
-  ) {
-    throw new Error("The compiled Windows editor Job Object supervisor escaped its private root.");
-  }
-  return Object.freeze({
-    executable,
-    canonicalExecutable: realpathSync(executable),
-    buildRoot,
-    canonicalBuildRoot: realpathSync(buildRoot),
-    outputDirectory,
-    rootSnapshot,
-    parentSnapshot,
-    executableSnapshot: snapshot,
-    executableSha256: windowsJobSupervisorDigest(executable, snapshot)
-  });
-}
-
-function windowsSupervisorBuildAbortReason(signal) {
-  return signal.reason?.reason === "deadline" ? "deadline" : "cancelled";
-}
-
-async function settleWindowsCompilerProcessTree(
-  child,
-  closeObserver,
-  {
-    buildSettlementTimeoutMs,
-    buildRoot,
-    systemRoot,
-    terminateBuildProcessTree,
-    spawnTaskkillProcess,
-    releaseCompilerOutputListeners
-  }
-) {
-  const errors = [];
-  const retainedErrors = new Set();
-  const verificationErrors = new Set();
-  const retainError = (error, { affectsVerification = true } = {}) => {
-    if (error === undefined) return;
-    if (!retainedErrors.has(error)) {
-      retainedErrors.add(error);
-      errors.push(error);
-    }
-    if (affectsVerification) verificationErrors.add(error);
-  };
-  let compilerTreeTerminated = false;
-  let compilerClosed = false;
-  let deadline;
-  let deadlineError;
-  const settlementController = new AbortController();
-  const abortSettlementReleases = new Set();
-  let observedTermination;
-  let observedClosure;
-  const termination = Promise.resolve()
-    .then(() => {
-      const terminationOptions = {
-        buildRoot,
-        systemRoot,
-        timeoutMs: buildSettlementTimeoutMs,
-        abortSignal: settlementController.signal,
-        spawnTaskkillProcess
-      };
-      if (terminateBuildProcessTree === terminateWindowsCompilerProcessTree) {
-        terminationOptions.registerAbortSettlementRelease = (release) => {
-          if (typeof release !== "function") {
-            throw new Error("The Windows supervisor compiler terminator registered an invalid release callback.");
-          }
-          abortSettlementReleases.add(release);
-          return () => abortSettlementReleases.delete(release);
-        };
-      }
-      return terminateBuildProcessTree(child, terminationOptions);
-    })
-    .then(
-      (result) => ({ kind: "result", result }),
-      (error) => ({ kind: "error", error })
-    )
-    .then((observation) => {
-      observedTermination = observation;
-      return observation;
-    });
-  const closure = closeObserver.promise
-    .then(
-      (state) => ({ kind: "close", state }),
-      (error) => ({ kind: "error", error })
-    )
-    .then((observation) => {
-      observedClosure = observation;
-      return observation;
-    });
-  const completeSettlement = Promise.all([termination, closure]).then(
-    ([terminationObservation, closureObservation]) => ({
-      kind: "settled",
-      terminationObservation,
-      closureObservation
-    }),
-    (error) => ({ kind: "error", error })
-  );
-  const settlementDeadline = createWindowsSupervisorAbsoluteDeadline(
-    buildSettlementTimeoutMs,
-    (observedAt, startedAt) => {
-      const reason = Object.freeze({ reason: "deadline", timeoutMs: buildSettlementTimeoutMs });
-      const deadlineObservation = {
-        kind: "deadline",
-        reason,
-        elapsedMs: Math.max(0, observedAt - startedAt)
-      };
-      settlementController.abort(reason);
-      return deadlineObservation;
-    }
-  );
-  let observation;
-  try {
-    observation = await Promise.race([completeSettlement, settlementDeadline.promise]);
-  } finally {
-    settlementDeadline.cancel();
-  }
-  const requiresAbortSettlement = observation.kind === "deadline" || observation.kind === "deadline-callback-error";
-  if (observation.kind === "deadline") {
-    deadlineError = new Error(
-      `Windows editor Job Object supervisor compiler settlement exceeded ${buildSettlementTimeoutMs} ms.`
-    );
-    deadlineError.code = "EDITOR_ACCEPTANCE_DEADLINE";
-    deadlineError.details = {
-      stage: "windows-supervisor-compilation-settlement",
-      reason: "settlement-deadline",
-      elapsedMs: observation.elapsedMs,
-      limitMs: buildSettlementTimeoutMs,
-      treeVerifiedStopped: false
-    };
-    retainError(deadlineError, { affectsVerification: false });
-  } else if (observation.kind === "deadline-callback-error") {
-    retainError(windowsSupervisorSettlementCallbackFailure("settlement", observation.error));
-    if (!settlementController.signal.aborted) {
-      settlementController.abort(Object.freeze({ reason: "dependency-failure", timeoutMs: buildSettlementTimeoutMs }));
-    }
-  }
-  if (requiresAbortSettlement) {
-    let releasedTerminationOwners = 0;
-    const abortSettlementDeadline = createWindowsSupervisorAbsoluteDeadline(
-      buildSettlementTimeoutMs,
-      (observedAt, startedAt) => ({
-        kind: "abort-settlement-deadline",
-        intervalElapsedMs: Math.max(0, observedAt - startedAt)
-      })
-    );
-    let abortObservation;
-    try {
-      abortObservation = await Promise.race([completeSettlement, abortSettlementDeadline.promise]);
-    } finally {
-      abortSettlementDeadline.cancel();
-    }
-    if (abortObservation.kind === "deadline-callback-error") {
-      retainError(windowsSupervisorSettlementCallbackFailure("abort-settlement", abortObservation.error));
-    }
-    if (abortObservation.kind === "abort-settlement-deadline" || abortObservation.kind === "deadline-callback-error") {
-      for (const release of [...abortSettlementReleases]) {
-        try {
-          release();
-          releasedTerminationOwners += 1;
-        } catch (error) {
-          retainError(error);
-        }
-      }
-      if (releasedTerminationOwners > 0) observedTermination = await termination;
-      if (deadlineError && abortObservation.kind === "abort-settlement-deadline") {
-        deadlineError.details = {
-          ...deadlineError.details,
-          abortSettlementElapsedMs: abortObservation.intervalElapsedMs,
-          abortSettlementLimitMs: buildSettlementTimeoutMs
-        };
-      }
-      if (observedTermination?.kind === "error") {
-        retainError(observedTermination.error);
-      } else if (observedTermination?.kind === "result") {
-        compilerTreeTerminated = observedTermination.result?.treeVerifiedStopped === true;
-        if (!compilerTreeTerminated) {
-          retainError(
-            new Error("The Windows supervisor compiler tree terminator did not attest complete termination.")
-          );
-        }
-      }
-      if (observedClosure?.kind === "close" && observedClosure.state.released !== true) {
-        compilerClosed = true;
-        retainError(observedClosure.state.error, { affectsVerification: false });
-      } else if (observedClosure?.kind === "error") {
-        retainError(observedClosure.error);
-      } else {
-        retainError(closeObserver.release(), { affectsVerification: false });
-      }
-      // The mapped promises never reject, but retain an explicit observer so a
-      // late custom terminator or native close cannot become unhandled work.
-      void completeSettlement.then(
-        () => undefined,
-        () => undefined
-      );
-      observation = undefined;
-    } else {
-      observation = abortObservation;
-    }
-  }
-  if (observation?.kind === "error") {
-    retainError(observation.error);
-  } else if (observation?.kind === "settled") {
-    const { terminationObservation, closureObservation } = observation;
-    compilerClosed = closureObservation.kind === "close" && closureObservation.state.released !== true;
-    if (closureObservation.kind === "error") retainError(closureObservation.error);
-    else if (closureObservation.state.error) {
-      retainError(closureObservation.state.error, { affectsVerification: false });
-    }
-    if (terminationObservation.kind === "error") {
-      retainError(terminationObservation.error);
-    } else {
-      compilerTreeTerminated = terminationObservation.result?.treeVerifiedStopped === true;
-      if (!compilerTreeTerminated) {
-        retainError(new Error("The Windows supervisor compiler tree terminator did not attest complete termination."));
-      }
-    }
-  }
-  try {
-    releaseCompilerOutputListeners();
-  } catch (error) {
-    retainError(error);
-  }
-  try {
-    destroyCapturedCommandStdio(child);
-  } catch (error) {
-    retainError(error);
-  }
-  try {
-    child.unref?.();
-  } catch (error) {
-    retainError(error);
-  }
-  const treeVerifiedStopped = compilerClosed && compilerTreeTerminated && verificationErrors.size === 0;
-  if (deadlineError) {
-    deadlineError.details = { ...deadlineError.details, treeVerifiedStopped };
-    deadline = Object.freeze({ ...deadlineError.details, code: deadlineError.code });
-  }
-  return {
-    compilerClosed,
-    compilerTreeTerminated,
-    deadline,
-    errors,
-    treeVerifiedStopped
-  };
-}
-
-async function terminateWindowsCompilerProcessTree(
-  child,
-  { systemRoot, timeoutMs, abortSignal, spawnTaskkillProcess = spawn, registerAbortSettlementRelease }
-) {
-  if (!Number.isSafeInteger(child.pid) || child.pid <= 0) {
-    throw new Error("The Windows supervisor compiler did not expose a valid process identifier.");
-  }
-  if (!(abortSignal instanceof AbortSignal)) {
-    throw new Error("The Windows supervisor compiler tree terminator requires an AbortSignal.");
-  }
-  if (typeof spawnTaskkillProcess !== "function") {
-    throw new Error("The Windows supervisor compiler tree terminator requires a taskkill launcher.");
-  }
-  if (typeof registerAbortSettlementRelease !== "function") {
-    throw new Error("The Windows supervisor compiler tree terminator requires bounded abort-settlement ownership.");
-  }
-  const taskkillErrors = [];
-  const compilerErrors = [];
-  const unrefErrors = [];
-  let taskkillState;
-  let taskkill;
-  let compilerKillAttempted = false;
-  let settlementExpired = abortSignal.aborted;
-  let taskkillVerifiedTree = false;
-  let onAbort;
-  let unregisterAbortSettlementRelease;
-  const killCompilerOnce = () => {
-    if (compilerKillAttempted) return;
-    compilerKillAttempted = true;
-    try {
-      if (child.exitCode === null && child.signalCode === null && child.kill("SIGKILL") === false) {
-        compilerErrors.push(new Error("The Windows supervisor compiler rejected forced termination."));
-      }
-    } catch (error) {
-      compilerErrors.push(error);
-    }
-  };
-  try {
-    if (!settlementExpired) {
-      taskkill = spawnTaskkillProcess(
-        join(systemRoot, "System32", "taskkill.exe"),
-        ["/PID", String(child.pid), "/T", "/F"],
-        {
-          detached: false,
-          env: createEditorAcceptanceEnvironmentForPlatform(process.env, {}, "win32"),
-          windowsHide: true,
-          stdio: "ignore"
-        }
-      );
-      const taskkillCloseObserver = createChildCloseObserver(taskkill);
-      let resolveAbort;
-      const taskkillAbort = new Promise((resolve) => {
-        resolveAbort = resolve;
-      });
-      unregisterAbortSettlementRelease = registerAbortSettlementRelease(() => {
-        const taskkillCloseError = taskkillCloseObserver.release();
-        if (taskkillCloseError) taskkillErrors.push(taskkillCloseError);
-        resolveAbort({ kind: "released" });
-      });
-      onAbort = () => {
-        settlementExpired = true;
-        try {
-          if (taskkill?.kill("SIGKILL") === false) {
-            taskkillErrors.push(new Error("The Windows taskkill process rejected forced termination."));
-          }
-        } catch (error) {
-          taskkillErrors.push(error);
-        }
-        killCompilerOnce();
-      };
-      abortSignal.addEventListener("abort", onAbort, { once: true });
-      if (abortSignal.aborted) onAbort();
-      const taskkillObservation = await Promise.race([
-        taskkillCloseObserver.promise.then((state) => ({ kind: "close", state })),
-        taskkillAbort
-      ]);
-      if (taskkillObservation.kind === "close") taskkillState = taskkillObservation.state;
-    }
-    if (taskkillState?.error) {
-      taskkillErrors.push(taskkillState.error);
-    } else if (!settlementExpired && (taskkillState?.code !== 0 || taskkillState?.signal !== null)) {
-      taskkillErrors.push(
-        new Error(
-          `Windows supervisor compiler tree termination failed with code ${String(taskkillState?.code ?? "unknown")} and signal ${String(taskkillState?.signal ?? "none")}.`
-        )
-      );
-    } else if (!settlementExpired) {
-      taskkillVerifiedTree = true;
-    }
-  } catch (error) {
-    taskkillErrors.push(error);
-  } finally {
-    unregisterAbortSettlementRelease?.();
-    if (onAbort) abortSignal.removeEventListener("abort", onAbort);
-    try {
-      taskkill?.unref?.();
-    } catch (error) {
-      unrefErrors.push(error);
-    }
-  }
-  if (!taskkillVerifiedTree) killCompilerOnce();
-  const errors = [...taskkillErrors, ...compilerErrors, ...unrefErrors];
-  if (settlementExpired && errors.length === 0) {
-    return { treeVerifiedStopped: false, settlementTimeoutMs: timeoutMs };
-  }
-  if (errors.length === 1) throw errors[0];
-  if (errors.length > 1) {
-    throw new AggregateError(errors, "The Windows supervisor compiler process tree could not be terminated.");
-  }
-  return { treeVerifiedStopped: taskkillVerifiedTree };
-}
-
-function assertWindowsEditorProcessSupervisorReceipt(receipt) {
-  if (!receipt || typeof receipt !== "object") {
-    throw new Error("The Windows editor Job Object supervisor has no immutable preparation receipt.");
-  }
-  const currentRoot = lstatSync(receipt.buildRoot, { bigint: true });
-  const currentParent = lstatSync(receipt.outputDirectory, { bigint: true });
-  const currentExecutable = lstatSync(receipt.executable, { bigint: true });
-  if (
-    !sameDirectoryPathIdentity(currentRoot, receipt.rootSnapshot) ||
-    !sameImmutablePathSnapshot(currentParent, receipt.parentSnapshot) ||
-    !sameImmutablePathSnapshot(currentExecutable, receipt.executableSnapshot) ||
-    !currentRoot.isDirectory() ||
-    currentRoot.isSymbolicLink() ||
-    !currentParent.isDirectory() ||
-    currentParent.isSymbolicLink() ||
-    !currentExecutable.isFile() ||
-    currentExecutable.isSymbolicLink() ||
-    currentExecutable.nlink !== 1n ||
-    realpathSync(receipt.buildRoot) !== receipt.canonicalBuildRoot ||
-    realpathSync(receipt.executable) !== receipt.canonicalExecutable ||
-    relative(receipt.buildRoot, receipt.outputDirectory).startsWith("..") ||
-    windowsJobSupervisorDigest(receipt.executable, receipt.executableSnapshot) !== receipt.executableSha256
-  ) {
-    throw new Error("The prepared Windows editor Job Object supervisor changed before launch.");
-  }
-  return receipt.executable;
-}
-
-function windowsJobSupervisorDigest(path, expectedSnapshot) {
-  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
-  let descriptor;
-  try {
-    descriptor = openSync(path, flags);
-  } catch (error) {
-    if (error && typeof error === "object" && (error.code === "ELOOP" || error.code === "EMLINK")) {
-      throw new Error("The compiled Windows editor Job Object supervisor may not be a symbolic link.", {
-        cause: error
-      });
-    }
-    throw error;
-  }
-  try {
-    const opened = fstatSync(descriptor, { bigint: true });
-    const pathSnapshot = lstatSync(path, { bigint: true });
-    if (
-      !opened.isFile() ||
-      opened.nlink !== 1n ||
-      opened.size <= 0n ||
-      opened.size > BigInt(WINDOWS_JOB_EXECUTABLE_MAX_BYTES) ||
-      pathSnapshot.isSymbolicLink() ||
-      !sameImmutablePathSnapshot(opened, pathSnapshot) ||
-      !sameImmutablePathSnapshot(opened, expectedSnapshot)
-    ) {
-      throw new Error("The compiled Windows editor Job Object supervisor changed before it could be read.");
-    }
-
-    const content = Buffer.alloc(Number(opened.size));
-    let offset = 0;
-    while (offset < content.length) {
-      const count = readSync(descriptor, content, offset, content.length - offset, offset);
-      if (count === 0) {
-        throw new Error("The compiled Windows editor Job Object supervisor ended before its attested size.");
-      }
-      offset += count;
-    }
-
-    const completed = fstatSync(descriptor, { bigint: true });
-    const finalPathSnapshot = lstatSync(path, { bigint: true });
-    if (
-      !sameImmutablePathSnapshot(completed, opened) ||
-      finalPathSnapshot.isSymbolicLink() ||
-      !sameImmutablePathSnapshot(finalPathSnapshot, opened)
-    ) {
-      throw new Error("The compiled Windows editor Job Object supervisor changed while it was read.");
-    }
-    return createHash("sha256").update(content).digest("hex");
-  } finally {
-    closeSync(descriptor);
-  }
-}
-
-function sameDirectoryPathIdentity(current, expected) {
-  return (
-    current.dev === expected.dev &&
-    current.ino === expected.ino &&
-    current.mode === expected.mode &&
-    current.birthtimeNs === expected.birthtimeNs
-  );
-}
-
-export function spawnOwnedEditorProcess(
-  executable,
-  args,
-  options,
-  { platform = process.platform, spawnProcess = spawn, supervisorPath, supervisorReceipt } = {}
-) {
-  if (platform !== "win32") return spawnProcess(executable, args, options);
-
-  const attestationToken = randomUUID();
-  const environment = Object.fromEntries(
-    Object.entries(options.env ?? {}).map(([key, value]) => {
-      if (typeof value !== "string") {
-        throw new Error(`Windows editor job environment value ${JSON.stringify(key)} must be a string.`);
-      }
-      return [key, value];
-    })
-  );
-  const launchFrame = `${JSON.stringify({
-    protocol: 1,
-    command: "launch",
-    executable,
-    args,
-    cwd: options.cwd ?? process.cwd(),
-    environment,
-    attestationToken
-  })}\n`;
-  if (Buffer.byteLength(launchFrame, "utf8") > WINDOWS_JOB_LAUNCH_FRAME_MAX_BYTES) {
-    throw new Error(`Windows editor job launch metadata exceeds ${WINDOWS_JOB_LAUNCH_FRAME_MAX_BYTES} bytes.`);
-  }
-
-  let supervisor;
-  let supervisorArgs;
-  if (supervisorReceipt) {
-    supervisor = assertWindowsEditorProcessSupervisorReceipt(supervisorReceipt);
-    supervisorArgs = [];
-  } else if (supervisorPath) {
-    const systemRoot = environment.SYSTEMROOT ?? environment.SystemRoot ?? environment.WINDIR ?? "C:\\Windows";
-    supervisor = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    supervisorArgs = [
-      "-NoLogo",
-      "-NoProfile",
-      "-NonInteractive",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-File",
-      supervisorPath
-    ];
-  } else {
-    throw new Error("The Windows editor Job Object supervisor was not prepared before launch.");
-  }
-  const child = spawnProcess(supervisor, supervisorArgs, {
-    ...options,
-    detached: false,
-    windowsHide: true,
-    stdio: windowsSupervisorStdio(options.stdio)
-  });
-  if (!child.stdin || typeof child.stdin.write !== "function") {
-    throw abandonUnverifiedWindowsSupervisor(
-      child,
-      "The Windows editor job supervisor did not expose its private control pipe."
-    );
-  }
-
-  let controlError;
-  let terminationRequest;
-  if (!child.stderr || typeof child.stderr.pipe !== "function") {
-    throw abandonUnverifiedWindowsSupervisor(
-      child,
-      "The Windows editor job supervisor did not expose its private stderr protocol pipe."
-    );
-  }
-  const stderrProtocol = createWindowsJobStderrProtocol(child.stderr, attestationToken);
-  const attestation = stderrProtocol.attestation;
-  Object.defineProperty(child, WINDOWS_JOB_CAPTURE_STDERR, {
-    value: stderrProtocol.output
-  });
-  child.stdin.on("error", (error) => {
-    controlError ??= error;
-  });
-  child.stdin.write(launchFrame, "utf8", (error) => {
-    controlError ??= error;
-  });
-  const ownership = {
-    verificationLost: false,
-    async verifyEmpty(timeoutMs) {
-      if (ownership.verificationLost) return false;
-      let observed;
-      try {
-        observed = await promiseWithDeadline(
-          attestation,
-          timeoutMs,
-          `Windows editor Job Object attestation exceeded ${timeoutMs} ms.`
-        );
-      } catch (error) {
-        ownership.verificationLost = true;
-        throw error;
-      }
-      if (!observed || ownership.verificationLost) {
-        ownership.verificationLost = true;
-        return false;
-      }
-      return true;
-    },
-    terminate(force) {
-      if (force) {
-        ownership.verificationLost = true;
-        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-        return Promise.resolve();
-      }
-      if (terminationRequest) return terminationRequest;
-      terminationRequest = new Promise((resolveTermination, rejectTermination) => {
-        if (controlError) {
-          rejectTermination(controlError);
-          return;
-        }
-        if (!child.stdin.writable) {
-          rejectTermination(new Error("The Windows editor job supervisor control pipe closed before termination."));
-          return;
-        }
-        child.stdin.write('{"protocol":1,"command":"terminate"}\n', "utf8", (error) => {
-          if (error) rejectTermination(error);
-          else resolveTermination();
-        });
-      });
-      return terminationRequest;
-    }
-  };
-  Object.defineProperty(child, WINDOWS_JOB_OWNERSHIP, {
-    value: ownership
-  });
-  return child;
-}
-
-function windowsSupervisorStdio(stdio) {
-  if (stdio === undefined || stdio === "pipe") return ["pipe", "pipe", "pipe"];
-  if (!Array.isArray(stdio)) {
-    throw new Error("Windows-owned editor processes require a piped stderr protocol channel.");
-  }
-  if ((stdio[2] ?? "pipe") !== "pipe") {
-    throw new Error("Windows-owned editor processes require piped stderr; inherit and ignore are unsafe.");
-  }
-  return ["pipe", stdio[1] ?? "pipe", "pipe"];
-}
-
-function createWindowsJobStderrProtocol(stream, token) {
-  const marker = Buffer.from(`${WINDOWS_JOB_ATTESTATION_PREFIX}${token}\n`, "ascii");
-  let pending = Buffer.alloc(0);
-  let markerCount = 0;
-  let settled = false;
-  let resolveAttestation;
-  const attestation = new Promise((resolve) => {
-    resolveAttestation = resolve;
-  });
-  const settle = (value) => {
-    if (settled) return;
-    settled = true;
-    resolveAttestation(value);
-  };
-  const output = new Transform({
-    transform(chunk, _encoding, callback) {
-      try {
-        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        const combined = pending.length === 0 ? buffer : Buffer.concat([pending, buffer]);
-        let offset = 0;
-        while (true) {
-          const match = combined.indexOf(marker, offset);
-          if (match < 0) break;
-          if (match > offset) this.push(combined.subarray(offset, match));
-          markerCount += 1;
-          offset = match + marker.length;
-        }
-        const remaining = combined.subarray(offset);
-        const publishLength = Math.max(0, remaining.length - (marker.length - 1));
-        if (publishLength > 0) this.push(remaining.subarray(0, publishLength));
-        pending = Buffer.from(remaining.subarray(publishLength));
-        callback();
-      } catch (error) {
-        callback(error);
-      }
-    },
-    flush(callback) {
-      if (pending.length > 0) this.push(pending);
-      pending = Buffer.alloc(0);
-      settle(markerCount === 1);
-      callback();
-    }
-  });
-  output.once("error", () => settle(false));
-  output.once("close", () => settle(false));
-  stream.once("error", (error) => {
-    settle(false);
-    output.destroy(error);
-  });
-  stream.once("close", () => {
-    if (!output.writableEnded && !output.destroyed) {
-      settle(false);
-      output.destroy();
-    }
-  });
-  stream.pipe(output);
-  return { attestation, output };
-}
-
-function capturedEditorStderr(child) {
-  return child[WINDOWS_JOB_CAPTURE_STDERR] ?? child.stderr;
-}
-
-function abandonUnverifiedWindowsSupervisor(child, message) {
-  for (const stream of new Set([child.stdin, child.stdout, child.stderr])) {
-    try {
-      stream?.destroy?.();
-    } catch {
-      // Ownership remains explicitly unverified below.
-    }
-  }
-  try {
-    child.kill("SIGKILL");
-  } catch {
-    // Ownership remains explicitly unverified below.
-  }
-  return unverifiedEditorProcessTreeError(message);
+export function spawnOwnedEditorProcess(executable, args, options, { spawnProcess = spawn } = {}) {
+  return spawnProcess(executable, args, options);
 }
 
 export async function runBoundedEditorCommand(
@@ -2687,40 +1475,6 @@ export async function runBoundedEditorCommand(
   }
 
   const startedAt = now();
-  let supervisorReceipt;
-  try {
-    supervisorReceipt =
-      platform === "win32" && !spawnProcess
-        ? await prepareWindowsEditorProcessSupervisorWithSignals(
-            environment,
-            {
-              platform,
-              buildTimeoutMs: Math.min(timeoutMs, WINDOWS_JOB_BUILD_TIMEOUT_MS)
-            },
-            signalSource
-          )
-        : undefined;
-  } catch (error) {
-    throw editorCommandError(
-      label,
-      "could not prepare its owned Windows Job Object supervisor",
-      startedAt,
-      "",
-      "",
-      error
-    );
-  }
-  const preparationElapsedMs = Math.max(0, now() - startedAt);
-  const remainingTimeoutMs = Math.max(0, timeoutMs - preparationElapsedMs);
-  if (remainingTimeoutMs <= 0) {
-    throw editorCommandError(
-      label,
-      `timed out after ${timeoutMs} ms during owned-process preparation`,
-      startedAt,
-      "",
-      ""
-    );
-  }
   let child;
   try {
     if (beforeSpawnCheck !== undefined && typeof beforeSpawnCheck !== "function") {
@@ -2730,21 +1484,13 @@ export async function runBoundedEditorCommand(
       throw new Error("An editor command pre-spawn check must complete synchronously without a result.");
     }
     const launchProcess = spawnProcess ?? spawnOwnedEditorProcess;
-    child = launchProcess(
-      executable,
-      args,
-      {
-        detached: platform !== "win32",
-        env: environment,
-        windowsHide: true,
-        stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"]
-      },
-      { platform, supervisorReceipt }
-    );
+    child = launchProcess(executable, args, {
+      detached: platform !== "win32",
+      env: environment,
+      windowsHide: true,
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"]
+    });
   } catch (error) {
-    if (supervisorReceipt && editorProcessTreeMayBeLive(error)) {
-      unsafeWindowsJobSupervisorRoots.add(supervisorReceipt.buildRoot);
-    }
     throw editorCommandError(label, "could not start", startedAt, "", "", error);
   }
   const remainingObservationTimeoutMs = Math.max(0, timeoutMs - Math.max(0, now() - startedAt));
@@ -2760,9 +1506,8 @@ export async function runBoundedEditorCommand(
   const onStderr = (chunk) => {
     if (!output.append("stderr", chunk)) resolveOverflow({ kind: "output-limit" });
   };
-  const capturedStderr = capturedEditorStderr(child);
   child.stdout?.on("data", onStdout);
-  capturedStderr?.on("data", onStderr);
+  child.stderr?.on("data", onStderr);
 
   let inputError;
   let resolveInputFailure;
@@ -2850,7 +1595,7 @@ export async function runBoundedEditorCommand(
     signalSource.off("SIGINT", onSigint);
     signalSource.off("SIGTERM", onSigterm);
     child.stdout?.off("data", onStdout);
-    capturedStderr?.off("data", onStderr);
+    child.stderr?.off("data", onStderr);
     try {
       destroyCapturedCommandStdio(child);
     } catch (error) {
@@ -2912,9 +1657,6 @@ export async function runBoundedEditorCommand(
 
   const resourceFailures = [terminationError, stdioError].filter(Boolean);
   if (resourceFailures.length > 0) {
-    if (supervisorReceipt && resourceFailures.some((error) => editorProcessTreeMayBeLive(error))) {
-      unsafeWindowsJobSupervisorRoots.add(supervisorReceipt.buildRoot);
-    }
     const failure = new AggregateError(
       [commandFailure, ...resourceFailures].filter(Boolean),
       `${label} failed or did not release all owned process resources.`
@@ -2955,7 +1697,7 @@ export async function runBoundedEditorCliCommand(
 
 function destroyCapturedCommandStdio(child) {
   const errors = [];
-  for (const stream of new Set([child.stdin, child.stdout, child.stderr, capturedEditorStderr(child)])) {
+  for (const stream of new Set([child.stdin, child.stdout, child.stderr])) {
     if (!stream || typeof stream.destroy !== "function") continue;
     try {
       stream.destroy();
@@ -3363,64 +2105,6 @@ export async function runEditorAcceptancePhase(
   };
   const deadlineDescription = (kind) =>
     kind === "inactivity" ? `${inactivityTimeoutMs} ms without a new checkpoint` : `${phaseTimeoutMs} ms phase limit`;
-  let supervisorReceipt;
-  const supervisorDeadline = deadlineState();
-  if (supervisorDeadline.expired) {
-    throw createEditorAcceptanceFailure(
-      "outer-timeout",
-      `${editor.name} ${phase} acceptance timed out after ${deadlineDescription(supervisorDeadline.kind)} during owned-process preparation.`,
-      {
-        editor,
-        phase,
-        elapsedMs: supervisorDeadline.phaseElapsedMs,
-        resultPath,
-        progressPath,
-        platform,
-        displayMode,
-        runId,
-        timeoutKind: supervisorDeadline.kind
-      }
-    );
-  }
-  try {
-    supervisorReceipt =
-      platform === "win32" && !spawnProcess
-        ? await prepareWindowsEditorProcessSupervisorWithSignals(
-            environment,
-            {
-              platform,
-              buildTimeoutMs: Math.max(
-                1,
-                Math.min(Math.ceil(supervisorDeadline.remainingMs), WINDOWS_JOB_BUILD_TIMEOUT_MS)
-              )
-            },
-            signalSource
-          )
-        : undefined;
-  } catch (error) {
-    const deadline = deadlineState();
-    const timedOut = deadline.expired;
-    throw createEditorAcceptanceFailure(
-      timedOut ? "outer-timeout" : "spawn-failure",
-      timedOut
-        ? `${editor.name} ${phase} acceptance timed out after ${deadlineDescription(deadline.kind)} during owned-process preparation.`
-        : `${editor.name} ${phase} acceptance could not prepare its owned Windows Job Object supervisor: ${error instanceof Error ? error.message : String(error)}`,
-      {
-        editor,
-        phase,
-        elapsedMs: deadline.phaseElapsedMs,
-        resultPath,
-        progressPath,
-        platform,
-        displayMode,
-        runId,
-        ...(timedOut ? { timeoutKind: deadline.kind } : {}),
-        exitState: { error },
-        ...(editorProcessTreeMayBeLive(error) ? { treeVerifiedStopped: false, readProgress: false } : {})
-      },
-      error
-    );
-  }
   let cdpPort;
   if (phase === "verify" || requiresWorkbenchCdp || environment.OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS) {
     const portDeadline = deadlineState();
@@ -3550,16 +2234,12 @@ export async function runEditorAcceptancePhase(
         encoding: "utf8",
         ...(launchDirectory ? { cwd: launchDirectory } : {}),
         stdio: ["ignore", "pipe", "pipe"]
-      },
-      { platform, supervisorReceipt }
+      }
     );
   } catch (error) {
     const completedDeadline = deadlineState();
     const timedOut = completedDeadline.expired;
     const treeMayBeLive = editorProcessTreeMayBeLive(error);
-    if (supervisorReceipt && treeMayBeLive) {
-      unsafeWindowsJobSupervisorRoots.add(supervisorReceipt.buildRoot);
-    }
     throw createEditorAcceptanceFailure(
       timedOut ? "outer-timeout" : "spawn-failure",
       timedOut
@@ -3585,9 +2265,8 @@ export async function runEditorAcceptancePhase(
   const editorOutput = createBoundedCommandOutput(EDITOR_COMMAND_OUTPUT_MAX_BYTES);
   const onEditorStdout = (chunk) => editorOutput.append("stdout", chunk);
   const onEditorStderr = (chunk) => editorOutput.append("stderr", chunk);
-  const capturedEditorError = capturedEditorStderr(child);
   child.stdout?.on("data", onEditorStdout);
-  capturedEditorError?.on("data", onEditorStderr);
+  child.stderr?.on("data", onEditorStderr);
 
   let exitState;
   const exit = childExit(child).then((state) => (exitState ??= state));
@@ -3725,7 +2404,7 @@ export async function runEditorAcceptancePhase(
       }
     }
     child.stdout?.off("data", onEditorStdout);
-    capturedEditorError?.off("data", onEditorStderr);
+    child.stderr?.off("data", onEditorStderr);
     try {
       destroyCapturedCommandStdio(child);
     } catch (error) {
@@ -3740,9 +2419,6 @@ export async function runEditorAcceptancePhase(
   const retainedEditorOutput =
     shutdownError || outputCloseError ? INCOMPLETE_EDITOR_OUTPUT_DIAGNOSTIC : sanitizeEditorPhaseOutput(editorOutput);
   const processResourcesUnverified = editorProcessTreeMayBeLive(cleanupError);
-  if (supervisorReceipt && processResourcesUnverified) {
-    unsafeWindowsJobSupervisorRoots.add(supervisorReceipt.buildRoot);
-  }
 
   if (resultContext && !failure) {
     if (shutdownError || outputCloseError) {
@@ -4763,11 +3439,7 @@ async function terminateEditorChildWithOptions(
   } = {}
 ) {
   const exitedWithinGrace = await waitForEditorTreeExit(child, exit, isRunning, ownsProcessGroup, gracefulExitMs);
-  const windowsOwnership = platform === "win32" ? child[WINDOWS_JOB_OWNERSHIP] : undefined;
-  if ((platform !== "win32" || windowsOwnership) && exitedWithinGrace) {
-    await requireWindowsJobEmptyAttestation(windowsOwnership, windowsTreeKillTimeoutMs);
-    return;
-  }
+  if (exitedWithinGrace) return;
 
   let gracefulError;
   try {
@@ -4783,12 +3455,8 @@ async function terminateEditorChildWithOptions(
   } catch (error) {
     gracefulError = error;
   }
-  if (!gracefulError) {
-    if (platform === "win32" && exitedWithinGrace) return;
-    if (await waitForEditorTreeExit(child, exit, isRunning, ownsProcessGroup, terminationGraceMs)) {
-      await requireWindowsJobEmptyAttestation(windowsOwnership, windowsTreeKillTimeoutMs);
-      return;
-    }
+  if (!gracefulError && (await waitForEditorTreeExit(child, exit, isRunning, ownsProcessGroup, terminationGraceMs))) {
+    return;
   }
 
   let forcedError;
@@ -4806,7 +3474,6 @@ async function terminateEditorChildWithOptions(
     forcedError = error;
   }
   if (!forcedError && (await waitForEditorTreeExit(child, exit, isRunning, ownsProcessGroup, killGraceMs))) {
-    await requireWindowsJobEmptyAttestation(windowsOwnership, windowsTreeKillTimeoutMs);
     return;
   }
 
@@ -4832,27 +3499,18 @@ function unverifiedEditorProcessTreeError(message, cause) {
   return error;
 }
 
-async function requireWindowsJobEmptyAttestation(ownership, timeoutMs) {
-  if (!ownership) return;
-  if (ownership.verificationLost) {
-    throw unverifiedEditorProcessTreeError(
-      "The Windows editor Job Object supervisor exited after its completion attestation was lost."
-    );
-  }
-  let verified;
-  try {
-    verified = await ownership.verifyEmpty(timeoutMs);
-  } catch (error) {
-    throw unverifiedEditorProcessTreeError(
-      "The Windows editor Job Object supervisor did not provide a bounded completion attestation.",
-      error
-    );
-  }
-  if (!verified) {
-    throw unverifiedEditorProcessTreeError(
-      "The Windows editor Job Object supervisor exited without exactly one valid job-empty attestation."
-    );
-  }
+function defaultWindowsTreeKill(pid, force) {
+  return new Promise((resolveKill, rejectKill) => {
+    const args = ["/PID", String(pid), "/T", ...(force ? ["/F"] : [])];
+    execFile("taskkill", args, { windowsHide: true }, (error) => {
+      // Exit code 128 indicates the process tree already exited.
+      if (!error || error.code === 128) {
+        resolveKill();
+        return;
+      }
+      rejectKill(error);
+    });
+  });
 }
 
 async function waitForEditorTreeExit(child, exit, isRunning, ownsProcessGroup, timeoutMs) {
@@ -4875,20 +3533,9 @@ async function signalEditorTree(
   windowsTreeKillTimeoutMs = WINDOWS_TREE_KILL_TIMEOUT_MS
 ) {
   if (platform === "win32" && child.pid !== undefined) {
-    const ownership = child[WINDOWS_JOB_OWNERSHIP];
-    if (ownership) {
-      await promiseWithDeadline(
-        Promise.resolve().then(() => ownership.terminate(signal === "SIGKILL")),
-        windowsTreeKillTimeoutMs,
-        `Windows editor Job Object cleanup exceeded ${windowsTreeKillTimeoutMs} ms.`
-      );
-      return;
-    }
-    if (typeof windowsTreeKill !== "function") {
-      throw new Error("The Windows editor process was not launched inside an owned Job Object.");
-    }
+    const killTree = typeof windowsTreeKill === "function" ? windowsTreeKill : defaultWindowsTreeKill;
     await promiseWithDeadline(
-      Promise.resolve().then(() => windowsTreeKill(child.pid, signal === "SIGKILL")),
+      Promise.resolve().then(() => killTree(child.pid, signal === "SIGKILL")),
       windowsTreeKillTimeoutMs,
       `Windows editor process-tree cleanup exceeded ${windowsTreeKillTimeoutMs} ms.`
     );

@@ -351,8 +351,6 @@ jobs:
           src/test/rPrivateArtifactBoundary.unit.test.ts
         env:
           OPEN_WRANGLER_TEST_PYTHON: ${{ steps.python_runtime.outputs.python-path }}
-      - name: Windows job supervisor process ownership
-        run: node --test scripts/windows-job-supervisor.native.test.mjs
 
   windows:
     name: Windows filesystem and process contracts

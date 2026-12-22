@@ -154,9 +154,9 @@ test("R edits run native R and skip Python; Windows supervisor edits also enable
   );
 
   withMergeRepo(
-    { "r/openwrangler_runtime/windows-job-supervisor.ps1": "1\n" },
+    { "src/extension/r/rProcessTransport.ts": "1\n" },
     (cwd) => {
-      writeRepoFile(cwd, "r/openwrangler_runtime/windows-job-supervisor.ps1", "2\n");
+      writeRepoFile(cwd, "src/extension/r/rProcessTransport.ts", "2\n");
     },
     (cwd, env) => {
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {

@@ -26,8 +26,7 @@ export const allowedVsixEntryPatterns = [
   /^extension\/python\/openwrangler_runtime\/engines\/[^/]+\.py$/u,
   /^extension\/r\/$/u,
   /^extension\/r\/openwrangler_runtime\/$/u,
-  /^extension\/r\/openwrangler_runtime\/[a-z0-9_]+\.R$/u,
-  /^extension\/r\/openwrangler_runtime\/windows-job-supervisor\.ps1$/u
+  /^extension\/r\/openwrangler_runtime\/[a-z0-9_]+\.R$/u
 ];
 
 const rFrameContractEntry = "extension/r/openwrangler_runtime/frame_contract.R";
@@ -35,7 +34,6 @@ const rInteractiveAgentEntry = "extension/r/openwrangler_runtime/interactive_age
 const rKernelAgentEntry = "extension/r/openwrangler_runtime/kernel_agent.R";
 const rKernelExportsEntry = "extension/r/openwrangler_runtime/kernel_exports.R";
 const rProcessAgentEntry = "extension/r/openwrangler_runtime/process_agent.R";
-const rWindowsJobSupervisorEntry = "extension/r/openwrangler_runtime/windows-job-supervisor.ps1";
 
 const requiredVsixEntriesBeforeR = Object.freeze([
   "[Content_Types].xml",
@@ -68,31 +66,15 @@ export const requiredVsixEntries = Object.freeze([
   rInteractiveAgentEntry,
   rKernelAgentEntry,
   rKernelExportsEntry,
-  rProcessAgentEntry,
-  rWindowsJobSupervisorEntry
+  rProcessAgentEntry
 ]);
 
-export function requiredVsixEntriesForRelease({
-  requireRFrameContract = true,
-  requireRWindowsJobSupervisor = true
-} = {}) {
-  if (typeof requireRFrameContract !== "boolean" || typeof requireRWindowsJobSupervisor !== "boolean") {
-    throw new TypeError("VSIX R frame-contract and Windows supervisor requirements must be boolean.");
+export function requiredVsixEntriesForRelease({ requireRFrameContract = true } = {}) {
+  if (typeof requireRFrameContract !== "boolean") {
+    throw new TypeError("VSIX R frame-contract requirement must be boolean.");
   }
-  if (requireRFrameContract && requireRWindowsJobSupervisor) return requiredVsixEntries;
-  return Object.freeze([
-    ...requiredVsixEntriesBeforeR,
-    ...(requireRFrameContract
-      ? [
-          rFrameContractEntry,
-          rInteractiveAgentEntry,
-          rKernelAgentEntry,
-          rKernelExportsEntry,
-          rProcessAgentEntry,
-          ...(requireRWindowsJobSupervisor ? [rWindowsJobSupervisorEntry] : [])
-        ]
-      : [])
-  ]);
+  if (requireRFrameContract) return requiredVsixEntries;
+  return Object.freeze([...requiredVsixEntriesBeforeR]);
 }
 
 const windowsReservedBasename = /^(?:aux|com[1-9¹²³]|con|lpt[1-9¹²³]|nul|prn)$/iu;
@@ -152,14 +134,8 @@ function portableVsixEntryIdentity(entry) {
   return path.toUpperCase().toLowerCase().normalize("NFC");
 }
 
-export function inspectVsixEntries(
-  entries,
-  { requireRFrameContract = true, requireRWindowsJobSupervisor = true } = {}
-) {
-  const requiredEntries = requiredVsixEntriesForRelease({
-    requireRFrameContract,
-    requireRWindowsJobSupervisor
-  });
+export function inspectVsixEntries(entries, { requireRFrameContract = true } = {}) {
+  const requiredEntries = requiredVsixEntriesForRelease({ requireRFrameContract });
   const seen = new Map();
   const duplicates = [];
   const inspectedEntries = entries.map((entry) => ({
