@@ -616,7 +616,6 @@ writeWebviewHarness(
   {},
   { zoom: 2, readiness: byExamplePreviewReadiness }
 );
-writeCodePreviewHarness("code-preview.html", payloads.draft.code, "acceptance/code-preview-dark-1280.png");
 writeWebviewHarness(
   "filter-panel.html",
   payloads.filtered,
@@ -1251,54 +1250,6 @@ show(df, label="sample.csv")</div>
 </html>`;
   writeFileSync(htmlPath, html);
   screenshot(htmlPath, outputPath);
-}
-
-function writeCodePreviewHarness(fileName, code, outputName) {
-  const htmlPath = resolve(tmpDir, fileName);
-  const outputPath = screenshotOutput(outputName);
-  const html = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Open Wrangler code preview acceptance</title>
-  <style>
-    ${themeTokens("dark")}
-    html, body, #root { height: 100%; margin: 0; overflow: hidden; background: var(--vscode-editor-background); }
-  </style>
-  <script>
-    window.acquireVsCodeApi = () => ({
-      postMessage(message) {
-        if (message.kind === "ready") {
-          setTimeout(() => window.dispatchEvent(new MessageEvent("message", {
-            data: {
-              kind: "codePreview",
-              inspection: null,
-              bufferId: "00000000-0000-4000-8000-000000000001",
-              bufferVersion: 0,
-              bufferInvalid: false,
-              code: ${stringifyForInlineScript(code)},
-              editable: true,
-              runtimeIdentity: {
-                runtimeLanguage: "python",
-                dataframeFlavor: "polars",
-                codeDialect: "python.polars"
-              }
-            },
-            origin: window.location.origin
-          })), 20);
-        }
-      }
-    });
-  </script>
-</head>
-<body>
-  <div id="root"></div>
-  <script type="module" src="../../media/codePreview.js"></script>
-</body>
-</html>`;
-  writeFileSync(htmlPath, html);
-  screenshot(htmlPath, outputPath, 1280, 420);
 }
 
 function screenshot(htmlPath, outputPath, width = 1280, height = 760, pixelRatio = 1, { readiness } = {}) {

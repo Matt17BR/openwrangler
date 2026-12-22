@@ -2,7 +2,6 @@
 
 Open Wrangler is distributed under the MIT License. Its production webview bundles include the following independently licensed projects:
 
-- CodeMirror and Lezer, including their bundled support packages: MIT License.
 - React, React DOM, and Scheduler: MIT License.
 - Codicons font from `@vscode/codicons`: Creative Commons Attribution 4.0 International (CC-BY-4.0).
 

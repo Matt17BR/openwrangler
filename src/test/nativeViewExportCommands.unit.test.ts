@@ -17,8 +17,7 @@ import {
   rDocumentSnapshot,
   rNotebookSnapshot,
   snapshot,
-  vscodeUri,
-  uncancelledViewToken
+  vscodeUri
 } from "./nativeViews.testFixtures";
 
 describe("native export commands", () => {
@@ -644,11 +643,10 @@ describe("native export commands", () => {
     }
   });
 
-  it("protects the source before awaiting the exact Code Preview reply", async () => {
+  it("protects the source before opening the Save dialog for code export", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "openwrangler-native-export-"));
     const source = path.join(directory, "orders.R");
     const original = path.join(directory, "orders-original.R");
-    let dispose: (() => void) | undefined;
     try {
       const actual = await vi.importActual<typeof import("../extension/files/safeFileExport")>(
         "../extension/files/safeFileExport"
@@ -659,52 +657,9 @@ describe("native export commands", () => {
       session.metadata.source = { ...session.metadata.source, uri: vscode.Uri.file(source).toString() };
       session.sourceProtection = await actual.captureSessionSourceProtection([vscode.Uri.file(source)]);
       register(session);
-      let receive: ((message: unknown) => void) | undefined;
-      let replied = false;
-      nativeMocks.webviewViewProviders.get("openWrangler.codePreview")!.resolveWebviewView(
-        {
-          webview: {
-            html: "",
-            options: {},
-            cspSource: "test-csp",
-            asWebviewUri: (uri: unknown) => uri,
-            onDidReceiveMessage: (listener: (message: unknown) => void) => {
-              receive = listener;
-              return { dispose() {} };
-            },
-            postMessage: async (message: {
-              kind: string;
-              requestId?: string;
-              bufferId?: string;
-              bufferVersion?: number;
-            }) => {
-              if (message.kind === "codeSnapshotRequest") {
-                await rename(source, original);
-                await writeFile(source, "replacement source\n");
-                replied = true;
-                receive?.({
-                  kind: "codeSnapshot",
-                  requestId: message.requestId,
-                  bufferId: message.bufferId,
-                  baseVersion: message.bufferVersion,
-                  bufferVersion: message.bufferVersion,
-                  code: session.code
-                });
-              }
-              return true;
-            }
-          },
-          onDidDispose: (listener: () => void) => {
-            dispose = listener;
-            return { dispose() {} };
-          }
-        },
-        { state: undefined },
-        uncancelledViewToken
-      );
-      receive?.({ kind: "ready" });
       nativeMocks.showSaveDialog.mockImplementationOnce(async () => {
-        expect(replied).toBe(true);
+        await rename(source, original);
+        await writeFile(source, "replacement source\n");
         return resourceUri("file", original);
       });
       await expect(command("openWrangler.exportCode")()).resolves.toBe(false);
@@ -712,7 +667,6 @@ describe("native export commands", () => {
       expect(await readFile(original, "utf8")).toBe("orders <- data.frame(value = 1)\n");
       expect(await readFile(source, "utf8")).toBe("replacement source\n");
     } finally {
-      dispose?.();
       await rm(directory, { recursive: true, force: true });
     }
   });

@@ -280,47 +280,19 @@ function writeHarnessFiles() {
   <title>Code preview</title>
   <style>
     ${themeCss()}
-    .cm-editor { font-size: 12px; }
+    pre { margin: 0; padding: 10px 14px; font: 12px/1.55 var(--vscode-editor-font-family, monospace); color: var(--vscode-editor-foreground); white-space: pre-wrap; }
   </style>
   <script>
-    window.__owCodePending = null;
-    window.acquireVsCodeApi = () => ({
-      postMessage(message) {
-        if (message.kind === "ready" && window.__owCodePending) {
-          const payload = window.__owCodePending;
-          window.__owCodePending = null;
-          window.dispatchEvent(new MessageEvent("message", { data: payload, origin: window.location.origin }));
-        }
-      }
-    });
     window.addEventListener("message", (event) => {
       if (event.data && event.data.kind === "setDemoCode") {
-        const payload = {
-          kind: "codePreview",
-          inspection: null,
-          bufferId: "00000000-0000-4000-8000-000000000001",
-          bufferVersion: 1,
-          bufferInvalid: false,
-          code: event.data.code,
-          editable: false,
-          runtimeIdentity: {
-            runtimeLanguage: "python",
-            dataframeFlavor: "polars",
-            codeDialect: "python.polars"
-          }
-        };
-        if (document.querySelector(".cm-content")) {
-          window.dispatchEvent(new MessageEvent("message", { data: payload, origin: window.location.origin }));
-        } else {
-          window.__owCodePending = payload;
-        }
+        const pre = document.getElementById("code");
+        if (pre) pre.textContent = event.data.code || "";
       }
     });
   </script>
 </head>
 <body>
-  <div id="root"></div>
-  <script type="module" src="../../media/codePreview.js"></script>
+  <pre id="code"></pre>
 </body>
 </html>`,
     "utf8"

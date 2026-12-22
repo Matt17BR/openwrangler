@@ -2291,7 +2291,7 @@ export class OpenWranglerPanel {
       }
     };
     void vscode.commands
-      .executeCommand("openWrangler.codePreview.open", { preserveFocus: true })
+      .executeCommand("openWrangler.showCodePreview", { preserveFocus: true })
       .then(settleLayout, (error: unknown) => {
         this.bridge.reportDiagnostic?.(
           `Open Wrangler could not reveal Code Preview: ${error instanceof Error ? error.message : String(error)}`

@@ -1161,7 +1161,7 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
     executeCommand.mockClear();
     // VS Code's .focus command returns before openView completes; .open awaits it.
     executeCommand.mockImplementation((command: string) =>
-      command === "openWrangler.codePreview.open" ? codePreviewOpen.promise : Promise.resolve(undefined)
+      command === "openWrangler.showCodePreview" ? codePreviewOpen.promise : Promise.resolve(undefined)
     );
     harness.posted.length = 0;
 
@@ -1213,7 +1213,7 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
         viewState: serializedState
       }
     ]);
-    expect(executeCommand.mock.calls).toEqual([["openWrangler.codePreview.open", { preserveFocus: true }]]);
+    expect(executeCommand.mock.calls).toEqual([["openWrangler.showCodePreview", { preserveFocus: true }]]);
     await harness.receive({
       kind: "rendererSynchronized",
       syncId: markerDuringOpening.syncId,
@@ -1383,7 +1383,7 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
         .spyOn(commands, "executeCommand")
         // A focus command would resolve immediately despite the pending opening.
         .mockImplementation((command: string) =>
-          command === "openWrangler.codePreview.open" ? opening.promise : Promise.resolve(undefined)
+          command === "openWrangler.showCodePreview" ? opening.promise : Promise.resolve(undefined)
         );
       await acknowledgeLatestRendererSynchronization(harness);
 
@@ -1411,7 +1411,7 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
       const pendingMarker = await acknowledgeLatestRendererSynchronization(harness);
       await expect(synchronization).resolves.toBe(true);
       expect(pendingMarker.layoutTransitionPending).toBe(true);
-      expect(executeCommand.mock.calls.filter(([command]) => command === "openWrangler.codePreview.open")).toHaveLength(
+      expect(executeCommand.mock.calls.filter(([command]) => command === "openWrangler.showCodePreview")).toHaveLength(
         1
       );
 
@@ -1429,7 +1429,7 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
         expect(settledMarker.layoutTransitionPending).toBe(false);
         expect(settledMarker.revision).toBe(change === "discard" ? 2 : 1);
         expect(
-          executeCommand.mock.calls.filter(([command]) => command === "openWrangler.codePreview.open")
+          executeCommand.mock.calls.filter(([command]) => command === "openWrangler.showCodePreview")
         ).toHaveLength(1);
       }
     }
@@ -1497,7 +1497,7 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
     await vi.waitFor(() => expect(harness.posted.filter(isRendererSynchronizationMessage)).toHaveLength(2));
 
     expect(latestRendererSynchronization(harness.posted).layoutTransitionPending).toBe(false);
-    expect(executeCommand).toHaveBeenCalledWith("openWrangler.codePreview.open", { preserveFocus: true });
+    expect(executeCommand).toHaveBeenCalledWith("openWrangler.showCodePreview", { preserveFocus: true });
     expect(reportDiagnostic).toHaveBeenCalledWith(
       "Open Wrangler could not reveal Code Preview: Code Preview is unavailable"
     );

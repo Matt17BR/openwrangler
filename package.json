@@ -367,6 +367,12 @@
         "icon": "$(close)"
       },
       {
+        "command": "openWrangler.showCodePreview",
+        "title": "Open Wrangler: Show Generated Code",
+        "shortTitle": "Show Generated Code",
+        "icon": "$(code)"
+      },
+      {
         "command": "openWrangler.copyCode",
         "title": "Open Wrangler: Copy Generated Code",
         "icon": "$(copy)"
@@ -461,13 +467,6 @@
           "title": "Open Wrangler",
           "icon": "media/activity-icon.svg"
         }
-      ],
-      "panel": [
-        {
-          "id": "openWranglerCode",
-          "title": "Open Wrangler Code",
-          "icon": "media/activity-icon.svg"
-        }
       ]
     },
     "views": {
@@ -491,13 +490,6 @@
         {
           "id": "openWrangler.cleaningSteps",
           "name": "Cleaning Steps"
-        }
-      ],
-      "openWranglerCode": [
-        {
-          "type": "webview",
-          "id": "openWrangler.codePreview",
-          "name": "Code Preview"
         }
       ]
     },
@@ -655,6 +647,31 @@
           "group": "navigation@2"
         },
         {
+          "command": "openWrangler.showCodePreview",
+          "when": "activeWebviewPanelId == openWrangler.session || activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/",
+          "group": "navigation@3"
+        },
+        {
+          "command": "openWrangler.copyCode",
+          "when": "resourceScheme == openwrangler-code",
+          "group": "navigation@10"
+        },
+        {
+          "command": "openWrangler.exportCode",
+          "when": "resourceScheme == openwrangler-code",
+          "group": "navigation@11"
+        },
+        {
+          "command": "openWrangler.insertNotebookCode",
+          "when": "resourceScheme == openwrangler-code && openWrangler.canInsertNotebookCode",
+          "group": "navigation@12"
+        },
+        {
+          "command": "openWrangler.insertRDocumentCode",
+          "when": "resourceScheme == openwrangler-code && openWrangler.canInsertRDocumentCode",
+          "group": "navigation@12"
+        },
+        {
           "command": "openWrangler.openNotebookVariable",
           "when": "isWorkspaceTrusted && ((notebookType == 'jupyter-notebook' && (config.notebook.globalToolbar != true || openWrangler.forceNotebookEditorTitleAction)) || (activeEditor == workbench.editor.interactive && openWrangler.forceNotebookEditorTitleAction))",
           "group": "navigation@50"
@@ -745,26 +762,6 @@
           "command": "openWrangler.refreshLiveDataframes",
           "when": "view == openWrangler.dataSources",
           "group": "navigation@1"
-        },
-        {
-          "command": "openWrangler.copyCode",
-          "when": "view == openWrangler.codePreview",
-          "group": "navigation@10"
-        },
-        {
-          "command": "openWrangler.exportCode",
-          "when": "view == openWrangler.codePreview",
-          "group": "navigation@11"
-        },
-        {
-          "command": "openWrangler.insertNotebookCode",
-          "when": "view == openWrangler.codePreview && openWrangler.canInsertNotebookCode",
-          "group": "navigation@12"
-        },
-        {
-          "command": "openWrangler.insertRDocumentCode",
-          "when": "view == openWrangler.codePreview && openWrangler.canInsertRDocumentCode",
-          "group": "navigation@12"
         },
         {
           "command": "openWrangler.openSourceFile",
@@ -969,7 +966,7 @@
             "never"
           ],
           "default": "onDraft",
-          "description": "When to reveal the bottom-panel Code Preview: on the first draft in each session, once when each session opens, or never automatically."
+          "description": "When to reveal the generated code preview editor tab: on the first draft in each session, once when each session opens, or never automatically."
         },
         "openWrangler.pythonPath": {
           "type": "string",
@@ -999,12 +996,6 @@
     }
   },
   "dependencies": {
-    "@codemirror/commands": "^6.11.2",
-    "@codemirror/lang-python": "^6.2.1",
-    "@codemirror/language": "^6.13.1",
-    "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.2",
-    "@lezer/highlight": "^1.2.5",
     "@vscode/codicons": "^0.0.45",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
