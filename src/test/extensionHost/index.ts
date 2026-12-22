@@ -646,6 +646,9 @@ export async function run(): Promise<void> {
   for (const command of [
     "openWrangler.openPath",
     "openWrangler.openFile",
+    "openWrangler.saveRecipe",
+    "openWrangler.applyRecipe",
+    "openWrangler.deleteRecipe",
     "openWrangler.convertTrustedPickle",
     "openWrangler.changeImportOptions",
     "openWrangler.launchDataViewer",

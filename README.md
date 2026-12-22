@@ -101,6 +101,11 @@ updated plan.
 in any order. If a column was renamed, Open Wrangler asks which column replaces it. The new tab stays a preview until
 you choose **Keep plan**, and neither file changes. Plans with Custom Code or an unfinished draft can't be copied.
 
+**Open Wrangler: Save Plan as Recipe** keeps a confirmed built-in file plan in this workspace's storage without its
+source path, import options, or data. **Open Wrangler: Apply Recipe** opens another file through the same column
+matching preview, and **Open Wrangler: Delete Recipe** removes a saved recipe. Up to 50 recipes and 256 KiB total are
+stored per workspace, and applying requires Workspace Trust.
+
 <a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, Edit and Delete controls, and Code Preview labeled Inspecting step 2 of 2" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/applied-step-inspection-detail.png" width="960"></a>
 
 _Inspect an applied step and its code without changing the confirmed data or viewing filters._

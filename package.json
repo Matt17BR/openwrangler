@@ -161,6 +161,18 @@
         "category": "Open Wrangler"
       },
       {
+        "command": "openWrangler.saveRecipe",
+        "title": "Open Wrangler: Save Plan as Recipe"
+      },
+      {
+        "command": "openWrangler.applyRecipe",
+        "title": "Open Wrangler: Apply Recipe"
+      },
+      {
+        "command": "openWrangler.deleteRecipe",
+        "title": "Open Wrangler: Delete Recipe"
+      },
+      {
         "command": "openWrangler.convertTrustedPickle",
         "title": "Convert Trusted Pickle to Parquet…",
         "category": "Open Wrangler"
