@@ -1,7 +1,16 @@
-import type { ColumnSchema, ColumnType, JsonScalar } from "../../shared/protocol";
+import type { CellValue, ColumnSchema, ColumnType, GridPage, JsonScalar } from "../../shared/protocol";
 
 export type ByExampleCellMode = "text" | "number" | "boolean";
 export type ByExampleOutputType = ByExampleCellMode;
+
+export const MAX_BY_EXAMPLE_SAMPLE_ROWS = 50;
+
+export interface ByExampleSampleRow {
+  id: string;
+  rowNumber: number;
+  rowLabel?: string;
+  values: ReadonlyMap<string, JsonScalar>;
+}
 
 export interface ByExampleCellState {
   text: string;
@@ -117,6 +126,66 @@ function cellFromScalar(value: JsonScalar, mode: ByExampleCellMode, columnType?:
     return { text, isNull: false };
   }
   return { text, isNull: false, originalValue: value };
+}
+
+function displayScalar(cell: CellValue): JsonScalar {
+  const value = cell.raw ?? cell.display;
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number" && isPortableScalar(value)) return value;
+  return cell.display;
+}
+
+export function byExampleScalarFromCell(cell: CellValue): JsonScalar {
+  if (cell.isNull || cell.isNaN || cell.kind === "null" || cell.kind === "nan") return null;
+  if (cell.kind === "boolean") {
+    if (typeof cell.raw === "boolean") return cell.raw;
+    if (cell.display === "true") return true;
+    if (cell.display === "false") return false;
+    return cell.display;
+  }
+  if (cell.kind === "integer" || cell.kind === "number") {
+    if (typeof cell.raw === "number" && isPortableScalar(cell.raw)) return cell.raw;
+    return displayScalar(cell);
+  }
+  return displayScalar(cell);
+}
+
+export function createByExampleSampleRows(
+  page: Pick<GridPage, "columnIds" | "rows">,
+  limit = MAX_BY_EXAMPLE_SAMPLE_ROWS
+): ByExampleSampleRow[] {
+  const rowLimit = Math.max(0, Math.min(Math.floor(limit), page.rows.length));
+  return page.rows.slice(0, rowLimit).map((row) => {
+    const values = new Map<string, JsonScalar>();
+    for (const [index, columnId] of page.columnIds.entries()) {
+      const cell = row.values[index];
+      if (cell !== undefined) values.set(columnId, byExampleScalarFromCell(cell));
+    }
+    return {
+      id: row.id,
+      rowNumber: row.rowNumber,
+      ...(row.rowLabel === undefined ? {} : { rowLabel: row.rowLabel }),
+      values
+    };
+  });
+}
+
+function sampleCellFromScalar(value: JsonScalar, mode: ByExampleCellMode): ByExampleCellState {
+  if (value === null) return { text: mode === "boolean" ? "true" : "", isNull: true };
+  return { text: typeof value === "string" ? value : String(value), isNull: false };
+}
+
+export function applyByExampleSampleRow(
+  row: ByExampleRowState,
+  sourceColumns: readonly ColumnSchema[],
+  values: ReadonlyMap<string, JsonScalar>
+): ByExampleRowState {
+  return {
+    ...row,
+    inputs: sourceColumns.map((column) =>
+      sampleCellFromScalar(values.get(column.id) ?? null, byExampleInputMode(column.type))
+    )
+  };
 }
 
 export function createByExampleRowState(

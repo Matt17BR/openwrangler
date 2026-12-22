@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ByExampleParams, ColumnSchema, JsonScalar } from "../../shared/protocol";
 import { columnOptionLabels } from "../columnOptionLabels";
 import {
+  applyByExampleSampleRow,
   byExampleCellErrorKey,
   byExampleInputMode,
   convertByExampleOutputCell,
@@ -10,20 +11,25 @@ import {
   defaultByExampleCell,
   defaultByExampleExamples,
   inferByExampleOutputType,
+  MAX_BY_EXAMPLE_SAMPLE_ROWS,
   remapByExampleRowInputs,
   validateByExampleRows,
   type ByExampleCellMode,
   type ByExampleCellState,
   type ByExampleOutputType,
-  type ByExampleRowState
+  type ByExampleRowState,
+  type ByExampleSampleRow
 } from "./byExampleModel";
 import { ColumnReferencesSelect, Fieldset, moveItem, TextField } from "./operationFormControls";
 
 interface ByExampleFieldsProps {
   columns: ColumnSchema[];
   initial?: ByExampleParams;
+  sampleRows?: readonly ByExampleSampleRow[];
   onValidityChange?: (valid: boolean) => void;
 }
+
+const emptySampleRows: readonly ByExampleSampleRow[] = [];
 
 function normalizedInitialExamples(
   initial: ByExampleParams | undefined
@@ -48,7 +54,9 @@ function CellEditor({
   error,
   errorId,
   onChange,
-  onNullChange
+  onNullChange,
+  controlRef,
+  nullControlRef
 }: {
   label: string;
   mode: ByExampleCellMode;
@@ -57,11 +65,14 @@ function CellEditor({
   errorId: string;
   onChange: (text: string) => void;
   onNullChange: (isNull: boolean) => void;
+  controlRef?: (control: HTMLInputElement | HTMLSelectElement | null) => void;
+  nullControlRef?: (control: HTMLInputElement | null) => void;
 }) {
   return (
     <div className={`byExampleCell${cell.isNull ? " isNull" : ""}`}>
       {mode === "boolean" ? (
         <select
+          ref={controlRef}
           className="byExampleCellInput"
           aria-label={label}
           aria-invalid={error ? true : undefined}
@@ -75,6 +86,7 @@ function CellEditor({
         </select>
       ) : (
         <input
+          ref={controlRef}
           className="byExampleCellInput"
           type="text"
           inputMode={mode === "number" ? "decimal" : undefined}
@@ -89,6 +101,7 @@ function CellEditor({
       )}
       <label className="byExampleNullToggle">
         <input
+          ref={nullControlRef}
           type="checkbox"
           checked={cell.isNull}
           aria-label={`${label} is null`}
@@ -105,7 +118,12 @@ function CellEditor({
   );
 }
 
-export function ByExampleFields({ columns, initial, onValidityChange }: ByExampleFieldsProps) {
+export function ByExampleFields({
+  columns,
+  initial,
+  sampleRows = emptySampleRows,
+  onValidityChange
+}: ByExampleFieldsProps) {
   const columnById = useMemo(() => new Map(columns.map((column) => [column.id, column])), [columns]);
   const columnLabels = useMemo(() => columnOptionLabels(columns), [columns]);
   const initialSourceIds = useMemo(() => {
@@ -129,6 +147,11 @@ export function ByExampleFields({ columns, initial, onValidityChange }: ByExampl
 
   const [selectedSourceIds, setSelectedSourceIds] = useState(initialSourceIds);
   const [outputType, setOutputType] = useState<ByExampleOutputType>(initialOutputType);
+  const [pickerRowId, setPickerRowId] = useState<string>();
+  const outputControls = useRef(new Map<string, HTMLInputElement | HTMLSelectElement>());
+  const outputNullControls = useRef(new Map<string, HTMLInputElement>());
+  const useRowButtons = useRef(new Map<string, HTMLButtonElement>());
+  const pendingOutputFocusRowId = useRef<string | undefined>(undefined);
   const nextRowId = useRef(initialExamples.length + 1);
   const [rows, setRows] = useState<ByExampleRowState[]>(() =>
     initialExamples.map((example, index) =>
@@ -153,10 +176,27 @@ export function ByExampleFields({ columns, initial, onValidityChange }: ByExampl
     () => validateByExampleRows(rows, selectedColumns, outputType),
     [outputType, rows, selectedColumns]
   );
+  const missingSampleColumns = useMemo(
+    () => selectedColumns.filter((column) => !sampleRows.every((row) => row.values.has(column.id))),
+    [sampleRows, selectedColumns]
+  );
+  const canUseSampleRows = sampleRows.length > 0 && selectedColumns.length > 0 && missingSampleColumns.length === 0;
+  const samplePickerNoteId = `${baseId}-sample-picker-note`;
+  const pickerRowIndex = pickerRowId === undefined ? -1 : rows.findIndex((row) => row.id === pickerRowId);
+  const pickerRow = pickerRowIndex >= 0 ? rows[pickerRowIndex] : undefined;
 
   useEffect(() => {
     onValidityChange?.(validation.errors.length === 0);
   }, [onValidityChange, validation.errors.length]);
+
+  useEffect(() => {
+    const rowId = pendingOutputFocusRowId.current;
+    if (rowId === undefined) return;
+    pendingOutputFocusRowId.current = undefined;
+    const control = outputControls.current.get(rowId);
+    if (control && !control.disabled) control.focus();
+    else outputNullControls.current.get(rowId)?.focus();
+  }, [rows]);
 
   const updateInputCell = (rowId: string, inputIndex: number, nextCell: ByExampleCellState) => {
     setRows((current) =>
@@ -181,6 +221,7 @@ export function ByExampleFields({ columns, initial, onValidityChange }: ByExampl
       .filter((column): column is ColumnSchema => column !== undefined);
     setSelectedSourceIds(nextIds);
     setRows((current) => current.map((row) => remapByExampleRowInputs(row, selectedColumns, nextColumns)));
+    setPickerRowId(undefined);
   };
   const handleOutputTypeChange = (nextType: ByExampleOutputType) => {
     setOutputType(nextType);
@@ -196,11 +237,27 @@ export function ByExampleFields({ columns, initial, onValidityChange }: ByExampl
   const removeRow = (rowId: string) => {
     if (rows.length <= 2) return;
     setRows((current) => current.filter((row) => row.id !== rowId));
+    if (pickerRowId === rowId) setPickerRowId(undefined);
   };
   const clearRow = (rowId: string) => {
     setRows((current) =>
       current.map((row) => (row.id === rowId ? createEmptyByExampleRowState(row.id, selectedColumns, outputType) : row))
     );
+    if (pickerRowId === rowId) setPickerRowId(undefined);
+  };
+  const chooseSampleRow = (sample: ByExampleSampleRow) => {
+    const targetId = pickerRowId;
+    if (targetId === undefined) return;
+    pendingOutputFocusRowId.current = targetId;
+    setRows((current) =>
+      current.map((row) => (row.id === targetId ? applyByExampleSampleRow(row, selectedColumns, sample.values) : row))
+    );
+    setPickerRowId(undefined);
+  };
+  const cancelRowPicker = () => {
+    const rowId = pickerRowId;
+    setPickerRowId(undefined);
+    if (rowId !== undefined) useRowButtons.current.get(rowId)?.focus();
   };
   const moveRow = (rowId: string, direction: -1 | 1) => {
     setRows((current) => {
@@ -258,6 +315,67 @@ export function ByExampleFields({ columns, initial, onValidityChange }: ByExampl
           </div>
         )}
         <input type="hidden" name="examples" value={validation.serialized} />
+        {sampleRows.length > 0 && missingSampleColumns.length > 0 && (
+          <p className="panelNote operationCompatibilityNote" id={samplePickerNoteId} role="status">
+            Current rows do not include{" "}
+            {missingSampleColumns
+              .map((column) => columnLabels.get(column.id) ?? (column.name || "(empty name)"))
+              .join(", ")}
+            . Scroll the grid to load {missingSampleColumns.length === 1 ? "that column" : "those columns"} before using
+            current rows.
+          </p>
+        )}
+        {pickerRow && (
+          <div
+            className="byExampleRowPicker"
+            id={`${baseId}-row-picker`}
+            role="region"
+            aria-label={`Current rows for example ${pickerRowIndex + 1}`}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.stopPropagation();
+              cancelRowPicker();
+            }}
+          >
+            <div className="byExampleRowPickerHeader">
+              <strong>Choose a row for example {pickerRowIndex + 1}</strong>
+              <button type="button" className="secondaryButton" onClick={cancelRowPicker}>
+                Cancel
+              </button>
+            </div>
+            <p className="panelNote">
+              Showing up to {MAX_BY_EXAMPLE_SAMPLE_ROWS} rows from the current page. Choosing a row fills the inputs and
+              leaves the output for you to edit.
+            </p>
+            <div className="byExampleRowPickerScroller" role="region" aria-label="Current page rows" tabIndex={0}>
+              <ul className="byExampleRowPickerList">
+                {sampleRows.map((sample) => {
+                  const rowLabel =
+                    sample.rowLabel === undefined
+                      ? `Row ${sample.rowNumber + 1}`
+                      : `${sample.rowLabel} (row ${sample.rowNumber + 1})`;
+                  const preview = selectedColumns
+                    .map(
+                      (column) =>
+                        `${columnLabels.get(column.id) ?? (column.name || "(empty name)")}: ${JSON.stringify(sample.values.get(column.id) ?? null)}`
+                    )
+                    .join(", ");
+                  return (
+                    <li key={sample.id}>
+                      <button
+                        type="button"
+                        className="byExampleRowPickerChoice"
+                        onClick={() => chooseSampleRow(sample)}
+                      >
+                        <strong>{rowLabel}</strong> <span>{preview}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </div>
+        )}
         <div className="byExampleTableScroller" role="region" aria-label="Examples table scroll area" tabIndex={0}>
           <table className="byExampleTable">
             <caption>Examples in source-column order</caption>
@@ -308,6 +426,14 @@ export function ByExampleFields({ columns, initial, onValidityChange }: ByExampl
                         errorId={`${baseId}-${row.id}-output-error`}
                         onChange={(text) => updateOutputCell(row.id, editCell(text))}
                         onNullChange={(isNull) => updateOutputCell(row.id, toggleNull(row.output, isNull))}
+                        controlRef={(control) => {
+                          if (control) outputControls.current.set(row.id, control);
+                          else outputControls.current.delete(row.id);
+                        }}
+                        nullControlRef={(control) => {
+                          if (control) outputNullControls.current.set(row.id, control);
+                          else outputNullControls.current.delete(row.id);
+                        }}
                       />
                     </td>
                     <td>
@@ -316,6 +442,29 @@ export function ByExampleFields({ columns, initial, onValidityChange }: ByExampl
                         role="group"
                         aria-label={`Actions for example ${exampleNumber}`}
                       >
+                        {sampleRows.length > 0 && (
+                          <button
+                            ref={(button) => {
+                              if (button) useRowButtons.current.set(row.id, button);
+                              else useRowButtons.current.delete(row.id);
+                            }}
+                            type="button"
+                            className="iconButton codicon codicon-list-selection"
+                            aria-label={`Use row as example for example ${exampleNumber}`}
+                            aria-expanded={pickerRowId === row.id}
+                            aria-controls={pickerRowId === row.id ? `${baseId}-row-picker` : undefined}
+                            aria-describedby={
+                              sampleRows.length > 0 && missingSampleColumns.length > 0 ? samplePickerNoteId : undefined
+                            }
+                            title={
+                              canUseSampleRows
+                                ? "Use row as example"
+                                : "Current rows do not include all selected source columns"
+                            }
+                            disabled={!canUseSampleRows}
+                            onClick={() => setPickerRowId((current) => (current === row.id ? undefined : row.id))}
+                          />
+                        )}
                         <button
                           type="button"
                           className="iconButton codicon codicon-clear-all"
