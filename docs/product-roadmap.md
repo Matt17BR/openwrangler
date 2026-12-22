@@ -47,11 +47,12 @@ owners and costs.
 
 ## Released-product comparison
 
-The most recent checked-in [dated report](performance/2026-09-19-release-preparation/review.md) measures the final development
-package prepared for Open Wrangler 2.6 and Microsoft Data Wrangler through public interfaces in an isolated local
-VS Code instance (a fresh comparison rerun is pending for v2.8 release preparation). It records paired CSV routes and native R managed-document observations, with setup failures and
-measurement limits. Earlier notebook, DuckDB and Spark results retain their original source attribution in the linked
-prior report. The comparison preceded immutable release qualification. For every stable release, rerun the advertised comparison
+The most recent checked-in [dated report](performance/2026-12-22-release-preparation/review.md) measures the final development
+package prepared for Open Wrangler 2.8 and Microsoft Data Wrangler through public interfaces in an isolated local
+VS Code instance. It records paired CSV routes, native R managed-document observations, and the standalone runtime
+benchmark, with a retained collector-check validation failure and measurement limits. Earlier notebook, DuckDB and
+Spark results retain their original source attribution in the linked prior report. The comparison preceded immutable
+release qualification. For every stable release, rerun the advertised comparison
 on the final integrated product and refresh public screenshots under
 the [stable-release checklist](releasing.md#stable-release-media-and-comparison-checklist). Preserve earlier dated
 reports and update this pointer when the new results are reviewed and merged. The retired

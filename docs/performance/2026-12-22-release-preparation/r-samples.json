@@ -1,0 +1,774 @@
+{
+  "collectionDate": "2026-12-22",
+  "localTimezone": "Europe/Berlin",
+  "status": "complete",
+  "product": {
+    "name": "Open Wrangler",
+    "releaseCycle": "2.8.0",
+    "manifestVersion": "2.7.0",
+    "sourceCommit": "447a6be0d1fac9912bb3e3c559636ab629b9852b",
+    "vsixSha256": "dcbd7d2c0d9b9ca2928e809ece649314debf8bbaaab3df1a486d6f17d3da2715",
+    "artifactKind": "development VSIX; not a qualified release candidate"
+  },
+  "host": {
+    "editor": {
+      "name": "Visual Studio Code",
+      "version": "1.151.1",
+      "commit": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d"
+    },
+    "operatingSystem": "Ubuntu 26.04.1 LTS",
+    "architecture": "x86_64",
+    "kernel": "7.0.0-48-generic",
+    "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+    "memoryTotal": "63963884 kB",
+    "display": {
+      "width": 1280,
+      "height": 900,
+      "rendering": "private Xvfb software rendering"
+    }
+  },
+  "runtime": {
+    "R": "4.5.2",
+    "packages": {
+      "jsonlite": "2.0.0",
+      "rlang": "1.2.0",
+      "data.table": "1.18.2.1",
+      "dplyr": "1.2.1",
+      "collapse": "2.1.7",
+      "arrow": "25.0.1",
+      "nanoparquet": "0.5.2",
+      "clock": "0.7.4",
+      "bit64": "4.8.0"
+    }
+  },
+  "method": {
+    "priorMethod": "../2026-09-19-release-preparation/review.md",
+    "route": "Base R managed document",
+    "observationBoundSeconds": 60,
+    "pollMilliseconds": 100,
+    "replacementAttempts": 0,
+    "openStart": "Choosing r_frame after fresh Run R Document and full native input checks",
+    "openEnd": "Pointer selection confirms ID 1 in the six-column grid",
+    "profileStart": "Selecting amount and opening its column profile",
+    "profileEnd": "Required counts, numeric statistics and completed 20-bin distribution are displayed",
+    "profileInterpretation": "Display availability; statistics may already have computed during opening.",
+    "excluded": "Installation, Trust, document execution, CSV parsing and native input checks before opening; shutdown afterward",
+    "managedFileCoverage": false,
+    "preparedLayout": "Fresh private Xvfb display and fresh editor process per observation with the prepared profile; primary product view available, secondary sidebar and bottom panel closed before launch."
+  },
+  "preparation": {
+    "installedOwMatchesVsix": true,
+    "syntheticInputsOnly": true,
+    "nativeValidation": "The R document parses the CSV with explicit types and checks every id, amount, category, active, day and event_at value, null and row order before the picker opens."
+  },
+  "inputs": [
+    {
+      "rows": 100000,
+      "csv": {
+        "name": "six-columns-100000.csv",
+        "sha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3"
+      },
+      "document": {
+        "name": "r-100000.R",
+        "sha256": "a89bc0698d26f0069315e39aa6a643029bb74d08cc8ebd5dfee49a3c5b77ec11"
+      }
+    },
+    {
+      "rows": 1000000,
+      "csv": {
+        "name": "six-columns-1000000.csv",
+        "sha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f"
+      },
+      "document": {
+        "name": "r-1000000.R",
+        "sha256": "c5930ac3656f3abe94f469df75ce25032e8d08abc18529308823673006ffe17d"
+      }
+    }
+  ],
+  "power": {
+    "before": {
+      "utc": "2026-12-22T00:35:00.559Z",
+      "acOnline": true,
+      "batteryStatus": "Charging",
+      "batteryPercent": 95,
+      "cpu": {
+        "scaling_governor": "powersave",
+        "energy_performance_preference": "balance_performance"
+      }
+    },
+    "current": {
+      "utc": "2026-12-22T00:36:40.576Z",
+      "acOnline": true,
+      "batteryStatus": "Charging",
+      "batteryPercent": 96,
+      "cpu": {
+        "scaling_governor": "powersave",
+        "energy_performance_preference": "balance_performance"
+      }
+    }
+  },
+  "summary": [
+    {
+      "rows": 100000,
+      "fixedPlanned": 3,
+      "fixedCompleted": 3,
+      "measures": {
+        "openMs": {
+          "median": 0.509154975999998,
+          "minimum": 0.31740769999999974,
+          "maximum": 0.5100538560000023
+        },
+        "openInteractiveMs": {
+          "median": 0.679438549999999,
+          "minimum": 0.5473284520000016,
+          "maximum": 0.689423783000002
+        },
+        "profileMs": {
+          "median": 0.2137030919999961,
+          "minimum": 0.20493524300000354,
+          "maximum": 0.22825523699999758
+        }
+      }
+    },
+    {
+      "rows": 1000000,
+      "fixedPlanned": 3,
+      "fixedCompleted": 3,
+      "measures": {
+        "openMs": {
+          "median": 0.4124303450000007,
+          "minimum": 0.3070369839999912,
+          "maximum": 0.5251566659999953
+        },
+        "openInteractiveMs": {
+          "median": 0.6097006499999988,
+          "minimum": 0.535710024,
+          "maximum": 0.7286023199999909
+        },
+        "profileMs": {
+          "median": 0.21272114000000875,
+          "minimum": 0.1950791509999981,
+          "maximum": 0.24354290699999548
+        }
+      }
+    }
+  ],
+  "samples": [
+    {
+      "id": "validation-100000",
+      "route": "ow-r",
+      "rows": 100000,
+      "sample": "validation",
+      "startedUtc": "2026-12-22T00:35:07.500Z",
+      "pollMs": 100,
+      "inputSha256": "a89bc0698d26f0069315e39aa6a643029bb74d08cc8ebd5dfee49a3c5b77ec11",
+      "profileKind": "display availability from r_frame picker choice; document execution, CSV parsing and native validation excluded",
+      "product": "ow",
+      "engine": "r",
+      "collectorVersion": "public-ui-file-r-1",
+      "openMs": 628.4650889999994,
+      "gridRowCountIncludingHeader": 100001,
+      "publicBackendIndications": {
+        "labels": ["R · base"],
+        "expected": "R · base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: r_frame (R · base) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "openInteractiveMs": 851.3394769999995,
+      "selectedRowId": 1,
+      "selectionStartMs": 851.3465969999997,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 958.4584289999993
+        }
+      ],
+      "profileMs": 233.46555499999977,
+      "firstAmountStatsMs": 1084.8109649999997,
+      "completeAmountStatsMs": 1084.8116760000003,
+      "threeHeadersReadyMs": 956.5165699999998,
+      "headerReady": {
+        "id": 824.9965869999996,
+        "amount": 956.5165699999998,
+        "category": 956.5165699999998
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount double",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "100000-1",
+      "route": "ow-r",
+      "rows": 100000,
+      "sample": 1,
+      "startedUtc": "2026-12-22T00:35:17.354Z",
+      "pollMs": 100,
+      "inputSha256": "a89bc0698d26f0069315e39aa6a643029bb74d08cc8ebd5dfee49a3c5b77ec11",
+      "profileKind": "display availability from r_frame picker choice; document execution, CSV parsing and native validation excluded",
+      "product": "ow",
+      "engine": "r",
+      "collectorVersion": "public-ui-file-r-1",
+      "openMs": 317.40769999999975,
+      "gridRowCountIncludingHeader": 100001,
+      "publicBackendIndications": {
+        "labels": ["R · base"],
+        "expected": "R · base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: r_frame (R · base) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "openInteractiveMs": 547.3284520000016,
+      "selectedRowId": 1,
+      "selectionStartMs": 547.3360370000009,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 665.3280159999995
+        }
+      ],
+      "profileMs": 228.25523699999758,
+      "firstAmountStatsMs": 775.5896609999982,
+      "completeAmountStatsMs": 775.5906959999993,
+      "threeHeadersReadyMs": 663.5464060000013,
+      "headerReady": {
+        "id": 516.7709900000009,
+        "amount": 663.5464060000013,
+        "category": 663.5464060000013
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount double",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "100000-2",
+      "route": "ow-r",
+      "rows": 100000,
+      "sample": 2,
+      "startedUtc": "2026-12-22T00:35:26.664Z",
+      "pollMs": 100,
+      "inputSha256": "a89bc0698d26f0069315e39aa6a643029bb74d08cc8ebd5dfee49a3c5b77ec11",
+      "profileKind": "display availability from r_frame picker choice; document execution, CSV parsing and native validation excluded",
+      "product": "ow",
+      "engine": "r",
+      "collectorVersion": "public-ui-file-r-1",
+      "openMs": 510.05385600000227,
+      "gridRowCountIncludingHeader": 100001,
+      "publicBackendIndications": {
+        "labels": ["R · base"],
+        "expected": "R · base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: r_frame (R · base) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "openInteractiveMs": 689.423783000002,
+      "selectedRowId": 1,
+      "selectionStartMs": 689.4280839999992,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 778.6249800000005
+        }
+      ],
+      "profileMs": 204.93524300000354,
+      "firstAmountStatsMs": 894.3619980000003,
+      "completeAmountStatsMs": 894.3629010000004,
+      "threeHeadersReadyMs": 768.9063800000004,
+      "headerReady": {
+        "id": 662.9318630000016,
+        "amount": 768.9063800000004,
+        "category": 768.9063800000004
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount double",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "100000-3",
+      "route": "ow-r",
+      "rows": 100000,
+      "sample": 3,
+      "startedUtc": "2026-12-22T00:35:35.979Z",
+      "pollMs": 100,
+      "inputSha256": "a89bc0698d26f0069315e39aa6a643029bb74d08cc8ebd5dfee49a3c5b77ec11",
+      "profileKind": "display availability from r_frame picker choice; document execution, CSV parsing and native validation excluded",
+      "product": "ow",
+      "engine": "r",
+      "collectorVersion": "public-ui-file-r-1",
+      "openMs": 509.154975999998,
+      "gridRowCountIncludingHeader": 100001,
+      "publicBackendIndications": {
+        "labels": ["R · base"],
+        "expected": "R · base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: r_frame (R · base) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "openInteractiveMs": 679.4385499999989,
+      "selectedRowId": 1,
+      "selectionStartMs": 679.4413580000037,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 750.9788340000014
+        }
+      ],
+      "profileMs": 213.7030919999961,
+      "firstAmountStatsMs": 893.1431400000001,
+      "completeAmountStatsMs": 893.1438899999994,
+      "threeHeadersReadyMs": 890.5855440000014,
+      "headerReady": {
+        "id": 651.6790140000012,
+        "amount": 749.0954300000012,
+        "category": 890.5855440000014
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount double",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "validation-1000000",
+      "route": "ow-r",
+      "rows": 1000000,
+      "sample": "validation",
+      "startedUtc": "2026-12-22T00:35:51.411Z",
+      "pollMs": 100,
+      "inputSha256": "c5930ac3656f3abe94f469df75ce25032e8d08abc18529308823673006ffe17d",
+      "profileKind": "display availability from r_frame picker choice; document execution, CSV parsing and native validation excluded",
+      "product": "ow",
+      "engine": "r",
+      "collectorVersion": "public-ui-file-r-1",
+      "openMs": 352.16478100000677,
+      "gridRowCountIncludingHeader": 1000001,
+      "publicBackendIndications": {
+        "labels": ["R · base"],
+        "expected": "R · base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: r_frame (R · base) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "openInteractiveMs": 556.0026630000066,
+      "selectedRowId": 1,
+      "selectionStartMs": 556.0084170000046,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 642.7290710000016
+        }
+      ],
+      "profileMs": 197.88252600000123,
+      "firstAmountStatsMs": 753.8901140000016,
+      "completeAmountStatsMs": 753.8906810000044,
+      "threeHeadersReadyMs": 640.8104110000058,
+      "headerReady": {
+        "id": 519.2418109999999,
+        "amount": 640.8104110000058,
+        "category": 640.8104110000058
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount double",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "1000000-1",
+      "route": "ow-r",
+      "rows": 1000000,
+      "sample": 1,
+      "startedUtc": "2026-12-22T00:36:06.846Z",
+      "pollMs": 100,
+      "inputSha256": "c5930ac3656f3abe94f469df75ce25032e8d08abc18529308823673006ffe17d",
+      "profileKind": "display availability from r_frame picker choice; document execution, CSV parsing and native validation excluded",
+      "product": "ow",
+      "engine": "r",
+      "collectorVersion": "public-ui-file-r-1",
+      "openMs": 525.1566659999953,
+      "gridRowCountIncludingHeader": 1000001,
+      "publicBackendIndications": {
+        "labels": ["R · base"],
+        "expected": "R · base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: r_frame (R · base) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "openInteractiveMs": 728.6023199999909,
+      "selectedRowId": 1,
+      "selectionStartMs": 728.6097049999953,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 835.6886870000017
+        }
+      ],
+      "profileMs": 243.54290699999547,
+      "firstAmountStatsMs": 972.1511519999913,
+      "completeAmountStatsMs": 972.1521340000036,
+      "threeHeadersReadyMs": 833.4931979999965,
+      "headerReady": {
+        "id": 698.0564069999964,
+        "amount": 833.4931979999965,
+        "category": 833.4931979999965
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount double",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "1000000-2",
+      "route": "ow-r",
+      "rows": 1000000,
+      "sample": 2,
+      "startedUtc": "2026-12-22T00:36:22.740Z",
+      "pollMs": 100,
+      "inputSha256": "c5930ac3656f3abe94f469df75ce25032e8d08abc18529308823673006ffe17d",
+      "profileKind": "display availability from r_frame picker choice; document execution, CSV parsing and native validation excluded",
+      "product": "ow",
+      "engine": "r",
+      "collectorVersion": "public-ui-file-r-1",
+      "openMs": 307.0369839999912,
+      "gridRowCountIncludingHeader": 1000001,
+      "publicBackendIndications": {
+        "labels": ["R · base"],
+        "expected": "R · base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: r_frame (R · base) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "openInteractiveMs": 535.710024,
+      "selectedRowId": 1,
+      "selectionStartMs": 535.7124699999986,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 605.1995989999996
+        }
+      ],
+      "profileMs": 195.0791509999981,
+      "firstAmountStatsMs": 730.7901560000028,
+      "completeAmountStatsMs": 730.7911840000015,
+      "threeHeadersReadyMs": 603.5598230000032,
+      "headerReady": {
+        "id": 510.0123489999969,
+        "amount": 603.5598230000032,
+        "category": 603.5598230000032
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount double",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "1000000-3",
+      "route": "ow-r",
+      "rows": 1000000,
+      "sample": 3,
+      "startedUtc": "2026-12-22T00:36:38.250Z",
+      "pollMs": 100,
+      "inputSha256": "c5930ac3656f3abe94f469df75ce25032e8d08abc18529308823673006ffe17d",
+      "profileKind": "display availability from r_frame picker choice; document execution, CSV parsing and native validation excluded",
+      "product": "ow",
+      "engine": "r",
+      "collectorVersion": "public-ui-file-r-1",
+      "openMs": 412.43034500000067,
+      "gridRowCountIncludingHeader": 1000001,
+      "publicBackendIndications": {
+        "labels": ["R · base"],
+        "expected": "R · base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: r_frame (R · base) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "openInteractiveMs": 609.7006499999989,
+      "selectedRowId": 1,
+      "selectionStartMs": 609.7029249999905,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 709.4298659999913
+        }
+      ],
+      "profileMs": 212.72114000000875,
+      "firstAmountStatsMs": 822.4224729999987,
+      "completeAmountStatsMs": 822.4236259999889,
+      "threeHeadersReadyMs": 708.1110359999875,
+      "headerReady": {
+        "id": 580.2501740000007,
+        "amount": 708.1110359999875,
+        "category": 708.1110359999875
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount double",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    }
+  ]
+}
