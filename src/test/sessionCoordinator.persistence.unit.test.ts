@@ -2587,6 +2587,157 @@ describe("SessionCoordinator file-plan reuse", () => {
       await fixture.close();
     }
   });
+
+  it("captures the original source schema and confirmed steps for a recipe", async () => {
+    const fixture = await filePlanFixture();
+    try {
+      const captured = fixture.bridge.captureActiveRecipe!();
+      if ("kind" in captured) throw new Error(captured.message);
+      expect(captured.backend).toBe("polars");
+      expect(captured.sourceSchema.map(({ id, name }) => [id, name])).toEqual([
+        ["c:source:0", "value"],
+        ["c:source:1", "other"]
+      ]);
+      expect(captured.steps).toEqual(fixture.steps);
+      expect(captured.rLibrary).toBeUndefined();
+      expect(captured).not.toHaveProperty("importOptions");
+      expect(captured).not.toHaveProperty("path");
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it("rejects recipe capture while a copied plan is pending or the workspace is untrusted", async () => {
+    const fixture = await filePlanFixture();
+    const trust = Object.getOwnPropertyDescriptor(vscode.workspace, "isTrusted");
+    try {
+      const selected = fixture.capture();
+      const opened = await selected.bridge.request(fixture.targetRequest);
+      if (opened.kind !== "sessionOpened") throw new Error(JSON.stringify(opened));
+      expect(fixture.bridge.captureActiveRecipe!()).toMatchObject({
+        kind: "error",
+        code: "recipe_unavailable",
+        message: "Keep the copied plan before saving it as a recipe."
+      });
+      await selected.bridge.request({
+        kind: "closeSession",
+        sessionId: opened.metadata.sessionId,
+        revision: opened.metadata.revision
+      });
+      fixture.coordinator.setActive(fixture.originId);
+      Object.defineProperty(vscode.workspace, "isTrusted", { configurable: true, value: false });
+      expect(fixture.bridge.captureActiveRecipe!()).toMatchObject({
+        kind: "error",
+        code: "workspace_untrusted",
+        message: "Trust this workspace before saving a cleaning plan as a recipe."
+      });
+    } finally {
+      if (trust) Object.defineProperty(vscode.workspace, "isTrusted", trust);
+      else Reflect.deleteProperty(vscode.workspace, "isTrusted");
+      await fixture.close();
+    }
+  });
+
+  it("applies a saved recipe to a new file after the original session closes", async () => {
+    const fixture = await filePlanFixture();
+    try {
+      const captured = fixture.bridge.captureActiveRecipe!();
+      if ("kind" in captured) throw new Error(captured.message);
+      await expect(
+        fixture.bridge.request({
+          kind: "closeSession",
+          sessionId: fixture.originId,
+          revision: fixture.originSnapshot.metadata.revision
+        })
+      ).resolves.toMatchObject({ kind: "sessionClosed" });
+      expect(fixture.coordinator.sessionSnapshot(fixture.originId)).toBeUndefined();
+      const mappingRequests: FilePlanColumnMappingRequest[] = [];
+      const selected = fixture.bridge.createRecipePlan!(captured, fixture.targetRequest.source, async (request) => {
+        mappingRequests.push(structuredClone(request));
+        return undefined;
+      });
+      if ("kind" in selected) throw new Error(selected.message);
+      const targetBridge = selected.createBridge();
+      const result = await targetBridge.request(fixture.targetRequest);
+      expect(result).toMatchObject({
+        kind: "sessionOpened",
+        metadata: { backend: "polars", steps: fixture.steps, source: fixture.targetRequest.source }
+      });
+      if (result.kind !== "sessionOpened") throw new Error(JSON.stringify(result));
+      expect(mappingRequests).toEqual([]);
+      expect(Object.hasOwn(fixture.stored, fixture.targetKey)).toBe(false);
+      await expect(targetBridge.keepCopiedPlan!(result.metadata.sessionId)).resolves.toBeUndefined();
+      expect(Object.hasOwn(fixture.stored, fixture.targetKey)).toBe(true);
+      expect(fixture.coordinator.sessionSnapshot(fixture.originId)).toBeUndefined();
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it("uses the copy-plan column mapping flow when applying a recipe to a file with renamed columns", async () => {
+    const fixture = await filePlanFixture();
+    try {
+      fixture.targetColumnNames = ["amount", "other"];
+      const captured = fixture.bridge.captureActiveRecipe!();
+      if ("kind" in captured) throw new Error(captured.message);
+      const mappingRequests: FilePlanColumnMappingRequest[] = [];
+      const selected = fixture.bridge.createRecipePlan!(captured, fixture.targetRequest.source, async (request) => {
+        mappingRequests.push(structuredClone(request));
+        return new Map(request.unmatched.map((original, index) => [original.id, request.candidates[index]!.id]));
+      });
+      if ("kind" in selected) throw new Error(selected.message);
+      const result = await selected.createBridge().request(fixture.targetRequest);
+      if (result.kind !== "sessionOpened") throw new Error(JSON.stringify(result));
+      expect(mappingRequests).toHaveLength(1);
+      expect(mappingRequests[0]!.unmatched.map(({ name }) => name)).toEqual(["value"]);
+      expect(mappingRequests[0]!.candidates.map(({ name }) => name)).toEqual(["amount"]);
+      expect(result.metadata.steps[1]).toMatchObject({
+        kind: "formula",
+        params: {
+          leftColumn: { id: "c:source:0", name: "amount" },
+          rightColumn: { id: "c:source:1", name: "other" }
+        }
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it("rejects invalid recipe targets, invalid plans, and untrusted applies before opening a panel", async () => {
+    const fixture = await filePlanFixture();
+    const trust = Object.getOwnPropertyDescriptor(vscode.workspace, "isTrusted");
+    try {
+      const captured = fixture.bridge.captureActiveRecipe!();
+      if ("kind" in captured) throw new Error(captured.message);
+      const chooser = async () => undefined;
+      expect(
+        fixture.bridge.createRecipePlan!(
+          captured,
+          { kind: "notebookVariable", label: "frame", variableName: "frame" },
+          chooser
+        )
+      ).toMatchObject({ kind: "error", code: "invalid_recipe_target" });
+      expect(
+        fixture.bridge.createRecipePlan!(
+          {
+            ...captured,
+            steps: [{ id: "bad", kind: "lowerText", params: { column: { id: "c:missing", name: "value" } } }]
+          },
+          fixture.targetRequest.source,
+          chooser
+        )
+      ).toMatchObject({ kind: "error", code: "invalid_recipe" });
+      Object.defineProperty(vscode.workspace, "isTrusted", { configurable: true, value: false });
+      expect(fixture.bridge.createRecipePlan!(captured, fixture.targetRequest.source, chooser)).toMatchObject({
+        kind: "error",
+        code: "workspace_untrusted"
+      });
+    } finally {
+      if (trust) Object.defineProperty(vscode.workspace, "isTrusted", trust);
+      else Reflect.deleteProperty(vscode.workspace, "isTrusted");
+      await fixture.close();
+    }
+  });
 });
 
 async function filePlanFixture(reordered = false, backend: "polars" | "r" = "polars") {

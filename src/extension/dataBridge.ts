@@ -17,6 +17,7 @@ import type { GridViewState } from "../shared/viewState";
 import type { SessionPresentation } from "../shared/sessionRecovery";
 export type { SessionPresentation } from "../shared/sessionRecovery";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
+import type { RecipePlan } from "../shared/recipes";
 import type { ExportSourceProtection, SessionSourceProtection } from "./files/safeFileExport";
 import type { DuckDBTableName } from "./files/duckdbTableNames";
 
@@ -158,6 +159,14 @@ export interface OpenWranglerBridge {
   captureFileSessionOwner?(sessionId: string): (() => boolean) | undefined;
   /** Pins the active confirmed file plan and its target bridge factory, or returns an eligibility diagnostic. */
   captureActiveFilePlan?(chooseColumnMapping: FilePlanColumnMappingChooser): FilePlanOpenContext | ErrorResponse;
+  /** Captures the active confirmed file plan for saving as a portable recipe, or returns an eligibility diagnostic. */
+  captureActiveRecipe?(): RecipePlan | ErrorResponse;
+  /** Builds a standalone copied-plan context for a saved recipe and its chosen target file. */
+  createRecipePlan?(
+    recipe: RecipePlan,
+    source: SessionSource,
+    chooseColumnMapping: FilePlanColumnMappingChooser
+  ): FilePlanOpenContext | ErrorResponse;
   /** Saves a pending copied plan for its target file; resolves to an error when it could not be kept. */
   keepCopiedPlan?(sessionId: string): Promise<ErrorResponse | undefined>;
   prepareFileAutoFallback?(
