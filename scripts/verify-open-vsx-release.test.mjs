@@ -112,15 +112,12 @@ test("forwards the release's R inventory requirement to archive inspection", asy
     },
     requireRFrameContract: false,
     requireRWindowsJobSupervisor: false,
-    requireVendoredJsYaml: false,
     root,
     version
   });
 
   assert.equal(result.status, "exact");
-  assert.deepEqual(received, [
-    { requireRFrameContract: false, requireRWindowsJobSupervisor: false, requireVendoredJsYaml: false }
-  ]);
+  assert.deepEqual(received, [{ requireRFrameContract: false, requireRWindowsJobSupervisor: false }]);
 });
 
 test("verifies preview metadata only for an explicitly preview candidate", async () => {

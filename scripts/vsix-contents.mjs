@@ -9,8 +9,6 @@ export const packagedSourceDocumentEntries = Object.freeze([
   Object.freeze({ source: "THIRD_PARTY_NOTICES.md", archive: "extension/THIRD_PARTY_NOTICES.md" })
 ]);
 
-export const VENDORED_JS_YAML_ENTRY = "extension/dist/extension/vendor/js-yaml.js";
-
 export const allowedVsixEntryPatterns = [
   /^\[Content_Types\]\.xml$/u,
   /^extension\.vsixmanifest$/u,
@@ -19,8 +17,6 @@ export const allowedVsixEntryPatterns = [
   /^extension\/dist\/$/u,
   /^extension\/dist\/(extension|shared)\/$/u,
   /^extension\/dist\/(extension|shared)\/(?![vV][eE][nN][dD][oO][rR](?:\/|$))(?!.*\/[vV][eE][nN][dD][oO][rR](?:\/|$)).+\.js$/u,
-  /^extension\/dist\/extension\/vendor\/$/u,
-  /^extension\/dist\/extension\/vendor\/js-yaml\.js$/u,
   /^extension\/media\/$/u,
   /^extension\/media\/(action-icon-(?:dark|light)\.svg|activity-icon\.svg|codicon\.ttf|icon(?:-(?:128|256))?\.png|icon\.svg|codePreview\.js|notebookRenderer\.js|protocolLimits\.generated\.js|webview\.(css|js))$/u,
   /^extension\/python\/$/u,
@@ -69,7 +65,6 @@ const requiredVsixEntriesBeforeR = Object.freeze([
 
 export const requiredVsixEntries = Object.freeze([
   ...requiredVsixEntriesBeforeR,
-  VENDORED_JS_YAML_ENTRY,
   rFrameContractEntry,
   rInteractiveAgentEntry,
   rKernelAgentEntry,
@@ -80,20 +75,14 @@ export const requiredVsixEntries = Object.freeze([
 
 export function requiredVsixEntriesForRelease({
   requireRFrameContract = true,
-  requireRWindowsJobSupervisor = true,
-  requireVendoredJsYaml = true
+  requireRWindowsJobSupervisor = true
 } = {}) {
-  if (
-    typeof requireRFrameContract !== "boolean" ||
-    typeof requireRWindowsJobSupervisor !== "boolean" ||
-    typeof requireVendoredJsYaml !== "boolean"
-  ) {
-    throw new TypeError("VSIX R frame-contract, Windows supervisor and vendored js-yaml requirements must be boolean.");
+  if (typeof requireRFrameContract !== "boolean" || typeof requireRWindowsJobSupervisor !== "boolean") {
+    throw new TypeError("VSIX R frame-contract and Windows supervisor requirements must be boolean.");
   }
-  if (requireRFrameContract && requireRWindowsJobSupervisor && requireVendoredJsYaml) return requiredVsixEntries;
+  if (requireRFrameContract && requireRWindowsJobSupervisor) return requiredVsixEntries;
   return Object.freeze([
     ...requiredVsixEntriesBeforeR,
-    ...(requireVendoredJsYaml ? [VENDORED_JS_YAML_ENTRY] : []),
     ...(requireRFrameContract
       ? [
           rFrameContractEntry,
@@ -166,12 +155,11 @@ function portableVsixEntryIdentity(entry) {
 
 export function inspectVsixEntries(
   entries,
-  { requireRFrameContract = true, requireRWindowsJobSupervisor = true, requireVendoredJsYaml = true } = {}
+  { requireRFrameContract = true, requireRWindowsJobSupervisor = true } = {}
 ) {
   const requiredEntries = requiredVsixEntriesForRelease({
     requireRFrameContract,
-    requireRWindowsJobSupervisor,
-    requireVendoredJsYaml
+    requireRWindowsJobSupervisor
   });
   const seen = new Map();
   const duplicates = [];

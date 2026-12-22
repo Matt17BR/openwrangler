@@ -65,7 +65,6 @@ function sourcePackageJson(root, commit) {
 
 const R_FRAME_CONTRACT_SOURCE = "r/openwrangler_runtime/frame_contract.R";
 const R_WINDOWS_JOB_SUPERVISOR_SOURCE = "r/openwrangler_runtime/windows-job-supervisor.ps1";
-const VENDORED_JS_YAML_MARKER = "scripts/copy-extension-vendor-assets.mjs";
 
 function releaseTreeHasRFrameContract(root, commit) {
   const output = execFileSync("git", ["ls-tree", "-z", "--full-tree", commit, "--", R_FRAME_CONTRACT_SOURCE], {
@@ -107,33 +106,9 @@ function releaseTreeHasRWindowsJobSupervisor(root, commit) {
   return true;
 }
 
-function releaseTreeHasVendoredJsYaml(root, commit) {
-  const output = execFileSync("git", ["ls-tree", "-z", "--full-tree", commit, "--", VENDORED_JS_YAML_MARKER], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 4096,
-    timeout: 10_000,
-    windowsHide: true
-  });
-  if (output.length === 0) return false;
-  const expected = new RegExp(
-    `^100(?:644|755) blob [0-9a-f]{40}\\t${VENDORED_JS_YAML_MARKER.replaceAll(".", "\\.")}\\0$`,
-    "u"
-  );
-  if (!expected.test(output)) {
-    throw new Error("The selected release has an invalid vendored js-yaml source marker.");
-  }
-  return true;
-}
-
 function releaseVersionRequiresRFrameContract(version) {
   const [major, minor] = version.split(".").map(Number);
   return major >= 2 || (major === 1 && minor === 99);
-}
-
-function releaseVersionRequiresVendoredJsYaml(version) {
-  const [major, minor, patch] = version.split(".").map(Number);
-  return major >= 2 || (major === 1 && minor === 99 && patch >= 3);
 }
 
 function releaseSource(packageJson, releaseTag, prerelease) {
@@ -194,7 +169,6 @@ export async function verifyPinnedPreviewReleaseArtifact({
   pinned,
   requireRFrameContract = true,
   requireRWindowsJobSupervisor = true,
-  requireVendoredJsYaml = true,
   releaseTag,
   sourcePackageJson
 }) {
@@ -235,8 +209,7 @@ export async function verifyPinnedPreviewReleaseArtifact({
   }
   const archive = await inspectVsixArchive(candidateAsset.bytes, {
     requireRFrameContract,
-    requireRWindowsJobSupervisor,
-    requireVendoredJsYaml
+    requireRWindowsJobSupervisor
   });
   const packaged = releaseSource(archive.packagedPackageJson, releaseTag, true);
   const preReleaseProblems = inspectVsixPreReleaseMetadata(archive.packagedPackageJson, archive.vsixManifest);
@@ -276,7 +249,6 @@ export async function verifyRegistryReleaseArtifact({
   prerelease,
   requireRFrameContract = true,
   requireRWindowsJobSupervisor = true,
-  requireVendoredJsYaml = true,
   releaseTag,
   sourcePackageJson
 }) {
@@ -296,7 +268,6 @@ export async function verifyRegistryReleaseArtifact({
       releaseTag,
       requireRFrameContract,
       requireRWindowsJobSupervisor,
-      requireVendoredJsYaml,
       sourcePackageJson
     });
   }
@@ -306,7 +277,6 @@ export async function verifyRegistryReleaseArtifact({
     releaseTag,
     requireRFrameContract,
     requireRWindowsJobSupervisor,
-    requireVendoredJsYaml,
     sourceCommit: expectedCommit,
     sourcePackageJson
   });
@@ -340,12 +310,8 @@ export async function verifyRegistryReleaseArtifactFromCheckout({
   const source = releaseSource(packageJson, releaseTag, prerelease);
   const requireRFrameContract = releaseTreeHasRFrameContract(canonicalRoot, tagCommit);
   const requireRWindowsJobSupervisor = releaseTreeHasRWindowsJobSupervisor(canonicalRoot, tagCommit);
-  const requireVendoredJsYaml = releaseTreeHasVendoredJsYaml(canonicalRoot, tagCommit);
   if (releaseVersionRequiresRFrameContract(source.version) && !requireRFrameContract) {
     throw new Error("Open Wrangler 1.99+ and 2.x release sources must include the native R frame contract.");
-  }
-  if (releaseVersionRequiresVendoredJsYaml(source.version) && !requireVendoredJsYaml) {
-    throw new Error("Open Wrangler 1.99.3 and newer release sources must include the vendored js-yaml marker.");
   }
   const receipt = await verifyRegistryReleaseArtifact({
     directory,
@@ -353,11 +319,10 @@ export async function verifyRegistryReleaseArtifactFromCheckout({
     prerelease,
     requireRFrameContract,
     requireRWindowsJobSupervisor,
-    requireVendoredJsYaml,
     releaseTag,
     sourcePackageJson: packageJson
   });
-  return Object.freeze({ ...receipt, requireRFrameContract, requireRWindowsJobSupervisor, requireVendoredJsYaml });
+  return Object.freeze({ ...receipt, requireRFrameContract, requireRWindowsJobSupervisor });
 }
 
 async function runCli() {

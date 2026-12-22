@@ -27,7 +27,6 @@ import {
 } from "./verify-registry-release-artifact.mjs";
 
 const expectedCommit = "a".repeat(40);
-const vendoredJsYaml = readFileSync(new URL("../node_modules/js-yaml/dist/js-yaml.cjs.js", import.meta.url));
 const releaseTag = "v0.3.0";
 const sourceManifest = Object.freeze({
   name: "openwrangler",
@@ -40,7 +39,7 @@ const previewProperty = '<Property Id="Microsoft.VisualStudio.Code.PreRelease" V
 function createVsix(
   packageJson = sourceManifest,
   property = previewProperty,
-  { includeRFrameContract = true, omitRWindowsJobSupervisor = false, omitVendoredJsYaml = false } = {}
+  { includeRFrameContract = true, omitRWindowsJobSupervisor = false } = {}
 ) {
   const zip = new ZipFile();
   const entries = [
@@ -55,7 +54,6 @@ function createVsix(
     ["extension/changelog.md", "# Changelog\n"],
     ["extension/THIRD_PARTY_NOTICES.md", "# Third-party notices\n"],
     ["extension/dist/extension/activate.js", 'const policy = `font-src ${webview.cspSource};`; require("vscode");'],
-    ["extension/dist/extension/vendor/js-yaml.js", vendoredJsYaml],
     ["extension/media/webview.js", "export {};"],
     ["extension/media/webview.css", "@font-face{src:url('./codicon.ttf')}"],
     ["extension/media/codicon.ttf", "font"],
@@ -81,7 +79,6 @@ function createVsix(
   for (const [name, value] of entries.filter(
     ([name]) =>
       (includeRFrameContract || name !== "extension/r/openwrangler_runtime/frame_contract.R") &&
-      (!omitVendoredJsYaml || name !== "extension/dist/extension/vendor/js-yaml.js") &&
       (!omitRWindowsJobSupervisor || name !== "extension/r/openwrangler_runtime/windows-job-supervisor.ps1")
   )) {
     zip.addBuffer(Buffer.from(value), name);
@@ -438,7 +435,6 @@ test("historical verification keeps current automation HEAD separate from the im
   });
   assert.equal(receipt.sourceCommit, taggedCommit);
   assert.equal(receipt.requireRFrameContract, false);
-  assert.equal(receipt.requireVendoredJsYaml, false);
   assert.notEqual(automationCommit, taggedCommit);
 
   await assert.rejects(
@@ -474,7 +470,6 @@ test("binds the supervisor requirement to the release tree, preserving historica
   const manifest = { ...sourceManifest, preview: false, version: "2.5.0" };
   writeFileSync(join(root, "package.json"), `${JSON.stringify(manifest)}\n`);
   writeFileSync(join(runtime, "frame_contract.R"), "frame_contract <- function(x) x\n");
-  writeFileSync(join(root, "scripts", "copy-extension-vendor-assets.mjs"), "export {};\n");
   git("add", ".");
   git("commit", "-m", "historical R release before Windows supervisor");
   const historicalCommit = git("rev-parse", "HEAD");
@@ -499,7 +494,6 @@ test("binds the supervisor requirement to the release tree, preserving historica
   });
   assert.equal(historicalReceipt.requireRFrameContract, true);
   assert.equal(historicalReceipt.requireRWindowsJobSupervisor, false);
-  assert.equal(historicalReceipt.requireVendoredJsYaml, true);
   assert.equal(historicalReceipt.candidateSha256, historical.digest);
 
   const current = await fixture(context, currentManifest, "", currentCommit);
@@ -570,136 +564,5 @@ test("Open Wrangler 2 release sources cannot omit the R frame contract", async (
       root
     }),
     /must include the native R frame contract/u
-  );
-});
-
-test("historical 1.99 releases may contain R without the later vendored js-yaml marker", async (context) => {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "ow-registry-historical-r-no-vendor-")));
-  context.after(() => rmSync(root, { force: true, recursive: true }));
-  const git = (...arguments_) =>
-    execFileSync("git", ["-c", "maintenance.auto=false", ...arguments_], {
-      cwd: root,
-      encoding: "utf8",
-      maxBuffer: 1024 * 1024,
-      timeout: 10_000,
-      windowsHide: true
-    }).trim();
-  const manifest = { ...sourceManifest, version: "1.99.2" };
-  const tag = "v1.99.2";
-  git("init", "--initial-branch=main");
-  git("config", "user.email", "tests@openwrangler.invalid");
-  git("config", "user.name", "Open Wrangler tests");
-  mkdirSync(join(root, "r", "openwrangler_runtime"), { recursive: true });
-  writeFileSync(join(root, "package.json"), `${JSON.stringify(manifest)}\n`);
-  writeFileSync(join(root, "r", "openwrangler_runtime", "frame_contract.R"), "frame_contract <- function(x) x\n");
-  git("add", "package.json", "r/openwrangler_runtime/frame_contract.R");
-  git("commit", "-m", "historical R release without vendor marker");
-  const commit = git("rev-parse", "HEAD");
-  git("tag", tag);
-  const release = await fixture(context, manifest, previewProperty, commit, {}, { omitVendoredJsYaml: true });
-
-  const receipt = await verifyRegistryReleaseArtifactFromCheckout({
-    automationCommit: commit,
-    directory: release.directory,
-    expectedCommit: commit,
-    prerelease: true,
-    releaseTag: tag,
-    root
-  });
-  assert.equal(receipt.requireRFrameContract, true);
-  assert.equal(receipt.requireVendoredJsYaml, false);
-});
-
-async function assertVendoredJsYamlMarkerRequired(context, version) {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "ow-registry-vendor-required-")));
-  context.after(() => rmSync(root, { force: true, recursive: true }));
-  const git = (...arguments_) =>
-    execFileSync("git", ["-c", "maintenance.auto=false", ...arguments_], {
-      cwd: root,
-      encoding: "utf8",
-      maxBuffer: 1024 * 1024,
-      timeout: 10_000,
-      windowsHide: true
-    }).trim();
-  const preview = version.startsWith("1.99.");
-  const manifest = { ...sourceManifest, preview, version };
-  const tag = `v${version}`;
-  git("init", "--initial-branch=main");
-  git("config", "user.email", "tests@openwrangler.invalid");
-  git("config", "user.name", "Open Wrangler tests");
-  mkdirSync(join(root, "r", "openwrangler_runtime"), { recursive: true });
-  writeFileSync(join(root, "package.json"), `${JSON.stringify(manifest)}\n`);
-  writeFileSync(join(root, "r", "openwrangler_runtime", "frame_contract.R"), "frame_contract <- function(x) x\n");
-  git("add", "package.json", "r/openwrangler_runtime/frame_contract.R");
-  git("commit", "-m", "new release without vendor marker");
-  const commit = git("rev-parse", "HEAD");
-  git("tag", tag);
-  const release = await fixture(
-    context,
-    manifest,
-    preview ? previewProperty : "",
-    commit,
-    {},
-    {
-      omitVendoredJsYaml: true
-    }
-  );
-
-  await assert.rejects(
-    verifyRegistryReleaseArtifactFromCheckout({
-      automationCommit: commit,
-      directory: release.directory,
-      expectedCommit: commit,
-      prerelease: preview,
-      releaseTag: tag,
-      root
-    }),
-    /must include the vendored js-yaml marker/u
-  );
-}
-
-test("Open Wrangler 1.99.3 and every future major require the vendored js-yaml marker", async (context) => {
-  for (const version of ["1.99.3", "2.0.0", "3.0.0"]) {
-    await assertVendoredJsYamlMarkerRequired(context, version);
-  }
-});
-
-test("historical registry intake rejects a non-file vendored js-yaml marker", async (context) => {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "ow-registry-invalid-vendor-marker-")));
-  context.after(() => rmSync(root, { force: true, recursive: true }));
-  const git = (...arguments_) =>
-    execFileSync("git", ["-c", "maintenance.auto=false", ...arguments_], {
-      cwd: root,
-      encoding: "utf8",
-      maxBuffer: 1024 * 1024,
-      timeout: 10_000,
-      windowsHide: true
-    }).trim();
-  const manifest = { ...sourceManifest, version: "1.99.2" };
-  const tag = "v1.99.2";
-  git("init", "--initial-branch=main");
-  git("config", "user.email", "tests@openwrangler.invalid");
-  git("config", "user.name", "Open Wrangler tests");
-  mkdirSync(join(root, "r", "openwrangler_runtime"), { recursive: true });
-  mkdirSync(join(root, "scripts"));
-  writeFileSync(join(root, "package.json"), `${JSON.stringify(manifest)}\n`);
-  writeFileSync(join(root, "r", "openwrangler_runtime", "frame_contract.R"), "frame_contract <- function(x) x\n");
-  symlinkSync("../package.json", join(root, "scripts", "copy-extension-vendor-assets.mjs"));
-  git("add", "package.json", "r/openwrangler_runtime/frame_contract.R", "scripts/copy-extension-vendor-assets.mjs");
-  git("commit", "-m", "invalid vendor marker");
-  const commit = git("rev-parse", "HEAD");
-  git("tag", tag);
-  const release = await fixture(context, manifest, previewProperty, commit, {}, { omitVendoredJsYaml: true });
-
-  await assert.rejects(
-    verifyRegistryReleaseArtifactFromCheckout({
-      automationCommit: commit,
-      directory: release.directory,
-      expectedCommit: commit,
-      prerelease: true,
-      releaseTag: tag,
-      root
-    }),
-    /invalid vendored js-yaml source marker/u
   );
 });

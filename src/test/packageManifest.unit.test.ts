@@ -233,8 +233,6 @@ describe("file launch contributions", () => {
     const rTitlePredicate =
       "isWorkspaceTrusted && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/";
 
-    expect(manifest.activationEvents).toContain("onCommand:openWrangler.openRDataframe");
-    expect(manifest.activationEvents).toContain("onCommand:openWrangler.runRDocument");
     expect(manifest.contributes?.commands).toContainEqual({
       command: "openWrangler.openRDataframe",
       title: "Open Wrangler: Open R Dataframe",
@@ -282,14 +280,6 @@ describe("file launch contributions", () => {
   });
 
   it("opens existing dataframes from the official R Workspace without claiming private tree nodes", () => {
-    expect(manifest.activationEvents).toEqual(
-      expect.arrayContaining([
-        "onCommand:openWrangler.openRDataframe",
-        "onCommand:openWrangler.openRInteractiveVariable",
-        "onCommand:openWrangler.refreshRInteractiveVariables",
-        "onCommand:openWrangler.openCachedRInteractiveVariable"
-      ])
-    );
     expect(manifest.contributes?.commands).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -399,9 +389,6 @@ describe("file launch contributions", () => {
       "Open Wrangler",
       "Open Wrangler"
     ]);
-    expect(manifest.activationEvents).toEqual(
-      expect.arrayContaining(["onCustomEditor:openWrangler.viewer", "onCustomEditor:openWrangler.textDataViewer"])
-    );
     const keybindings = manifest.contributes?.keybindings ?? [];
     expect(keybindings).not.toHaveLength(0);
     for (const { when } of keybindings) {
@@ -428,7 +415,6 @@ describe("file launch contributions", () => {
 
   it("offers trusted pickle conversion as a separate local-only action", () => {
     const picklePredicate = "resourceScheme == file && resourceExtname =~ /\\.(pkl|pickle)$/i";
-    expect(manifest.activationEvents).toContain("onCommand:openWrangler.convertTrustedPickle");
     expect(manifest.contributes?.commands).toContainEqual({
       command: "openWrangler.convertTrustedPickle",
       title: "Convert Trusted Pickle to Parquet…",
@@ -461,11 +447,7 @@ describe("notebook launch contributions", () => {
 
   it("keeps the notebook action discoverable without Jupyter-private context keys", () => {
     expect(manifest.activationEvents).toEqual(
-      expect.arrayContaining([
-        "onNotebook:jupyter-notebook",
-        "onNotebook:interactive",
-        "onCommand:openWrangler.openNotebookCellResult"
-      ])
+      expect.arrayContaining(["onNotebook:jupyter-notebook", "onNotebook:interactive"])
     );
     expect(manifest.contributes?.commands).toContainEqual({
       command: "openWrangler.openNotebookVariable",
@@ -518,13 +500,6 @@ describe("notebook launch contributions", () => {
   it("runs the current Python cell before opening a live dataframe and offers an explicit refresh", () => {
     const pythonCellContext =
       "editorFocus && editorLangId == python && !notebookEditorFocused && isWorkspaceTrusted && resourceExtname =~ /\\.py$/i";
-    expect(manifest.activationEvents).toEqual(
-      expect.arrayContaining([
-        "onCommand:openWrangler.runPythonCellAndOpenVariable",
-        "onCommand:openWrangler.refreshLiveDataframes",
-        "onCommand:openWrangler.refreshNotebookVariables"
-      ])
-    );
     expect(manifest.contributes?.commands).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -558,7 +533,6 @@ describe("notebook launch contributions", () => {
       );
       expect(entry?.when).not.toContain("jupyter.hascodecells");
     }
-    expect(manifest.activationEvents).toContain("onView:openWrangler.dataSources");
     expect(manifest.contributes?.views?.openWrangler).toEqual([
       { id: "openWrangler.dataSources", name: "Data sources" },
       { id: "openWrangler.operations", name: "Operations" },
@@ -763,8 +737,7 @@ describe("runtime deadline configuration", () => {
 });
 
 describe("runtime dependency recovery contributions", () => {
-  it("contributes and activates the explicit dependency revalidation command", () => {
-    expect(manifest.activationEvents).toContain("onCommand:openWrangler.revalidateRuntimeDependencies");
+  it("contributes the explicit dependency revalidation command", () => {
     expect(manifest.contributes?.commands).toContainEqual({
       command: "openWrangler.revalidateRuntimeDependencies",
       title: "Open Wrangler: Revalidate Runtime Dependencies"

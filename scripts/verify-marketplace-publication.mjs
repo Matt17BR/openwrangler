@@ -434,7 +434,6 @@ export async function verifyMarketplacePublication({
   prerelease,
   requireRFrameContract = true,
   requireRWindowsJobSupervisor = true,
-  requireVendoredJsYaml = true,
   sleep = delay,
   version
 }) {
@@ -460,8 +459,7 @@ export async function verifyMarketplacePublication({
   }
   const canonicalArchive = await inspectVsixArchive(candidate.bytes, {
     requireRFrameContract,
-    requireRWindowsJobSupervisor,
-    requireVendoredJsYaml
+    requireRWindowsJobSupervisor
   });
   const candidateIconSize = new Map(canonicalArchive.entrySizes).get("extension/media/icon.png");
   const candidateIconSha256 = new Map(canonicalArchive.entryDigests).get("extension/media/icon.png");
@@ -502,8 +500,7 @@ export async function verifyMarketplacePublication({
       });
       const publishedArchive = await inspectVsixArchive(publishedBytes, {
         requireRFrameContract,
-        requireRWindowsJobSupervisor,
-        requireVendoredJsYaml
+        requireRWindowsJobSupervisor
       });
       assertSameVsixSemantics(canonicalArchive, publishedArchive);
       const finalCandidate = readBoundedVsixFileSnapshot(candidatePath, { requireOwner: true });
@@ -565,7 +562,6 @@ async function runCli() {
     prerelease: canonical.prerelease,
     requireRFrameContract: canonical.requireRFrameContract,
     requireRWindowsJobSupervisor: canonical.requireRWindowsJobSupervisor,
-    requireVendoredJsYaml: canonical.requireVendoredJsYaml,
     version: canonical.version
   };
   if (probeExisting) {

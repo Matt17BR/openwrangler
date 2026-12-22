@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -14,7 +14,6 @@ import {
 } from "./verify-marketplace-publication.mjs";
 
 const version = "1.0.2";
-const vendoredJsYaml = readFileSync(new URL("../node_modules/js-yaml/dist/js-yaml.cjs.js", import.meta.url));
 const packageJson = Object.freeze({
   name: "openwrangler",
   displayName: "Open Wrangler",
@@ -66,7 +65,6 @@ function releaseEntries(
     ["extension/changelog.md", "# Changelog\n"],
     ["extension/THIRD_PARTY_NOTICES.md", "# Third-party notices\n"],
     ["extension/dist/extension/activate.js", 'const policy = `font-src ${webview.cspSource};`; require("vscode");'],
-    ["extension/dist/extension/vendor/js-yaml.js", vendoredJsYaml],
     ["extension/media/webview.js", "export {};"],
     ["extension/media/webview.css", "@font-face{src:url('./codicon.ttf')}"],
     ["extension/media/codicon.ttf", "font"],
@@ -91,7 +89,6 @@ function releaseEntries(
   ]);
   if (!includeRFrameContract) {
     entries.delete("extension/r/openwrangler_runtime/frame_contract.R");
-    entries.delete("extension/dist/extension/vendor/js-yaml.js");
   }
   if (!includeRWindowsJobSupervisor) entries.delete("extension/r/openwrangler_runtime/windows-job-supervisor.ps1");
   return entries;
@@ -209,7 +206,7 @@ for (const scenario of [
   {
     name: "without the later R runtime",
     entries: { includeRFrameContract: false, includeRWindowsJobSupervisor: false },
-    requirements: { requireRFrameContract: false, requireRWindowsJobSupervisor: false, requireVendoredJsYaml: false }
+    requirements: { requireRFrameContract: false, requireRWindowsJobSupervisor: false }
   },
   {
     name: "with R but without the later Windows supervisor",

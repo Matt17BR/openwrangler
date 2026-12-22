@@ -1,11 +1,9 @@
 export const allowedVsixEntryPatterns: readonly RegExp[];
 export const requiredVsixEntries: readonly string[];
-export const VENDORED_JS_YAML_ENTRY: "extension/dist/extension/vendor/js-yaml.js";
 export function requiredVsixEntriesForRelease(
   options?: Readonly<{
     requireRFrameContract?: boolean;
     requireRWindowsJobSupervisor?: boolean;
-    requireVendoredJsYaml?: boolean;
   }>
 ): readonly string[];
 export const packagedSourceDocumentEntries: readonly Readonly<{ source: string; archive: string }>[];
@@ -14,7 +12,6 @@ export function inspectVsixEntries(
   options?: Readonly<{
     requireRFrameContract?: boolean;
     requireRWindowsJobSupervisor?: boolean;
-    requireVendoredJsYaml?: boolean;
   }>
 ): {
   forbidden: string[];

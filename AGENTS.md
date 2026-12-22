@@ -35,6 +35,7 @@ Keep behavior in its owning layer. Change shared contracts explicitly and regene
 
 ## Engineering Taste
 
+- **Decision hygiene:** Classify constraints before choosing: hard constraint (correctness, safety, user requirement), reversible choice, or convention/habit. Never use repo precedent ("matches existing", "already working", "less churn") as a merits argument; list it only as a separate concrete migration cost after comparing 3+ options (including removing or replacing the incumbent) against requirements. Reopen a choice whenever the user has a hunch, a tool needs 2+ workarounds, or you catch yourself arguing from consistency.
 - **Codebase over prose:** Prefer types, assertions, linters, and focused tests over long markdown instructions. Do not append bugfix diaries to architecture docs.
 - **Minimal, verified diffs:** Fix root causes in the owning layer. Measure performance-sensitive changes empirically on representative inputs before keeping them.
 - **Public prose:** Follow `docs/writing-style.md` (concise maintainer voice, no em dashes or en dashes).

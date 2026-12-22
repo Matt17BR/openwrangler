@@ -15,7 +15,7 @@ const options = {
   absWorkingDir: repositoryRoot,
   bundle: true,
   entryPoints: ["src/extension/activate.ts"],
-  external: ["vscode", "./vendor/js-yaml"],
+  external: ["vscode"],
   format: "cjs",
   logLevel: "warning",
   outfile: "dist/extension/activate.js",

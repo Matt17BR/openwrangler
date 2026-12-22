@@ -13,7 +13,7 @@ import {
   load,
   parseEvents,
   type Event
-} from "./vendor/js-yaml";
+} from "js-yaml";
 import {
   closesMarkdownOpaqueContainer,
   openingMarkdownOpaqueContainer,

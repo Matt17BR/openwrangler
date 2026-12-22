@@ -112,10 +112,7 @@ const GENERATED_MEDIA_PACKAGE_FILES = Object.freeze([
   "media/webview.css",
   "media/webview.js"
 ]);
-const GENERATED_EXTENSION_PACKAGE_FILES = Object.freeze([
-  "dist/extension/activate.js",
-  "dist/extension/vendor/js-yaml.js"
-]);
+const GENERATED_EXTENSION_PACKAGE_FILES = Object.freeze(["dist/extension/activate.js"]);
 
 export function parseInstalledPerformanceArguments(arguments_) {
   const options = {

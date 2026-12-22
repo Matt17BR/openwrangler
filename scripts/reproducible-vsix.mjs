@@ -24,9 +24,6 @@ const STORE_COMPRESSION = 0;
 const DEFLATE_COMPRESSION = 8;
 const DOS_EPOCH_DATE = 0x0021;
 const DOS_EPOCH_TIME = 0;
-const ZIP_LOCAL_HEADER_BYTES = 30;
-const ZIP_CENTRAL_HEADER_BYTES = 46;
-const ZIP_END_BYTES = 22;
 
 const crcTable = new Uint32Array(256);
 for (let index = 0; index < crcTable.length; index += 1) {
@@ -116,7 +113,7 @@ function assertCentralEntryMetadata(entry, canonical) {
     entry.versionMadeBy !== CANONICAL_VERSION_MADE_BY ||
     entry.versionNeededToExtract !== CANONICAL_VERSION_NEEDED ||
     entry.generalPurposeBitFlag !== CANONICAL_ZIP_FLAGS ||
-    entry.compressionMethod !== STORE_COMPRESSION ||
+    entry.compressionMethod !== DEFLATE_COMPRESSION ||
     entry.lastModFileDate !== DOS_EPOCH_DATE ||
     entry.lastModFileTime !== DOS_EPOCH_TIME ||
     entry.internalFileAttributes !== 0 ||
@@ -162,7 +159,7 @@ async function assertLocalEntryMetadata(archive, entry, canonical) {
     canonical &&
     (local.versionNeededToExtract !== CANONICAL_VERSION_NEEDED ||
       local.generalPurposeBitFlag !== CANONICAL_ZIP_FLAGS ||
-      local.compressionMethod !== STORE_COMPRESSION ||
+      local.compressionMethod !== DEFLATE_COMPRESSION ||
       local.lastModFileDate !== DOS_EPOCH_DATE ||
       local.lastModFileTime !== DOS_EPOCH_TIME)
   ) {
@@ -268,26 +265,7 @@ function assertInspectionMatchesInventory(inspection, inventory) {
   }
 }
 
-function canonicalArchiveSize(entries) {
-  let localBytes = 0;
-  let centralBytes = 0;
-  for (const entry of entries) {
-    const nameBytes = Buffer.byteLength(entry.name, "utf8");
-    localBytes += ZIP_LOCAL_HEADER_BYTES + nameBytes + entry.size;
-    centralBytes += ZIP_CENTRAL_HEADER_BYTES + nameBytes;
-  }
-  return localBytes + centralBytes + ZIP_END_BYTES;
-}
-
-function assertCanonicalOutputBound(entries) {
-  const predictedBytes = canonicalArchiveSize(entries);
-  if (!Number.isSafeInteger(predictedBytes) || predictedBytes <= 0 || predictedBytes > MAX_VSIX_BYTES) {
-    throw new Error(`Canonical VSIX output must be between 1 and ${MAX_VSIX_BYTES} bytes.`);
-  }
-  return predictedBytes;
-}
-
-function writeCanonicalArchive(entries, predictedBytes) {
+function writeCanonicalArchive(entries) {
   return new Promise((resolveBytes, rejectBytes) => {
     const zip = new ZipFile();
     const chunks = [];
@@ -301,7 +279,7 @@ function writeCanonicalArchive(entries, predictedBytes) {
     zip.outputStream.on("data", (chunk) => {
       size += chunk.length;
       if (size > MAX_VSIX_BYTES) {
-        reject(new Error(`Canonical VSIX output must be no larger than ${MAX_VSIX_BYTES} bytes.`));
+        reject(new Error(`Canonical VSIX output must be between 1 and ${MAX_VSIX_BYTES} bytes.`));
         zip.outputStream.destroy();
         return;
       }
@@ -311,8 +289,8 @@ function writeCanonicalArchive(entries, predictedBytes) {
     zip.outputStream.once("end", () => {
       if (settled) return;
       settled = true;
-      if (size !== predictedBytes) {
-        rejectBytes(new Error("Canonical VSIX output size did not match its deterministic bound."));
+      if (size <= 0 || size > MAX_VSIX_BYTES) {
+        rejectBytes(new Error(`Canonical VSIX output must be between 1 and ${MAX_VSIX_BYTES} bytes.`));
         return;
       }
       resolveBytes(Buffer.concat(chunks, size));
@@ -321,7 +299,7 @@ function writeCanonicalArchive(entries, predictedBytes) {
     const mtime = fixedDosEpoch();
     for (const entry of entries) {
       zip.addBuffer(entry.bytes, entry.name, {
-        compress: false,
+        compress: true,
         forceDosTimestamp: true,
         mode: CANONICAL_REGULAR_MODE,
         mtime
@@ -368,13 +346,6 @@ function inventorySha256(entries) {
   return digest.digest("hex");
 }
 
-function inspectedEntriesForOutputBound(inspection) {
-  const sizes = new Map(inspection.entrySizes);
-  return inspection.archiveEntries
-    .map((name) => Object.freeze({ kind: "file", name, size: sizes.get(name) }))
-    .sort(bytewiseUtf8Compare);
-}
-
 export async function canonicalizeVsixArchive(inputBytes) {
   if (!Buffer.isBuffer(inputBytes) || inputBytes.length === 0 || inputBytes.length > MAX_VSIX_BYTES) {
     throw new Error(`Reproducible VSIX input must be one non-empty Buffer no larger than ${MAX_VSIX_BYTES} bytes.`);
@@ -385,8 +356,6 @@ export async function canonicalizeVsixArchive(inputBytes) {
   const sourceBytes = Buffer.from(inputBytes);
   const sourceSha256 = sha256(sourceBytes);
   const inspection = await inspectVsixArchive(sourceBytes);
-  const boundedEntries = inspectedEntriesForOutputBound(inspection);
-  const predictedBytes = assertCanonicalOutputBound(boundedEntries);
   const source = await readArchiveInventory(sourceBytes);
   assertInspectionMatchesInventory(inspection, source);
 
@@ -395,7 +364,7 @@ export async function canonicalizeVsixArchive(inputBytes) {
     entries: sortedSource,
     totalUncompressedBytes: source.totalUncompressedBytes
   });
-  const canonicalBytes = await writeCanonicalArchive(sortedSource, predictedBytes);
+  const canonicalBytes = await writeCanonicalArchive(sortedSource);
   const canonicalInspection = await inspectVsixArchive(canonicalBytes);
   const canonical = await readArchiveInventory(canonicalBytes, { canonical: true });
   assertInspectionMatchesInventory(canonicalInspection, canonical);
