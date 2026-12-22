@@ -148,36 +148,25 @@ jobs:
           sudo apt-get install --yes --no-install-recommends libx11-dev
           dpkg-query --show --showformat='libx11-dev=${Version}\n' libx11-dev
       - run: npm ci --ignore-scripts
-      - id: r_prepare
-        run: >-
-          node scripts/r-dependency-lock.mjs prepare
-          --lock r/dependencies/native-r-contract/ubuntu-24.04-x86_64-r-4.4.lock.json
-          --rscript "$(command -v Rscript)"
-          --library "$RUNNER_TEMP/openwrangler-r-contract-4.4-scheduled-library"
-          --archives "$RUNNER_TEMP/openwrangler-r-contract-4.4-scheduled-archives"
-          --receipt "$RUNNER_TEMP/openwrangler-r-contract-4.4-scheduled-receipt.json"
-      - id: r_cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Cache R 4.4 contract library
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.r_prepare.outputs.archives }}
-          key: ${{ steps.r_prepare.outputs.cache-key }}
-          fail-on-cache-miss: false
-      - run: >-
-          node scripts/r-dependency-lock.mjs install
-          --lock r/dependencies/native-r-contract/ubuntu-24.04-x86_64-r-4.4.lock.json
-          --rscript "$(command -v Rscript)"
-          --library "${{ steps.r_prepare.outputs.library }}"
-          --archives "${{ steps.r_prepare.outputs.archives }}"
-          --receipt "${{ steps.r_prepare.outputs.receipt }}"
-          --cache-hit "${{ steps.r_cache.outputs.cache-hit == 'true' }}"
-      - if: ${{ steps.r_cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.r_prepare.outputs.archives }}
-          key: ${{ steps.r_prepare.outputs.cache-key }}
+          path: ${{ runner.temp }}/openwrangler-r-contract-4.4-library
+          key: openwrangler-r-contract-ubuntu24-r4.4-2026-08-14
+      - name: Install R 4.4 contract packages from P3M snapshot
+        env:
+          R_LIBS_USER: ${{ runner.temp }}/openwrangler-r-contract-4.4-library
+        run: |
+          mkdir -p "$R_LIBS_USER"
+          Rscript --vanilla -e '
+            pkgs <- c("jsonlite", "tibble", "readr", "dplyr", "data.table", "bit64", "rlang", "arrow", "clock", "nanoparquet", "readxl", "collapse")
+            missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)]
+            if (length(missing)) install.packages(missing, lib = Sys.getenv("R_LIBS_USER"), repos = "https://packagemanager.posit.co/cran/2026-08-14/bin/linux/noble-x86_64/4.4", Ncpus = 2L)
+            stopifnot(all(vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)))
+          '
       - run: npm run test:r-contract
         env:
-          R_LIBS_USER: ${{ steps.r_prepare.outputs.library }}
+          R_LIBS_USER: ${{ runner.temp }}/openwrangler-r-contract-4.4-library
 
   pyspark-native:
     name: Native JVM PySpark contracts (Linux)

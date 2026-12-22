@@ -64,7 +64,6 @@ jobs:
       - name: Dependency locks and licenses
         run: |
           npm run check:remote-jupyter-lock
-          npm run check:r-dependency-lock
           npm run license:check
       - name: Direct script contracts
         run: npm run test:scripts
@@ -186,42 +185,27 @@ jobs:
           dpkg-query --show --showformat='libx11-dev=${Version}\n' libx11-dev
       - run: npm ci --ignore-scripts
         if: ${{ matrix.shard != 'kernel-agent' }}
-      - id: r_prepare
-        name: Prepare R dependencies
-        run: >-
-          node scripts/r-dependency-lock.mjs prepare
-          --lock r/dependencies/native-r-contract/ubuntu-24.04-x86_64-r-4.5.lock.json
-          --rscript "$(command -v Rscript)"
-          --library "$RUNNER_TEMP/openwrangler-r-contract-4.5-library"
-          --archives "$RUNNER_TEMP/openwrangler-r-contract-4.5-archives"
-          --receipt "$RUNNER_TEMP/openwrangler-r-contract-4.5-receipt.json"
-      - id: r_cache
-        name: Restore R package cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Cache R contract library
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.r_prepare.outputs.archives }}
-          key: ${{ steps.r_prepare.outputs.cache-key }}
-          fail-on-cache-miss: false
-      - name: Install R dependencies
-        run: >-
-          node scripts/r-dependency-lock.mjs install
-          --lock r/dependencies/native-r-contract/ubuntu-24.04-x86_64-r-4.5.lock.json
-          --rscript "$(command -v Rscript)"
-          --library "${{ steps.r_prepare.outputs.library }}"
-          --archives "${{ steps.r_prepare.outputs.archives }}"
-          --receipt "${{ steps.r_prepare.outputs.receipt }}"
-          --cache-hit "${{ steps.r_cache.outputs.cache-hit == 'true' }}"
-      - name: Save R package cache
-        if: ${{ steps.r_cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.r_prepare.outputs.archives }}
-          key: ${{ steps.r_prepare.outputs.cache-key }}
+          path: ${{ runner.temp }}/openwrangler-r-contract-4.5-library
+          key: openwrangler-r-contract-ubuntu24-r4.5-2026-08-14
+      - name: Install R contract packages from P3M snapshot
+        env:
+          R_LIBS_USER: ${{ runner.temp }}/openwrangler-r-contract-4.5-library
+        run: |
+          mkdir -p "$R_LIBS_USER"
+          Rscript --vanilla -e '
+            pkgs <- c("jsonlite", "tibble", "readr", "dplyr", "data.table", "bit64", "rlang", "arrow", "clock", "nanoparquet", "readxl", "collapse")
+            missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)]
+            if (length(missing)) install.packages(missing, lib = Sys.getenv("R_LIBS_USER"), repos = "https://packagemanager.posit.co/cran/2026-08-14/bin/linux/noble-x86_64/4.5", Ncpus = 2L)
+            stopifnot(all(vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)))
+          '
       - name: Native R shard
         run: node scripts/run-r-contract-tests.mjs --shard "$R_CONTRACT_SHARD"
         env:
           R_CONTRACT_SHARD: ${{ matrix.shard }}
-          R_LIBS_USER: ${{ steps.r_prepare.outputs.library }}
+          R_LIBS_USER: ${{ runner.temp }}/openwrangler-r-contract-4.5-library
 
   r:
     name: Native R frame, kernel, and transport contracts
