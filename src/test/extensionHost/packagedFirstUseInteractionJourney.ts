@@ -8,7 +8,7 @@ import type { ColumnReference, SessionMetadata } from "../../shared/protocol";
 import { assertExactBytes } from "./acceptanceSourceFixture";
 import { cleanupAcceptanceTemporaryDirectory } from "./acceptanceTemporaryDirectory";
 import { exportCleanedDataThroughWorkbench } from "./cleanedDataExport";
-import { waitForCodePreview } from "./codePreview";
+import { revealCodePreviewText, waitForCodePreview } from "./codePreview";
 import type { TestApi } from "./extensionHostTestApi";
 import {
   PACKAGED_FIRST_USE_ROW_COUNT,
@@ -475,7 +475,7 @@ export function createPackagedFirstUseInteractionJourney(
     recordAcceptanceProgress("platform-smoke:draft-discard");
     await previewUppercaseMarket(app, testing, "market_upper");
     const draftCodePreview = await waitForCodePreview(workbench, "market_upper");
-    const draftCodePreviewText = await draftCodePreview.innerText();
+    const draftCodePreviewText = await revealCodePreviewText(draftCodePreview, "market_upper");
     assert.match(draftCodePreviewText, /import polars as pl/u);
     assert.match(draftCodePreviewText, /market_upper/u);
     const discardedDraft = testing.activeSession();

@@ -955,10 +955,10 @@ export async function run(): Promise<void> {
     "The argument-only Jupyter viewer command must stay out of the Command Palette."
   );
   assert.ok(
-    contributions.menus?.["view/title"]?.some(
+    contributions.menus?.["editor/title"]?.some(
       (item) =>
         item.command === "openWrangler.insertRDocumentCode" &&
-        item.when === "view == openWrangler.codePreview && openWrangler.canInsertRDocumentCode" &&
+        item.when === "resourceScheme == openwrangler-code && openWrangler.canInsertRDocumentCode" &&
         item.group === "navigation@12"
     ),
     "R document sessions must expose generated-code insertion only when their exact source is active."

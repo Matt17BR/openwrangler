@@ -1045,8 +1045,7 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
         `Computed Polars draft row ${index + 1} must be fully inside the captured grid viewport.`
       );
     }
-    await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
-    await codePreview.focus();
+    await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: false });
     await clearReleasedJupyterScreenshotTransientUi(workbench);
     assert.equal(
       testing.activeSession()?.metadata.draftStep?.id,
