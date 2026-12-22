@@ -374,6 +374,19 @@
   text-transform: uppercase;
 }
 
+.draftReviewRule {
+  color: var(--vscode-foreground);
+  flex: 0 1 auto;
+  font-size: var(--ow-font-size-small);
+  max-width: min(520px, 50vw);
+  overflow-wrap: anywhere;
+}
+
+.draftReviewRuleLabel {
+  color: var(--vscode-descriptionForeground);
+  font-weight: 600;
+}
+
 .draftReviewDiff {
   color: var(--vscode-descriptionForeground);
   flex: 0 1 auto;

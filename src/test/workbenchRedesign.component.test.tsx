@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ColumnSummary, LiveGridPage, SessionMetadata } from "../shared/protocol";
+import type { ColumnSummary, DataDiff, LiveGridPage, SessionMetadata } from "../shared/protocol";
 import { SchemaRail, defaultSchemaRailOpen } from "../webviews/SchemaRail";
 import { DraftReviewBanner } from "../webviews/AppBanners";
 import { DataGrid } from "../webviews/grid/DataGrid";
@@ -177,6 +177,59 @@ describe("v2.8 Workbench Redesign (Schema Rail, Floating Dock, Precision Grid, A
     expect(onApply).toHaveBeenCalledTimes(1);
     fireEvent.click(within(dock).getByRole("button", { name: "Discard" }));
     expect(onDiscard).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the inferred by-example rule in the floating dock and alongside ambiguity warnings", () => {
+    const byExampleStep = {
+      id: "step-example",
+      kind: "byExample",
+      params: {
+        sourceColumns: [{ id: "c:0", name: "market" }],
+        newColumn: "region",
+        examples: [
+          { inputs: ["DACH-DE-00482"], output: "DE" },
+          { inputs: ["NORDICS-SE-01940"], output: "SE" }
+        ],
+        program: {
+          kind: "split",
+          input: { kind: "column", column: { id: "c:0", name: "market" } },
+          delimiter: "-",
+          index: 1
+        },
+        candidateCount: 1
+      }
+    } satisfies NonNullable<SessionMetadata["draftStep"]>;
+    const diff: DataDiff = {
+      addedRows: 0,
+      removedRows: 0,
+      addedColumns: ["region"],
+      removedColumns: [],
+      changedCells: 100,
+      cells: [],
+      truncated: false
+    };
+    const props = {
+      draftStep: byExampleStep,
+      diff,
+      visibleRowCount: 100,
+      remainingMissingCells: undefined,
+      disabled: false,
+      projectionStatusId: undefined,
+      projectionActionTitle: undefined,
+      onDiscard: vi.fn(),
+      onApply: vi.fn()
+    };
+    const { rerender } = render(<DraftReviewBanner {...props} draftWarnings={[]} floating />);
+    const dock = screen.getByRole("region", { name: "Draft review" });
+    expect(dock).toHaveClass("draftReviewFloatingDock");
+    expect(within(dock).getByText('split `market` on "-" and take part 2')).toBeVisible();
+
+    const warning = "Ambiguous examples: 2 equally simple programs match. Preview the selected result carefully.";
+    rerender(<DraftReviewBanner {...props} draftWarnings={[warning]} floating />);
+    const banner = screen.getByRole("region", { name: "Draft review" });
+    expect(banner).not.toHaveClass("draftReviewFloatingDock");
+    expect(within(banner).getByText('split `market` on "-" and take part 2')).toBeVisible();
+    expect(within(banner).getByRole("alert")).toHaveTextContent(warning);
   });
 
   it("fits a density contour curve, Linear/Log toggle, and median/mean markers in NumericHistogram", () => {
