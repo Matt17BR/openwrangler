@@ -36,6 +36,15 @@ test("rejects VSIX artifacts and bundles above their size budgets", () => {
   ]);
 });
 
+test("rejects a VSIX missing a budgeted entry", () => {
+  const missingWebview = {
+    extensionHostBundle: "x".repeat(10),
+    notebookRenderer: "x".repeat(10),
+    entrySizes: [["extension/activate.js", 10]]
+  };
+  assert.deepEqual(inspectVsixSizeBudgets(missingWebview, 10), ["media/webview.js is missing from the VSIX archive."]);
+});
+
 test("uses the packaged extension version for installed-editor checks", () => {
   assert.deepEqual(
     packagedOpenWranglerIdentity(

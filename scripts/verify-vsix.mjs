@@ -25,15 +25,20 @@ export const VSIX_SIZE_BUDGETS = Object.freeze({
 
 export function inspectVsixSizeBudgets(payload, archiveBytes) {
   const entrySizes = new Map(payload.entrySizes);
+  const measureBytes = (value) =>
+    typeof value === "string" || Buffer.isBuffer(value) ? Buffer.byteLength(value) : undefined;
   const measured = [
     ["compressed VSIX", archiveBytes, VSIX_SIZE_BUDGETS.archiveBytes],
-    ["extension/activate.js", Buffer.byteLength(payload.extensionHostBundle), VSIX_SIZE_BUDGETS.extensionHostBytes],
+    ["extension/activate.js", measureBytes(payload.extensionHostBundle), VSIX_SIZE_BUDGETS.extensionHostBytes],
     ["media/webview.js", entrySizes.get("extension/media/webview.js"), VSIX_SIZE_BUDGETS.webviewBytes],
-    ["media/notebookRenderer.js", Buffer.byteLength(payload.notebookRenderer), VSIX_SIZE_BUDGETS.notebookRendererBytes]
+    ["media/notebookRenderer.js", measureBytes(payload.notebookRenderer), VSIX_SIZE_BUDGETS.notebookRendererBytes]
   ];
-  return measured
-    .filter(([, bytes, budget]) => bytes > budget)
-    .map(([name, bytes, budget]) => `${name} is ${bytes} bytes, over its ${budget}-byte budget.`);
+  return measured.flatMap(([name, bytes, budget]) => {
+    if (typeof bytes !== "number") {
+      return [`${name} is missing from the VSIX archive.`];
+    }
+    return bytes > budget ? [`${name} is ${bytes} bytes, over its ${budget}-byte budget.`] : [];
+  });
 }
 
 async function main() {
