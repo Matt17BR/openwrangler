@@ -1,10 +1,14 @@
+import { randomUUID } from "node:crypto";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { ColumnSchema, DataBackend, RLibrary, SessionSource } from "../../shared/protocol";
+import { engineLabel } from "../../shared/protocol";
+import { createSavedRecipe, MAX_RECIPE_NAME_CHARACTERS, type SavedRecipe } from "../../shared/recipes";
 import {
   FileBackendUnavailableError,
   type CancellationTokenLike,
   type FilePlanColumnMappingRequest,
+  type FilePlanOpenContext,
   type OpenWranglerBridge
 } from "../dataBridge";
 import { OpenWranglerPanel } from "../webviewPanel";
@@ -14,6 +18,7 @@ import { formatQuickPickName } from "../quickPickName";
 import { confirmedFileConfiguration } from "./confirmedFileConfigurations";
 import { CUSTOM_EDITOR_IDS } from "./customEditorIds";
 import { detectImportOptions } from "./importOptions";
+import { deleteStoredRecipe, loadSavedRecipes, saveStoredRecipe } from "../recipes/recipeStore";
 import { captureSessionSourceProtection, confirmSessionSourceProtection } from "./safeFileExport";
 
 type FileDataBackend = Extract<DataBackend, "polars" | "duckdb" | "pandas" | "r">;
@@ -421,6 +426,160 @@ export const registerFileCommands = (
     })
   );
 
+  const applySelectedRecipe = async (recipe: SavedRecipe): Promise<void> => {
+    if (!vscode.workspace.isTrusted) {
+      await vscode.window.showWarningMessage("Trust this workspace before applying a saved recipe.");
+      return;
+    }
+    const enabledFileTypes = getEnabledFileTypes();
+    if (enabledFileTypes.length === 0) {
+      await vscode.window.showWarningMessage("Enable at least one Open Wrangler file type in Settings.");
+      return;
+    }
+    const files = await vscode.window.showOpenDialog({
+      title: "Apply Recipe",
+      canSelectMany: false,
+      filters: { "Data files": enabledFileTypes }
+    });
+    const selected = files?.[0];
+    if (!selected || disposed || !vscode.workspace.isTrusted) return;
+    if (!(await validateFileTarget(selected))) return;
+    const importOptions = await detectImportOptions(selected);
+    if (disposed || !vscode.workspace.isTrusted) return;
+    const source = fileSource(selected, importOptions);
+    let targetBridge: OpenWranglerBridge | undefined;
+    let captured: FilePlanOpenContext | undefined;
+    let handedOff = false;
+    try {
+      const createRecipePlan = bridge.createRecipePlan;
+      if (!createRecipePlan) {
+        await vscode.window.showErrorMessage("Applying saved recipes is unavailable in this extension host.");
+        return;
+      }
+      const candidate = createRecipePlan.call(bridge, recipe, source, (request, cancellation) =>
+        disposed ? Promise.resolve(undefined) : chooseFilePlanColumnMapping(request, cancellation)
+      );
+      if ("kind" in candidate) {
+        await vscode.window.showInformationMessage(candidate.message);
+        return;
+      }
+      captured = candidate;
+      if (disposed || !captured.isCurrent() || !vscode.workspace.isTrusted) return;
+      if (captured.backend === "r") {
+        if (!createRBridge) throw new Error("Native R file opening is unavailable in this extension host.");
+        targetBridge = await createRBridge(source, captured.createBridge);
+      } else targetBridge = captured.createBridge();
+      if (disposed || !captured.isCurrent() || !vscode.workspace.isTrusted) return;
+      OpenWranglerPanel.create(
+        context,
+        targetBridge,
+        source,
+        captured.backend,
+        captured.backend,
+        "editing",
+        captured.rLibrary
+      );
+      handedOff = true;
+    } catch (error) {
+      if (!disposed) await vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (!handedOff && captured?.backend === "r") targetBridge?.onIdle?.();
+    }
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("openWrangler.saveRecipe", async () => {
+      if (disposed) return;
+      const captured = bridge.captureActiveRecipe?.();
+      if (!captured) {
+        await vscode.window.showInformationMessage("Saving recipes is unavailable in this extension host.");
+        return;
+      }
+      if ("kind" in captured) {
+        await vscode.window.showInformationMessage(captured.message);
+        return;
+      }
+      const name = await vscode.window.showInputBox({
+        title: "Save Plan as Recipe",
+        prompt: "Name this cleaning recipe",
+        placeHolder: "Orders cleanup",
+        ignoreFocusOut: true,
+        validateInput: (value) => {
+          const trimmed = value.trim();
+          if (!trimmed) return "Enter a recipe name.";
+          if (Array.from(trimmed).length > MAX_RECIPE_NAME_CHARACTERS)
+            return `Recipe names can have at most ${MAX_RECIPE_NAME_CHARACTERS} characters.`;
+          return undefined;
+        }
+      });
+      if (name === undefined || disposed) return;
+      const recipe = createSavedRecipe(captured, { id: randomUUID(), name, savedAt: new Date().toISOString() });
+      if (!recipe) {
+        await vscode.window.showWarningMessage(
+          `Enter a recipe name with at most ${MAX_RECIPE_NAME_CHARACTERS} characters.`
+        );
+        return;
+      }
+      const result = await saveStoredRecipe(context.workspaceState, recipe);
+      if (disposed) return;
+      if (result.kind === "failed") {
+        await vscode.window.showWarningMessage(result.message);
+        return;
+      }
+      await vscode.window.showInformationMessage(`Saved recipe “${result.recipe.name}”.`);
+    }),
+    vscode.commands.registerCommand("openWrangler.applyRecipe", async () => {
+      if (disposed) return;
+      if (!vscode.workspace.isTrusted) {
+        await vscode.window.showWarningMessage("Trust this workspace before applying a saved recipe.");
+        return;
+      }
+      const recipes = loadSavedRecipes(context.workspaceState);
+      if (recipes.length === 0) {
+        await vscode.window.showInformationMessage("Save a cleaning plan as a recipe before applying one.");
+        return;
+      }
+      const selected = await vscode.window.showQuickPick(recipeQuickPickItems(recipes), {
+        title: "Apply Recipe",
+        placeHolder: "Choose a saved cleaning recipe",
+        ignoreFocusOut: true
+      });
+      if (!selected || disposed) return;
+      await applySelectedRecipe(selected.recipe);
+    }),
+    vscode.commands.registerCommand("openWrangler.deleteRecipe", async () => {
+      if (disposed) return;
+      const recipes = loadSavedRecipes(context.workspaceState);
+      if (recipes.length === 0) {
+        await vscode.window.showInformationMessage("No saved recipes to delete.");
+        return;
+      }
+      const selected = await vscode.window.showQuickPick(recipeQuickPickItems(recipes), {
+        title: "Delete Recipe",
+        placeHolder: "Choose a saved recipe to delete",
+        ignoreFocusOut: true
+      });
+      if (!selected || disposed) return;
+      const answer = await vscode.window.showWarningMessage(
+        `Delete saved recipe “${selected.recipe.name}”?`,
+        { modal: true },
+        "Delete Recipe"
+      );
+      if (answer !== "Delete Recipe" || disposed) return;
+      const result = await deleteStoredRecipe(context.workspaceState, selected.recipe.id);
+      if (disposed) return;
+      if (result.kind === "failed") {
+        await vscode.window.showWarningMessage(result.message);
+        return;
+      }
+      if (result.kind === "missing") {
+        await vscode.window.showInformationMessage("That recipe is no longer saved.");
+        return;
+      }
+      await vscode.window.showInformationMessage(`Deleted recipe “${result.recipe.name}”.`);
+    })
+  );
+
   context.subscriptions.push(
     vscode.commands.registerCommand("openWrangler.changeImportOptions", async () => {
       if (await OpenWranglerPanel.changeActiveImportOptions()) return;
@@ -475,6 +634,14 @@ export const registerFileCommands = (
     })
   );
 };
+
+const recipeQuickPickItems = (recipes: readonly SavedRecipe[]) =>
+  [...recipes].reverse().map((recipe) => ({
+    label: formatQuickPickName(recipe.name),
+    description: engineLabel(recipe.backend, recipe.rLibrary),
+    detail: `${recipe.steps.length} ${recipe.steps.length === 1 ? "step" : "steps"}`,
+    recipe
+  }));
 
 const fileSource = (uri: vscode.Uri, importOptions?: SessionSource["importOptions"]): SessionSource => ({
   kind: "file",

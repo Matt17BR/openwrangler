@@ -10,6 +10,9 @@
 | `openWrangler.openPath`                       | Open Wrangler: Open File Path                                  |
 | `openWrangler.openDuckDBTable`                | Open DuckDB Table                                              |
 | `openWrangler.openFileWithPlan`               | Open Another File with This Plan                               |
+| `openWrangler.saveRecipe`                     | Open Wrangler: Save Plan as Recipe                             |
+| `openWrangler.applyRecipe`                    | Open Wrangler: Apply Recipe                                    |
+| `openWrangler.deleteRecipe`                   | Open Wrangler: Delete Recipe                                   |
 | `openWrangler.convertTrustedPickle`           | Convert Trusted Pickle to Parquet…                             |
 | `openWrangler.changeImportOptions`            | Open Wrangler: Change Import Options                           |
 | `openWrangler.launchDataViewer`               | Open Wrangler: Launch Selected Notebook Variable               |

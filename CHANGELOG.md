@@ -7,6 +7,7 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 ### Added
 
 - **Open Wrangler: Export Runnable Script** saves a standalone Python or R script from a cleaned file session. Run the script with input and output paths; `.csv` or `.parquet` chooses the output format. Supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel, and the script refuses to overwrite its source.
+- **Open Wrangler: Save Plan as Recipe** stores a confirmed built-in file plan in workspace storage so **Open Wrangler: Apply Recipe** can reuse it on another file through the copied-plan column-matching preview, with **Open Wrangler: Delete Recipe** to remove one. Recipes omit source paths, import options, drafts, and Custom Code, are bounded to 50 recipes and 256 KiB total, and applying requires Workspace Trust.
 - **Transform by Example** now uses an editable examples table with typed input cells for each source column, a Text, Number, or Boolean output selector, per-cell Null toggles, and add, reorder, clear, and remove row controls. For a new step, choose a current page row to fill an example's inputs, then edit the output cell. Preview stays disabled until row counts and cell values are valid.
 - **Transform by Example** draft review now shows the inferred rule in plain language, for example `split \`code\` on "-" and take part 2`, in both the floating draft dock and the warning banner alongside ambiguity messages.
 

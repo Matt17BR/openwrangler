@@ -140,6 +140,25 @@ describe("operation command contributions", () => {
     });
   });
 
+  it("contributes saved recipe commands for the workspace palette", () => {
+    expect(manifest.contributes?.commands).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          command: "openWrangler.saveRecipe",
+          title: "Open Wrangler: Save Plan as Recipe"
+        }),
+        expect.objectContaining({
+          command: "openWrangler.applyRecipe",
+          title: "Open Wrangler: Apply Recipe"
+        }),
+        expect.objectContaining({
+          command: "openWrangler.deleteRecipe",
+          title: "Open Wrangler: Delete Recipe"
+        })
+      ])
+    );
+  });
+
   it("hides step edit and delete actions while plan changes are unavailable", () => {
     expect(manifest.contributes?.menus?.["view/item/context"]).toContainEqual({
       command: "openWrangler.editLatestStep",

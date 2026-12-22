@@ -2607,6 +2607,73 @@ describe("SessionCoordinator file-plan reuse", () => {
     }
   });
 
+  it("explains unavailable recipe capture for missing steps, drafts, and Custom Code", async () => {
+    const fixture = await filePlanFixture();
+    try {
+      const unavailable =
+        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code and notebook plans are not supported.";
+      const target = await fixture.bridge.request(fixture.targetRequest);
+      if (target.kind !== "sessionOpened") throw new Error(JSON.stringify(target));
+      expect(fixture.bridge.captureActiveRecipe!()).toMatchObject({
+        kind: "error",
+        code: "recipe_unavailable",
+        message: unavailable
+      });
+      const window = {
+        offset: 0,
+        limit: target.page.limit,
+        columnOffset: 0,
+        columnLimit: fixture.targetRequest.columnLimit
+      };
+      const draft = { id: "drop", kind: "dropMissingRows" as const, params: {} };
+      const preview = await fixture.bridge.request({
+        kind: "previewStep",
+        sessionId: target.metadata.sessionId,
+        revision: target.metadata.revision,
+        step: draft,
+        ...window
+      });
+      if (preview.kind !== "stepPreview") throw new Error(JSON.stringify(preview));
+      expect(fixture.bridge.captureActiveRecipe!()).toMatchObject({
+        kind: "error",
+        code: "recipe_unavailable",
+        message: unavailable
+      });
+      const applied = await fixture.bridge.request({
+        kind: "applyDraft",
+        sessionId: preview.metadata.sessionId,
+        revision: preview.metadata.revision,
+        ...window
+      });
+      if (applied.kind !== "planUpdated") throw new Error(JSON.stringify(applied));
+      expect(fixture.bridge.captureActiveRecipe!()).toMatchObject({ backend: "polars", steps: [draft] });
+
+      const customDraft = { id: "custom", kind: "customCode" as const, params: { code: "df = df" } };
+      const customPreview = await fixture.bridge.request({
+        kind: "previewStep",
+        sessionId: applied.metadata.sessionId,
+        revision: applied.metadata.revision,
+        step: customDraft,
+        ...window
+      });
+      if (customPreview.kind !== "stepPreview") throw new Error(JSON.stringify(customPreview));
+      const customApplied = await fixture.bridge.request({
+        kind: "applyDraft",
+        sessionId: customPreview.metadata.sessionId,
+        revision: customPreview.metadata.revision,
+        ...window
+      });
+      if (customApplied.kind !== "planUpdated") throw new Error(JSON.stringify(customApplied));
+      expect(fixture.bridge.captureActiveRecipe!()).toMatchObject({
+        kind: "error",
+        code: "recipe_unavailable",
+        message: unavailable
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
   it("rejects recipe capture while a copied plan is pending or the workspace is untrusted", async () => {
     const fixture = await filePlanFixture();
     const trust = Object.getOwnPropertyDescriptor(vscode.workspace, "isTrusted");
