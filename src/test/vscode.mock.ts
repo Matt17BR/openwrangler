@@ -55,11 +55,50 @@ export class CancellationTokenSource {
   }
 }
 
+export const TreeItemCollapsibleState = { None: 0, Collapsed: 1, Expanded: 2 };
+
+export class TreeItem {
+  description?: string;
+  tooltip?: unknown;
+  iconPath?: unknown;
+  contextValue?: string;
+  command?: unknown;
+  constructor(
+    public label: unknown,
+    public collapsibleState: number = TreeItemCollapsibleState.None
+  ) {}
+}
+
+export class ThemeIcon {
+  constructor(
+    public readonly id: string,
+    public readonly color?: unknown
+  ) {}
+}
+
+const noopDisposable = (): { dispose(): void } => ({ dispose: () => undefined });
+
 export const window = {
+  terminals: [] as unknown[],
+  activeTerminal: undefined as unknown,
+  visibleNotebookEditors: [] as unknown[],
+  activeNotebookEditor: undefined as unknown,
+  activeTextEditor: undefined as unknown,
   createTerminal: (_options: unknown): unknown => {
     throw new Error("This test has not supplied a terminal.");
   },
-  onDidCloseTerminal: (_listener: Listener<unknown>): { dispose(): void } => ({ dispose: () => undefined }),
+  onDidOpenTerminal: (_listener: Listener<unknown>): { dispose(): void } => noopDisposable(),
+  onDidCloseTerminal: (_listener: Listener<unknown>): { dispose(): void } => noopDisposable(),
+  onDidChangeActiveTerminal: (_listener: Listener<unknown>): { dispose(): void } => noopDisposable(),
+  onDidChangeVisibleNotebookEditors: (_listener: Listener<unknown>): { dispose(): void } => noopDisposable(),
+  onDidChangeActiveNotebookEditor: (_listener: Listener<unknown>): { dispose(): void } => noopDisposable(),
+  onDidChangeActiveTextEditor: (_listener: Listener<unknown>): { dispose(): void } => noopDisposable(),
+  registerCustomEditorProvider: (_viewType: string, _provider: unknown, _options?: unknown) => noopDisposable(),
+  createTreeView: (_viewId: string, _options?: unknown) => ({
+    visible: false,
+    onDidChangeVisibility: (_listener: Listener<unknown>) => noopDisposable(),
+    dispose: () => undefined
+  }),
   createOutputChannel: () => ({
     append: () => undefined,
     appendLine: () => undefined,
@@ -82,8 +121,18 @@ export const ProgressLocation = {
 
 export const workspace = {
   isTrusted: true,
+  notebookDocuments: [] as unknown[],
+  textDocuments: [] as unknown[],
   getConfiguration: () => ({ get: <T>(_key: string, fallback: T): T => fallback }),
   getWorkspaceFolder: (_uri: unknown): undefined => undefined,
+  onDidOpenNotebookDocument: (_listener: Listener<unknown>) => noopDisposable(),
+  onDidCloseNotebookDocument: (_listener: Listener<unknown>) => noopDisposable(),
+  onDidChangeNotebookDocument: (_listener: Listener<unknown>) => noopDisposable(),
+  onDidSaveNotebookDocument: (_listener: Listener<unknown>) => noopDisposable(),
+  onDidCloseTextDocument: (_listener: Listener<unknown>) => noopDisposable(),
+  onDidChangeTextDocument: (_listener: Listener<unknown>) => noopDisposable(),
+  onDidGrantWorkspaceTrust: (_listener: Listener<unknown>) => noopDisposable(),
+  registerTextDocumentContentProvider: (_scheme: string, _provider: unknown) => noopDisposable(),
   onDidChangeConfiguration(listener: (event: { affectsConfiguration(section: string): boolean }) => unknown): {
     dispose(): void;
   } {
@@ -96,16 +145,31 @@ export const workspace = {
   }
 };
 
+export const notebooks = {
+  createRendererMessaging: (_rendererId: string) => ({
+    onDidReceiveMessage: (_listener: Listener<unknown>) => noopDisposable(),
+    postMessage: async () => true
+  }),
+  registerNotebookCellStatusBarItemProvider: (_notebookType: string, _provider: unknown) => noopDisposable()
+};
+
+export const languages = {
+  registerCodeLensProvider: (_selector: unknown, _provider: unknown) => noopDisposable()
+};
+
 export const extensions = {
-  getExtension: (_id: string): undefined => undefined
+  getExtension: (_id: string): undefined => undefined,
+  onDidChange: (_listener: Listener<unknown>) => noopDisposable()
 };
 
 export const env = {
-  appName: "Visual Studio Code"
+  appName: "Visual Studio Code",
+  openExternal: async () => true
 };
 
 export const commands = {
-  executeCommand: async (): Promise<undefined> => undefined
+  executeCommand: async (): Promise<undefined> => undefined,
+  registerCommand: (_command: string, _callback: unknown) => noopDisposable()
 };
 
 const windowsFilePathPattern = /^(?:[A-Za-z]:[\\/]|[\\/]{2})/u;
