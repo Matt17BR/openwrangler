@@ -51,8 +51,9 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
 - **Combine files:** add columns from another CSV, TSV, Parquet or JSON Lines file by matching keys with **Look up
   columns**.
 
-**Transform by Example** learns a rule from your input and output examples, previews it on other rows, and shows the
-inferred rule and any ambiguity warning in Draft review. **Custom
+**Transform by Example** learns a rule from your input and output examples. Enter examples in a table, with inputs
+typed from each source column and a Text, Number, or Boolean output selector, and use Null when a value is missing.
+Preview applies the rule to other rows and Draft review shows the inferred rule and any ambiguity warning. **Custom
 Code** runs your own code in the dataframe's engine. Operations and fill methods vary by engine and column type; see
 the [operation support guide](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#cleaning-operations).
 
