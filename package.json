@@ -98,7 +98,7 @@
     "watch:webview:main": "vite build --watch --mode production",
     "watch:webview:renderer": "vite build --watch --mode notebook-renderer",
     "test": "npm run test:scripts && npm run test:ts && npm run test:python",
-    "test:scripts": "node --test --test-concurrency=4 scripts/acquisition.test.mjs scripts/check-licenses.test.mjs scripts/ci-docs-only.test.mjs scripts/create-canonical-release-artifact.test.mjs scripts/daily-preview-artifact.test.mjs scripts/download-canonical-github-release.test.mjs scripts/editor-acceptance-artifact.test.mjs scripts/editor-acceptance-evidence.test.mjs scripts/installed-performance-report.test.mjs scripts/marketplace-identity-profile.test.mjs scripts/package-current-channel.test.mjs scripts/packaged-python-jupyter.test.mjs scripts/packaged-r-jupyter.test.mjs scripts/prepare-stable-candidate-tag.test.mjs scripts/publish-github-stable-release.test.mjs scripts/push-stable-release-tag.test.mjs scripts/r-dependency-lock.test.mjs scripts/registry-release-source.test.mjs scripts/remote-jupyter-acceptance.test.mjs scripts/reproducible-vsix.test.mjs scripts/run-r-contract-tests.test.mjs scripts/verify-canonical-release-artifact.test.mjs scripts/verify-marketplace-publication.test.mjs scripts/verify-open-vsx-release.test.mjs scripts/verify-registry-release-artifact.test.mjs scripts/vsix-archive.test.mjs",
+    "test:scripts": "node --test --test-concurrency=4 scripts/acquisition.test.mjs scripts/check-licenses.test.mjs scripts/ci-docs-only.test.mjs scripts/editor-acceptance-artifact.test.mjs scripts/editor-acceptance-evidence.test.mjs scripts/installed-performance-report.test.mjs scripts/packaged-python-jupyter.test.mjs scripts/packaged-r-jupyter.test.mjs scripts/r-dependency-lock.test.mjs scripts/release-pipeline.test.mjs scripts/remote-jupyter-acceptance.test.mjs scripts/reproducible-vsix.test.mjs scripts/run-r-contract-tests.test.mjs scripts/vsix-archive.test.mjs",
     "test:ts": "vitest run",
     "test:r-contract": "node scripts/run-r-contract-tests.mjs",
     "test:r-contract:frame-catalog-and-transport": "node scripts/run-r-contract-tests.mjs --shard frame-catalog-and-transport",
@@ -119,9 +119,9 @@
     "benchmark:pyspark-profile": "node scripts/run-python.mjs python/benchmarks/pyspark_profile.py",
     "benchmark:installed": "node scripts/run-installed-performance.mjs",
     "package": "npm run package:run --",
-    "package:dev": "npm run clean && npm run build && node scripts/package-current-channel.mjs --out openwrangler-dev.vsix",
-    "package:run": "npm run clean && npm run build && node scripts/package-current-channel.mjs",
-    "package:prepared": "node scripts/package-current-channel.mjs",
+    "package:dev": "npm run clean && npm run build && node scripts/package-vsix.mjs --out openwrangler-dev.vsix",
+    "package:run": "npm run clean && npm run build && node scripts/package-vsix.mjs",
+    "package:prepared": "node scripts/package-vsix.mjs",
     "verify:vsix": "node scripts/verify-vsix.mjs"
   },
   "activationEvents": [
