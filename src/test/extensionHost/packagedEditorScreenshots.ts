@@ -1220,7 +1220,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       );
     } finally {
       await workbench.setViewportSize(PACKAGED_PRODUCT_VIEWPORT);
-      await vscode.commands.executeCommand("openWrangler.codePreview.focus");
+      await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
       await waitForCodePreview(workbench, "projected_revenue");
       await arrangePackagedProductSidebar(workbench, "workflow");
     }
@@ -1675,7 +1675,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         30_000,
         "the exact latest applied-step inspection"
       );
-      await vscode.commands.executeCommand("openWrangler.codePreview.focus");
+      await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
       const inspectedCode = await waitForCodePreview(workbench, "projected_revenue");
       const inspectedScope = inspectedCode.locator("xpath=ancestor::*[@id='root']").locator("[data-code-scope]");
       await inspectedScope.waitFor({ state: "visible", timeout: 10_000 });
@@ -1723,7 +1723,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         );
       }
       await workbench.setViewportSize(PACKAGED_PRODUCT_VIEWPORT);
-      await vscode.commands.executeCommand("openWrangler.codePreview.focus");
+      await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
       await waitForCodePreview(workbench, "projected_revenue");
       await arrangePackagedProductSidebar(workbench, "workflow");
       assert.equal(await codePreview.isVisible(), true, "Applied-step capture must restore the generated code panel.");

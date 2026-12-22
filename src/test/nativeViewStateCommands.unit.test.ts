@@ -16,8 +16,7 @@ import {
   snapshot,
   snapshotWithDraft,
   treeChildren,
-  treeLeaves,
-  uncancelledViewToken
+  treeLeaves
 } from "./nativeViews.testFixtures";
 
 describe("native state and presentation commands", () => {
@@ -87,7 +86,7 @@ describe("native state and presentation commands", () => {
 
       expect(nativeMocks.commands.size).toBe(0);
       expect(nativeMocks.treeDataProviders.size).toBe(0);
-      expect(nativeMocks.webviewViewProviders.size).toBe(0);
+      expect(nativeMocks.textDocumentContentProviders.size).toBe(0);
       expect(nativeMocks.activeRegistrations.size).toBe(0);
       expect(nativeMocks.coordinatorListeners.size).toBe(0);
       expect(nativeMocks.registrationDisposals[0]).toBe("command:openWrangler.internal.exportSessionData");
@@ -184,7 +183,7 @@ describe("native state and presentation commands", () => {
 
     expect(nativeMocks.commands.size).toBe(0);
     expect(nativeMocks.treeDataProviders.size).toBe(0);
-    expect(nativeMocks.webviewViewProviders.size).toBe(0);
+    expect(nativeMocks.textDocumentContentProviders.size).toBe(0);
     expect(nativeMocks.coordinatorListeners.size).toBe(0);
   });
 
@@ -260,52 +259,23 @@ describe("native state and presentation commands", () => {
     }
   });
 
-  it("uses a 128-bit nonce in the native Code Preview CSP and script", () => {
-    register(noDraftSnapshot());
-    const provider = nativeMocks.webviewViewProviders.get("openWrangler.codePreview");
-    if (!provider) throw new Error("Expected the Code Preview provider to be registered.");
-    const webview = {
-      html: "",
-      options: {},
-      cspSource: "test-csp",
-      asWebviewUri: (uri: unknown) => uri,
-      postMessage: vi.fn(async () => true),
-      onDidReceiveMessage: () => ({ dispose: () => undefined })
-    };
-
-    provider.resolveWebviewView({ description: undefined, webview }, { state: undefined }, uncancelledViewToken);
-
-    const script = webview.html.match(/<script type="module" nonce="([0-9a-f]{32})" src="([^"]+)"><\/script>/u);
-    expect(script).not.toBeNull();
-    expect(webview.html).toContain(`font-src test-csp; script-src 'nonce-${script?.[1]}' test-csp`);
-    expect(script?.[2]).toBe("file:///tmp/openwrangler/media/codePreview.js");
-  });
-
-  it("keeps generated-code actions available when Code Preview resolution is cancelled", async () => {
+  it("provides native read-only document content for Python and R sessions", async () => {
     const active = noDraftSnapshot();
-    register(active);
-    await expect(command("openWrangler.copyCode")()).resolves.toBe(active.code);
-    const provider = nativeMocks.webviewViewProviders.get("openWrangler.codePreview");
-    if (!provider) throw new Error("Expected the Code Preview provider to be registered.");
-    const abandoned = {
-      webview: {
-        set options(_value: unknown) {
-          throw new Error("Webview is disposed");
-        }
-      },
-      onDidDispose: vi.fn(() => ({ dispose: () => undefined }))
-    };
+    const registered = register(active);
+    const provider = nativeMocks.textDocumentContentProviders.get("openwrangler-code");
+    if (!provider) throw new Error("Expected the Code Preview document provider to be registered.");
 
-    expect(() =>
-      provider.resolveWebviewView(
-        abandoned,
-        { state: undefined },
-        { ...uncancelledViewToken, isCancellationRequested: true }
-      )
-    ).not.toThrow();
-
-    expect(abandoned.onDidDispose).not.toHaveBeenCalled();
+    expect(provider.provideTextDocumentContent({ toString: () => "openwrangler-code:/Generated Code.py" })).toBe(
+      active.code
+    );
     await expect(command("openWrangler.copyCode")()).resolves.toBe(active.code);
+
+    const updated = { ...active, code: "def clean_data(df):\n    return df.head(5)\n" };
+    registered.setActiveSession(updated);
+    expect(provider.provideTextDocumentContent({ toString: () => "openwrangler-code:/Generated Code.py" })).toBe(
+      updated.code
+    );
+    await expect(command("openWrangler.copyCode")()).resolves.toBe(updated.code);
   });
 
   it("offers a file entry point before a dataframe is open", () => {
@@ -1613,69 +1583,12 @@ describe("native state and presentation commands", () => {
     ]);
     expect(treeChildren("openWrangler.cleaningSteps").map(nodePresentation)).toEqual([["Current view", "Selected"]]);
 
-    const provider = nativeMocks.webviewViewProviders.get("openWrangler.codePreview");
-    if (!provider) throw new Error("Expected the Code Preview provider to be registered.");
-    const posted: unknown[] = [];
-    let receive: ((message: unknown) => void) | undefined;
-    const codePreviewView = {
-      description: undefined as string | undefined,
-      webview: {
-        options: {},
-        cspSource: "test-csp",
-        asWebviewUri: (uri: unknown) => uri,
-        postMessage: vi.fn(async (message: unknown) => {
-          posted.push(message);
-          return true;
-        }),
-        onDidReceiveMessage: (listener: (message: unknown) => void) => {
-          receive = listener;
-          return { dispose: () => undefined };
-        }
-      }
-    };
-    provider.resolveWebviewView(codePreviewView, { state: undefined }, uncancelledViewToken);
+    const provider = nativeMocks.textDocumentContentProviders.get("openwrangler-code");
+    if (!provider) throw new Error("Expected the Code Preview document provider to be registered.");
+    const previewText = () =>
+      provider.provideTextDocumentContent({ toString: () => "openwrangler-code:/Generated Code.py" });
 
-    receive?.({ kind: "ready" });
-    expect(posted.at(-1)).toEqual({
-      kind: "codePreview",
-      inspection: null,
-      bufferId: expect.any(String),
-      bufferVersion: 0,
-      bufferInvalid: false,
-      code: expect.stringMatching(/Read-only saved notebook snapshot/u),
-      editable: false,
-      runtimeIdentity: {
-        runtimeLanguage: "python",
-        dataframeFlavor: "polars",
-        codeDialect: "python.polars"
-      }
-    });
-    expect(codePreviewView.description).toBe("Python");
-    expect(posted.at(-1)).toMatchObject({ inspection: null });
-    const readOnlyBufferId = (posted.at(-1) as { bufferId: string }).bufferId;
-
-    receive?.({
-      kind: "codeChanged",
-      bufferId: readOnlyBufferId,
-      baseVersion: 0,
-      bufferVersion: 1,
-      changes: [{ from: 0, to: 0, insert: "raise RuntimeError('should be ignored')" }]
-    });
-    receive?.({ kind: "ready" });
-    expect(posted.at(-1)).toEqual({
-      kind: "codePreview",
-      inspection: null,
-      bufferId: readOnlyBufferId,
-      bufferVersion: 0,
-      bufferInvalid: false,
-      code: expect.stringMatching(/Read-only saved notebook snapshot/u),
-      editable: false,
-      runtimeIdentity: {
-        runtimeLanguage: "python",
-        dataframeFlavor: "polars",
-        codeDialect: "python.polars"
-      }
-    });
+    expect(previewText()).toMatch(/Read-only saved notebook snapshot/u);
 
     const freshFile = snapshot({
       mode: "editing",
@@ -1689,11 +1602,9 @@ describe("native state and presentation commands", () => {
     });
     freshFile.code = "";
     registered.setActiveSession(freshFile);
-    expect(posted.at(-1)).toMatchObject({
-      code: "# sales\n# north\n# part.csv\n# Add or select a cleaning step to preview generated code.",
-      editable: false,
-      bufferInvalid: false
-    });
+    expect(previewText()).toBe(
+      "# sales\n# north\n# part.csv\n# Add or select a cleaning step to preview generated code."
+    );
     await expect(command("openWrangler.copyCode")()).resolves.toBe(false);
     expect(nativeMocks.showInformationMessage).toHaveBeenCalledWith(
       "Add a cleaning step before copying generated code."
@@ -1705,227 +1616,17 @@ describe("native state and presentation commands", () => {
     editable.code = "def clean_data(df):\n    return df.dropna(how='all').head(10)\n";
     registered.setActiveSession(editable);
     expect(treeLeaves("openWrangler.operations").every((node) => node.command !== undefined)).toBe(true);
-    expect(posted.at(-1)).toEqual({
-      kind: "codePreview",
-      inspection: null,
-      bufferId: expect.any(String),
-      bufferVersion: 0,
-      bufferInvalid: false,
-      code: editable.code,
-      editable: true,
-      runtimeIdentity: {
-        runtimeLanguage: "python",
-        dataframeFlavor: "pandas",
-        codeDialect: "python.pandas"
-      }
-    });
-    expect(codePreviewView.description).toBe("Python");
-    expect(posted.at(-1)).toMatchObject({ inspection: null });
-    const pendingInspection = { ...editable, stepInspectionActive: true };
-    registered.setActiveSession(pendingInspection);
-    expect(codePreviewView.description).toBe("Python");
-    expect(posted.at(-1)).toMatchObject({ inspection: null });
-    expect(posted.at(-1)).toMatchObject({ code: editable.code });
-    const inspection = stepInspectionResponse(
-      {
-        kind: "inspectStep",
-        sessionId: editable.sessionId,
-        revision: editable.metadata.revision,
-        stepId: appliedStep.id,
-        offset: 0,
-        limit: 20,
-        columnOffset: 0,
-        columnLimit: 16
-      },
-      0,
-      "def clean_data(df):\n    return df.dropna(how='all')\n"
-    );
-    const inspected = { ...pendingInspection, code: inspection.code, stepInspection: inspection };
-    registered.setActiveSession(inspected);
-    expect(posted.at(-1)).toMatchObject({ inspection: { stepIndex: 0, stepCount: 2 } });
-    expect(posted.at(-1)).toMatchObject({ code: inspection.code });
-    const editableBufferId = (posted.at(-1) as { bufferId: string }).bufferId;
+    expect(previewText()).toBe(editable.code);
 
-    receive?.({
-      kind: "codeChanged",
-      bufferId: editableBufferId,
-      baseVersion: 0,
-      bufferVersion: 1,
-      changes: [{ from: 0, to: inspected.code.length, insert: "raise RuntimeError('unknown field')" }],
-      unexpected: true
-    });
-    receive?.({ kind: "ready" });
-    expect(posted.at(-1)).toMatchObject({ code: inspected.code });
-
-    receive?.({
-      kind: "codeChanged",
-      bufferId: editableBufferId,
-      baseVersion: 0,
-      bufferVersion: 1,
-      changes: [{ from: 0, to: inspected.code.length, insert: "def clean_data(df):\n    return df.dropna()\n" }]
-    });
-    receive?.({ kind: "ready" });
-    expect(posted.at(-1)).toMatchObject({
-      bufferVersion: 1,
-      code: "def clean_data(df):\n    return df.dropna()\n"
-    });
-    receive?.({
-      kind: "codeChanged",
-      bufferId: editableBufferId,
-      baseVersion: 0,
-      bufferVersion: 1,
-      changes: [{ from: 0, to: inspected.code.length, insert: "# stale same-buffer edit" }]
-    });
-    receive?.({ kind: "ready" });
-    expect(posted.at(-1)).toMatchObject({
-      bufferVersion: 1,
-      code: "def clean_data(df):\n    return df.dropna()\n"
-    });
-
-    const crossingCode = "def clean_data(df):\n    return df.dropna()\n# crossing edit\n";
-    const crossingCopy = command("openWrangler.copyCode")();
-    const crossingRequest = posted.at(-1) as { requestId: string; bufferId: string; bufferVersion: number };
-    expect(crossingRequest).toMatchObject({
-      kind: "codeSnapshotRequest",
-      bufferId: editableBufferId,
-      bufferVersion: 1
-    });
-    receive?.({
-      kind: "codeChanged",
-      bufferId: editableBufferId,
-      baseVersion: 1,
-      bufferVersion: 2,
-      changes: [
-        {
-          from: "def clean_data(df):\n    return df.dropna()\n".length,
-          to: "def clean_data(df):\n    return df.dropna()\n".length,
-          insert: "# crossing edit\n"
-        }
-      ]
-    });
-    receive?.({
-      kind: "codeSnapshot",
-      requestId: crossingRequest.requestId,
-      bufferId: crossingRequest.bufferId,
-      baseVersion: crossingRequest.bufferVersion,
-      bufferVersion: 2,
-      code: crossingCode
-    });
-    await expect(crossingCopy).resolves.toBe(crossingCode);
-    receive?.({ kind: "ready" });
-    expect(posted.at(-1)).toMatchObject({ bufferVersion: 2, code: crossingCode });
-    expect(posted.at(-1)).toMatchObject({ inspection: { stepIndex: 0, stepCount: 2 } });
-
-    const currentAfterDisagreement = `${crossingCode}# current edit\n`;
-    const disagreeingCopy = command("openWrangler.copyCode")();
-    const disagreeingRequest = posted.at(-1) as { requestId: string; bufferId: string; bufferVersion: number };
-    receive?.({
-      kind: "codeChanged",
-      bufferId: editableBufferId,
-      baseVersion: 2,
-      bufferVersion: 3,
-      changes: [
-        {
-          from: crossingCode.length,
-          to: crossingCode.length,
-          insert: "# current edit\n"
-        }
-      ]
-    });
-    receive?.({
-      kind: "codeSnapshot",
-      requestId: disagreeingRequest.requestId,
-      bufferId: disagreeingRequest.bufferId,
-      baseVersion: disagreeingRequest.bufferVersion,
-      bufferVersion: 3,
-      code: `${crossingCode}# stale snapshot\n`
-    });
-    await expect(disagreeingCopy).resolves.toBe(false);
-    receive?.({ kind: "ready" });
-    expect(posted.at(-1)).toMatchObject({ bufferVersion: 3, code: currentAfterDisagreement });
-
-    const staleCopy = command("openWrangler.copyCode")();
-    const pendingRequest = posted.at(-1) as { requestId: string; bufferId: string; bufferVersion: number };
-    expect(pendingRequest).toMatchObject({
-      kind: "codeSnapshotRequest",
-      bufferId: editableBufferId,
-      bufferVersion: 3
-    });
     const rEditable = rNotebookSnapshot();
+    rEditable.code = "clean_data <- function(df) df\n";
     registered.setActiveSession(rEditable);
-    await expect(staleCopy).resolves.toBe(false);
-    receive?.({
-      kind: "codeSnapshot",
-      requestId: pendingRequest.requestId,
-      bufferId: pendingRequest.bufferId,
-      baseVersion: pendingRequest.bufferVersion,
-      bufferVersion: pendingRequest.bufferVersion,
-      code: "# late stale buffer"
-    });
-    receive?.({ kind: "ready" });
-    expect(posted.at(-1)).toEqual({
-      kind: "codePreview",
-      inspection: null,
-      bufferId: expect.any(String),
-      bufferVersion: 0,
-      bufferInvalid: false,
-      code: rEditable.code,
-      editable: true,
-      runtimeIdentity: {
-        runtimeLanguage: "r",
-        dataframeFlavor: "r.data.frame",
-        codeDialect: "r.base"
-      }
-    });
-    expect(codePreviewView.description).toBe("R");
-    expect(posted.at(-1)).toMatchObject({ inspection: null });
-    const rInspected = {
-      ...rEditable,
-      metadata: { ...rEditable.metadata, steps: editable.metadata.steps },
-      stepInspectionActive: true,
-      stepInspection: { ...inspection, stepId: "second", stepIndex: 1, code: rEditable.code }
-    };
-    registered.setActiveSession(rInspected);
-    expect(posted.at(-1)).toMatchObject({ inspection: { stepIndex: 1, stepCount: 2 } });
-    registered.setActiveSession(rEditable);
-    expect(codePreviewView.description).toBe("R");
-    expect(posted.at(-1)).toMatchObject({ inspection: null });
-    expect(posted.at(-1)).toMatchObject({ code: rEditable.code });
-    registered.setActiveSession(rInspected);
-    const rBuffer = posted.at(-1) as { bufferId: string; bufferVersion: number };
-    receive?.({ kind: "codeChangedInvalid", bufferId: rBuffer.bufferId, baseVersion: rBuffer.bufferVersion });
-    receive?.({ kind: "ready" });
-    expect(codePreviewView.description).toBe("R");
-    expect(posted.at(-1)).toMatchObject({ inspection: null });
-    expect(posted.at(-1)).toMatchObject({ bufferInvalid: true });
-    registered.setActiveSession({ ...rInspected, code: "\ud800" });
-    expect(codePreviewView.description).toBe("R");
-    expect(posted.at(-1)).toMatchObject({ inspection: null });
-    expect(posted.at(-1)).toMatchObject({ bufferInvalid: true });
-    registered.setActiveSession({ ...rInspected, code: "" });
-    expect(codePreviewView.description).toBe("R");
-    expect(posted.at(-1)).toMatchObject({ inspection: null });
-    expect(posted.at(-1)).toMatchObject({ bufferInvalid: false, editable: false });
+    expect(previewText()).toBe(rEditable.code);
 
-    const viewingOnly = noDraftSnapshot();
-    viewingOnly.metadata = { ...viewingOnly.metadata, backend: "pyspark", mode: "viewing" };
-    viewingOnly.code = "# A viewing-only backend cannot expose editable generated code.";
-    registered.setActiveSession(viewingOnly);
-    expect(posted.at(-1)).toEqual({
-      kind: "codePreview",
-      inspection: null,
-      bufferId: expect.any(String),
-      bufferVersion: 0,
-      bufferInvalid: false,
-      code: viewingOnly.code,
-      editable: false,
-      runtimeIdentity: {
-        runtimeLanguage: "python",
-        dataframeFlavor: "pyspark",
-        codeDialect: null
-      }
-    });
-    expect(codePreviewView.description).toBeUndefined();
+    registered.setActiveSession({ ...rEditable, code: "\ud800" });
+    expect(previewText()).toContain("unavailable");
+    registered.setActiveSession({ ...rEditable, code: "" });
+    expect(previewText()).toContain("Add or select a cleaning step");
 
     const liveViewing = exportableSnapshot("live-viewing", "live_frame", 0);
     liveViewing.code = "";
@@ -1950,12 +1651,9 @@ describe("native state and presentation commands", () => {
       }
     };
     registered.setActiveSession(liveViewing);
-    expect(posted.at(-1)).toMatchObject({
-      code: "# live_frame\n# Live PySpark dataframes are viewing only in Open Wrangler; cleaning steps are not available.",
-      editable: false,
-      bufferInvalid: false,
-      runtimeIdentity: { dataframeFlavor: "pyspark", codeDialect: null }
-    });
+    expect(previewText()).toBe(
+      "# live_frame\n# Live PySpark dataframes are viewing only in Open Wrangler; cleaning steps are not available."
+    );
 
     const { env } = await import("vscode");
     const clipboardWrites = vi.mocked(env.clipboard.writeText).mock.calls.length;
@@ -1970,12 +1668,7 @@ describe("native state and presentation commands", () => {
         capabilities: { ...liveViewing.metadata.capabilities, notebookInsert: true }
       }
     });
-    expect(posted.at(-1)).toMatchObject({
-      code: "# live_frame\n# Switch to Editing in the dataframe toolbar to add cleaning steps.",
-      editable: false,
-      bufferInvalid: false,
-      runtimeIdentity: { dataframeFlavor: "duckdb", codeDialect: "python.duckdb" }
-    });
+    expect(previewText()).toBe("# live_frame\n# Switch to Editing in the dataframe toolbar to add cleaning steps.");
     await expect(missingCopy).resolves.toBe(false);
     expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
       "Live PySpark dataframes are viewing only in Open Wrangler; cleaning steps are not available."

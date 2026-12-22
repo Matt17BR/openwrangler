@@ -772,11 +772,7 @@ export async function run(): Promise<void> {
       (container) => container.id === "openWrangler" && container.icon === "media/activity-icon.svg"
     )
   );
-  assert.ok(
-    contributions.viewsContainers?.panel?.some(
-      (container) => container.id === "openWranglerCode" && container.icon === "media/activity-icon.svg"
-    )
-  );
+  assert.ok(contributions.commands?.some((command) => command.command === "openWrangler.showCodePreview"));
   assert.deepEqual(
     contributions.views?.openWrangler?.map((view) => view.id),
     [

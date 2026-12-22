@@ -6,7 +6,6 @@ import {
   isCanonicalCodePreviewText,
   isValidCodePreviewText
 } from "../shared/codePreviewLimits";
-import { isCodePreviewHostMessage, isCodePreviewWebviewMessage } from "../shared/codePreviewMessages";
 import {
   codeDialectLanguageLabel,
   isRuntimeIdentity,
@@ -109,123 +108,7 @@ describe("host runtime identity", () => {
   });
 });
 
-describe("private Code Preview messages", () => {
-  const requestId = "12345678-1234-4123-8123-123456789abc";
-  const bufferId = "abcdefab-cdef-4abc-8def-abcdefabcdef";
-  const polarsIdentity = runtimeIdentityForDataBackend("polars");
-  const pysparkIdentity = runtimeIdentityForDataBackend("pyspark");
-  const rIdentity = runtimeIdentityForSessionMetadata({
-    backend: "r",
-    rDataframeFlavor: "r.tibble",
-    rLibrary: "dplyr"
-  });
-
-  it.each([
-    [null, true],
-    [{ stepIndex: 0, stepCount: 2 }, true],
-    [{ stepIndex: 1, stepCount: 2 }, true],
-    [undefined, false],
-    [{ stepIndex: -1, stepCount: 2 }, false],
-    [{ stepIndex: 0, stepCount: 0 }, false],
-    [{ stepIndex: 2, stepCount: 2 }, false],
-    [{ stepIndex: 0.5, stepCount: 2 }, false],
-    [{ stepIndex: 0, stepCount: Number.MAX_SAFE_INTEGER + 1 }, false],
-    [{ stepIndex: 0, stepCount: 2, extra: true }, false]
-  ])("validates bounded inspection scope %j", (inspection, accepted) => {
-    const message = {
-      kind: "codePreview",
-      bufferId,
-      bufferVersion: 0,
-      bufferInvalid: false,
-      code: "def clean_data(df):\n    return df\n",
-      editable: true,
-      runtimeIdentity: polarsIdentity,
-      inspection
-    };
-    expect(isCodePreviewHostMessage(message)).toBe(accepted);
-    if (inspection !== null) {
-      expect(isCodePreviewHostMessage({ ...message, bufferInvalid: true })).toBe(false);
-      expect(isCodePreviewHostMessage({ ...message, code: "" })).toBe(false);
-      expect(isCodePreviewHostMessage({ ...message, runtimeIdentity: pysparkIdentity, editable: false })).toBe(false);
-    }
-  });
-
-  it("accepts the current private host and webview messages", () => {
-    expect(
-      isCodePreviewHostMessage({
-        kind: "codePreview",
-        inspection: null,
-        bufferId,
-        bufferVersion: 0,
-        bufferInvalid: false,
-        code: "def clean_data(df):\n    return df\n",
-        editable: true,
-        runtimeIdentity: polarsIdentity
-      })
-    ).toBe(true);
-    expect(
-      isCodePreviewHostMessage({
-        kind: "codePreview",
-        inspection: null,
-        bufferId,
-        bufferVersion: 0,
-        bufferInvalid: false,
-        code: "# Open a dataframe to preview generated code.",
-        editable: false,
-        runtimeIdentity: null
-      })
-    ).toBe(true);
-    expect(
-      isCodePreviewHostMessage({
-        kind: "codePreview",
-        inspection: null,
-        bufferId,
-        bufferVersion: 0,
-        bufferInvalid: false,
-        code: "# PySpark viewing-only session.",
-        editable: false,
-        runtimeIdentity: pysparkIdentity
-      })
-    ).toBe(true);
-    expect(
-      isCodePreviewHostMessage({
-        kind: "codePreview",
-        inspection: null,
-        bufferId,
-        bufferVersion: 0,
-        bufferInvalid: false,
-        code: "clean_data <- function(df) df\n",
-        editable: true,
-        runtimeIdentity: rIdentity
-      })
-    ).toBe(true);
-    expect(isCodePreviewHostMessage({ kind: "codeSnapshotRequest", requestId, bufferId, bufferVersion: 0 })).toBe(true);
-    expect(isCodePreviewWebviewMessage({ kind: "ready" })).toBe(true);
-    expect(
-      isCodePreviewWebviewMessage({
-        kind: "codeChanged",
-        bufferId,
-        baseVersion: 0,
-        bufferVersion: 1,
-        changes: [{ from: 0, to: 0, insert: "# edited" }]
-      })
-    ).toBe(true);
-    expect(isCodePreviewWebviewMessage({ kind: "codeChangedInvalid", bufferId, baseVersion: 0 })).toBe(true);
-    expect(
-      isCodePreviewWebviewMessage({
-        kind: "codeSnapshot",
-        requestId,
-        bufferId,
-        baseVersion: 0,
-        bufferVersion: 4,
-        code: "# current"
-      })
-    ).toBe(true);
-    expect(isCodePreviewWebviewMessage({ kind: "codeSnapshotInvalid", requestId, bufferId, baseVersion: 0 })).toBe(
-      true
-    );
-  });
-
+describe("Code Preview text limits", () => {
   it.each([
     ["ASCII at limit", "abcd", 4, true],
     ["ASCII over limit", "abcde", 4, false],
@@ -247,130 +130,13 @@ describe("private Code Preview messages", () => {
   it.each([
     ["CRLF", "first\r\nsecond\r\n", "first\nsecond\n"],
     ["bare CR", "first\rsecond\r", "first\nsecond\n"]
-  ])("canonicalizes %s Code Preview text before transport", (_label, source, expected) => {
+  ])("canonicalizes %s Code Preview text", (_label, source, expected) => {
     expect(canonicalizeCodePreviewText(source)).toBe(expected);
     expect(isCanonicalCodePreviewText(source)).toBe(false);
     expect(isCanonicalCodePreviewText(expected)).toBe(true);
   });
 
-  it("wires the generated-code ceiling into both message decoders", () => {
-    const oversized = "a".repeat(CODE_PREVIEW_MAX_UTF8_BYTES + 1);
-    expect(
-      isCodePreviewHostMessage({
-        kind: "codePreview",
-        inspection: null,
-        bufferId,
-        bufferVersion: 0,
-        bufferInvalid: false,
-        code: oversized,
-        editable: true,
-        runtimeIdentity: polarsIdentity
-      })
-    ).toBe(false);
-    expect(
-      isCodePreviewWebviewMessage({
-        kind: "codeChanged",
-        bufferId,
-        baseVersion: 0,
-        bufferVersion: 1,
-        changes: [{ from: 0, to: 0, insert: oversized }]
-      })
-    ).toBe(false);
-  });
-
-  it.each([
-    {
-      kind: "codePreview",
-      inspection: null,
-      bufferId,
-      bufferVersion: 0,
-      bufferInvalid: false,
-      code: "# missing identity",
-      editable: false
-    },
-    { kind: "codeSnapshotRequest", requestId: "not-a-request-id", bufferId, bufferVersion: 0 },
-    {
-      kind: "codePreview",
-      inspection: null,
-      bufferId,
-      bufferVersion: 0,
-      bufferInvalid: false,
-      code: "# unknown field",
-      editable: false,
-      runtimeIdentity: polarsIdentity,
-      unknown: true
-    },
-    {
-      kind: "codePreview",
-      inspection: null,
-      bufferId,
-      bufferVersion: 0,
-      bufferInvalid: false,
-      code: "# no generated dialect",
-      editable: true,
-      runtimeIdentity: pysparkIdentity
-    },
-    {
-      kind: "codePreview",
-      inspection: null,
-      bufferId,
-      bufferVersion: 0,
-      bufferInvalid: false,
-      code: "# non-canonical\r\n",
-      editable: false,
-      runtimeIdentity: null
-    }
-  ])("rejects a malformed private host message: %j", (candidate) => {
-    expect(isCodePreviewHostMessage(candidate)).toBe(false);
-  });
-
-  it.each([
-    { kind: "ready", unknown: true },
-    { kind: "codeChanged" },
-    { kind: "codeChangedInvalid", bufferId, baseVersion: 0, unknown: true },
-    {
-      kind: "codeChanged",
-      bufferId,
-      baseVersion: 0,
-      bufferVersion: 2,
-      changes: [{ from: 0, to: 0, insert: "# skipped version" }]
-    },
-    {
-      kind: "codeChanged",
-      bufferId,
-      baseVersion: 0,
-      bufferVersion: 1,
-      changes: [
-        { from: 2, to: 4, insert: "a" },
-        { from: 3, to: 5, insert: "b" }
-      ]
-    },
-    {
-      kind: "codeChanged",
-      bufferId,
-      baseVersion: 0,
-      bufferVersion: 1,
-      changes: [{ from: 0, to: 0, insert: "# edited" }],
-      unknown: true
-    },
-    {
-      kind: "codeChanged",
-      bufferId,
-      baseVersion: 0,
-      bufferVersion: 1,
-      changes: [{ from: 0, to: 0, insert: "# non-canonical\r" }]
-    },
-    {
-      kind: "codeSnapshot",
-      requestId: "not-a-request-id",
-      bufferId,
-      baseVersion: 0,
-      bufferVersion: 0,
-      code: "# edited"
-    },
-    { kind: "codeSnapshotInvalid", requestId, bufferId, baseVersion: 0, unknown: true },
-    { kind: "future" }
-  ])("rejects a malformed private webview message: %j", (candidate) => {
-    expect(isCodePreviewWebviewMessage(candidate)).toBe(false);
+  it("enforces the generated-code ceiling", () => {
+    expect(isCanonicalCodePreviewText("a".repeat(CODE_PREVIEW_MAX_UTF8_BYTES + 1))).toBe(false);
   });
 });

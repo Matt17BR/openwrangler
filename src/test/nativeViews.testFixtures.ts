@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { CancellationToken, ExtensionContext, WebviewViewResolveContext } from "vscode";
+import type { CancellationToken, ExtensionContext } from "vscode";
 import type { SessionCoordinator, ActiveSessionSnapshot } from "../extension/sessionCoordinator";
 import type { ExportOptions, SessionMetadata, TransformStep } from "../shared/protocol";
 import type { NotebookLiveVariableProvider } from "../extension/notebooks/pythonInteractiveCommands";
@@ -21,8 +21,9 @@ interface TestTreeProvider {
   getChildren(element?: TestTreeNode): TestTreeNode[];
   onDidChangeTreeData?(listener: (node: TestTreeNode | undefined) => unknown): { dispose(): void };
 }
-interface TestWebviewViewProvider {
-  resolveWebviewView(view: unknown, context: WebviewViewResolveContext, token: CancellationToken): void;
+interface TestTextDocumentContentProvider {
+  provideTextDocumentContent(uri: unknown): string;
+  onDidChange?(listener: (uri: { toString(): string }) => unknown): { dispose(): void };
 }
 
 const uncancelledViewToken: CancellationToken = {
@@ -41,7 +42,9 @@ const nativeMocks = vi.hoisted(() => ({
   coordinatorListeners: new Set<(snapshot: ActiveSessionSnapshot | undefined) => unknown>(),
   executeCommand: vi.fn(async () => undefined),
   treeDataProviders: new Map<string, TestTreeProvider>(),
-  webviewViewProviders: new Map<string, TestWebviewViewProvider>(),
+  textDocumentContentProviders: new Map<string, TestTextDocumentContentProvider>(),
+  openTextDocument: vi.fn(async (uri: unknown) => ({ uri, getText: () => "" })),
+  showTextDocument: vi.fn(async (document: unknown, _options?: unknown) => ({ document })),
   sendEditorAction: vi.fn(() => true),
   sendEditorActionForSession: vi.fn(async () => true),
   showInformationMessage: vi.fn(async () => undefined),
@@ -148,7 +151,7 @@ vi.mock("vscode", () => {
     ThemeIcon,
     ThemeColor,
     Uri,
-    ViewColumn: { Active: 1 },
+    ViewColumn: { Active: 1, Beside: -2 },
     ProgressLocation: { Notification: 15 },
     version: "test",
     commands: {
@@ -173,6 +176,7 @@ vi.mock("vscode", () => {
       showSaveDialog: nativeMocks.showSaveDialog,
       showQuickPick: nativeMocks.showQuickPick,
       showInputBox: nativeMocks.showInputBox,
+      showTextDocument: nativeMocks.showTextDocument,
       withProgress: nativeMocks.withProgress
     },
     workspace: {
@@ -185,6 +189,17 @@ vi.mock("vscode", () => {
       get notebookDocuments() {
         return nativeMocks.notebookDocuments;
       },
+      openTextDocument: nativeMocks.openTextDocument,
+      registerTextDocumentContentProvider: (scheme: string, provider: TestTextDocumentContentProvider) =>
+        registration(
+          `textDocumentContentProvider:${scheme}`,
+          () => nativeMocks.textDocumentContentProviders.set(scheme, provider),
+          () => {
+            if (nativeMocks.textDocumentContentProviders.get(scheme) === provider) {
+              nativeMocks.textDocumentContentProviders.delete(scheme);
+            }
+          }
+        ),
       getConfiguration: () => ({ get: <T>(_key: string, fallback: T): T => fallback }),
       fs: {}
     },
@@ -228,7 +243,9 @@ function resetNativeViewMocks(): void {
   nativeMocks.registrationFailure = undefined;
   nativeMocks.coordinatorListeners.clear();
   nativeMocks.treeDataProviders.clear();
-  nativeMocks.webviewViewProviders.clear();
+  nativeMocks.textDocumentContentProviders.clear();
+  nativeMocks.openTextDocument.mockClear();
+  nativeMocks.showTextDocument.mockClear();
   nativeMocks.executeCommand.mockClear();
   nativeMocks.sendEditorAction.mockClear();
   nativeMocks.sendEditorAction.mockReturnValue(true);
@@ -334,9 +351,9 @@ function register(
   ] as const) {
     nativeMocks.treeDataProviders.set(id, nativeViews.treeProvider(id) as unknown as TestTreeProvider);
   }
-  nativeMocks.webviewViewProviders.set(
-    "openWrangler.codePreview",
-    nativeViews.codePreviewProvider() as unknown as TestWebviewViewProvider
+  nativeMocks.textDocumentContentProviders.set(
+    "openwrangler-code",
+    nativeViews.codePreviewProvider() as unknown as TestTextDocumentContentProvider
   );
   return {
     setNotebookDocument(document) {

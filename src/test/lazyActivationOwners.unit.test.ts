@@ -11,7 +11,7 @@ const host = vi.hoisted(() => {
   const notebookDocuments: Array<{ notebookType: string }> = [];
   const customEditorProviders: unknown[] = [];
   const treeProviders = new Map<string, unknown>();
-  const webviewProviders = new Map<string, unknown>();
+  const textDocumentContentProviders = new Map<string, unknown>();
   const registrationAttempts = new Map<string, number>();
   let registrationFailure: Readonly<{ id: string; attempt: number }> | undefined;
   const listeners = {
@@ -43,7 +43,7 @@ const host = vi.hoisted(() => {
     executeCommand: vi.fn(async (id: string, ...args: unknown[]) => commands.get(id)?.(...args)),
     customEditorProviders,
     treeProviders,
-    webviewProviders,
+    textDocumentContentProviders,
     setRegistrationFailure(failure: Readonly<{ id: string; attempt: number }> | undefined): void {
       registrationFailure = failure;
     },
@@ -64,10 +64,10 @@ const host = vi.hoisted(() => {
         })
       };
     }),
-    registerWebviewViewProvider: vi.fn((id: string, provider: unknown) => {
-      webviewProviders.set(id, provider);
+    registerTextDocumentContentProvider: vi.fn((scheme: string, provider: unknown) => {
+      textDocumentContentProviders.set(scheme, provider);
       return disposable(() => {
-        if (webviewProviders.get(id) === provider) webviewProviders.delete(id);
+        if (textDocumentContentProviders.get(scheme) === provider) textDocumentContentProviders.delete(scheme);
       });
     }),
     showErrorMessage: vi.fn(),
@@ -77,7 +77,7 @@ const host = vi.hoisted(() => {
       notebookDocuments.splice(0);
       customEditorProviders.splice(0);
       treeProviders.clear();
-      webviewProviders.clear();
+      textDocumentContentProviders.clear();
       registrationAttempts.clear();
       registrationFailure = undefined;
       for (const set of Object.values(listeners)) set.clear();
@@ -85,7 +85,7 @@ const host = vi.hoisted(() => {
       this.executeCommand.mockClear();
       this.registerCustomEditorProvider.mockClear();
       this.createTreeView.mockClear();
-      this.registerWebviewViewProvider.mockClear();
+      this.registerTextDocumentContentProvider.mockClear();
       this.showErrorMessage.mockClear();
     }
   };
@@ -115,7 +115,6 @@ vi.mock("vscode", () => ({
     },
     registerCustomEditorProvider: host.registerCustomEditorProvider,
     createTreeView: host.createTreeView,
-    registerWebviewViewProvider: host.registerWebviewViewProvider,
     onDidChangeVisibleNotebookEditors: (listener: () => void) => eventDisposable(host.listeners.visible, listener),
     onDidChangeActiveNotebookEditor: (listener: () => void) => eventDisposable(host.listeners.active, listener),
     showErrorMessage: host.showErrorMessage
@@ -124,6 +123,7 @@ vi.mock("vscode", () => ({
     get notebookDocuments() {
       return host.notebookDocuments;
     },
+    registerTextDocumentContentProvider: host.registerTextDocumentContentProvider,
     onDidOpenNotebookDocument: (listener: (document: { notebookType: string }) => void) => {
       host.listeners.open.add(listener);
       return host.disposable(() => host.listeners.open.delete(listener));
@@ -355,9 +355,10 @@ vi.mock("../extension/nativeViews", () => ({
           return [id, provider] as const;
         })
       );
-      const webviewProvider = {
-        resolveWebviewView: vi.fn((view: unknown, resolveContext: unknown, token: unknown) => {
-          owners.nativeWebviewResolved(view, resolveContext, token);
+      const documentProvider = {
+        provideTextDocumentContent: vi.fn((uri: unknown, token: unknown) => {
+          owners.nativeWebviewResolved(uri, token);
+          return "# generated";
         })
       };
       registerMockCommands(context, [
@@ -375,6 +376,7 @@ vi.mock("../extension/nativeViews", () => ({
         "openWrangler.selectStep",
         "openWrangler.undoStep",
         "openWrangler.redoStep",
+        "openWrangler.showCodePreview",
         "openWrangler.copyCode",
         "openWrangler.exportCode",
         "openWrangler.insertRDocumentCode",
@@ -394,7 +396,7 @@ vi.mock("../extension/nativeViews", () => ({
       );
       return {
         treeProvider: (id: string) => treeProviders.get(id),
-        codePreviewProvider: () => webviewProvider,
+        codePreviewProvider: () => documentProvider,
         setCodeForExport: vi.fn(),
         exportCodeTo: vi.fn(),
         notebookInsertionStatus: vi.fn(),
@@ -748,17 +750,16 @@ describe("lazy activation owners", () => {
       const token = resolutionToken(alreadyCancelled);
       const document = { uri: { scheme: "file", path: "/data.csv" } };
       const view = {};
-      const context = {};
       const custom = host.customEditorProviders[0] as {
         resolveCustomEditor(document: unknown, panel: unknown, token: vscode.CancellationToken): Promise<void>;
       };
-      const codePreview = host.webviewProviders.get("openWrangler.codePreview") as {
-        resolveWebviewView(view: unknown, context: unknown, token: vscode.CancellationToken): Promise<void>;
+      const codePreview = host.textDocumentContentProviders.get("openwrangler-code") as {
+        provideTextDocumentContent(uri: unknown, token: vscode.CancellationToken): Promise<string>;
       };
-      const resolve = (currentToken: vscode.CancellationToken): Promise<void> =>
+      const resolve = (currentToken: vscode.CancellationToken): Promise<unknown> =>
         kind === "custom editor"
           ? custom.resolveCustomEditor(document, view, currentToken)
-          : codePreview.resolveWebviewView(view, context, currentToken);
+          : codePreview.provideTextDocumentContent(document.uri, currentToken);
 
       const pending = resolve(token);
       token.isCancellationRequested = true;
@@ -774,7 +775,7 @@ describe("lazy activation owners", () => {
         expect(owners.pythonConstructed).toHaveBeenCalledOnce();
         expect(host.customEditorProviders).toEqual([custom, custom]);
       } else {
-        expect(owners.nativeWebviewResolved).toHaveBeenCalledExactlyOnceWith(view, context, nextToken);
+        expect(owners.nativeWebviewResolved).toHaveBeenCalledExactlyOnceWith(document.uri, nextToken);
         expect(owners.nativeRegistered).toHaveBeenCalledOnce();
       }
     }
@@ -806,24 +807,23 @@ describe("lazy activation owners", () => {
     await active.shutdown();
     expect(listeners.size).toBe(0);
     expect(host.treeProviders.size).toBe(0);
-    expect(host.webviewProviders.size).toBe(0);
+    expect(host.textDocumentContentProviders.size).toBe(0);
   });
 
-  it("delegates the first Code Preview reveal with its exact VS Code arguments", async () => {
+  it("delegates the first Code Preview document read with its exact VS Code arguments", async () => {
     active = createOwners();
     active.startBeforeFirstYield();
-    const provider = host.webviewProviders.get("openWrangler.codePreview") as {
-      resolveWebviewView(view: unknown, context: unknown, token: unknown): Promise<void>;
+    const provider = host.textDocumentContentProviders.get("openwrangler-code") as {
+      provideTextDocumentContent(uri: unknown, token: unknown): Promise<string>;
     };
-    const view = { id: "first-reveal-view" };
-    const resolveContext = { state: { receipt: "first-reveal" } };
+    const uri = { scheme: "openwrangler-code", path: "/Generated Code.py" };
     const token = resolutionToken();
 
-    await provider.resolveWebviewView(view, resolveContext, token);
+    await expect(provider.provideTextDocumentContent(uri, token)).resolves.toBe("# generated");
 
-    expect(host.webviewProviders.get("openWrangler.codePreview")).toBe(provider);
+    expect(host.textDocumentContentProviders.get("openwrangler-code")).toBe(provider);
     expect(owners.nativeWebviewResolved).toHaveBeenCalledOnce();
-    expect(owners.nativeWebviewResolved).toHaveBeenCalledWith(view, resolveContext, token);
+    expect(owners.nativeWebviewResolved).toHaveBeenCalledWith(uri, token);
     expect(owners.notebookRegistered).not.toHaveBeenCalled();
     expect(owners.rDiscovery).not.toHaveBeenCalled();
   });
@@ -833,7 +833,7 @@ describe("lazy activation owners", () => {
     ["tree", "openWrangler.summary"],
     ["tree", "openWrangler.filters"],
     ["tree", "openWrangler.cleaningSteps"],
-    ["webview", "openWrangler.codePreview"]
+    ["document", "openwrangler-code"]
   ])("keeps the non-live %s surface %s independent from notebook and R owners", async (kind, id) => {
     active = createOwners();
     active.startBeforeFirstYield();
@@ -842,10 +842,10 @@ describe("lazy activation owners", () => {
       await (host.treeProviders.get(id) as { getChildren(): Promise<unknown[]> }).getChildren();
     } else {
       await (
-        host.webviewProviders.get(id) as {
-          resolveWebviewView(view: unknown, context: unknown, token: vscode.CancellationToken): Promise<void>;
+        host.textDocumentContentProviders.get(id) as {
+          provideTextDocumentContent(uri: unknown, token: vscode.CancellationToken): Promise<string>;
         }
-      ).resolveWebviewView({}, {}, resolutionToken());
+      ).provideTextDocumentContent({ scheme: "openwrangler-code", path: "/Generated Code.py" }, resolutionToken());
     }
     await host.executeCommand("openWrangler.startOperation", { kind: "dropColumns" });
 

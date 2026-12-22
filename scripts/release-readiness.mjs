@@ -35,7 +35,7 @@ export const PRIMARY_PARITY_SCOPE = Object.freeze([
   ["Editing mode and operation catalog", "Yes", "Yes"],
   ["Draft preview and data diff", "Yes", "Yes"],
   ["Cleaning-step history, edit, discard, undo", "Yes", "Yes"],
-  ["Generated code preview and editing", "Yes", "Yes"],
+  ["Generated code preview", "Yes", "Yes"],
   ["Sort/filter cleaning steps", "Yes", "Yes"],
   ["Select/drop/rename/clone/cast/formula/length", "Yes", "Yes"],
   ["Drop missing/duplicate rows", "Yes", "Yes"],

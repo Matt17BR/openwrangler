@@ -76,6 +76,7 @@ const NATIVE_VIEW_COMMANDS = [
   "openWrangler.goToRow",
   "openWrangler.find",
   "openWrangler.replace",
+  "openWrangler.showCodePreview",
   "openWrangler.copyCode",
   "openWrangler.exportCode",
   "openWrangler.insertRDocumentCode",
@@ -477,13 +478,11 @@ export class LazyActivationOwners implements vscode.Disposable {
         return [id, view] as const;
       });
       retain(trackSideBarViews(treeViews));
-      retain(
-        vscode.window.registerWebviewViewProvider(
-          "openWrangler.codePreview",
-          new LazyWebviewViewProvider(() => this.ensureNativeOwner().then(({ owner }) => owner.codePreviewProvider())),
-          { webviewOptions: { retainContextWhenHidden: true } }
-        )
+      const codePreviewProvider = new LazyTextDocumentContentProvider(() =>
+        this.ensureNativeOwner().then(({ owner }) => owner.codePreviewProvider())
       );
+      retain(codePreviewProvider);
+      retain(vscode.workspace.registerTextDocumentContentProvider("openwrangler-code", codePreviewProvider));
     });
   }
 
@@ -1091,18 +1090,32 @@ class LazyTreeProvider implements vscode.TreeDataProvider<vscode.TreeItem>, vsco
   }
 }
 
-class LazyWebviewViewProvider implements vscode.WebviewViewProvider {
-  constructor(private readonly load: () => Promise<vscode.WebviewViewProvider>) {}
+class LazyTextDocumentContentProvider implements vscode.TextDocumentContentProvider, vscode.Disposable {
+  private readonly changes = new vscode.EventEmitter<vscode.Uri>();
+  readonly onDidChange = this.changes.event;
+  private subscription: vscode.Disposable | undefined;
+  private disposed = false;
 
-  async resolveWebviewView(
-    view: vscode.WebviewView,
-    context: vscode.WebviewViewResolveContext,
-    token: vscode.CancellationToken
-  ): Promise<void> {
-    if (token.isCancellationRequested) return;
+  constructor(private readonly load: () => Promise<vscode.TextDocumentContentProvider>) {}
+
+  async provideTextDocumentContent(uri: vscode.Uri, token: vscode.CancellationToken): Promise<string> {
+    if (this.disposed || token.isCancellationRequested) return "";
     const provider = await this.load();
-    if (token.isCancellationRequested) return;
-    await provider.resolveWebviewView(view, context, token);
+    if (this.disposed || token.isCancellationRequested) return "";
+    if (!this.subscription && provider.onDidChange) {
+      this.subscription = provider.onDidChange((changedUri) => {
+        if (!this.disposed) this.changes.fire(changedUri);
+      });
+    }
+    return (await provider.provideTextDocumentContent(uri, token)) ?? "";
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.subscription?.dispose();
+    this.subscription = undefined;
+    this.changes.dispose();
   }
 }
 

@@ -23,7 +23,7 @@ import { insertGeneratedRDocumentCode } from "./r/rDocumentInsertion";
 import type { NotebookLiveVariableProvider } from "./notebooks/pythonInteractiveCommands";
 import type { RLiveVariableProvider } from "./r/rInteractiveCommands";
 import {
-  CodePreviewViewProvider,
+  CodePreviewDocumentProvider,
   codePreviewActionFailureMessage,
   reportCodePreviewActionFailure
 } from "./nativeViewsCodePreview";
@@ -186,7 +186,7 @@ export type NativeTreeViewId =
 
 export interface NativeViewsOwner extends NativeViewsTestController {
   treeProvider(id: NativeTreeViewId): vscode.TreeDataProvider<vscode.TreeItem>;
-  codePreviewProvider(): vscode.WebviewViewProvider;
+  codePreviewProvider(): CodePreviewDocumentProvider;
 }
 
 type RetainNativeDisposable = <T extends vscode.Disposable>(disposable: T) => T;
@@ -348,7 +348,7 @@ function registerNativeViewsTransactional(
       void vscode.window.showInformationMessage("Focus a notebook or R session before refreshing live dataframes.");
     })
   );
-  const codePreview = retain(new CodePreviewViewProvider(context, coordinator));
+  const codePreview = retain(new CodePreviewDocumentProvider(coordinator));
   let lastNotebookInsertionStatus: NotebookInsertionDiagnosticStatus | undefined;
   let lastViewSortDispatchStatus: ViewSortDispatchStatus | undefined;
   const exportPinnedData = createNativeViewsDataExport(coordinator, {
@@ -660,6 +660,9 @@ function registerNativeViewsTransactional(
         void vscode.window.showInformationMessage("Open a dataframe in Open Wrangler before using Replace.");
       }
     }),
+    registerCommand("openWrangler.showCodePreview", async (options?: { readonly preserveFocus?: boolean }) =>
+      codePreview.show(options)
+    ),
     registerCommand("openWrangler.copyCode", async () => {
       const acquired = await codePreview.acquireCodeForAction();
       if (acquired.kind !== "available") return reportCodePreviewActionFailure(acquired, "copying");

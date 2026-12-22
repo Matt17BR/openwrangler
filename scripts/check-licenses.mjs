@@ -11,13 +11,6 @@ const APPROVED_PROJECT_LICENSE = Object.freeze({
 const allowedLicenses = new Set(["MIT", "CC-BY-4.0"]);
 const noticeGroups = [
   {
-    name: "CodeMirror and Lezer",
-    matches: (name) =>
-      name.startsWith("@codemirror/") ||
-      name.startsWith("@lezer/") ||
-      ["@marijn/find-cluster-break", "crelt", "style-mod", "w3c-keyname"].includes(name)
-  },
-  {
     name: "React",
     matches: (name) => ["react", "react-dom", "scheduler"].includes(name)
   },

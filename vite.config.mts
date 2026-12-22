@@ -2,7 +2,6 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 
-const jsYamlVendorTestModule = resolve(import.meta.dirname, "node_modules/js-yaml/dist/js-yaml.cjs.js");
 const realRContractTests = [
   "src/test/rFrameContract.cross.test.ts",
   "src/test/rInteractiveSessionTransport.cross.test.ts",
@@ -12,14 +11,10 @@ const realRContractTests = [
 const domTests = [
   "src/test/**/*.test.tsx",
   "src/test/gridClipboard.unit.test.ts",
-  "src/test/notebookRenderer.unit.test.ts",
-  "src/test/codePreviewSynchronization.unit.test.ts"
+  "src/test/notebookRenderer.unit.test.ts"
 ];
 const testOptions = {
-  alias: [
-    { find: /^\.\/vendor\/js-yaml$/u, replacement: jsYamlVendorTestModule },
-    { find: "vscode", replacement: resolve(import.meta.dirname, "src/test/vscode.mock.ts") }
-  ],
+  alias: [{ find: "vscode", replacement: resolve(import.meta.dirname, "src/test/vscode.mock.ts") }],
   globals: true,
   // Hosted Windows runners can take more than Vitest's 5-second default to
   // initialize concurrent jsdom/React files. Keep every test bounded while
@@ -46,8 +41,7 @@ export default defineConfig(({ mode }) => {
         input: notebookRendererBuild
           ? resolve(import.meta.dirname, "src/webviews/notebookRenderer.ts")
           : {
-              webview: resolve(import.meta.dirname, "src/webviews/main.tsx"),
-              codePreview: resolve(import.meta.dirname, "src/webviews/codePreviewMain.ts")
+              webview: resolve(import.meta.dirname, "src/webviews/main.tsx")
             },
         output: {
           entryFileNames: notebookRendererBuild ? "notebookRenderer.js" : "[name].js",

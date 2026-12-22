@@ -209,7 +209,7 @@ export function createReleasedREditingMediaCapture({
       });
       assert.equal(await testing.synchronizePanel(sessionId), true);
 
-      await vscode.commands.executeCommand("openWrangler.codePreview.focus");
+      await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
       const codePreview = await waitForCodePreview(workbench, "clean_data <- function(df)", "R");
       const generatedCode = active.code ?? "";
       assert.match(generatedCode, /\bgroup_by\b/u);
