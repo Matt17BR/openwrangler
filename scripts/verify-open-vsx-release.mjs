@@ -127,7 +127,6 @@ export async function verifyOpenVsxReleaseOnce({
   inspectCandidate = inspectVsixArchive,
   requireRFrameContract = true,
   requireRWindowsJobSupervisor = true,
-  requireVendoredJsYaml = true,
   root = OPEN_VSX_ROOT,
   version
 }) {
@@ -163,8 +162,7 @@ export async function verifyOpenVsxReleaseOnce({
   const metadata = parseStrictJson(metadataBytes.toString("utf8"), { maxBytes: METADATA_MAX_BYTES });
   const candidateArchive = await inspectCandidate(candidateBytes, {
     requireRFrameContract,
-    requireRWindowsJobSupervisor,
-    requireVendoredJsYaml
+    requireRWindowsJobSupervisor
   });
   const packageJson = requirePlainObject(
     parseStrictJson(candidateArchive.packagedPackageJson),
@@ -264,7 +262,6 @@ export async function waitForOpenVsxRelease({
   inspectCandidate = inspectVsixArchive,
   requireRFrameContract = true,
   requireRWindowsJobSupervisor = true,
-  requireVendoredJsYaml = true,
   root = OPEN_VSX_ROOT,
   version
 }) {
@@ -282,7 +279,6 @@ export async function waitForOpenVsxRelease({
         inspectCandidate,
         requireRFrameContract,
         requireRWindowsJobSupervisor,
-        requireVendoredJsYaml,
         root,
         version
       });

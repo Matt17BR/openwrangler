@@ -3,14 +3,13 @@ import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 import { fromBuffer as openZipBuffer } from "yauzl";
 import { parseStrictJson } from "./strict-json.mjs";
-import { inspectVsixEntries, requiredVsixEntriesForRelease, VENDORED_JS_YAML_ENTRY } from "./vsix-contents.mjs";
+import { inspectVsixEntries, requiredVsixEntriesForRelease } from "./vsix-contents.mjs";
 
 export const MAX_VSIX_BYTES = 128 * 1024 * 1024;
 export const MAX_VSIX_ENTRIES = 4096;
 export const MAX_VSIX_ENTRY_NAME_BYTES = 1024;
 export const MAX_VSIX_ENTRY_BYTES = 32 * 1024 * 1024;
 export const MAX_VSIX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
-export const MAX_VENDORED_JS_YAML_BYTES = 1024 * 1024;
 const OPEN_WRANGLER_PUBLISHER = "Matt17BR";
 const OPEN_WRANGLER_NAME = "openwrangler";
 const NUMERIC_EXTENSION_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
@@ -136,7 +135,6 @@ const REQUIRED_CAPTURE_LIMITS = new Map([
   ["extension/changelog.md", 2 * 1024 * 1024],
   ["extension/LICENSE.txt", 1024 * 1024],
   ["extension/THIRD_PARTY_NOTICES.md", 2 * 1024 * 1024],
-  [VENDORED_JS_YAML_ENTRY, MAX_VENDORED_JS_YAML_BYTES],
   ["extension/media/webview.css", 8 * 1024 * 1024],
   ["extension/media/notebookRenderer.js", 8 * 1024 * 1024],
   ["extension/python/openwrangler_runtime/version.py", 64 * 1024]
@@ -335,15 +333,14 @@ function decodeUtf8(contents, name) {
 
 export async function inspectVsixArchive(
   bytes,
-  { requireRFrameContract = true, requireRWindowsJobSupervisor = true, requireVendoredJsYaml = true } = {}
+  { requireRFrameContract = true, requireRWindowsJobSupervisor = true } = {}
 ) {
   if (!Buffer.isBuffer(bytes) || bytes.length === 0 || bytes.length > MAX_VSIX_BYTES) {
     throw new Error(`VSIX input must be one non-empty Buffer no larger than ${MAX_VSIX_BYTES} bytes.`);
   }
   const requiredEntries = requiredVsixEntriesForRelease({
     requireRFrameContract,
-    requireRWindowsJobSupervisor,
-    requireVendoredJsYaml
+    requireRWindowsJobSupervisor
   });
   const archive = await openArchive(bytes);
   const entries = [];
@@ -420,8 +417,7 @@ export async function inspectVsixArchive(
 
   const inventory = inspectVsixEntries(entries, {
     requireRFrameContract,
-    requireRWindowsJobSupervisor,
-    requireVendoredJsYaml
+    requireRWindowsJobSupervisor
   });
   if (inventory.forbidden.length > 0 || inventory.missing.length > 0 || inventory.duplicates.length > 0) {
     throw new Error(
@@ -442,18 +438,6 @@ export async function inspectVsixArchive(
     if (entrySizes.get(required) === 0) {
       throw new Error(`VSIX required entry ${required} must be non-empty.`);
     }
-  }
-  const vendoredJsYamlContents = contents.get(VENDORED_JS_YAML_ENTRY);
-  if (
-    (requireVendoredJsYaml || vendoredJsYamlContents !== undefined) &&
-    (vendoredJsYamlContents === undefined ||
-      entryKinds.get(VENDORED_JS_YAML_ENTRY) !== "file" ||
-      entrySizes.get(VENDORED_JS_YAML_ENTRY) <= 0 ||
-      entrySizes.get(VENDORED_JS_YAML_ENTRY) > MAX_VENDORED_JS_YAML_BYTES)
-  ) {
-    throw new Error(
-      `VSIX bundled js-yaml runtime must be one non-empty regular file within ${MAX_VENDORED_JS_YAML_BYTES} bytes.`
-    );
   }
 
   const packageBytes = contents.get("extension/package.json");

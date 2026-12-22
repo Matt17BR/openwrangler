@@ -25,7 +25,6 @@ async function runCli() {
     channel: receipt.prerelease ? "preview" : "stable",
     requireRFrameContract: receipt.requireRFrameContract,
     requireRWindowsJobSupervisor: receipt.requireRWindowsJobSupervisor,
-    requireVendoredJsYaml: receipt.requireVendoredJsYaml,
     version: receipt.version
   };
   const channel = receipt.prerelease ? "preview" : "stable";

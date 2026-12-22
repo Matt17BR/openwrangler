@@ -1068,10 +1068,8 @@ export async function run(): Promise<void> {
     "The extension host must activate before optional renderer messages are delivered."
   );
   assert.ok(
-    (extension.packageJSON.activationEvents as string[] | undefined)?.includes(
-      "onCommand:openWrangler.changeImportOptions"
-    ),
-    "The Change Import Options command must activate the extension host."
+    contributions.commands?.some((command) => command.command === "openWrangler.changeImportOptions"),
+    "The Change Import Options command must be contributed in the extension manifest."
   );
   assert.ok(
     extension.packageJSON.contributes.walkthroughs?.some(

@@ -43,29 +43,6 @@ export function reconcileGeneratedCommonJsFileClosure(options) {
   });
 }
 
-export function reconcileOpenWranglerCompiledCommonJsClosure({ root, outputRoot }) {
-  if (outputRoot !== "dist" && outputRoot !== "dist-test") {
-    throw new Error("Open Wrangler compiled CommonJS closure requires the dist or dist-test output root.");
-  }
-  const canonicalRoot = canonicalDirectoryPath(root, "Open Wrangler compiled repository root");
-  const compiledRoot = canonicalDirectoryPath(resolve(canonicalRoot, outputRoot), "Open Wrangler compiled output root");
-  return reconcileGeneratedCommonJsFileClosure({
-    root: compiledRoot,
-    expectedHostExternals: ["vscode"],
-    expectedPackagedExternals: outputRoot === "dist-test" ? ["playwright-core"] : [],
-    limits: {
-      maximumModules: 256,
-      maximumEdges: 4_096,
-      maximumFileBytes: 4 * 1024 * 1024,
-      maximumBytes: 16 * 1024 * 1024
-    },
-    entrypoint:
-      outputRoot === "dist-test"
-        ? resolve(compiledRoot, "test", "extensionHost", "index.js")
-        : resolve(compiledRoot, "extension", "activate.js")
-  });
-}
-
 export function reconcileGeneratedCommonJsModuleClosure(options) {
   const policy = normalizeCommonJsPolicy(options);
   const modules = normalizeCommonJsModules(options?.modules, policy.limits);

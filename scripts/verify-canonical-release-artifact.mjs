@@ -82,7 +82,6 @@ export async function verifyPinnedCanonicalReleaseArtifact({
   pinned,
   requireRFrameContract = true,
   requireRWindowsJobSupervisor = true,
-  requireVendoredJsYaml = true,
   releaseTag,
   sourceCommit,
   sourcePackageJson
@@ -131,8 +130,7 @@ export async function verifyPinnedCanonicalReleaseArtifact({
 
   const archive = await inspectVsixArchive(candidateAsset.bytes, {
     requireRFrameContract,
-    requireRWindowsJobSupervisor,
-    requireVendoredJsYaml
+    requireRWindowsJobSupervisor
   });
   const packaged = validateSourceManifest(archive.packagedPackageJson);
   if (

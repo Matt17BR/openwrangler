@@ -42,7 +42,6 @@ import { inspectVsixArchive } from "./vsix-archive.mjs";
 
 const readmeCopy = "## Install\n\nCompile and install the current source. Historical preview: v1.99.7.";
 const namespace = "http://schemas.microsoft.com/developer/vsx-schema/2011";
-const vendoredJsYaml = readFileSync(new URL("../node_modules/js-yaml/dist/js-yaml.cjs.js", import.meta.url));
 const stablePackage = Object.freeze({
   name: "openwrangler",
   displayName: "Open Wrangler",
@@ -144,7 +143,6 @@ function releaseEntries(readmeSection = readmeCopy, manifest = stablePackage) {
     ["extension/changelog.md", "# Changelog\n"],
     ["extension/THIRD_PARTY_NOTICES.md", "# Third-party notices\n"],
     ["extension/dist/extension/activate.js", 'const policy = `font-src ${webview.cspSource};`; require("vscode");'],
-    ["extension/dist/extension/vendor/js-yaml.js", vendoredJsYaml],
     ["extension/media/webview.js", "export {};"],
     ["extension/media/webview.css", "@font-face{src:url('./codicon.ttf')}"],
     ["extension/media/codicon.ttf", "font"],
