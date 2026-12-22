@@ -1,6 +1,7 @@
 import type { ColumnSchema, DataBackend, RLibrary, TransformStep } from "./protocol";
 import { isRLibrary } from "./protocol";
 import { isColumnSchemaArray, isRetainedTransformStep } from "./protocolValidation";
+import { operationByKind, stepReplaysOnEngine, type FileEngine } from "./operations";
 import { hasExactKeys, isRecord } from "./runtimeGuards";
 import { savedReferencePolicy } from "./transformStepReferences";
 
@@ -11,6 +12,7 @@ export const MAX_RECIPE_ID_LENGTH = 128;
 export const MAX_RECIPE_STEPS = 200;
 
 export type RecipeBackend = Extract<DataBackend, "pandas" | "polars" | "duckdb" | "r">;
+export const MAX_RECIPE_SUMMARY_STEPS = 4;
 
 export interface RecipePlan {
   readonly backend: RecipeBackend;
@@ -33,6 +35,30 @@ export interface SavedRecipeRegistry {
 
 export function isRecipeBackend(value: unknown): value is RecipeBackend {
   return value === "pandas" || value === "polars" || value === "duckdb" || value === "r";
+}
+
+export function recipeOwnEngine(plan: Pick<RecipePlan, "backend" | "rLibrary">): FileEngine {
+  return plan.backend === "r" ? { backend: "r", rLibrary: plan.rLibrary ?? "base" } : { backend: plan.backend };
+}
+
+/** Whether every recipe step replays on the target engine, preserving R library semantics. */
+export function recipeSupportsEngine(
+  plan: Pick<RecipePlan, "backend" | "rLibrary" | "steps">,
+  engine: FileEngine
+): boolean {
+  const from = recipeOwnEngine(plan);
+  if ((from.backend === "r") !== (engine.backend === "r")) return false;
+  if (from.backend === "r" && (engine.rLibrary ?? "base") !== from.rLibrary) return false;
+  return plan.steps.every((step) => stepReplaysOnEngine(step, from, engine));
+}
+
+export function recipeStepSummary(plan: Pick<RecipePlan, "backend" | "rLibrary" | "steps">): string {
+  const count = plan.steps.length;
+  const stepTitles = plan.steps.slice(0, MAX_RECIPE_SUMMARY_STEPS).map((step) => operationByKind(step.kind).title);
+  const remaining = count - stepTitles.length;
+  const steps = `${count} ${count === 1 ? "step" : "steps"}`;
+  const backend = plan.backend === "r" ? `r ${plan.rLibrary ?? "base"}` : plan.backend;
+  return `${steps} (${backend}): ${stepTitles.join(" -> ")}${remaining > 0 ? ` -> +${remaining} more` : ""}`;
 }
 
 /** Validate a portable plan without its saved-recipe identity fields. */

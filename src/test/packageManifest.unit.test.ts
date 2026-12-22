@@ -152,6 +152,10 @@ describe("operation command contributions", () => {
           title: "Open Wrangler: Apply Recipe"
         }),
         expect.objectContaining({
+          command: "openWrangler.renameRecipe",
+          title: "Open Wrangler: Rename Recipe"
+        }),
+        expect.objectContaining({
           command: "openWrangler.deleteRecipe",
           title: "Open Wrangler: Delete Recipe"
         })

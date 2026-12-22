@@ -16,8 +16,11 @@ import type {
 import { reconcileViewFilterModel } from "../shared/filterModel";
 import type { PersistedViewingState } from "../shared/viewState";
 import { isOpenWranglerRequest } from "../shared/protocolValidation";
+import { supportsOperation } from "../shared/operations";
+import type { RecipePlan } from "../shared/recipes";
 import { translatePlanColumns } from "../shared/transformStepReferences";
-import type { BridgeRequestOptions, OpenWranglerBridge } from "./dataBridge";
+import type { BridgeRequestOptions, FilePlanColumnMappingChooser, OpenWranglerBridge } from "./dataBridge";
+import { FilePlanMappingDeclined, initialFilePlanSteps } from "./sessionFilePlan";
 import {
   persistedSessionState,
   type DecodedPersistedSessionState,
@@ -51,6 +54,8 @@ export interface RuntimeReconfigurationSession extends SessionResponseState {
   backendPreference?: DataBackend;
   closing: boolean;
   recoveryRequired: boolean;
+  copiedPlanPending?: boolean;
+  copiedPlanOverwrite?: boolean;
 }
 
 /** The runtime that replaces a session's engine or import options and the work it replays. */
@@ -60,6 +65,17 @@ export interface RuntimeReplacementTarget {
   readonly rLibrary: RLibrary | undefined;
   /** The current plan, only its first applied steps, or the work saved for the target. */
   readonly plan: "current" | { readonly steps: number } | DecodedPersistedSessionState;
+}
+
+/** A saved recipe replayed on the active file session as a read-only preview. */
+export interface RuntimeRecipePreviewTarget {
+  readonly delegate: OpenWranglerBridge;
+  readonly backend: Extract<DataBackend, "pandas" | "polars" | "duckdb" | "r">;
+  readonly rLibrary?: RLibrary;
+  readonly recipe: RecipePlan;
+  readonly chooseColumnMapping: FilePlanColumnMappingChooser;
+  readonly matchRawType: boolean;
+  readonly backendPreference?: DataBackend;
 }
 
 export interface RuntimeReconfigurationHooks {
@@ -520,6 +536,304 @@ export class SessionRuntimeReconfigurer {
       page: page.page,
       code: session.code
     };
+  }
+
+  async previewRecipePlan(
+    session: RuntimeReconfigurationSession,
+    source: SessionSource,
+    options: BridgeRequestOptions | undefined,
+    hooks: RuntimeReconfigurationHooks,
+    target: RuntimeRecipePreviewTarget
+  ): Promise<OpenWranglerResponse> {
+    if (!hooks.isCurrent()) {
+      return protocolError(
+        hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
+        "The session closed before its recipe preview could open.",
+        false,
+        session.publicId
+      );
+    }
+    const originMismatch = hooks.originMismatch(session.openRequest);
+    if (originMismatch) return protocolError("invalid_source_origin", originMismatch, true, session.publicId);
+
+    const previousRuntime = runtimeState(session);
+    const candidateSessionId = randomUUID();
+    const candidateRequest: OpenSessionRequest = {
+      ...replacementOpenRequest(
+        session,
+        source,
+        candidateSessionId,
+        target.backend,
+        target.backend === "r" ? (target.rLibrary ?? "base") : undefined
+      ),
+      mode: "editing"
+    };
+    if (!isOpenWranglerRequest(candidateRequest)) {
+      return protocolError(
+        "invalid_recipe_target",
+        "The selected file cannot preview this recipe.",
+        true,
+        session.publicId
+      );
+    }
+
+    let candidate: RuntimeSessionState | undefined;
+    let candidateCleanupAttempted = false;
+    const cleanupCandidate = async (): Promise<void> => {
+      if (candidateCleanupAttempted) return;
+      candidateCleanupAttempted = true;
+      await this.runtimeCleanup.close(
+        candidate ?? candidateShell(session, candidateSessionId, target.delegate),
+        "recipe preview candidate",
+        runtimeCleanupOptions(),
+        true
+      );
+    };
+
+    let candidateSourceProtection = session.sourceProtection;
+    let response: OpenWranglerResponse;
+    try {
+      if (candidateRequest.source.kind === "file")
+        candidateSourceProtection = await captureSessionSourceFiles(candidateRequest.source);
+      if (!hooks.isCurrent()) throw new ReconfigurationSupersededError();
+      response = await target.delegate.request(candidateRequest, options);
+    } catch (error) {
+      await cleanupCandidate();
+      if (error instanceof ReconfigurationSupersededError) {
+        return protocolError(
+          hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
+          "The session closed before its recipe preview could open.",
+          false,
+          session.publicId
+        );
+      }
+      return protocolError(
+        "recipe_apply_failed",
+        `Open Wrangler could not open the recipe preview: ${error instanceof Error ? error.message : String(error)}`,
+        true,
+        session.publicId
+      );
+    }
+    if (response.kind === "error") {
+      await cleanupCandidate();
+      if (response.sessionId && response.sessionId !== candidateSessionId) {
+        return protocolError(
+          "invalid_runtime_response",
+          `Ignored a recipe preview error correlated to runtime session ${response.sessionId} instead of ${candidateSessionId}.`,
+          true,
+          session.publicId
+        );
+      }
+      return response.sessionId ? { ...response, sessionId: session.publicId } : response;
+    }
+    if (response.kind === "cancelled") {
+      await cleanupCandidate();
+      return response;
+    }
+    if (response.kind !== "sessionOpened") {
+      await cleanupCandidate();
+      return protocolError(
+        "invalid_runtime_response",
+        `The runtime returned ${response.kind} while opening a recipe preview.`,
+        true,
+        session.publicId
+      );
+    }
+
+    const openedCandidate = runtimeCandidate(session, candidateSessionId, response.metadata, target.delegate);
+    candidate = openedCandidate;
+    openedCandidate.sourceProtection = candidateSourceProtection;
+    openedCandidate.sourceSchema = structuredClone(response.metadata.schema);
+    const openedMismatch = sessionOpenedResponseMismatch(candidateRequest, response, true);
+    if (openedMismatch) {
+      await cleanupCandidate();
+      return protocolError(
+        "invalid_runtime_response",
+        `Ignored an invalid recipe preview openSession response: ${openedMismatch}`,
+        true,
+        session.publicId
+      );
+    }
+    if (!response.metadata.capabilities.editable) {
+      await cleanupCandidate();
+      return protocolError(
+        "recipe_apply_failed",
+        "The selected file cannot preview a recipe in Editing mode.",
+        true,
+        session.publicId
+      );
+    }
+
+    const assertCandidateCurrent = (): void => {
+      if (options?.cancellation?.isCancellationRequested) throw new ReconfigurationCancelledError();
+      if (!hooks.isCurrent() || hooks.originMismatch(candidateRequest)) throw new ReconfigurationSupersededError();
+    };
+    let steps: TransformStep[];
+    try {
+      assertCandidateCurrent();
+      steps = await initialFilePlanSteps(
+        {
+          sourceSchema: target.recipe.sourceSchema,
+          steps: target.recipe.steps,
+          chooseColumnMapping: target.chooseColumnMapping,
+          matchRawType: target.matchRawType
+        },
+        openedCandidate.sourceSchema,
+        assertCandidateCurrent,
+        options?.cancellation
+      );
+    } catch (error) {
+      await cleanupCandidate();
+      if (error instanceof ReconfigurationCancelledError || options?.cancellation?.isCancellationRequested)
+        return { kind: "cancelled", targetRequestId: `apply-recipe:${session.publicId}` };
+      if (error instanceof ReconfigurationSupersededError) {
+        return protocolError(
+          hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
+          "The session closed before its recipe preview could continue.",
+          false,
+          session.publicId
+        );
+      }
+      if (error instanceof FilePlanMappingDeclined) {
+        return protocolError(
+          "file_plan_mapping_declined",
+          "The recipe was not applied because no column mapping was chosen.",
+          true,
+          session.publicId
+        );
+      }
+      return protocolError(
+        "recipe_apply_failed",
+        error instanceof RuntimeStateRestoreError
+          ? error.message
+          : "Open Wrangler could not match the recipe columns to this file.",
+        true,
+        session.publicId
+      );
+    }
+    if (steps.some((step) => !supportsOperation(openedCandidate.metadata.capabilities, step.kind))) {
+      await cleanupCandidate();
+      return protocolError(
+        "recipe_incompatible",
+        "The selected file does not support every operation in this recipe.",
+        true,
+        session.publicId
+      );
+    }
+
+    const assertRecipePlan = (): void => {
+      if (
+        openedCandidate.metadata.backend !== response.metadata.backend ||
+        openedCandidate.metadata.rLibrary !== response.metadata.rLibrary ||
+        openedCandidate.metadata.mode !== "editing" ||
+        !isDeepStrictEqual(openedCandidate.metadata.source, response.metadata.source) ||
+        openedCandidate.metadata.draftStep !== undefined ||
+        !isDeepStrictEqual(openedCandidate.metadata.steps, steps) ||
+        (steps.length > 0 && openedCandidate.code.trim().length === 0)
+      ) {
+        throw new RuntimeStateRestoreError(
+          "Open Wrangler could not confirm the complete recipe preview and generated code."
+        );
+      }
+    };
+    let page: PageResponse;
+    try {
+      await this.runtimeStateRestorer.restoreCleaningState(
+        openedCandidate,
+        { steps },
+        candidateRequest.columnOffset,
+        candidateRequest.columnLimit,
+        options,
+        assertCandidateCurrent
+      );
+      assertCandidateCurrent();
+      assertRecipePlan();
+      page = await this.runtimeStateRestorer.restoreViewingState(
+        openedCandidate,
+        undefined,
+        candidateRequest.pageSize,
+        candidateRequest.columnOffset,
+        candidateRequest.columnLimit,
+        options,
+        assertCandidateCurrent
+      );
+      assertCandidateCurrent();
+      assertRecipePlan();
+    } catch (error) {
+      await cleanupCandidate();
+      if (error instanceof ReconfigurationCancelledError || options?.cancellation?.isCancellationRequested)
+        return { kind: "cancelled", targetRequestId: `apply-recipe:${session.publicId}` };
+      if (error instanceof ReconfigurationSupersededError) {
+        return protocolError(
+          hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
+          "The session closed while its recipe preview was restoring state.",
+          false,
+          session.publicId
+        );
+      }
+      return protocolError(
+        "recipe_apply_failed",
+        error instanceof RuntimeStateRestoreError
+          ? `${error.message} The active session was left unchanged.`
+          : `Open Wrangler could not apply the recipe to this file: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+        true,
+        session.publicId
+      );
+    }
+
+    if (options?.cancellation?.isCancellationRequested) {
+      await cleanupCandidate();
+      return { kind: "cancelled", targetRequestId: `apply-recipe:${session.publicId}` };
+    }
+    if (!hooks.isCurrent()) {
+      await cleanupCandidate();
+      return protocolError(
+        hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
+        "The session closed before its recipe preview could be published.",
+        false,
+        session.publicId
+      );
+    }
+    if (openedCandidate.sourceProtection)
+      openedCandidate.sourceProtection = await confirmSessionSourceProtection(openedCandidate.sourceProtection);
+    if (!openedCandidate.sourceProtection?.available) {
+      await cleanupCandidate();
+      return protocolError(
+        "source_changed",
+        "The selected file changed. Choose the file again.",
+        true,
+        session.publicId
+      );
+    }
+    if (!hooks.isCurrent()) {
+      await cleanupCandidate();
+      return protocolError(
+        hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
+        "The session closed before its recipe preview could be published.",
+        false,
+        session.publicId
+      );
+    }
+
+    const publicRevision = session.publicRevision + 1;
+    publishCandidate(session, openedCandidate, candidateRequest, publicRevision);
+    if (target.backendPreference !== undefined) session.backendPreference = target.backendPreference;
+    session.copiedPlanPending = true;
+    session.copiedPlanOverwrite = true;
+    session.draftPresentation = undefined;
+    session.draftBaseView = undefined;
+    hooks.invalidateStepInspection();
+    candidateCleanupAttempted = true;
+    candidate = undefined;
+    this.runtimeCleanup.track(previousRuntime, "retired runtime");
+    return publicOpenedResponse(
+      { kind: "sessionOpened", metadata: session.metadata, page: page.page, summaries: [] },
+      session.publicId,
+      publicRevision,
+      source
+    );
   }
 
   async replaceRuntime(

@@ -15,12 +15,10 @@ import type {
 } from "../shared/protocol";
 import { isFileDataBackend } from "./pythonEnvironmentModel";
 import { supportsOperation } from "../shared/operations";
-import { translatePlanColumns } from "../shared/transformStepReferences";
 import { canRequestLiveSessionMode } from "../shared/sessionMode";
 import {
   DetachedBridgeRequestError,
   type BridgeRequestOptions,
-  type CancellationTokenLike,
   type FilePlanColumnMappingChooser,
   type OpenWranglerBridge
 } from "./dataBridge";
@@ -28,6 +26,7 @@ import type { CoordinatedSessionOrigin } from "./sessionOrigin";
 import { captureSessionSourceFiles, sessionOriginMismatch } from "./sessionOrigin";
 import { confirmSessionSourceProtection, type SessionSourceProtection } from "./files/safeFileExport";
 import { SessionPersistenceStore } from "./sessionPersistenceStore";
+import { FilePlanMappingDeclined, initialFilePlanSteps } from "./sessionFilePlan";
 import { persistedSessionState } from "./sessionPersistence";
 import { sessionOpenedResponseMismatch } from "./sessionResponseValidation";
 import { protocolError, type SessionResponseState } from "./sessionResponseCommitter";
@@ -58,6 +57,8 @@ export interface RuntimeEstablishedSession extends SessionResponseState {
   runtimeSettlementBarrier?: Promise<void>;
   /** A copied plan shown read-only; nothing is saved for its target until the user keeps it. */
   copiedPlanPending?: boolean;
+  /** The copied plan replaces this active file session's saved plan when kept. */
+  copiedPlanOverwrite?: boolean;
 }
 
 export type RuntimeEstablishmentResult =
@@ -82,91 +83,10 @@ export interface InitialFilePlan {
   readonly steps: readonly TransformStep[];
   /** Asks the user to match original columns that have no same-name, same-type column in the target. */
   readonly chooseColumnMapping: FilePlanColumnMappingChooser;
+  /** Require the target's raw engine type to match; recipes applied across engines compare logical types. */
+  readonly matchRawType?: boolean;
   isCurrent(): boolean;
   assertTargetAvailable(source: SessionSource, protection: SessionSourceProtection): Promise<void>;
-}
-
-/** The user declined to match the copied plan's columns. */
-class FilePlanMappingDeclined extends Error {}
-
-function sameColumnType(left: ColumnSchema, right: ColumnSchema): boolean {
-  return left.type === right.type && left.rawType === right.rawType;
-}
-
-function quotedColumnList(columns: readonly ColumnSchema[]): string {
-  return columns.map((column) => `“${column.name}”`).join(", ");
-}
-
-async function initialFilePlanSteps(
-  plan: InitialFilePlan,
-  schema: readonly ColumnSchema[],
-  assertCurrent: () => void,
-  cancellation: CancellationTokenLike | undefined
-): Promise<TransformStep[]> {
-  if (
-    schema.length === plan.sourceSchema.length &&
-    schema.every((column, index) => {
-      const original = plan.sourceSchema[index];
-      return (
-        column.id === original.id &&
-        column.name === original.name &&
-        column.position === original.position &&
-        sameColumnType(column, original)
-      );
-    })
-  )
-    return structuredClone([...plan.steps]);
-
-  const byName = new Map(schema.map((column) => [column.name, column]));
-  if (byName.size !== schema.length || byName.has(""))
-    throw new RuntimeStateRestoreError(
-      "The selected file has duplicate or empty column names, so its columns cannot be matched to the plan."
-    );
-  if (schema.length !== plan.sourceSchema.length)
-    throw new RuntimeStateRestoreError(
-      `The selected file has ${schema.length} columns, but the plan's original input has ${plan.sourceSchema.length}.`
-    );
-
-  const targets = new Map<string, ColumnSchema>();
-  for (const original of plan.sourceSchema) {
-    const target = byName.get(original.name);
-    if (target && sameColumnType(target, original)) targets.set(original.id, target);
-  }
-  const unmatched = plan.sourceSchema.filter((original) => !targets.has(original.id));
-  if (unmatched.length > 0) {
-    const matched = new Set([...targets.values()].map((column) => column.id));
-    const candidates = schema.filter((column) => !matched.has(column.id));
-    // Type equality partitions both sides, so equal per-type counts guarantee that any sequence of choices completes.
-    const incompatible = unmatched.filter(
-      (original) =>
-        unmatched.filter((other) => sameColumnType(other, original)).length >
-        candidates.filter((column) => sameColumnType(column, original)).length
-    );
-    if (incompatible.length > 0)
-      throw new RuntimeStateRestoreError(
-        `The selected file has no remaining column with the same type as ${quotedColumnList(incompatible)}.`
-      );
-    const chosen = await plan.chooseColumnMapping(
-      { unmatched: structuredClone(unmatched), candidates: structuredClone(candidates) },
-      cancellation
-    );
-    assertCurrent();
-    if (!chosen) throw new FilePlanMappingDeclined();
-    const used = new Set<string>();
-    for (const original of unmatched) {
-      const target = candidates.find((column) => column.id === chosen.get(original.id));
-      if (!target || used.has(target.id) || !sameColumnType(target, original))
-        throw new RuntimeStateRestoreError("The chosen columns do not match the plan's original input.");
-      used.add(target.id);
-      targets.set(original.id, target);
-    }
-    if (chosen.size !== unmatched.length)
-      throw new RuntimeStateRestoreError("The chosen columns do not match the plan's original input.");
-  }
-
-  const translated = translatePlanColumns(plan.steps, plan.sourceSchema, targets);
-  if (typeof translated === "string") throw new RuntimeStateRestoreError(translated);
-  return translated;
 }
 
 export class SessionRuntimeEstablisher {

@@ -169,6 +169,10 @@
         "title": "Open Wrangler: Apply Recipe"
       },
       {
+        "command": "openWrangler.renameRecipe",
+        "title": "Open Wrangler: Rename Recipe"
+      },
+      {
         "command": "openWrangler.deleteRecipe",
         "title": "Open Wrangler: Delete Recipe"
       },

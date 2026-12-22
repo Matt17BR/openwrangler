@@ -7,6 +7,9 @@ import {
   decodeSavedRecipeRegistry,
   MAX_RECIPE_STEPS,
   MAX_SAVED_RECIPES,
+  recipeOwnEngine,
+  recipeStepSummary,
+  recipeSupportsEngine,
   type RecipePlan,
   type SavedRecipe
 } from "../shared/recipes";
@@ -231,6 +234,89 @@ describe("saved recipes model", () => {
         recipes: [valid, { version: 1, id: "broken" }, duplicate, second, null]
       })
     ).toEqual({ version: 1, recipes: [valid, second] });
+  });
+});
+
+describe("saved recipe compatibility and summaries", () => {
+  const renameStep = steps[0]!;
+  const formulaStep = steps[1]!;
+  const explodeStep: TransformStep = {
+    id: "explode",
+    kind: "explodeList",
+    params: { column: { id: "c:value", name: "value" } }
+  };
+  const structStep: TransformStep = {
+    id: "struct",
+    kind: "extractStructFields",
+    params: {
+      column: { id: "c:value", name: "value" },
+      fields: [{ field: "inner", newColumn: "inner" }]
+    }
+  };
+  const rReplaceStep: TransformStep = {
+    id: "replace",
+    kind: "replaceMatches",
+    params: {
+      columns: [{ id: "c:value", name: "value" }],
+      find: "a",
+      replacement: "b",
+      matchCase: true,
+      wholeCell: false,
+      spelling: "r"
+    }
+  };
+
+  it("summarizes the recorded backend and first steps with a truncation count", () => {
+    expect(recipeStepSummary({ backend: "polars", steps: [renameStep] })).toBe("1 step (polars): Rename column");
+    expect(recipeStepSummary({ backend: "r", rLibrary: "collapse", steps: [renameStep, formulaStep] })).toBe(
+      "2 steps (r collapse): Rename column -> Formula column"
+    );
+    const many = Array.from({ length: 6 }, () => renameStep);
+    expect(recipeStepSummary({ backend: "duckdb", steps: many })).toBe(
+      "6 steps (duckdb): Rename column -> Rename column -> Rename column -> Rename column -> +2 more"
+    );
+  });
+
+  it("checks compatible Python engines and keeps R library semantics", () => {
+    const renamePlan: RecipePlan = { backend: "polars", sourceSchema: schema, steps: [renameStep] };
+    expect(recipeOwnEngine(renamePlan)).toEqual({ backend: "polars" });
+    expect(recipeSupportsEngine(renamePlan, { backend: "pandas" })).toBe(true);
+    expect(recipeSupportsEngine(renamePlan, { backend: "duckdb" })).toBe(true);
+    expect(recipeSupportsEngine(renamePlan, { backend: "r", rLibrary: "base" })).toBe(false);
+
+    const explodePlan: RecipePlan = { backend: "polars", sourceSchema: schema, steps: [explodeStep] };
+    expect(recipeSupportsEngine(explodePlan, { backend: "pandas" })).toBe(false);
+    expect(recipeSupportsEngine(explodePlan, { backend: "duckdb" })).toBe(false);
+    expect(recipeSupportsEngine(explodePlan, { backend: "polars" })).toBe(true);
+
+    const structPlan: RecipePlan = { backend: "polars", sourceSchema: schema, steps: [structStep] };
+    expect(recipeSupportsEngine(structPlan, { backend: "pandas" })).toBe(false);
+    expect(recipeSupportsEngine(structPlan, { backend: "duckdb" })).toBe(true);
+
+    const rPlan: RecipePlan = {
+      backend: "r",
+      rLibrary: "dplyr",
+      sourceSchema: schema,
+      steps: [renameStep, rReplaceStep]
+    };
+    expect(recipeOwnEngine(rPlan)).toEqual({ backend: "r", rLibrary: "dplyr" });
+    expect(recipeSupportsEngine(rPlan, { backend: "r", rLibrary: "dplyr" })).toBe(true);
+    expect(recipeSupportsEngine(rPlan, { backend: "r", rLibrary: "base" })).toBe(false);
+    expect(recipeSupportsEngine(rPlan, { backend: "polars" })).toBe(false);
+
+    const portableRPlan: RecipePlan = {
+      backend: "r",
+      rLibrary: "base",
+      sourceSchema: schema,
+      steps: [
+        {
+          ...rReplaceStep,
+          params: { ...rReplaceStep.params, spelling: "portable" }
+        }
+      ]
+    };
+    expect(recipeSupportsEngine(portableRPlan, { backend: "r", rLibrary: "base" })).toBe(true);
+    expect(recipeSupportsEngine(portableRPlan, { backend: "pandas" })).toBe(false);
   });
 });
 

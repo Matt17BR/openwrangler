@@ -98,6 +98,15 @@ export interface FileReconfigurationOptions extends BridgeRequestOptions {
   plan?: "current" | "saved" | { readonly steps: number };
 }
 
+/** Host-only recipe preview applied to the active file session. */
+export interface FileRecipeApplyOptions extends BridgeRequestOptions {
+  readonly backend: FileEngine["backend"];
+  readonly rLibrary?: RLibrary;
+  /** The coordinated bridge that owns the target engine's runtime, when it differs from the current one. */
+  readonly targetBridge?: OpenWranglerBridge;
+  readonly chooseColumnMapping: FilePlanColumnMappingChooser;
+}
+
 /** Cleaning work saved for a file with one engine. */
 export interface SavedFileWork {
   readonly steps: readonly TransformStep[];
@@ -165,8 +174,16 @@ export interface OpenWranglerBridge {
   createRecipePlan?(
     recipe: RecipePlan,
     source: SessionSource,
-    chooseColumnMapping: FilePlanColumnMappingChooser
+    chooseColumnMapping: FilePlanColumnMappingChooser,
+    targetEngine?: FileEngine
   ): FilePlanOpenContext | ErrorResponse;
+  /** Replaces an active file session with a read-only recipe preview that is saved only when kept. */
+  applyRecipeToFileSession?(
+    sessionId: string,
+    revision: number,
+    recipe: RecipePlan,
+    options: FileRecipeApplyOptions
+  ): Promise<OpenWranglerResponse>;
   /** Saves a pending copied plan for its target file; resolves to an error when it could not be kept. */
   keepCopiedPlan?(sessionId: string): Promise<ErrorResponse | undefined>;
   prepareFileAutoFallback?(
