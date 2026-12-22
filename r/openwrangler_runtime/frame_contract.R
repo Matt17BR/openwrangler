@@ -6466,8 +6466,45 @@ openwrangler_r_frame_contract <- local({
     encode_contract(materialize_view_page(...))
   }
 
+  csv_preserve_quoted_cr <- function(raw_bytes, quote_char) {
+    if (!nzchar(quote_char)) return(list(bytes = raw_bytes, marker = NULL))
+    quotes <- which(raw_bytes == charToRaw(quote_char))
+    carriage_returns <- which(raw_bytes == as.raw(13L))
+    inside <- if (length(quotes) && length(carriage_returns)) {
+      carriage_returns[findInterval(carriage_returns, quotes) %% 2L == 1L]
+    } else {
+      integer()
+    }
+    if (length(inside) == 0L) return(list(bytes = raw_bytes, marker = NULL))
+    text <- rawToChar(raw_bytes)
+    code_point <- 57344L
+    while (grepl(intToUtf8(code_point), text, fixed = TRUE, useBytes = TRUE)) code_point <- code_point + 1L
+    marker <- intToUtf8(code_point)
+    marker_bytes <- charToRaw(marker)
+    delta <- integer(length(raw_bytes))
+    delta[inside] <- length(marker_bytes) - 1L
+    offsets <- c(0L, cumsum(delta))[seq_along(raw_bytes)]
+    output <- raw(length(raw_bytes) + sum(delta))
+    output[seq_along(raw_bytes) + offsets] <- raw_bytes
+    positions <- rep(seq_along(raw_bytes)[inside] + offsets[inside], each = length(marker_bytes)) +
+      rep(seq_len(length(marker_bytes)) - 1L, times = length(inside))
+    output[positions] <- marker_bytes
+    list(bytes = output, marker = marker)
+  }
+
+  csv_restore_quoted_cr <- function(frame, marker) {
+    if (is.null(marker)) return(frame)
+    names(frame) <- gsub(marker, "\r", names(frame), fixed = TRUE)
+    for (index in seq_along(frame)) {
+      if (is.character(frame[[index]])) frame[[index]] <- gsub(marker, "\r", frame[[index]], fixed = TRUE)
+    }
+    frame
+  }
+
   list(
     format_iso_datetime = format_iso_datetime,
+    csv_preserve_quoted_cr = csv_preserve_quoted_cr,
+    csv_restore_quoted_cr = csv_restore_quoted_cr,
     require_package = require_package,
     require_arrow = require_arrow,
     require_nanoparquet = require_nanoparquet,

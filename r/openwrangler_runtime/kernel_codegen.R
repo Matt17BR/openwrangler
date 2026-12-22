@@ -1449,8 +1449,9 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     if (any(formats %in% c("csv", "tsv"))) {
       lines <- c(
         lines,
+        r_delimited_source_helper_lines("  "),
         "  .ow_lookup_read_csv <- function(path, delimiter = \",\") {",
-        "    utils::read.table(path, header = TRUE, sep = delimiter, quote = \"\\\"\", dec = \".\", row.names = NULL, fill = FALSE, comment.char = \"\", check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\", fileEncoding = \"UTF-8-BOM\")",
+        "    read_delimited_source(path, TRUE, delimiter, \"\\\"\", \"utf-8\")",
         "  }"
       )
     }
@@ -1569,6 +1570,43 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
   r_sanitize_identifier_lines <- function(lines) {
     lines <- gsub("(?<![A-Za-z0-9_])\\.ow_(next|in|for|if|else|repeat|while|function|break)(?![A-Za-z0-9_])", "\\1_val", lines, perl = TRUE)
     gsub("(?<![A-Za-z0-9_])\\.ow_([A-Za-z0-9_]+)", "\\1", lines, perl = TRUE)
+  }
+
+  r_delimited_source_helper_lines <- function(indent = "") {
+    lines <- c(
+      "# Preserve carriage returns inside quoted CSV fields, parse, and restore them.",
+      "read_delimited_source <- function(path, header, delimiter, quote_char, encoding = \"utf-8\") {",
+      "  bytes <- readBin(path, \"raw\", n = file.info(path)$size)",
+      "  text <- if (encoding %in% c(\"utf-8\", \"utf8\")) rawToChar(bytes) else if (encoding == \"utf8-lossy\") iconv(list(bytes), from = \"UTF-8\", to = \"UTF-8\", sub = \"\\ufffd\")[[1L]] else iconv(list(bytes), from = encoding, to = \"UTF-8\")[[1L]]",
+      "  text <- sub(\"^\\ufeff\", \"\", text)",
+      "  if (!(delimiter %in% c(\" \", \"\\t\"))) text <- sub(\"^(?:[ \\t]*(?:\\r\\n|\\r|\\n))+\", \"\", text, perl = TRUE)",
+      "  raw <- charToRaw(text)",
+      "  quotes <- if (nzchar(quote_char)) which(raw == charToRaw(quote_char)) else integer()",
+      "  cr <- which(raw == as.raw(13L))",
+      "  inside <- if (length(quotes) && length(cr)) cr[findInterval(cr, quotes) %% 2L == 1L] else integer()",
+      "  marker <- NULL",
+      "  if (length(inside)) {",
+      "    cp <- 57344L",
+      "    while (grepl(intToUtf8(cp), text, fixed = TRUE)) cp <- cp + 1L",
+      "    marker <- intToUtf8(cp)",
+      "    mb <- charToRaw(marker)",
+      "    delta <- integer(length(raw))",
+      "    delta[inside] <- length(mb) - 1L",
+      "    idx <- seq_along(raw) + c(0L, cumsum(delta))[seq_along(raw)]",
+      "    out <- raw(length(raw) + sum(delta))",
+      "    out[idx] <- raw",
+      "    out[rep(idx[inside], each = length(mb)) + rep(seq_len(length(mb)) - 1L, times = length(inside))] <- mb",
+      "    text <- rawToChar(out)",
+      "  }",
+      "  frame <- utils::read.table(text = text, header = header, sep = delimiter, quote = quote_char, dec = \".\", row.names = NULL, fill = FALSE, comment.char = \"\", check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\", encoding = \"UTF-8\")",
+      "  if (!is.null(marker)) {",
+      "    names(frame) <- gsub(marker, \"\\r\", names(frame), fixed = TRUE)",
+      "    for (index in seq_along(frame)) if (is.character(frame[[index]])) frame[[index]] <- gsub(marker, \"\\r\", frame[[index]], fixed = TRUE)",
+      "  }",
+      "  frame",
+      "}"
+    )
+    paste0(indent, lines)
   }
 
   r_deparse_helper_lines <- function(fn, name, comment, renames = NULL) {
@@ -2697,20 +2735,27 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "  structure(vals, names = c(names(df), new_names), row.names = .row_names_info(df, 0L), class = class(df))"
       )
     }
+    delimited_reader <- function(separator) {
+      c(
+        "read_lookup <- function(path) {",
+        "  tryCatch({",
+        "    raw <- readBin(path, \"raw\", n = file.info(path)$size)",
+        "    text <- sub(\"^\\ufeff\", \"\", rawToChar(raw)); raw <- charToRaw(text)",
+        "    quotes <- which(raw == as.raw(34L)); cr <- which(raw == as.raw(13L))",
+        "    inside <- if (length(quotes) && length(cr)) cr[findInterval(cr, quotes) %% 2L == 1L] else integer()",
+        "    marker <- NULL",
+        "    if (length(inside)) { cp <- 57344L; while (grepl(intToUtf8(cp), text, fixed = TRUE)) cp <- cp + 1L; marker <- intToUtf8(cp); mb <- charToRaw(marker); delta <- integer(length(raw)); delta[inside] <- length(mb) - 1L; idx <- seq_along(raw) + c(0L, cumsum(delta))[seq_along(raw)]; out <- raw(length(raw) + sum(delta)); out[idx] <- raw; out[rep(idx[inside], each = length(mb)) + rep(seq_len(length(mb)) - 1L, times = length(inside))] <- mb; text <- rawToChar(out) }",
+        sprintf("    frame <- utils::read.table(text = text, header = TRUE, sep = %s, quote = \"\\\"\", dec = \".\", row.names = NULL, fill = FALSE, comment.char = \"\", check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\", encoding = \"UTF-8\")", separator),
+        "    if (!is.null(marker)) { names(frame) <- gsub(marker, \"\\r\", names(frame), fixed = TRUE); for (i in seq_along(frame)) if (is.character(frame[[i]])) frame[[i]] <- gsub(marker, \"\\r\", frame[[i]], fixed = TRUE) }",
+        "    frame",
+        "  }, error = function(e) stop(sprintf(\"Couldn't read the lookup file '%s': %s\", path, conditionMessage(e)), call. = FALSE))",
+        "}"
+      )
+    }
     reader_lines <- switch(
       file_format,
-      csv = c(
-        "read_lookup <- function(path) {",
-        "  tryCatch(utils::read.csv(path, check.names = FALSE, stringsAsFactors = FALSE, na.strings = \"\", fileEncoding = \"UTF-8\"),",
-        "    error = function(e) stop(sprintf(\"Couldn't read the lookup file '%s': %s\", path, conditionMessage(e)), call. = FALSE))",
-        "}"
-      ),
-      tsv = c(
-        "read_lookup <- function(path) {",
-        "  tryCatch(utils::read.delim(path, check.names = FALSE, stringsAsFactors = FALSE, na.strings = \"\", fileEncoding = \"UTF-8\"),",
-        "    error = function(e) stop(sprintf(\"Couldn't read the lookup file '%s': %s\", path, conditionMessage(e)), call. = FALSE))",
-        "}"
-      ),
+      csv = delimited_reader("\",\""),
+      tsv = delimited_reader("\"\\t\""),
       parquet = c(
         "read_lookup <- function(path) {",
         "  if (requireNamespace(\"arrow\", quietly = TRUE)) return(as.data.frame(arrow::read_parquet(path), stringsAsFactors = FALSE))",
@@ -3263,31 +3308,14 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     }, logical(1L)))
 
     file_read_lines <- if (is.null(file_source)) NULL else if (identical(file_source$format, "csv")) {
-      enc <- file_source$encoding
-      file_enc <- if (enc %in% c("utf-8", "utf8")) "UTF-8-BOM" else enc
-      header_arg <- if (file_source$header) "TRUE" else "FALSE"
-      if (identical(enc, "utf8-lossy")) {
-        c(
-          sprintf(
-            "  source_text <- iconv(list(readBin(%s, \"raw\", n = file.info(%s)$size)), from = \"UTF-8\", to = \"UTF-8\", sub = \"\\ufffd\")[[1L]]",
-            r_string(file_source$path), r_string(file_source$path)
-          ),
-          sprintf(
-            "  source_df <- utils::read.table(text = sub(\"^\\ufeff\", \"\", source_text), header = %s, sep = %s, quote = %s, dec = \".\", row.names = NULL, fill = FALSE, comment.char = \"\", check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\")",
-            header_arg, r_string(file_source$delimiter), r_string(file_source$quoteChar)
-          )
-        )
-      } else if (identical(file_source$delimiter, ",") && identical(file_source$quoteChar, "\"") && isTRUE(file_source$header)) {
+      c(
+        r_delimited_source_helper_lines("  "),
         sprintf(
-          "  source_df <- utils::read.csv(%s, row.names = NULL, check.names = FALSE, stringsAsFactors = FALSE, comment.char = \"\", fill = FALSE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\", fileEncoding = %s)",
-          r_string(file_source$path), r_string(file_enc)
+          "  source_df <- read_delimited_source(%s, %s, %s, %s, %s)",
+          r_string(file_source$path), if (file_source$header) "TRUE" else "FALSE",
+          r_string(file_source$delimiter), r_string(file_source$quoteChar), r_string(file_source$encoding)
         )
-      } else {
-        sprintf(
-          "  source_df <- utils::read.table(%s, header = %s, sep = %s, quote = %s, dec = \".\", row.names = NULL, fill = FALSE, comment.char = \"\", check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\", fileEncoding = %s)",
-          r_string(file_source$path), header_arg, r_string(file_source$delimiter), r_string(file_source$quoteChar), r_string(file_enc)
-        )
-      }
+      )
     } else {
       reader_name <- paste0("read_", file_source$format)
       reader <- switch(file_source$format, parquet = load_parquet_source,

@@ -51,8 +51,7 @@ export function assertReleasedRGeneratedSourceBoundary(
       passed:
         typeof source === "string"
           ? code.includes(`get(${JSON.stringify(source)}, envir = caller_env, inherits = FALSE)`)
-          : (code.includes(`source_df <- utils::read.csv(${JSON.stringify(source.path)},`) ||
-              code.includes(`source_df <- utils::read.table(${JSON.stringify(source.path)},`)) &&
+          : code.includes(`source_df <- read_delimited_source(${JSON.stringify(source.path)},`) &&
             !code.includes("source_df <- get(")
     },
     {

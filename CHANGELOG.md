@@ -18,6 +18,7 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ### Fixed
 
+- R CSV and TSV inputs now keep carriage returns inside quoted fields, matching the Python engines.
 - R kernel schemas and step validation share the protocol types again after the shadow TypeScript schema engine and transform logic were removed.
 
 ## [2.8.0] - 2026-12-22
