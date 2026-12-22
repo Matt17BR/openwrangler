@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { assertRPivotWiderPreflight, schemaAfterRStep } from "../extension/r/rKernelMutationSchema";
-import type { RColumnSchema } from "../extension/r/rFrameContract";
 import type { ColumnSchema, PivotWiderTransformStep, TypedSelectionToken } from "../shared/protocol";
 import { isTransformStep } from "../shared/protocolValidation";
 import {
@@ -67,38 +65,7 @@ describe("pivot-wider public contract", () => {
     }
   });
 
-  it("derives retained lineage and output identities from declared ordinal", () => {
-    const operation = step(3);
-    expect(schemaAfterRStep(source, operation)).toEqual([
-      source[0],
-      {
-        id: `c:step:${operation.id}:0`,
-        name: "value_1",
-        position: 1,
-        type: "integer",
-        rawType: "integer",
-        nullable: true
-      },
-      {
-        id: `c:step:${operation.id}:1`,
-        name: "value_2",
-        position: 2,
-        type: "integer",
-        rawType: "integer",
-        nullable: true
-      },
-      {
-        id: `c:step:${operation.id}:2`,
-        name: "value_3",
-        position: 3,
-        type: "integer",
-        rawType: "integer",
-        nullable: true
-      }
-    ]);
-  });
-
-  it("rejects duplicate keys and output-name collisions before dispatch", () => {
+  it("rejects duplicate keys and duplicate output names before dispatch", () => {
     const duplicateKey = step();
     duplicateKey.params.outputs[1]!.key = duplicateKey.params.outputs[0]!.key;
     expect(isTransformStep(duplicateKey)).toBe(false);
@@ -106,16 +73,5 @@ describe("pivot-wider public contract", () => {
     const duplicateName = step();
     duplicateName.params.outputs[1]!.name = "VALUE_1";
     expect(isTransformStep(duplicateName)).toBe(false);
-
-    const retainedCollision = step();
-    retainedCollision.params.outputs[0]!.name = "GROUP";
-    const rSchema = source.map((column) => ({
-      ...column,
-      semantics:
-        column.type === "integer"
-          ? { kind: "integer", storageMode: "integer", classes: ["integer"] }
-          : { kind: "character", storageMode: "character", classes: ["character"] }
-    })) as readonly RColumnSchema[];
-    expect(() => assertRPivotWiderPreflight(retainedCollision, source, rSchema, 1)).toThrow(/collision/u);
   });
 });

@@ -722,18 +722,15 @@ openwrangler_r_kernel_agent <- local({
     )
   }
 
-  reconcile_custom_code_view <- function(view, before, after) {
+  reconcile_step_view <- function(view, before, after, require_same_name = FALSE) {
     plain_schema <- function(value) {
       value <- unclass(value)
       attributes(value) <- NULL
-      lapply(seq_along(value), function(index) {
-        column <- unclass(.subset2(value, index))
-        column
-      })
+      lapply(seq_along(value), function(index) unclass(.subset2(value, index)))
     }
     before_schema <- plain_schema(before$descriptor$schema)
     after_schema <- plain_schema(after$descriptor$schema)
-    unique_column <- function(schema, reference) {
+    unique_by_name_and_id <- function(schema, reference) {
       matches <- which(vapply(
         schema,
         function(column) identical(.subset2(column, "name"), reference$name),
@@ -745,23 +742,58 @@ openwrangler_r_kernel_agent <- local({
       if (!identical(.subset2(column, "id"), reference$id)) return(NULL)
       column
     }
-    filters <- Filter(function(filter) {
-      prior <- unique_column(before_schema, filter$column)
-      next_column <- unique_column(after_schema, filter$column)
-      !is.null(prior) &&
-        !is.null(next_column) &&
-        identical(.subset2(prior, "type"), filter$type) &&
-        identical(.subset2(next_column, "type"), filter$type) &&
-        (!(prior$semantics$kind == "clock_datetime" || next_column$semantics$kind == "clock_datetime") ||
-          identical(prior$rawType, next_column$rawType))
-    }, view$filters)
-    sorts <- Filter(function(rule) {
-      prior <- unique_column(before_schema, rule$column)
-      next_column <- unique_column(after_schema, rule$column)
-      !is.null(prior) &&
-        !is.null(next_column) &&
-        identical(.subset2(prior, "type"), .subset2(next_column, "type"))
-    }, view$sorts)
+    unique_by_id <- function(schema, id) {
+      matches <- which(vapply(
+        schema,
+        function(column) identical(.subset2(column, "id"), id),
+        logical(1L),
+        USE.NAMES = FALSE
+      ))
+      if (length(matches) != 1L) return(NULL)
+      .subset2(schema, .subset2(matches, 1L))
+    }
+    has_unique_name <- function(schema, name) {
+      sum(vapply(schema, function(column) identical(.subset2(column, "name"), name), logical(1L), USE.NAMES = FALSE)) == 1L
+    }
+    resolve_pair <- function(reference) {
+      if (require_same_name) {
+        prior <- unique_by_name_and_id(before_schema, reference)
+        next_column <- unique_by_name_and_id(after_schema, reference)
+      } else {
+        prior <- unique_by_id(before_schema, reference$id)
+        next_column <- unique_by_id(after_schema, reference$id)
+        if (!is.null(next_column) && !has_unique_name(after_schema, .subset2(next_column, "name"))) {
+          next_column <- NULL
+        }
+      }
+      if (is.null(prior) || is.null(next_column)) return(NULL)
+      list(prior = prior, next_column = next_column)
+    }
+    filters <- Filter(Negate(is.null), lapply(view$filters, function(filter) {
+      pair <- resolve_pair(filter$column)
+      if (is.null(pair)) return(NULL)
+      prior <- pair$prior
+      next_column <- pair$next_column
+      if (
+        !identical(.subset2(prior, "type"), filter$type) ||
+        !identical(.subset2(next_column, "type"), filter$type) ||
+        ((prior$semantics$kind == "clock_datetime" || next_column$semantics$kind == "clock_datetime") &&
+          !identical(prior$rawType, next_column$rawType))
+      ) {
+        return(NULL)
+      }
+      filter$column <- list(id = .subset2(next_column, "id"), name = .subset2(next_column, "name"))
+      filter
+    }))
+    sorts <- Filter(Negate(is.null), lapply(view$sorts, function(rule) {
+      pair <- resolve_pair(rule$column)
+      if (is.null(pair)) return(NULL)
+      prior <- pair$prior
+      next_column <- pair$next_column
+      if (!identical(.subset2(prior, "type"), .subset2(next_column, "type"))) return(NULL)
+      rule$column <- list(id = .subset2(next_column, "id"), name = .subset2(next_column, "name"))
+      rule
+    }))
     result <- list(filters = unname(filters), sorts = unname(sorts))
     if ("logic" %in% names(view)) result$logic <- view$logic
     result
@@ -7400,13 +7432,10 @@ openwrangler_r_kernel_agent <- local({
         candidate$revision <- next_revision(session)
         candidate$inspectionBoundary <- NULL
         candidate_bound_plan <- c(retained_bound_plan, list(applied$bound))
-        effective_view <- if (identical(applied$bound$kind, "customCode")) {
-          reconcile_custom_code_view(page$view, view_schema_base, candidate$draft)
-        } else {
-          NULL
-        }
+        is_custom_code <- identical(applied$bound$kind, "customCode")
+        effective_view <- reconcile_step_view(page$view, view_schema_base, candidate$draft, require_same_name = is_custom_code)
         effective_page <- page
-        if (!is.null(effective_view)) effective_page$view <- effective_view
+        effective_page$view <- effective_view
         draft_page <- materialize(frame_contract, candidate$draft, effective_page)
         response <- list(
           transportVersion = transport_version,
@@ -7432,7 +7461,7 @@ openwrangler_r_kernel_agent <- local({
             candidate$library
           )
         )
-        if (!is.null(effective_view)) response$effectiveView <- effective_view
+        if (is_custom_code) response$effectiveView <- effective_view
         if (identical(applied$bound$kind, "fillMissingValues")) {
           response$remainingMissingCells <- frame_contract$count_missing_at(
             candidate$draft,

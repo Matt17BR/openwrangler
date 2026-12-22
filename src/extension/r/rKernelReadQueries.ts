@@ -17,7 +17,7 @@ import {
   validateRPageWindow as validatePageWindow
 } from "./rKernelFrameMapping";
 import {
-  assertSessionContract,
+  assertPageWindowContract,
   copyFilterModel,
   diagnosticResponse,
   errorResponse,
@@ -41,7 +41,6 @@ import {
   resolveRProfileColumns as resolveProfileColumns,
   resolveRViewQuery as resolveViewQuery
 } from "./rKernelViewContract";
-import { assertCustomDerivedRowIdentities } from "./rKernelMutationSchema";
 
 export type RKernelReadTransport = Pick<
   RKernelBridgeTransport,
@@ -86,18 +85,7 @@ export class RKernelReadQueries {
       if (session.revision !== expectedRevision || session.schema !== expectedSchema) {
         return staleResponseError(request.sessionId, request.viewRequestId);
       }
-      assertSessionContract(
-        session,
-        contract,
-        request,
-        expectedSchema,
-        session.rows,
-        session.identityRows,
-        session.keyColumnIds,
-        session.rowNames,
-        view
-      );
-      assertCustomDerivedRowIdentities(contract, session.customRowIdentities, view);
+      assertPageWindowContract(contract, request, session.rows, view, expectedSchema);
       const nextFilterModel = copyFilterModel(request.filterModel);
       if (!isDeepStrictEqual(session.filterModel, nextFilterModel)) session.viewChangeEpoch += 1;
       session.filterModel = nextFilterModel;

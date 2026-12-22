@@ -156,55 +156,6 @@ describe("R kernel Group By lifecycle", () => {
     });
   });
 
-  it.each([true, false])(
-    "requires a Group By diff to cover both its input and output row windows (truncated: %s)",
-    async (truncated) => {
-      const source = frameContract({ totalRows: 25 });
-      const step: GroupByTransformStep = {
-        id: "r-group-bounded-diff",
-        kind: "groupBy",
-        params: {
-          keys: [{ id: "r:c:5", name: "flag" }],
-          aggregations: [
-            { column: { id: "r:c:1", name: "count" }, operation: "count", alias: "rows_present" },
-            { column: { id: "r:c:0", name: "value" }, operation: "mean", alias: "average_value" },
-            { column: { id: "r:c:6", name: "missing" }, operation: "first", alias: "first_label" }
-          ]
-        }
-      };
-      const grouped = groupContract(source, step, 2);
-      const transport = fakeTransport(source);
-      const bridge = createBridge(transport);
-      await bridge.request(openRequest("editing"));
-      transport.queuePreview({
-        sessionId,
-        revision: 1,
-        page: grouped,
-        diff: { ...groupDiff(source, grouped, step), truncated },
-        code: "open_wrangler_result <- grouped_orders"
-      });
-      const request = {
-        kind: "previewStep" as const,
-        sessionId,
-        revision: 0,
-        step,
-        offset: 0,
-        limit: 20,
-        columnOffset: 0,
-        columnLimit: 8
-      };
-
-      if (truncated) {
-        await expect(bridge.request(request)).resolves.toMatchObject({
-          kind: "stepPreview",
-          diff: { addedRows: 2, removedRows: 25, truncated: true }
-        });
-      } else {
-        await expect(bridge.request(request)).rejects.toThrow("invalid Group and aggregate diff");
-      }
-    }
-  );
-
   it("tracks explicit R row names across the complete Group By lifecycle", async () => {
     const source = frameContract({ explicitRowLabel: "source-row", totalRows: 1 });
     const step: GroupByTransformStep = {

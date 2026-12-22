@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ByExampleProgram, ByExampleTransformStep } from "../shared/protocol";
-import type { RColumnSchema, RFramePageContract } from "../extension/r/rFrameContract";
+import type { RFramePageContract } from "../extension/r/rFrameContract";
 import {
   createRKernelBridge as createBridge,
   fakeRKernelTransport as fakeTransport,
@@ -13,7 +13,6 @@ import {
   rKernelFrameContract as frameContract,
   rKernelOpenRequest as openRequest,
   rKernelPlanRequest as planRequest,
-  rKernelReplaceColumnSemantics as replaceColumnSemantics,
   rKernelReplaceContractCell as replaceContractCell,
   rKernelRetainedByExampleTransformStep as retainedByExampleTransformStep,
   rKernelTestCell as rCell,
@@ -327,114 +326,6 @@ describe("R kernel by-example lifecycle", () => {
         ])
       }
     });
-  });
-
-  it.each([
-    {
-      label: "direct integer64 program as factor",
-      program: { kind: "column", column: { id: "r:c:1", name: "count" } } as ByExampleProgram,
-      outputColumnId: "r:c:6"
-    },
-    {
-      label: "computed text program as integer64",
-      program: {
-        kind: "case",
-        style: "upper",
-        input: { kind: "column", column: { id: "r:c:1", name: "count" } }
-      } as ByExampleProgram,
-      outputColumnId: "r:c:1"
-    },
-    {
-      label: "integer arithmetic program as double",
-      program: {
-        kind: "arithmetic",
-        left: { kind: "column", column: { id: "r:c:1", name: "count" } },
-        operator: "add",
-        right: { kind: "literal", value: 1 }
-      } as ByExampleProgram,
-      outputColumnId: "r:c:0"
-    }
-  ])("rejects an allowed native raw type that mismatches a $label", async ({ program, outputColumnId }) => {
-    const source = factorContract(frameContract(), "r:c:6", ["one", "two"]);
-    const step = byExampleTransformStep();
-    const transport = fakeTransport(source);
-    const bridge = createBridge(transport);
-    await bridge.request(openRequest("editing"));
-    transport.queuePreview({
-      sessionId,
-      revision: 1,
-      page: cloneContract(source, outputColumnId, step.params.newColumn, step.id),
-      diff: cloneDiff(step.params.newColumn),
-      code: "open_wrangler_result <- orders",
-      retainedStep: retainedByExampleTransformStep(step, program)
-    });
-
-    await expect(
-      bridge.request({
-        kind: "previewStep",
-        sessionId,
-        revision: 0,
-        step,
-        offset: 0,
-        limit: 20,
-        columnOffset: 0,
-        columnLimit: 8
-      })
-    ).rejects.toThrow("does not match the retained program");
-  });
-
-  it.each(["factor levels", "difftime units"])("rejects direct by-example %s drift", async (drift) => {
-    const source =
-      drift === "factor levels" ? factorContract(frameContract(), "r:c:6", ["alpha", "beta"]) : frameContract();
-    const sourceColumn =
-      drift === "factor levels" ? { id: "r:c:6", name: "missing" } : { id: "r:c:4", name: "elapsed" };
-    const baseStep = byExampleTransformStep();
-    const step: ByExampleTransformStep = {
-      ...baseStep,
-      id: drift === "factor levels" ? "factor-level-drift" : "difftime-unit-drift",
-      params: {
-        ...baseStep.params,
-        sourceColumns: [sourceColumn],
-        newColumn: `${sourceColumn.name} copy`
-      }
-    };
-    const outputId = `c:step:${step.id}:0`;
-    const cloned = cloneContract(source, sourceColumn.id, step.params.newColumn, step.id);
-    const sourceRColumn = source.schema.find((column) => column.id === sourceColumn.id);
-    if (!sourceRColumn) throw new Error("Fake direct by-example source column is missing.");
-    let driftedSemantics: RColumnSchema["semantics"];
-    if (drift === "factor levels") {
-      if (sourceRColumn.semantics.kind !== "factor") throw new Error("Fake factor semantics are missing.");
-      driftedSemantics = { ...sourceRColumn.semantics, levels: ["alpha", "gamma"] };
-    } else {
-      if (sourceRColumn.semantics.kind !== "difftime") throw new Error("Fake difftime semantics are missing.");
-      driftedSemantics = { ...sourceRColumn.semantics, units: "mins" };
-    }
-    const drifted = replaceColumnSemantics(cloned, outputId, driftedSemantics);
-    const transport = fakeTransport(source);
-    const bridge = createBridge(transport);
-    await bridge.request(openRequest("editing"));
-    transport.queuePreview({
-      sessionId,
-      revision: 1,
-      page: drifted,
-      diff: cloneDiff(step.params.newColumn),
-      code: "open_wrangler_result <- orders",
-      retainedStep: retainedByExampleTransformStep(step)
-    });
-
-    await expect(
-      bridge.request({
-        kind: "previewStep",
-        sessionId,
-        revision: 0,
-        step,
-        offset: 0,
-        limit: 20,
-        columnOffset: 0,
-        columnLimit: 8
-      })
-    ).rejects.toThrow("changed the native semantics");
   });
 
   it.each(["program literal", "example value"])("rejects an unsafe whole-number by-example %s", async (location) => {

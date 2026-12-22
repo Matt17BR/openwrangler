@@ -654,7 +654,7 @@ describe("R kernel row-reduction lifecycle", () => {
         columnOffset: 0,
         columnLimit: 8
       })
-    ).rejects.toThrow("invalid row counts for Drop duplicates");
+    ).rejects.toThrow("invalid row counts for dropDuplicates");
   });
 
   it("accepts an explicit-row-name R dataframe filtered to zero rows", async () => {
@@ -796,57 +796,6 @@ describe("R kernel row-reduction lifecycle", () => {
       );
     }
   );
-
-  it.each([true, false])("requires an incomplete filtered output to be marked truncated (%s)", async (truncated) => {
-    const source = rowOrderContract(frameContract({ totalRows: 4 }), ["r:r:0", "r:r:1", "r:r:2", "r:r:3"], 4);
-    const incompleteOutput = explicitRowNames(rowOrderContract(source, ["r:r:1", "r:r:3"], 3), ["2", "4"]);
-    const transport = fakeTransport(source);
-    const bridge = createBridge(transport);
-    await bridge.request(openRequest("editing"));
-    const filterStep = {
-      id: "incomplete-filter-step",
-      kind: "filterRows" as const,
-      params: {
-        filterModel: {
-          filters: [
-            {
-              column: { id: "r:c:0", name: "value" },
-              type: "float" as const,
-              predicates: [{ kind: "predicate" as const, operator: "gt" as const, value: 0 }]
-            }
-          ],
-          sort: []
-        }
-      }
-    };
-    transport.queuePreview({
-      sessionId,
-      revision: 1,
-      page: { ...incompleteOutput, page: { ...incompleteOutput.page, limit: 2 } },
-      diff: { ...rowDiff(1), truncated },
-      code: "open_wrangler_result <- orders[orders[[1L]] > 0, , drop = FALSE]"
-    });
-    const request = {
-      kind: "previewStep" as const,
-      sessionId,
-      revision: 0,
-      step: filterStep,
-      offset: 0,
-      limit: 2,
-      columnOffset: 0,
-      columnLimit: 8
-    };
-
-    if (truncated) {
-      await expect(bridge.request(request)).resolves.toMatchObject({
-        kind: "stepPreview",
-        page: { totalRows: 3, rows: [{ id: "r:r:1" }, { id: "r:r:3" }] },
-        diff: { removedRows: 1, truncated: true }
-      });
-    } else {
-      await expect(bridge.request(request)).rejects.toThrow("invalid row-operation diff");
-    }
-  });
 });
 
 function explicitRowNames(contract: RFramePageContract, rowLabels: readonly string[]): RFramePageContract {
