@@ -62,6 +62,18 @@ export function defaultByExampleExamples(sourceColumns: readonly ColumnSchema[])
   ];
 }
 
+export function byExampleExamplesFromSamples(
+  sourceColumns: readonly ColumnSchema[],
+  sampleRows: readonly ByExampleSampleRow[]
+): ByExampleParsedExample[] | undefined {
+  if (sourceColumns.length === 0 || sampleRows.length === 0) return undefined;
+  const selected = [sampleRows[0], sampleRows[1] ?? sampleRows[0]];
+  return selected.map((sample) => ({
+    inputs: sourceColumns.map((column) => sample.values.get(column.id) ?? null),
+    output: ""
+  }));
+}
+
 export function inferByExampleOutputType(examples: readonly { output: JsonScalar }[]): ByExampleOutputType {
   const values = examples.map((example) => example.output).filter((value) => value !== null);
   if (values.length > 0 && values.every((value) => typeof value === "boolean")) return "boolean";
@@ -242,6 +254,86 @@ export function convertByExampleOutputCell(cell: ByExampleCellState, mode: ByExa
 
 export function byExampleCellErrorKey(rowId: string, columnId: string | undefined): string {
   return columnId === undefined ? `${rowId}:output` : `${rowId}:input:${columnId}`;
+}
+
+function byExampleCellScalar(cell: ByExampleCellState, mode: ByExampleCellMode, columnType?: ColumnType): JsonScalar {
+  if (cell.isNull) return null;
+  if (cell.originalValue !== undefined && isPortableScalar(cell.originalValue)) return cell.originalValue;
+  const parsed = parseCell(cell, mode, columnType);
+  if (parsed.error === undefined && parsed.value !== undefined) return parsed.value;
+  return cell.text;
+}
+
+export function serializeByExampleRows(
+  rows: readonly ByExampleRowState[],
+  sourceColumns: readonly ColumnSchema[],
+  outputType: ByExampleOutputType
+): string {
+  const examples = rows.map((row) => ({
+    inputs: sourceColumns.map((column, index) =>
+      byExampleCellScalar(
+        row.inputs[index] ?? defaultByExampleCell(byExampleInputMode(column.type)),
+        byExampleInputMode(column.type),
+        column.type
+      )
+    ),
+    output: byExampleCellScalar(row.output, outputType)
+  }));
+  return JSON.stringify(examples, null, 2);
+}
+
+export interface ByExampleRowsJsonParseResult {
+  examples?: ByExampleParsedExample[];
+  error?: string;
+}
+
+function isByExampleJsonScalar(value: unknown): value is JsonScalar {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && isPortableScalar(value))
+  );
+}
+
+export function parseByExampleRowsJson(
+  text: string,
+  sourceColumns: readonly ColumnSchema[]
+): ByExampleRowsJsonParseResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { error: "Examples JSON must be valid JSON." };
+  }
+  if (!Array.isArray(parsed)) return { error: "Examples JSON must be an array." };
+  if (parsed.length < 2) return { error: "Examples JSON must include at least 2 examples." };
+  if (parsed.length > 64) return { error: "Use at most 64 examples." };
+  const examples: ByExampleParsedExample[] = [];
+  for (const [rowIndex, item] of parsed.entries()) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      return { error: `Example ${rowIndex + 1} must be an object with inputs and output.` };
+    }
+    const record = item as Record<string, unknown>;
+    if (!Array.isArray(record.inputs)) {
+      return { error: `Example ${rowIndex + 1} inputs must be an array.` };
+    }
+    if (record.inputs.length !== sourceColumns.length) {
+      return {
+        error: `Example ${rowIndex + 1} must include ${sourceColumns.length} input${sourceColumns.length === 1 ? "" : "s"}.`
+      };
+    }
+    if (!record.inputs.every(isByExampleJsonScalar)) {
+      return {
+        error: `Example ${rowIndex + 1} inputs must contain only JSON strings, numbers, booleans, or null.`
+      };
+    }
+    if (!("output" in record) || !isByExampleJsonScalar(record.output)) {
+      return { error: `Example ${rowIndex + 1} output must be a JSON string, number, boolean, or null.` };
+    }
+    examples.push({ inputs: record.inputs, output: record.output });
+  }
+  return { examples };
 }
 
 export function validateByExampleRows(

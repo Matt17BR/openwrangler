@@ -4,6 +4,7 @@ import { columnOptionLabels } from "../columnOptionLabels";
 import {
   applyByExampleSampleRow,
   byExampleCellErrorKey,
+  byExampleExamplesFromSamples,
   byExampleInputMode,
   convertByExampleOutputCell,
   createByExampleRowState,
@@ -12,7 +13,9 @@ import {
   defaultByExampleExamples,
   inferByExampleOutputType,
   MAX_BY_EXAMPLE_SAMPLE_ROWS,
+  parseByExampleRowsJson,
   remapByExampleRowInputs,
+  serializeByExampleRows,
   validateByExampleRows,
   type ByExampleCellMode,
   type ByExampleCellState,
@@ -140,8 +143,11 @@ export function ByExampleFields({
     [columnById, initialSourceIds]
   );
   const initialExamples = useMemo(
-    () => normalizedInitialExamples(initial) ?? defaultByExampleExamples(initialSourceColumns),
-    [initial, initialSourceColumns]
+    () =>
+      normalizedInitialExamples(initial) ??
+      byExampleExamplesFromSamples(initialSourceColumns, sampleRows) ??
+      defaultByExampleExamples(initialSourceColumns),
+    [initial, initialSourceColumns, sampleRows]
   );
   const initialOutputType = useMemo(() => inferByExampleOutputType(initialExamples), [initialExamples]);
 
@@ -165,6 +171,10 @@ export function ByExampleFields({
     )
   );
   const baseId = useId();
+  const [jsonEditorOpen, setJsonEditorOpen] = useState(false);
+  const [jsonDraft, setJsonDraft] = useState("");
+  const [jsonError, setJsonError] = useState<string>();
+  const rowsFromJson = useRef(false);
   const selectedColumns = useMemo(
     () =>
       selectedSourceIds
@@ -188,6 +198,16 @@ export function ByExampleFields({
   useEffect(() => {
     onValidityChange?.(validation.errors.length === 0);
   }, [onValidityChange, validation.errors.length]);
+
+  useEffect(() => {
+    if (!jsonEditorOpen) return;
+    if (rowsFromJson.current) {
+      rowsFromJson.current = false;
+      return;
+    }
+    setJsonDraft(serializeByExampleRows(rows, selectedColumns, outputType));
+    setJsonError(undefined);
+  }, [jsonEditorOpen, outputType, rows, selectedColumns]);
 
   useEffect(() => {
     const rowId = pendingOutputFocusRowId.current;
@@ -266,6 +286,39 @@ export function ByExampleFields({
       return moveItem(current, index, index + direction);
     });
   };
+  const toggleJsonEditor = () => {
+    if (jsonEditorOpen) {
+      setJsonEditorOpen(false);
+      setJsonError(undefined);
+      return;
+    }
+    setJsonDraft(serializeByExampleRows(rows, selectedColumns, outputType));
+    setJsonError(undefined);
+    setJsonEditorOpen(true);
+  };
+  const updateJsonDraft = (text: string) => {
+    setJsonDraft(text);
+    const parsed = parseByExampleRowsJson(text, selectedColumns);
+    if (parsed.error !== undefined || parsed.examples === undefined) {
+      setJsonError(parsed.error ?? "Examples JSON must be valid.");
+      return;
+    }
+    setJsonError(undefined);
+    const nextRows = parsed.examples.map((example) =>
+      createByExampleRowState(
+        `by-example-row-${nextRowId.current++}`,
+        selectedColumns,
+        example.inputs,
+        example.output,
+        outputType
+      )
+    );
+    rowsFromJson.current = true;
+    setRows(nextRows);
+    if (pickerRowId !== undefined && !nextRows.some((row) => row.id === pickerRowId)) {
+      setPickerRowId(undefined);
+    }
+  };
 
   return (
     <>
@@ -299,10 +352,51 @@ export function ByExampleFields({
               <option value="boolean">Boolean</option>
             </select>
           </label>
-          <span className="byExampleCount" aria-live="polite">
-            {rows.length} {rows.length === 1 ? "example" : "examples"}
-          </span>
+          <div className="byExampleToolbarMeta">
+            <span className="byExampleCount" aria-live="polite">
+              {rows.length} {rows.length === 1 ? "example" : "examples"}
+            </span>
+            <button
+              type="button"
+              className="secondaryButton byExampleJsonToggle"
+              aria-expanded={jsonEditorOpen}
+              aria-controls={`${baseId}-examples-json`}
+              onClick={toggleJsonEditor}
+            >
+              <span
+                className={`codicon ${jsonEditorOpen ? "codicon-chevron-down" : "codicon-chevron-right"}`}
+                aria-hidden="true"
+              />
+              Edit as JSON
+            </button>
+          </div>
         </div>
+        {jsonEditorOpen && (
+          <div className="byExampleJsonEditor" id={`${baseId}-examples-json`}>
+            <label className="byExampleJsonLabel" htmlFor={`${baseId}-examples-json-input`}>
+              Examples JSON
+            </label>
+            <textarea
+              id={`${baseId}-examples-json-input`}
+              className="byExampleJsonInput"
+              aria-label="Examples JSON"
+              aria-invalid={jsonError ? true : undefined}
+              aria-describedby={jsonError ? `${baseId}-examples-json-error` : `${baseId}-examples-json-help`}
+              spellCheck={false}
+              value={jsonDraft}
+              onChange={(event) => updateJsonDraft(event.currentTarget.value)}
+            />
+            {jsonError ? (
+              <p className="byExampleJsonError" id={`${baseId}-examples-json-error`} role="alert">
+                {jsonError}
+              </p>
+            ) : (
+              <p className="panelNote" id={`${baseId}-examples-json-help`}>
+                Edit the examples array directly as JSON. Changes stay in sync with the table.
+              </p>
+            )}
+          </div>
+        )}
         {validation.errors.length > 0 && (
           <div className="operationFormError" role="alert">
             <span>Fix these examples before previewing:</span>

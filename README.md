@@ -53,8 +53,9 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
 
 **Transform by Example** learns a rule from your input and output examples. Enter examples in a table, with inputs
 typed from each source column and a Text, Number, or Boolean output selector, and use Null when a value is missing.
-For a new step, choose a current page row to fill the inputs, then edit the output. Preview applies the rule to other
-rows and Draft review shows the inferred rule and any ambiguity warning. **Custom Code** runs your own code in the
+For a new step, inputs pre-fill from current page rows, and you can pick another row or edit the examples as JSON before
+filling the outputs. Preview applies the rule to other rows and Draft review shows the inferred rule with column chips
+and any ambiguity warning. **Custom Code** runs your own code in the
 dataframe's engine. Operations and fill methods vary by engine and column type; see
 the [operation support guide](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#cleaning-operations).
 
