@@ -8,6 +8,7 @@
 | --------------------------------------------- | -------------------------------------------------------------- |
 | `openWrangler.openFile`                       | Open in Open Wrangler                                          |
 | `openWrangler.openPath`                       | Open Wrangler: Open File Path                                  |
+| `openWrangler.openTableFromClipboard`         | Open Wrangler: Open Table from Clipboard                       |
 | `openWrangler.openDuckDBTable`                | Open DuckDB Table                                              |
 | `openWrangler.openFileWithPlan`               | Open Another File with This Plan                               |
 | `openWrangler.saveRecipe`                     | Open Wrangler: Save Plan as Recipe                             |

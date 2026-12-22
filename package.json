@@ -151,6 +151,10 @@
         "title": "Open Wrangler: Open File Path"
       },
       {
+        "command": "openWrangler.openTableFromClipboard",
+        "title": "Open Wrangler: Open Table from Clipboard"
+      },
+      {
         "command": "openWrangler.openDuckDBTable",
         "title": "Open DuckDB Table",
         "category": "Open Wrangler"

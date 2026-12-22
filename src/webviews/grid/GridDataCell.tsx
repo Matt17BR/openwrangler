@@ -6,6 +6,8 @@ import {
   viewColumnNameUnavailableReason
 } from "../../shared/filterModel";
 import type { GridCellCoordinate } from "./gridClipboard";
+import type { GridClipboardFormat } from "./gridClipboardFormats";
+import { gridClipboardFormatOptions } from "./GridCopyAsMenu";
 import type { useGridClipboard } from "./GridClipboardControls";
 import type { useCellActionMenuLifecycle } from "./useCellActionMenuLifecycle";
 
@@ -140,6 +142,14 @@ export function GridDataCell({
       operation.owner.clipboardSelection === "column"
         ? await gridClipboard.copyColumn(operation.ownsResult)
         : await gridClipboard.copy("range", operation.ownsResult);
+    if (completed) cellActionMenu.completeOperation(operation, true);
+  };
+  const copyFormattedSelection = async (format: GridClipboardFormat) => {
+    const operation = cellActionMenu.beginOperation(cellFilterMenuTarget, gridClipboard.getSelectionGeneration());
+    if (!operation || operation.owner.row !== rowNumber || operation.owner.columnId !== column.id) {
+      return;
+    }
+    const completed = await gridClipboard.copyFormatted(format, operation.ownsResult);
     if (completed) cellActionMenu.completeOperation(operation, true);
   };
   const filterAction = (action: "include" | "exclude") => {
@@ -323,6 +333,19 @@ export function GridDataCell({
                 : "Copy selection"}
             </button>
           )}
+          {cellFilterMenuTarget?.clipboardSelection === "range" &&
+            gridClipboardFormatOptions.map(({ format, label }) => (
+              <button
+                key={format}
+                type="button"
+                role="menuitem"
+                disabled={gridClipboard.formattedCopyReason !== undefined}
+                title={gridClipboard.formattedCopyReason}
+                onClick={() => void copyFormattedSelection(format)}
+              >
+                {label}
+              </button>
+            ))}
         </div>
       )}
     </td>

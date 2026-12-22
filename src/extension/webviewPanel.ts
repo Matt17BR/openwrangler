@@ -158,6 +158,7 @@ export class OpenWranglerPanel {
   private sessionOpenProgressPublication: Promise<void> = Promise.resolve();
   private closing: Promise<OpenWranglerResponse> | undefined;
   private disposed = false;
+  private disposeNotified = false;
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(
@@ -169,7 +170,8 @@ export class OpenWranglerPanel {
     openImmediately = true,
     private backendPreference: DataBackend | "auto" = backend ?? "auto",
     private readonly initialMode?: SessionMode,
-    private rLibrary?: RLibrary
+    private rLibrary?: RLibrary,
+    private readonly onDispose?: () => void | Promise<void>
   ) {
     this.panel.iconPath = {
       light: vscode.Uri.joinPath(this.context.extensionUri, "media", "action-icon-light.svg"),
@@ -514,7 +516,8 @@ export class OpenWranglerPanel {
     backend?: DataBackend,
     backendPreference: DataBackend | "auto" = backend ?? "auto",
     initialMode?: SessionMode,
-    rLibrary?: RLibrary
+    rLibrary?: RLibrary,
+    onDispose?: () => void | Promise<void>
   ): OpenWranglerPanel {
     const panel = vscode.window.createWebviewPanel(
       "openWrangler.session",
@@ -536,7 +539,8 @@ export class OpenWranglerPanel {
       true,
       backendPreference,
       initialMode,
-      rLibrary
+      rLibrary,
+      onDispose
     );
   }
 
@@ -642,6 +646,7 @@ export class OpenWranglerPanel {
     this.rendererSync.dispose();
     OpenWranglerPanel.panels.delete(this);
     this.deactivate();
+    const pendingLifecycle: Promise<unknown>[] = [];
     if (this.sessionId) {
       this.closing = this.bridge.request(
         {
@@ -652,12 +657,30 @@ export class OpenWranglerPanel {
         panelRuntimeCleanupOptions()
       );
       void this.closing.catch(() => undefined);
+      pendingLifecycle.push(this.closing);
       this.sessionId = undefined;
     }
+    if (this.opening) pendingLifecycle.push(this.opening);
     this.replacementSubscription?.dispose();
     this.replacementSubscription = undefined;
     while (this.disposables.length) {
       this.disposables.pop()?.dispose();
+    }
+    if (pendingLifecycle.length === 0) {
+      this.notifyDisposed();
+    } else {
+      void Promise.allSettled(pendingLifecycle).then(() => this.notifyDisposed());
+    }
+  }
+
+  private notifyDisposed(): void {
+    if (this.disposeNotified) return;
+    this.disposeNotified = true;
+    try {
+      const result = this.onDispose?.();
+      if (result instanceof Promise) void result.catch(() => undefined);
+    } catch {
+      // Cleanup callbacks must not escape editor disposal.
     }
   }
 
