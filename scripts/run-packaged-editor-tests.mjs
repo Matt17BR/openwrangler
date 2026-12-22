@@ -15,11 +15,9 @@ import {
   editorDisplayLaunchArgs,
   editorAcceptanceProgressPath,
   editorProcessTreeMayBeLive,
-  PINNED_DATA_WRANGLER_EXTENSION_ID,
   PINNED_JUPYTER_EXTENSION_ID,
   PINNED_PYTHON_EXTENSION_ID,
   resolveDownloadedEditorCliPath,
-  resolveDataWranglerExtensionAcceptanceInstallTarget,
   resolveJupyterExtensionAcceptanceInstallTarget,
   resolvePackagedVscodeAcquisitionPlan,
   resolvePythonExtensionAcceptanceInstallTarget,
@@ -80,7 +78,6 @@ import {
   packagedEditorPythonPreflightProfile,
   resolveAndPreflightAcceptancePython
 } from "./packaged-python-preflight.mjs";
-import { resolvePackagedGridColumnCopySelection } from "./packaged-grid-column-copy-selector.mjs";
 import {
   PACKAGED_PYTHON_JUPYTER_PROFILE_ENV,
   PYTHON_NOTEBOOKS_PROFILE,
@@ -232,31 +229,17 @@ try {
             process.platform === "linux" &&
             requested?.includes("vscode") === true &&
             (rJourneySelector === undefined || rJourneySelector === CORE_R_JUPYTER_SELECTOR);
-          if (
-            acceptanceMode !== "full" &&
-            acceptanceMode !== "platform-smoke" &&
-            acceptanceMode !== "grid-column-copy" &&
-            acceptanceMode !== "data-wrangler-coexistence" &&
-            acceptanceMode !== "r-jupyter"
-          ) {
-            throw new Error(
-              'OPEN_WRANGLER_PACKAGED_MODE must be "full", "platform-smoke", "grid-column-copy", "data-wrangler-coexistence", or "r-jupyter".'
-            );
+          if (acceptanceMode !== "full" && acceptanceMode !== "platform-smoke" && acceptanceMode !== "r-jupyter") {
+            throw new Error('OPEN_WRANGLER_PACKAGED_MODE must be "full", "platform-smoke", or "r-jupyter".');
           }
           if (
-            (acceptanceMode === "platform-smoke" ||
-              acceptanceMode === "grid-column-copy" ||
-              acceptanceMode === "data-wrangler-coexistence") &&
+            acceptanceMode === "platform-smoke" &&
             (requested?.length !== 1 || !["vscode", "cursor"].includes(requested[0]))
           ) {
             throw new Error(
               `OPEN_WRANGLER_PACKAGED_MODE=${JSON.stringify(acceptanceMode)} requires exactly one supported editor in OPEN_WRANGLER_PACKAGED_EDITORS.`
             );
           }
-          const gridColumnCopySelection = resolvePackagedGridColumnCopySelection({
-            acceptanceMode,
-            requestedEditors: requested
-          });
           const rJupyterSelection = resolvePackagedRJourneySelection({
             acceptanceMode,
             selector: rJourneySelector,
@@ -270,7 +253,6 @@ try {
           let jupyterExtensionInstallTarget = nativeTerminalOnly
             ? undefined
             : resolveJupyterExtensionAcceptanceInstallTarget();
-          const dataWranglerExtensionInstallTarget = resolveDataWranglerExtensionAcceptanceInstallTarget();
           if (remoteJupyterEnabled && process.platform !== "linux") {
             throw new Error("Real remote-Jupyter acceptance is supported only on Linux.");
           }
@@ -279,16 +261,10 @@ try {
               `Real remote-Jupyter acceptance requires the released Jupyter extension; enable it together with ${REAL_REMOTE_JUPYTER_ENV}=1.`
             );
           }
-          if (dataWranglerExtensionInstallTarget && !jupyterExtensionInstallTarget) {
-            throw new Error(
-              "Real Data Wrangler coexistence acceptance requires the released Jupyter extension; enable both opt-in gates."
-            );
-          }
           const pythonJupyterProfile = resolvePackagedPythonJupyterProfile({
             value: process.env[PACKAGED_PYTHON_JUPYTER_PROFILE_ENV],
             acceptanceMode,
             jupyterExtensionEnabled: Boolean(jupyterExtensionInstallTarget),
-            dataWranglerCoexistenceEnabled: Boolean(dataWranglerExtensionInstallTarget),
             remoteJupyterEnabled,
             requestedEditors: requested
           });
@@ -296,24 +272,11 @@ try {
             pythonJupyterProfile,
             RELEASED_PYSPARK_PRERELEASE_DENIAL_DISTRIBUTION
           );
-          if (
-            acceptanceMode === "data-wrangler-coexistence" &&
-            (requested?.[0] !== "vscode" || !dataWranglerExtensionInstallTarget || !jupyterExtensionInstallTarget)
-          ) {
-            throw new Error(
-              'OPEN_WRANGLER_PACKAGED_MODE="data-wrangler-coexistence" requires VS Code plus both real Jupyter and real Data Wrangler opt-ins.'
-            );
-          }
           const rscript = process.env.OPEN_WRANGLER_TEST_RSCRIPT;
           if (acceptanceMode === "r-jupyter") {
             if (!nativeTerminalOnly && !jupyterExtensionInstallTarget) {
               throw new Error(
                 'OPEN_WRANGLER_PACKAGED_MODE="r-jupyter" requires the released Jupyter extension opt-in.'
-              );
-            }
-            if (dataWranglerExtensionInstallTarget) {
-              throw new Error(
-                'OPEN_WRANGLER_PACKAGED_MODE="r-jupyter" cannot be combined with the Data Wrangler coexistence opt-in.'
               );
             }
             if (
@@ -443,11 +406,6 @@ try {
           ) {
             throw new Error(
               "Real Jupyter-extension acceptance needs VS Code to install the pinned Marketplace package, or an absolute OPEN_WRANGLER_JUPYTER_EXTENSION_VSIX override for a Cursor-only run."
-            );
-          }
-          if (dataWranglerExtensionInstallTarget && !jupyterMarketplaceInstaller) {
-            throw new Error(
-              "Real Data Wrangler coexistence acceptance needs VS Code to install the exact pinned Marketplace package."
             );
           }
 
@@ -588,23 +546,15 @@ try {
               "setup:create-jupyter-kernel-environment"
             );
             try {
-              if (acceptanceMode === "data-wrangler-coexistence") {
-                jupyterKernelPython = await createJupyterAcceptanceCoreKernelPython(
-                  resolve(temporaryRoot, "jv"),
-                  testPython,
-                  { containedBy: temporaryRoot }
-                );
-              } else {
-                jupyterKernelPython = await createJupyterAcceptanceKernelPython(
-                  resolve(temporaryRoot, "jv"),
-                  testPython,
-                  {
-                    containedBy: temporaryRoot,
-                    pysparkDistribution,
-                    includePySpark: pythonJupyterProfile !== PYTHON_NOTEBOOKS_PROFILE
-                  }
-                );
-              }
+              jupyterKernelPython = await createJupyterAcceptanceKernelPython(
+                resolve(temporaryRoot, "jv"),
+                testPython,
+                {
+                  containedBy: temporaryRoot,
+                  pysparkDistribution,
+                  includePySpark: pythonJupyterProfile !== PYTHON_NOTEBOOKS_PROFILE
+                }
+              );
             } catch (error) {
               latchPrivateRootIdentityLoss(error, {
                 scope: "jupyter-kernel",
@@ -630,8 +580,6 @@ try {
           writeCorrelatedProgress(orchestrationProgressPath, orchestrationRunId, "setup", "setup:display-ready");
 
           for (const editor of candidates) {
-            const dataWranglerCoexistenceEnabled =
-              dataWranglerExtensionInstallTarget !== undefined && editor.key === "vscode";
             const localRJupyterEnabled = rJupyterSelection.local;
             const remoteRJupyterEnabled = rJupyterSelection.remote && editor.key === "vscode";
             const pythonJupyterPlan = packagedPythonJupyterEditorPlan(
@@ -640,10 +588,7 @@ try {
               remoteJupyterEnabled
             );
             const pythonJupyterPhaseSet = new Set(pythonJupyterPlan.phases);
-            const genericPackagedPhasesEnabled =
-              !pythonJupyterPlan.integrationOnly &&
-              acceptanceMode !== "r-jupyter" &&
-              acceptanceMode !== "data-wrangler-coexistence";
+            const genericPackagedPhasesEnabled = !pythonJupyterPlan.integrationOnly && acceptanceMode !== "r-jupyter";
             writeCorrelatedProgress(
               orchestrationProgressPath,
               orchestrationRunId,
@@ -663,22 +608,15 @@ try {
             const jupyterRemoteUserData = resolve(profile, "jr");
             const jupyterRUserData = resolve(profile, "jz");
             const jupyterRemoteRUserData = resolve(profile, "jq");
-            const coexistOpenUserData = resolve(profile, "co");
-            const coexistOpenRestartUserData = resolve(profile, "cor");
-            const coexistDataUserData = resolve(profile, "cd");
-            const coexistDataRestartUserData = resolve(profile, "cdr");
             const restrictedUserData = resolve(profile, "r");
             const extensions = resolve(profile, "extensions");
             const jupyterExtensions = resolve(profile, "jx");
-            const coexistenceExtensions = resolve(profile, "cx");
             let jupyterAllowEnvironment;
             let jupyterDenyEnvironment;
             let jupyterPySparkEnvironment;
             let jupyterRemoteEnvironment;
             let jupyterREnvironment;
             let jupyterRemoteREnvironment;
-            let coexistOpenEnvironment;
-            let coexistDataEnvironment;
             const workspace = resolve(profile, "Open Wrangler Demo");
             const jupyterAllowWorkspace = resolve(profile, "orders-analysis");
             const jupyterDenyWorkspace = resolve(profile, "Open Wrangler Jupyter Deny");
@@ -686,8 +624,6 @@ try {
             const jupyterRemoteWorkspace = resolve(profile, "Open Wrangler Jupyter Remote");
             const jupyterRWorkspace = resolve(profile, "Open Wrangler Jupyter R");
             const jupyterRemoteRWorkspace = resolve(profile, "Open Wrangler Jupyter Remote R");
-            const coexistOpenWorkspace = resolve(profile, "Open Wrangler Coexist Open");
-            const coexistDataWorkspace = resolve(profile, "Open Wrangler Coexist Data");
             const acceptanceHarness = resolve(profile, "acceptance-harness");
             const acceptanceHarnessVsix = resolve(profile, "openwrangler-packaged-test-harness.vsix");
             const resultPaths = {
@@ -700,9 +636,7 @@ try {
                   }
                 : acceptanceMode === "platform-smoke"
                   ? { "platform-smoke": resolve(profile, "platform-smoke-result.json") }
-                  : gridColumnCopySelection.enabled
-                    ? { [gridColumnCopySelection.phase]: resolve(profile, "grid-column-copy-result.json") }
-                    : {}),
+                  : {}),
               ...(pythonExtensionInstallTarget
                 ? acceptanceMode === "full" && genericPackagedPhasesEnabled
                   ? { "python-environment": resolve(profile, "python-environment-result.json") }
@@ -737,14 +671,6 @@ try {
                           }
                         : {})
                     }
-                : {}),
-              ...(dataWranglerCoexistenceEnabled
-                ? {
-                    "jupyter-coexist-open-select": resolve(profile, "jupyter-coexist-open-select-result.json"),
-                    "jupyter-coexist-open-restart": resolve(profile, "jupyter-coexist-open-restart-result.json"),
-                    "jupyter-coexist-data-select": resolve(profile, "jupyter-coexist-data-select-result.json"),
-                    "jupyter-coexist-data-restart": resolve(profile, "jupyter-coexist-data-restart-result.json")
-                  }
                 : {})
             };
             const runIds = {
@@ -753,9 +679,7 @@ try {
                 ? { restricted: randomUUID(), seed: randomUUID(), verify: randomUUID() }
                 : acceptanceMode === "platform-smoke"
                   ? { "platform-smoke": randomUUID() }
-                  : gridColumnCopySelection.enabled
-                    ? { [gridColumnCopySelection.phase]: randomUUID() }
-                    : {}),
+                  : {}),
               ...(pythonExtensionInstallTarget && acceptanceMode === "full" && genericPackagedPhasesEnabled
                 ? { "python-environment": randomUUID() }
                 : {}),
@@ -783,14 +707,6 @@ try {
                           }
                         : {})
                     }
-                : {}),
-              ...(dataWranglerCoexistenceEnabled
-                ? {
-                    "jupyter-coexist-open-select": randomUUID(),
-                    "jupyter-coexist-open-restart": randomUUID(),
-                    "jupyter-coexist-data-select": randomUUID(),
-                    "jupyter-coexist-data-restart": randomUUID()
-                  }
                 : {})
             };
             const progressPaths = Object.fromEntries(
@@ -802,7 +718,6 @@ try {
             const userDataByPhase = new Map([
               ["setup", userData],
               ["platform-smoke", userData],
-              ["grid-column-copy", userData],
               ["restricted", restrictedUserData],
               ["python-environment", pythonEnvironmentUserData],
               ["jupyter-r", jupyterRUserData],
@@ -817,10 +732,6 @@ try {
               ["jupyter-remote-setup", jupyterRemoteUserData],
               ["jupyter-remote", jupyterRemoteUserData],
               ["jupyter-remote-cleanup", jupyterRemoteUserData],
-              ["jupyter-coexist-open-select", coexistOpenUserData],
-              ["jupyter-coexist-open-restart", coexistOpenRestartUserData],
-              ["jupyter-coexist-data-select", coexistDataUserData],
-              ["jupyter-coexist-data-restart", coexistDataRestartUserData],
               ["seed", userData],
               ["verify", userData]
             ]);
@@ -867,8 +778,7 @@ try {
                           ...(pythonJupyterPhaseSet.has("jupyter-allow") ? [jupyterAllowWorkspace] : []),
                           ...(pythonJupyterPhaseSet.has("jupyter-deny") ? [jupyterDenyWorkspace] : []),
                           ...(pythonJupyterPhaseSet.has("jupyter-pyspark") ? [jupyterPySparkWorkspace] : []),
-                          ...(pythonJupyterPlan.remote ? [jupyterRemoteWorkspace] : []),
-                          ...(dataWranglerCoexistenceEnabled ? [coexistOpenWorkspace, coexistDataWorkspace] : [])
+                          ...(pythonJupyterPlan.remote ? [jupyterRemoteWorkspace] : [])
                         ];
                   for (const jupyterWorkspace of jupyterWorkspaces) {
                     mkdirSync(jupyterWorkspace, { recursive: true });
@@ -932,16 +842,6 @@ try {
                         jupyterKernelPython
                       );
                     }
-                    if (dataWranglerCoexistenceEnabled) {
-                      coexistOpenEnvironment = writeJupyterAcceptanceEnvironment(
-                        resolve(profile, "ko"),
-                        jupyterKernelPython
-                      );
-                      coexistDataEnvironment = writeJupyterAcceptanceEnvironment(
-                        resolve(profile, "kw"),
-                        jupyterKernelPython
-                      );
-                    }
                     if (pythonJupyterPlan.remote) {
                       jupyterRemoteEnvironment = writeRemoteJupyterAcceptanceEnvironment(resolve(profile, "kr"));
                     }
@@ -949,15 +849,7 @@ try {
                       ...(pythonJupyterPhaseSet.has("jupyter-allow") ? [jupyterAllowUserData] : []),
                       ...(pythonJupyterPhaseSet.has("jupyter-deny") ? [jupyterDenyUserData] : []),
                       ...(pythonJupyterPhaseSet.has("jupyter-pyspark") ? [jupyterPySparkUserData] : []),
-                      ...(pythonJupyterPlan.remote ? [jupyterRemoteUserData] : []),
-                      ...(dataWranglerCoexistenceEnabled
-                        ? [
-                            coexistOpenUserData,
-                            coexistOpenRestartUserData,
-                            coexistDataUserData,
-                            coexistDataRestartUserData
-                          ]
-                        : [])
+                      ...(pythonJupyterPlan.remote ? [jupyterRemoteUserData] : [])
                     ];
                   }
                   for (const jupyterUserDataDirectory of jupyterUserData) {
@@ -968,11 +860,6 @@ try {
                       "extensions.ignoreRecommendations": true,
                       "notebook.globalToolbar": true,
                       "jupyter.askForKernelRestart": false,
-                      ...(jupyterUserDataDirectory === coexistOpenRestartUserData
-                        ? { "openWrangler.notebookPreviewProvider": "openWrangler" }
-                        : jupyterUserDataDirectory === coexistDataRestartUserData
-                          ? { "openWrangler.notebookPreviewProvider": "dataWrangler" }
-                          : {}),
                       ...(jupyterUserDataDirectory === jupyterRUserData && rJupyterSelection.nativeEditorTooling
                         ? {
                             "files.associations": {
@@ -1190,77 +1077,6 @@ try {
                     }
                   }
                 }
-                if (dataWranglerCoexistenceEnabled) {
-                  writeCorrelatedProgress(
-                    progressPaths.setup,
-                    runIds.setup,
-                    "setup",
-                    "setup:install-coexistence-extensions"
-                  );
-                  for (const [installation, target] of [
-                    ["Open Wrangler", vsix],
-                    ["acceptance harness", acceptanceHarnessVsix]
-                  ]) {
-                    await runBoundedEditorCliCommand(
-                      {
-                        editor,
-                        args: [
-                          "--user-data-dir",
-                          coexistOpenUserData,
-                          "--extensions-dir",
-                          coexistenceExtensions,
-                          "--install-extension",
-                          target,
-                          "--force",
-                          ...sandboxArgs
-                        ],
-                        environment: editorEnvironment,
-                        label: `${editor.name} Data Wrangler coexistence ${installation} installation`
-                      },
-                      { timeoutMs: 60_000 }
-                    );
-                  }
-                  if (jupyterExtensionSnapshot) {
-                    jupyterExtensionInstallTarget =
-                      assertJupyterExtensionAcceptanceVsixSnapshot(jupyterExtensionSnapshot);
-                  }
-                  await runBoundedEditorCliCommand(
-                    {
-                      editor: isAbsolute(jupyterExtensionInstallTarget) ? editor : jupyterMarketplaceInstaller,
-                      args: [
-                        "--user-data-dir",
-                        coexistOpenUserData,
-                        "--extensions-dir",
-                        coexistenceExtensions,
-                        "--install-extension",
-                        jupyterExtensionInstallTarget,
-                        "--force",
-                        ...sandboxArgs
-                      ],
-                      environment: editorEnvironment,
-                      label: `${editor.name} Data Wrangler coexistence Jupyter installation`
-                    },
-                    { timeoutMs: 180_000 }
-                  );
-                  await runBoundedEditorCliCommand(
-                    {
-                      editor: jupyterMarketplaceInstaller,
-                      args: [
-                        "--user-data-dir",
-                        coexistOpenUserData,
-                        "--extensions-dir",
-                        coexistenceExtensions,
-                        "--install-extension",
-                        dataWranglerExtensionInstallTarget,
-                        "--force",
-                        ...sandboxArgs
-                      ],
-                      environment: editorEnvironment,
-                      label: `${editor.name} exact Data Wrangler coexistence installation`
-                    },
-                    { timeoutMs: 180_000 }
-                  );
-                }
                 if (genericPackagedPhasesEnabled) {
                   writeCorrelatedProgress(progressPaths.setup, runIds.setup, "setup", "setup:verify-installation");
                   const { stdout: installed } = await runBoundedEditorCliCommand(
@@ -1342,41 +1158,6 @@ try {
                     if (!installedJupyterLines.includes(expected)) {
                       throw new Error(
                         `${editor.name} did not report the released-Jupyter package ${expected}. Output: ${jupyterInstalled}`
-                      );
-                    }
-                  }
-                }
-                if (dataWranglerCoexistenceEnabled) {
-                  const { stdout: coexistenceInstalled } = await runBoundedEditorCliCommand(
-                    {
-                      editor,
-                      args: [
-                        "--user-data-dir",
-                        coexistOpenUserData,
-                        "--extensions-dir",
-                        coexistenceExtensions,
-                        "--list-extensions",
-                        "--show-versions",
-                        ...sandboxArgs
-                      ],
-                      environment: editorEnvironment,
-                      label: `${editor.name} Data Wrangler coexistence installed-extension query`
-                    },
-                    { timeoutMs: 60_000 }
-                  );
-                  const installedCoexistenceLines = coexistenceInstalled
-                    .split(/\r?\n/u)
-                    .map((line) => line.trim().toLowerCase())
-                    .filter(Boolean);
-                  for (const expected of [
-                    expectedExtension,
-                    EXPECTED_ACCEPTANCE_HARNESS,
-                    PINNED_JUPYTER_EXTENSION_ID,
-                    PINNED_DATA_WRANGLER_EXTENSION_ID
-                  ]) {
-                    if (!installedCoexistenceLines.includes(expected)) {
-                      throw new Error(
-                        `${editor.name} did not report the coexistence package ${expected}. Output: ${coexistenceInstalled}`
                       );
                     }
                   }
@@ -1559,22 +1340,6 @@ try {
                     },
                     platformSmokeSelector
                   );
-                } else if (gridColumnCopySelection.enabled) {
-                  activePhase = gridColumnCopySelection.phase;
-                  await runEditorAcceptancePhase({
-                    editor: identifiedEditor,
-                    workspace,
-                    userData,
-                    extensions,
-                    developmentPaths: [fakeJupyter],
-                    testModule,
-                    python: acceptancePythonForPhase(gridColumnCopySelection.phase, testPython, jupyterKernelPython),
-                    phase: gridColumnCopySelection.phase,
-                    resultPath: resultPaths[gridColumnCopySelection.phase],
-                    runId: runIds[gridColumnCopySelection.phase],
-                    progressPath: progressPaths[gridColumnCopySelection.phase],
-                    requiresWorkbenchCdp: true
-                  });
                 } else if (acceptanceMode === "full" && genericPackagedPhasesEnabled) {
                   activePhase = "restricted";
                   await runEditorAcceptancePhase({
@@ -1678,7 +1443,7 @@ try {
                       errorLabel: "Remote R acceptance"
                     });
                   }
-                } else if (jupyterExtensionInstallTarget && acceptanceMode !== "data-wrangler-coexistence") {
+                } else if (jupyterExtensionInstallTarget) {
                   for (const phase of pythonJupyterPlan.phases) {
                     const phaseWorkspace =
                       phase === "jupyter-deny"
@@ -1734,32 +1499,6 @@ try {
                       userData: jupyterRemoteUserData,
                       jupyterEnvironment: jupyterRemoteEnvironment,
                       errorLabel: "Remote Jupyter acceptance"
-                    });
-                  }
-                }
-                if (dataWranglerCoexistenceEnabled) {
-                  for (const phase of [
-                    "jupyter-coexist-open-select",
-                    "jupyter-coexist-open-restart",
-                    "jupyter-coexist-data-select",
-                    "jupyter-coexist-data-restart"
-                  ]) {
-                    const openWranglerChoice = phase.startsWith("jupyter-coexist-open-");
-                    activePhase = phase;
-                    await runEditorAcceptancePhase({
-                      editor: identifiedEditor,
-                      workspace: openWranglerChoice ? coexistOpenWorkspace : coexistDataWorkspace,
-                      userData: userDataForPhase(phase),
-                      extensions: coexistenceExtensions,
-                      developmentPaths: [],
-                      testModule,
-                      python: acceptancePythonForPhase(phase, testPython, jupyterKernelPython),
-                      phase,
-                      resultPath: resultPaths[phase],
-                      runId: runIds[phase],
-                      progressPath: progressPaths[phase],
-                      requiresWorkbenchCdp: true,
-                      jupyterEnvironment: openWranglerChoice ? coexistOpenEnvironment : coexistDataEnvironment
                     });
                   }
                 }

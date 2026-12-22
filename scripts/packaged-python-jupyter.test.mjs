@@ -25,7 +25,6 @@ const focusedInput = {
   value: "python-notebooks",
   acceptanceMode: "full",
   jupyterExtensionEnabled: true,
-  dataWranglerCoexistenceEnabled: false,
   remoteJupyterEnabled: false,
   requestedEditors: ["vscode"]
 };
@@ -158,7 +157,6 @@ test("focused Python notebooks rejects requests for coverage it cannot run", () 
     { value: "unknown" },
     { acceptanceMode: "platform-smoke" },
     { jupyterExtensionEnabled: false },
-    { dataWranglerCoexistenceEnabled: true },
     { remoteJupyterEnabled: true },
     { requestedEditors: undefined },
     { requestedEditors: ["cursor"] },

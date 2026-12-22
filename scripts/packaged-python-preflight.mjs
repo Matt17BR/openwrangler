@@ -65,10 +65,7 @@ export function packagedEditorPythonPreflightProfile({
     if (literateDocuments) return "jupyter-host-literate";
     return fileEngineSwitch ? "jupyter-host-files" : "jupyter-host";
   }
-  if (
-    acceptanceMode === "data-wrangler-coexistence" ||
-    (acceptanceMode === "full" && jupyterExtensionEnabled && pythonJupyterProfile === PYTHON_NOTEBOOKS_PROFILE)
-  )
+  if (acceptanceMode === "full" && jupyterExtensionEnabled && pythonJupyterProfile === PYTHON_NOTEBOOKS_PROFILE)
     return "jupyter-bootstrap";
   return jupyterExtensionEnabled ? "editor-jupyter" : "editor";
 }

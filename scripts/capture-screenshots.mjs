@@ -10,14 +10,9 @@ import {
   createFilterPanelScreenshotReadiness,
   createHeaderProfileScreenshotReadiness
 } from "./capture-screenshots-readiness.mjs";
-import { createGridColumnClipboardHarness } from "./grid-column-clipboard-harness.mjs";
 import { resolveAndPreflightAcceptancePython } from "./packaged-python-preflight.mjs";
 import { PUBLIC_MEDIA_PIXEL_RATIO } from "./public-media-contract.mjs";
-import {
-  captureWebviewScreenshot,
-  createWebviewSelectorReadiness,
-  preflightWebviewBrowser
-} from "./webview-browser.mjs";
+import { captureWebviewScreenshot, preflightWebviewBrowser } from "./webview-browser.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const tmpDir = resolve(root, "tmp", "screenshots");
@@ -477,22 +472,6 @@ print(json.dumps({
   )
 );
 
-const duplicateColumnPayload = JSON.parse(JSON.stringify(payloads.opened));
-duplicateColumnPayload.metadata.schema = duplicateColumnPayload.metadata.schema.map((column, position) => ({
-  ...column,
-  id: `c:source:${position}`,
-  name: ["value", "value", "7", ""][position]
-}));
-const terminalRangePayload = structuredClone(payloads.wide);
-terminalRangePayload.metadata.shape.rows = 100_000_000;
-terminalRangePayload.metadata.filteredShape.rows = 100_000_000;
-terminalRangePayload.page.offset = 99_999_800;
-terminalRangePayload.page.totalRows = 100_000_000;
-terminalRangePayload.page.rows = terminalRangePayload.page.rows.map((row, index) => ({
-  ...row,
-  id: `r:${99_999_800 + index}`,
-  rowNumber: 99_999_800 + index
-}));
 const byExampleHeaderCount = payloads.exampleDraft.page.columnIds.length;
 if (byExampleHeaderCount !== 2) {
   throw new Error("The by-example preview fixture must expose exactly two projected columns.");
@@ -501,87 +480,18 @@ const byExamplePreviewReadiness = createHeaderProfileScreenshotReadiness({
   description: "by-example preview header profiles",
   columnCount: byExampleHeaderCount
 });
-const draftPreviewReadiness = createHeaderProfileScreenshotReadiness({
-  description: "draft preview header profiles",
-  columnCount: payloads.draft.page.columnIds.length
-});
-const summaryFamiliesReadiness = createHeaderProfileScreenshotReadiness({
-  description: "summary-family header profiles",
-  columnCount: payloads.summaryFamilies.page.columnIds.length
-});
 const filterPanelReadiness = createFilterPanelScreenshotReadiness();
 
-const gridViewHarness = writeWebviewHarness("grid-view.html", payloads.opened, {}, "grid-view.png");
-writeWebviewHarness(...createGridColumnClipboardHarness(payloads.opened));
-writeWebviewHarness(
-  "operation-dialog.html",
-  payloads.opened,
-  {},
-  "acceptance/operation-dialog-dark-1280.png",
-  {},
-  { editorAction: { kind: "editorAction", action: "openOperation", operationKind: "formula" } }
-);
-writeWebviewHarness(
-  "operation-dialog-duplicate-columns.html",
-  duplicateColumnPayload,
-  {},
-  "acceptance/operation-dialog-duplicate-columns-dark-1280.png",
-  {},
-  { editorAction: { kind: "editorAction", action: "openOperation", operationKind: "formula" } }
-);
-writeWebviewHarness(
-  "draft-preview.html",
-  payloads.draft,
-  {},
-  "acceptance/draft-preview-dark-1280.png",
-  {},
-  { readiness: draftPreviewReadiness }
-);
-writeWebviewHarness(
-  "draft-preview-dark-800.html",
-  payloads.draft,
-  {},
-  "acceptance/draft-preview-dark-800.png",
-  {},
-  { width: 800, readiness: draftPreviewReadiness }
-);
-writeWebviewHarness(
-  "step-inspection.html",
-  payloads.applied,
-  {},
-  "acceptance/step-inspection-dark-1280.png",
-  {},
-  {
-    editorAction: { kind: "editorAction", action: "selectStep", stepId: "adjusted-sales" },
-    stepInspections: { "adjusted-sales:0": payloads.inspection }
-  }
-);
-writeWebviewHarness(
-  "applied-plan.html",
-  payloads.applied,
-  {},
-  "acceptance/applied-plan-unused.png",
-  {},
-  {
-    capture: false
-  }
-);
-writeWebviewHarness(
-  "applied-plan-dark-zoom-200.html",
-  payloads.applied,
-  {},
-  "acceptance/applied-plan-dark-zoom-200-unused.png",
-  {},
-  { capture: false, zoom: 2 }
-);
+writeWebviewHarness("grid-view.html", payloads.opened, {}, "grid-view.png");
 const byExampleDialogHarness = writeWebviewHarness(
   "by-example-dialog.html",
   payloads.exampleOpened,
   {},
-  "acceptance/by-example-dialog-dark-1280.png",
+  "public-media-source/browser/by-example-dialog.png",
   {},
   {
     height: 960,
+    pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO,
     editorAction: { kind: "editorAction", action: "openOperation", operationKind: "byExample" }
   }
 );
@@ -589,33 +499,12 @@ const byExamplePreviewHarness = writeWebviewHarness(
   "by-example-preview.html",
   payloads.exampleDraft,
   {},
-  "acceptance/by-example-preview-dark-1280.png",
+  "public-media-source/browser/by-example-preview.png",
   {},
-  { readiness: byExamplePreviewReadiness }
+  { pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO, readiness: byExamplePreviewReadiness }
 );
-screenshot(
-  byExampleDialogHarness,
-  screenshotOutput("public-media-source/browser/by-example-dialog.png"),
-  1280,
-  960,
-  PUBLIC_MEDIA_PIXEL_RATIO
-);
-screenshot(
-  byExamplePreviewHarness,
-  screenshotOutput("public-media-source/browser/by-example-preview.png"),
-  1280,
-  760,
-  PUBLIC_MEDIA_PIXEL_RATIO,
-  { readiness: byExamplePreviewReadiness }
-);
-writeWebviewHarness(
-  "by-example-preview-dark-zoom-200.html",
-  payloads.exampleDraft,
-  {},
-  "acceptance/by-example-preview-dark-zoom-200.png",
-  {},
-  { zoom: 2, readiness: byExamplePreviewReadiness }
-);
+void byExampleDialogHarness;
+void byExamplePreviewHarness;
 writeWebviewHarness(
   "filter-panel.html",
   payloads.filtered,
@@ -635,238 +524,6 @@ writeWebviewHarness("wide-view.html", payloads.wide, {}, "wide-grid.png", payloa
   strictProjectedPages: true,
   fetchColumnBlockSize: 16
 });
-writeWebviewHarness("empty-state.html", payloads.empty, {}, "acceptance/empty-state-dark-1280.png");
-writeWebviewHarness("unicode-state.html", payloads.unicode, {}, "acceptance/unicode-state-dark-1280.png");
-writeWebviewHarness(
-  "loading-state.html",
-  payloads.opened,
-  {},
-  "acceptance/loading-state-dark-1280.png",
-  {},
-  { sendInitial: false }
-);
-writeWebviewHarness(
-  "error-state.html",
-  {
-    kind: "error",
-    code: "fixture_error",
-    message: "Open Wrangler could not read this malformed fixture. Review the delimiter and encoding settings.",
-    recoverable: true
-  },
-  {},
-  "acceptance/error-state-dark-1280.png"
-);
-writeWebviewHarness(
-  "recovery-state.html",
-  payloads.opened,
-  {},
-  "acceptance/recovery-state-dark-1280.png",
-  {},
-  {
-    followupMessage: {
-      kind: "error",
-      code: "runtime_restarted",
-      message: "The Python runtime restarted. The saved plan is being replayed.",
-      recoverable: true
-    }
-  }
-);
-writeWebviewHarness("grid-dark-800.html", payloads.opened, {}, "acceptance/grid-dark-800.png", {}, { width: 800 });
-for (const [theme, suffix] of [
-  ["dark", "dark"],
-  ["highContrast", "high-contrast"]
-]) {
-  writeWebviewHarness(
-    `grid-find-${suffix}-1280.html`,
-    payloads.opened,
-    {},
-    `acceptance/grid-find-${suffix}-1280.png`,
-    {},
-    {
-      theme,
-      findFixture: { text: "i", replacement: "I", response: payloads.find },
-      readiness: createWebviewSelectorReadiness({
-        description: "the open Find bar with its Replace row, current match and highlighted matches",
-        selectors: [
-          { selector: 'td[data-find-match="current"]', count: 1 },
-          { selector: 'td[data-find-match="match"]', count: 2 },
-          { selector: 'button[aria-label="Replace"][aria-disabled="false"]', count: 1 }
-        ],
-        emptyArrayGlobals: ["openWranglerHarnessErrors"]
-      })
-    }
-  );
-}
-writeWebviewHarness(
-  "grid-terminal-range-dark-320.html",
-  terminalRangePayload,
-  {},
-  "acceptance/grid-terminal-range-dark-320.png",
-  {},
-  {
-    width: 320,
-    followupMessage: {
-      kind: "viewState",
-      state: {
-        columnWidths: [],
-        viewport: { firstVisibleRow: 99_999_800, scrollLeft: 0 }
-      }
-    }
-  }
-);
-writeWebviewHarness(
-  "grid-terminal-range-dark-zoom-200.html",
-  terminalRangePayload,
-  {},
-  "acceptance/grid-terminal-range-dark-zoom-200.png",
-  {},
-  {
-    width: 800,
-    zoom: 2,
-    followupMessage: {
-      kind: "viewState",
-      state: {
-        columnWidths: [],
-        viewport: { firstVisibleRow: 99_999_800, scrollLeft: 0 }
-      }
-    }
-  }
-);
-writeWebviewHarness(
-  "summary-families-dark-800.html",
-  payloads.summaryFamilies,
-  {},
-  "acceptance/summary-families-dark-800.png",
-  {},
-  { width: 800, defaultColumnWidth: 140, readiness: summaryFamiliesReadiness }
-);
-writeWebviewHarness(
-  "summary-families-dark-zoom-200.html",
-  payloads.summaryFamilies,
-  {},
-  "acceptance/summary-families-dark-zoom-200.png",
-  {},
-  { zoom: 2, defaultColumnWidth: 140, readiness: summaryFamiliesReadiness }
-);
-const textSummaryColumnId = payloads.summaryFamilies.metadata.schema.find(
-  (column) => column.name === "account_note"
-)?.id;
-if (!textSummaryColumnId) {
-  throw new Error("The summary-family fixture did not expose its text column.");
-}
-writeWebviewHarness(
-  "summary-text-dark-800.html",
-  payloads.summaryFamilies,
-  {},
-  "acceptance/summary-text-dark-800.png",
-  {},
-  {
-    width: 800,
-    defaultColumnWidth: 140,
-    openInsights: true,
-    followupMessage: {
-      kind: "viewState",
-      state: {
-        columnWidths: [],
-        selectedColumnId: textSummaryColumnId,
-        viewport: { firstVisibleRow: 0, scrollLeft: 0 }
-      }
-    }
-  }
-);
-const exactExtremaColumnId = payloads.summaryExtrema.metadata.schema[0]?.id;
-if (!exactExtremaColumnId) {
-  throw new Error("The exact-extrema fixture did not expose its wide integer column.");
-}
-writeWebviewHarness(
-  "summary-extrema-dark-800.html",
-  payloads.summaryExtrema,
-  {},
-  "acceptance/summary-extrema-dark-800.png",
-  {},
-  {
-    width: 800,
-    defaultColumnWidth: 220,
-    openInsights: true,
-    followupMessage: {
-      kind: "viewState",
-      state: {
-        columnWidths: [],
-        selectedColumnId: exactExtremaColumnId,
-        viewport: { firstVisibleRow: 0, scrollLeft: 0 }
-      }
-    }
-  }
-);
-const maximumProtocolExtremum = "9".repeat(65_536);
-const minimumProtocolExtremum = `-${"9".repeat(65_535)}`;
-const protocolLimitExtremaPayload = structuredClone(payloads.summaryExtrema);
-const protocolLimitSummary = protocolLimitExtremaPayload.harnessSummaries.find(
-  (summary) => summary.columnId === exactExtremaColumnId
-);
-if (!protocolLimitSummary?.numeric) {
-  throw new Error("The exact-extrema fixture did not expose its numeric summary.");
-}
-protocolLimitSummary.numeric.exactMin = {
-  kind: "integer",
-  raw: minimumProtocolExtremum,
-  display: minimumProtocolExtremum,
-  isNull: false,
-  isNaN: false
-};
-protocolLimitSummary.numeric.exactMax = {
-  kind: "integer",
-  raw: maximumProtocolExtremum,
-  display: maximumProtocolExtremum,
-  isNull: false,
-  isNaN: false
-};
-writeWebviewHarness(
-  "summary-extrema-limit.html",
-  protocolLimitExtremaPayload,
-  {},
-  "acceptance/summary-extrema-limit-unused.png",
-  {},
-  {
-    width: 800,
-    defaultColumnWidth: 220,
-    openInsights: true,
-    capture: false,
-    followupMessage: {
-      kind: "viewState",
-      state: {
-        columnWidths: [],
-        selectedColumnId: exactExtremaColumnId,
-        viewport: { firstVisibleRow: 0, scrollLeft: 0 }
-      }
-    }
-  }
-);
-screenshot(gridViewHarness, screenshotOutput("acceptance/grid-dark-1920.png"), 1920, 760);
-writeWebviewHarness(
-  "grid-light-1280.html",
-  payloads.opened,
-  {},
-  "acceptance/grid-light-1280.png",
-  {},
-  { theme: "light" }
-);
-writeWebviewHarness(
-  "grid-high-contrast-1280.html",
-  payloads.opened,
-  {},
-  "acceptance/grid-high-contrast-1280.png",
-  {},
-  { theme: "highContrast" }
-);
-writeWebviewHarness(
-  "grid-high-contrast-light-1280.html",
-  payloads.opened,
-  {},
-  "acceptance/grid-high-contrast-light-1280.png",
-  {},
-  { theme: "highContrastLight" }
-);
 writeWebviewHarness(
   "duckdb-rich-parquet.html",
   payloads.duckdbRich,
@@ -875,16 +532,6 @@ writeWebviewHarness(
   {},
   { width: 1920, height: 640, defaultColumnWidth: 240, pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO }
 );
-for (const zoom of [0.8, 1.5, 2]) {
-  writeWebviewHarness(
-    `grid-zoom-${String(zoom).replace(".", "-")}.html`,
-    payloads.opened,
-    {},
-    `acceptance/grid-dark-zoom-${Math.round(zoom * 100)}.png`,
-    {},
-    { zoom }
-  );
-}
 
 await screenshotQueue;
 if (visualMismatches.length > 0) {

@@ -70,8 +70,6 @@ export interface OpenWranglerTestApi {
     sessionId: string
   ): Readonly<{ syncId: string; sessionId: string; revision: number; layoutTransitionPending: boolean }> | undefined;
   retirePanelRenderer(sessionId: string): boolean;
-  cancelViewRequests(sessionId: string, viewRequestIds: readonly string[]): void;
-  requestExecutionCheckpoint: SessionCoordinator["testingRequestExecutionCheckpoint"];
   sessionSchedulerState(sessionId: string): ReturnType<SessionCoordinator["testingSessionSchedulerState"]>;
   panelOpenResponse(): OpenWranglerResponse | undefined;
   observeNextNotebookPanelOpen(expected: { uri: string; variableName: string }): () => OpenWranglerResponse | undefined;
@@ -81,7 +79,6 @@ export interface OpenWranglerTestApi {
   runtimeRunning(): boolean;
   runtimeEnvironment(): Readonly<{ executable: string; source: string; version: string }> | undefined;
   declineRuntimeDependencyInstallation(): Promise<boolean>;
-  declineRuntimeDependencyRevalidation(): Promise<boolean>;
   shutdownRuntimeBridgeForTesting(): Promise<void>;
   disposePanelForSession(sessionId: string): Promise<OpenWranglerResponse | undefined>;
   setCodeForExport(code: string): void;
@@ -286,10 +283,6 @@ function createTestingApi(owners: ExtensionOwners): OpenWranglerTestApi {
     panelSynchronizable: (sessionId) => OpenWranglerPanel.panelSynchronizableForSession(sessionId),
     panelSynchronizationReceipt: (sessionId) => OpenWranglerPanel.panelSynchronizationReceiptForSession(sessionId),
     retirePanelRenderer: (sessionId) => OpenWranglerPanel.retireRendererForSessionForTesting(sessionId),
-    cancelViewRequests: (sessionId, viewRequestIds) =>
-      coordinatedBridge.cancelViewRequests?.(sessionId, viewRequestIds),
-    requestExecutionCheckpoint: (sessionId, requestKind, viewRequestId) =>
-      coordinator.testingRequestExecutionCheckpoint(sessionId, requestKind, viewRequestId),
     sessionSchedulerState: (sessionId) => coordinator.testingSessionSchedulerState(sessionId),
     panelOpenResponse: () => OpenWranglerPanel.openResponseForTesting(),
     observeNextNotebookPanelOpen: (expected) => OpenWranglerPanel.observeNextNotebookPanelOpenForTesting(expected),
@@ -299,7 +292,6 @@ function createTestingApi(owners: ExtensionOwners): OpenWranglerTestApi {
     runtimeRunning: () => pythonBridge.runtimeRunning,
     runtimeEnvironment: () => pythonBridge.runtimeEnvironmentForTesting(),
     declineRuntimeDependencyInstallation: () => pythonBridge.declineMissingDependencyInstallForTesting(),
-    declineRuntimeDependencyRevalidation: () => pythonBridge.declineRuntimeDependencyRevalidationForTesting(),
     shutdownRuntimeBridgeForTesting: () => pythonBridge.shutdown(),
     disposePanelForSession: (sessionId) => OpenWranglerPanel.disposePanelForSession(sessionId),
     setCodeForExport: (code) => nativeViews.setCodeForExport(code),

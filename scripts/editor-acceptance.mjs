@@ -68,20 +68,16 @@ const XVFB_EXECUTABLE_ENV = "OPEN_WRANGLER_XVFB_EXECUTABLE";
 const TEMP_ROOT_ENV = "OPEN_WRANGLER_EDITOR_TEMP_ROOT";
 const PYTHON_EXTENSION_VSIX_ENV = "OPEN_WRANGLER_PYTHON_EXTENSION_VSIX";
 const DAILY_CORE_SELECTOR = "daily-core";
-const GRID_RANGE_COPY_SELECTOR = "grid-range-copy";
 const PUBLIC_MEDIA_SELECTOR = "public-media";
 const PYSPARK_PRERELEASE_DENIAL_SELECTOR = "pyspark-prerelease-denial";
 export const REAL_JUPYTER_EXTENSION_ENV = "OPEN_WRANGLER_REAL_JUPYTER_EXTENSION";
 export const JUPYTER_EXTENSION_VSIX_ENV = "OPEN_WRANGLER_JUPYTER_EXTENSION_VSIX";
-export const REAL_DATA_WRANGLER_EXTENSION_ENV = "OPEN_WRANGLER_REAL_DATA_WRANGLER";
 const XVFB_START_TIMEOUT_MS = 10_000;
 const XVFB_STOP_TIMEOUT_MS = 5_000;
 export const PINNED_PYTHON_EXTENSION_VERSION = "2026.4.0";
 export const PINNED_PYTHON_EXTENSION_ID = `ms-python.python@${PINNED_PYTHON_EXTENSION_VERSION}`;
 export const PINNED_JUPYTER_EXTENSION_VERSION = "2025.9.1";
 export const PINNED_JUPYTER_EXTENSION_ID = `ms-toolsai.jupyter@${PINNED_JUPYTER_EXTENSION_VERSION}`;
-export const PINNED_DATA_WRANGLER_EXTENSION_VERSION = "1.24.2";
-export const PINNED_DATA_WRANGLER_EXTENSION_ID = `ms-toolsai.datawrangler@${PINNED_DATA_WRANGLER_EXTENSION_VERSION}`;
 export const EDITOR_ACCEPTANCE_PHASE_TIMEOUT_MS = 300_000;
 export const EDITOR_ACCEPTANCE_INACTIVITY_TIMEOUT_MS = 180_000;
 export const EDITOR_ACCEPTANCE_RESULT_MAX_BYTES = 1024 * 1024;
@@ -293,15 +289,6 @@ export function resolveJupyterExtensionAcceptanceInstallTarget(environment = pro
     throw new Error("The real Jupyter-extension acceptance VSIX must be a regular file and not a symbolic link.");
   }
   return vsix;
-}
-
-export function resolveDataWranglerExtensionAcceptanceInstallTarget(environment = process.env) {
-  const enabled = environment[REAL_DATA_WRANGLER_EXTENSION_ENV];
-  if (enabled === undefined || enabled === "" || enabled === "0") return undefined;
-  if (enabled !== "1") {
-    throw new Error("Real Data Wrangler coexistence acceptance must be explicitly enabled with the literal value 1.");
-  }
-  return PINNED_DATA_WRANGLER_EXTENSION_ID;
 }
 
 const INCOMPLETE_XVFB_DIAGNOSTIC =
@@ -2010,19 +1997,13 @@ export async function runEditorAcceptancePhase(
     testSelector !== "interactive-terminal" &&
     testSelector !== "literate-documents" &&
     testSelector !== DAILY_CORE_SELECTOR &&
-    testSelector !== GRID_RANGE_COPY_SELECTOR &&
     testSelector !== PUBLIC_MEDIA_SELECTOR
   ) {
     throw new Error(
-      'An editor acceptance test selector must be unset, "pyspark-prerelease-denial", "core-operations", "categorical-operations", "value-operations", "pivot-wider", "kernel-restart", "native-frames", "interactive-terminal", "literate-documents", "daily-core", "grid-range-copy", or "public-media".'
+      'An editor acceptance test selector must be unset, "pyspark-prerelease-denial", "core-operations", "categorical-operations", "value-operations", "pivot-wider", "kernel-restart", "native-frames", "interactive-terminal", "literate-documents", "daily-core", or "public-media".'
     );
   }
-  if (
-    (testSelector === DAILY_CORE_SELECTOR ||
-      testSelector === GRID_RANGE_COPY_SELECTOR ||
-      testSelector === PUBLIC_MEDIA_SELECTOR) &&
-    phase !== "platform-smoke"
-  ) {
+  if ((testSelector === DAILY_CORE_SELECTOR || testSelector === PUBLIC_MEDIA_SELECTOR) && phase !== "platform-smoke") {
     throw new Error('A focused platform-smoke selector requires the "platform-smoke" phase.');
   }
   if (
@@ -2042,7 +2023,6 @@ export async function runEditorAcceptancePhase(
   if (
     testSelector !== undefined &&
     testSelector !== DAILY_CORE_SELECTOR &&
-    testSelector !== GRID_RANGE_COPY_SELECTOR &&
     testSelector !== PUBLIC_MEDIA_SELECTOR &&
     testSelector !== PYSPARK_PRERELEASE_DENIAL_SELECTOR &&
     phase !== "jupyter-r"

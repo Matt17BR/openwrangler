@@ -42,7 +42,6 @@ import {
 import { notebookTab } from "./rendererProvenance";
 import { PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT } from "./screenshotEvidence";
 import { classifyRendererUrl } from "./webviewTargetOrdering";
-import type { DataWranglerCoexistencePhase } from "./phaseDispatch";
 import type { TestApi } from "./extensionHostTestApi";
 import type { createReleasedJupyterScreenshots } from "./releasedJupyterScreenshots";
 
@@ -92,13 +91,7 @@ export const RELEASED_JUPYTER_REMOTE_R_KERNEL_NAME = "openwrangler-r-remote-acce
 export const RELEASED_JUPYTER_REMOTE_DESCRIPTOR_PROTOCOL = "openwrangler-remote-jupyter-v1";
 
 export type ReleasedJupyterPhase =
-  | "jupyter-deny"
-  | "jupyter-allow"
-  | "jupyter-pyspark"
-  | "jupyter-remote"
-  | "jupyter-r"
-  | "jupyter-r-remote"
-  | DataWranglerCoexistencePhase;
+  "jupyter-deny" | "jupyter-allow" | "jupyter-pyspark" | "jupyter-remote" | "jupyter-r" | "jupyter-r-remote";
 
 export interface ReleasedJupyterKernelTarget {
   readonly label: string;

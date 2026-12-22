@@ -3142,22 +3142,6 @@ describe("PythonBridge dependency recovery command", () => {
     expect(warning).not.toHaveBeenCalled();
   });
 
-  it("exposes only a decline-only test helper and preserves its exact target", async () => {
-    const { bridge, raw } = createRecoveryHarness();
-    const warning = vi.spyOn(vscode.window, "showWarningMessage");
-
-    await expect(bridge.declineRuntimeDependencyRevalidationForTesting()).rejects.toThrow(
-      "available only to the Open Wrangler test harness"
-    );
-    process.env.OPEN_WRANGLER_EXTENSION_TESTS = "1";
-    await expect(bridge.declineRuntimeDependencyRevalidationForTesting()).resolves.toBe(false);
-
-    expect(raw.dependencyEnvironmentUncertainty.size).toBe(1);
-    expect(startDependencyGuardStatus).not.toHaveBeenCalled();
-    expect(startDependencyGuardValidation).not.toHaveBeenCalled();
-    expect(warning).not.toHaveBeenCalled();
-  });
-
   it("joins concurrent calls to one status check and one modal", async () => {
     const { bridge } = createRecoveryHarness();
     const modal = deferred<"Revalidate" | undefined>();
