@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       candidate_run_id:
-        description: Successful first-attempt release-candidate workflow run ID
+        description: Successful release-candidate workflow run ID
         required: true
         type: string
       release_tag:
-        description: Stable tag built by that candidate, for example v2.0.0
+        description: Stable tag built by that candidate, for example v2.9.0
         required: true
         type: string
 
@@ -20,60 +20,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  select:
-    name: Select the successful candidate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      candidate-artifact-id: ${{ steps.candidate.outputs.candidate_artifact_id }}
-      candidate-run-id: ${{ steps.candidate.outputs.candidate_run_id }}
-      candidate-source-sha: ${{ steps.candidate.outputs.source_sha }}
-    steps:
-      - name: Require a first-attempt dispatch from protected main
-        env:
-          EVENT_REF: ${{ github.ref }}
-          EVENT_REF_TYPE: ${{ github.ref_type }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          set -euo pipefail
-          test "$EVENT_REF_TYPE" = "branch"
-          test "$EVENT_REF" = "refs/heads/main"
-          test "$RUN_ATTEMPT" = "1"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - id: candidate
-        name: Select one successful candidate
-        env:
-          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: node scripts/release-candidate.mjs select
-      - name: Require the candidate source to remain on protected main
-        env:
-          CANDIDATE_SOURCE_SHA: ${{ steps.candidate.outputs.source_sha }}
-          CURRENT_MAIN_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse --verify HEAD^{commit})" = "$CURRENT_MAIN_SHA"
-          git cat-file -e "$CANDIDATE_SOURCE_SHA^{commit}"
-          git merge-base --is-ancestor "$CANDIDATE_SOURCE_SHA" "$CURRENT_MAIN_SHA"
-
   promote:
-    name: Promote the exact candidate bytes
-    needs: select
+    name: Promote qualified candidate
     runs-on: ubuntu-24.04
-    timeout-minutes: 105
+    timeout-minutes: 30
     environment:
       name: stable
       url: https://github.com/${{ github.repository }}/releases/tag/${{ inputs.release_tag }}
@@ -82,13 +32,43 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
-      actions: read
+      actions: write
       contents: write
     steps:
-      - name: Check out the historical candidate source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require dispatch from main
+        env:
+          EVENT_REF: ${{ github.ref }}
+          EVENT_REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_REF_TYPE" = "branch"
+          test "$EVENT_REF" = "refs/heads/main"
+      - id: candidate
+        name: Validate candidate workflow run
+        env:
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN_ID")"
+          path="$(jq -r '.path' <<< "$run_json")"
+          status="$(jq -r '.status' <<< "$run_json")"
+          conclusion="$(jq -r '.conclusion' <<< "$run_json")"
+          branch="$(jq -r '.head_branch' <<< "$run_json")"
+          sha="$(jq -r '.head_sha' <<< "$run_json")"
+          test "$path" = ".github/workflows/release-candidate.yml"
+          test "$status" = "completed"
+          test "$conclusion" = "success"
+          test "$branch" = "main"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          artifact_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "openwrangler-release-candidate" and .expired == false) | .id' | head -n 1)"
+          test -n "$artifact_id"
+          printf 'sha=%s\nartifact_id=%s\n' "$sha" "$artifact_id" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.select.outputs.candidate-source-sha }}
+          ref: ${{ steps.candidate.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -96,71 +76,48 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --ignore-scripts
-      - name: Require the exact historical candidate source
-        env:
-          CANDIDATE_SOURCE_SHA: ${{ needs.select.outputs.candidate-source-sha }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse --verify HEAD^{commit})" = "$CANDIDATE_SOURCE_SHA"
-          test -z "$(git status --porcelain --untracked-files=no)"
-      - id: release_metadata
-        name: Validate the historical stable metadata
+      - id: metadata
+        name: Validate stable release metadata
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
-        run: node scripts/release-metadata.mjs
-      - name: Require stable metadata
-        if: ${{ steps.release_metadata.outputs.prerelease != 'false' }}
-        run: exit 1
-      - name: Download the exact candidate artifact
+        run: node scripts/release-metadata.mjs --stable-only
+      - name: Download candidate artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.select.outputs.candidate-artifact-id }}
+          artifact-ids: ${{ steps.candidate.outputs.artifact_id }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ needs.select.outputs.candidate-run-id }}
+          run-id: ${{ inputs.candidate_run_id }}
           path: canonical-release
           merge-multiple: true
-      - name: Verify the exact candidate artifact
+      - name: Verify candidate checksum and VSIX
+        run: |
+          set -euo pipefail
+          (cd canonical-release && sha256sum -c openwrangler.vsix.sha256)
+          npm run verify:vsix -- canonical-release/openwrangler.vsix
+      - name: Publish GitHub Release
         env:
-          EXPECTED_SHA: ${{ needs.select.outputs.candidate-source-sha }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: node scripts/verify-canonical-release-artifact.mjs canonical-release
-      - name: Recheck that the remote release tag is absent or exact
-        env:
-          EXPECTED_SHA: ${{ needs.select.outputs.candidate-source-sha }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: node scripts/prepare-stable-candidate-tag.mjs --verify-remote
-      - name: Publish or verify the exact lightweight release tag
-        env:
-          EXPECTED_SHA: ${{ needs.select.outputs.candidate-source-sha }}
+          CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-        run: node scripts/push-stable-release-tag.mjs
-      - name: Publish or verify the exact GitHub stable release
-        env:
-          EXPECTED_SHA: ${{ needs.select.outputs.candidate-source-sha }}
-          GITHUB_IMMUTABLE_RELEASES_EXPECTED: "true"
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: node scripts/publish-github-stable-release.mjs canonical-release
-      - name: Recheck the immutable public stable tag
-        env:
-          EXPECTED_SHA: ${{ needs.select.outputs.candidate-source-sha }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: node scripts/prepare-stable-candidate-tag.mjs --require-remote
-
-  open-vsx:
-    name: Dispatch the published release to Open VSX
-    needs: promote
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Dispatch the exact public release to Open VSX promotion
+          VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          notes_file="docs/release-notes/$VERSION.md"
+          test -s "$notes_file"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; skipping creation."
+          else
+            gh release create "$RELEASE_TAG" \
+              canonical-release/openwrangler.vsix \
+              canonical-release/openwrangler.vsix.sha256 \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$CANDIDATE_SHA" \
+              --title "Open Wrangler $VERSION" \
+              --notes-file "$notes_file"
+          fi
+      - name: Dispatch Open VSX promotion
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}

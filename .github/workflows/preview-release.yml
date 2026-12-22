@@ -21,10 +21,9 @@ jobs:
       build: ${{ steps.source.outputs.build }}
     steps:
       - id: source
-        name: Compare main with the last successful scheduled run
+        name: Compare main with the last successful scheduled run and latest stable release
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
           EVENT_REF: ${{ github.ref }}
           SOURCE_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
@@ -32,34 +31,24 @@ jobs:
         run: |
           set -euo pipefail
           test "$EVENT_REF" = "refs/heads/main"
-          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          test "$EVENT_NAME" = "schedule"
           build=true
           previous_sha="$(gh api --method GET \
             "repos/$RUN_REPOSITORY/actions/workflows/preview-release.yml/runs?event=schedule&status=success&branch=main&per_page=1" \
             --jq '.workflow_runs[0].head_sha // ""')"
-          if [[ -n "$previous_sha" && ! "$previous_sha" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "The previous scheduled run returned an invalid source commit." >&2
-            exit 1
-          fi
           if [[ "$previous_sha" == "$SOURCE_SHA" ]]; then
             build=false
-            echo "No new commits on main since the last successful scheduled run. Skipping preview build and publication." >> "$GITHUB_STEP_SUMMARY"
+            echo "No new commits on main since the last successful scheduled run. Skipping preview." >> "$GITHUB_STEP_SUMMARY"
           else
             latest_stable_tag="$(gh api --method GET "repos/$RUN_REPOSITORY/releases/latest" --jq '.tag_name // ""' 2>/dev/null || true)"
             latest_stable_sha=""
             if [[ -n "$latest_stable_tag" ]]; then
               latest_stable_sha="$(gh api --method GET "repos/$RUN_REPOSITORY/commits/$latest_stable_tag" --jq '.sha // ""')"
-              if [[ ! "$latest_stable_sha" =~ ^[0-9a-f]{40}$ ]]; then
-                echo "The latest stable release returned an invalid source commit." >&2
-                exit 1
-              fi
             fi
             if [[ -n "$latest_stable_sha" && "$latest_stable_sha" == "$SOURCE_SHA" ]]; then
               build=false
-              echo "main ($SOURCE_SHA) is already published as stable release $latest_stable_tag. Pre-release users receive $latest_stable_tag automatically via version ordering; skipping duplicate preview." >> "$GITHUB_STEP_SUMMARY"
+              echo "main ($SOURCE_SHA) is already published as stable release $latest_stable_tag. Skipping duplicate preview." >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "New source or no successful scheduled baseline. Building preview from $SOURCE_SHA." >> "$GITHUB_STEP_SUMMARY"
+              echo "Building preview from $SOURCE_SHA." >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
@@ -71,36 +60,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
-      actions: read
+      attestations: write
       contents: read
-      pull-requests: read
+      id-token: write
     outputs:
       artifact-id: ${{ steps.canonical_artifact.outputs.artifact-id }}
-      candidate-sha: ${{ steps.daily_source.outputs.generated_sha }}
       preview-date: ${{ steps.daily_source.outputs.preview_date }}
       release-tag: ${{ steps.daily_source.outputs.release_tag }}
-      notes-base-tag: ${{ steps.notes_base.outputs.notes_base_tag }}
-      notes-base-sha: ${{ steps.notes_base.outputs.notes_base_sha }}
-      notes-pull-requests: ${{ steps.notes_base.outputs.notes_pull_requests }}
+      version: ${{ steps.daily_source.outputs.version }}
     steps:
-      - name: Require first preview package attempt
-        env:
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: test "$RUN_ATTEMPT" = "1"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Require exact protected main commit
-        env:
-          EVENT_REF: ${{ github.ref }}
-          EXPECTED_SHA: ${{ github.sha }}
-        run: |
-          test "$EVENT_REF" = "refs/heads/main"
-          test "$(git rev-parse --verify HEAD^{commit})" = "$EXPECTED_SHA"
-          test -z "$(git status --porcelain --untracked-files=no)"
-          test "$(git rev-parse --verify refs/remotes/origin/main^{commit})" = "$EXPECTED_SHA"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -109,56 +82,31 @@ jobs:
         with:
           python-version: "3.10"
           cache: pip
-      - id: utc_date
-        name: Derive the workflow run UTC date
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_REPOSITORY: ${{ github.repository }}
-        run: |
-          created_at="$(gh api --method GET "repos/$RUN_REPOSITORY/actions/runs/$RUN_ID" --jq '.created_at')"
-          if [[ ! "$created_at" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
-            echo "Workflow run created_at is not canonical UTC." >&2
-            exit 1
-          fi
-          printf 'value=%s%s%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" >> "$GITHUB_OUTPUT"
       - id: daily_source
-        name: Prepare the dated preview source
-        env:
-          GITHUB_REF: ${{ github.ref }}
-          PREVIEW_DATE: ${{ steps.utc_date.outputs.value }}
-          SOURCE_SHA: ${{ github.sha }}
-        run: node scripts/daily-preview-artifact.mjs prepare
+        name: Prepare dated preview version
+        run: node scripts/prepare-daily-preview.mjs
       - name: Validate preview release metadata
         env:
           RELEASE_TAG: ${{ steps.daily_source.outputs.release_tag }}
         run: node scripts/release-metadata.mjs --preview-only
       - run: npm ci --ignore-scripts
-      - id: notes_base
-        name: Freeze the published preview baseline for change notes
-        env:
-          EXPECTED_SHA: ${{ steps.daily_source.outputs.generated_sha }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.daily_source.outputs.release_tag }}
-        run: node scripts/publish-github-preview-release.mjs --notes-baseline
       - run: python -m pip install -e python
-      - name: Package the preview VSIX once
-        run: npm run clean && npm run build && npm run package:prepared -- --out openwrangler.candidate.vsix
-      - run: npm run verify:vsix -- openwrangler.candidate.vsix
-      - name: Create the canonical preview artifact
-        env:
-          EXPECTED_SHA: ${{ steps.daily_source.outputs.generated_sha }}
-          RELEASE_TAG: ${{ steps.daily_source.outputs.release_tag }}
-        run: >-
-          node scripts/create-canonical-release-artifact.mjs
-          openwrangler.candidate.vsix
-          --out-dir canonical-release
-          --preview-release
-      - name: Build the installed-editor tests
+      - name: Build, package, and verify preview VSIX
+        run: |
+          set -euo pipefail
+          mkdir -p canonical-release
+          npm run clean && npm run build
+          npm run package:prepared -- --out canonical-release/openwrangler.vsix
+          npm run verify:vsix -- canonical-release/openwrangler.vsix
+          (cd canonical-release && sha256sum openwrangler.vsix > openwrangler.vsix.sha256)
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: canonical-release/openwrangler.vsix
+      - name: Build installed-editor tests
         run: npm run build:test-extension
       - id: vscode
-        name: Open the preview in VS Code
+        name: Open preview in VS Code
         run: node scripts/run-packaged-editor-tests.mjs canonical-release/openwrangler.vsix
         env:
           OPEN_WRANGLER_PACKAGED_EDITORS: vscode
@@ -175,20 +123,14 @@ jobs:
           retention-days: 7
           compression-level: 9
           include-hidden-files: false
-      - name: Reverify the accepted preview artifact
-        env:
-          EXPECTED_SHA: ${{ steps.daily_source.outputs.generated_sha }}
-          RELEASE_TAG: ${{ steps.daily_source.outputs.release_tag }}
-        run: node scripts/verify-preview-release-artifact.mjs canonical-release
       - id: canonical_artifact
-        name: Upload the accepted preview artifact
+        name: Upload preview artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openwrangler-preview-release-${{ steps.daily_source.outputs.release_tag }}-${{ github.run_attempt }}
           path: |
             canonical-release/openwrangler.vsix
             canonical-release/openwrangler.vsix.sha256
-            canonical-release/openwrangler.vsix.provenance.json
           if-no-files-found: error
           retention-days: 90
           compression-level: 0
@@ -199,7 +141,7 @@ jobs:
     needs: package
     if: ${{ !cancelled() && needs.package.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     environment:
       name: preview
       url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.package.outputs.release-tag }}
@@ -211,52 +153,34 @@ jobs:
       actions: write
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - name: Reconstruct the qualified daily source
-        env:
-          EXPECTED_GENERATED_SHA: ${{ needs.package.outputs.candidate-sha }}
-          GITHUB_REF: refs/heads/main
-          PREVIEW_DATE: ${{ needs.package.outputs.preview-date }}
-          SOURCE_SHA: ${{ github.sha }}
-        run: node scripts/daily-preview-artifact.mjs prepare
-      - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.package.outputs.artifact-id }}
           path: canonical-release
-      - name: Verify the exact preview artifact for publication
+      - name: Verify preview checksum
+        run: (cd canonical-release && sha256sum -c openwrangler.vsix.sha256)
+      - name: Publish GitHub Pre-release
         env:
-          EXPECTED_SHA: ${{ needs.package.outputs.candidate-sha }}
-          RELEASE_TAG: ${{ needs.package.outputs.release-tag }}
-        run: node scripts/verify-preview-release-artifact.mjs canonical-release
-      - name: Publish or verify the exact lightweight release tag
-        env:
-          EXPECTED_SHA: ${{ needs.package.outputs.candidate-sha }}
+          GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.package.outputs.release-tag }}
           SOURCE_SHA: ${{ github.sha }}
-        run: node scripts/push-release-tag.mjs
-      - name: Publish and verify the exact GitHub preview release
-        env:
-          EXPECTED_SHA: ${{ needs.package.outputs.candidate-sha }}
-          GITHUB_IMMUTABLE_RELEASES_EXPECTED: "true"
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ github.token }}
-          NOTES_BASE_TAG: ${{ needs.package.outputs.notes-base-tag }}
-          NOTES_BASE_SHA: ${{ needs.package.outputs.notes-base-sha }}
-          NOTES_PULL_REQUESTS: ${{ needs.package.outputs.notes-pull-requests }}
-          RELEASE_TAG: ${{ needs.package.outputs.release-tag }}
-        run: node scripts/publish-github-preview-release.mjs canonical-release
-      - name: Dispatch the exact public preview to Open VSX promotion
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Preview release $RELEASE_TAG already exists; skipping creation."
+          else
+            gh release create "$RELEASE_TAG" \
+              canonical-release/openwrangler.vsix \
+              canonical-release/openwrangler.vsix.sha256 \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$SOURCE_SHA" \
+              --prerelease \
+              --title "Open Wrangler $VERSION (Preview)" \
+              --generate-notes
+          fi
+      - name: Dispatch Open VSX promotion
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}

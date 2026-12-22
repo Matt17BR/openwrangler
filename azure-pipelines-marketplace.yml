@@ -2,9 +2,6 @@ name: marketplace-$(Date:yyyyMMdd).$(Rev:r)
 
 trigger:
   batch: false
-  branches:
-    include:
-      - main
   tags:
     include:
       - "v*"
@@ -19,67 +16,29 @@ parameters:
     values:
       - openwrangler-marketplace-publishing
   - name: existingReleaseTag
-    displayName: Existing GitHub release tag (manual protected-main runs only)
+    displayName: Existing GitHub release tag (manual runs only)
     type: string
     default: ""
 
 stages:
-  - stage: Intake
-    displayName: Bind immutable release tag
-    jobs:
-      - job: Bind
-        displayName: Validate release source
-        timeoutInMinutes: 10
-        pool:
-          vmImage: ubuntu-24.04
-        workspace:
-          clean: all
-        steps:
-          - checkout: self
-            clean: true
-            fetchDepth: 0
-            fetchTags: true
-            persistCredentials: false
-          - task: UseNode@1
-            displayName: Use pinned Node.js
-            inputs:
-              version: 24.19.0
-              checkLatest: false
-          - script: node scripts/marketplace-release-intake.mjs
-            name: release_intake
-            displayName: Classify the exact tag and package channel
-            env:
-              BUILD_REASON: $(Build.Reason)
-              BUILD_SOURCEBRANCH: $(Build.SourceBranch)
-              BUILD_SOURCEVERSION: $(Build.SourceVersion)
-              EXISTING_RELEASE_TAG: ${{ parameters.existingReleaseTag }}
-
   - stage: Promote
-    displayName: Promote canonical GitHub release to Marketplace
-    dependsOn: Intake
-    condition: and(succeeded(), eq(dependencies.Intake.outputs['Bind.release_intake.promote'], 'true'))
+    displayName: Promote GitHub release to VS Code Marketplace
     lockBehavior: sequential
     jobs:
       - deployment: Marketplace
-        displayName: Publish and verify Microsoft Marketplace
-        timeoutInMinutes: 240
+        displayName: Publish and verify VS Code Marketplace
+        timeoutInMinutes: 30
         pool:
           vmImage: ubuntu-24.04
         workspace:
           clean: all
         environment: openwrangler-marketplace-publishing
-        variables:
-          releaseCommit: $[stageDependencies.Intake.Bind.outputs['release_intake.releaseCommit']]
-          releasePrerelease: $[stageDependencies.Intake.Bind.outputs['release_intake.releasePrerelease']]
-          releaseTag: $[stageDependencies.Intake.Bind.outputs['release_intake.releaseTag']]
         strategy:
           runOnce:
             deploy:
               steps:
                 - checkout: self
                   clean: true
-                  fetchDepth: 0
-                  fetchTags: true
                   persistCredentials: false
                 - task: UseNode@1
                   displayName: Use pinned Node.js
@@ -87,65 +46,54 @@ stages:
                     version: 24.19.0
                     checkLatest: false
                 - script: npm ci --ignore-scripts
-                  displayName: Restore the reviewed lockfile
-                - script: node scripts/download-canonical-github-release.mjs canonical-release
-                  displayName: Download the exact public GitHub release
-                  env:
-                    OPEN_WRANGLER_GITHUB_RELEASE_ATTEMPTS: 210
-                    OPEN_WRANGLER_GITHUB_RELEASE_DELAY_MS: 60000
-                    RELEASE_PRERELEASE: $(releasePrerelease)
-                    RELEASE_TAG: $(releaseTag)
-                - script: node scripts/verify-registry-release-artifact.mjs canonical-release
-                  displayName: Verify the canonical release before authentication
-                  env:
-                    AUTOMATION_SHA: $(Build.SourceVersion)
-                    EXPECTED_SHA: $(releaseCommit)
-                    RELEASE_PRERELEASE: $(releasePrerelease)
-                    RELEASE_TAG: $(releaseTag)
-                - script: node scripts/verify-marketplace-publication.mjs canonical-release --probe-existing
-                  displayName: Reuse an exact existing public Marketplace payload
-                  env:
-                    AUTOMATION_SHA: $(Build.SourceVersion)
-                    EXPECTED_SHA: $(releaseCommit)
-                    RELEASE_PRERELEASE: $(releasePrerelease)
-                    RELEASE_TAG: $(releaseTag)
+                  displayName: Install dependencies
+                - script: |
+                    set -euo pipefail
+                    SOURCE_BRANCH="$(Build.SourceBranch)"
+                    if [ -n "${{ parameters.existingReleaseTag }}" ]; then
+                      RELEASE_TAG="${{ parameters.existingReleaseTag }}"
+                    elif [[ "$SOURCE_BRANCH" == refs/tags/v* ]]; then
+                      RELEASE_TAG="${SOURCE_BRANCH#refs/tags/}"
+                    else
+                      echo "No release tag found." >&2
+                      exit 1
+                    fi
+                    mkdir -p canonical-release
+                    BASE_URL="https://github.com/Matt17BR/openwrangler/releases/download/$RELEASE_TAG"
+                    for attempt in $(seq 1 15); do
+                      if curl -fsSL "$BASE_URL/openwrangler.vsix" -o canonical-release/openwrangler.vsix && \
+                         curl -fsSL "$BASE_URL/openwrangler.vsix.sha256" -o canonical-release/openwrangler.vsix.sha256; then
+                        break
+                      fi
+                      if [ "$attempt" -eq 15 ]; then
+                        echo "Could not download $RELEASE_TAG release assets after 15 attempts." >&2
+                        exit 1
+                      fi
+                      sleep 30
+                    done
+                    (cd canonical-release && sha256sum -c openwrangler.vsix.sha256)
+                    npm run verify:vsix -- canonical-release/openwrangler.vsix
+                    IS_PREVIEW="$(node --input-type=module -e 'import { readFileSync } from "node:fs"; import { inspectVsixArchive } from "./scripts/vsix-archive.mjs"; const a = await inspectVsixArchive(readFileSync("canonical-release/openwrangler.vsix")); console.log(Boolean(JSON.parse(a.packagedPackageJson).preview));')"
+                    echo "##vso[task.setvariable variable=releaseTag]$RELEASE_TAG"
+                    echo "##vso[task.setvariable variable=releasePrerelease]$IS_PREVIEW"
+                  displayName: Download and verify GitHub release VSIX
                 - task: AzureCLI@2
-                  displayName: Publish with the federated Marketplace identity
-                  condition: and(succeeded(), ne(variables['marketplaceAlreadyPublic'], 'true'))
+                  displayName: Publish to VS Code Marketplace
                   inputs:
                     azureSubscription: ${{ parameters.marketplaceServiceConnection }}
                     scriptType: bash
                     scriptLocation: inlineScript
                     inlineScript: |
                       set -euo pipefail
-                      node scripts/marketplace-identity-profile.mjs
                       npx --no-install vsce verify-pat Matt17BR --azure-credential
-                      node scripts/verify-registry-release-artifact.mjs canonical-release
-                      publish_status=0
                       if [ "$RELEASE_PRERELEASE" = "true" ]; then
-                        npx --no-install vsce publish --azure-credential --packagePath canonical-release/openwrangler.vsix --pre-release --skip-duplicate || publish_status=$?
-                      elif [ "$RELEASE_PRERELEASE" = "false" ]; then
-                        npx --no-install vsce publish --azure-credential --packagePath canonical-release/openwrangler.vsix --skip-duplicate || publish_status=$?
+                        npx --no-install vsce publish --azure-credential --packagePath canonical-release/openwrangler.vsix --pre-release --skip-duplicate
                       else
-                        exit 64
-                      fi
-                      if [ "$publish_status" -ne 0 ]; then
-                        echo "vsce publish exited with status $publish_status; public verification will determine the result." >&2
+                        npx --no-install vsce publish --azure-credential --packagePath canonical-release/openwrangler.vsix --skip-duplicate
                       fi
                     addSpnToEnvironment: false
                     visibleAzLogin: false
-                    failOnStandardError: false
                   env:
-                    AUTOMATION_SHA: $(Build.SourceVersion)
-                    EXPECTED_SHA: $(releaseCommit)
                     RELEASE_PRERELEASE: $(releasePrerelease)
-                    RELEASE_TAG: $(releaseTag)
-                - script: node scripts/verify-marketplace-publication.mjs canonical-release
-                  displayName: Verify the public Marketplace payload
-                  condition: and(succeeded(), ne(variables['marketplaceAlreadyPublic'], 'true'))
-                  env:
-                    AUTOMATION_SHA: $(Build.SourceVersion)
-                    EXPECTED_SHA: $(releaseCommit)
-                    OPEN_WRANGLER_MARKETPLACE_VERIFY_ATTEMPTS: 40
-                    RELEASE_PRERELEASE: $(releasePrerelease)
-                    RELEASE_TAG: $(releaseTag)
+                - script: node scripts/verify-published-extension.mjs --marketplace canonical-release/openwrangler.vsix --attempts 20 --delay-ms 30000
+                  displayName: Verify published Marketplace release
