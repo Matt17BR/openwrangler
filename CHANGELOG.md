@@ -6,7 +6,7 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ### Added
 
-- Runnable script generation is available from the Python (Pandas, Polars, DuckDB) and R runtimes for file sessions, producing standalone CSV or Parquet scripts with explicit input and output paths, native reader and export parity, and source-overwrite protection.
+- **Open Wrangler: Export Runnable Script** saves a standalone Python or R script from a cleaned file session. Run the script with input and output paths; `.csv` or `.parquet` chooses the output format. Supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel, and the script refuses to overwrite its source.
 - **Transform by Example** now uses an editable examples table with typed input cells for each source column, a Text, Number, or Boolean output selector, per-cell Null toggles, and add, reorder, clear, and remove row controls. For a new step, choose a current page row to fill an example's inputs, then edit the output cell. Preview stays disabled until row counts and cell values are valid.
 - **Transform by Example** draft review now shows the inferred rule in plain language, for example `split \`code\` on "-" and take part 2`, in both the floating draft dock and the warning banner alongside ambiguity messages.
 

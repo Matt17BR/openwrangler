@@ -71,8 +71,10 @@ _Search or browse cleaning operations, then configure the selected step._
    disappears from the draft, leaving Milan, Rome, and Berlin. Review the changed values and generated code, then
    choose **Apply step** or **Discard**.
 3. **Keep the result and code.** Copy the code, save it with **Open Wrangler: Export Generated Script**, or insert it
-   into the notebook or R document that opened the data. Cleaned data exports to a separate CSV or Parquet file, so
-   the source is never overwritten.
+   into the notebook or R document that opened the data. For a file session, **Open Wrangler: Export Runnable Script**
+   saves a standalone Python or R script that takes input and output paths and chooses CSV or Parquet from the output
+   extension; supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel. Cleaned data and scripts export to a new
+   destination, so the source is never overwritten.
 
 Parquet and Excel files open in Open Wrangler by default. To use another editor for a file type, choose **Reopen Editor
 With...**, then **Configure default editor**, or add a `workbench.editorAssociations` entry such as

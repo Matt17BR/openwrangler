@@ -123,6 +123,23 @@ describe("operation command contributions", () => {
     ).toBe(true);
   });
 
+  it("contributes runnable script export beside generated code export", () => {
+    expect(manifest.contributes?.commands).toContainEqual({
+      command: "openWrangler.exportRunnableScript",
+      title: "Open Wrangler: Export Runnable Script",
+      icon: "$(play)"
+    });
+    expect(manifest.contributes?.menus?.["editor/title"]).toContainEqual({
+      command: "openWrangler.exportRunnableScript",
+      when: "resourceScheme == openwrangler-code && openWrangler.canExportRunnableScript",
+      group: "navigation@11"
+    });
+    expect(manifest.contributes?.menus?.commandPalette).toContainEqual({
+      command: "openWrangler.exportRunnableScript",
+      when: "openWrangler.canExportRunnableScript"
+    });
+  });
+
   it("hides step edit and delete actions while plan changes are unavailable", () => {
     expect(manifest.contributes?.menus?.["view/item/context"]).toContainEqual({
       command: "openWrangler.editLatestStep",

@@ -142,7 +142,7 @@ Copy or save the displayed code; cleaned-data export uses all applied steps and 
     <td width="50%"><a href="images/readme/gallery/export-data.png"><img alt="A cleaned CSV exported separately and opened in VS Code" src="images/readme/gallery/export-data-detail.png" width="960"></a></td>
   </tr>
   <tr>
-    <td>Copy generated code or save it as a Python or R script. Notebook sessions and Open Wrangler-managed R documents can also insert it into the source that opened the dataframe.</td>
+    <td>Copy generated code or save it as a reusable or runnable Python or R script. Notebook sessions and Open Wrangler-managed R documents can also insert it into the source that opened the dataframe.</td>
     <td>Pandas, Polars, DuckDB, and local R editing sessions can export cleaned data without overwriting the source. R uses Arrow for Parquet data and preserves exact clock timestamps.</td>
   </tr>
 </table>

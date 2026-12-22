@@ -379,6 +379,11 @@
         "icon": "$(save-as)"
       },
       {
+        "command": "openWrangler.exportRunnableScript",
+        "title": "Open Wrangler: Export Runnable Script",
+        "icon": "$(play)"
+      },
+      {
         "command": "openWrangler.insertNotebookCode",
         "title": "Open Wrangler: Insert Generated Code into Originating Notebook",
         "icon": "$(notebook)"
@@ -598,7 +603,7 @@
           {
             "id": "export",
             "title": "Save code or data",
-            "description": "Copy generated code, save it as a script, insert it into the originating notebook or R document, or export supported cleaned data to a new CSV or Parquet file."
+            "description": "Copy generated code, save it as a reusable or runnable script, insert it into the originating notebook or R document, or export supported cleaned data to a new CSV or Parquet file."
           }
         ]
       }
@@ -655,6 +660,11 @@
         {
           "command": "openWrangler.exportCode",
           "when": "resourceScheme == openwrangler-code",
+          "group": "navigation@11"
+        },
+        {
+          "command": "openWrangler.exportRunnableScript",
+          "when": "resourceScheme == openwrangler-code && openWrangler.canExportRunnableScript",
           "group": "navigation@11"
         },
         {
@@ -737,6 +747,10 @@
         {
           "command": "openWrangler.removeViewSort",
           "when": "false"
+        },
+        {
+          "command": "openWrangler.exportRunnableScript",
+          "when": "openWrangler.canExportRunnableScript"
         }
       ],
       "notebook/toolbar": [

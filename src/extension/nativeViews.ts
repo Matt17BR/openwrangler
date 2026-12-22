@@ -17,8 +17,13 @@ import { SessionCoordinator, type ActiveSessionSnapshot } from "./sessionCoordin
 import { OpenWranglerPanel, SESSION_BOUND_EXPORT_DATA_COMMAND } from "./webviewPanel";
 import { sessionSourceFileUris } from "./sessionOrigin";
 import { createNativeViewsDataExport } from "./nativeViewsDataExport";
+import {
+  createNativeViewsRunnableScriptExport,
+  exportScriptFile,
+  runnableScriptUnavailableReason
+} from "./nativeViewsRunnableScript";
 import { insertGeneratedNotebookCell, type NotebookInsertionResult } from "./notebooks/notebookInsertion";
-import { captureExportSourceProtection, exportFileSafely, type ExportSourceProtection } from "./files/safeFileExport";
+import { captureExportSourceProtection } from "./files/safeFileExport";
 import { insertGeneratedRDocumentCode } from "./r/rDocumentInsertion";
 import type { NotebookLiveVariableProvider } from "./notebooks/pythonInteractiveCommands";
 import type { RLiveVariableProvider } from "./r/rInteractiveCommands";
@@ -201,10 +206,11 @@ const NATIVE_PLAN_CONTEXT_KEYS = [
   "openWrangler.hasDraft",
   "openWrangler.canChangePlan",
   "openWrangler.canInsertNotebookCode",
-  "openWrangler.canInsertRDocumentCode"
+  "openWrangler.canInsertRDocumentCode",
+  "openWrangler.canExportRunnableScript"
 ] as const;
-type NativePlanContextValues = readonly [boolean, boolean, boolean, boolean];
-const CLEARED_NATIVE_PLAN_CONTEXTS: NativePlanContextValues = [false, false, false, false];
+type NativePlanContextValues = readonly [boolean, boolean, boolean, boolean, boolean];
+const CLEARED_NATIVE_PLAN_CONTEXTS: NativePlanContextValues = [false, false, false, false, false];
 
 class NativePlanContextOwner implements vscode.Disposable {
   private latest: NativePlanContextValues | undefined;
@@ -217,7 +223,8 @@ class NativePlanContextOwner implements vscode.Disposable {
       Boolean(snapshot?.metadata.draftStep),
       canEditLatestStep(snapshot?.metadata),
       snapshot?.metadata.capabilities?.notebookInsert === true,
-      snapshot?.metadata.capabilities?.documentInsert === true
+      snapshot?.metadata.capabilities?.documentInsert === true,
+      snapshot !== undefined && runnableScriptUnavailableReason(snapshot.metadata) === undefined
     ]);
   }
 
@@ -352,6 +359,10 @@ function registerNativeViewsTransactional(
   let lastNotebookInsertionStatus: NotebookInsertionDiagnosticStatus | undefined;
   let lastViewSortDispatchStatus: ViewSortDispatchStatus | undefined;
   const exportPinnedData = createNativeViewsDataExport(coordinator, {
+    defaultExportUri,
+    requireTrustedWorkspace
+  });
+  const exportRunnableScript = createNativeViewsRunnableScriptExport(coordinator, {
     defaultExportUri,
     requireTrustedWorkspace
   });
@@ -696,7 +707,7 @@ function registerNativeViewsTransactional(
         const destination = await vscode.window.showSaveDialog(generatedScriptSaveOptions(snapshot));
         if (!destination) return false;
         if (!(await requireTrustedWorkspace("export code"))) return false;
-        await exportGeneratedCode(snapshot, code, destination, sourceProtection);
+        await exportScriptFile(snapshot, code, destination, sourceProtection);
         const destinationLabel = destination.scheme === "file" ? destination.fsPath : destination.toString();
         void vscode.window.showInformationMessage(`Exported Open Wrangler code to ${destinationLabel}.`);
         return true;
@@ -707,6 +718,7 @@ function registerNativeViewsTransactional(
         return false;
       }
     }),
+    registerCommand("openWrangler.exportRunnableScript", () => exportRunnableScript()),
     registerCommand("openWrangler.insertRDocumentCode", async () => {
       lastNotebookInsertionStatus = undefined;
       const originatingSessionId = coordinator.activeSession()?.sessionId;
@@ -881,7 +893,7 @@ function registerNativeViewsTransactional(
         acquired.snapshot.sourceProtection !== origin.sourceProtection
       )
         throw new Error("The source changed before code could be exported.");
-      await exportGeneratedCode(acquired.snapshot, acquired.code, destination, sourceProtection);
+      await exportScriptFile(acquired.snapshot, acquired.code, destination, sourceProtection);
     }
   };
   return owner;
@@ -947,29 +959,6 @@ function generatedScriptSaveOptions(snapshot: ActiveSessionSnapshot): vscode.Sav
     filters: { "Python script": ["py"] },
     saveLabel: "Export code"
   };
-}
-
-async function exportGeneratedCode(
-  snapshot: ActiveSessionSnapshot,
-  code: string,
-  destination: vscode.Uri,
-  sourceProtection?: ExportSourceProtection
-): Promise<void> {
-  const protectedSources = sessionSourceFileUris(snapshot.metadata.source);
-  const remoteSource = protectedSources.find((source) => source.scheme === "vscode-remote");
-  const remoteWorkspace = vscode.workspace.workspaceFolders?.find(
-    (folder) => folder.uri.scheme === "vscode-remote"
-  )?.uri;
-  if (remoteSource && remoteWorkspace && remoteSource.authority !== remoteWorkspace.authority) {
-    throw new Error("The active source no longer belongs to the current VS Code remote workspace host.");
-  }
-  await exportFileSafely({
-    destination,
-    protectedSources,
-    sourceProtection,
-    contents: Buffer.from(code, "utf8"),
-    remoteAuthority: remoteWorkspace?.authority ?? remoteSource?.authority
-  });
 }
 
 async function requireTrustedWorkspace(action: string): Promise<boolean> {
