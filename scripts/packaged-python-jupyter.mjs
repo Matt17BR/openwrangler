@@ -11,7 +11,6 @@ export function resolvePackagedPythonJupyterProfile({
   value,
   acceptanceMode,
   jupyterExtensionEnabled,
-  dataWranglerCoexistenceEnabled,
   remoteJupyterEnabled,
   requestedEditors
 }) {
@@ -24,12 +23,11 @@ export function resolvePackagedPythonJupyterProfile({
   if (
     acceptanceMode !== "full" ||
     !jupyterExtensionEnabled ||
-    dataWranglerCoexistenceEnabled ||
     remoteJupyterEnabled ||
     !sameEditors(requestedEditors, ["vscode"])
   ) {
     throw new Error(
-      `${PACKAGED_PYTHON_JUPYTER_PROFILE_ENV}=${JSON.stringify(value)} requires full mode and released Jupyter in VS Code without coexistence or remote Jupyter.`
+      `${PACKAGED_PYTHON_JUPYTER_PROFILE_ENV}=${JSON.stringify(value)} requires full mode and released Jupyter in VS Code without remote Jupyter.`
     );
   }
   return value;

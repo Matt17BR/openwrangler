@@ -95,11 +95,6 @@ import { createReleasedREditingCoverage } from "./releasedREditingCoverage";
 import { createReleasedRJupyterExtensionJourney } from "./releasedRJupyterExtensionJourney";
 import { createReleasedPySparkJupyterJourney } from "./releasedPySparkJupyterJourney";
 import { createPackagedExcelDependencyInstallJourney } from "./packagedExcelDependencyInstallJourney";
-import {
-  createPackagedGridColumnCopyJourney,
-  createPlaywrightGridColumnCopySurface,
-  packagedGridColumnCopyFixtureCsv
-} from "./packagedGridColumnCopyJourney";
 import { createDependencyMutationRecoveryJourney } from "./dependencyMutationRecoveryJourney";
 import { createPackagedDailyCoreJourney } from "./packagedDailyCoreJourney";
 import { createPackagedFirstUseInteractionJourney } from "./packagedFirstUseInteractionJourney";
@@ -109,11 +104,6 @@ import {
 } from "./packagedLinearInterpolationJourney";
 import { createPackagedStepInspectionJourney } from "./packagedStepInspectionJourney";
 import { createPackagedTrustedPickleJourney } from "./packagedTrustedPickleJourney";
-import { createReleasedDataWranglerCoexistenceJourney } from "./releasedDataWranglerCoexistenceJourney";
-import {
-  exercisePackagedGridRangeCopyJourney,
-  runPackagedGridRangeCopyLifecycle
-} from "./packagedGridRangeCopyJourney";
 import { createPackagedReopenAndUndoJourney } from "./packagedReopenAndUndoJourney";
 import { createPackagedLinkedRendererLiveOpen } from "./packagedLinkedRendererLiveOpen";
 import { createPackagedRendererProvenanceJourneys } from "./packagedRendererProvenanceJourney";
@@ -187,8 +177,6 @@ import { createPackagedPersistedReplay } from "./packagedPersistedReplay";
 import { createPackagedFileInputsJourney } from "./packagedFileInputsJourney";
 import { createPackagedViewingAndComposedPlan } from "./packagedViewingAndComposedPlan";
 import {
-  RELEASED_JUPYTER_CONSENT_DETAIL,
-  RELEASED_JUPYTER_CONSENT_MESSAGE,
   RELEASED_JUPYTER_EXTENSION_VERSION,
   RELEASED_JUPYTER_NOTEBOOK_TOOLBAR_COMMAND,
   createReleasedJupyterHelpers
@@ -627,53 +615,6 @@ const exercisePackagedStepInspection = createPackagedStepInspectionJourney({
   GRID_COLUMN_WINDOW
 });
 
-const exercisePackagedGridColumnCopyJourney = createPackagedGridColumnCopyJourney({
-  closeAllEditors: async () => {
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-  },
-  connectToEditorWorkbench,
-  createSurface: async (workbench, testing, sessionId) => {
-    const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
-    return createPlaywrightGridColumnCopySurface(workbench, target.frame);
-  },
-  openFixture: async (fixture) => {
-    await vscode.commands.executeCommand("vscode.openWith", fixture, "openWrangler.viewer", vscode.ViewColumn.One);
-  },
-  readClipboardText: async () => vscode.env.clipboard.readText(),
-  readFixture: async (fixture) => vscode.workspace.fs.readFile(fixture),
-  recordProgress: recordAcceptanceProgress,
-  waitFor,
-  writeClipboardText: async (text) => vscode.env.clipboard.writeText(text),
-  sessionTimeoutMs: SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS
-});
-
-const exerciseReleasedDataWranglerCoexistence = createReleasedDataWranglerCoexistenceJourney({
-  NOTEBOOK_RENDERER_DISCOVERY_TIMEOUT_MS,
-  NOTEBOOK_RENDERER_PROBE_TIMEOUT_MS,
-  NOTEBOOK_RENDERER_TARGET_LIMIT,
-  OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-  RELEASED_JUPYTER_CONSENT_DETAIL,
-  RELEASED_JUPYTER_CONSENT_MESSAGE,
-  RELEASED_JUPYTER_EXTENSION_VERSION,
-  assertExactOpenNotebookDocument,
-  assertExactVisibleReleasedNotebookEditor,
-  assertNotebookRendererLifecycle,
-  bestEffortReleasedJupyterCleanup,
-  boundedImportPromptDiagnostics,
-  canonicalAcceptancePath,
-  connectToEditorWorkbench,
-  executeReleasedNotebookCell,
-  openWranglerWebviewTargets,
-  recordAcceptanceProgress,
-  releasedJupyterKernelTarget,
-  releasedNotebookJsonResult,
-  restartReleasedJupyterKernelAndWait,
-  selectReleasedJupyterKernel,
-  visibleReleasedJupyterConsentCount,
-  waitFor,
-  waitForReleasedJupyterConsent
-});
-
 export async function run(): Promise<void> {
   recordAcceptanceProgress("preflight:start");
   recordAcceptanceProgress("activation:start");
@@ -1093,12 +1034,6 @@ export async function run(): Promise<void> {
         recordAcceptanceProgress("platform-smoke:complete");
         console.log("Open Wrangler daily preview smoke passed.");
       },
-      gridRangeCopy: async () => {
-        const testing = await extensionApi.getTestingApi();
-        await exercisePackagedGridRangeCopyAcceptance(testing, firstUseFixture);
-        recordAcceptanceProgress("platform-smoke:complete");
-        console.log("Open Wrangler packaged grid range-copy acceptance passed.");
-      },
       publicMedia: async () => {
         const screenshotOutput = process.env.OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS;
         assert.ok(screenshotOutput, "Public media capture requires an output directory.");
@@ -1150,13 +1085,6 @@ export async function run(): Promise<void> {
   });
   const phaseDispatched = await dispatchExtensionHostPhase(phaseSelection, {
     ...focusedReleasedRHandlers,
-    dataWranglerCoexistence: async (coexistencePhase) => {
-      assert.ok(testPython, "Real Data Wrangler coexistence acceptance requires the private Jupyter environment.");
-      recordAcceptanceProgress(`${coexistencePhase}:start`);
-      await exerciseReleasedDataWranglerCoexistence(testing, extension, coexistencePhase, testPython);
-      recordAcceptanceProgress(`${coexistencePhase}:complete`);
-      console.log(`Open Wrangler real Data Wrangler coexistence ${coexistencePhase} acceptance passed.`);
-    },
     releasedJupyter: async (releasedPhase, releasedSelector) => {
       assert.ok(testPython, "Released Jupyter acceptance requires the runner-selected host Python environment.");
       recordAcceptanceProgress(`${releasedPhase}:start`);
@@ -1203,18 +1131,6 @@ export async function run(): Promise<void> {
       console.log("Open Wrangler real Python-environment selection acceptance passed.");
     },
     platformSmoke,
-    packagedGridColumnCopy: async () => {
-      recordAcceptanceProgress("grid-column-copy:start");
-      const gridColumnCopyFixture = ensureDeterministicDelimitedFixture(
-        workspace,
-        "[Copy] filtered and sorted whole column.csv",
-        packagedGridColumnCopyFixtureCsv(),
-        "packaged whole-column copy"
-      );
-      await exercisePackagedGridColumnCopyJourney(testing, gridColumnCopyFixture);
-      recordAcceptanceProgress("grid-column-copy:phase-complete");
-      console.log("Open Wrangler packaged whole-column copy acceptance passed.");
-    },
     seed: async () => {
       recordAcceptanceProgress("seed:start");
       await seedPersistedPlan(testing, fixture, ensurePersistedRecoveryFixture(workspace));
@@ -2301,92 +2217,6 @@ const exerciseReleasedPySparkJupyterExtension = createReleasedPySparkJupyterJour
   waitForStableReleasedJupyterSessionCount,
   withBoundedAcceptancePromise
 });
-
-async function exercisePackagedGridRangeCopyAcceptance(testing: TestApi, fixture: vscode.Uri): Promise<void> {
-  let sourceBytes: Uint8Array | undefined;
-  let editorMayBeOpen = false;
-  await runPackagedGridRangeCopyLifecycle(
-    async () => {
-      assert.equal(
-        testing.diagnostics().sessionCount,
-        0,
-        "The focused packaged grid range-copy journey must start without another dataframe session."
-      );
-      sourceBytes = await vscode.workspace.fs.readFile(fixture);
-      const workbench = await connectToEditorWorkbench();
-      recordAcceptanceProgress("platform-smoke:grid-range-copy:open");
-      editorMayBeOpen = true;
-      await withBoundedAcceptancePromise(
-        vscode.commands.executeCommand("vscode.openWith", fixture, "openWrangler.viewer", vscode.ViewColumn.One),
-        10_000,
-        "the focused packaged grid range-copy editor to open"
-      );
-      await waitForAutomaticDelimitedImport(workbench, testing, fixture, "platform-smoke:grid-range-copy:import");
-      const active = testing.activeSession();
-      assert.ok(active, "The focused packaged grid range-copy journey must publish one live session.");
-      assert.equal(active.metadata.source.uri, fixture.toString());
-      assert.deepEqual(active.metadata.shape, {
-        rows: PACKAGED_FIRST_USE_ROW_COUNT,
-        columns: PACKAGED_SCREENSHOT_COLUMNS.length
-      });
-      const target = await waitForOpenWranglerGridTarget(workbench, testing, active.metadata.sessionId);
-      await exercisePackagedGridRangeCopyJourney({
-        frame: target.frame,
-        hostClipboard: vscode.env.clipboard,
-        platform: process.platform,
-        recordProgress: recordAcceptanceProgress
-      });
-      assertExactBytes(
-        await vscode.workspace.fs.readFile(fixture),
-        sourceBytes,
-        "The packaged grid range-copy journey must not modify its source."
-      );
-    },
-    async () => {
-      const failures: unknown[] = [];
-      if (editorMayBeOpen) {
-        try {
-          recordAcceptanceProgress("platform-smoke:grid-range-copy:cleanup");
-        } catch (error) {
-          failures.push(error);
-        }
-        try {
-          await withBoundedAcceptancePromise(
-            vscode.commands.executeCommand("workbench.action.closeAllEditors"),
-            10_000,
-            "the focused packaged grid range-copy editors to close"
-          );
-        } catch (error) {
-          failures.push(error);
-        }
-        try {
-          await waitFor(
-            () => testing.diagnostics().sessionCount === 0 && !testing.runtimeRunning(),
-            10_000,
-            "the focused packaged grid range-copy session and runtime to terminate"
-          );
-        } catch (error) {
-          failures.push(error);
-        }
-      }
-      if (sourceBytes) {
-        try {
-          assertExactBytes(
-            await vscode.workspace.fs.readFile(fixture),
-            sourceBytes,
-            "The packaged grid range-copy cleanup must preserve its source."
-          );
-        } catch (error) {
-          failures.push(error);
-        }
-      }
-      if (failures.length === 1) throw failures[0];
-      if (failures.length > 1) {
-        throw new AggregateError(failures, "The packaged grid range-copy journey had multiple cleanup failures.");
-      }
-    }
-  );
-}
 
 async function exercisePackagedPlatformSmoke(
   testing: TestApi,

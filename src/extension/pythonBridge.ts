@@ -931,16 +931,6 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
     return revalidateRuntimeDependenciesWorkflow(this.dependencyHost());
   }
 
-  async declineRuntimeDependencyRevalidationForTesting(): Promise<boolean> {
-    if (process.env.OPEN_WRANGLER_EXTENSION_TESTS !== "1") {
-      throw new Error("Dependency-revalidation decline is available only to the Open Wrangler test harness.");
-    }
-    if (!vscode.workspace.isTrusted) {
-      void vscode.window.showErrorMessage("Trust this workspace before revalidating Python dependencies.");
-    }
-    return false;
-  }
-
   async declineMissingDependencyInstallForTesting(): Promise<boolean> {
     if (process.env.OPEN_WRANGLER_EXTENSION_TESTS !== "1") {
       throw new Error("Dependency-install decline is available only to the Open Wrangler test harness.");
