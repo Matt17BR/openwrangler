@@ -519,6 +519,115 @@ try {
     await page.close();
     console.log("PASS browser interactions: clipboard escaping, find bar, filter panel, operation builder");
   }
+
+  // 3. Transform by Example table: keyboard editing, validation, nulls, and row controls
+  {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => {
+      throw new Error(`Uncaught page error in by-example authoring: ${error.message}`);
+    });
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.goto(`${baseUrl}/harness?theme=dark&scenario=default`, { waitUntil: "networkidle" });
+    await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+    await page.getByRole("button", { name: "Add step" }).click();
+    const dialog = page.getByRole("dialog");
+    const search = dialog.getByRole("textbox", { name: "Search operations" });
+    await search.fill("Transform by example");
+    await dialog.getByRole("button", { name: /Transform by example/ }).click();
+    const table = dialog.getByRole("table", { name: "Examples in source-column order" });
+    await table.waitFor();
+    assert.equal(await dialog.getByRole("combobox", { name: "Output type" }).inputValue(), "text");
+    assert.equal(await dialog.getByLabel("Example 1 input city", { exact: true }).inputValue(), "DACH-DE-00482");
+    assert.equal(await dialog.getByLabel("Example 2 output", { exact: true }).inputValue(), "SE");
+    await runAxeAudit(page, "by-example table (dark, 1280x760)");
+
+    await dialog.getByRole("checkbox", { name: "sales" }).check();
+    await dialog.getByRole("alert").waitFor();
+    assert.match(
+      await dialog.getByRole("alert").textContent(),
+      /Example 1 input sales: Enter a number or mark it null\./
+    );
+    await page.waitForFunction(() => document.querySelector('button[type="submit"]')?.disabled === true);
+    assert.equal(await dialog.getByRole("button", { name: "Preview changes" }).isDisabled(), true);
+    await runAxeAudit(page, "by-example table with validation errors (dark, 1280x760)");
+
+    const firstSales = dialog.getByLabel("Example 1 input sales", { exact: true });
+    await firstSales.focus();
+    await page.keyboard.type("12.5");
+    await dialog.getByLabel("Example 2 input sales", { exact: true }).fill("25.5");
+    await dialog.getByRole("alert").waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.querySelector('button[type="submit"]')?.disabled === false);
+    assert.equal(await dialog.getByRole("button", { name: "Preview changes" }).isEnabled(), true);
+
+    const cityNull = dialog.getByRole("checkbox", { name: "Example 2 input city is null" });
+    await cityNull.focus();
+    await page.keyboard.press("Space");
+    assert.equal(await cityNull.isChecked(), true);
+    assert.equal(await dialog.getByLabel("Example 2 input city", { exact: true }).isDisabled(), true);
+
+    await dialog.getByRole("combobox", { name: "Output type" }).selectOption("number");
+    await dialog.getByRole("alert").waitFor();
+    await dialog.getByLabel("Example 1 output", { exact: true }).fill("1");
+    await dialog.getByLabel("Example 2 output", { exact: true }).fill("2");
+    await dialog.getByRole("alert").waitFor({ state: "detached" });
+
+    const addExample = dialog.getByRole("button", { name: "Add example" });
+    await addExample.focus();
+    await page.keyboard.press("Enter");
+    await dialog.getByLabel("Example 3 input city", { exact: true }).waitFor();
+    await dialog.getByRole("alert").waitFor();
+    await dialog.getByLabel("Example 3 input city", { exact: true }).fill("Paris");
+    await dialog.getByLabel("Example 3 input sales", { exact: true }).fill("7.5");
+    await dialog.getByLabel("Example 3 output", { exact: true }).fill("3");
+    await dialog.getByRole("alert").waitFor({ state: "detached" });
+
+    const moveUp = dialog.getByRole("button", { name: "Move example 3 up" });
+    await moveUp.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(
+      () => document.querySelector('input[aria-label="Example 2 input city"]')?.value === "Paris"
+    );
+    assert.equal(await dialog.getByLabel("Example 2 input city", { exact: true }).inputValue(), "Paris");
+    assert.equal(await dialog.getByLabel("Example 3 input city", { exact: true }).inputValue(), "NORDICS-SE-01940");
+    assert.equal(
+      await dialog.getByRole("group", { name: "Examples" }).evaluate((element) => element === document.activeElement),
+      true
+    );
+
+    const removeExample = dialog.getByRole("button", { name: "Remove example 2" });
+    await removeExample.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelectorAll("table.byExampleTable tbody tr").length === 2);
+    assert.equal(await dialog.getByLabel("Example 2 input city", { exact: true }).isDisabled(), true);
+    assert.equal(await dialog.getByRole("button", { name: "Remove example 1" }).isDisabled(), true);
+    assert.equal(
+      await dialog.getByRole("group", { name: "Examples" }).evaluate((element) => element === document.activeElement),
+      true
+    );
+    await runAxeAudit(page, "by-example table edited (dark, 1280x760)");
+
+    await dialog.getByRole("button", { name: "Preview changes" }).click();
+    const previewHandle = await page.waitForFunction(() => {
+      const message = window.__OW_POSTED__.find((candidate) => candidate.request?.kind === "previewStep");
+      return message ?? false;
+    });
+    const previewMessage = await previewHandle.jsonValue();
+    assert.equal(previewMessage.request.step.kind, "byExample");
+    assert.deepEqual(previewMessage.request.step.params, {
+      sourceColumns: [
+        { id: "c:0", name: "city" },
+        { id: "c:1", name: "sales" }
+      ],
+      newColumn: "example_result",
+      examples: [
+        { inputs: ["DACH-DE-00482", 12.5], output: 1 },
+        { inputs: [null, 25.5], output: 2 }
+      ]
+    });
+    await page.close();
+    console.log("PASS browser by-example authoring: typed cells, validation, null toggle, row controls, preview");
+  }
 } finally {
   try {
     await browser?.close();

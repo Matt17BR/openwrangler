@@ -5,6 +5,7 @@ import { useId, useRef, useState } from "react";
 import type { FilterModel } from "../../shared/filterModel";
 import { hasActiveViewQuery, isActiveColumnFilter } from "../../shared/filterModel";
 import type { ColumnSchema, OperationKind, SessionMetadata, TransformStep } from "../../shared/protocol";
+import { ByExampleFields } from "./ByExampleFields";
 import { ConditionalColumnFields } from "./ConditionalColumnFields";
 import { FillMissingFields } from "./FillMissingFields";
 import { LookupColumnsFields } from "./LookupColumnsFields";
@@ -37,9 +38,17 @@ interface OperationFieldsProps {
   columns: ColumnSchema[];
   filterModel: FilterModel;
   initialStep?: TransformStep;
+  onValidityChange?: (valid: boolean) => void;
 }
 
-export function OperationFields({ kind, metadata, columns, filterModel, initialStep }: OperationFieldsProps) {
+export function OperationFields({
+  kind,
+  metadata,
+  columns,
+  filterModel,
+  initialStep,
+  onValidityChange
+}: OperationFieldsProps) {
   const params = initialStep?.params ?? {};
   const initialSortRules = Array.isArray(params.rules) ? (params.rules as Record<string, unknown>[]) : [];
   const initialStructFields = Array.isArray(params.fields) ? (params.fields as Record<string, unknown>[]) : [];
@@ -948,40 +957,12 @@ export function OperationFields({ kind, metadata, columns, filterModel, initialS
   }
   if (kind === "byExample") {
     const sourceColumns = compatibleColumns(columns, operationColumnTypes(kind));
-    const examples = Array.isArray(params.examples)
-      ? JSON.stringify(params.examples, null, 2)
-      : JSON.stringify(
-          [
-            { inputs: ["DACH-DE-00482"], output: "DE" },
-            { inputs: ["NORDICS-SE-01940"], output: "SE" }
-          ],
-          null,
-          2
-        );
     return (
-      <>
-        <ColumnReferencesSelect
-          name="sourceColumns"
-          label="Source columns"
-          searchLabel="Search source columns"
-          columns={sourceColumns}
-          defaultValue={
-            initialColumnReferences("sourceColumns").length
-              ? initialColumnReferences("sourceColumns")
-              : sourceColumns.slice(0, 1).map((column) => column.id)
-          }
-          preserveSelectionOrder
-        />
-        <TextField name="newColumn" label="New column" defaultValue={param("newColumn", "example_result")} required />
-        <label className="formField codeField">
-          <span>Examples (JSON)</span>
-          <textarea name="examples" rows={12} required defaultValue={examples} spellCheck={false} />
-          <small>
-            Provide 2 to 64 items. Each <code>inputs</code> array must contain one value in the displayed source-column
-            order, followed by an <code>output</code>. Preview confirms the deterministic program and reports ambiguity.
-          </small>
-        </label>
-      </>
+      <ByExampleFields
+        columns={sourceColumns}
+        initial={initialStep?.kind === kind ? initialStep.params : undefined}
+        onValidityChange={onValidityChange}
+      />
     );
   }
   if (kind === "customCode") {

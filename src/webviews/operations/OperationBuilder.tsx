@@ -86,6 +86,15 @@ export function OperationBuilder({
   const [catalogVisible, setCatalogVisible] = useState(() => selectedKind === undefined);
   const [search, setSearch] = useState("");
   const [formError, setFormError] = useState<string>();
+  const [fieldsValidity, setFieldsValidity] = useState<{ kind: OperationKind; valid: boolean }>();
+  const fieldsValid =
+    fieldsValidity !== undefined && fieldsValidity.kind === selectedKind ? fieldsValidity.valid : true;
+  const handleFieldsValidityChange = useCallback(
+    (valid: boolean) => {
+      if (selectedKind) setFieldsValidity({ kind: selectedKind, valid });
+    },
+    [selectedKind]
+  );
   const visibleFormError =
     formError ?? (previewError && previewError.kind === selectedKind ? previewError.message : undefined);
   const dialogRef = useRef<HTMLElement | null>(null);
@@ -141,7 +150,13 @@ export function OperationBuilder({
 
   const submitOperation = useCallback(
     (formElement: HTMLFormElement) => {
-      if (busy || !selectedKind || editPreflightError || !supportsOperation(metadata.capabilities, selectedKind))
+      if (
+        busy ||
+        !fieldsValid ||
+        !selectedKind ||
+        editPreflightError ||
+        !supportsOperation(metadata.capabilities, selectedKind)
+      )
         return;
       try {
         const form = new FormData(formElement);
@@ -161,6 +176,7 @@ export function OperationBuilder({
       availableColumns,
       busy,
       editPreflightError,
+      fieldsValid,
       filterModel,
       initialStep,
       metadata.capabilities,
@@ -322,6 +338,7 @@ export function OperationBuilder({
                           columns={availableColumns}
                           filterModel={filterModel}
                           initialStep={activeInitial}
+                          onValidityChange={handleFieldsValidityChange}
                         />
                         {visibleFormError && (
                           <p className="operationFormError" role="alert">
@@ -349,7 +366,7 @@ export function OperationBuilder({
                   <button
                     ref={previewButtonRef}
                     type="submit"
-                    disabled={editPreflightError !== undefined || selectedFilterQueryIsEmpty}
+                    disabled={editPreflightError !== undefined || selectedFilterQueryIsEmpty || !fieldsValid}
                   >
                     Preview changes
                   </button>

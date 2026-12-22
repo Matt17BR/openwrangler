@@ -2577,7 +2577,7 @@ describe("OperationBuilder", () => {
     }
   );
 
-  it("shows by-example defaults and surfaces malformed JSON before preview", () => {
+  it("shows a typed by-example table and blocks preview until every cell is valid", () => {
     const onPreview = vi.fn();
     render(
       <OperationBuilder
@@ -2589,28 +2589,160 @@ describe("OperationBuilder", () => {
       />
     );
 
-    expect(screen.getByLabelText(/Examples \(JSON\)/)).toHaveValue(
-      JSON.stringify(
-        [
-          { inputs: ["DACH-DE-00482"], output: "DE" },
-          { inputs: ["NORDICS-SE-01940"], output: "SE" }
-        ],
-        null,
-        2
-      )
-    );
-    fireEvent.change(screen.getByLabelText(/Examples \(JSON\)/), { target: { value: "not json" } });
-    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(onPreview).not.toHaveBeenCalled();
+    expect(screen.getByRole("combobox", { name: "Output type" })).toHaveValue("text");
+    const table = screen.getByRole("table", { name: "Examples in source-column order" });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent)
+    ).toEqual(["city", "Output", "Actions"]);
+    expect(screen.getByLabelText("Example 1 input city")).toHaveValue("DACH-DE-00482");
+    expect(screen.getByLabelText("Example 1 output")).toHaveValue("DE");
+    expect(screen.getByLabelText("Example 2 input city")).toHaveValue("NORDICS-SE-01940");
+    expect(screen.getByLabelText("Example 2 output")).toHaveValue("SE");
 
-    const valid = [
-      { inputs: ["Milan"], output: "MILAN" },
-      { inputs: ["Paris"], output: "PARIS" }
-    ];
-    fireEvent.change(screen.getByLabelText(/Examples \(JSON\)/), { target: { value: JSON.stringify(valid) } });
+    const sources = screen.getByRole("group", { name: "Source columns" });
+    fireEvent.click(within(sources).getByRole("checkbox", { name: "sales" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Example 1 input sales: Enter a number or mark it null.");
+    expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
+
+    const firstSales = screen.getByLabelText("Example 1 input sales");
+    fireEvent.change(firstSales, { target: { value: "1.5" } });
+    fireEvent.change(screen.getByLabelText("Example 2 input sales"), { target: { value: "2.5" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview changes" })).toBeEnabled();
+
+    fireEvent.change(firstSales, { target: { value: "-0" } });
+    expect(firstSales).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("Negative zero is not supported.");
+    fireEvent.change(firstSales, { target: { value: "9007199254740992" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Use an integer within JavaScript's safe range.");
+    fireEvent.change(firstSales, { target: { value: "1.5" } });
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Output type" }), { target: { value: "number" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Example 1 output: Enter a valid JSON number.");
+    fireEvent.change(screen.getByLabelText("Example 1 output"), { target: { value: "42" } });
+    fireEvent.change(screen.getByLabelText("Example 2 output"), { target: { value: "7.5" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Example 2 output is null" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledOnce();
+    expect(onPreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "byExample",
+        params: {
+          sourceColumns: [
+            { id: "c:0", name: "city" },
+            { id: "c:1", name: "sales" }
+          ],
+          newColumn: "example_result",
+          examples: [
+            { inputs: ["DACH-DE-00482", 1.5], output: 42 },
+            { inputs: ["NORDICS-SE-01940", 2.5], output: null }
+          ]
+        }
+      }),
+      undefined
+    );
+  });
+
+  it("edits boolean inputs, distinguishes empty text from null, and labels every table control", () => {
+    const onPreview = vi.fn();
+    const columns = [
+      metadata.schema[0],
+      { id: "c:2", name: "active", position: 2, rawType: "Boolean", type: "boolean" as const, nullable: true }
+    ];
+    render(
+      <OperationBuilder
+        metadata={{ ...metadata, schema: columns, shape: { rows: 2, columns: columns.length } }}
+        filterModel={{ filters: [], sort: [] }}
+        initialKind="byExample"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+
+    const sources = screen.getByRole("group", { name: "Source columns" });
+    fireEvent.click(within(sources).getByRole("checkbox", { name: "active" }));
+    const table = screen.getByRole("table", { name: "Examples in source-column order" });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent)
+    ).toEqual(["city", "active", "Output", "Actions"]);
+    const firstActive = screen.getByRole("combobox", { name: "Example 1 input active" });
+    expect(firstActive).toHaveValue("true");
+    fireEvent.change(screen.getByRole("combobox", { name: "Example 2 input active" }), {
+      target: { value: "false" }
+    });
+    fireEvent.change(screen.getByLabelText("Example 1 input city"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Example 2 input city is null" }));
+    expect(screen.getByLabelText("Example 2 input city")).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Example 2 output is null" }));
+    expect(screen.getByLabelText("Example 2 output")).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "byExample",
+        params: {
+          sourceColumns: [
+            { id: "c:0", name: "city" },
+            { id: "c:2", name: "active" }
+          ],
+          newColumn: "example_result",
+          examples: [
+            { inputs: ["", true], output: "DE" },
+            { inputs: [null, false], output: null }
+          ]
+        }
+      }),
+      undefined
+    );
+  });
+
+  it("adds, reorders, clears, and removes by-example rows while keeping focus in the table group", () => {
+    const onPreview = vi.fn();
+    render(
+      <OperationBuilder
+        metadata={metadata}
+        filterModel={{ filters: [], sort: [] }}
+        initialKind="byExample"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+
+    const group = screen.getByRole("group", { name: "Examples" });
+    expect(screen.getByRole("button", { name: "Remove example 1" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move example 1 up" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move example 2 down" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Add example" }));
+    fireEvent.change(screen.getByLabelText("Example 3 input city"), { target: { value: "Paris" } });
+    fireEvent.change(screen.getByLabelText("Example 3 output"), { target: { value: "FR" } });
+
+    const moveUp = screen.getByRole("button", { name: "Move example 3 up" });
+    moveUp.focus();
+    fireEvent.click(moveUp, { detail: 0 });
+    expect(group).toHaveFocus();
+    expect(screen.getByLabelText("Example 2 input city")).toHaveValue("Paris");
+    expect(screen.getByLabelText("Example 3 input city")).toHaveValue("NORDICS-SE-01940");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Example 2 input city is null" }));
+    expect(screen.getByRole("checkbox", { name: "Example 2 input city is null" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Clear example 2" }));
+    expect(screen.getByRole("checkbox", { name: "Example 2 input city is null" })).not.toBeChecked();
+    expect(screen.getByLabelText("Example 2 input city")).toHaveValue("");
+    expect(screen.getByLabelText("Example 2 output")).toHaveValue("");
+
+    const remove = screen.getByRole("button", { name: "Remove example 3" });
+    remove.focus();
+    fireEvent.click(remove, { detail: 0 });
+    expect(group).toHaveFocus();
+    expect(screen.queryByLabelText("Example 3 input city")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove example 1" })).toBeDisabled();
+    expect(onPreview).not.toHaveBeenCalled();
   });
 
   it("builds group keys and repeated aggregation values from stable duplicate-safe identities", () => {
@@ -2816,11 +2948,18 @@ describe("OperationBuilder", () => {
     fireEvent.change(search, { target: { value: "column 2" } });
     fireEvent.click(within(sources).getByRole("checkbox", { name: "value, column 2" }));
     expect(screen.getByText("Selected order: 7 → value, column 2")).toBeInTheDocument();
+
     const examples = [
-      { inputs: [1, "a"], output: "a1" },
-      { inputs: [2, "b"], output: "b2" }
+      { inputs: [1, 10], output: "a1" },
+      { inputs: [2, 20], output: "b2" }
     ];
-    fireEvent.change(screen.getByLabelText(/Examples \(JSON\)/), { target: { value: JSON.stringify(examples) } });
+    fireEvent.change(screen.getByLabelText("Example 1 input 7"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Example 1 input value, column 2"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("Example 1 output"), { target: { value: "a1" } });
+    fireEvent.change(screen.getByLabelText("Example 2 input 7"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Example 2 input value, column 2"), { target: { value: "20" } });
+    fireEvent.change(screen.getByLabelText("Example 2 output"), { target: { value: "b2" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledOnce();
     expect(onPreview).toHaveBeenCalledWith(

@@ -386,6 +386,10 @@ describe("OperationBuilder saved-step forms", () => {
     );
 
     expect(screen.getByText("Selected order: value, column 2")).toBeInTheDocument();
+    expect(screen.getByLabelText("Example 1 input value, column 2")).toHaveValue("a");
+    expect(screen.getByLabelText("Example 1 output")).toHaveValue("A");
+    expect(screen.getByLabelText("Example 2 input value, column 2")).toHaveValue("b");
+    expect(screen.getByLabelText("Example 2 output")).toHaveValue("B");
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledWith(
       {

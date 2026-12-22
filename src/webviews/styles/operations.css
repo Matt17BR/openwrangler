@@ -342,6 +342,100 @@
   grid-template-columns: minmax(160px, 1fr) auto;
 }
 
+.byExampleToolbar {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.byExampleOutputType {
+  min-width: 140px;
+}
+
+.byExampleCount {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--ow-font-size-caption);
+}
+
+.byExampleErrorList {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.byExampleTableScroller {
+  overflow-x: auto;
+}
+
+.byExampleTable {
+  border-collapse: collapse;
+  font-size: var(--ow-font-size-caption);
+  min-width: 100%;
+}
+
+.byExampleTable caption {
+  color: var(--vscode-descriptionForeground);
+  padding-bottom: 4px;
+  text-align: left;
+}
+
+.byExampleTable th,
+.byExampleTable td {
+  border: 1px solid var(--vscode-panel-border);
+  padding: 6px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.byExampleTable th {
+  background: var(--vscode-editorGroupHeader-tabsBackground);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.byExampleCell {
+  display: grid;
+  gap: 4px;
+  min-width: 110px;
+}
+
+.byExampleCellInput {
+  min-width: 90px;
+  width: 100%;
+}
+
+.byExampleCell.isNull .byExampleCellInput {
+  opacity: 0.45;
+}
+
+.byExampleCellInput[aria-invalid="true"] {
+  border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground, var(--vscode-panel-border)));
+}
+
+.byExampleNullToggle {
+  align-items: center;
+  color: var(--vscode-descriptionForeground);
+  display: flex;
+  gap: 4px;
+  font-size: var(--ow-font-size-caption);
+}
+
+.byExampleCellError {
+  color: var(--vscode-errorForeground, var(--vscode-inputValidation-errorForeground, var(--vscode-foreground)));
+  font-size: var(--ow-font-size-caption);
+  line-height: 1.3;
+}
+
+.byExampleRowActions {
+  flex-wrap: wrap;
+}
+
+.byExampleRemoveButton {
+  min-width: 26px;
+}
+
 .operationRowActions {
   align-items: center;
   display: flex;

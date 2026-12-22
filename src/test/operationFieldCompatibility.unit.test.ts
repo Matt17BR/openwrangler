@@ -5,6 +5,7 @@ import {
   compatibleColumns,
   datetimeColumnTypes,
   numericColumnTypes,
+  operationColumnTypes,
   portableScalarColumnTypes,
   textColumnTypes
 } from "../webviews/operations/operationFieldCompatibility";
@@ -62,6 +63,12 @@ describe("operation field compatibility", () => {
   ] as const)("resolves %s aggregation inputs", (operation, expected) => {
     expect(compatibleColumns(columns, aggregationColumnTypes(operation)).map((column) => column.name)).toEqual(
       expected
+    );
+  });
+
+  it("resolves portable scalar sources for by-example", () => {
+    expect(compatibleColumns(columns, operationColumnTypes("byExample")).map((column) => column.id)).toEqual(
+      portable.map((type) => `c:${type}`)
     );
   });
 });
