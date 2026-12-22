@@ -1439,7 +1439,7 @@ empty_frame <- data.frame(id = integer(), label = character(), check.names = FAL
     try {
       const plainSession = randomUUID();
       const opened = await transport.open("plain_frame", pageWindow(), { requestedSessionId: plainSession });
-      expect(opened.exportFormats).toEqual(["csv", "parquet"]);
+      expect(opened.exportFormats).toEqual(["csv", "parquet", "jsonl", "feather"]);
       const preview = await transport.previewStep(
         plainSession,
         0,
@@ -1612,7 +1612,7 @@ zero_column_frame <- data.frame(row.names = c("row-1", "row-2", "row-3"))
         requestedSessionId: zeroColumnSession
       });
       expect(zeroColumn.page.shape).toEqual({ rows: 3, columns: 0 });
-      expect(zeroColumn.exportFormats).toEqual(["csv", "parquet"]);
+      expect(zeroColumn.exportFormats).toEqual(["csv", "parquet", "jsonl", "feather"]);
       const zeroColumnChunks: Uint8Array[] = [];
       await expect(
         transport.exportData(zeroColumnSession, 0, rCsvExportOptions, async (chunk) => {

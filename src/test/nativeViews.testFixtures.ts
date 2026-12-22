@@ -462,6 +462,9 @@ function exportableSnapshot(sessionId: string, label: string, revision: number):
         cancel: true,
         exportCsv: true,
         exportParquet: true,
+        exportJsonl: true,
+        exportExcel: true,
+        exportFeather: true,
         notebookInsert: false
       },
       shape: { rows: 2, columns: 1 },

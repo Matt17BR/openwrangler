@@ -366,7 +366,11 @@ opened <- dispatch(
 assert_identical(opened$kind, "page", "the R agent did not open a page session")
 assert_identical(opened$library, "base", "the native open did not confirm its requested library")
 assert_identical(opened$sessionId, session_id, "the R agent changed the candidate session identity")
-assert_identical(opened$exportFormats, list("csv", "parquet"), "the R agent reported the wrong export formats")
+assert_identical(
+  opened$exportFormats,
+  as.list(openwrangler_r_frame_contract$export_formats()),
+  "the R agent reported the wrong export formats"
+)
 assert_identical(isolated_capture_count, 0L, "viewing open created an isolated full-frame snapshot")
 assert_identical(full_capture_count, 0L, "viewing open copied the full R dataframe")
 assert_identical(opened$page$page$columnIds, list("r:c:0", "r:c:1"), "the initial projection changed")

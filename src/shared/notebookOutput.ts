@@ -152,6 +152,9 @@ function isCanonicalSavedOutput(metadata: SessionMetadata, page: LiveGridPage): 
     !capabilities.cancel &&
     !capabilities.exportCsv &&
     !capabilities.exportParquet &&
+    !capabilities.exportJsonl &&
+    !capabilities.exportExcel &&
+    !capabilities.exportFeather &&
     !capabilities.notebookInsert &&
     metadata.steps.length === 0 &&
     metadata.draftStep === undefined &&

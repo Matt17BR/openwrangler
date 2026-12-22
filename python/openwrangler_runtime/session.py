@@ -364,6 +364,9 @@ class SessionManager:
                 "cancel": False,
                 "exportCsv": True,
                 "exportParquet": True,
+                "exportJsonl": True,
+                "exportExcel": True,
+                "exportFeather": True,
                 "notebookInsert": True,
             },
         }
@@ -2127,6 +2130,9 @@ class SessionManager:
             "find": engine_capabilities.supports_find,
             "exportCsv": editable and "csv" in engine_capabilities.export_formats,
             "exportParquet": editable and "parquet" in engine_capabilities.export_formats,
+            "exportJsonl": editable and "jsonl" in engine_capabilities.export_formats,
+            "exportExcel": editable and "xlsx" in engine_capabilities.export_formats,
+            "exportFeather": editable and "feather" in engine_capabilities.export_formats,
             "notebookInsert": (
                 source_kind == "notebookVariable" and engine_capabilities.supports_editing and source_supports_editing
             ),

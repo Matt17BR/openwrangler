@@ -295,7 +295,7 @@ export interface RKernelStepInspectionResult {
   readonly code: string;
 }
 
-export type RKernelExportFormat = "csv" | "parquet";
+export type RKernelExportFormat = "csv" | "parquet" | "jsonl" | "xlsx" | "feather";
 
 export interface RKernelDataExportResult {
   readonly sessionId: string;
@@ -2162,12 +2162,14 @@ function validateColumnReference(value: unknown, label: string): Readonly<{ id: 
 }
 
 function decodeExportFormat(value: unknown, label: string): RKernelExportFormat {
-  if (value !== "csv" && value !== "parquet") fail(`${label} must be csv or parquet.`);
+  if (value !== "csv" && value !== "parquet" && value !== "jsonl" && value !== "xlsx" && value !== "feather") {
+    fail(`${label} must be csv, parquet, jsonl, xlsx, or feather.`);
+  }
   return value;
 }
 
 function decodeExportFormats(value: unknown, label: string): readonly RKernelExportFormat[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 2) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 5) {
     fail(`${label} must be a non-empty export-format array.`);
   }
   const formats = value.map((format, index) => decodeExportFormat(format, `${label}[${index}]`));

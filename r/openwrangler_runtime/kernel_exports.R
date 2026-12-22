@@ -117,11 +117,11 @@ openwrangler_r_kernel_exports <- local({
       if (
         !is.character(available) ||
           length(available) < 1L ||
-          length(available) > 2L ||
+          length(available) > 5L ||
           anyNA(available) ||
           anyDuplicated(available) ||
           !identical(available[[1L]], "csv") ||
-          any(!available %in% c("csv", "parquet"))
+          any(!available %in% c("csv", "parquet", "jsonl", "xlsx", "feather"))
       ) {
         fail("runtime_error", "The R frame contract returned invalid export capabilities")
       }
@@ -165,16 +165,25 @@ openwrangler_r_kernel_exports <- local({
       )
       format <- export_options$format
       if (!format %in% formats()) {
-        fail(
-          "missing_package",
-          "Parquet export requires a supported Arrow package in the selected R runtime. Run install.packages('arrow'), then reopen the dataframe.",
-          TRUE
-        )
+        message <- if (identical(format, "parquet")) {
+          "Parquet export requires a supported Arrow package in the selected R runtime. Run install.packages('arrow'), then reopen the dataframe."
+        } else if (identical(format, "feather")) {
+          "Feather export requires a supported Arrow package in the selected R runtime. Run install.packages('arrow'), then reopen the dataframe."
+        } else if (identical(format, "xlsx")) {
+          "Excel export requires writexl in the selected R runtime. Run install.packages('writexl'), then restart this R runtime and reopen the dataframe."
+        } else {
+          sprintf("%s export is unavailable in the selected R runtime.", format)
+        }
+        fail("missing_package", message, TRUE)
       }
-      artifact_path <- file.path(
-        export_root,
-        paste0(export_id, if (identical(format, "csv")) ".csv" else ".parquet")
+      artifact_extension <- switch(format,
+        csv = ".csv",
+        parquet = ".parquet",
+        jsonl = ".jsonl",
+        xlsx = ".xlsx",
+        feather = ".feather"
       )
+      artifact_path <- file.path(export_root, paste0(export_id, artifact_extension))
       receipt <- NULL
       completed <- FALSE
       on.exit({
@@ -187,7 +196,7 @@ openwrangler_r_kernel_exports <- local({
           try(unlink(artifact_path, force = TRUE), silent = TRUE)
         }
       }, add = TRUE)
-      writer <- if (identical(format, "csv")) frame_contract$write_csv else frame_contract$write_parquet
+      writer <- frame_contract[[paste0("write_", format)]]
       if (!is.function(writer)) {
         fail("runtime_error", "The R frame contract does not provide the selected export writer")
       }

@@ -73,9 +73,9 @@ _Search or browse cleaning operations, then configure the selected step._
    choose **Apply step** or **Discard**.
 3. **Keep the result and code.** Copy the code, save it with **Open Wrangler: Export Generated Script**, or insert it
    into the notebook or R document that opened the data. For a file session, **Open Wrangler: Export Runnable Script**
-   saves a standalone Python or R script that takes input and output paths and chooses CSV or Parquet from the output
-   extension; supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel. Cleaned data and scripts export to a new
-   destination, so the source is never overwritten.
+   saves a standalone Python or R script that takes input and output paths and chooses CSV, Parquet, JSON Lines,
+   Excel, or Feather from the output extension; supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel. Cleaned
+   data and scripts export to a new destination, so the source is never overwritten.
 
 Parquet and Excel files open in Open Wrangler by default. To use another editor for a file type, choose **Reopen Editor
 With...**, then **Configure default editor**, or add a `workbench.editorAssociations` entry such as
@@ -158,8 +158,9 @@ _Preview grouped R results alongside the cleaning history and generated R code._
 
 **R files (Preview).** Choose R in the engine picker, or set `openWrangler.defaultBackend` to `r`, to open CSV, TSV,
 Parquet, JSONL/NDJSON or Excel files with Rscript alone. Auto also uses R when no compatible Python engine is
-available. R loads the whole file into memory. Parquet needs `arrow` and `nanoparquet` (and `clock` for exact
-timestamps), and Excel needs `readxl`. If a package is missing, the file view offers **Install required packages**.
+available. R loads the whole file into memory. Parquet and Feather need `arrow` (Parquet also uses `nanoparquet` for
+metadata and zero-column exports), exact timestamps need `clock`, Excel input needs `readxl`, Excel export needs
+`writexl`, and JSON Lines export needs `jsonlite`. If a package is missing, the file view offers **Install required packages**.
 
 R shows nanosecond and time-zone-free Parquet timestamps exactly, and displays homogeneous list columns and flat
 records. Use **Explode List** or **Extract Struct Fields** to turn nested values into exportable columns. The
@@ -172,15 +173,15 @@ experimental.
 
 ## Supported dataframes
 
-| Dataframe or source                               | View    | Cleaning and generated code                                               | Data export                |
-| ------------------------------------------------- | ------- | ------------------------------------------------------------------------- | -------------------------- |
-| Pandas files and live dataframes                  | Yes     | Pandas Python                                                             | CSV / Parquet              |
-| Polars files and live dataframes                  | Yes     | Polars Python                                                             | CSV / Parquet              |
-| DuckDB CSV / TSV / Parquet / JSONL (experimental) | Yes     | Supported operations, DuckDB Python                                       | CSV / Parquet              |
-| DuckDB database tables and views (experimental)   | Yes     | Unavailable                                                               | Unavailable                |
-| DuckDB notebook relations                         | Yes     | Supported operations (except Custom Code and Explode List), DuckDB Python | CSV / Parquet              |
-| Local PySpark Classic / Connect notebooks         | Bounded | Unavailable                                                               | Unavailable                |
-| R base data.frame, tibble, data.table             | Yes     | Supported operations, native R                                            | CSV / Parquet, with limits |
+| Dataframe or source                               | View    | Cleaning and generated code                                               | Data export                                           |
+| ------------------------------------------------- | ------- | ------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Pandas files and live dataframes                  | Yes     | Pandas Python                                                             | CSV, Parquet, JSON Lines, Excel, Feather              |
+| Polars files and live dataframes                  | Yes     | Polars Python                                                             | CSV, Parquet, JSON Lines, Excel, Feather              |
+| DuckDB CSV / TSV / Parquet / JSONL (experimental) | Yes     | Supported operations, DuckDB Python                                       | CSV, Parquet, JSON Lines, Excel, Feather              |
+| DuckDB database tables and views (experimental)   | Yes     | Unavailable                                                               | Unavailable                                           |
+| DuckDB notebook relations                         | Yes     | Supported operations (except Custom Code and Explode List), DuckDB Python | CSV, Parquet, JSON Lines, Excel, Feather              |
+| Local PySpark Classic / Connect notebooks         | Bounded | Unavailable                                                               | Unavailable                                           |
+| R base data.frame, tibble, data.table             | Yes     | Supported operations, native R                                            | CSV, Parquet, JSON Lines, Excel, Feather, with limits |
 
 **Open Wrangler: Open DuckDB Table** browses the tables and views of a local database. A view runs once when opened,
 and its viewer shows a fixed copy of the rows. Close the viewers before writing to the database.

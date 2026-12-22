@@ -3586,9 +3586,38 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       )
     }
 
+    jsonl_lines <- c(
+      "write_jsonl <- function(frame, path) {",
+      "  frame <- as.data.frame(frame)",
+      if (has_clock) c(
+        "  for (position in seq_along(frame)) {",
+        "    column <- frame[[position]]",
+        "    if (!inherits(column, \"clock_time_point\")) next",
+        "    clock_validate(column, \"JSON Lines timestamp\")",
+        "    frame[[position]] <- clock_display(column)",
+        "  }"
+      ),
+      if (has_duration) c(
+        "  for (position in seq_along(frame)) {",
+        "    column <- frame[[position]]",
+        "    if (!inherits(column, \"difftime\")) next",
+        "    values <- unclass(column); attributes(values) <- NULL",
+        "    units <- attr(column, \"units\", exact = TRUE)",
+        "    if (!is.character(units) || length(units) != 1L || !units %in% names(duration_unit_seconds)) stop(\"R duration has unsupported units\", call. = FALSE)",
+        "    if (any(is.nan(values))) stop(\"R duration NaN cannot be exported as JSON Lines without becoming missing\", call. = FALSE)",
+        "    frame[[position]] <- display_duration_values(values, units)",
+        "  }"
+      ),
+      "  connection <- file(path, open = \"wb\")",
+      "  on.exit(close(connection), add = TRUE)",
+      "  jsonlite::stream_out(frame, connection, auto_unbox = TRUE, na = \"null\", digits = NA, verbose = FALSE, POSIXt = \"ISO8601\", UTC = TRUE)",
+      "}"
+    )
+
+    arrow_table_lines <- character()
     if (has_duration || has_clock) {
-      parquet_lines <- c(
-        "write_parquet <- function(frame, path) {",
+      arrow_table_lines <- c(
+        "arrow_table <- function(frame) {",
         "  frame <- as.data.frame(frame)",
         "  columns <- lapply(seq_along(frame), function(position) {",
         "    column <- frame[[position]]",
@@ -3601,7 +3630,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         ),
         if (has_clock) c(
           "    if (inherits(column, \"clock_time_point\")) {",
-          "      clock_validate(column, sprintf(\"Parquet column %d\", position))",
+          "      clock_validate(column, sprintf(\"Arrow column %d\", position))",
           "      precision <- attr(column, \"precision\", exact = TRUE)",
           "      unit <- if (identical(precision, 8L)) \"ms\" else if (identical(precision, 9L)) \"us\" else \"ns\"",
           "      timezone <- if (identical(attr(column, \"clock\", exact = TRUE), 0L)) \"UTC\" else \"\"",
@@ -3611,14 +3640,48 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "    arrow::Array$create(column)",
         "  })",
         "  names(columns) <- paste0(\"column_\", seq_along(columns))",
-        "  table <- do.call(arrow::Table$create, columns)$RenameColumns(names(frame))",
-        "  arrow::write_parquet(table, path)",
+        "  do.call(arrow::Table$create, columns)$RenameColumns(names(frame))",
+        "}"
+      )
+      parquet_lines <- c(
+        "write_parquet <- function(frame, path) {",
+        "  arrow::write_parquet(arrow_table(frame), path)",
         "}"
       )
     } else {
       parquet_lines <- c(
         "write_parquet <- function(frame, path) {",
         "  arrow::write_parquet(as.data.frame(frame), path)",
+        "}"
+      )
+    }
+
+    if (has_duration || has_clock) {
+      other_lines <- c(
+        "write_other <- function(frame, path, extension) {",
+        "  if (identical(extension, \"xlsx\")) {",
+        "    frame <- as.data.frame(frame)",
+        "    for (position in seq_along(frame)) {",
+        "      column <- frame[[position]]",
+        if (has_clock) "      if (inherits(column, \"clock_time_point\")) frame[[position]] <- clock_display(column)",
+        if (has_duration) c(
+          "      if (inherits(column, \"difftime\")) {",
+          "        values <- unclass(column); attributes(values) <- NULL",
+          "        units <- attr(column, \"units\", exact = TRUE)",
+          "        if (!is.character(units) || length(units) != 1L || !units %in% names(duration_unit_seconds)) stop(\"R duration has unsupported units\", call. = FALSE)",
+          "        frame[[position]] <- display_duration_values(values, units)",
+          "      }"
+        ),
+        "    }",
+        "    writexl::write_xlsx(frame, path)",
+        "  } else arrow::write_feather(arrow_table(frame), path)",
+        "}"
+      )
+    } else {
+      other_lines <- c(
+        "write_other <- function(frame, path, extension) {",
+        "  if (identical(extension, \"xlsx\")) writexl::write_xlsx(as.data.frame(frame), path)",
+        "  else arrow::write_feather(as.data.frame(frame), path)",
         "}"
       )
     }
@@ -3634,16 +3697,19 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       "  output_check <- if (file.exists(output_path)) normalizePath(output_path, mustWork = TRUE, winslash = \"/\") else output_path",
       "  if (identical(input_path, output_check)) stop(\"output_path must differ from input_path\", call. = FALSE)",
       "  extension <- tolower(tools::file_ext(output_path))",
-      "  if (!extension %in% c(\"csv\", \"parquet\")) stop(\"output_path must end in .csv or .parquet\", call. = FALSE)",
-      "  frame <- read_input(input_path)",
-      "  result <- clean_data(frame)",
-      "  if (identical(extension, \"csv\")) write_csv(result, output_path) else write_parquet(result, output_path)",
+      "  if (!extension %in% c(\"csv\", \"parquet\", \"jsonl\", \"xlsx\", \"feather\", \"ipc\")) stop(\"output_path must end in .csv, .parquet, .jsonl, .xlsx, .feather, or .ipc\", call. = FALSE)",
+      "  result <- clean_data(read_input(input_path))",
+      "  if (identical(extension, \"csv\")) write_csv(result, output_path)",
+      "  else if (identical(extension, \"parquet\")) write_parquet(result, output_path)",
+      "  else if (identical(extension, \"jsonl\")) write_jsonl(result, output_path)",
+      "  else write_other(result, output_path, if (identical(extension, \"ipc\")) \"feather\" else extension)",
       "  invisible(NULL)",
       "}",
       "",
       "main()"
     )
-    c(helper_lines, csv_lines, "", parquet_lines, "", main_lines)
+    parquet_section <- if (length(arrow_table_lines) > 0L) c(arrow_table_lines, "", parquet_lines) else parquet_lines
+    c(helper_lines, csv_lines, "", jsonl_lines, "", parquet_section, "", other_lines, main_lines)
   }
 
   compile_plan <- function(variable_name, bound_plan, frame_contract, file_source = NULL, source_schema = NULL, library, standalone = FALSE, result_schema = NULL) {

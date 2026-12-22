@@ -3,14 +3,22 @@ openwrangler_r_frame_export_attach <- function(envir) {
     parquet_export_available <- function() {
       tryCatch({ require_arrow(load_namespace = FALSE); TRUE }, error = function(error) FALSE)
     }
-  
+
+    excel_export_available <- function() {
+      tryCatch({ require_writexl(); TRUE }, error = function(error) FALSE)
+    }
+
     export_formats <- function() {
       formats <- "csv"
       if (parquet_export_available()) formats <- c(formats, "parquet")
+      formats <- c(formats, "jsonl")
+      if (parquet_export_available()) formats <- c(formats, "feather")
+      if (excel_export_available()) formats <- c(formats, "xlsx")
       unname(formats)
     }
-  
+
     normalize_export_options <- function(options, format = NULL) {
+      supported <- c("csv", "parquet", "jsonl", "xlsx", "feather")
       if (is.null(format)) {
         if (
           !is.list(options) ||
@@ -20,19 +28,20 @@ openwrangler_r_frame_export_attach <- function(envir) {
             !is.character(options$format) ||
             length(options$format) != 1L ||
             is.na(options$format) ||
-            !options$format %in% c("csv", "parquet")
+            !options$format %in% supported
         ) {
-          abort("invalid-export-options", "export options must identify CSV or Parquet")
+          abort("invalid-export-options", "export options must identify CSV, Parquet, JSON Lines, Excel, or Feather")
         }
         format <- options$format
       }
       defaults <- if (identical(format, "csv")) {
         list(format = "csv", delimiter = ",", quoteChar = "\"", encoding = "utf-8", header = TRUE)
       } else {
-        list(format = "parquet")
+        list(format = format)
       }
       if (missing(options) || is.null(options)) options <- defaults
       required <- names(defaults)
+      allowed <- if (identical(format, "parquet")) c(required, "compression") else required
       if (
         !is.list(options) ||
           is.object(options) ||
@@ -40,15 +49,29 @@ openwrangler_r_frame_export_attach <- function(envir) {
           anyNA(names(options)) ||
           any(!nzchar(names(options))) ||
           anyDuplicated(names(options)) ||
-          !setequal(names(options), required)
+          !all(required %in% names(options)) ||
+          any(!names(options) %in% allowed)
       ) {
-        abort("invalid-export-options", sprintf("%s export options must contain exactly %s", format, paste(required, collapse = ", ")))
+        abort("invalid-export-options", sprintf(
+          "%s export options must contain exactly %s",
+          format,
+          paste(allowed, collapse = ", ")
+        ))
       }
       if (!is.character(options$format) || length(options$format) != 1L || !identical(options$format, format)) {
         abort("invalid-export-options", sprintf("export format must be %s", format))
       }
-      if (identical(format, "parquet")) return(list(format = "parquet"))
-  
+      if (identical(format, "parquet")) {
+        if (is.null(options$compression)) return(list(format = "parquet"))
+        compression <- options$compression
+        if (!is.character(compression) || length(compression) != 1L || is.na(compression) ||
+            !compression %in% c("snappy", "zstd", "gzip")) {
+          abort("invalid-export-options", "Parquet export compression must be snappy, zstd, or gzip")
+        }
+        return(list(format = "parquet", compression = compression))
+      }
+      if (format %in% c("jsonl", "xlsx", "feather")) return(list(format = format))
+
       for (field in c("delimiter", "quoteChar", "encoding")) {
         if (!is.character(options[[field]]) || length(options[[field]]) != 1L || is.na(options[[field]])) {
           abort("invalid-export-options", sprintf("CSV export %s must be text", field))
@@ -272,6 +295,7 @@ openwrangler_r_frame_export_attach <- function(envir) {
       options <- normalize_export_options(options, "parquet")
       target_path <- validate_export_target(target_path)
       require_arrow()
+      compression <- options$compression
   
       frame <- read_capture_frame(capture, validated = TRUE)
       if (length(frame) == 0L) require_nanoparquet()
@@ -309,7 +333,11 @@ openwrangler_r_frame_export_attach <- function(envir) {
         {
           if (length(frame) == 0L) {
             # Arrow drops the row count when writing a table without columns.
-            nanoparquet::write_parquet(frame, target_path)
+            if (is.null(compression)) {
+              nanoparquet::write_parquet(frame, target_path)
+            } else {
+              nanoparquet::write_parquet(frame, target_path, compression = compression)
+            }
           } else {
             columns <- lapply(seq_along(frame), function(position) {
               column <- .subset2(frame, position)
@@ -324,7 +352,11 @@ openwrangler_r_frame_export_attach <- function(envir) {
             # Constructor arguments must not interpret user headers such as "schema".
             names(columns) <- paste0("column_", seq_along(columns))
             table <- do.call(arrow::Table$create, columns)$RenameColumns(names(frame))
-            arrow::write_parquet(table, target_path)
+            if (is.null(compression)) {
+              arrow::write_parquet(table, target_path)
+            } else {
+              arrow::write_parquet(table, target_path, compression = compression)
+            }
           }
         },
         openwrangler_r_frame_error = function(error) stop(error),
@@ -361,7 +393,245 @@ openwrangler_r_frame_export_attach <- function(envir) {
         bytes = as.double(details$size[[1L]])
       )
     }
-  
+
+    json_text_values <- function(values, label) {
+      encodings <- Encoding(values)
+      if (any(encodings == "bytes")) abort("invalid-text", paste(label, "uses the bytes encoding"))
+      latin1 <- encodings == "latin1"
+      result <- character(length(values))
+      result[latin1] <- iconv(values[latin1], from = "latin1", to = "UTF-8", sub = NA_character_)
+      result[!latin1] <- iconv(values[!latin1], from = "UTF-8", to = "UTF-8", sub = NA_character_)
+      if (any(!is.na(values) & is.na(result))) abort("invalid-text", paste(label, "is not valid UTF-8"))
+      Encoding(result) <- "UTF-8"
+      result
+    }
+
+    write_jsonl <- function(capture, target_path, options = NULL) {
+      validate_capture(capture)
+      if (any(vapply(plain_metadata_storage(capture$descriptor$schema), function(column) nested_kind(column$semantics), logical(1L)))) {
+        abort("export-write-failed", "Extract or explode nested columns, then drop any remaining nested columns before exporting")
+      }
+      options <- normalize_export_options(options, "jsonl")
+      target_path <- validate_export_target(target_path)
+      if (!requireNamespace("jsonlite", quietly = TRUE)) {
+        abort("missing-package", "JSON Lines export requires jsonlite in the selected R runtime. Run install.packages('jsonlite'), then restart this R runtime.")
+      }
+      frame <- read_capture_frame(capture, validated = TRUE)
+      prepared <- lapply(seq_along(frame), function(index) {
+        column <- frame[[index]]
+        if (clock_is_column(column)) {
+          clock_validate(column, "JSON Lines timestamp")
+          column <- clock_display(column)
+        } else if (is.character(column)) {
+          column <- json_text_values(column, "JSON Lines text")
+        } else if (is.factor(column)) {
+          levels <- json_text_values(attr(column, "levels", exact = TRUE), "JSON Lines factor level")
+          column <- factor(as.character(column), levels = levels, ordered = is.ordered(column))
+        } else if (inherits(column, "difftime")) {
+          values <- plain_metadata_storage(column)
+          if (any(is.nan(values))) {
+            abort("export-write-failed", "R duration NaN cannot be exported as JSON Lines without becoming missing")
+          }
+          units <- capture$descriptor$schema[[index]]$semantics$units
+          if (any(abs(values) * duration_unit_seconds[[units]] >= 2^53, na.rm = TRUE)) {
+            abort("export-write-failed", "R durations that are infinite or 2^53 seconds or longer cannot be exported as JSON Lines")
+          }
+          column <- display_difftime_values(values, units)
+        }
+        column
+      })
+      json_names <- vapply(names(frame), bounded_utf8, character(1L),
+        label = "JSON Lines column name", maximum_bytes = maximum_name_bytes, USE.NAMES = FALSE)
+      Encoding(json_names) <- "UTF-8"
+      attributes(prepared) <- list(names = json_names, row.names = attr(frame, "row.names", exact = TRUE), class = "data.frame")
+      frame <- prepared
+      connection <- NULL
+      created <- FALSE
+      completed <- FALSE
+      on.exit({
+        if (!is.null(connection)) try(close(connection), silent = TRUE)
+        if (created && !completed && file.exists(target_path)) try(unlink(target_path, force = TRUE), silent = TRUE)
+      }, add = TRUE)
+      tryCatch(
+        {
+          connection <- file(target_path, open = "wxb")
+          created <- TRUE
+          jsonlite::stream_out(
+            frame, connection, auto_unbox = TRUE, na = "null", digits = NA, verbose = FALSE,
+            POSIXt = "ISO8601", UTC = TRUE
+          )
+          flush(connection)
+          close(connection)
+          connection <- NULL
+        },
+        openwrangler_r_frame_error = function(error) stop(error),
+        error = function(error) {
+          abort("export-write-failed", "the R dataframe could not be written as JSON Lines")
+        }
+      )
+      invisible(read_capture_frame(capture, validated = TRUE))
+      details <- file.info(target_path)
+      if (
+        nrow(details) != 1L ||
+          is.na(details$size[[1L]]) ||
+          !is.finite(details$size[[1L]]) ||
+          details$size[[1L]] < 0L ||
+          isTRUE(details$isdir[[1L]])
+      ) {
+        abort("export-target-changed", "the private R JSON Lines artifact could not be verified")
+      }
+      completed <- TRUE
+      list(
+        rows = capture$descriptor$shape$rows,
+        columns = capture$descriptor$shape$columns,
+        bytes = as.double(details$size[[1L]])
+      )
+    }
+
+    write_xlsx <- function(capture, target_path, options = NULL) {
+      validate_capture(capture)
+      if (any(vapply(plain_metadata_storage(capture$descriptor$schema), function(column) nested_kind(column$semantics), logical(1L)))) {
+        abort("export-write-failed", "Extract or explode nested columns, then drop any remaining nested columns before exporting")
+      }
+      options <- normalize_export_options(options, "xlsx")
+      target_path <- validate_export_target(target_path)
+      require_writexl()
+      frame <- read_capture_frame(capture, validated = TRUE)
+      if (length(frame) == 0L) {
+        abort("export-write-failed", "Excel export requires at least one column")
+      }
+      prepared <- lapply(seq_along(frame), function(index) {
+        column <- frame[[index]]
+        if (clock_is_column(column)) {
+          clock_validate(column, "Excel timestamp")
+          return(clock_display(column))
+        }
+        if (is.character(column)) return(json_text_values(column, "Excel text"))
+        if (is.factor(column)) {
+          attr(column, "levels") <- json_text_values(attr(column, "levels", exact = TRUE), "Excel factor level")
+          return(column)
+        }
+        if (inherits(column, "difftime")) {
+          values <- plain_metadata_storage(column)
+          if (any(is.nan(values))) {
+            abort("export-write-failed", "R duration NaN cannot be exported to Excel without becoming missing")
+          }
+          units <- capture$descriptor$schema[[index]]$semantics$units
+          if (any(abs(values) * duration_unit_seconds[[units]] >= 2^53, na.rm = TRUE)) {
+            abort("export-write-failed", "R durations that are infinite or 2^53 seconds or longer cannot be exported to Excel")
+          }
+          return(display_difftime_values(values, units))
+        }
+        column
+      })
+      attributes(prepared) <- list(
+        names = names(frame),
+        row.names = attr(frame, "row.names", exact = TRUE),
+        class = "data.frame"
+      )
+      frame <- prepared
+      created <- FALSE
+      completed <- FALSE
+      on.exit({
+        if (created && !completed && file.exists(target_path)) try(unlink(target_path, force = TRUE), silent = TRUE)
+      }, add = TRUE)
+      tryCatch(
+        {
+          created <- TRUE
+          writexl::write_xlsx(frame, target_path)
+        },
+        openwrangler_r_frame_error = function(error) stop(error),
+        error = function(error) {
+          abort("export-write-failed", "the R dataframe could not be written as an Excel workbook")
+        }
+      )
+      invisible(read_capture_frame(capture, validated = TRUE))
+      details <- file.info(target_path)
+      if (
+        nrow(details) != 1L ||
+          is.na(details$size[[1L]]) ||
+          !is.finite(details$size[[1L]]) ||
+          details$size[[1L]] < 4L ||
+          isTRUE(details$isdir[[1L]])
+      ) {
+        abort("export-target-changed", "the private R Excel artifact could not be verified")
+      }
+      connection <- file(target_path, open = "rb")
+      prefix <- readBin(connection, what = "raw", n = 2L)
+      close(connection)
+      if (!identical(prefix, charToRaw("PK"))) {
+        abort("export-target-changed", "the private R Excel artifact has invalid file markers")
+      }
+      completed <- TRUE
+      list(
+        rows = capture$descriptor$shape$rows,
+        columns = capture$descriptor$shape$columns,
+        bytes = as.double(details$size[[1L]])
+      )
+    }
+
+    write_feather <- function(capture, target_path, options = NULL) {
+      validate_capture(capture)
+      if (any(vapply(plain_metadata_storage(capture$descriptor$schema), function(column) nested_kind(column$semantics), logical(1L)))) {
+        abort("export-write-failed", "Extract or explode nested columns, then drop any remaining nested columns before exporting")
+      }
+      options <- normalize_export_options(options, "feather")
+      target_path <- validate_export_target(target_path)
+      require_arrow()
+      frame <- read_capture_frame(capture, validated = TRUE)
+      if (length(frame) == 0L) {
+        abort("export-write-failed", "Feather export requires at least one column")
+      }
+      completed <- FALSE
+      on.exit({
+        if (!completed && file.exists(target_path)) try(unlink(target_path, force = TRUE), silent = TRUE)
+      }, add = TRUE)
+      tryCatch(
+        {
+          columns <- lapply(seq_along(frame), function(position) {
+            column <- .subset2(frame, position)
+            if (inherits(column, "difftime")) return(arrow::Array$create(column, type = arrow::duration("ns")))
+            if (!clock_is_column(column)) return(arrow::Array$create(column))
+            clock_validate(column, sprintf("Feather column %d", position))
+            semantics <- capture$descriptor$schema[[position]]$semantics
+            unit <- switch(semantics$precision, millisecond = "ms", microsecond = "us", nanosecond = "ns")
+            timezone <- if (identical(semantics$clock, "sys")) "UTC" else ""
+            arrow::Array$create(clock_ticks(column))$cast(arrow::int64())$cast(arrow::timestamp(unit, timezone = timezone))
+          })
+          names(columns) <- paste0("column_", seq_along(columns))
+          table <- do.call(arrow::Table$create, columns)$RenameColumns(names(frame))
+          arrow::write_feather(table, target_path)
+        },
+        openwrangler_r_frame_error = function(error) stop(error),
+        error = function(error) {
+          abort("export-write-failed", "the R dataframe could not be written as Feather")
+        }
+      )
+      invisible(read_capture_frame(capture, validated = TRUE))
+      details <- file.info(target_path)
+      if (
+        nrow(details) != 1L ||
+          is.na(details$size[[1L]]) ||
+          !is.finite(details$size[[1L]]) ||
+          details$size[[1L]] < 12L ||
+          isTRUE(details$isdir[[1L]])
+      ) {
+        abort("export-target-changed", "the private R Feather artifact could not be verified")
+      }
+      connection <- file(target_path, open = "rb")
+      prefix <- readBin(connection, what = "raw", n = 6L)
+      close(connection)
+      if (!identical(prefix, charToRaw("ARROW1"))) {
+        abort("export-target-changed", "the private R Feather artifact has invalid file markers")
+      }
+      completed <- TRUE
+      list(
+        rows = capture$descriptor$shape$rows,
+        columns = capture$descriptor$shape$columns,
+        bytes = as.double(details$size[[1L]])
+      )
+    }
+
   }, envir = envir)
   invisible(NULL)
 }

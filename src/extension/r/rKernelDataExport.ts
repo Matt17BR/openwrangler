@@ -71,16 +71,26 @@ export class RKernelDataExport {
       );
     }
     const writer = this.transport.exportData;
-    const supportsFormat = format === "csv" ? session.exportCsv : session.exportParquet;
+    const supportsFormat =
+      format === "csv"
+        ? session.exportCsv
+        : format === "parquet"
+          ? session.exportParquet
+          : format === "jsonl"
+            ? session.exportJsonl
+            : format === "xlsx"
+              ? session.exportExcel
+              : session.exportFeather;
     if (!supportsFormat || !writer) {
-      return errorResponse(
-        "unsupported_operation",
+      const message =
         format === "parquet"
           ? "Parquet export requires Arrow 23.0.1.1 or newer in the selected local R runtime."
-          : "Cleaned-data export is available for local R notebook and document sessions opened in Editing mode.",
-        true,
-        request.sessionId
-      );
+          : format === "feather"
+            ? "Feather export requires Arrow 23.0.1.1 or newer in the selected local R runtime."
+            : format === "xlsx"
+              ? "Excel export requires writexl in the selected local R runtime."
+              : "Cleaned-data export is available for local R notebook and document sessions opened in Editing mode.";
+      return errorResponse("unsupported_operation", message, true, request.sessionId);
     }
     if (session.mode !== "editing") {
       return errorResponse(

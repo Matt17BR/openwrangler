@@ -732,6 +732,9 @@ def test_capabilities_remain_exact_for_current_engines(tmp_path, monkeypatch) ->
         "find": True,
         "exportCsv": True,
         "exportParquet": True,
+        "exportJsonl": True,
+        "exportExcel": True,
+        "exportFeather": True,
         "notebookInsert": False,
     }
     assert polars["metadata"]["capabilities"]["supportedOperations"] == all_operations
@@ -746,6 +749,9 @@ def test_capabilities_remain_exact_for_current_engines(tmp_path, monkeypatch) ->
         "find": True,
         "exportCsv": False,
         "exportParquet": False,
+        "exportJsonl": False,
+        "exportExcel": False,
+        "exportFeather": False,
         "notebookInsert": False,
     }
     assert notebook_variable["metadata"]["capabilities"] == {
@@ -756,6 +762,9 @@ def test_capabilities_remain_exact_for_current_engines(tmp_path, monkeypatch) ->
         "find": True,
         "exportCsv": False,
         "exportParquet": False,
+        "exportJsonl": False,
+        "exportExcel": False,
+        "exportFeather": False,
         "notebookInsert": True,
     }
     assert manager.initialize()["capabilities"]["cancel"] is False
@@ -807,6 +816,9 @@ def test_read_only_engine_gates_editing_and_exports(tmp_path) -> None:
     assert opened["metadata"]["capabilities"]["editable"] is False
     assert opened["metadata"]["capabilities"]["exportCsv"] is False
     assert opened["metadata"]["capabilities"]["exportParquet"] is False
+    assert opened["metadata"]["capabilities"]["exportJsonl"] is False
+    assert opened["metadata"]["capabilities"]["exportExcel"] is False
+    assert opened["metadata"]["capabilities"]["exportFeather"] is False
     with pytest.raises(EngineError, match="session is in viewing mode"):
         manager.preview_step(
             session_id,

@@ -336,7 +336,7 @@ ${namedRows.code}
       expectExportFormats: true
     });
     expect(opened).toMatchObject({ kind: "page", sessionId, page: { shape: { rows: 3, columns: 2 } } });
-    expect(opened).toMatchObject({ library: "base" as const, exportFormats: ["csv", "parquet"] });
+    expect(opened).toMatchObject({ library: "base" as const, exportFormats: ["csv", "parquet", "jsonl", "feather"] });
     expect(paged).toMatchObject({ kind: "page", sessionId, page: { shape: { rows: 3, columns: 2 } } });
     if (paged.kind !== "page") throw new Error("Expected a page response.");
     expect(paged.page.page.rows.map((row) => row.rowNumber)).toEqual([0, 1, 2]);
@@ -479,7 +479,11 @@ ${closeSession.code}
     const exportClosed = decodeRKernelResponseJson(marked(result.stdout, closeExport.marker), parquetCloseExportId);
     const sessionClosed = decodeRKernelResponseJson(marked(result.stdout, closeSession.marker), parquetCloseSessionId);
 
-    expect(opened).toMatchObject({ library: "base" as const, kind: "page", exportFormats: ["csv", "parquet"] });
+    expect(opened).toMatchObject({
+      library: "base" as const,
+      kind: "page",
+      exportFormats: ["csv", "parquet", "jsonl", "feather"]
+    });
     expect(exported).toMatchObject({ kind: "dataExported", format: "parquet", rows: 2, columns: 2 });
     expect(chunk).toMatchObject({ kind: "dataExportChunk", offset: 0 });
     if (chunk.kind !== "dataExportChunk") throw new Error("Expected an R Parquet export chunk.");

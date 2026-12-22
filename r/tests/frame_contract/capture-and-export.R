@@ -544,9 +544,16 @@ if (!is.null(integer64_capture_s3_status) && integer64_capture_s3_status != 0L) 
 unlink(integer64_capture_s3_script)
 
 assert_true(openwrangler_r_frame_contract$parquet_export_available(), "Arrow was not detected")
+expected_export_formats <- c(
+  "csv",
+  if (openwrangler_r_frame_contract$parquet_export_available()) "parquet",
+  "jsonl",
+  if (openwrangler_r_frame_contract$parquet_export_available()) "feather",
+  if (requireNamespace("writexl", quietly = TRUE)) "xlsx"
+)
 assert_identical(
   openwrangler_r_frame_contract$export_formats(),
-  c("csv", "parquet"),
+  expected_export_formats,
   "the R export format probe changed"
 )
 
@@ -883,6 +890,104 @@ assert_identical(as.numeric(parquet_frame[[9L]], units = "secs"), as.numeric(bas
 assert_identical(arrow::read_parquet(parquet_target, as_data_frame = FALSE)[[10L]]$cast(arrow::utf8())$as_vector(),
   as.character(base_frame[[10L]]), "Parquet export lost integer64 precision")
 unlink(parquet_target)
+
+local({
+  compression_frame <- data.frame(
+    id = c(2L, 1L),
+    label = c("beta", "alpha"),
+    value = c(2.5, NA_real_),
+    flag = c(TRUE, FALSE),
+    when = as.POSIXct(c("2026-01-02 03:04:05", NA_character_), tz = "UTC"),
+    check.names = FALSE
+  )
+  compression_capture <- openwrangler_r_frame_contract$capture_frame(compression_frame)
+  for (codec in c("snappy", "zstd", "gzip")) {
+    target <- tempfile(fileext = ".parquet")
+    details <- openwrangler_r_frame_contract$write_parquet(
+      compression_capture,
+      target,
+      list(format = "parquet", compression = codec)
+    )
+    assert_identical(details$rows, 2L, "compressed Parquet export changed the row count")
+    metadata <- nanoparquet::read_parquet_metadata(target)
+    assert_identical(
+      unique(as.character(metadata$column_chunks$codec)),
+      toupper(codec),
+      paste("Parquet export did not use the requested", codec, "compression")
+    )
+    loaded <- arrow::read_parquet(target)
+    assert_identical(loaded$id, compression_frame$id, "compressed Parquet export changed integer values")
+    assert_identical(loaded$label, compression_frame$label, "compressed Parquet export changed text values")
+    assert_identical(loaded$value, compression_frame$value, "compressed Parquet export changed double values")
+    unlink(target)
+  }
+  for (invalid_compression in list("lz4", "", 1L, NA_character_)) {
+    rejected_target <- tempfile(fileext = ".parquet")
+    assert_error(
+      openwrangler_r_frame_contract$write_parquet(
+        compression_capture,
+        rejected_target,
+        list(format = "parquet", compression = invalid_compression)
+      ),
+      "invalid-export-options"
+    )
+    assert_true(!file.exists(rejected_target), "invalid Parquet compression created an artifact")
+  }
+  jsonl_target <- tempfile(fileext = ".jsonl")
+  jsonl_details <- openwrangler_r_frame_contract$write_jsonl(compression_capture, jsonl_target)
+  assert_identical(jsonl_details$rows, 2L, "JSON Lines export changed the row count")
+  assert_identical(jsonl_details$columns, 5L, "JSON Lines export changed the column count")
+  jsonl_lines <- readLines(jsonl_target, warn = FALSE, encoding = "UTF-8")
+  assert_identical(length(jsonl_lines), 2L, "JSON Lines export did not write one object per row")
+  jsonl_records <- jsonlite::fromJSON(paste0("[", paste(jsonl_lines, collapse = ","), "]"), simplifyVector = FALSE)
+  assert_identical(jsonl_records[[1L]]$id, 2L, "JSON Lines export changed an integer value")
+  assert_identical(jsonl_records[[1L]]$label, "beta", "JSON Lines export changed a text value")
+  assert_identical(jsonl_records[[1L]]$value, 2.5, "JSON Lines export changed a double value")
+  assert_identical(jsonl_records[[1L]]$flag, TRUE, "JSON Lines export changed a logical value")
+  assert_identical(jsonl_records[[1L]]$when, "2026-01-02T03:04:05Z", "JSON Lines export changed a timestamp")
+  assert_true(is.null(jsonl_records[[2L]]$value), "JSON Lines export changed a missing double value")
+  assert_true(is.null(jsonl_records[[2L]]$when), "JSON Lines export changed a missing timestamp")
+  unlink(jsonl_target)
+  for (invalid_options in list(
+    list(format = "jsonl", delimiter = ","),
+    list(format = "xlsx", compression = "gzip"),
+    list(format = "feather", encoding = "utf-8")
+  )) {
+    rejected_target <- tempfile()
+    writer <- get(paste0("write_", invalid_options$format), envir = environment(openwrangler_r_frame_contract$write_jsonl))
+    assert_error(writer(compression_capture, rejected_target, invalid_options), "invalid-export-options")
+    assert_true(!file.exists(rejected_target), "cross-format options created an artifact")
+  }
+  feather_target <- tempfile(fileext = ".feather")
+  feather_details <- openwrangler_r_frame_contract$write_feather(compression_capture, feather_target)
+  assert_identical(feather_details$rows, 2L, "Feather export changed the row count")
+  assert_identical(feather_details$columns, 5L, "Feather export changed the column count")
+  feather_frame <- arrow::read_feather(feather_target)
+  assert_identical(names(feather_frame), names(compression_frame), "Feather export changed column names")
+  assert_identical(feather_frame$id, compression_frame$id, "Feather export changed integer values")
+  assert_identical(feather_frame$label, compression_frame$label, "Feather export changed text values")
+  assert_identical(feather_frame$value, compression_frame$value, "Feather export changed double values")
+  assert_identical(feather_frame$flag, compression_frame$flag, "Feather export changed logical values")
+  unlink(feather_target)
+  xlsx_target <- tempfile(fileext = ".xlsx")
+  if (requireNamespace("writexl", quietly = TRUE) && requireNamespace("readxl", quietly = TRUE)) {
+    xlsx_details <- openwrangler_r_frame_contract$write_xlsx(compression_capture, xlsx_target)
+    assert_identical(xlsx_details$rows, 2L, "Excel export changed the row count")
+    assert_identical(xlsx_details$columns, 5L, "Excel export changed the column count")
+    xlsx_frame <- readxl::read_excel(xlsx_target)
+    assert_identical(names(xlsx_frame), names(compression_frame), "Excel export changed column names")
+    assert_identical(as.integer(xlsx_frame$id), compression_frame$id, "Excel export changed integer values")
+    assert_identical(xlsx_frame$label, compression_frame$label, "Excel export changed text values")
+    assert_identical(xlsx_frame$flag, compression_frame$flag, "Excel export changed logical values")
+  } else {
+    assert_error(
+      openwrangler_r_frame_contract$write_xlsx(compression_capture, xlsx_target),
+      "missing-package"
+    )
+    assert_true(!file.exists(xlsx_target), "unavailable Excel export created an artifact")
+  }
+  unlink(xlsx_target)
+})
 
 local({
   for (value in c(1e-7, -1e-7, 1767225600 + 2^-22, 21 / 1000 / 1000, NaN, Inf, -Inf, 2^63 / 1e6, -2^63 / 1e6 - 1)) {

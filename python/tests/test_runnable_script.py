@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import math
 import shutil
 import subprocess
@@ -108,8 +109,8 @@ def _export_options(
     extension: str,
     csv_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    if extension == "parquet":
-        options: dict[str, Any] = {"format": "parquet"}
+    if extension in {"parquet", "jsonl", "xlsx", "feather", "ipc"}:
+        options: dict[str, Any] = {"format": "feather" if extension == "ipc" else extension}
     else:
         options = dict(csv_options or DEFAULT_CSV_OPTIONS)
     if backend == "pandas":
@@ -173,10 +174,12 @@ def _assert_readable_runnable_python(code: str, source_path: Path) -> None:
     assert isinstance(module.body[0], ast.Expr)
     assert isinstance(module.body[0].value, ast.Constant) and isinstance(module.body[0].value.value, str)
     functions = {node.name: node for node in module.body if isinstance(node, ast.FunctionDef)}
-    assert {"clean_data", "main", "read_input", "write_csv", "write_parquet"} <= functions.keys()
+    assert {"clean_data", "main", "read_input", "run_plan"} <= functions.keys()
     assert 'if __name__ == "__main__":' in code
-    for name in ("main", "read_input", "write_csv", "write_parquet"):
+    for name in ("main", "read_input", "run_plan"):
         assert ast.get_docstring(functions[name]), f"{name} needs a docstring"
+    if "write_output" in functions:
+        assert ast.get_docstring(functions["write_output"]), "write_output needs a docstring"
     assert "openwrangler_runtime" not in code
     assert str(source_path) not in code
     assert str(source_path.parent) not in code
@@ -471,7 +474,7 @@ def test_cli_rejects_invalid_arguments_and_paths(engine: str, tmp_path: Path) ->
         assert "input_path" in completed.stderr
     bad_extension = _run_script(script, input_path, output_root / f"script {engine}.txt")
     assert bad_extension.returncode != 0
-    assert "output_path must end in .csv or .parquet" in bad_extension.stderr
+    assert "output_path must end in .csv, .parquet, .jsonl, .xlsx, .feather, or .ipc" in bad_extension.stderr
     assert not (output_root / f"script {engine}.txt").exists()
     same_path = _run_script(script, input_path, input_path)
     assert same_path.returncode != 0
@@ -695,6 +698,72 @@ def test_supported_input_formats_match_live_export(
         )
     finally:
         manager.close_all()
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("extension", ["jsonl", "xlsx", "feather", "ipc"])
+def test_runnable_script_new_output_extensions_match_live_export(
+    engine: str,
+    extension: str,
+    tmp_path: Path,
+) -> None:
+    input_root = tmp_path / "new-format input folder"
+    input_root.mkdir()
+    input_path = input_root / "new format input.csv"
+    input_path.write_text(
+        "id,label,value,flag\n2,beta,2.5,true\n1,alpha,,false\n3,gamma,-1.25,true\n",
+        encoding="utf-8",
+    )
+    output_root = tmp_path / "new-format output folder"
+    output_root.mkdir()
+    manager = SessionManager()
+    try:
+        opened = _open_file_session(manager, input_path, engine)
+        session_id = str(opened["metadata"]["sessionId"])
+        revision = _apply_steps(
+            manager,
+            session_id,
+            int(opened["metadata"]["revision"]),
+            list(opened["metadata"]["schema"]),
+            [
+                {
+                    "kind": "sortRows",
+                    "params": {
+                        "rules": [{"column": {"$column": "id"}, "direction": "asc", "nulls": "last"}],
+                    },
+                }
+            ],
+            engine,
+        )
+        code = manager.generate_runnable_script(session_id, revision)["code"]
+        script = output_root / f"run {engine}.py"
+        script.write_text(code, encoding="utf-8")
+        live = output_root / f"live {engine}.{extension}"
+        scripted = output_root / f"script {engine}.{extension}"
+        _live_export(manager, session_id, revision, engine, live, extension)
+        completed = _run_script(script, input_path, scripted)
+        assert completed.returncode == 0, completed.stderr
+    finally:
+        manager.close_all()
+    if extension == "jsonl":
+        assert [json.loads(line) for line in live.read_text(encoding="utf-8").splitlines()] == [
+            json.loads(line) for line in scripted.read_text(encoding="utf-8").splitlines()
+        ]
+    elif extension == "xlsx":
+        from openpyxl import load_workbook
+
+        def worksheet_rows(path: Path) -> list[tuple[object, ...]]:
+            workbook = load_workbook(path, read_only=True, data_only=True)
+            try:
+                return list(workbook.worksheets[0].iter_rows(values_only=True))
+            finally:
+                workbook.close()
+
+        assert worksheet_rows(scripted) == worksheet_rows(live)
+    else:
+        import pyarrow.feather as feather
+
+        assert feather.read_table(scripted).to_pylist() == feather.read_table(live).to_pylist()
 
 
 @pytest.mark.parametrize("engine", ["pandas", "polars"])

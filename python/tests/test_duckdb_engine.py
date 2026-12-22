@@ -96,6 +96,9 @@ def test_duckdb_database_table_session_retains_quoted_source_and_forces_viewing(
             "find": True,
             "exportCsv": False,
             "exportParquet": False,
+            "exportJsonl": False,
+            "exportExcel": False,
+            "exportFeather": False,
             "notebookInsert": False,
             "supportedOperations": [],
         }
@@ -2474,6 +2477,9 @@ def test_duckdb_live_notebook_session_owns_the_exact_relation_without_conversion
             "find": True,
             "exportCsv": True,
             "exportParquet": True,
+            "exportJsonl": True,
+            "exportExcel": True,
+            "exportFeather": True,
             "notebookInsert": source_kind == "notebookVariable",
         }
         assert set(capabilities["supportedOperations"]) == {
