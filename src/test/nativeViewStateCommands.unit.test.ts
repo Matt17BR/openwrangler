@@ -1423,6 +1423,116 @@ describe("native state and presentation commands", () => {
     expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith("Sorting is unavailable for this dataframe.");
   });
 
+  it("promotes active viewing filters and sorts through the exact active session", async () => {
+    const active = noDraftSnapshot();
+    active.metadata = { ...active.metadata, revision: 4 };
+    active.viewState.filterModel = {
+      logic: "and",
+      filters: [
+        {
+          column: "city",
+          type: "string",
+          predicates: [{ kind: "predicate", operator: "equals", value: "Milan" }]
+        }
+      ],
+      sort: [{ column: "sales", direction: "desc", nulls: "last" }]
+    };
+    const registered = register(active);
+
+    await command("openWrangler.promoteViewFilters")();
+    expect(nativeMocks.sendEditorActionForSession).toHaveBeenCalledExactlyOnceWith({
+      action: "promoteViewFilters",
+      expectedSessionId: "session",
+      expectedRevision: 4
+    });
+
+    nativeMocks.sendEditorActionForSession.mockClear();
+    await command("openWrangler.promoteViewSort")();
+    expect(nativeMocks.sendEditorActionForSession).toHaveBeenCalledExactlyOnceWith({
+      action: "promoteViewSort",
+      expectedSessionId: "session",
+      expectedRevision: 4
+    });
+
+    nativeMocks.sendEditorActionForSession.mockClear();
+    nativeMocks.sendEditorActionForSession.mockResolvedValueOnce(false);
+    await command("openWrangler.promoteViewSort")();
+    expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
+      "Open the active dataframe editor before promoting viewing filters or sorts."
+    );
+
+    nativeMocks.sendEditorActionForSession.mockClear();
+    active.viewState.filterModel = {
+      logic: "and",
+      filters: [{ column: "city", type: "string", predicates: [] }],
+      sort: []
+    };
+    registered.setActiveSession(active);
+    await command("openWrangler.promoteViewFilters")();
+    expect(nativeMocks.sendEditorActionForSession).not.toHaveBeenCalled();
+    expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
+      "Add a viewing filter before promoting it to a cleaning step."
+    );
+    await command("openWrangler.promoteViewSort")();
+    expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
+      "Add a viewing sort before promoting it to a cleaning step."
+    );
+
+    active.viewState.filterModel = {
+      logic: "and",
+      filters: [{ column: "city", type: "string", predicates: [{ kind: "predicate", operator: "isNull" }] }],
+      sort: [{ column: "sales", direction: "asc", nulls: "first" }]
+    };
+    active.stepInspectionActive = true;
+    registered.setActiveSession(active);
+    await command("openWrangler.promoteViewFilters")();
+    expect(nativeMocks.sendEditorActionForSession).not.toHaveBeenCalled();
+    expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
+      "Return to the current view before promoting viewing filters or sorts."
+    );
+    active.stepInspectionActive = undefined;
+
+    active.metadata = {
+      ...active.metadata,
+      draftStep: { id: "draft", kind: "dropMissingRows", params: {} }
+    };
+    registered.setActiveSession(active);
+    await command("openWrangler.promoteViewSort")();
+    expect(nativeMocks.sendEditorActionForSession).not.toHaveBeenCalled();
+    expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
+      "Apply or discard the current draft before adding another cleaning step."
+    );
+
+    active.metadata = {
+      ...active.metadata,
+      draftStep: undefined,
+      mode: "viewing",
+      capabilities: { ...active.metadata.capabilities, editable: false }
+    };
+    registered.setActiveSession(active);
+    await command("openWrangler.promoteViewFilters")();
+    expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
+      "Reopen this dataframe in Editing mode to add cleaning steps."
+    );
+
+    active.metadata = {
+      ...active.metadata,
+      mode: "editing",
+      capabilities: { ...active.metadata.capabilities, supportedOperations: [] }
+    };
+    registered.setActiveSession(active);
+    await command("openWrangler.promoteViewFilters")();
+    expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
+      "Filter rows is not available for this dataframe."
+    );
+
+    registered.setActiveSession(undefined);
+    await command("openWrangler.promoteViewSort")();
+    expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
+      "Open a dataframe in Open Wrangler before promoting a viewing filter or sort."
+    );
+  });
+
   it("keeps cloned sort handles stable across unrelated updates and rejects an ABA-stale node", async () => {
     const filtered = noDraftSnapshot();
     const originalSort = [

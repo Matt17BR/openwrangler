@@ -1,11 +1,10 @@
 import { parseFormulaLiteral } from "../../shared/formulaLiteral";
 import { replaceMatchesIsPortable } from "../../shared/find";
 import { isExtractStructFieldMappings } from "../../shared/extractStructFields";
-import type { FilterModel } from "../../shared/filterModel";
+import { transformViewFilterModel, type FilterModel } from "../../shared/filterModel";
 import {
   createPredicate,
   hasCompletePredicateValues,
-  isActiveColumnFilter,
   operatorRequiresValue,
   viewPredicateOperators
 } from "../../shared/filterModel";
@@ -76,7 +75,7 @@ export function buildParams(
     }
     case "filterRows": {
       const useSaved = savedFilterModel !== undefined && value("filterSource") !== "current";
-      return { filterModel: useSaved ? savedFilterModel : transformFilterModel(filterModel, availableColumns) };
+      return { filterModel: useSaved ? savedFilterModel : transformViewFilterModel(filterModel, availableColumns) };
     }
     case "dropMissingRows": {
       const columns = columnReferences("columns");
@@ -485,29 +484,6 @@ function referenceForId(id: string, columns: readonly ColumnSchema[]): ColumnRef
   const column = columns.find((candidate) => candidate.id === id);
   if (!column) throw new Error("The selected column is no longer available.");
   return { id: column.id, name: column.name };
-}
-
-function transformFilterModel(filterModel: FilterModel, columns: readonly ColumnSchema[]): TransformFilterModel {
-  const referenceForName = (name: string): ColumnReference => {
-    const matches = columns.filter((column) => column.name === name);
-    if (matches.length === 0) {
-      throw new Error(`Viewing query column “${name}” is no longer available in the operation input.`);
-    }
-    if (matches.length > 1) {
-      throw new Error(
-        `Viewing query column “${name}” is ambiguous because ${matches.length} input columns share that name.`
-      );
-    }
-    return { id: matches[0].id, name: matches[0].name };
-  };
-
-  return {
-    ...(filterModel.logic === undefined ? {} : { logic: filterModel.logic }),
-    filters: filterModel.filters
-      .filter(isActiveColumnFilter)
-      .map((filter) => ({ ...filter, column: referenceForName(filter.column) })),
-    sort: filterModel.sort.map((rule) => ({ ...rule, column: referenceForName(rule.column) }))
-  };
 }
 
 function isSafeByExampleScalar(value: unknown): value is string | number | boolean | null {

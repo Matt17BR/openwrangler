@@ -174,10 +174,13 @@ describe("App confirmed viewing-filter history", () => {
   it("records only correlated successful filters and retains history through failed undo", async () => {
     render(<App />);
     dispatchAppMessage({ kind: "sessionOpened", metadata, page, summaries: [] });
-    expect(screen.queryByRole("region", { name: "Viewing filters" })).not.toBeInTheDocument();
+    let bar = screen.getByRole("region", { name: "Viewing filters" });
+    expect(within(bar).getByText("No active filters")).toBeVisible();
+    expect(within(bar).getByRole("button", { name: "Promote filters" })).toBeDisabled();
+    expect(within(bar).getByRole("button", { name: "Promote sort" })).toBeEnabled();
 
     await applyCellFilter("Milan", "Keep only this value");
-    let bar = await screen.findByRole("region", { name: "Viewing filters" });
+    bar = await screen.findByRole("region", { name: "Viewing filters" });
     const failedFilter = lastPageRequest();
     expect(failedFilter.filterModel.sort).toEqual(metadata.filterModel.sort);
     expect(within(bar).getByRole("button", { name: "Undo latest filter" })).toBeDisabled();
@@ -190,7 +193,8 @@ describe("App confirmed viewing-filter history", () => {
       sessionId: metadata.sessionId,
       viewRequestId: failedFilter.viewRequestId
     });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Viewing filters" })).not.toBeInTheDocument());
+    await waitFor(() => expect(within(bar).getByText("No active filters")).toBeVisible());
+    expect(within(bar).queryByRole("button", { name: /^Remove /u })).not.toBeInTheDocument();
 
     webviewPostMessage.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Retry page" }));
@@ -200,7 +204,8 @@ describe("App confirmed viewing-filter history", () => {
       targetRequestId: cancelledFilter.viewRequestId,
       viewRequestId: cancelledFilter.viewRequestId
     });
-    expect(screen.queryByRole("region", { name: "Viewing filters" })).not.toBeInTheDocument();
+    expect(within(bar).getByText("No active filters")).toBeVisible();
+    expect(within(bar).queryByRole("button", { name: /^Remove /u })).not.toBeInTheDocument();
 
     webviewPostMessage.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Retry page" }));
@@ -233,7 +238,8 @@ describe("App confirmed viewing-filter history", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry page" }));
     const confirmedUndo = lastPageRequest();
     confirmPage(confirmedUndo);
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Viewing filters" })).not.toBeInTheDocument());
+    await waitFor(() => expect(within(bar).getByText("No active filters")).toBeVisible());
+    expect(within(bar).queryByRole("button", { name: /^Remove /u })).not.toBeInTheDocument();
     expect(confirmedUndo.filterModel.sort).toEqual(metadata.filterModel.sort);
   });
 
@@ -261,7 +267,8 @@ describe("App confirmed viewing-filter history", () => {
     fireEvent.click(within(bar).getByRole("button", { name: "Undo latest filter" }));
     const undo = lastPageRequest();
     confirmPage(undo);
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Viewing filters" })).not.toBeInTheDocument());
+    await waitFor(() => expect(within(bar).getByText("No active filters")).toBeVisible());
+    expect(within(bar).queryByRole("button", { name: /^Remove /u })).not.toBeInTheDocument();
   });
 
   it.each(["sort", "filter success", "filter failure"] as const)(
@@ -346,7 +353,8 @@ describe("App confirmed viewing-filter history", () => {
         const originalUndo = lastPageRequest();
         expect(originalUndo.filterModel).toEqual(undo.filterModel);
         confirmPage(originalUndo);
-        await waitFor(() => expect(screen.queryByRole("region", { name: "Viewing filters" })).not.toBeInTheDocument());
+        await waitFor(() => expect(within(bar).getByText("No active filters")).toBeVisible());
+        expect(within(bar).queryByRole("button", { name: /^Remove /u })).not.toBeInTheDocument();
         expect(input).toHaveValue("Lyon");
         return;
       }
@@ -365,7 +373,13 @@ describe("App confirmed viewing-filter history", () => {
       confirmPage(undo);
       expect(screen.getByRole("region", { name: "Viewing filters" })).toBeInTheDocument();
       confirmPage(sortedUndo);
-      await waitFor(() => expect(screen.queryByRole("region", { name: "Viewing filters" })).not.toBeInTheDocument());
+      await waitFor(() =>
+        expect(within(bar).getByRole("group", { name: "Active viewing sort" })).toHaveTextContent(
+          "1. sales: ascending, nulls last"
+        )
+      );
+      expect(within(bar).getByText("No active filters")).toBeVisible();
+      expect(within(bar).queryByRole("button", { name: /^Remove /u })).not.toBeInTheDocument();
       expect(document.querySelector<HTMLElement>('th[data-column="sales"]')).toHaveAccessibleName(
         "sales, sorted ascending"
       );

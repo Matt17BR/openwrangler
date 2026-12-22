@@ -18,13 +18,19 @@ import {
 interface ActiveFilterBarProps {
   metadata: SessionMetadata;
   model: FilterModel;
+  filterSupported?: boolean;
+  sortSupported?: boolean;
   disabled?: boolean;
   paused?: boolean;
   canUndo: boolean;
   retainVisible?: boolean;
+  canPromoteFilters?: boolean;
+  canPromoteSort?: boolean;
   requestLifecycle?: FilterBarRequestLifecycle;
   onApply(model: FilterModel): string | undefined;
   onUndo(): string | undefined;
+  onPromoteFilters?(): void;
+  onPromoteSort?(): void;
 }
 
 export interface FilterBarRequestLifecycle {
@@ -43,22 +49,33 @@ interface FilterFocusIntent {
 export function ActiveFilterBar({
   metadata,
   model,
+  filterSupported = true,
+  sortSupported = true,
   disabled = false,
   paused = false,
   canUndo,
   retainVisible = false,
+  canPromoteFilters = true,
+  canPromoteSort = true,
   requestLifecycle,
   onApply,
-  onUndo
+  onUndo,
+  onPromoteFilters,
+  onPromoteSort
 }: ActiveFilterBarProps) {
   const region = useRef<HTMLElement | null>(null);
   const disclosure = useRef<HTMLDetailsElement | null>(null);
   const focusIntent = useRef<FilterFocusIntent | undefined>(undefined);
-  const activeFilters = useMemo(() => model.filters.filter(isActiveColumnFilter), [model.filters]);
+  const activeFilters = useMemo(
+    () => (filterSupported ? model.filters.filter(isActiveColumnFilter) : []),
+    [filterSupported, model.filters]
+  );
+  const activeSort = useMemo(() => (sortSupported ? model.sort : []), [model.sort, sortSupported]);
   const filteredColumnCount = new Set(activeFilters.map((filter) => filter.column)).size;
   const pendingRequestId = requestLifecycle?.pendingRequestId;
   const settledRequestId = requestLifecycle?.settledRequestId;
-  const visible = activeFilters.length > 0 || canUndo || retainVisible;
+  const barLabel = filterSupported ? "Viewing filters" : "Viewing sort";
+  const visible = activeFilters.length > 0 || activeSort.length > 0 || canUndo || retainVisible;
 
   useLayoutEffect(() => {
     const details = disclosure.current;
@@ -127,28 +144,54 @@ export function ActiveFilterBar({
     <section
       ref={region}
       className="viewFilterBar"
-      aria-label="Viewing filters"
+      aria-label={barLabel}
       aria-busy={disabled || undefined}
       tabIndex={-1}
     >
       <header className="viewFilterBarHeader">
         <div className="viewFilterBarTitle">
           <span className="codicon codicon-filter" aria-hidden="true" />
-          <strong>Viewing filters</strong>
-          <span className="mutedText" role="status" aria-live="polite" aria-atomic="true">
-            {activeFilters.length === 0
-              ? "No active filters"
-              : `${filteredColumnCount} filtered ${filteredColumnCount === 1 ? "column" : "columns"}; match ${
-                  model.logic === "or" ? "any" : "all"
-                }`}
-          </span>
+          <strong>{barLabel}</strong>
+          {filterSupported && (
+            <span className="mutedText" role="status" aria-live="polite" aria-atomic="true">
+              {activeFilters.length === 0
+                ? "No active filters"
+                : `${filteredColumnCount} filtered ${filteredColumnCount === 1 ? "column" : "columns"}; match ${
+                    model.logic === "or" ? "any" : "all"
+                  }`}
+            </span>
+          )}
         </div>
-        <div className="viewFilterBarActions" role="group" aria-label="Viewing filter history">
+        <div className="viewFilterBarActions" role="group" aria-label="Viewing query actions">
+          {filterSupported && onPromoteFilters && (
+            <button
+              type="button"
+              className="secondaryButton"
+              data-view-filter-promote="filterRows"
+              disabled={disabled || !canPromoteFilters || activeFilters.length === 0}
+              title="Add a Filter rows cleaning step from the active viewing filters."
+              onClick={() => onPromoteFilters()}
+            >
+              <span className="codicon codicon-add" aria-hidden="true" /> Promote filters
+            </button>
+          )}
+          {sortSupported && onPromoteSort && (
+            <button
+              type="button"
+              className="secondaryButton"
+              data-view-filter-promote="sortRows"
+              disabled={disabled || !canPromoteSort || activeSort.length === 0}
+              title="Add a Sort rows cleaning step from the active viewing sort."
+              onClick={() => onPromoteSort()}
+            >
+              <span className="codicon codicon-add" aria-hidden="true" /> Promote sort
+            </button>
+          )}
           <button
             type="button"
             className="compactTextButton"
             data-view-filter-clear
-            disabled={disabled || activeFilters.length === 0}
+            disabled={disabled || !filterSupported || activeFilters.length === 0}
             onClick={(event) => {
               const requestId = onApply({ ...model, filters: [] });
               if (requestId) {
@@ -162,7 +205,7 @@ export function ActiveFilterBar({
             type="button"
             className="secondaryButton"
             data-view-filter-undo
-            disabled={disabled || !canUndo}
+            disabled={disabled || !filterSupported || !canUndo}
             onClick={(event) => {
               const requestId = onUndo();
               if (requestId) {
@@ -174,6 +217,25 @@ export function ActiveFilterBar({
           </button>
         </div>
       </header>
+      {activeSort.length > 0 && (
+        <div className="viewFilterRow viewFilterSortRow" role="group" aria-label="Active viewing sort">
+          <span className="viewFilterColumn">
+            <strong>Sort</strong>
+          </span>
+          <div className="viewFilterRules">
+            {activeSort.map((rule, index) => {
+              const columnLabel = activeFilterColumnLabel(rule.column, metadata);
+              const direction = rule.direction === "asc" ? "ascending" : "descending";
+              const nulls = rule.nulls === "first" ? "nulls first" : "nulls last";
+              return (
+                <span key={`${index}:${rule.column}`} className="rulePill viewSortPill" data-view-sort-rule>
+                  {`${index + 1}. ${columnLabel}: ${direction}, ${nulls}`}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {activeFilters.length > 0 && (
         <div className="viewFilterRows" aria-label="Active viewing filter rules">
           {activeFilters.map((filter, filterIndex) => {
@@ -298,7 +360,7 @@ export function ActiveFilterBar({
 
   return (
     <details ref={disclosure} className="viewFilterDisclosure">
-      <summary hidden>Viewing filters paused</summary>
+      <summary hidden>{`${barLabel} paused`}</summary>
       {filterBar}
     </details>
   );

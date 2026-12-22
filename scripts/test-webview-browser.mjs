@@ -182,7 +182,21 @@ function buildFixture(scenario) {
     },
     shape: { rows: rowCount, columns: columnCount },
     filteredShape: { rows: rowCount, columns: columnCount },
-    filterModel: { filters: [], sort: [] },
+    filterModel:
+      scenario === "promotion"
+        ? {
+            logic: "and",
+            filters: [
+              {
+                column: "city",
+                type: "string",
+                logic: "and",
+                predicates: [{ kind: "predicate", operator: "contains", value: "a" }]
+              }
+            ],
+            sort: [{ column: "sales", direction: "desc", nulls: "last" }]
+          }
+        : { filters: [], sort: [] },
     steps: [],
     schema,
     stats: {
@@ -272,6 +286,63 @@ function renderHarnessHtml(themeName, scenario) {
     const FIXTURE = ${JSON.stringify(fixture)};
     const posted = [];
     window.__OW_POSTED__ = posted;
+    const stepResponses = [];
+    window.__OW_STEP_RESPONSES__ = stepResponses;
+    const emptyPromotionDiff = {
+      addedRows: 0,
+      removedRows: 0,
+      addedColumns: [],
+      removedColumns: [],
+      changedCells: 0,
+      cells: [],
+      truncated: false
+    };
+    let currentMetadata = FIXTURE.metadata;
+    let pendingPromotionStep = null;
+    let pendingPromotionCode = "";
+    function withoutDraftStep(metadata) {
+      const next = { ...metadata };
+      delete next.draftStep;
+      return next;
+    }
+    function generatedPromotionCode(step) {
+      const newline = String.fromCharCode(10);
+      if (step.kind === "filterRows") {
+        const conditions = step.params.filterModel.filters.map((filter) => {
+          const predicate = filter.predicates[0];
+          return (
+            "pl.col(" +
+            JSON.stringify(filter.column.name) +
+            ").str.contains(" +
+            JSON.stringify(String(predicate.value)) +
+            ").fill_null(False)"
+          );
+        });
+        return [
+          "def clean_data(df):",
+          "    import polars as pl",
+          "",
+          "    # Filter rows",
+          "    df = df.filter(" + conditions.join(" & ") + ")",
+          "",
+          "    return df"
+        ].join(newline);
+      }
+      const rules = step.params.rules;
+      const names = rules.map((rule) => JSON.stringify(rule.column.name)).join(", ");
+      const descending = rules.map((rule) => String(rule.direction === "desc")).join(", ");
+      const nullsLast = rules.map((rule) => String(rule.nulls === "last")).join(", ");
+      return [
+        "def clean_data(df):",
+        "    # Sort rows",
+        "    df = df.sort([" + names + "],",
+        "        descending=[" + descending + "],",
+        "        nulls_last=[" + nullsLast + "],",
+        "        maintain_order=True)",
+        "",
+        "    return df"
+      ].join(newline);
+    }
     function slicePage(offset = 0, limit = 200, columnOffset = 0, columnLimit = 16) {
       const schema = FIXTURE.metadata.schema;
       const colStart = Math.max(0, Math.min(columnOffset, schema.length));
@@ -298,7 +369,7 @@ function renderHarnessHtml(themeName, scenario) {
             {
               kind: "sessionOpened",
               offeredViewContextId: "snapshot:browser-1",
-              metadata: FIXTURE.metadata,
+              metadata: currentMetadata,
               page: slicePage(0, 200, 0, 16)
             },
             10
@@ -336,19 +407,71 @@ function renderHarnessHtml(themeName, scenario) {
         const req = message.kind === "runtimeRequest" ? message.request : message;
         if (!req || typeof req !== "object") return;
         if (req.kind === "getPage") {
-          reply({ kind: "page", viewRequestId: req.viewRequestId, metadata: FIXTURE.metadata, page: slicePage(req.offset, req.limit, req.columnOffset, req.columnLimit) });
+          if (req.filterModel) currentMetadata = { ...currentMetadata, filterModel: req.filterModel };
+          reply({ kind: "page", viewRequestId: req.viewRequestId, metadata: currentMetadata, page: slicePage(req.offset, req.limit, req.columnOffset, req.columnLimit) });
+        } else if (req.kind === "previewStep" && req.step && (req.step.kind === "filterRows" || req.step.kind === "sortRows")) {
+          pendingPromotionStep = req.step;
+          pendingPromotionCode = generatedPromotionCode(req.step);
+          currentMetadata = { ...currentMetadata, revision: currentMetadata.revision + 1, draftStep: req.step };
+          const payload = {
+            kind: "stepPreview",
+            revision: currentMetadata.revision,
+            metadata: currentMetadata,
+            page: slicePage(req.offset, req.limit, req.columnOffset, req.columnLimit),
+            diff: emptyPromotionDiff,
+            code: pendingPromotionCode
+          };
+          stepResponses.push(payload);
+          reply(payload);
+        } else if (req.kind === "applyDraft" && pendingPromotionStep) {
+          const appliedStep = pendingPromotionStep;
+          const appliedCode = pendingPromotionCode;
+          pendingPromotionStep = null;
+          pendingPromotionCode = "";
+          const base = withoutDraftStep(currentMetadata);
+          currentMetadata = {
+            ...base,
+            revision: base.revision + 1,
+            steps: [...base.steps, appliedStep],
+            latestStepInputSchema: base.schema
+          };
+          const payload = {
+            kind: "planUpdated",
+            action: "apply",
+            revision: currentMetadata.revision,
+            metadata: currentMetadata,
+            page: slicePage(req.offset, req.limit, req.columnOffset, req.columnLimit),
+            code: appliedCode
+          };
+          stepResponses.push(payload);
+          reply(payload);
+        } else if (req.kind === "discardDraft" && currentMetadata.draftStep) {
+          pendingPromotionStep = null;
+          pendingPromotionCode = "";
+          const base = withoutDraftStep(currentMetadata);
+          currentMetadata = { ...base, revision: base.revision + 1 };
+          const payload = {
+            kind: "planUpdated",
+            action: "discard",
+            revision: currentMetadata.revision,
+            metadata: currentMetadata,
+            page: slicePage(req.offset, req.limit, req.columnOffset, req.columnLimit),
+            code: "# discarded draft"
+          };
+          stepResponses.push(payload);
+          reply(payload);
         } else if (req.kind === "getSummary") {
           const ids = req.columnIds ? new Set(req.columnIds) : undefined;
           const summaries = ids ? FIXTURE.summaries.filter((s) => ids.has(s.columnId)) : FIXTURE.summaries;
-          reply({ kind: "summary", viewRequestId: req.viewRequestId, sessionId: FIXTURE.metadata.sessionId, revision: FIXTURE.metadata.revision, summaries });
+          reply({ kind: "summary", viewRequestId: req.viewRequestId, sessionId: currentMetadata.sessionId, revision: currentMetadata.revision, summaries });
         } else if (req.kind === "getDatasetStats") {
-          reply({ kind: "datasetStats", viewRequestId: req.viewRequestId, sessionId: FIXTURE.metadata.sessionId, revision: FIXTURE.metadata.revision, stats: FIXTURE.metadata.stats });
+          reply({ kind: "datasetStats", viewRequestId: req.viewRequestId, sessionId: currentMetadata.sessionId, revision: currentMetadata.revision, stats: currentMetadata.stats });
         } else if (req.kind === "getColumnValues") {
           reply({
             kind: "columnValues",
             viewRequestId: req.viewRequestId,
-            sessionId: FIXTURE.metadata.sessionId,
-            revision: FIXTURE.metadata.revision,
+            sessionId: currentMetadata.sessionId,
+            revision: currentMetadata.revision,
             column: req.column,
             columnId: req.columnId,
             values: [
@@ -363,8 +486,8 @@ function renderHarnessHtml(themeName, scenario) {
           reply({
             kind: "cellsFound",
             viewRequestId: req.viewRequestId,
-            sessionId: FIXTURE.metadata.sessionId,
-            revision: FIXTURE.metadata.revision,
+            sessionId: currentMetadata.sessionId,
+            revision: currentMetadata.revision,
             matches: [{ rowNumber: 0, columnId: "c:0", columnName: "city" }],
             totalMatches: 1,
             activeIndex: 0
@@ -789,6 +912,138 @@ try {
     assert.equal(await dialog.getByLabel("Examples JSON").count(), 0);
     await page.close();
     console.log("PASS browser by-example JSON editor: collapsible, keyboard accessible, table sync, validation");
+  }
+  // 6. Promote active viewing filters and sorts into draft steps and clear only the applied view rule
+  {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => {
+      throw new Error(`Uncaught page error in viewing query promotion: ${error.message}`);
+    });
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.goto(`${baseUrl}/harness?theme=dark&scenario=promotion`, { waitUntil: "networkidle" });
+    await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+
+    const bar = page.getByRole("region", { name: "Viewing filters" });
+    await bar.waitFor();
+    assert.match(await bar.locator("[data-view-filter-rule]").textContent(), /contains "a"/);
+    assert.equal(await bar.locator("[data-view-sort-rule]").textContent(), "1. sales: descending, nulls last");
+    assert.equal(await bar.getByRole("button", { name: "Promote filters" }).isEnabled(), true);
+    assert.equal(await bar.getByRole("button", { name: "Promote sort" }).isEnabled(), true);
+    await runAxeAudit(page, "viewing query promotion actions (dark, 1280x760)");
+
+    await bar.getByRole("button", { name: "Promote filters" }).click();
+    await page.waitForFunction(() => window.__OW_POSTED__.some((message) => message.request?.kind === "previewStep"));
+    const filterPreview = await page.evaluate(
+      () => window.__OW_POSTED__.filter((message) => message.request?.kind === "previewStep").at(-1).request
+    );
+    assert.equal(filterPreview.step.kind, "filterRows");
+    assert.match(filterPreview.step.id, /^filterRows-/u);
+    assert.deepEqual(filterPreview.step.params, {
+      filterModel: {
+        logic: "and",
+        filters: [
+          {
+            column: { id: "c:0", name: "city" },
+            type: "string",
+            logic: "and",
+            predicates: [{ kind: "predicate", operator: "contains", value: "a" }]
+          }
+        ],
+        sort: []
+      }
+    });
+    const draftReview = page.getByRole("region", { name: "Draft review" });
+    await draftReview.waitFor();
+    assert.match(await draftReview.textContent(), /Filter rows/);
+    const filterPreviewResponse = await page.evaluate(() =>
+      window.__OW_STEP_RESPONSES__.filter((response) => response.kind === "stepPreview").at(-1)
+    );
+    assert.match(filterPreviewResponse.code, /pl\.col\("city"\)\.str\.contains\("a"\)/);
+
+    await draftReview.getByRole("button", { name: "Apply step" }).click();
+    await page.waitForFunction(() => {
+      const posted = window.__OW_POSTED__;
+      const applyIndex = posted.findIndex((message) => message.request?.kind === "applyDraft");
+      return (
+        applyIndex >= 0 &&
+        posted
+          .slice(applyIndex + 1)
+          .some((message) => message.request?.kind === "getPage" && message.request.filterModel?.filters?.length === 0)
+      );
+    });
+    const clearedFilterPage = await page.evaluate(() => {
+      const posted = window.__OW_POSTED__;
+      const applyIndex = posted.findIndex((message) => message.request?.kind === "applyDraft");
+      return posted
+        .slice(applyIndex + 1)
+        .filter((message) => message.request?.kind === "getPage")
+        .at(-1).request;
+    });
+    assert.deepEqual(clearedFilterPage.filterModel, {
+      logic: "and",
+      filters: [],
+      sort: [{ column: "sales", direction: "desc", nulls: "last" }]
+    });
+    await page.getByText("No active filters").waitFor();
+    assert.equal(await page.locator("[data-view-sort-rule]").textContent(), "1. sales: descending, nulls last");
+    const filterApplied = await page.evaluate(() =>
+      window.__OW_STEP_RESPONSES__.filter((response) => response.kind === "planUpdated").at(-1)
+    );
+    assert.equal(filterApplied.action, "apply");
+    assert.equal(filterApplied.code, filterPreviewResponse.code);
+    assert.equal(filterApplied.metadata.steps.at(-1).kind, "filterRows");
+
+    await page.getByRole("button", { name: "Promote sort" }).click();
+    await page.waitForFunction(
+      () => window.__OW_POSTED__.filter((message) => message.request?.kind === "previewStep").length >= 2
+    );
+    const sortPreview = await page.evaluate(
+      () => window.__OW_POSTED__.filter((message) => message.request?.kind === "previewStep").at(-1).request
+    );
+    assert.equal(sortPreview.step.kind, "sortRows");
+    assert.match(sortPreview.step.id, /^sortRows-/u);
+    assert.deepEqual(sortPreview.step.params, {
+      rules: [{ column: { id: "c:1", name: "sales" }, direction: "desc", nulls: "last" }]
+    });
+    await draftReview.waitFor();
+    assert.match(await draftReview.textContent(), /Sort rows/);
+    const sortPreviewResponse = await page.evaluate(() =>
+      window.__OW_STEP_RESPONSES__.filter((response) => response.kind === "stepPreview").at(-1)
+    );
+    assert.match(sortPreviewResponse.code, /df\.sort\(\["sales"\]/);
+
+    await draftReview.getByRole("button", { name: "Apply step" }).click();
+    await page.waitForFunction(() => {
+      const posted = window.__OW_POSTED__;
+      const applyCount = posted.filter((message) => message.request?.kind === "applyDraft").length;
+      if (applyCount < 2) return false;
+      const lastApplyIndex = posted.map((message) => message.request?.kind).lastIndexOf("applyDraft");
+      return posted
+        .slice(lastApplyIndex + 1)
+        .some((message) => message.request?.kind === "getPage" && message.request.filterModel?.sort?.length === 0);
+    });
+    const clearedSortPage = await page.evaluate(() => {
+      const posted = window.__OW_POSTED__;
+      const lastApplyIndex = posted.map((message) => message.request?.kind).lastIndexOf("applyDraft");
+      return posted
+        .slice(lastApplyIndex + 1)
+        .filter((message) => message.request?.kind === "getPage")
+        .at(-1).request;
+    });
+    assert.deepEqual(clearedSortPage.filterModel, { logic: "and", filters: [], sort: [] });
+    const sortApplied = await page.evaluate(() =>
+      window.__OW_STEP_RESPONSES__.filter((response) => response.kind === "planUpdated").at(-1)
+    );
+    assert.equal(sortApplied.action, "apply");
+    assert.equal(sortApplied.code, sortPreviewResponse.code);
+    assert.deepEqual(
+      sortApplied.metadata.steps.map((step) => step.kind),
+      ["filterRows", "sortRows"]
+    );
+    await bar.waitFor({ state: "detached" });
+    await page.close();
+    console.log("PASS browser viewing query promotion: filters and sort draft, apply, view clearing, generated code");
   }
 } finally {
   try {

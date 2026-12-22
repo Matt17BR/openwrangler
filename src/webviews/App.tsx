@@ -11,7 +11,7 @@ import { dataBackendLabel, isExactGridPage, supportsViewingCapability } from "..
 import {
   compactFilterModel,
   emptyFilterModel,
-  hasActiveFilters,
+  hasActiveViewQuery,
   prioritizeSortRule,
   replaceViewColumnFilter,
   viewFilterRemovalSignature,
@@ -23,7 +23,15 @@ import { encodeGridViewState, type SerializedGridViewState } from "../shared/vie
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import type { SessionPresentation } from "../shared/sessionRecovery";
 import { canEditLatestStep, canStartOperation, operationByKind, supportsOperation } from "../shared/operations";
+import { cleaningUnavailableReason } from "../shared/sessionMode";
 import { ActiveFilterBar, type FilterBarRequestLifecycle } from "./filters/ActiveFilterBar";
+import {
+  buildPromotedFilterStep,
+  buildPromotedSortStep,
+  clearPromotedViewRule,
+  promotedViewHasRule,
+  type PromotedViewKind
+} from "./filters/viewPromotion";
 import {
   confirmLatestFilterUndo,
   emptyConfirmedFilterHistory,
@@ -107,6 +115,12 @@ const webviewConfig = readWebviewConfig();
 const pageSize = webviewConfig.fetchBlockSize;
 const viewRequestEpoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 let lastViewRequestSequence = 0;
+let lastPromotedStepSequence = 0;
+
+function nextPromotedStepId(kind: PromotedViewKind): string {
+  lastPromotedStepSequence += 1;
+  return `${kind}-${Date.now().toString(36)}-${lastPromotedStepSequence.toString(36)}`;
+}
 
 function effectiveViewportWidth(): number {
   if (typeof window === "undefined") return 0;
@@ -235,6 +249,13 @@ export function App() {
   }, []);
   const schemaRailOpen = schemaRailPreference ?? defaultSchemaRailOpen(viewportWidth, sidePanelOpen);
   const clearFilterColumnActionRef = useRef<(target: ViewFilterRemovalTarget) => void>(() => undefined);
+  const promoteViewQueryRef = useRef<
+    (kind: PromotedViewKind, expectedSessionId?: string, expectedRevision?: number) => void
+  >(() => undefined);
+  const applyPromotedViewClearRef = useRef<((kind: PromotedViewKind, model: FilterModel) => void) | undefined>(
+    undefined
+  );
+  const pendingPromotedViewRef = useRef<{ stepId: string; kind: PromotedViewKind } | undefined>(undefined);
   const [goToRowRequestId, setGoToRowRequestId] = useState(0);
   const requestGoToRowRef = useRef<() => boolean>(() => false);
   const changeViewSortActionRef = useRef<(target: ViewSortActionTarget) => void>(() => undefined);
@@ -764,12 +785,12 @@ export function App() {
     [pageRef, restoreConfirmedViewState, restoreGridViewport]
   );
 
-  const previewStep = (step: TransformStep, replaceStepId?: string) => {
+  const previewStep = (step: TransformStep, replaceStepId?: string): boolean => {
     if (!supportsOperation(metadataRef.current?.capabilities, step.kind)) {
       setForegroundError({ message: "That cleaning operation is not available for the current dataframe." });
-      return;
+      return false;
     }
-    if (!beginMutation(operationDialog ? { dialog: operationDialog, kind: step.kind } : undefined)) return;
+    if (!beginMutation(operationDialog ? { dialog: operationDialog, kind: step.kind } : undefined)) return false;
     const columnWindow = desiredColumnWindow.current;
     vscode.postMessage({
       kind: "runtimeRequest",
@@ -783,6 +804,49 @@ export function App() {
         columnLimit: columnWindow.limit
       }
     });
+    return true;
+  };
+
+  const promoteViewQuery = (kind: PromotedViewKind, expectedSessionId?: string, expectedRevision?: number): void => {
+    const currentMetadata = metadataRef.current;
+    if (!currentMetadata || copiedPlanPendingRef.current) return;
+    if (expectedSessionId !== undefined && expectedSessionId !== currentMetadata.sessionId) return;
+    if (expectedRevision !== undefined && expectedRevision !== currentMetadata.revision) return;
+    if (operationDialog) {
+      setForegroundError({ message: "Close the operation editor before promoting the viewing query." });
+      return;
+    }
+    if (!supportsOperation(currentMetadata.capabilities, kind)) {
+      setForegroundError({ message: "That cleaning operation is not available for the current dataframe." });
+      return;
+    }
+    if (!canStartOperation(currentMetadata, kind)) {
+      setForegroundError({ message: cleaningUnavailableReason(currentMetadata) });
+      return;
+    }
+    const currentModel = filterModelRef.current;
+    if (!promotedViewHasRule(currentModel, kind)) {
+      setForegroundError({
+        message:
+          kind === "filterRows"
+            ? "Add a viewing filter before promoting it to a cleaning step."
+            : "Add a viewing sort before promoting it to a cleaning step."
+      });
+      return;
+    }
+    let step: TransformStep;
+    try {
+      const stepId = nextPromotedStepId(kind);
+      step =
+        kind === "filterRows"
+          ? buildPromotedFilterStep(stepId, currentModel, currentMetadata.schema)
+          : buildPromotedSortStep(stepId, currentModel, currentMetadata.schema);
+    } catch (error) {
+      setForegroundError({ message: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    if (!previewStep(step)) return;
+    pendingPromotedViewRef.current = { stepId: step.id, kind };
   };
 
   const { findRequest, requestFindRef, findCells, settleFindMessage, replaceFromFind, replaceAvailability } =
@@ -824,6 +888,7 @@ export function App() {
       clearProfileOwners: boolean
     ) => {
       resetGridViewState();
+      pendingPromotedViewRef.current = undefined;
       storeCopiedPlanPending(false);
       setKeepingCopiedPlan(false);
       resetStepInspection();
@@ -943,6 +1008,12 @@ export function App() {
         }
       }
       if (!response) return;
+      if (response.kind === "error" || response.kind === "cancelled") {
+        const pendingPromotion = pendingPromotedViewRef.current;
+        if (pendingPromotion && metadataRef.current?.draftStep?.id !== pendingPromotion.stepId) {
+          pendingPromotedViewRef.current = undefined;
+        }
+      }
       if (response.kind === "sessionOpenProgress") {
         setSessionOpenProgress(response.stage ?? undefined);
         return;
@@ -1131,6 +1202,10 @@ export function App() {
           requestFindRef.current("open");
         } else if (response.action === "replace") {
           requestFindRef.current("replace");
+        } else if (response.action === "promoteViewFilters") {
+          promoteViewQueryRef.current("filterRows", response.expectedSessionId, response.expectedRevision);
+        } else if (response.action === "promoteViewSort") {
+          promoteViewQueryRef.current("sortRows", response.expectedSessionId, response.expectedRevision);
         } else if (response.action === "openFilters") {
           if (stepInspectionTargetRef.current) return;
           const currentMetadata = metadataRef.current;
@@ -1475,6 +1550,21 @@ export function App() {
         resetConfirmedFilterHistory();
         resetViewProfiling();
         const nextMetadata = withoutDatasetStats(response.metadata);
+        const pendingPromotion = pendingPromotedViewRef.current;
+        const appliedPromotion =
+          response.kind === "planUpdated" &&
+          response.action === "apply" &&
+          pendingPromotion !== undefined &&
+          nextMetadata.steps.at(-1)?.id === pendingPromotion.stepId
+            ? pendingPromotion
+            : undefined;
+        if (response.kind === "stepPreview") {
+          if (pendingPromotion && response.metadata.draftStep?.id !== pendingPromotion.stepId) {
+            pendingPromotedViewRef.current = undefined;
+          }
+        } else if (response.action === "apply" || response.action === "discard") {
+          pendingPromotedViewRef.current = undefined;
+        }
         const shouldRestorePlanFocus =
           response.kind === "planUpdated" &&
           (response.action === "apply" ||
@@ -1533,7 +1623,11 @@ export function App() {
           closeEditingDialog();
           clearStepInspection(false, false);
         }
-        restartProfilingAfterMutation(nextMetadata);
+        if (appliedPromotion && applyPromotedViewClearRef.current) {
+          applyPromotedViewClearRef.current(appliedPromotion.kind, nextMetadata.filterModel);
+        } else {
+          restartProfilingAfterMutation(nextMetadata);
+        }
         if (shouldRestorePlanFocus) {
           restoreCleaningPlanFocus(planReturnTarget);
         }
@@ -1907,6 +2001,10 @@ export function App() {
   }, [metadataRef, operationOpen]);
 
   useEffect(() => {
+    promoteViewQueryRef.current = promoteViewQuery;
+    applyPromotedViewClearRef.current = (kind, model) => {
+      applyFilters(clearPromotedViewRule(model, kind));
+    };
     clearFilterColumnActionRef.current = (target) => {
       if (
         stepInspectionTargetRef.current ||
@@ -2302,17 +2400,23 @@ export function App() {
                 Profile warning: {backgroundDiagnosticMessages.join(" ")}
               </div>
             )}
-            {metadata && filterSupported && (
+            {metadata && filterPanelSupported && (
               <ActiveFilterBar
                 metadata={metadata}
                 model={filterModel}
+                filterSupported={filterSupported}
+                sortSupported={sortSupported}
                 disabled={loading || projectionLoading || mutationPending || importOptionsPending || inspectionMode}
                 paused={inspectionMode}
                 canUndo={confirmedFilterHistory.entries.length > 0}
-                retainVisible={hasActiveFilters(metadata.filterModel)}
+                retainVisible={hasActiveViewQuery(metadata.filterModel)}
+                canPromoteFilters={canStartOperation(metadata, "filterRows") && !copiedPlanPending}
+                canPromoteSort={canStartOperation(metadata, "sortRows") && !copiedPlanPending}
                 requestLifecycle={pageRequestLifecycle}
                 onApply={applyFilters}
                 onUndo={undoLatestFilter}
+                onPromoteFilters={() => promoteViewQuery("filterRows")}
+                onPromoteSort={() => promoteViewQuery("sortRows")}
               />
             )}
             {loading && !runtimeDependencyInstallPending && displayMetadata && displayPage && (

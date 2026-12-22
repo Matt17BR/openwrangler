@@ -89,8 +89,10 @@ the new engine, Open Wrangler asks before leaving it behind.
 
 _Launch a Quick Transform, review the draft in the Floating Draft Action Dock with +NEW schema indicators, apply it, and keep the generated Polars code._
 
-Viewing filters and sorts change only what you see. Add a **Filter rows** or **Sort rows** step to make them part of
-the cleaning plan.
+Viewing filters and sorts change only what you see. Use **Promote filters** or **Promote sort** in the viewing query bar,
+or **Open Wrangler: Promote View Filters to Cleaning Step** and **Open Wrangler: Promote View Sort to Cleaning Step**,
+to turn the active viewing query into a draft **Filter rows** or **Sort rows** step. Applying the draft clears only the
+promoted viewing rule so rows are not filtered or sorted twice; discarding it keeps the view unchanged.
 
 ## Review and revise your steps
 

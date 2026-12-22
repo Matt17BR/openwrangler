@@ -379,6 +379,14 @@
         "icon": "$(close)"
       },
       {
+        "command": "openWrangler.promoteViewFilters",
+        "title": "Open Wrangler: Promote View Filters to Cleaning Step"
+      },
+      {
+        "command": "openWrangler.promoteViewSort",
+        "title": "Open Wrangler: Promote View Sort to Cleaning Step"
+      },
+      {
         "command": "openWrangler.showCodePreview",
         "title": "Open Wrangler: Show Generated Code",
         "shortTitle": "Show Generated Code",

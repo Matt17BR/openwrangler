@@ -1,11 +1,14 @@
 import type {
   CellValue,
   ColumnFilter,
+  ColumnReference,
   ColumnSchema,
   ColumnType,
   FilterModel,
   NumericBin,
   PredicateFilter,
+  TransformFilterModel,
+  TransformSortRule,
   TypedSelectionToken,
   ValueCount
 } from "./protocol.generated";
@@ -233,6 +236,40 @@ export const compactFilterModel = (model: FilterModel): FilterModel => ({
   ...(model.logic === undefined ? {} : { logic: model.logic }),
   filters: model.filters.map(compactColumnFilter).filter((filter): filter is ColumnFilter => filter !== undefined),
   sort: model.sort
+});
+
+const viewColumnReference = (name: string, columns: readonly ColumnSchema[]): ColumnReference => {
+  const matches = columns.filter((column) => column.name === name);
+  if (matches.length === 0) {
+    throw new Error(`Viewing query column “${name}” is no longer available in the operation input.`);
+  }
+  if (matches.length > 1) {
+    throw new Error(
+      `Viewing query column “${name}” is ambiguous because ${matches.length} input columns share that name.`
+    );
+  }
+  return { id: matches[0].id, name: matches[0].name };
+};
+
+export const transformViewSortRules = (
+  sort: readonly SortRule[],
+  columns: readonly ColumnSchema[]
+): TransformSortRule[] =>
+  sort.map((rule) => ({
+    ...rule,
+    column: viewColumnReference(rule.column, columns)
+  }));
+
+export const transformViewFilterModel = (
+  filterModel: FilterModel,
+  columns: readonly ColumnSchema[]
+): TransformFilterModel => ({
+  ...(filterModel.logic === undefined ? {} : { logic: filterModel.logic }),
+  filters: filterModel.filters.filter(isActiveColumnFilter).map((filter) => ({
+    ...filter,
+    column: viewColumnReference(filter.column, columns)
+  })),
+  sort: transformViewSortRules(filterModel.sort, columns)
 });
 
 export interface ViewFilterRemovalTarget {

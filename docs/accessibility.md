@@ -128,8 +128,10 @@ The **Column**, **Dataset**, and **Filters / Sorts** tabs use one roving Tab sto
 
 Filter and sort forms use native inputs, selects, checkboxes, buttons, and disclosures. In the value-search field,
 `Enter` runs the search. Selected values and predicates appear as individually named removal buttons. Active viewing
-filters also appear above the grid with **Clear filters** and **Undo latest filter** controls; this filter undo is
-separate from cleaning-plan undo.
+filters and sorts also appear above the grid with **Clear filters**, **Undo latest filter**, **Promote filters**, and
+**Promote sort** controls; the filter undo is separate from cleaning-plan undo. The sort summary lists each active rule
+in priority order. **Promote filters** and **Promote sort** open a draft cleaning step for the corresponding viewing
+rule, and applying that draft clears only the promoted viewing rule so rows are not filtered or sorted twice.
 
 Column selectors remain available when a dataframe contains unnamed columns. Viewing filters and sorts require a
 non-empty, unique column name; the drawer explains that limit while allowing selection of another column. Toggling

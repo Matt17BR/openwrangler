@@ -2644,6 +2644,8 @@ type NonSortEditorAction =
   | "selectStep"
   | "clearFilterColumn"
   | "openFilters"
+  | "promoteViewFilters"
+  | "promoteViewSort"
   | "applyDraft"
   | "discardDraft"
   | "undoStep"
