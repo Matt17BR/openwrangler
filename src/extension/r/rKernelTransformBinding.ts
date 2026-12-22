@@ -2,46 +2,12 @@ import { Buffer } from "node:buffer";
 import type {
   ByExampleProgram,
   ByExampleTransformStep,
-  CapitalizeTextTransformStep,
-  CastColumnTransformStep,
   CeilNumberTransformStep,
-  CloneColumnTransformStep,
-  ExtractStructFieldsTransformStep,
-  ExplodeListTransformStep,
-  ConditionalColumnTransformStep,
   ColumnSchema,
-  CustomCodeTransformStep,
-  DenseRankTransformStep,
-  MarkDuplicatesTransformStep,
-  DropColumnsTransformStep,
-  DropDuplicatesTransformStep,
-  DropMissingRowsTransformStep,
-  ExtractRegexGroupTransformStep,
   FillMissingReplacement,
-  FillMissingValuesTransformStep,
-  FilterRowsTransformStep,
-  FindReplaceTransformStep,
   FloorNumberTransformStep,
-  FormulaTransformStep,
-  FormatDatetimeTransformStep,
-  GroupByTransformStep,
-  LookupColumnsTransformStep,
-  LowerTextTransformStep,
-  MinMaxScaleTransformStep,
-  MultiLabelBinarizeTransformStep,
-  OneHotEncodeTransformStep,
-  PivotLongerTransformStep,
-  PivotWiderTransformStep,
-  RenameColumnTransformStep,
-  ReplaceMatchesTransformStep,
   RoundNumberTransformStep,
-  SelectColumnsTransformStep,
-  SortRowsTransformStep,
-  SplitTextTransformStep,
-  SplitTextColumnsTransformStep,
-  StripTextTransformStep,
-  TextLengthTransformStep,
-  UpperTextTransformStep
+  TransformStep
 } from "../../shared/protocol";
 import { isTransformStep } from "../../shared/protocolValidation";
 import { portablePivotLongerNameKey, validatePivotLongerOutputName } from "../../shared/pivotLonger";
@@ -52,7 +18,6 @@ import {
   assertRKernelCustomCodeTransportCode,
   type RKernelColumnReference,
   type RKernelFillMissingReplacement,
-  type RKernelGroupByStep,
   type RKernelSortRule,
   type RKernelTransformStep
 } from "./rKernelProtocol";
@@ -63,45 +28,7 @@ import {
 } from "./rKernelViewContract";
 
 const R_PRIVATE_ROW_ID_PREFIX = "__open_wrangler_internal_row_id_";
-export type RTransformStepWithoutByExample =
-  | SortRowsTransformStep
-  | FilterRowsTransformStep
-  | DropMissingRowsTransformStep
-  | FillMissingValuesTransformStep
-  | DropDuplicatesTransformStep
-  | RenameColumnTransformStep
-  | CloneColumnTransformStep
-  | ExtractStructFieldsTransformStep
-  | ExplodeListTransformStep
-  | ConditionalColumnTransformStep
-  | CastColumnTransformStep
-  | FormulaTransformStep
-  | TextLengthTransformStep
-  | FindReplaceTransformStep
-  | ReplaceMatchesTransformStep
-  | StripTextTransformStep
-  | SplitTextTransformStep
-  | SplitTextColumnsTransformStep
-  | PivotLongerTransformStep
-  | PivotWiderTransformStep
-  | LookupColumnsTransformStep
-  | ExtractRegexGroupTransformStep
-  | CapitalizeTextTransformStep
-  | LowerTextTransformStep
-  | UpperTextTransformStep
-  | MarkDuplicatesTransformStep
-  | DenseRankTransformStep
-  | MinMaxScaleTransformStep
-  | RoundNumberTransformStep
-  | FloorNumberTransformStep
-  | CeilNumberTransformStep
-  | FormatDatetimeTransformStep
-  | OneHotEncodeTransformStep
-  | MultiLabelBinarizeTransformStep
-  | GroupByTransformStep
-  | CustomCodeTransformStep
-  | DropColumnsTransformStep
-  | SelectColumnsTransformStep;
+export type RTransformStepWithoutByExample = Exclude<TransformStep, { kind: "byExample" }>;
 
 export type RRetainedByExampleStep = ByExampleTransformStep &
   Readonly<{
@@ -114,47 +41,27 @@ export type RRetainedByExampleStep = ByExampleTransformStep &
   }>;
 
 export type RTransformStep = RTransformStepWithoutByExample | RRetainedByExampleStep;
-export type RPreviewTransformStep = RTransformStepWithoutByExample | ByExampleTransformStep;
+export type RPreviewTransformStep = TransformStep;
 
-type FallbackFillMissingReplacement = Extract<FillMissingReplacement, { kind: "fallbackColumns" }>;
-type DirectionalFillMissingReplacement = Extract<FillMissingReplacement, { kind: "directional" }>;
-type GroupedFillMissingReplacement = Extract<FillMissingReplacement, { kind: "groupedStatistic" }>;
-type LinearInterpolationFillMissingReplacement = Extract<FillMissingReplacement, { kind: "linearInterpolation" }>;
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  }
+  return value;
+}
 
 export function copyFillMissingReplacement(replacement: FillMissingReplacement): FillMissingReplacement {
-  if (replacement.kind === "linearInterpolation") {
-    return {
-      kind: "linearInterpolation",
-      coordinate: { ...replacement.coordinate },
-      ...(replacement.maxGap === undefined ? {} : { maxGap: replacement.maxGap })
-    };
+  if (replacement.kind === "groupedStatistic" && !replacement.keys[0]) {
+    throw new TypeError("Grouped fill requires at least one grouping column.");
   }
-  if (replacement.kind === "groupedStatistic") {
-    const keys = replacement.keys.map((key) => ({ ...key }));
-    if (!keys[0]) throw new TypeError("Grouped fill requires at least one grouping column.");
-    return {
-      kind: "groupedStatistic",
-      statistic: replacement.statistic,
-      keys: keys as GroupedFillMissingReplacement["keys"]
-    };
+  if (replacement.kind === "directional" && !replacement.orderBy[0]) {
+    throw new TypeError("Directional fill requires at least one ordering column.");
   }
-  if (replacement.kind === "directional") {
-    const orderBy = replacement.orderBy.map((rule) => ({ ...rule, column: { ...rule.column } }));
-    if (!orderBy[0]) throw new TypeError("Directional fill requires at least one ordering column.");
-    return {
-      kind: "directional",
-      direction: replacement.direction,
-      orderBy: orderBy as DirectionalFillMissingReplacement["orderBy"],
-      ...(replacement.maxGap === undefined ? {} : { maxGap: replacement.maxGap })
-    };
+  if (replacement.kind === "fallbackColumns" && !replacement.columns[0]) {
+    throw new TypeError("Fill Missing Values requires at least one fallback column.");
   }
-  if (replacement.kind !== "fallbackColumns") return { ...replacement };
-  const columns = replacement.columns.map((column) => ({ ...column }));
-  if (!columns[0]) throw new TypeError("Fill Missing Values requires at least one fallback column.");
-  return {
-    kind: "fallbackColumns",
-    columns: columns as FallbackFillMissingReplacement["columns"]
-  };
+  return structuredClone(replacement);
 }
 
 function freezeFillMissingReplacement(
@@ -168,11 +75,11 @@ function freezeFillMissingReplacement(
     if (coordinate.id === targetColumnId) {
       throw new TypeError("The fill target cannot also be the interpolation coordinate.");
     }
-    return Object.freeze({
-      kind: "linearInterpolation",
-      coordinate: Object.freeze({ id: coordinate.id, name: coordinate.name }),
+    return deepFreeze({
+      kind: "linearInterpolation" as const,
+      coordinate: { id: coordinate.id, name: coordinate.name },
       ...(copied.maxGap === undefined ? {} : { maxGap: copied.maxGap })
-    } satisfies LinearInterpolationFillMissingReplacement);
+    });
   }
   if (copied.kind === "groupedStatistic") {
     const seen = new Set<string>();
@@ -181,13 +88,13 @@ function freezeFillMissingReplacement(
       if (key.id === targetColumnId) throw new TypeError("The fill target cannot also be a grouping column.");
       if (seen.has(key.id)) throw new TypeError("Grouped fill repeats the same R column identity.");
       seen.add(key.id);
-      return Object.freeze({ id: key.id, name: key.name });
+      return { id: key.id, name: key.name };
     });
     if (!keys[0]) throw new TypeError("Grouped fill requires at least one grouping column.");
-    return Object.freeze({
-      kind: "groupedStatistic",
+    return deepFreeze({
+      kind: "groupedStatistic" as const,
       statistic: copied.statistic,
-      keys: Object.freeze(keys) as readonly [RKernelColumnReference, ...RKernelColumnReference[]]
+      keys: keys as [RKernelColumnReference, ...RKernelColumnReference[]]
     });
   }
   if (copied.kind === "directional") {
@@ -196,18 +103,14 @@ function freezeFillMissingReplacement(
     if (orderBy.some((rule) => rule.column.id === targetColumnId)) {
       throw new TypeError("The fill target cannot also be a directional ordering column.");
     }
-    return Object.freeze({
-      kind: "directional",
+    return deepFreeze({
+      kind: "directional" as const,
       direction: copied.direction,
-      orderBy: orderBy as readonly [RKernelSortRule, ...RKernelSortRule[]],
+      orderBy: [...orderBy] as [RKernelSortRule, ...RKernelSortRule[]],
       ...(copied.maxGap === undefined ? {} : { maxGap: copied.maxGap })
     });
   }
-  if (copied.kind === "fallbackColumns") {
-    for (const column of copied.columns) Object.freeze(column);
-    Object.freeze(copied.columns);
-  }
-  return Object.freeze(copied);
+  return deepFreeze(copied);
 }
 
 const R_BY_EXAMPLE_NATIVE_RAW_TYPES = new Set<string>([
@@ -488,42 +391,29 @@ export function rTransformStep(
 ): RKernelTransformStep {
   if (step.kind === "customCode") {
     assertRKernelCustomCodeTransportCode(step.params.code);
-    return Object.freeze({
-      id: step.id,
-      kind: "customCode" as const,
-      params: Object.freeze({ code: step.params.code })
-    });
+    return deepFreeze(structuredClone(step));
   }
   if (step.kind === "sortRows") {
     const rules = resolveTransformSortRules(step.params.rules, inputSchema, "Sort rows");
-    const first = rules[0];
-    if (!first) throw new TypeError("Sort rows requires at least one R sort rule.");
-    return Object.freeze({
+    if (!rules[0]) throw new TypeError("Sort rows requires at least one R sort rule.");
+    return deepFreeze({
       id: step.id,
       kind: "sortRows" as const,
-      params: Object.freeze({
-        rules: rules as readonly [RKernelSortRule, ...RKernelSortRule[]]
-      })
+      params: { rules: [...rules] as [RKernelSortRule, ...RKernelSortRule[]] }
     });
   }
   if (step.kind === "filterRows") {
-    return Object.freeze({
+    return deepFreeze({
       id: step.id,
       kind: "filterRows" as const,
-      params: Object.freeze({ filterModel: resolveTransformFilterModel(step.params.filterModel, inputSchema) })
+      params: { filterModel: resolveTransformFilterModel(step.params.filterModel, inputSchema) }
     });
   }
   if (step.kind === "conditionalColumn") {
     if (!isTransformStep(step)) throw new TypeError("Conditional Column parameters are malformed.");
     const model = resolveTransformFilterModel(
       {
-        filters: [
-          {
-            column: step.params.column,
-            type: step.params.columnType,
-            predicates: [step.params.predicate]
-          }
-        ],
+        filters: [{ column: step.params.column, type: step.params.columnType, predicates: [step.params.predicate] }],
         sort: []
       },
       inputSchema
@@ -535,121 +425,50 @@ export function rTransformStep(
         throw new TypeError("Conditional Column text exceeds the native R text limit.");
       }
     }
-    return Object.freeze({
+    return deepFreeze({
       id: step.id,
       kind: "conditionalColumn" as const,
-      params: Object.freeze({
+      params: {
         ...step.params,
         column: filter.column,
         columnType: filter.type,
         predicate: filter.predicates[0]!
-      })
+      }
     });
   }
   if (step.kind === "dropMissingRows") {
     const columns = resolveRowReductionColumns(step.params.columns, inputSchema, "Drop missing rows", true);
-    return Object.freeze({
+    return deepFreeze({
       id: step.id,
       kind: "dropMissingRows" as const,
-      params: Object.freeze({
-        ...(columns === undefined ? {} : { columns }),
+      params: {
+        ...(columns === undefined ? {} : { columns: [...columns] }),
         ...(step.params.how === undefined ? {} : { how: step.params.how })
-      })
+      }
     });
   }
   if (step.kind === "dropDuplicates") {
     const columns = resolveRowReductionColumns(step.params.columns, inputSchema, "Drop duplicates", false);
-    return Object.freeze({
+    return deepFreeze({
       id: step.id,
       kind: "dropDuplicates" as const,
-      params: Object.freeze({
+      params: {
         ...(columns === undefined
           ? {}
-          : { columns: columns as readonly [RKernelColumnReference, ...RKernelColumnReference[]] }),
+          : { columns: [...columns] as [RKernelColumnReference, ...RKernelColumnReference[]] }),
         ...(step.params.keep === undefined ? {} : { keep: step.params.keep })
-      })
-    });
-  }
-  if (step.kind === "groupBy") {
-    const keys = step.params.keys.map((column) => Object.freeze({ ...column }));
-    const firstKey = keys[0];
-    const aggregations = step.params.aggregations.map((aggregation) =>
-      Object.freeze({
-        column: Object.freeze({ ...aggregation.column }),
-        operation: aggregation.operation,
-        alias: aggregation.alias
-      })
-    );
-    const firstAggregation = aggregations[0];
-    if (!firstKey || !firstAggregation) throw new TypeError("Group and aggregate requires a key and an aggregation.");
-    return Object.freeze({
-      id: step.id,
-      kind: "groupBy" as const,
-      params: Object.freeze({
-        keys: Object.freeze(keys) as readonly [RKernelColumnReference, ...RKernelColumnReference[]],
-        aggregations: Object.freeze(aggregations) as RKernelGroupByStep["params"]["aggregations"]
-      })
+      }
     });
   }
   if (step.kind === "byExample") return bindRByExampleStep(step, inputSchema);
-  if (step.kind === "selectColumns") {
-    const columns = step.params.columns.map((column) => Object.freeze({ ...column }));
-    if (!columns[0]) throw new TypeError("Select Columns requires at least one R column.");
-    return Object.freeze({
-      id: step.id,
-      kind: "selectColumns" as const,
-      params: Object.freeze({
-        columns: Object.freeze(columns) as readonly [RKernelColumnReference, ...RKernelColumnReference[]]
-      })
-    });
-  }
-  if (step.kind === "dropColumns") {
-    const columns = step.params.columns.map((column) => Object.freeze({ ...column }));
-    if (!columns[0]) throw new TypeError("Drop Columns requires at least one R column.");
-    return Object.freeze({
-      id: step.id,
-      kind: "dropColumns" as const,
-      params: Object.freeze({
-        columns: Object.freeze(columns) as readonly [RKernelColumnReference, ...RKernelColumnReference[]]
-      })
-    });
-  }
-  if (step.kind === "explodeList") {
-    return Object.freeze({
-      id: step.id,
-      kind: step.kind,
-      params: Object.freeze({ column: Object.freeze({ ...step.params.column }) })
-    });
-  }
-  if (step.kind === "extractStructFields") {
-    const fields = step.params.fields.map((field) => Object.freeze({ ...field }));
-    return Object.freeze({
-      id: step.id,
-      kind: step.kind,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        fields: Object.freeze(fields) as Extract<
-          RKernelTransformStep,
-          { kind: "extractStructFields" }
-        >["params"]["fields"]
-      })
-    });
-  }
-  if (step.kind === "cloneColumn") {
-    return Object.freeze({
-      id: step.id,
-      kind: "cloneColumn" as const,
-      params: Object.freeze({ column: Object.freeze({ ...step.params.column }), newName: step.params.newName })
-    });
-  }
   if (step.kind === "fillMissingValues") {
-    return Object.freeze({
+    return deepFreeze({
       id: step.id,
       kind: "fillMissingValues" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
+      params: {
+        column: { ...step.params.column },
         replacement: freezeFillMissingReplacement(step.params.replacement, inputSchema, step.params.column.id)
-      })
+      }
     });
   }
   if (step.kind === "castColumn") {
@@ -662,108 +481,9 @@ export function rTransformStep(
         );
       }
     }
-    return Object.freeze({
-      id: step.id,
-      kind: "castColumn" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        dtype: step.params.dtype,
-        ...(step.params.inputFormat === undefined ? {} : { inputFormat: step.params.inputFormat })
-      })
-    });
-  }
-  if (step.kind === "formula") {
-    return Object.freeze({
-      id: step.id,
-      kind: "formula" as const,
-      params: Object.freeze({
-        leftColumn: Object.freeze({ ...step.params.leftColumn }),
-        operator: step.params.operator,
-        newColumn: step.params.newColumn,
-        ...(step.params.rightColumn === undefined
-          ? { value: step.params.value }
-          : { rightColumn: Object.freeze({ ...step.params.rightColumn }) })
-      })
-    });
-  }
-  if (step.kind === "textLength") {
-    return Object.freeze({
-      id: step.id,
-      kind: "textLength" as const,
-      params: Object.freeze({ column: Object.freeze({ ...step.params.column }), newColumn: step.params.newColumn })
-    });
-  }
-  if (step.kind === "oneHotEncode") {
-    const columns = step.params.columns.map((column) => Object.freeze({ ...column }));
-    if (!columns[0]) throw new TypeError("One-hot encoding requires at least one R column.");
-    return Object.freeze({
-      id: step.id,
-      kind: "oneHotEncode" as const,
-      params: Object.freeze({
-        columns: Object.freeze(columns) as readonly [RKernelColumnReference, ...RKernelColumnReference[]],
-        ...(step.params.prefixSeparator === undefined ? {} : { prefixSeparator: step.params.prefixSeparator }),
-        ...(step.params.dropOriginal === undefined ? {} : { dropOriginal: step.params.dropOriginal })
-      })
-    });
-  }
-  if (step.kind === "multiLabelBinarize") {
-    return Object.freeze({
-      id: step.id,
-      kind: "multiLabelBinarize" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        delimiter: step.params.delimiter,
-        ...(step.params.prefix === undefined ? {} : { prefix: step.params.prefix }),
-        ...(step.params.dropOriginal === undefined ? {} : { dropOriginal: step.params.dropOriginal })
-      })
-    });
-  }
-  if (step.kind === "capitalizeText") {
-    return Object.freeze({
-      id: step.id,
-      kind: "capitalizeText" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        ...(step.params.newColumn === undefined ? {} : { newColumn: step.params.newColumn })
-      })
-    });
-  }
-  if (step.kind === "stripText") {
-    return Object.freeze({
-      id: step.id,
-      kind: "stripText" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        ...(step.params.characters === undefined ? {} : { characters: step.params.characters }),
-        ...(step.params.newColumn === undefined ? {} : { newColumn: step.params.newColumn })
-      })
-    });
-  }
-  if (step.kind === "splitText") {
-    return Object.freeze({
-      id: step.id,
-      kind: "splitText" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        delimiter: step.params.delimiter,
-        index: step.params.index,
-        newColumn: step.params.newColumn
-      })
-    });
-  }
-  if (step.kind === "splitTextColumns") {
-    return Object.freeze({
-      id: step.id,
-      kind: "splitTextColumns" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        delimiter: step.params.delimiter,
-        newColumns: Object.freeze([...step.params.newColumns])
-      })
-    });
+    return deepFreeze(structuredClone(step)) as RKernelTransformStep;
   }
   if (step.kind === "pivotLonger") {
-    const columns = step.params.columns.map((column) => Object.freeze({ ...column }));
     [step.params.labelColumn, step.params.valueColumn].forEach((name, index) =>
       validatePivotLongerOutputName(name, index === 0 ? "Label column" : "Value column")
     );
@@ -771,117 +491,23 @@ export function rTransformStep(
     if (new Set(keys).size !== keys.length) {
       throw new TypeError("Pivot-longer output names must be distinct under the portable collision rule.");
     }
-    return Object.freeze({
-      id: step.id,
-      kind: "pivotLonger" as const,
-      params: Object.freeze({
-        columns: Object.freeze(columns),
-        labelColumn: step.params.labelColumn,
-        valueColumn: step.params.valueColumn
-      })
-    });
+    return deepFreeze(structuredClone(step));
   }
   if (step.kind === "pivotWider") {
     validatePivotWiderOutputName(step.params.outputs[0].name, "Pivot wider output");
-    const outputs = step.params.outputs.map((output, index) => {
+    for (const [index, output] of step.params.outputs.entries()) {
       validatePivotWiderOutputName(output.name, `Pivot wider output ${index + 1}`);
       pivotWiderKeyValue(output.key);
-      return Object.freeze({
-        key: Object.freeze({ ...output.key, cell: Object.freeze({ ...output.key.cell }) }),
-        name: output.name
-      });
-    });
-    const outputNames = outputs.map((output) => portablePivotWiderNameKey(output.name));
-    const outputKeys = outputs.map((output) => pivotWiderKeyValue(output.key));
-    if (new Set(outputNames).size !== outputs.length || new Set(outputKeys).size !== outputs.length) {
+    }
+    const outputNames = step.params.outputs.map((output) => portablePivotWiderNameKey(output.name));
+    const outputKeys = step.params.outputs.map((output) => pivotWiderKeyValue(output.key));
+    if (
+      new Set(outputNames).size !== step.params.outputs.length ||
+      new Set(outputKeys).size !== step.params.outputs.length
+    ) {
       throw new TypeError("Pivot wider output names and keys must be unique.");
     }
-    return Object.freeze({
-      id: step.id,
-      kind: "pivotWider" as const,
-      params: Object.freeze({
-        namesFrom: Object.freeze({ ...step.params.namesFrom }),
-        valuesFrom: Object.freeze({ ...step.params.valuesFrom }),
-        outputs: Object.freeze(outputs)
-      })
-    });
-  }
-  if (step.kind === "lookupColumns") {
-    return Object.freeze({
-      id: step.id,
-      kind: "lookupColumns" as const,
-      params: Object.freeze({
-        file: Object.freeze({ path: step.params.file.path, format: step.params.file.format }),
-        keys: Object.freeze(
-          step.params.keys.map((key) =>
-            Object.freeze({ column: Object.freeze({ ...key.column }), lookupColumn: key.lookupColumn })
-          )
-        ),
-        columns: Object.freeze(
-          step.params.columns.map((column) =>
-            Object.freeze({ lookupColumn: column.lookupColumn, newColumn: column.newColumn })
-          )
-        )
-      })
-    });
-  }
-  if (step.kind === "extractRegexGroup") {
-    return Object.freeze({
-      id: step.id,
-      kind: "extractRegexGroup" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        pattern: step.params.pattern,
-        group: step.params.group,
-        newColumn: step.params.newColumn
-      })
-    });
-  }
-  if (step.kind === "lowerText") {
-    return Object.freeze({
-      id: step.id,
-      kind: "lowerText" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        ...(step.params.newColumn === undefined ? {} : { newColumn: step.params.newColumn })
-      })
-    });
-  }
-  if (step.kind === "upperText") {
-    return Object.freeze({
-      id: step.id,
-      kind: "upperText" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        ...(step.params.newColumn === undefined ? {} : { newColumn: step.params.newColumn })
-      })
-    });
-  }
-  if (step.kind === "findReplace") {
-    return Object.freeze({
-      id: step.id,
-      kind: "findReplace" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        find: step.params.find,
-        replacement: step.params.replacement,
-        ...(step.params.regex === undefined ? {} : { regex: step.params.regex }),
-        ...(step.params.newColumn === undefined ? {} : { newColumn: step.params.newColumn })
-      })
-    });
-  }
-  if (isRNumericRoundingStep(step)) {
-    return Object.freeze({
-      id: step.id,
-      kind: step.kind,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        ...(step.kind === "roundNumber" && step.params.decimals !== undefined
-          ? { decimals: step.params.decimals }
-          : {}),
-        ...(step.params.newColumn === undefined ? {} : { newColumn: step.params.newColumn })
-      })
-    });
+    return deepFreeze(structuredClone(step));
   }
   if (step.kind === "replaceMatches") {
     if (step.params.spelling === "python") {
@@ -889,78 +515,44 @@ export function rTransformStep(
     }
     const columns = step.params.columns.map((reference) => {
       const column = requireTransformColumn(reference, inputSchema, "Replace");
-      return Object.freeze({ id: column.id, name: column.name });
+      return { id: column.id, name: column.name };
     });
     if (!columns[0]) throw new TypeError("Replace requires a non-empty R column selection.");
-    return Object.freeze({
+    return deepFreeze({
       id: step.id,
       kind: "replaceMatches" as const,
-      params: Object.freeze({
-        columns: Object.freeze([columns[0], ...columns.slice(1)]) as readonly [
-          RKernelColumnReference,
-          ...RKernelColumnReference[]
-        ],
-        find: step.params.find,
-        replacement: step.params.replacement,
-        matchCase: step.params.matchCase,
-        wholeCell: step.params.wholeCell,
-        spelling: step.params.spelling,
-        ...(step.params.row === undefined ? {} : { row: step.params.row })
-      })
+      params: {
+        ...step.params,
+        columns: [columns[0], ...columns.slice(1)] as [RKernelColumnReference, ...RKernelColumnReference[]],
+        spelling: step.params.spelling
+      }
     });
   }
   if (step.kind === "markDuplicates") {
     const columns = resolveRowReductionColumns(step.params.columns, inputSchema, "Mark duplicates", false);
     if (!columns?.[0]) throw new TypeError("Mark duplicates requires a non-empty R column selection.");
-    return Object.freeze({
+    return deepFreeze({
       id: step.id,
       kind: "markDuplicates" as const,
-      params: Object.freeze({
-        columns: Object.freeze([columns[0], ...columns.slice(1)]) as readonly [
-          RKernelColumnReference,
-          ...RKernelColumnReference[]
-        ],
+      params: {
+        columns: [columns[0], ...columns.slice(1)] as [RKernelColumnReference, ...RKernelColumnReference[]],
         newColumn: step.params.newColumn
-      })
+      }
     });
   }
-  if (step.kind === "denseRank") {
-    return Object.freeze({
-      id: step.id,
-      kind: "denseRank" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        direction: step.params.direction,
-        newColumn: step.params.newColumn
-      })
-    });
+  if (step.kind === "groupBy" && (!step.params.keys[0] || !step.params.aggregations[0])) {
+    throw new TypeError("Group and aggregate requires a key and an aggregation.");
   }
-  if (step.kind === "minMaxScale") {
-    return Object.freeze({
-      id: step.id,
-      kind: "minMaxScale" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        ...(step.params.newColumn === undefined ? {} : { newColumn: step.params.newColumn })
-      })
-    });
+  if (step.kind === "selectColumns" && !step.params.columns[0]) {
+    throw new TypeError("Select Columns requires at least one R column.");
   }
-  if (step.kind === "formatDatetime") {
-    return Object.freeze({
-      id: step.id,
-      kind: "formatDatetime" as const,
-      params: Object.freeze({
-        column: Object.freeze({ ...step.params.column }),
-        format: step.params.format,
-        ...(step.params.newColumn === undefined ? {} : { newColumn: step.params.newColumn })
-      })
-    });
+  if (step.kind === "dropColumns" && !step.params.columns[0]) {
+    throw new TypeError("Drop Columns requires at least one R column.");
   }
-  return Object.freeze({
-    id: step.id,
-    kind: "renameColumn" as const,
-    params: Object.freeze({ column: Object.freeze({ ...step.params.column }), newName: step.params.newName })
-  });
+  if (step.kind === "oneHotEncode" && !step.params.columns[0]) {
+    throw new TypeError("One-hot encoding requires at least one R column.");
+  }
+  return deepFreeze(structuredClone(step)) as RKernelTransformStep;
 }
 
 function resolveRowReductionColumns(

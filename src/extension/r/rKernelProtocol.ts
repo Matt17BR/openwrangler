@@ -17,17 +17,19 @@ import { MAX_VIEW_VALUE_TEXT_CHARACTERS, hasAtMostViewValueTextCodePoints } from
 import type {
   ByExampleProgram,
   CellValue,
+  ColumnReference,
   ColumnSummary,
   DataDiff,
   DatasetStats,
   ExportOptions,
   FillMissingReplacement,
-  FormulaLiteral,
+  GroupByTransformStep,
   LookupFile,
   LookupFileColumn,
   PredicateFilter,
   RLibrary,
-  TypedSelectionToken,
+  TransformSortRule,
+  TransformStep,
   ValueCount
 } from "../../shared/protocol";
 import { portableRegexContract, validatePortableRegexOutputName } from "../../shared/portableRegex";
@@ -81,11 +83,8 @@ export const R_KERNEL_DIAGNOSTIC_CODES = Object.freeze([
 export type RKernelDiagnosticCode = (typeof R_KERNEL_DIAGNOSTIC_CODES)[number];
 const rKernelDiagnosticCodes = new Set<string>(R_KERNEL_DIAGNOSTIC_CODES);
 
-export interface RKernelSortRule {
-  readonly column: Readonly<{ id: string; name: string }>;
-  readonly direction: "asc" | "desc";
-  readonly nulls: "first" | "last";
-}
+export type RKernelSortRule = Readonly<TransformSortRule>;
+export type RKernelColumnReference = Readonly<ColumnReference>;
 
 export interface RKernelTransformFilterModel {
   readonly logic?: "and" | "or";
@@ -140,366 +139,52 @@ export type RKernelLookupFileDescription = Readonly<{
   rowCount: number;
 }>;
 
-export interface RKernelColumnReference {
-  readonly id: string;
-  readonly name: string;
-}
-
-export interface RKernelRenameColumnStep {
-  readonly id: string;
-  readonly kind: "renameColumn";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    newName: string;
-  }>;
-}
-
-export interface RKernelCloneColumnStep {
-  readonly id: string;
-  readonly kind: "cloneColumn";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    newName: string;
-  }>;
-}
-
-export interface RKernelExtractStructFieldsStep {
-  readonly id: string;
-  readonly kind: "extractStructFields";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    fields: readonly [
-      Readonly<{ field: string; newColumn: string }>,
-      ...Readonly<{ field: string; newColumn: string }>[]
-    ];
-  }>;
-}
-
-export interface RKernelExplodeListStep {
-  readonly id: string;
-  readonly kind: "explodeList";
-  readonly params: Readonly<{ column: RKernelColumnReference }>;
-}
+type DeepReadonly<T> = T extends readonly (infer U)[]
+  ? readonly DeepReadonly<U>[]
+  : T extends object
+    ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+    : T;
 
 export type RKernelCastDtype = "string" | "integer" | "float" | "boolean" | "date" | "datetime";
+export type RKernelFillMissingReplacement = DeepReadonly<FillMissingReplacement>;
+export type RKernelAggregationOperation = GroupByTransformStep["params"]["aggregations"][number]["operation"];
+export type RKernelGroupByStep = DeepReadonly<GroupByTransformStep>;
+export type RKernelByExampleStep = Readonly<{
+  id: string;
+  kind: "byExample";
+  params: Readonly<{
+    sourceColumns: readonly RKernelColumnReference[];
+    newColumn: string;
+    examples: readonly Readonly<{
+      inputs: readonly (string | number | boolean | null)[];
+      output: string | number | boolean | null;
+    }>[];
+    program?: ByExampleProgram;
+    warnings?: readonly string[];
+    candidateCount?: number;
+  }>;
+}>;
 
-export interface RKernelCastColumnStep {
-  readonly id: string;
-  readonly kind: "castColumn";
-  readonly params: Readonly<{
+export type RKernelCastColumnStep = Readonly<{
+  id: string;
+  kind: "castColumn";
+  params: Readonly<{
     column: RKernelColumnReference;
     dtype: RKernelCastDtype;
     inputFormat?: "DD/MM/YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD";
   }>;
-}
+}>;
 
-export interface RKernelFormulaStep {
-  readonly id: string;
-  readonly kind: "formula";
-  readonly params: Readonly<{
-    leftColumn: RKernelColumnReference;
-    operator: "add" | "subtract" | "multiply" | "divide" | "modulo" | "power";
-    newColumn: string;
-    rightColumn?: RKernelColumnReference;
-    value?: FormulaLiteral;
-  }>;
-}
+export type RKernelFilterRowsStep = Readonly<{
+  id: string;
+  kind: "filterRows";
+  params: Readonly<{ filterModel: RKernelTransformFilterModel }>;
+}>;
 
-export interface RKernelTextLengthStep {
-  readonly id: string;
-  readonly kind: "textLength";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    newColumn: string;
-  }>;
-}
-
-export interface RKernelOneHotEncodeStep {
-  readonly id: string;
-  readonly kind: "oneHotEncode";
-  readonly params: Readonly<{
-    columns: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
-    readonly prefixSeparator?: string;
-    readonly dropOriginal?: boolean;
-  }>;
-}
-
-export interface RKernelMultiLabelBinarizeStep {
-  readonly id: string;
-  readonly kind: "multiLabelBinarize";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    delimiter: string;
-    readonly prefix?: string;
-    readonly dropOriginal?: boolean;
-  }>;
-}
-
-export interface RKernelLowerTextStep {
-  readonly id: string;
-  readonly kind: "lowerText";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    readonly newColumn?: string;
-  }>;
-}
-
-export interface RKernelUpperTextStep {
-  readonly id: string;
-  readonly kind: "upperText";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    readonly newColumn?: string;
-  }>;
-}
-
-export interface RKernelCapitalizeTextStep {
-  readonly id: string;
-  readonly kind: "capitalizeText";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    readonly newColumn?: string;
-  }>;
-}
-
-export interface RKernelStripTextStep {
-  readonly id: string;
-  readonly kind: "stripText";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    readonly characters?: string | null;
-    readonly newColumn?: string;
-  }>;
-}
-
-export interface RKernelSplitTextStep {
-  readonly id: string;
-  readonly kind: "splitText";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    delimiter: string;
-    index: number;
-    newColumn: string;
-  }>;
-}
-
-export interface RKernelSplitTextColumnsStep {
-  readonly id: string;
-  readonly kind: "splitTextColumns";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    delimiter: string;
-    newColumns: readonly string[];
-  }>;
-}
-
-export interface RKernelPivotLongerStep {
-  readonly id: string;
-  readonly kind: "pivotLonger";
-  readonly params: Readonly<{
-    columns: readonly RKernelColumnReference[];
-    labelColumn: string;
-    valueColumn: string;
-  }>;
-}
-
-export interface RKernelPivotWiderStep {
-  readonly id: string;
-  readonly kind: "pivotWider";
-  readonly params: Readonly<{
-    namesFrom: RKernelColumnReference;
-    valuesFrom: RKernelColumnReference;
-    outputs: readonly Readonly<{ key: TypedSelectionToken; name: string }>[];
-  }>;
-}
-
-export interface RKernelLookupColumnsStep {
-  readonly id: string;
-  readonly kind: "lookupColumns";
-  readonly params: Readonly<{
-    file: Readonly<LookupFile>;
-    keys: readonly Readonly<{ column: RKernelColumnReference; lookupColumn: string }>[];
-    columns: readonly Readonly<{ lookupColumn: string; newColumn: string }>[];
-  }>;
-}
-
-export interface RKernelExtractRegexGroupStep {
-  readonly id: string;
-  readonly kind: "extractRegexGroup";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    pattern: string;
-    group: number;
-    newColumn: string;
-  }>;
-}
-
-export interface RKernelFindReplaceStep {
-  readonly id: string;
-  readonly kind: "findReplace";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    find: string;
-    replacement: string;
-    readonly regex?: boolean;
-    readonly newColumn?: string;
-  }>;
-}
-
-export interface RKernelFillMissingValuesStep {
-  readonly id: string;
-  readonly kind: "fillMissingValues";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    replacement: RKernelFillMissingReplacement;
-  }>;
-}
-
-export type RKernelFillMissingReplacement =
-  | Exclude<
-      FillMissingReplacement,
-      | { kind: "fallbackColumns" }
-      | { kind: "directional" }
-      | { kind: "groupedStatistic" }
-      | { kind: "linearInterpolation" }
-    >
-  | Readonly<{
-      kind: "fallbackColumns";
-      columns: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
-    }>
-  | Readonly<{
-      kind: "directional";
-      direction: "forward" | "backward";
-      orderBy: readonly [RKernelSortRule, ...RKernelSortRule[]];
-      maxGap?: number;
-    }>
-  | Readonly<{
-      kind: "groupedStatistic";
-      statistic: "median" | "mean" | "mostFrequent";
-      keys: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
-    }>
-  | Readonly<{
-      kind: "linearInterpolation";
-      coordinate: RKernelColumnReference;
-      maxGap?: number;
-    }>;
-
-export interface RKernelRoundNumberStep {
-  readonly id: string;
-  readonly kind: "roundNumber";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    readonly decimals?: number;
-    readonly newColumn?: string;
-  }>;
-}
-
-export interface RKernelFloorNumberStep {
-  readonly id: string;
-  readonly kind: "floorNumber";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    readonly newColumn?: string;
-  }>;
-}
-
-export interface RKernelCeilNumberStep {
-  readonly id: string;
-  readonly kind: "ceilNumber";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    readonly newColumn?: string;
-  }>;
-}
-
-export interface RKernelMarkDuplicatesStep {
-  readonly id: string;
-  readonly kind: "markDuplicates";
-  readonly params: Readonly<{
-    columns: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
-    newColumn: string;
-  }>;
-}
-
-export interface RKernelReplaceMatchesStep {
-  readonly id: string;
-  readonly kind: "replaceMatches";
-  readonly params: Readonly<{
-    columns: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
-    find: string;
-    replacement: string;
-    matchCase: boolean;
-    wholeCell: boolean;
-    spelling: "portable" | "r";
-    row?: number;
-  }>;
-}
-
-export interface RKernelDenseRankStep {
-  readonly id: string;
-  readonly kind: "denseRank";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    direction: "asc" | "desc";
-    newColumn: string;
-  }>;
-}
-
-export interface RKernelMinMaxScaleStep {
-  readonly id: string;
-  readonly kind: "minMaxScale";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    readonly newColumn?: string;
-  }>;
-}
-
-export interface RKernelFormatDatetimeStep {
-  readonly id: string;
-  readonly kind: "formatDatetime";
-  readonly params: Readonly<{
-    column: RKernelColumnReference;
-    format: string;
-    readonly newColumn?: string;
-  }>;
-}
-
-export interface RKernelDropColumnsStep {
-  readonly id: string;
-  readonly kind: "dropColumns";
-  readonly params: Readonly<{
-    columns: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
-  }>;
-}
-
-export interface RKernelSelectColumnsStep {
-  readonly id: string;
-  readonly kind: "selectColumns";
-  readonly params: Readonly<{
-    columns: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
-  }>;
-}
-
-export interface RKernelSortRowsStep {
-  readonly id: string;
-  readonly kind: "sortRows";
-  readonly params: Readonly<{
-    readonly rules: readonly [RKernelSortRule, ...RKernelSortRule[]];
-  }>;
-}
-
-export interface RKernelFilterRowsStep {
-  readonly id: string;
-  readonly kind: "filterRows";
-  readonly params: Readonly<{
-    readonly filterModel: RKernelTransformFilterModel;
-  }>;
-}
-
-export interface RKernelConditionalColumnStep {
-  readonly id: string;
-  readonly kind: "conditionalColumn";
-  readonly params: Readonly<{
+export type RKernelConditionalColumnStep = Readonly<{
+  id: string;
+  kind: "conditionalColumn";
+  params: Readonly<{
     column: RKernelColumnReference;
     columnType: RColumnType;
     predicate: PredicateFilter;
@@ -509,83 +194,31 @@ export interface RKernelConditionalColumnStep {
     falseValue: string | boolean | null;
     missingValue: string | boolean | null;
   }>;
-}
+}>;
 
-export interface RKernelDropMissingRowsStep {
-  readonly id: string;
-  readonly kind: "dropMissingRows";
-  readonly params: Readonly<{
-    readonly columns?: readonly RKernelColumnReference[];
-    readonly how?: "any" | "all";
+export type RKernelReplaceMatchesStep = Readonly<{
+  id: string;
+  kind: "replaceMatches";
+  params: Readonly<{
+    columns: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
+    find: string;
+    replacement: string;
+    matchCase: boolean;
+    wholeCell: boolean;
+    spelling: "portable" | "r";
+    row?: number;
   }>;
-}
+}>;
 
-export interface RKernelDropDuplicatesStep {
-  readonly id: string;
-  readonly kind: "dropDuplicates";
-  readonly params: Readonly<{
-    readonly columns?: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
-    readonly keep?: "first" | "last" | "none";
-  }>;
-}
-
-export type RKernelAggregationOperation =
-  "sum" | "mean" | "min" | "max" | "median" | "count" | "nUnique" | "first" | "last";
-
-export interface RKernelGroupByStep {
-  readonly id: string;
-  readonly kind: "groupBy";
-  readonly params: Readonly<{
-    readonly keys: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
-    readonly aggregations: readonly [
+export type RKernelRetainedByExampleStep = RKernelByExampleStep &
+  Readonly<{
+    params: RKernelByExampleStep["params"] &
       Readonly<{
-        column: RKernelColumnReference;
-        operation: RKernelAggregationOperation;
-        alias: string;
-      }>,
-      ...Readonly<{
-        column: RKernelColumnReference;
-        operation: RKernelAggregationOperation;
-        alias: string;
-      }>[]
-    ];
+        program: ByExampleProgram;
+        warnings: readonly string[];
+        candidateCount: number;
+      }>;
   }>;
-}
-
-export interface RKernelByExampleItem {
-  readonly inputs: readonly (string | number | boolean | null)[];
-  readonly output: string | number | boolean | null;
-}
-
-export interface RKernelByExampleStep {
-  readonly id: string;
-  readonly kind: "byExample";
-  readonly params: Readonly<{
-    sourceColumns: readonly RKernelColumnReference[];
-    newColumn: string;
-    examples: readonly RKernelByExampleItem[];
-    program?: ByExampleProgram;
-    warnings?: readonly string[];
-    candidateCount?: number;
-  }>;
-}
-
-export interface RKernelRetainedByExampleStep extends RKernelByExampleStep {
-  readonly params: RKernelByExampleStep["params"] &
-    Readonly<{
-      program: ByExampleProgram;
-      warnings: readonly string[];
-      candidateCount: number;
-    }>;
-}
-
-export interface RKernelCustomCodeStep {
-  readonly id: string;
-  readonly kind: "customCode";
-  readonly params: Readonly<{
-    code: string;
-  }>;
-}
 
 /** jsonlite truncates embedded NULs and custom R code has a private transport budget. */
 export function assertRKernelCustomCodeTransportCode(code: string): void {
@@ -619,44 +252,16 @@ export function assertRKernelByExampleTransportStrings(step: RKernelByExampleSte
 }
 
 export type RKernelTransformStep =
-  | RKernelSortRowsStep
-  | RKernelFilterRowsStep
-  | RKernelDropMissingRowsStep
-  | RKernelDropDuplicatesStep
-  | RKernelGroupByStep
-  | RKernelRenameColumnStep
-  | RKernelCloneColumnStep
-  | RKernelExtractStructFieldsStep
-  | RKernelExplodeListStep
-  | RKernelConditionalColumnStep
+  | DeepReadonly<
+      Exclude<
+        TransformStep,
+        { kind: "castColumn" | "filterRows" | "conditionalColumn" | "replaceMatches" | "byExample" }
+      >
+    >
   | RKernelCastColumnStep
-  | RKernelFormulaStep
-  | RKernelTextLengthStep
-  | RKernelOneHotEncodeStep
-  | RKernelMultiLabelBinarizeStep
-  | RKernelLowerTextStep
-  | RKernelUpperTextStep
-  | RKernelCapitalizeTextStep
-  | RKernelStripTextStep
-  | RKernelSplitTextStep
-  | RKernelSplitTextColumnsStep
-  | RKernelPivotLongerStep
-  | RKernelPivotWiderStep
-  | RKernelLookupColumnsStep
-  | RKernelExtractRegexGroupStep
-  | RKernelFindReplaceStep
+  | RKernelFilterRowsStep
+  | RKernelConditionalColumnStep
   | RKernelReplaceMatchesStep
-  | RKernelFillMissingValuesStep
-  | RKernelMarkDuplicatesStep
-  | RKernelDenseRankStep
-  | RKernelMinMaxScaleStep
-  | RKernelRoundNumberStep
-  | RKernelFloorNumberStep
-  | RKernelCeilNumberStep
-  | RKernelFormatDatetimeStep
-  | RKernelDropColumnsStep
-  | RKernelSelectColumnsStep
-  | RKernelCustomCodeStep
   | RKernelByExampleStep;
 
 export interface RKernelStepPreviewResult {
@@ -1911,6 +1516,24 @@ function validateRequest(request: RKernelRequest): void {
   fail("R kernel request has an unsupported kind.");
 }
 
+function assertNoTransportNulOrSurrogate(value: unknown, label: string): void {
+  const pending: unknown[] = [value];
+  const visited = new Set<object>();
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (typeof current === "string") {
+      if (current.includes("\u0000") || hasUnpairedSurrogate(current)) {
+        fail(`${label} contains invalid characters.`);
+      }
+      continue;
+    }
+    if (current === null || typeof current !== "object" || visited.has(current)) continue;
+    visited.add(current);
+    if (Array.isArray(current)) pending.push(...current);
+    else pending.push(...Object.values(current));
+  }
+}
+
 function validateTransformStep(value: unknown): void {
   const step = exactRecord(value, ["id", "kind", "params"], "R kernel transform step");
   boundedText(step.id, "request.payload.step.id", maximumStepIdBytes, false);
@@ -1937,471 +1560,242 @@ function validateTransformStep(value: unknown): void {
     validateTransformFilterModel(params.filterModel);
     return;
   }
-  if (step.kind === "conditionalColumn") {
-    if (!isTransformStep(value)) fail("R kernel conditional-column parameters are malformed.");
-    const params = exactRecord(
-      step.params,
-      ["column", "columnType", "predicate", "newColumn", "resultType", "trueValue", "falseValue", "missingValue"],
-      "R kernel conditional-column parameters"
-    );
+  if (!isTransformStep(value)) {
+    fail("R kernel transform step has invalid fields.");
+  }
+  assertNoTransportNulOrSurrogate(value.params, "request.payload.step.params");
+  const params = value.params as Record<string, unknown>;
+  if ("column" in params && params.column !== undefined) {
     validateColumnReference(params.column, "request.payload.step.params.column");
-    if (!isRColumnType(params.columnType)) fail("R kernel conditional-column type is invalid.");
-    validatePredicate(params.predicate, "request.payload.step.params.predicate", params.columnType);
+  }
+  if ("newName" in params && params.newName !== undefined) {
+    boundedText(params.newName, "request.payload.step.params.newName", maximumVariableNameBytes, false);
+  }
+  if ("newColumn" in params && params.newColumn !== undefined) {
     boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    for (const arm of ["trueValue", "falseValue", "missingValue"] as const) {
-      if (typeof params[arm] === "string") {
-        boundedText(params[arm], `request.payload.step.params.${arm}`, R_FRAME_CONTRACT_LIMITS.textBytes, true);
+  }
+  switch (value.kind) {
+    case "conditionalColumn":
+      if (!isRColumnType(value.params.columnType)) fail("R kernel conditional-column type is invalid.");
+      validatePredicate(value.params.predicate, "request.payload.step.params.predicate", value.params.columnType);
+      for (const arm of [value.params.trueValue, value.params.falseValue, value.params.missingValue]) {
+        if (typeof arm === "string")
+          boundedText(arm, "request.payload.step.params.arm", R_FRAME_CONTRACT_LIMITS.textBytes, true);
       }
-    }
-    return;
-  }
-  if (step.kind === "dropMissingRows") {
-    const params = exactRecord(step.params, [], ["columns", "how"], "R kernel drop-missing-rows parameters");
-    if (params.columns !== undefined) {
-      validateRowReductionColumnReferences(params.columns, "drop missing rows", true);
-    }
-    if (params.how !== undefined && params.how !== "any" && params.how !== "all") {
-      fail("R kernel drop-missing-rows parameters contain an invalid mode.");
-    }
-    return;
-  }
-  if (step.kind === "fillMissingValues") {
-    const params = exactRecord(step.params, ["column", "replacement"], "R kernel fill-missing parameters");
-    const column = validateColumnReference(params.column, "request.payload.step.params.column");
-    validateFillMissingReplacement(params.replacement, column.id);
-    return;
-  }
-  if (step.kind === "formula") {
-    const params = exactRecord(
-      step.params,
-      ["leftColumn", "operator", "newColumn"],
-      ["rightColumn", "value"],
-      "R kernel formula parameters"
-    );
-    validateColumnReference(params.leftColumn, "request.payload.step.params.leftColumn");
-    if (
-      params.operator !== "add" &&
-      params.operator !== "subtract" &&
-      params.operator !== "multiply" &&
-      params.operator !== "divide" &&
-      params.operator !== "modulo" &&
-      params.operator !== "power"
-    ) {
-      fail("R kernel formula parameters contain an unsupported operator.");
-    }
-    const hasRightColumn = params.rightColumn !== undefined;
-    const hasValue = params.value !== undefined;
-    if (hasRightColumn === hasValue) {
-      fail("R kernel formula parameters require exactly one right column or numeric value.");
-    }
-    if (hasRightColumn) {
-      validateColumnReference(params.rightColumn, "request.payload.step.params.rightColumn");
-    } else if (!isFormulaLiteral(params.value)) {
-      fail("R kernel formula value must be finite or canonical integer text.");
-    }
-    boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    return;
-  }
-  if (step.kind === "oneHotEncode") {
-    const params = exactRecord(
-      step.params,
-      ["columns"],
-      ["prefixSeparator", "dropOriginal"],
-      "R kernel one-hot parameters"
-    );
-    validateRowReductionColumnReferences(params.columns, "one-hot");
-    if (params.prefixSeparator !== undefined) {
+      return;
+    case "dropMissingRows":
+      if (value.params.columns !== undefined)
+        validateRowReductionColumnReferences(value.params.columns, "drop missing rows", true);
+      return;
+    case "dropDuplicates":
+      if (value.params.columns !== undefined)
+        validateRowReductionColumnReferences(value.params.columns, "drop duplicates");
+      return;
+    case "oneHotEncode":
+      validateRowReductionColumnReferences(value.params.columns, "one-hot");
+      if (value.params.prefixSeparator !== undefined) {
+        boundedText(
+          value.params.prefixSeparator,
+          "request.payload.step.params.prefixSeparator",
+          R_FRAME_CONTRACT_LIMITS.textBytes,
+          true
+        );
+      }
+      return;
+    case "multiLabelBinarize":
       boundedText(
-        params.prefixSeparator,
-        "request.payload.step.params.prefixSeparator",
+        value.params.delimiter,
+        "request.payload.step.params.delimiter",
         R_FRAME_CONTRACT_LIMITS.textBytes,
-        true
-      );
-    }
-    if (params.dropOriginal !== undefined && typeof params.dropOriginal !== "boolean") {
-      fail("R kernel one-hot parameters contain an invalid drop-original flag.");
-    }
-    return;
-  }
-  if (step.kind === "multiLabelBinarize") {
-    const params = exactRecord(
-      step.params,
-      ["column", "delimiter"],
-      ["prefix", "dropOriginal"],
-      "R kernel multi-label parameters"
-    );
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    boundedText(params.delimiter, "request.payload.step.params.delimiter", R_FRAME_CONTRACT_LIMITS.textBytes, false);
-    if (params.prefix !== undefined) {
-      boundedText(params.prefix, "request.payload.step.params.prefix", R_FRAME_CONTRACT_LIMITS.textBytes, true);
-    }
-    if (params.dropOriginal !== undefined && typeof params.dropOriginal !== "boolean") {
-      fail("R kernel multi-label parameters contain an invalid drop-original flag.");
-    }
-    return;
-  }
-  if (step.kind === "markDuplicates") {
-    const params = exactRecord(step.params, ["columns", "newColumn"], [], "R kernel mark-duplicates parameters");
-    validateRowReductionColumnReferences(params.columns, "mark duplicates");
-    boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    return;
-  }
-  if (step.kind === "denseRank") {
-    const params = exactRecord(step.params, ["column", "direction", "newColumn"], [], "R kernel dense-rank parameters");
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    if (params.direction !== "asc" && params.direction !== "desc")
-      fail("R kernel Dense Rank direction must be asc or desc.");
-    boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    return;
-  }
-  if (
-    step.kind === "minMaxScale" ||
-    step.kind === "roundNumber" ||
-    step.kind === "floorNumber" ||
-    step.kind === "ceilNumber"
-  ) {
-    const params = exactRecord(
-      step.params,
-      ["column"],
-      step.kind === "roundNumber" ? ["decimals", "newColumn"] : ["newColumn"],
-      step.kind === "minMaxScale" ? "R kernel min-max-scale parameters" : "R kernel numeric-rounding parameters"
-    );
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    if (params.decimals !== undefined) {
-      boundedSignedInteger(params.decimals, "request.payload.step.params.decimals", 2_147_483_647);
-    }
-    if (params.newColumn !== undefined) {
-      boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    }
-    return;
-  }
-  if (step.kind === "formatDatetime") {
-    const params = exactRecord(step.params, ["column", "format"], ["newColumn"], "R kernel datetime-format parameters");
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    boundedText(params.format, "request.payload.step.params.format", R_FRAME_CONTRACT_LIMITS.textBytes, false);
-    if (params.newColumn !== undefined) {
-      boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    }
-    return;
-  }
-  if (step.kind === "dropDuplicates") {
-    const params = exactRecord(step.params, [], ["columns", "keep"], "R kernel drop-duplicates parameters");
-    if (params.columns !== undefined) {
-      validateRowReductionColumnReferences(params.columns, "drop duplicates");
-    }
-    if (params.keep !== undefined && params.keep !== "first" && params.keep !== "last" && params.keep !== "none") {
-      fail("R kernel drop-duplicates parameters contain an invalid keep mode.");
-    }
-    return;
-  }
-  if (step.kind === "groupBy") {
-    const params = exactRecord(step.params, ["keys", "aggregations"], "R kernel group-by parameters");
-    if (
-      !Array.isArray(params.keys) ||
-      params.keys.length === 0 ||
-      params.keys.length > R_FRAME_CONTRACT_LIMITS.columns
-    ) {
-      fail("R kernel group-by keys must be a bounded non-empty array.");
-    }
-    const keyIds = new Set<string>();
-    const keyNames = new Set<string>();
-    for (const [index, candidate] of params.keys.entries()) {
-      const reference = validateColumnReference(candidate, `request.payload.step.params.keys[${index}]`);
-      if (keyIds.has(reference.id)) fail("R kernel group-by keys contain a repeated identity.");
-      keyIds.add(reference.id);
-      keyNames.add(reference.name);
-    }
-    if (
-      !Array.isArray(params.aggregations) ||
-      params.aggregations.length === 0 ||
-      params.keys.length + params.aggregations.length > R_FRAME_CONTRACT_LIMITS.columns
-    ) {
-      fail("R kernel group-by aggregations exceed the output-column limit.");
-    }
-    const operations = new Set<RKernelAggregationOperation>([
-      "sum",
-      "mean",
-      "min",
-      "max",
-      "median",
-      "count",
-      "nUnique",
-      "first",
-      "last"
-    ]);
-    const aliases = new Set<string>();
-    for (const [index, candidate] of params.aggregations.entries()) {
-      const aggregation = exactRecord(
-        candidate,
-        ["column", "operation", "alias"],
-        `request.payload.step.params.aggregations[${index}]`
-      );
-      validateColumnReference(aggregation.column, `request.payload.step.params.aggregations[${index}].column`);
-      if (!operations.has(aggregation.operation as RKernelAggregationOperation)) {
-        fail("R kernel group-by aggregation contains an unsupported operation.");
-      }
-      const alias = boundedText(
-        aggregation.alias,
-        `request.payload.step.params.aggregations[${index}].alias`,
-        maximumVariableNameBytes,
         false
       );
-      if (aliases.has(alias) || keyNames.has(alias)) {
-        fail("R kernel group-by aliases must be unique and cannot duplicate a key name.");
+      if (value.params.prefix !== undefined) {
+        boundedText(value.params.prefix, "request.payload.step.params.prefix", R_FRAME_CONTRACT_LIMITS.textBytes, true);
       }
-      aliases.add(alias);
+      return;
+    case "markDuplicates":
+      validateRowReductionColumnReferences(value.params.columns, "mark duplicates");
+      return;
+    case "dropColumns":
+      validateRowReductionColumnReferences(value.params.columns, "drop");
+      return;
+    case "selectColumns":
+      validateRowReductionColumnReferences(value.params.columns, "select");
+      return;
+    case "formula":
+      validateColumnReference(value.params.leftColumn, "request.payload.step.params.leftColumn");
+      if (value.params.rightColumn !== undefined) {
+        validateColumnReference(value.params.rightColumn, "request.payload.step.params.rightColumn");
+      } else if (!isFormulaLiteral(value.params.value)) {
+        fail("R kernel formula value must be finite or canonical integer text.");
+      }
+      return;
+    case "fillMissingValues":
+      validateFillMissingReplacement(value.params.replacement, value.params.column.id);
+      return;
+    case "roundNumber":
+      if (value.params.decimals !== undefined) {
+        boundedSignedInteger(value.params.decimals, "request.payload.step.params.decimals", 2_147_483_647);
+      }
+      return;
+    case "formatDatetime":
+      boundedText(value.params.format, "request.payload.step.params.format", R_FRAME_CONTRACT_LIMITS.textBytes, false);
+      return;
+    case "groupBy": {
+      if (value.params.keys.length > R_FRAME_CONTRACT_LIMITS.columns) {
+        fail("R kernel group-by keys must be a bounded non-empty array.");
+      }
+      const keyIds = new Set<string>();
+      const keyNames = new Set<string>();
+      for (const [index, candidate] of value.params.keys.entries()) {
+        const reference = validateColumnReference(candidate, `request.payload.step.params.keys[${index}]`);
+        if (keyIds.has(reference.id)) fail("R kernel group-by keys contain a repeated identity.");
+        keyIds.add(reference.id);
+        keyNames.add(reference.name);
+      }
+      if (value.params.keys.length + value.params.aggregations.length > R_FRAME_CONTRACT_LIMITS.columns) {
+        fail("R kernel group-by aggregations exceed the output-column limit.");
+      }
+      const aliases = new Set<string>();
+      for (const [index, aggregation] of value.params.aggregations.entries()) {
+        validateColumnReference(aggregation.column, `request.payload.step.params.aggregations[${index}].column`);
+        const alias = boundedText(
+          aggregation.alias,
+          `request.payload.step.params.aggregations[${index}].alias`,
+          maximumVariableNameBytes,
+          false
+        );
+        if (aliases.has(alias) || keyNames.has(alias)) {
+          fail("R kernel group-by aliases must be unique and cannot duplicate a key name.");
+        }
+        aliases.add(alias);
+      }
+      return;
     }
-    return;
-  }
-  if (step.kind === "extractStructFields" || step.kind === "explodeList") {
-    if (!isTransformStep(step)) fail("R kernel nested operation parameters are malformed.");
-    const params = exactRecord(
-      step.params,
-      step.kind === "explodeList" ? ["column"] : ["column", "fields"],
-      "R kernel nested parameters"
-    );
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    if (step.kind === "extractStructFields") {
-      for (const field of step.params.fields) {
+    case "extractStructFields":
+      for (const field of value.params.fields) {
         boundedText(field.field, "extracted field", maximumVariableNameBytes, false);
         boundedText(field.newColumn, "extracted column", maximumVariableNameBytes, false);
       }
-    }
-    return;
-  }
-  if (step.kind === "renameColumn" || step.kind === "cloneColumn") {
-    const operation = step.kind === "renameColumn" ? "rename" : "clone";
-    const params = exactRecord(step.params, ["column", "newName"], `R kernel ${operation} parameters`);
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    boundedText(params.newName, "request.payload.step.params.newName", maximumVariableNameBytes, false);
-    return;
-  }
-  if (step.kind === "textLength") {
-    const params = exactRecord(step.params, ["column", "newColumn"], "R kernel text-length parameters");
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    return;
-  }
-  if (step.kind === "lowerText" || step.kind === "upperText" || step.kind === "capitalizeText") {
-    const operation = step.kind === "lowerText" ? "lowercase" : step.kind === "upperText" ? "uppercase" : "capitalize";
-    const params = exactRecord(step.params, ["column"], ["newColumn"], `R kernel ${operation} parameters`);
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    if (params.newColumn !== undefined) {
-      boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    }
-    return;
-  }
-  if (step.kind === "stripText") {
-    const params = exactRecord(step.params, ["column"], ["characters", "newColumn"], "R kernel strip-text parameters");
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    if (params.characters !== undefined && params.characters !== null) {
+      return;
+    case "stripText":
+      if (value.params.characters !== undefined && value.params.characters !== null) {
+        boundedText(
+          value.params.characters,
+          "request.payload.step.params.characters",
+          R_FRAME_CONTRACT_LIMITS.textBytes,
+          false
+        );
+      }
+      return;
+    case "splitText":
       boundedText(
-        params.characters,
-        "request.payload.step.params.characters",
+        value.params.delimiter,
+        "request.payload.step.params.delimiter",
         R_FRAME_CONTRACT_LIMITS.textBytes,
         false
       );
-    }
-    if (params.newColumn !== undefined) {
-      boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    }
-    return;
-  }
-  if (step.kind === "splitText") {
-    const params = exactRecord(
-      step.params,
-      ["column", "delimiter", "index", "newColumn"],
-      "R kernel split-text parameters"
-    );
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    boundedText(params.delimiter, "request.payload.step.params.delimiter", R_FRAME_CONTRACT_LIMITS.textBytes, false);
-    boundedInteger(params.index, "request.payload.step.params.index", 2_147_483_647);
-    boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    return;
-  }
-  if (step.kind === "splitTextColumns") {
-    const params = exactRecord(
-      step.params,
-      ["column", "delimiter", "newColumns"],
-      "R kernel split-text-columns parameters"
-    );
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    boundedText(params.delimiter, "request.payload.step.params.delimiter", R_FRAME_CONTRACT_LIMITS.textBytes, false);
-    if (
-      !Array.isArray(params.newColumns) ||
-      params.newColumns.length < 2 ||
-      params.newColumns.length > 64 ||
-      params.newColumns.some((name) => typeof name !== "string") ||
-      new Set(params.newColumns).size !== params.newColumns.length
-    ) {
-      fail("R kernel split-text-columns parameters require 2 to 64 unique output names.");
-    }
-    params.newColumns.forEach((name, index) =>
-      boundedText(name, `request.payload.step.params.newColumns[${index}]`, maximumVariableNameBytes, false)
-    );
-    return;
-  }
-  if (step.kind === "pivotLonger") {
-    const params = exactRecord(
-      step.params,
-      ["columns", "labelColumn", "valueColumn"],
-      "R kernel pivot-longer parameters"
-    );
-    if (!Array.isArray(params.columns) || params.columns.length < 2 || params.columns.length > 64) {
-      fail("R kernel pivot-longer parameters require 2 to 64 columns.");
-    }
-    params.columns.forEach((column, index) =>
-      validateColumnReference(column, `request.payload.step.params.columns[${index}]`)
-    );
-    boundedText(params.labelColumn, "request.payload.step.params.labelColumn", maximumVariableNameBytes, false);
-    boundedText(params.valueColumn, "request.payload.step.params.valueColumn", maximumVariableNameBytes, false);
-    return;
-  }
-  if (step.kind === "pivotWider") {
-    const params = exactRecord(step.params, ["namesFrom", "valuesFrom", "outputs"], "R kernel pivot-wider parameters");
-    validateColumnReference(params.namesFrom, "request.payload.step.params.namesFrom");
-    validateColumnReference(params.valuesFrom, "request.payload.step.params.valuesFrom");
-    if (!Array.isArray(params.outputs) || params.outputs.length < 2 || params.outputs.length > 64) {
-      fail("R kernel pivot-wider parameters require 2 to 64 outputs.");
-    }
-    params.outputs.forEach((value, index) => {
-      const output = exactRecord(value, ["key", "name"], `request.payload.step.params.outputs[${index}]`);
-      validatePivotWiderKey(output.key, `request.payload.step.params.outputs[${index}].key`);
-      boundedText(output.name, `request.payload.step.params.outputs[${index}].name`, maximumVariableNameBytes, false);
-    });
-    return;
-  }
-  if (step.kind === "lookupColumns") {
-    const params = exactRecord(step.params, ["file", "keys", "columns"], "R kernel lookup parameters");
-    if (!isLookupFile(params.file)) fail("request.payload.step.params.file must be an absolute lookup file path.");
-    if (!Array.isArray(params.keys) || params.keys.length < 1 || params.keys.length > MAX_LOOKUP_KEYS) {
-      fail(`R kernel lookup parameters require 1 to ${MAX_LOOKUP_KEYS} keys.`);
-    }
-    params.keys.forEach((value, index) => {
-      const key = exactRecord(value, ["column", "lookupColumn"], `request.payload.step.params.keys[${index}]`);
-      validateColumnReference(key.column, `request.payload.step.params.keys[${index}].column`);
+      boundedInteger(value.params.index, "request.payload.step.params.index", 2_147_483_647);
+      return;
+    case "splitTextColumns":
       boundedText(
-        key.lookupColumn,
-        `request.payload.step.params.keys[${index}].lookupColumn`,
-        maximumVariableNameBytes,
+        value.params.delimiter,
+        "request.payload.step.params.delimiter",
+        R_FRAME_CONTRACT_LIMITS.textBytes,
         false
       );
-    });
-    if (!Array.isArray(params.columns) || params.columns.length < 1 || params.columns.length > MAX_LOOKUP_OUTPUTS) {
-      fail(`R kernel lookup parameters require 1 to ${MAX_LOOKUP_OUTPUTS} columns.`);
-    }
-    params.columns.forEach((value, index) => {
-      const column = exactRecord(value, ["lookupColumn", "newColumn"], `request.payload.step.params.columns[${index}]`);
-      boundedText(
-        column.lookupColumn,
-        `request.payload.step.params.columns[${index}].lookupColumn`,
-        maximumVariableNameBytes,
-        false
+      value.params.newColumns.forEach((name, index) =>
+        boundedText(name, `request.payload.step.params.newColumns[${index}]`, maximumVariableNameBytes, false)
       );
-      boundedText(
-        column.newColumn,
-        `request.payload.step.params.columns[${index}].newColumn`,
-        maximumVariableNameBytes,
-        false
+      return;
+    case "pivotLonger":
+      value.params.columns.forEach((column, index) =>
+        validateColumnReference(column, `request.payload.step.params.columns[${index}]`)
       );
-    });
-    return;
+      boundedText(value.params.labelColumn, "request.payload.step.params.labelColumn", maximumVariableNameBytes, false);
+      boundedText(value.params.valueColumn, "request.payload.step.params.valueColumn", maximumVariableNameBytes, false);
+      return;
+    case "pivotWider":
+      validateColumnReference(value.params.namesFrom, "request.payload.step.params.namesFrom");
+      validateColumnReference(value.params.valuesFrom, "request.payload.step.params.valuesFrom");
+      value.params.outputs.forEach((output, index) => {
+        validatePivotWiderKey(output.key, `request.payload.step.params.outputs[${index}].key`);
+        boundedText(output.name, `request.payload.step.params.outputs[${index}].name`, maximumVariableNameBytes, false);
+      });
+      return;
+    case "lookupColumns":
+      if (value.params.keys.length > MAX_LOOKUP_KEYS) {
+        fail(`R kernel lookup parameters require 1 to ${MAX_LOOKUP_KEYS} keys.`);
+      }
+      value.params.keys.forEach((key, index) => {
+        validateColumnReference(key.column, `request.payload.step.params.keys[${index}].column`);
+        boundedText(
+          key.lookupColumn,
+          `request.payload.step.params.keys[${index}].lookupColumn`,
+          maximumVariableNameBytes,
+          false
+        );
+      });
+      if (value.params.columns.length > MAX_LOOKUP_OUTPUTS) {
+        fail(`R kernel lookup parameters require 1 to ${MAX_LOOKUP_OUTPUTS} columns.`);
+      }
+      value.params.columns.forEach((column, index) => {
+        boundedText(
+          column.lookupColumn,
+          `request.payload.step.params.columns[${index}].lookupColumn`,
+          maximumVariableNameBytes,
+          false
+        );
+        boundedText(
+          column.newColumn,
+          `request.payload.step.params.columns[${index}].newColumn`,
+          maximumVariableNameBytes,
+          false
+        );
+      });
+      return;
+    case "extractRegexGroup": {
+      const pattern = boundedText(value.params.pattern, "request.payload.step.params.pattern", 16_384, false);
+      const group = boundedInteger(value.params.group, "request.payload.step.params.group", 9);
+      portableRegexContract(pattern, group);
+      validatePortableRegexOutputName(value.params.newColumn);
+      return;
+    }
+    case "findReplace":
+      boundedText(value.params.find, "request.payload.step.params.find", R_FRAME_CONTRACT_LIMITS.textBytes, true);
+      boundedText(
+        value.params.replacement,
+        "request.payload.step.params.replacement",
+        R_FRAME_CONTRACT_LIMITS.textBytes,
+        true
+      );
+      return;
+    case "replaceMatches":
+      validateRowReductionColumnReferences(value.params.columns, "Replace");
+      boundedText(value.params.find, "request.payload.step.params.find", 4096, false);
+      boundedText(value.params.replacement, "request.payload.step.params.replacement", 4096, true);
+      if (value.params.spelling !== "portable" && value.params.spelling !== "r") {
+        fail("R kernel Replace parameters must match portable or R display text.");
+      }
+      if (value.params.row !== undefined) {
+        boundedInteger(value.params.row, "request.payload.step.params.row", R_FRAME_CONTRACT_LIMITS.rows - 1);
+      }
+      return;
+    case "castColumn":
+      if (
+        value.params.dtype !== "string" &&
+        value.params.dtype !== "integer" &&
+        value.params.dtype !== "float" &&
+        value.params.dtype !== "boolean" &&
+        value.params.dtype !== "date" &&
+        value.params.dtype !== "datetime"
+      ) {
+        fail("R kernel cast parameters contain an unsupported target type.");
+      }
+      return;
+    default:
+      return;
   }
-  if (step.kind === "extractRegexGroup") {
-    const params = exactRecord(
-      step.params,
-      ["column", "pattern", "group", "newColumn"],
-      "R kernel regex-extraction parameters"
-    );
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    const pattern = boundedText(params.pattern, "request.payload.step.params.pattern", 16_384, false);
-    const group = boundedInteger(params.group, "request.payload.step.params.group", 9);
-    portableRegexContract(pattern, group);
-    boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    validatePortableRegexOutputName(params.newColumn as string);
-    return;
-  }
-  if (step.kind === "findReplace") {
-    const params = exactRecord(
-      step.params,
-      ["column", "find", "replacement"],
-      ["regex", "newColumn"],
-      "R kernel find-and-replace parameters"
-    );
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    boundedText(params.find, "request.payload.step.params.find", R_FRAME_CONTRACT_LIMITS.textBytes, true);
-    boundedText(params.replacement, "request.payload.step.params.replacement", R_FRAME_CONTRACT_LIMITS.textBytes, true);
-    if (params.regex !== undefined && typeof params.regex !== "boolean") {
-      fail("R kernel find-and-replace parameters contain an invalid regex flag.");
-    }
-    if (params.newColumn !== undefined) {
-      boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
-    }
-    return;
-  }
-  if (step.kind === "replaceMatches") {
-    const params = exactRecord(
-      step.params,
-      ["columns", "find", "replacement", "matchCase", "wholeCell", "spelling"],
-      ["row"],
-      "R kernel Replace parameters"
-    );
-    validateRowReductionColumnReferences(params.columns, "Replace");
-    for (const [field, minimum] of [
-      ["find", 1],
-      ["replacement", 0]
-    ] as const) {
-      const text = boundedText(params[field], `request.payload.step.params.${field}`, 4096, minimum === 0);
-      if ([...text].length > 1024) fail(`R kernel Replace ${field} must contain at most 1,024 characters.`);
-    }
-    if (typeof params.matchCase !== "boolean" || typeof params.wholeCell !== "boolean") {
-      fail("R kernel Replace parameters contain an invalid flag.");
-    }
-    if (params.spelling !== "portable" && params.spelling !== "r") {
-      fail("R kernel Replace parameters must match portable or R display text.");
-    }
-    if (params.row !== undefined) {
-      boundedInteger(params.row, "request.payload.step.params.row", R_FRAME_CONTRACT_LIMITS.rows - 1);
-      if ((params.columns as readonly unknown[]).length !== 1)
-        fail("R kernel Replace of one cell requires one column.");
-    }
-    return;
-  }
-  if (step.kind === "castColumn") {
-    const params = exactRecord(step.params, ["column", "dtype"], ["inputFormat"], "R kernel cast parameters");
-    validateColumnReference(params.column, "request.payload.step.params.column");
-    if (
-      params.dtype !== "string" &&
-      params.dtype !== "integer" &&
-      params.dtype !== "float" &&
-      params.dtype !== "boolean" &&
-      params.dtype !== "date" &&
-      params.dtype !== "datetime"
-    ) {
-      fail("R kernel cast parameters contain an unsupported target type.");
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(params, "inputFormat") &&
-      (params.dtype !== "datetime" ||
-        (params.inputFormat !== "DD/MM/YYYY" &&
-          params.inputFormat !== "MM/DD/YYYY" &&
-          params.inputFormat !== "YYYY-MM-DD"))
-    ) {
-      fail("R kernel cast parameters require a supported input date format and a datetime target.");
-    }
-    return;
-  }
-  if (step.kind === "dropColumns") {
-    const params = exactRecord(step.params, ["columns"], "R kernel drop parameters");
-    validateRowReductionColumnReferences(params.columns, "drop");
-    return;
-  }
-  if (step.kind === "selectColumns") {
-    const params = exactRecord(step.params, ["columns"], "R kernel select parameters");
-    validateRowReductionColumnReferences(params.columns, "select");
-    return;
-  }
-  fail("R kernel transform step has an unsupported operation.");
 }
 
 function decodeRetainedByExampleStep(value: unknown, requested: RKernelByExampleStep): RKernelRetainedByExampleStep {
@@ -2439,45 +1833,17 @@ function decodeRetainedByExampleStep(value: unknown, requested: RKernelByExample
   return value as RKernelRetainedByExampleStep;
 }
 
-function validateFillMissingReplacement(value: unknown, targetColumnId: string): void {
-  const replacement = exactRecord(
-    value,
-    ["kind"],
-    ["value", "columns", "direction", "orderBy", "maxGap", "statistic", "keys", "coordinate"],
-    "R kernel fill-missing replacement"
-  );
-  if (replacement.kind === "mean" || replacement.kind === "median" || replacement.kind === "mostFrequent") {
-    if (
-      replacement.value !== undefined ||
-      replacement.columns !== undefined ||
-      replacement.direction !== undefined ||
-      replacement.orderBy !== undefined ||
-      replacement.maxGap !== undefined ||
-      replacement.statistic !== undefined ||
-      replacement.keys !== undefined ||
-      replacement.coordinate !== undefined
-    ) {
-      fail("A calculated replacement may not contain a value or fallback columns.");
-    }
+function validateFillMissingReplacement(replacement: FillMissingReplacement, targetColumnId: string): void {
+  if (
+    replacement.kind === "mean" ||
+    replacement.kind === "median" ||
+    replacement.kind === "mostFrequent" ||
+    replacement.kind === "boolean"
+  ) {
     return;
   }
   if (replacement.kind === "fallbackColumns") {
-    if (
-      replacement.value !== undefined ||
-      replacement.direction !== undefined ||
-      replacement.orderBy !== undefined ||
-      replacement.maxGap !== undefined ||
-      replacement.statistic !== undefined ||
-      replacement.keys !== undefined ||
-      replacement.coordinate !== undefined
-    ) {
-      fail("A fallback-column replacement may not contain a value.");
-    }
-    if (
-      !Array.isArray(replacement.columns) ||
-      replacement.columns.length === 0 ||
-      replacement.columns.length > maximumFillFallbackColumns
-    ) {
+    if (replacement.columns.length > maximumFillFallbackColumns) {
       fail("R kernel fallback columns must be a bounded non-empty array.");
     }
     const seen = new Set<string>();
@@ -2490,23 +1856,9 @@ function validateFillMissingReplacement(value: unknown, targetColumnId: string):
     return;
   }
   if (replacement.kind === "directional") {
-    if (
-      replacement.value !== undefined ||
-      replacement.columns !== undefined ||
-      replacement.statistic !== undefined ||
-      replacement.keys !== undefined ||
-      replacement.coordinate !== undefined
-    ) {
-      fail("A directional replacement may not contain a value or fallback columns.");
-    }
-    if (replacement.direction !== "forward" && replacement.direction !== "backward") {
-      fail("A directional replacement must specify forward or backward.");
-    }
     validateSorts(replacement.orderBy, "request.payload.step.params.replacement.orderBy", false);
-    for (const rule of replacement.orderBy as readonly RKernelSortRule[]) {
-      if (rule.column.id === targetColumnId) {
-        fail("The fill target cannot also be a directional ordering column.");
-      }
+    for (const rule of replacement.orderBy) {
+      if (rule.column.id === targetColumnId) fail("The fill target cannot also be a directional ordering column.");
     }
     if (replacement.maxGap !== undefined) {
       if (
@@ -2522,28 +1874,7 @@ function validateFillMissingReplacement(value: unknown, targetColumnId: string):
     return;
   }
   if (replacement.kind === "groupedStatistic") {
-    if (
-      replacement.value !== undefined ||
-      replacement.columns !== undefined ||
-      replacement.direction !== undefined ||
-      replacement.orderBy !== undefined ||
-      replacement.maxGap !== undefined ||
-      replacement.coordinate !== undefined
-    ) {
-      fail("A grouped-statistic replacement may contain only a statistic and grouping columns.");
-    }
-    if (
-      replacement.statistic !== "median" &&
-      replacement.statistic !== "mean" &&
-      replacement.statistic !== "mostFrequent"
-    ) {
-      fail("A grouped-statistic replacement contains an unsupported statistic.");
-    }
-    if (
-      !Array.isArray(replacement.keys) ||
-      replacement.keys.length === 0 ||
-      replacement.keys.length > R_FRAME_CONTRACT_LIMITS.columns
-    ) {
+    if (replacement.keys.length > R_FRAME_CONTRACT_LIMITS.columns) {
       fail("R kernel grouping columns must be a bounded non-empty array.");
     }
     const seen = new Set<string>();
@@ -2556,23 +1887,11 @@ function validateFillMissingReplacement(value: unknown, targetColumnId: string):
     return;
   }
   if (replacement.kind === "linearInterpolation") {
-    if (
-      replacement.value !== undefined ||
-      replacement.columns !== undefined ||
-      replacement.direction !== undefined ||
-      replacement.orderBy !== undefined ||
-      replacement.statistic !== undefined ||
-      replacement.keys !== undefined
-    ) {
-      fail("Linear interpolation may contain only one coordinate column and an optional maximum gap.");
-    }
     const coordinate = validateColumnReference(
       replacement.coordinate,
       "request.payload.step.params.replacement.coordinate"
     );
-    if (coordinate.id === targetColumnId) {
-      fail("The fill target cannot also be the interpolation coordinate.");
-    }
+    if (coordinate.id === targetColumnId) fail("The fill target cannot also be the interpolation coordinate.");
     if (replacement.maxGap !== undefined) {
       if (
         boundedInteger(
@@ -2586,32 +1905,6 @@ function validateFillMissingReplacement(value: unknown, targetColumnId: string):
     }
     return;
   }
-  if (
-    replacement.value === undefined ||
-    replacement.columns !== undefined ||
-    replacement.direction !== undefined ||
-    replacement.orderBy !== undefined ||
-    replacement.maxGap !== undefined ||
-    replacement.statistic !== undefined ||
-    replacement.keys !== undefined ||
-    replacement.coordinate !== undefined
-  ) {
-    fail("A typed fill-missing replacement requires a value and may not contain fallback columns.");
-  }
-  if (replacement.kind === "boolean") {
-    if (typeof replacement.value !== "boolean") fail("A boolean replacement must be true or false.");
-    return;
-  }
-  if (
-    replacement.kind !== "string" &&
-    replacement.kind !== "integer" &&
-    replacement.kind !== "float" &&
-    replacement.kind !== "decimal" &&
-    replacement.kind !== "date" &&
-    replacement.kind !== "datetime"
-  ) {
-    fail("R kernel fill-missing replacement has an unsupported kind.");
-  }
   const maximumBytes =
     replacement.kind === "string"
       ? R_FRAME_CONTRACT_LIMITS.textBytes
@@ -2622,27 +1915,12 @@ function validateFillMissingReplacement(value: unknown, targetColumnId: string):
           : replacement.kind === "decimal"
             ? 128
             : 10;
-  const text = boundedText(
+  boundedText(
     replacement.value,
     "request.payload.step.params.replacement.value",
     maximumBytes,
     replacement.kind === "string"
   );
-  if (replacement.kind === "integer" && !/^-?(?:0|[1-9][0-9]*)$/u.test(text)) {
-    fail("An integer replacement must be canonical decimal text.");
-  }
-  if (
-    (replacement.kind === "float" || replacement.kind === "decimal") &&
-    !/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/u.test(text)
-  ) {
-    fail("A numeric replacement must be canonical decimal text.");
-  }
-  if (replacement.kind === "date" && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(text)) {
-    fail("A date replacement must use YYYY-MM-DD.");
-  }
-  if (replacement.kind === "datetime" && text.length < 16) {
-    fail("A datetime replacement is too short.");
-  }
 }
 
 function validateRowReductionColumnReferences(value: unknown, operation: string, allowEmpty = false): void {
