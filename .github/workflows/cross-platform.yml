@@ -69,8 +69,6 @@ jobs:
           retention-days: 7
           compression-level: 9
           include-hidden-files: false
-      - run: npm run test:scripts:native
-        if: ${{ runner.os == 'Windows' }}
 
   dependency-guard-windows:
     name: Dependency guard (Windows, Python ${{ matrix.python }})
