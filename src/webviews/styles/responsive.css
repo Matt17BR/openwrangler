@@ -71,6 +71,10 @@
     grid-template-rows: minmax(0, 1fr) minmax(180px, 40vh);
   }
 
+  .layout.sidePanelOpen .dataGridViewport {
+    min-height: auto;
+  }
+
   .schemaRail {
     border-bottom: 1px solid var(--vscode-panel-border);
     border-right: 0;

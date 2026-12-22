@@ -22,6 +22,7 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 - Fixed file-export overwrite protection on Windows with Python 3.14, where 64-bit NTFS volume serial numbers in `os.stat().st_dev` differed from Node.js 32-bit device IDs.
 - Fixed standalone Windows dependency-guard execution when `dependency_guard.py` runs outside the `openwrangler_runtime` package import context.
+- Fixed the Column profiles and filters drawer being covered by the grid in narrow, short editor panes.
 
 ## [2.7.0] - 2026-12-14
 
