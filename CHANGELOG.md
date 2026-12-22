@@ -4,6 +4,8 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-22
+
 ### Added
 
 - Redesigned workbench UI: collapsible Schema Rail with instant column search, type badges, completeness bars, and draft column indicator (`+NEW`); inline column completeness bars; fitted density curves on numeric histograms; vertical resize handle in categorical header profiles expanding top values from 2 to 5 rows; subtle inline value bars for selected numeric columns; actionable **Column profiles** inspector with **Linear** and **Log** scale toggles, median and mean reference markers, and one-click **Quick transforms**; and a **Floating Draft Action Dock** (`Apply step`, `Discard`).
