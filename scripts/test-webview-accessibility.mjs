@@ -2732,6 +2732,50 @@ async function verifyFilterKeyboardWorkflow(browser) {
     }
   }
 
+  const narrowDrawerFit = await page.evaluate(() => {
+    const gridShell = document.querySelector(".gridShell");
+    const sidebar = document.querySelector(".sidebar");
+    const scroller = document.querySelector('[data-testid="data-grid-scroller"]');
+    const statusBar = document.querySelector(".gridStatusBar");
+    const close = document.querySelector('#openwrangler-insights-panel button[aria-label="Close panel"]');
+    if (!gridShell || !sidebar || !scroller || !statusBar || !close) {
+      throw new Error("The narrow filter drawer omitted its grid, status bar, or Close panel control.");
+    }
+    const gridBounds = gridShell.getBoundingClientRect();
+    const sidebarBounds = sidebar.getBoundingClientRect();
+    const scrollerBounds = scroller.getBoundingClientRect();
+    const statusBounds = statusBar.getBoundingClientRect();
+    close.scrollIntoView({ block: "nearest" });
+    const closeBounds = close.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      closeBounds.left + closeBounds.width / 2,
+      closeBounds.top + closeBounds.height / 2
+    );
+    const overlapWidth =
+      Math.min(sidebarBounds.right, gridBounds.right) - Math.max(sidebarBounds.left, gridBounds.left);
+    const overlapHeight =
+      Math.min(sidebarBounds.bottom, gridBounds.bottom) - Math.max(sidebarBounds.top, gridBounds.top);
+    return {
+      gridBottom: gridBounds.bottom,
+      sidebarTop: sidebarBounds.top,
+      scrollerBottom: scrollerBounds.bottom,
+      statusTop: statusBounds.top,
+      panelOverlapsGrid: overlapWidth > 1 && overlapHeight > 1,
+      scrollerOverlapsStatus: scrollerBounds.bottom > statusBounds.top + 1,
+      closeUnobscured: hit === close || close.contains(hit)
+    };
+  });
+  if (
+    narrowDrawerFit.gridBottom > narrowDrawerFit.sidebarTop + 1 ||
+    narrowDrawerFit.scrollerOverlapsStatus ||
+    narrowDrawerFit.panelOverlapsGrid ||
+    !narrowDrawerFit.closeUnobscured
+  ) {
+    throw new Error(
+      `The narrow stacked filter drawer overlapped the grid or obscured its close control: ${JSON.stringify(narrowDrawerFit)}.`
+    );
+  }
+
   await page.bringToFront();
   await page.waitForFunction(() => document.hasFocus());
   const close = page.getByRole("button", { name: "Close panel" });
