@@ -20,6 +20,7 @@ import type {
 import { isDuckDBTableSource, isRLibrary, isSessionBoundRequest } from "../shared/protocol";
 import type { FileEngine } from "../shared/operations";
 import { sessionModeAction } from "../shared/sessionMode";
+import { decodeRecipePlan, isRecipeBackend, type RecipePlan } from "../shared/recipes";
 import type { GridViewState } from "../shared/viewState";
 import {
   type BridgeRequestOptions,
@@ -176,6 +177,9 @@ export class SessionCoordinator implements vscode.Disposable {
         return response;
       },
       captureActiveFilePlan: (chooseColumnMapping) => this.captureActiveFilePlan(chooseColumnMapping),
+      captureActiveRecipe: () => this.captureActiveRecipe(),
+      createRecipePlan: (recipe, source, chooseColumnMapping) =>
+        this.createRecipePlan(delegate, recipe, source, chooseColumnMapping),
       prepareFileAutoFallback: (source, options) =>
         delegate.prepareFileAutoFallback?.(source, options) ?? Promise.resolve(undefined),
       discoverDuckDBTables: (source, options) =>
@@ -269,20 +273,7 @@ export class SessionCoordinator implements vscode.Disposable {
         true
       );
     const { delegate, runtimeId, runtimeRevision, publicRevision, openRequest, sourceSchema } = session;
-    const ready = (): boolean => {
-      const state = session.scheduler.snapshot();
-      return (
-        !session.closing &&
-        !session.reconfiguring &&
-        !session.reconnecting &&
-        !session.recoveryRequired &&
-        !session.runtimeSettlementBarrier &&
-        !session.liveReconnectRequired &&
-        !state.activeForegroundOperation &&
-        state.interactiveQueueLength === 0 &&
-        !state.terminalOperation
-      );
-    };
+    const ready = (): boolean => this.sessionReadyForReuse(session);
     if (!ready())
       return protocolError(
         "file_plan_busy",
@@ -341,6 +332,129 @@ export class SessionCoordinator implements vscode.Disposable {
         return this.createBridge(targetDelegate ?? delegate, undefined, undefined, plan);
       }
     };
+  }
+
+  private captureActiveRecipe(): RecipePlan | ErrorResponse {
+    const session = this.activeSessionId ? this.sessions.get(this.activeSessionId) : undefined;
+    if (!session || !this.isLiveSession(session))
+      return protocolError(
+        "recipe_unavailable",
+        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code and notebook plans are not supported.",
+        true
+      );
+    const backend = session.metadata.backend;
+    const sourceSchema = session.sourceSchema;
+    if (
+      session.openRequest.source.kind !== "file" ||
+      !isRecipeBackend(backend) ||
+      session.metadata.mode !== "editing" ||
+      !session.metadata.capabilities.editable ||
+      session.metadata.steps.length === 0 ||
+      session.metadata.draftStep ||
+      session.metadata.steps.some((step) => step.kind === "customCode") ||
+      !sourceSchema
+    )
+      return protocolError(
+        "recipe_unavailable",
+        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code and notebook plans are not supported.",
+        true
+      );
+    if (session.copiedPlanPending)
+      return protocolError("recipe_unavailable", "Keep the copied plan before saving it as a recipe.", true);
+    if (!vscode.workspace.isTrusted)
+      return protocolError(
+        "workspace_untrusted",
+        "Trust this workspace before saving a cleaning plan as a recipe.",
+        true
+      );
+    const names = sourceSchema.map((column) => column.name);
+    if (names.some((name) => name.length === 0) || new Set(names).size !== names.length)
+      return protocolError(
+        "recipe_ambiguous_schema",
+        "A saved recipe requires unique, non-empty source column names.",
+        true
+      );
+    if (!this.sessionReadyForReuse(session))
+      return protocolError(
+        "file_plan_busy",
+        "Wait for the current file operation to finish, then save its plan as a recipe.",
+        true
+      );
+    return {
+      backend,
+      ...(backend === "r" ? { rLibrary: session.metadata.rLibrary ?? "base" } : {}),
+      sourceSchema: structuredClone(sourceSchema),
+      steps: structuredClone([...session.metadata.steps])
+    };
+  }
+
+  private createRecipePlan(
+    baseDelegate: OpenWranglerBridge,
+    recipe: RecipePlan,
+    source: SessionSource,
+    chooseColumnMapping: FilePlanColumnMappingChooser
+  ): FilePlanOpenContext | ErrorResponse {
+    if (source.kind !== "file")
+      return protocolError("invalid_recipe_target", "Saved recipes can only be applied to data files.", true);
+    if (!vscode.workspace.isTrusted)
+      return protocolError("workspace_untrusted", "Trust this workspace before applying a saved recipe.", true);
+    const decoded = decodeRecipePlan(recipe);
+    if (!decoded)
+      return protocolError(
+        "invalid_recipe",
+        "This saved recipe is not valid. Delete it and save the plan again.",
+        true
+      );
+    const backend = decoded.backend;
+    let target: SessionSource | undefined;
+    const plan: InitialFilePlan = {
+      backend,
+      ...(backend === "r" ? { rLibrary: decoded.rLibrary ?? "base" } : {}),
+      importOptions: structuredClone(source.importOptions),
+      sourceSchema: structuredClone(decoded.sourceSchema),
+      steps: structuredClone(decoded.steps),
+      chooseColumnMapping,
+      isCurrent: () => vscode.workspace.isTrusted,
+      assertTargetAvailable: async (selectedSource, protection) => {
+        if (target && !isDeepStrictEqual(target, selectedSource)) throw new Error("The selected target changed.");
+        target ??= structuredClone(selectedSource);
+        for (const other of this.sessions.values()) {
+          if (other.openRequest.source.kind !== "file") continue;
+          const otherProtection = await captureExportSourceProtection(
+            sessionSourceFileUris(other.openRequest.source),
+            other.sourceProtection
+          );
+          assertSeparateSessionSource(protection, otherProtection);
+        }
+      }
+    };
+    return {
+      backend,
+      ...(backend === "r" ? { rLibrary: plan.rLibrary } : {}),
+      importOptions: structuredClone(plan.importOptions),
+      isCurrent: plan.isCurrent,
+      createBridge: (targetDelegate) => {
+        if (!plan.isCurrent()) throw new Error("Trust this workspace before applying a saved recipe.");
+        if (backend === "r" ? !targetDelegate : targetDelegate !== undefined)
+          throw new Error("The copied plan requires its own matching target runtime.");
+        return this.createBridge(targetDelegate ?? baseDelegate, undefined, undefined, plan);
+      }
+    };
+  }
+
+  private sessionReadyForReuse(session: CoordinatedSession): boolean {
+    const state = session.scheduler.snapshot();
+    return (
+      !session.closing &&
+      !session.reconfiguring &&
+      !session.reconnecting &&
+      !session.recoveryRequired &&
+      !session.runtimeSettlementBarrier &&
+      !session.liveReconnectRequired &&
+      !state.activeForegroundOperation &&
+      state.interactiveQueueLength === 0 &&
+      !state.terminalOperation
+    );
   }
 
   private reportDiagnostic(delegate: OpenWranglerBridge, message: string): void {
