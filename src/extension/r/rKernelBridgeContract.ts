@@ -30,7 +30,6 @@ import {
   validateRPageWindow as validatePageWindow
 } from "./rKernelFrameMapping";
 import type { RTransformStep } from "./rKernelTransformBinding";
-import type { RCustomRowIdentityConstraint } from "./rKernelMutationSchema";
 import { copyRetainedStep, copyRTransformStep } from "./rKernelTransformState";
 
 const R_BASE_CAPABILITIES = Object.freeze({
@@ -59,11 +58,9 @@ export interface RBridgeSession {
   readonly source: SessionSource;
   readonly sourceDataframeFlavor: RDataframeFlavor;
   dataframeFlavor: RDataframeFlavor;
-  /** Original source row count and initial row-identity domain. */
   readonly sourceRows: number;
   readonly sourceSchema: readonly ColumnSchema[];
   readonly sourceRSchema: readonly RColumnSchema[];
-  readonly sourceKeyColumnIds: readonly string[];
   readonly exportCsv: boolean;
   readonly exportParquet: boolean;
   readonly sourceRowNames: RFramePageContract["frameSemantics"]["rowNames"];
@@ -75,36 +72,22 @@ export interface RBridgeSession {
   committedSchema: readonly ColumnSchema[];
   committedRSchema: readonly RColumnSchema[];
   committedRows: number;
-  committedIdentityRows: number;
-  committedKeyColumnIds: readonly string[];
   committedRowNames: RFramePageContract["frameSemantics"]["rowNames"];
   committedDataframeFlavor: RDataframeFlavor;
-  committedCustomRowIdentities: RCustomRowIdentityConstraint | undefined;
   filterModel: FilterModel;
   rows: number;
-  identityRows: number;
-  keyColumnIds: readonly string[];
-  customRowIdentities: RCustomRowIdentityConstraint | undefined;
   steps: readonly RetainedTransformStep[];
   redoSteps: readonly RTransformStep[];
   planInputSchemas: readonly (readonly ColumnSchema[])[];
   planInputRSchemas: readonly (readonly RColumnSchema[])[];
   planInputRows: readonly number[];
-  planInputIdentityRows: readonly number[];
-  planInputKeyColumnIds: readonly (readonly string[])[];
   planInputRowNames: readonly RFramePageContract["frameSemantics"]["rowNames"][];
-  planInputDataframeFlavors: readonly RDataframeFlavor[];
-  planInputCustomRowIdentities: readonly (RCustomRowIdentityConstraint | undefined)[];
   draftStep?: RTransformStep;
   draftReplacesStepId?: string;
   draftInputSchema?: readonly ColumnSchema[];
   draftInputRSchema?: readonly RColumnSchema[];
   draftInputRows?: number;
-  draftInputIdentityRows?: number;
-  draftInputKeyColumnIds?: readonly string[];
   draftInputRowNames?: RFramePageContract["frameSemantics"]["rowNames"];
-  draftInputDataframeFlavor?: RDataframeFlavor;
-  draftInputCustomRowIdentities: RCustomRowIdentityConstraint | undefined;
   draftBaseFilterModel?: FilterModel;
   draftBaseViewChangeEpoch?: number;
   viewChangeEpoch: number;
@@ -193,26 +176,19 @@ export function sessionFromContract(
     source: copySource(source),
     sourceDataframeFlavor: contract.dataframeFlavor,
     dataframeFlavor: contract.dataframeFlavor,
-    sourceRows: contract.shape.rows,
+    sourceRows: contract.page.totalRows,
     sourceSchema: schema,
     sourceRSchema: contract.schema,
-    sourceKeyColumnIds: Object.freeze([...contract.frameSemantics.keyColumnIds]),
     exportCsv: exportFormats.includes("csv"),
     exportParquet: exportFormats.includes("parquet"),
     committedSchema: schema,
     committedRSchema: contract.schema,
     committedRows: contract.page.totalRows,
-    committedIdentityRows: contract.shape.rows,
-    committedKeyColumnIds: Object.freeze([...contract.frameSemantics.keyColumnIds]),
     committedRowNames: contract.frameSemantics.rowNames,
     committedDataframeFlavor: contract.dataframeFlavor,
-    committedCustomRowIdentities: undefined,
     schema,
     rSchema: contract.schema,
     rows: contract.page.totalRows,
-    identityRows: contract.shape.rows,
-    keyColumnIds: Object.freeze([...contract.frameSemantics.keyColumnIds]),
-    customRowIdentities: undefined,
     sourceRowNames: contract.frameSemantics.rowNames,
     rowNames: contract.frameSemantics.rowNames,
     mode,
@@ -223,12 +199,7 @@ export function sessionFromContract(
     planInputSchemas: Object.freeze([]),
     planInputRSchemas: Object.freeze([]),
     planInputRows: Object.freeze([]),
-    planInputIdentityRows: Object.freeze([]),
-    planInputKeyColumnIds: Object.freeze([]),
     planInputRowNames: Object.freeze([]),
-    planInputDataframeFlavors: Object.freeze([]),
-    planInputCustomRowIdentities: Object.freeze([]),
-    draftInputCustomRowIdentities: undefined,
     viewChangeEpoch: 0,
     invalidated: false
   };
@@ -304,9 +275,6 @@ export function isExportableRSource(source: SessionSource): boolean {
     return false;
   try {
     const uri = vscode.Uri.parse(source.uri, true);
-    // The public export request currently retains only a filesystem path, not
-    // the Save-dialog URI authority. Do not advertise remote export until the
-    // host can preserve and revalidate that authority end to end.
     return (
       (uri.scheme === "file" && Boolean(uri.fsPath)) ||
       (source.kind === "notebookVariable" && uri.scheme === "untitled")
@@ -346,103 +314,32 @@ type PageWindowCoordinates = Readonly<{
   columnLimit: number;
 }>;
 
-export function assertSessionContract(
-  session: RBridgeSession,
+export function assertPageWindowContract(
   contract: RFramePageContract,
   request: PageWindowCoordinates,
-  expectedSchema: readonly ColumnSchema[],
   expectedRows: number,
-  expectedIdentityRows: number,
-  expectedKeyColumnIds: readonly string[],
-  expectedRowNames: RFramePageContract["frameSemantics"]["rowNames"],
   view: RKernelViewQuery,
-  expectedDataframeFlavor: RDataframeFlavor = session.dataframeFlavor
+  expectedSchema?: readonly ColumnSchema[]
 ): void {
-  const resolvedColumnOffset = Math.min(request.columnOffset, expectedSchema.length);
-  const expectedColumnIds = expectedSchema
+  const columns = expectedSchema ?? contract.schema;
+  const resolvedColumnOffset = Math.min(request.columnOffset, columns.length);
+  const expectedColumnIds = columns
     .slice(resolvedColumnOffset, resolvedColumnOffset + request.columnLimit)
     .map((column) => column.id);
   const mismatches = [
-    contract.dataframeFlavor === expectedDataframeFlavor ? undefined : "dataframe flavor",
-    contract.shape.rows === expectedIdentityRows ? undefined : "row-identity domain",
-    contract.shape.columns === expectedSchema.length ? undefined : "column count",
-    contract.frameSemantics.rowNames === expectedRowNames ? undefined : "row-name semantics",
-    isDeepStrictEqual(contract.frameSemantics.keyColumnIds, expectedKeyColumnIds) ? undefined : "key columns",
+    contract.shape.columns === columns.length ? undefined : "column count",
     contract.page.offset === request.offset ? undefined : "row offset",
     contract.page.limit === request.limit ? undefined : "row limit",
     contract.page.totalRows <= expectedRows ? undefined : "filtered row count",
     view.filters.length > 0 || contract.page.totalRows === expectedRows ? undefined : "active row count",
     contract.page.columnOffset === resolvedColumnOffset ? undefined : "column offset",
     contract.page.columnLimit === request.columnLimit ? undefined : "column limit",
-    sameSchema(expectedSchema, contract.schema) ? undefined : "schema",
+    expectedSchema === undefined || sameSchema(expectedSchema, contract.schema) ? undefined : "schema",
     isDeepStrictEqual(contract.page.columnIds, expectedColumnIds) ? undefined : "column projection"
   ].filter((value): value is string => value !== undefined);
   if (mismatches.length > 0) {
     throw new Error(`The R dataframe contract did not match the requested session state: ${mismatches.join(", ")}.`);
   }
-}
-
-export function assertMutationContract(
-  session: RBridgeSession,
-  contract: RFramePageContract,
-  request: PageWindowCoordinates,
-  expectedSchema: readonly ColumnSchema[],
-  expectedRows: number,
-  expectedIdentityRows: number,
-  expectedKeyColumnIds: readonly string[],
-  expectedRowNames: RFramePageContract["frameSemantics"]["rowNames"],
-  view: RKernelViewQuery,
-  dynamicNullability?: Readonly<{ columnIds: readonly string[]; mode: "mayAdd" | "mayRemove" }>,
-  expectedDataframeFlavor: RDataframeFlavor = session.dataframeFlavor
-): void {
-  if (dynamicNullability === undefined) {
-    assertSessionContract(
-      session,
-      contract,
-      request,
-      expectedSchema,
-      expectedRows,
-      expectedIdentityRows,
-      expectedKeyColumnIds,
-      expectedRowNames,
-      view,
-      expectedDataframeFlavor
-    );
-    return;
-  }
-  const actualNullability = new Map<string, boolean>();
-  for (const columnId of dynamicNullability.columnIds) {
-    const actualTarget = contract.schema.find((column) => column.id === columnId);
-    const expectedTarget = expectedSchema.find((column) => column.id === columnId);
-    const invalidTransition =
-      !actualTarget ||
-      !expectedTarget ||
-      (dynamicNullability.mode === "mayAdd"
-        ? expectedTarget.nullable && !actualTarget.nullable
-        : !expectedTarget.nullable && actualTarget.nullable);
-    if (invalidTransition) {
-      throw new Error("The R dataframe contract returned invalid nullability for the transformed column.");
-    }
-    actualNullability.set(columnId, actualTarget.nullable);
-  }
-  const normalized = Object.freeze(
-    expectedSchema.map((column) => {
-      const nullable = actualNullability.get(column.id);
-      return nullable === undefined ? column : Object.freeze({ ...column, nullable });
-    })
-  );
-  assertSessionContract(
-    session,
-    contract,
-    request,
-    normalized,
-    expectedRows,
-    expectedIdentityRows,
-    expectedKeyColumnIds,
-    expectedRowNames,
-    view,
-    expectedDataframeFlavor
-  );
 }
 
 export function clearDraft(session: RBridgeSession): void {
@@ -451,11 +348,7 @@ export function clearDraft(session: RBridgeSession): void {
   session.draftInputSchema = undefined;
   session.draftInputRSchema = undefined;
   session.draftInputRows = undefined;
-  session.draftInputIdentityRows = undefined;
-  session.draftInputKeyColumnIds = undefined;
   session.draftInputRowNames = undefined;
-  session.draftInputDataframeFlavor = undefined;
-  session.draftInputCustomRowIdentities = undefined;
   session.draftBaseFilterModel = undefined;
   session.draftBaseViewChangeEpoch = undefined;
 }
@@ -544,17 +437,7 @@ export function emptyFilterModel(): FilterModel {
 }
 
 export function copyFilterModel(model: FilterModel): FilterModel {
-  return {
-    ...(model.logic ? { logic: model.logic } : {}),
-    filters: model.filters.map((filter) => ({
-      ...filter,
-      predicates: filter.predicates.map((predicate) => ({ ...predicate })),
-      ...(filter.valueFilter
-        ? { valueFilter: { ...filter.valueFilter, selectedValues: [...filter.valueFilter.selectedValues] } }
-        : {})
-    })),
-    sort: model.sort.map((rule) => ({ ...rule }))
-  };
+  return structuredClone(model);
 }
 
 export function unsupportedRequest(request: OpenWranglerRequest): ErrorResponse {

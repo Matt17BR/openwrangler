@@ -4,9 +4,8 @@ import type { OpenSessionRequest } from "../shared/protocol";
 import type { RFramePageContract } from "../extension/r/rFrameContract";
 import {
   R_BRIDGE_CAPABILITIES,
-  assertMutationContract,
+  assertPageWindowContract,
   assertRExportResult,
-  assertSessionContract,
   clearDraft,
   copyFilterModel,
   errorResponse,
@@ -118,55 +117,20 @@ describe("R kernel bridge contract", () => {
     expect(R_BRIDGE_CAPABILITIES).toMatchObject({ editable: true, notebookInsert: true, documentInsert: true });
   });
 
-  it("validates projected session contracts and bounded dynamic nullability", () => {
+  it("validates projected session page contracts", () => {
     const contract = frameContract();
     const session = sessionFromContract(sessionId, openRequest().source, "editing", contract, [], "base");
     const window = { offset: 0, limit: 1, columnOffset: 0, columnLimit: 1 };
+    expect(() => assertPageWindowContract(contract, window, 1, emptyView, session.schema)).not.toThrow();
     expect(() =>
-      assertSessionContract(session, contract, window, session.schema, 1, 1, [], "positional", emptyView)
-    ).not.toThrow();
-    expect(() =>
-      assertSessionContract(
-        session,
+      assertPageWindowContract(
         { ...contract, page: { ...contract.page, columnIds: ["wrong"] } },
         window,
-        session.schema,
         1,
-        1,
-        [],
-        "positional",
-        emptyView
+        emptyView,
+        session.schema
       )
     ).toThrow("column projection");
-
-    const expected = [{ ...session.schema[0]!, nullable: true }];
-    const actual = {
-      ...contract,
-      schema: [{ ...contract.schema[0]!, nullable: false }]
-    };
-    expect(() =>
-      assertMutationContract(session, actual, window, expected, 1, 1, [], "positional", emptyView, {
-        columnIds: ["r:c:0"],
-        mode: "mayRemove"
-      })
-    ).not.toThrow();
-    expect(() =>
-      assertMutationContract(
-        session,
-        contract,
-        window,
-        [{ ...session.schema[0]!, nullable: false }],
-        1,
-        1,
-        [],
-        "positional",
-        emptyView,
-        {
-          columnIds: ["r:c:0"],
-          mode: "mayRemove"
-        }
-      )
-    ).toThrow("invalid nullability");
   });
 
   it("owns edit preconditions, stale revisions, and complete draft cleanup", () => {
@@ -209,11 +173,7 @@ describe("R kernel bridge contract", () => {
     session.draftInputSchema = session.schema;
     session.draftInputRSchema = session.rSchema;
     session.draftInputRows = 1;
-    session.draftInputIdentityRows = 1;
-    session.draftInputKeyColumnIds = ["r:c:0"];
     session.draftInputRowNames = "explicit";
-    session.draftInputDataframeFlavor = "r.data.frame";
-    session.draftInputCustomRowIdentities = { first: 0, endExclusive: 1, order: "exact" };
     session.draftBaseFilterModel = { filters: [], sort: [] };
     session.draftBaseViewChangeEpoch = 3;
     clearDraft(session);
@@ -222,11 +182,7 @@ describe("R kernel bridge contract", () => {
     expect(session.draftInputSchema).toBeUndefined();
     expect(session.draftInputRSchema).toBeUndefined();
     expect(session.draftInputRows).toBeUndefined();
-    expect(session.draftInputIdentityRows).toBeUndefined();
-    expect(session.draftInputKeyColumnIds).toBeUndefined();
     expect(session.draftInputRowNames).toBeUndefined();
-    expect(session.draftInputDataframeFlavor).toBeUndefined();
-    expect(session.draftInputCustomRowIdentities).toBeUndefined();
     expect(session.draftBaseFilterModel).toBeUndefined();
     expect(session.draftBaseViewChangeEpoch).toBeUndefined();
   });

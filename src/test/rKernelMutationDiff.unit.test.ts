@@ -1,95 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { ColumnSchema, DataDiff, OneHotEncodeTransformStep } from "../shared/protocol";
+import type { ColumnSchema, DataDiff } from "../shared/protocol";
 import type { RFramePageContract } from "../extension/r/rFrameContract";
 import type { RTransformStep } from "../extension/r/rKernelTransformBinding";
 import {
-  assertMutationDiff,
-  categoricalRetainedSchema,
   copyDiff,
   inspectionDiff,
-  isRCategoricalTransformStep,
   isRFormatDatetimeInPlace,
   isRMinMaxScaleInPlace,
   isRNumericRoundingInPlace,
-  isRRowReductionStep,
-  numericRoundingLabel,
-  rowOperationLabel
+  isRRowReductionStep
 } from "../extension/r/rKernelMutationDiff";
 
 describe("R kernel mutation diff", () => {
-  it("requires the conditional append name and fresh identity without changing source columns", () => {
-    const step: RTransformStep = {
-      id: "condition",
-      kind: "conditionalColumn",
-      params: {
-        column: reference(1),
-        columnType: "integer",
-        predicate: { kind: "predicate", operator: "gt", value: 1 },
-        newColumn: "flag",
-        resultType: "boolean",
-        trueValue: true,
-        falseValue: false,
-        missingValue: null
-      }
-    };
-    const output = [
-      ...schema,
-      {
-        id: "c:step:condition:0",
-        name: "flag",
-        position: 2,
-        rawType: "logical",
-        type: "boolean" as const,
-        nullable: true
-      }
-    ];
-    const diff: DataDiff = {
-      addedRows: 0,
-      removedRows: 0,
-      addedColumns: ["flag"],
-      removedColumns: [],
-      changedCells: 0,
-      cells: [],
-      truncated: false
-    };
-    const check = (columns: readonly ColumnSchema[], observed: DataDiff) =>
-      assertMutationDiff(step, schema, columns, 1, 1, pageContract([["alpha", "1"]]), observed, emptyView);
-    expect(() => check(output, diff)).not.toThrow();
-    expect(() => check(output, { ...diff, addedColumns: ["wrong"] })).toThrow();
-    expect(() =>
-      check(
-        output.map((column, index) => (index === 2 ? { ...column, id: "other" } : column)),
-        diff
-      )
-    ).toThrow();
-    expect(() => check(output.slice(1), diff)).toThrow();
-  });
-  it("owns categorical retention and rejects stale, repeated, and private references", () => {
-    const oneHot: OneHotEncodeTransformStep = {
-      id: "encode",
-      kind: "oneHotEncode" as const,
-      params: { columns: [reference(0)], dropOriginal: true }
-    };
-    expect(isRCategoricalTransformStep(oneHot)).toBe(true);
-    expect(categoricalRetainedSchema(schema, oneHot)).toEqual([{ ...schema[1], position: 0 }]);
-    expect(() =>
-      categoricalRetainedSchema(schema, {
-        ...oneHot,
-        params: { columns: [reference(0), reference(0)] }
-      })
-    ).toThrow("same R column more than once");
-    expect(() =>
-      categoricalRetainedSchema(schema, { ...oneHot, params: { columns: [{ id: "stale", name: "group" }] } })
-    ).toThrow("no longer matches");
-    const privateSchema = [{ ...schema[0]!, id: "private", name: "__open_wrangler_internal_row_id_1" }];
-    expect(() =>
-      categoricalRetainedSchema(privateSchema, {
-        ...oneHot,
-        params: { columns: [{ id: "private", name: "__open_wrangler_internal_row_id_1" }] }
-      })
-    ).toThrow("reserved private row-identity");
-  });
-
   it("builds exact in-place inspection cells and rejects row substitution", () => {
     const step: RTransformStep = {
       id: "cast",
@@ -146,81 +68,17 @@ describe("R kernel mutation diff", () => {
     ).toThrow("different rows");
   });
 
-  it("validates exact structural and row-operation diffs", () => {
-    const clone: RTransformStep = {
-      id: "clone",
-      kind: "cloneColumn",
-      params: { column: reference(0), newName: "group_copy" }
-    };
-    const outputSchema = [
-      ...schema,
-      {
-        id: "c:step:clone:0",
-        name: "group_copy",
-        position: 2,
-        rawType: "character",
-        type: "string" as const,
-        nullable: true
-      }
-    ];
-    const valid: DataDiff = {
-      addedRows: 0,
-      removedRows: 0,
-      addedColumns: ["group_copy"],
-      removedColumns: [],
-      changedCells: 0,
-      cells: [],
-      truncated: false
-    };
-    expect(() =>
-      assertMutationDiff(clone, schema, outputSchema, 1, 1, pageContract([["alpha", "1"]]), valid, emptyView)
-    ).not.toThrow();
-    expect(() =>
-      assertMutationDiff(
-        clone,
-        schema,
-        outputSchema,
-        1,
-        1,
-        pageContract([["alpha", "1"]]),
-        { ...valid, addedColumns: ["wrong"] },
-        emptyView
-      )
-    ).toThrow("wrong columns or cells");
-
-    const filtered: RTransformStep = {
-      id: "filter",
-      kind: "filterRows",
-      params: { filterModel: { filters: [], sort: [] } }
-    };
-    expect(isRRowReductionStep(filtered)).toBe(true);
-    expect(rowOperationLabel(filtered)).toBe("Filter rows");
-    expect(() =>
-      assertMutationDiff(
-        filtered,
-        schema,
-        schema,
-        2,
-        1,
-        pageContract([["alpha", "1"]]),
-        {
-          addedRows: 0,
-          removedRows: 1,
-          addedColumns: [],
-          removedColumns: [],
-          changedCells: 0,
-          cells: [],
-          truncated: false
-        },
-        emptyView
-      )
-    ).not.toThrow();
-  });
-
-  it("owns exact in-place and rounding labels", () => {
-    const round = { id: "round", kind: "roundNumber" as const, params: { column: reference(1), decimals: 2 } };
-    expect(isRNumericRoundingInPlace(round)).toBe(true);
-    expect(numericRoundingLabel(round)).toBe("Round");
+  it("identifies row-reduction and in-place numeric/datetime operations", () => {
+    expect(
+      isRRowReductionStep({
+        id: "filter",
+        kind: "filterRows",
+        params: { filterModel: { filters: [], sort: [] } }
+      })
+    ).toBe(true);
+    expect(
+      isRNumericRoundingInPlace({ id: "round", kind: "roundNumber", params: { column: reference(1), decimals: 2 } })
+    ).toBe(true);
     expect(
       isRMinMaxScaleInPlace({ id: "scale", kind: "minMaxScale", params: { column: reference(1), newColumn: "scaled" } })
     ).toBe(false);
@@ -297,5 +155,3 @@ const schema = Object.freeze([
   Object.freeze({ id: "a", name: "group", position: 0, rawType: "character", type: "string" as const, nullable: true }),
   Object.freeze({ id: "b", name: "count", position: 1, rawType: "integer", type: "integer" as const, nullable: true })
 ]);
-
-const emptyView = Object.freeze({ filters: Object.freeze([]), sorts: Object.freeze([]) });

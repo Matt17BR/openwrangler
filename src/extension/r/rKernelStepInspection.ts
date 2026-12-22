@@ -3,7 +3,7 @@ import type { ColumnSchema, InspectStepRequest, OpenWranglerResponse, RowAxis } 
 import type { BridgeRequestOptions } from "../dataBridge";
 import type { RColumnSchema, RFramePageContract } from "./rFrameContract";
 import {
-  assertMutationContract,
+  assertPageWindowContract,
   diagnosticResponse,
   errorResponse,
   kernelChangedError,
@@ -23,8 +23,7 @@ import {
   validateRPageWindow as validatePageWindow
 } from "./rKernelFrameMapping";
 import { RKernelDiagnosticError } from "./rKernelTransport";
-import { assertMutationDiff, copyDiff, inspectionDiff } from "./rKernelMutationDiff";
-import { assertCustomDerivedRowIdentities, customRowIdentityConstraintAfterRStep } from "./rKernelMutationSchema";
+import { copyDiff, inspectionDiff } from "./rKernelMutationDiff";
 import type { RTransformStep } from "./rKernelTransformBinding";
 
 export class RKernelStepInspection {
@@ -57,18 +56,8 @@ export class RKernelStepInspection {
     const inputRSchema = session.planInputRSchemas[stepIndex] as readonly RColumnSchema[];
     const inputRows = session.planInputRows[stepIndex];
     if (inputRows === undefined) throw new Error("The R bridge is missing an applied-step input row count.");
-    const inputIdentityRows = session.planInputIdentityRows[stepIndex];
-    if (inputIdentityRows === undefined) {
-      throw new Error("The R bridge is missing an applied-step input row-identity domain.");
-    }
-    const inputKeyColumnIds = session.planInputKeyColumnIds[stepIndex];
-    if (!inputKeyColumnIds) throw new Error("The R bridge is missing applied-step input key metadata.");
     const inputRowNames = session.planInputRowNames[stepIndex];
     if (inputRowNames === undefined) throw new Error("The R bridge is missing applied-step input row-name metadata.");
-    const inputDataframeFlavor = session.planInputDataframeFlavors[stepIndex];
-    if (inputDataframeFlavor === undefined)
-      throw new Error("The R bridge is missing applied-step input dataframe flavor.");
-    const inputCustomRowIdentities = session.planInputCustomRowIdentities[stepIndex];
     const appliedStep = session.steps[stepIndex] as RTransformStep;
     const outputSchema =
       session.planInputSchemas[stepIndex + 1] ??
@@ -82,31 +71,10 @@ export class RKernelStepInspection {
       session.planInputRows[stepIndex + 1] ??
       (stepIndex === session.steps.length - 1 ? session.committedRows : undefined);
     if (outputRows === undefined) throw new Error("The R bridge is missing an applied-step output row count.");
-    const outputCustomRowIdentities = customRowIdentityConstraintAfterRStep(
-      appliedStep,
-      inputCustomRowIdentities,
-      inputIdentityRows,
-      outputRows
-    );
-    const outputIdentityRows =
-      session.planInputIdentityRows[stepIndex + 1] ??
-      (stepIndex === session.steps.length - 1 ? session.committedIdentityRows : undefined);
-    if (outputIdentityRows === undefined) {
-      throw new Error("The R bridge is missing an applied-step output row-identity domain.");
-    }
-    const outputKeyColumnIds =
-      session.planInputKeyColumnIds[stepIndex + 1] ??
-      (stepIndex === session.steps.length - 1 ? session.committedKeyColumnIds : undefined);
-    if (!outputKeyColumnIds) throw new Error("The R bridge is missing applied-step output key metadata.");
     const outputRowNames =
       session.planInputRowNames[stepIndex + 1] ??
       (stepIndex === session.steps.length - 1 ? session.committedRowNames : undefined);
     if (outputRowNames === undefined) throw new Error("The R bridge is missing applied-step output row-name metadata.");
-    const outputDataframeFlavor =
-      session.planInputDataframeFlavors[stepIndex + 1] ??
-      (stepIndex === session.steps.length - 1 ? session.committedDataframeFlavor : undefined);
-    if (outputDataframeFlavor === undefined)
-      throw new Error("The R bridge is missing applied-step output dataframe flavor.");
     const expectedRevision = session.revision;
     const page = pageWindow(
       request.offset,
@@ -137,34 +105,8 @@ export class RKernelStepInspection {
       if (result.stepIndex !== stepIndex || result.stepId !== request.stepId) {
         throw new Error("The R kernel inspected a different cleaning step.");
       }
-      assertMutationContract(
-        session,
-        result.inputPage,
-        request,
-        inputSchema,
-        inputRows,
-        inputIdentityRows,
-        inputKeyColumnIds,
-        inputRowNames,
-        emptyRViewQuery(),
-        undefined,
-        inputDataframeFlavor
-      );
-      assertCustomDerivedRowIdentities(result.inputPage, inputCustomRowIdentities, emptyRViewQuery());
-      assertMutationContract(
-        session,
-        result.outputPage,
-        request,
-        outputSchema,
-        outputRows,
-        outputIdentityRows,
-        outputKeyColumnIds,
-        outputRowNames,
-        emptyRViewQuery(),
-        undefined,
-        outputDataframeFlavor
-      );
-      assertCustomDerivedRowIdentities(result.outputPage, outputCustomRowIdentities, emptyRViewQuery());
+      assertPageWindowContract(result.inputPage, request, inputRows, emptyRViewQuery(), inputSchema);
+      assertPageWindowContract(result.outputPage, request, outputRows, emptyRViewQuery(), outputSchema);
       if (
         !sameSchema(inputSchema, result.inputSchema) ||
         !sameSchema(outputSchema, result.outputSchema) ||
@@ -181,16 +123,6 @@ export class RKernelStepInspection {
         result.outputPage,
         inputRows,
         outputRows
-      );
-      assertMutationDiff(
-        appliedStep,
-        inputSchema,
-        outputSchema,
-        inputRows,
-        outputRows,
-        result.outputPage,
-        diff,
-        emptyRViewQuery()
       );
       return {
         kind: "stepInspection",

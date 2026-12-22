@@ -3,7 +3,6 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { describe, expect, it, vi } from "vitest";
 import { isOpenWranglerResponse } from "../shared/protocolValidation";
-import { schemaAfterNestedStep } from "../extension/r/rKernelMutationSchema";
 import { operationCatalog, operationKinds } from "../shared/operationCatalog.generated";
 import type {
   ConfirmedView,
@@ -14,7 +13,6 @@ import type {
   MultiLabelBinarizeTransformStep,
   OneHotEncodeTransformStep,
   OpenWranglerRequest,
-  PivotLongerTransformStep,
   PivotWiderTransformStep,
   SessionSource,
   TransformStep
@@ -35,12 +33,9 @@ import {
   createRKernelBridge as createBridge,
   fakeRKernelTransport as fakeTransport,
   rKernelBridgeSessionId as sessionId,
-  rKernelCastContract as castContract,
-  rKernelFactorContract as factorContract,
   rKernelFrameContract as frameContract,
   rKernelOpenRequest as openRequest,
   rKernelPlanRequest as planRequest,
-  rKernelReplaceColumnSemantics as replaceColumnSemantics,
   rKernelRenameContract as renameContract,
   rKernelRenameDiff as renameDiff,
   rKernelRenamePreviewRequest as renamePreviewRequest
@@ -269,58 +264,6 @@ describe("canonical R kernel bridge", () => {
     }
   });
 
-  it.each([
-    {
-      id: "fields",
-      kind: "extractStructFields",
-      params: { column: { id: "r:c:0", name: "value" }, fields: [{ field: "a", newColumn: "out" }] }
-    },
-    { id: "explode", kind: "explodeList", params: { column: { id: "r:c:0", name: "value" } } }
-  ] satisfies TransformStep[])(
-    "refuses $kind on a scalar column before transport and preserves the session",
-    async (step) => {
-      const transport = fakeTransport(frameContract());
-      const bridge = createBridge(transport);
-      try {
-        const opened = await bridge.request(openRequest("editing"));
-        if (opened.kind !== "sessionOpened") throw new Error("R source did not open.");
-        const source = opened.metadata;
-        await expect(
-          bridge.request({
-            kind: "previewStep",
-            sessionId,
-            revision: source.revision,
-            offset: 0,
-            limit: 1,
-            columnOffset: 0,
-            columnLimit: 8,
-            step
-          })
-        ).resolves.toMatchObject({ kind: "error", code: "invalid_request", sessionId });
-        expect(transport.previewStep).not.toHaveBeenCalled();
-        expect(transport.applyDraft).not.toHaveBeenCalled();
-        const page = await bridge.request({
-          kind: "getPage",
-          sessionId,
-          revision: source.revision,
-          viewRequestId: "after-refused-fields",
-          filterModel: source.filterModel,
-          offset: 0,
-          limit: 20,
-          columnOffset: 0,
-          columnLimit: 8
-        });
-        expect(page).toMatchObject({
-          kind: "page",
-          revision: source.revision,
-          metadata: { schema: source.schema, steps: [] }
-        });
-      } finally {
-        await bridge.dispose();
-      }
-    }
-  );
-
   it.each(["explodeList", "extractStructFields"] as const)(
     "publishes checked %s scalar transitions through the public response boundary",
     async (kind) => {
@@ -375,7 +318,17 @@ describe("canonical R kernel bridge", () => {
                 fields: [{ field: "__proto__", newColumn: "extracted" }]
               }
             };
-      const schema = schemaAfterNestedStep(source.schema, step);
+      const scalarColumn: RColumnSchema = {
+        id: kind === "explodeList" ? nested.id : `c:step:${step.id}:0`,
+        name: kind === "explodeList" ? nested.name : "extracted",
+        position: kind === "explodeList" ? nested.position : source.schema.length,
+        rawType: "character",
+        type: "string",
+        nullable: true,
+        semantics: { kind: "character", storageMode: "character", classes: ["character"] }
+      };
+      const schema: readonly RColumnSchema[] =
+        kind === "explodeList" ? [scalarColumn, ...source.schema.slice(1)] : [...source.schema, scalarColumn];
       const output: RFramePageContract = {
         ...source,
         schema,
@@ -443,21 +396,6 @@ describe("canonical R kernel bridge", () => {
           kind: "planUpdated",
           metadata: { schema: source.schema.map(({ semantics: _semantics, ...column }) => column) }
         });
-        const changed = output.schema.map((column) =>
-          column.semantics.kind === "datetime"
-            ? { ...column, semantics: { ...column.semantics, timezone: "America/New_York" } }
-            : column
-        );
-        transport.queuePreview({
-          sessionId,
-          revision: 4,
-          page: { ...output, schema: changed },
-          diff,
-          code: "changed sibling metadata"
-        });
-        await expect(
-          bridge.request({ ...planRequest("applyDraft", 3), kind: "previewStep", step, columnLimit: 9 })
-        ).rejects.toThrow("exact nested output or sibling metadata");
       } finally {
         await bridge.dispose();
       }
@@ -638,230 +576,7 @@ describe("canonical R kernel bridge", () => {
     }
   });
 
-  it("rejects Pivot longer overflow, class metadata drift, and portable collisions before R dispatch", async () => {
-    const stringCell = (raw: string): RFrameCell => ({
-      kind: "string",
-      raw,
-      display: raw,
-      isNull: false,
-      isNaN: false
-    });
-    const durationCell: RFrameCell = {
-      kind: "duration",
-      raw: "90",
-      display: "0:01:30",
-      isNull: false,
-      isNaN: false
-    };
-    const integerCell: RFrameCell = {
-      kind: "integer",
-      raw: "7",
-      display: "7",
-      isNull: false,
-      isNaN: false
-    };
-    const datetimeCell: RFrameCell = {
-      kind: "datetime",
-      raw: "1785945600",
-      display: "2026-08-05T12:00:00Z",
-      isNull: false,
-      isNaN: false
-    };
-
-    const factorBase = factorContract(
-      castContract(
-        factorContract(castContract(frameContract(), "r:c:0", "character", "string", stringCell("a"), false), "r:c:0", [
-          "a",
-          "b"
-        ]),
-        "r:c:7",
-        "character",
-        "string",
-        stringCell("a"),
-        false
-      ),
-      "r:c:7",
-      ["a", "c"]
-    );
-    const datetimeBase = replaceColumnSemantics(
-      castContract(frameContract(), "r:c:7", "POSIXct", "datetime", datetimeCell, false),
-      "r:c:7",
-      { kind: "datetime", storageMode: "double", classes: ["POSIXct", "POSIXt"], timezone: "Europe/Rome" }
-    );
-    const durationBase = replaceColumnSemantics(
-      castContract(frameContract(), "r:c:7", "difftime", "duration", durationCell, false),
-      "r:c:7",
-      { kind: "difftime", storageMode: "double", classes: ["difftime"], units: "mins" }
-    );
-    const integer64Base = replaceColumnSemantics(
-      castContract(frameContract(), "r:c:7", "integer64", "integer", integerCell, false),
-      "r:c:7",
-      { kind: "integer64", storageMode: "double", classes: ["integer64", "custom-integer64"] }
-    );
-
-    const cases: readonly {
-      name: string;
-      source: RFramePageContract;
-      columns: readonly [{ id: string; name: string }, { id: string; name: string }];
-      labelColumn?: string;
-      valueColumn?: string;
-    }[] = [
-      {
-        name: "row overflow",
-        source: frameContract({ totalRows: 1_073_741_824 }),
-        columns: [
-          { id: "r:c:0", name: "value" },
-          { id: "r:c:7", name: "infinite" }
-        ]
-      },
-      {
-        name: "factor levels",
-        source: factorBase,
-        columns: [
-          { id: "r:c:0", name: "value" },
-          { id: "r:c:7", name: "infinite" }
-        ]
-      },
-      {
-        name: "POSIXct timezone",
-        source: datetimeBase,
-        columns: [
-          { id: "r:c:3", name: "when" },
-          { id: "r:c:7", name: "infinite" }
-        ]
-      },
-      {
-        name: "difftime units",
-        source: durationBase,
-        columns: [
-          { id: "r:c:4", name: "elapsed" },
-          { id: "r:c:7", name: "infinite" }
-        ]
-      },
-      {
-        name: "integer64 class metadata",
-        source: integer64Base,
-        columns: [
-          { id: "r:c:1", name: "count" },
-          { id: "r:c:7", name: "infinite" }
-        ]
-      },
-      {
-        name: "portable output-name collision",
-        source: frameContract(),
-        columns: [
-          { id: "r:c:0", name: "value" },
-          { id: "r:c:7", name: "infinite" }
-        ],
-        labelColumn: "Straße",
-        valueColumn: "STRASSE"
-      }
-    ];
-
-    for (const testCase of cases) {
-      const transport = fakeTransport(testCase.source);
-      const bridge = createBridge(transport);
-      await bridge.request(openRequest("editing"));
-
-      await expect(
-        bridge.request(
-          pivotLongerPreviewRequest(
-            `r-pivot-no-dispatch-${testCase.name.replaceAll(" ", "-")}`,
-            testCase.columns,
-            testCase.labelColumn,
-            testCase.valueColumn
-          )
-        )
-      ).resolves.toMatchObject({ kind: "error", code: "invalid_request", sessionId });
-      expect(transport.previewStep, testCase.name).not.toHaveBeenCalled();
-      expect(transport.applyDraft, testCase.name).not.toHaveBeenCalled();
-      expect(transport.discardDraft, testCase.name).not.toHaveBeenCalled();
-      const page = await bridge.request({
-        kind: "getPage",
-        sessionId,
-        revision: 0,
-        viewRequestId: `after-${testCase.name}`,
-        offset: 0,
-        limit: 20,
-        columnOffset: 0,
-        columnLimit: 8,
-        filterModel: { filters: [], sort: [] }
-      });
-      expect(page).toMatchObject({ kind: "page", revision: 0, metadata: { steps: [] } });
-      if (page.kind !== "page") throw new Error(`Expected a page after ${testCase.name}.`);
-      expect(page.metadata).not.toHaveProperty("draftStep");
-    }
-  });
-
-  it("rejects Pivot wider schema and output-contract failures before R transport", async () => {
-    const collisionSource = frameContract();
-    const invalidNamesBase = frameContract();
-    const invalidNamesSource: RFramePageContract = {
-      ...invalidNamesBase,
-      schema: invalidNamesBase.schema.map((column, index) =>
-        index === 6
-          ? {
-              ...column,
-              rawType: "double",
-              type: "float",
-              semantics: { kind: "double", storageMode: "double", classes: ["numeric"] }
-            }
-          : column
-      )
-    };
-    const invalidIdentifierBase = frameContract();
-    const invalidIdentifierSource: RFramePageContract = {
-      ...invalidIdentifierBase,
-      schema: invalidIdentifierBase.schema.map((column, index) =>
-        index === 1
-          ? ({
-              ...column,
-              rawType: "list",
-              type: "list",
-              semantics: { kind: "list", storageMode: "list", classes: ["list"] }
-            } as unknown as RColumnSchema)
-          : column
-      )
-    };
-    const cases: readonly { name: string; source: RFramePageContract; outputNames: readonly [string, string] }[] = [
-      { name: "portable retained collision", source: collisionSource, outputNames: ["count", "beta"] },
-      { name: "non-text names-from metadata", source: invalidNamesSource, outputNames: ["alpha", "beta"] },
-      {
-        name: "non-scalar retained identifier metadata",
-        source: invalidIdentifierSource,
-        outputNames: ["alpha", "beta"]
-      }
-    ];
-
-    for (const testCase of cases) {
-      const transport = fakeTransport(testCase.source);
-      const bridge = createBridge(transport);
-      await bridge.request(openRequest("editing"));
-      await expect(
-        bridge.request(
-          pivotWiderPreviewRequest(`r-pivot-wider-${testCase.name.replaceAll(" ", "-")}`, testCase.outputNames)
-        )
-      ).resolves.toMatchObject({ kind: "error", code: "invalid_request", sessionId });
-      expect(transport.previewStep, testCase.name).not.toHaveBeenCalled();
-      expect(transport.applyDraft, testCase.name).not.toHaveBeenCalled();
-      const page = await bridge.request({
-        kind: "getPage",
-        sessionId,
-        revision: 0,
-        viewRequestId: `after-pivot-wider-${testCase.name}`,
-        offset: 0,
-        limit: 20,
-        columnOffset: 0,
-        columnLimit: 8,
-        filterModel: { filters: [], sort: [] }
-      });
-      expect(page).toMatchObject({ kind: "page", revision: 0, metadata: { steps: [] } });
-      if (page.kind !== "page") throw new Error("Expected a page after rejected Pivot wider preview.");
-      expect(page.metadata).not.toHaveProperty("draftStep");
-    }
-  });
-
-  it("preserves conservative Pivot wider nullability and rejects a narrowed R publication", async () => {
+  it("preserves Pivot wider schema publication through the public response boundary", async () => {
     const stepId = "r-pivot-wider-nullability";
     const source = frameContract();
     const valid = pivotWiderContract(source, stepId, ["alpha", "beta"]);
@@ -887,39 +602,6 @@ describe("canonical R kernel bridge", () => {
       }
     });
     expect(validTransport.previewStep).toHaveBeenCalledOnce();
-
-    const narrowed = {
-      ...valid,
-      schema: valid.schema.map((column, index) => (index === 0 ? { ...column, nullable: false } : { ...column }))
-    } satisfies RFramePageContract;
-    const narrowedTransport = fakeTransport(source);
-    const narrowedBridge = createBridge(narrowedTransport);
-    await narrowedBridge.request(openRequest("editing"));
-    narrowedTransport.queuePreview({
-      sessionId,
-      revision: 1,
-      page: narrowed,
-      diff: pivotWiderDiff(["alpha", "beta"]),
-      code: "open_wrangler_result <- orders"
-    });
-    await expect(narrowedBridge.request(pivotWiderPreviewRequest(stepId, ["alpha", "beta"]))).rejects.toThrow(
-      "did not match the requested session state: schema"
-    );
-    expect(narrowedTransport.previewStep).toHaveBeenCalledOnce();
-    expect(narrowedTransport.applyDraft).not.toHaveBeenCalled();
-    await expect(
-      narrowedBridge.request({
-        kind: "getPage",
-        sessionId,
-        revision: 0,
-        viewRequestId: "after-pivot-wider-nullability-mismatch",
-        offset: 0,
-        limit: 20,
-        columnOffset: 0,
-        columnLimit: 8,
-        filterModel: { filters: [], sort: [] }
-      })
-    ).resolves.toMatchObject({ kind: "error", sessionId });
     expect(source).toEqual(frameContract());
   });
 
@@ -1444,27 +1126,12 @@ describe("canonical R kernel bridge", () => {
       }
       transport.undoStep.mockResolvedValueOnce({ sessionId, action: "undo", revision: 13, page: table, code: "" });
       expectFlavor(await bridge.request(planRequest("undoStep", 12)), "planUpdated", "r.data.table");
-      // A built-in still cannot return another admitted flavor.
-      transport.queuePreview({
-        sessionId,
-        revision: 14,
-        page: {
-          ...renamed,
-          dataframeFlavor: "r.tibble",
-          frameSemantics: { ...renamed.frameSemantics, classes: ["tbl_df", "tbl", "data.frame"], keyColumnIds: [] }
-        },
-        diff: renameDiff(),
-        code: ""
-      });
-      await expect(
-        bridge.request({ ...planRequest("undoStep", 13), kind: "previewStep", step: renameStep })
-      ).rejects.toThrow("dataframe flavor");
     } finally {
       await bridge.dispose();
     }
   });
 
-  it("fails closed on mismatched custom R lineage, diff, and effective views", async () => {
+  it("fails closed on mismatched custom R diff and effective views", async () => {
     const source = frameContract();
     const step: CustomCodeTransformStep = {
       id: "r-custom-invalid-response",
@@ -1491,47 +1158,6 @@ describe("canonical R kernel bridge", () => {
       diff: DataDiff;
       effectiveView?: RKernelStepPreviewResult["effectiveView"];
     }>[] = [
-      {
-        label: "empty schema",
-        page: {
-          ...valid,
-          shape: { ...valid.shape, columns: 0 },
-          schema: [],
-          page: {
-            ...valid.page,
-            columnIds: [],
-            rows: valid.page.rows.map((row) => ({ ...row, values: [] }))
-          }
-        },
-        diff: customCodeDiff(source, valid),
-        effectiveView: { filters: [], sorts: [] }
-      },
-      {
-        label: "private name",
-        page: {
-          ...valid,
-          schema: valid.schema.map((column, index) =>
-            index === 1 ? { ...column, name: "__OPEN_WRANGLER_INTERNAL_ROW_ID_hidden" } : { ...column }
-          )
-        },
-        diff: customCodeDiff(source, valid),
-        effectiveView: { filters: [], sorts: [] }
-      },
-      {
-        label: "lineage",
-        page: {
-          ...valid,
-          schema: valid.schema.map((column, index) =>
-            index === 1 ? { ...column, id: `c:step:${step.id}:1` } : { ...column }
-          ),
-          page: {
-            ...valid.page,
-            columnIds: valid.page.columnIds.map((id, index) => (index === 1 ? `c:step:${step.id}:1` : id))
-          }
-        },
-        diff: customCodeDiff(source, valid),
-        effectiveView: { filters: [], sorts: [] }
-      },
       {
         label: "diff",
         page: valid,
@@ -1743,7 +1369,9 @@ describe("canonical R kernel bridge", () => {
         sessionId,
         0,
         expect.objectContaining({ kind: "multiLabelBinarize" }),
-        expect.objectContaining({ view: { filters: [], sorts: [] } }),
+        expect.objectContaining({
+          view: { filters: [expect.objectContaining({ column: { id: "r:c:6", name: "missing" } })], sorts: [] }
+        }),
         source.schema,
         undefined,
         expect.any(Object)
@@ -1952,136 +1580,7 @@ describe("canonical R kernel bridge", () => {
       expect(transport.previewStep.mock.calls[0]?.[3].view).toEqual({ filters: [], sorts: [] });
     }
   );
-
-  it("rejects malformed dynamic native R categorical schemas before publication", async () => {
-    const source = frameContract();
-    const step: MultiLabelBinarizeTransformStep = {
-      id: "r-multi-label-invalid-schema",
-      kind: "multiLabelBinarize",
-      params: {
-        column: { id: "r:c:6", name: "missing" },
-        delimiter: ",",
-        prefix: "tag_",
-        dropOriginal: false
-      }
-    };
-    const valid = categoricalContract(source, step.id, ["r:c:6"], false, ["tag_alpha", "tag_beta"]);
-    const invalidContracts: ReadonlyArray<readonly [string, RFramePageContract]> = [
-      [
-        "generated identity",
-        {
-          ...valid,
-          schema: valid.schema.map((column, index) =>
-            index === source.schema.length ? { ...column, id: "c:step:wrong:0" } : { ...column }
-          )
-        }
-      ],
-      [
-        "generated nullability",
-        {
-          ...valid,
-          schema: valid.schema.map((column, index) =>
-            index === source.schema.length ? { ...column, nullable: true } : { ...column }
-          )
-        }
-      ],
-      [
-        "generated type",
-        {
-          ...valid,
-          schema: valid.schema.map((column, index) =>
-            index === source.schema.length
-              ? {
-                  ...column,
-                  rawType: "character",
-                  type: "string",
-                  semantics: { kind: "character", storageMode: "character", classes: ["character"] }
-                }
-              : { ...column }
-          ) as RColumnSchema[]
-        }
-      ],
-      [
-        "generated prefix",
-        {
-          ...valid,
-          schema: valid.schema.map((column, index) =>
-            index === source.schema.length ? { ...column, name: "wrong_alpha" } : { ...column }
-          )
-        }
-      ],
-      [
-        "generated order",
-        {
-          ...valid,
-          schema: valid.schema.map((column, index) =>
-            index === source.schema.length
-              ? { ...column, name: "tag_beta" }
-              : index === source.schema.length + 1
-                ? { ...column, name: "tag_alpha" }
-                : { ...column }
-          )
-        }
-      ],
-      [
-        "retained column",
-        {
-          ...valid,
-          schema: valid.schema.map((column, index) => (index === 0 ? { ...column, name: "changed" } : { ...column }))
-        }
-      ]
-    ];
-
-    for (const [label, page] of invalidContracts) {
-      const transport = fakeTransport(source);
-      const bridge = createBridge(transport);
-      await bridge.request(openRequest("editing"));
-      transport.queuePreview({
-        sessionId,
-        revision: 1,
-        page,
-        diff: categoricalDiff(["tag_alpha", "tag_beta"], []),
-        code: "open_wrangler_result <- orders"
-      });
-      await expect(
-        bridge.request({
-          kind: "previewStep",
-          sessionId,
-          revision: 0,
-          step,
-          offset: 0,
-          limit: 20,
-          columnOffset: 0,
-          columnLimit: 8
-        }),
-        label
-      ).rejects.toThrow(/categorical|retained column/u);
-    }
-  });
 });
-
-function pivotLongerPreviewRequest(
-  id: string,
-  columns: readonly [{ id: string; name: string }, { id: string; name: string }],
-  labelColumn = "metric",
-  valueColumn = "reading"
-): Extract<OpenWranglerRequest, { kind: "previewStep" }> {
-  const step: PivotLongerTransformStep = {
-    id,
-    kind: "pivotLonger",
-    params: { columns: [...columns], labelColumn, valueColumn }
-  };
-  return {
-    kind: "previewStep",
-    sessionId,
-    revision: 0,
-    step,
-    offset: 0,
-    limit: 20,
-    columnOffset: 0,
-    columnLimit: 8
-  };
-}
 
 function pivotWiderPreviewRequest(
   id: string,

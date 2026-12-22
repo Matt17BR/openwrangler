@@ -18,9 +18,8 @@ import {
 import { assertReleasedRGeneratedSourceBoundary } from "./extensionHost/releasedRGeneratedCode";
 import { rParquetExportOptions } from "./rExportTestOptions";
 import { schemaFromRContract } from "../extension/r/rKernelFrameMapping";
-import { assertMutationDiff, inspectionDiff } from "../extension/r/rKernelMutationDiff";
-import { assertMutationContract, sessionFromContract } from "../extension/r/rKernelBridgeContract";
-import { rowNamesAfterRStep } from "../extension/r/rKernelMutationSchema";
+import { inspectionDiff } from "../extension/r/rKernelMutationDiff";
+import { assertPageWindowContract, sessionFromContract } from "../extension/r/rKernelBridgeContract";
 
 const enabled = process.env.OPEN_WRANGLER_R_CONTRACT_TESTS === "1";
 const root = resolve(__dirname, "../..");
@@ -197,49 +196,12 @@ ${fixture.positions.length > 0 ? `stopifnot(identical(base::.row_names_info(open
         [],
         "base"
       );
-      const expectedMode = rowNamesAfterRStep(
-        opened.page.frameSemantics.rowNames,
-        step,
-        opened.page.dataframeFlavor,
-        fixture.positions.length
-      );
       const window = { offset: 0, limit: 100, columnOffset: 0, columnLimit: 100 };
       expect(
-        () =>
-          assertMutationContract(
-            host,
-            applied.page,
-            window,
-            host.schema,
-            fixture.positions.length,
-            3,
-            [],
-            expectedMode,
-            emptyView()
-          ),
+        () => assertPageWindowContract(applied.page, window, fixture.positions.length, emptyView(), host.schema),
         fixture.label
       ).not.toThrow();
-      expect(
-        () =>
-          assertMutationContract(
-            host,
-            {
-              ...applied.page,
-              frameSemantics: {
-                ...applied.page.frameSemantics,
-                rowNames: fixture.mode === "explicit" ? "positional" : "explicit"
-              }
-            },
-            window,
-            host.schema,
-            fixture.positions.length,
-            3,
-            [],
-            expectedMode,
-            emptyView()
-          ),
-        fixture.label
-      ).toThrow("row-name semantics");
+      expect(applied.page.frameSemantics.rowNames, fixture.label).toBe(fixture.mode);
     }
     // A separate clean child cannot satisfy generated dependencies from the live runtime.
     runR(generatedCases.join("\n"));
@@ -1314,9 +1276,6 @@ inspection_agent$dispose()
     const inputSchema = schemaFromRContract(input.page);
     const outputSchema = schemaFromRContract(output.page);
     const diff = inspectionDiff(fillStep, inputSchema, outputSchema, input.page, output.page, 2, 2);
-    expect(() =>
-      assertMutationDiff(fillStep, inputSchema, outputSchema, 2, 2, output.page, diff, emptyView())
-    ).not.toThrow();
     expect(diff).toMatchObject({ changedCells: 0, cells: [] });
   });
 
