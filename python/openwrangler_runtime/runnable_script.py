@@ -156,15 +156,11 @@ _MAIN_FUNCTION = '''def main(argv=None):
     """Run the exported cleaning plan from input_path to output_path."""
     parser = argparse.ArgumentParser(description="Run an Open Wrangler cleaning plan on a file.")
     parser.add_argument("input_path", type=Path, help="Input data file")
-    parser.add_argument("output_path", type=Path, help="Output .csv or .parquet file")
+    parser.add_argument("output_path", type=Path, help="Output .csv, .parquet, .jsonl, .xlsx, .feather, or .ipc file")
     args = parser.parse_args(argv)
     input_path, output_path = (path.expanduser().resolve() for path in (args.input_path, args.output_path))
-    if input_path == output_path:
-        parser.error("output_path must differ from input_path")
-    if output_path.suffix.lower() not in {".csv", ".parquet"}:
-        parser.error("output_path must end in .csv or .parquet")
+    if input_path == output_path: parser.error("output_path must differ from input_path")
     try:
         run_plan(input_path, output_path)
     except Exception as error:
-        parser.exit(1, f"Error: {error}\\n")
-    return 0'''
+        parser.exit(1, f"Error: {error}\\n")'''

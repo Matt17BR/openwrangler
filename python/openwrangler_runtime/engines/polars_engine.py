@@ -96,6 +96,11 @@ _POLARS_EXPLODE_MAX_ROWS = 2_147_483_647
 _POLARS_STORED_ORDER_ROWS = 100_000
 
 
+def _polars_parquet_options(options: Mapping[str, Any]) -> dict[str, Any]:
+    compression = options.get("compression")
+    return {"compression": compression} if compression is not None else {}
+
+
 def _polars_filter_literal(value: Any, dtype: Any, operator: str) -> Any:
     import polars as pl
 
@@ -974,7 +979,7 @@ class PolarsEngine(DataFrameEngine):
         source_kinds=frozenset({"file", "notebookVariable", "notebookOutput"}),
         supports_editing=True,
         lazy_file_extensions=frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson"}),
-        export_formats=frozenset({"csv", "parquet"}),
+        export_formats=frozenset({"csv", "parquet", "jsonl", "xlsx", "feather"}),
         supports_shutdown_interrupt=False,
         supports_request_cancellation=False,
         supports_find=True,
@@ -1205,6 +1210,12 @@ class PolarsEngine(DataFrameEngine):
             if isinstance(path, ExportWriterPath)
             else nullcontext(os.fspath(path)) as destination
         ):
+            if format_name == "xlsx":
+                from ..export_helpers import write_xlsx_rows
+
+                data = frame.collect(engine="in-memory") if isinstance(frame, pl.LazyFrame) else frame
+                write_xlsx_rows(destination, data.columns, data.iter_rows())
+                return
             if isinstance(frame, pl.LazyFrame):
                 if format_name == "csv":
                     frame.sink_csv(
@@ -1215,7 +1226,13 @@ class PolarsEngine(DataFrameEngine):
                     )
                     return
                 if format_name == "parquet":
-                    frame.sink_parquet(destination)
+                    frame.sink_parquet(destination, **_polars_parquet_options(normalized))
+                    return
+                if format_name == "jsonl":
+                    frame.sink_ndjson(destination, check_extension=False)
+                    return
+                if format_name == "feather":
+                    frame.sink_ipc(destination)
                     return
             else:
                 df = self.normalize(frame)
@@ -1228,7 +1245,13 @@ class PolarsEngine(DataFrameEngine):
                     )
                     return
                 if format_name == "parquet":
-                    df.write_parquet(destination)
+                    df.write_parquet(destination, **_polars_parquet_options(normalized))
+                    return
+                if format_name == "jsonl":
+                    df.write_ndjson(destination, check_extension=False)
+                    return
+                if format_name == "feather":
+                    df.write_ipc(destination)
                     return
         raise EngineError(f"Unsupported Polars export format: {format_name}")
 
@@ -2930,41 +2953,47 @@ class PolarsEngine(DataFrameEngine):
         if not csv_options["header"]:
             csv_args.append("include_header=False")
         csv_arg_text = ", " + ", ".join(csv_args) if csv_args else ""
-        csv_lines = []
+        csv_branch_lines = []
         if needs_dialect_guard:
-            csv_lines.append(
-                f"    validate_csv_dialect(frame, {python_literal(csv_options['delimiter'])}, "
+            csv_branch_lines.append(
+                f"        validate_csv_dialect(frame, {python_literal(csv_options['delimiter'])}, "
                 f"{python_literal(csv_options['quoteChar'])})"
             )
         if has_duration:
-            csv_lines.append("    frame = format_csv_durations(frame)")
-        csv_lines.extend(
-            [
-                "    sink = frame.sink_csv if isinstance(frame, pl.LazyFrame) else frame.write_csv",
-                f"    sink(str(path){csv_arg_text})",
-            ]
+            csv_branch_lines.append("        frame = format_csv_durations(frame)")
+        csv_branch_lines.append(
+            f"        (frame.sink_csv if isinstance(frame, pl.LazyFrame) else frame.write_csv)(str(path){csv_arg_text})"
         )
         top_level.append(
-            '''def write_csv(frame, path):
-    """Write the cleaned dataframe as CSV with Polars export conventions."""
-'''
-            + "\n".join(csv_lines)
-            + '''
-
-
-def write_parquet(frame, path):
-    """Write the cleaned dataframe as Parquet."""
-    sink = frame.sink_parquet if isinstance(frame, pl.LazyFrame) else frame.write_parquet
-    sink(str(path))
+            f'''def write_output(frame, path):
+    """Write the cleaned dataframe in the format selected by the output extension."""
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
+{chr(10).join(csv_branch_lines)}
+    elif suffix == ".parquet":
+        (frame.sink_parquet if isinstance(frame, pl.LazyFrame) else frame.write_parquet)(str(path))
+    elif suffix == ".jsonl":
+        (frame.sink_ndjson if isinstance(frame, pl.LazyFrame) else frame.write_ndjson)(str(path), check_extension=False)
+    elif suffix == ".xlsx":
+        from openpyxl import Workbook
+        import json
+        data = frame.collect() if isinstance(frame, pl.LazyFrame) else frame
+        workbook = Workbook(write_only=True)
+        sheet = workbook.create_sheet("Data")
+        sheet.append(data.columns)
+        for row in data.iter_rows():
+            sheet.append([json.dumps(v, default=str) if isinstance(v, (list, dict, tuple)) else v for v in row])
+        workbook.save(str(path))
+    elif suffix in {{".feather", ".ipc"}}:
+        (frame.sink_ipc if isinstance(frame, pl.LazyFrame) else frame.write_ipc)(str(path))
+    else:
+        raise ValueError("output_path must end in .csv, .parquet, .jsonl, .xlsx, .feather, or .ipc")
 
 
 def run_plan(input_path, output_path):
     """Read the input file, run clean_data, and write the result."""
     result = clean_data(read_input(input_path))
-    if output_path.suffix.lower() == ".csv":
-        write_csv(result, output_path)
-    else:
-        write_parquet(result, output_path)'''
+    write_output(result, output_path)'''
         )
 
         return assemble_python_script(

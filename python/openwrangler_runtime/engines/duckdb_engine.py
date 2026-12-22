@@ -12,7 +12,7 @@ from math import copysign, frexp, inf, isfinite, isinf, isnan, ldexp, nextafter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
-from typing import Any
+from typing import Any, BinaryIO
 from uuid import uuid4
 from weakref import WeakSet
 
@@ -26,6 +26,7 @@ from ..duckdb_tables import (
     validate_database_name,
     validated_database_tables,
 )
+from ..export_target import ExportWriterPath
 from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
 from ..lookup import check_lookup_columns, lookup_duplicate_message
 from ..operations import formula_scalar_value
@@ -455,7 +456,7 @@ class DuckDBEngine(DataFrameEngine):
         source_kinds=frozenset({"file", "notebookVariable", "notebookOutput"}),
         supports_editing=True,
         lazy_file_extensions=frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson"}),
-        export_formats=frozenset({"csv", "parquet"}),
+        export_formats=frozenset({"csv", "parquet", "jsonl", "xlsx", "feather"}),
         supports_shutdown_interrupt=True,
         supports_request_cancellation=False,
         supports_find=True,
@@ -2345,12 +2346,9 @@ def literal_file_path(path):
                 + "".join(f"        {arg},\n" for arg in csv_args)
                 + "    )"
             )
+            csv_branch = "            write_csv(result, output_path)"
         else:
-            top_level.append(
-                f'''def write_csv(relation, path):
-    """Write the DuckDB relation as CSV."""
-    relation.write_csv(str(path), use_tmp_file=False{csv_arg_text})'''
-            )
+            csv_branch = f"            result.write_csv(str(output_path), use_tmp_file=False{csv_arg_text})"
 
         if special_parquet:
             top_level.append(
@@ -2433,29 +2431,52 @@ def literal_file_path(path):
     else:
         relation.write_parquet(str(path), use_tmp_file=False)'''
             )
+            parquet_branch = "            write_parquet(connection, result, output_path)"
         else:
-            top_level.append(
-                '''def write_parquet(connection, relation, path):
-    """Write the DuckDB relation as Parquet."""
-    relation.write_parquet(str(path), use_tmp_file=False)'''
-            )
+            parquet_branch = "            result.write_parquet(str(output_path), use_tmp_file=False)"
 
-        clean_call = "clean_data(frame, connection=connection)" if has_custom_code else "clean_data(frame)"
+        clean_lines = (
+            "        frame = read_input(connection, input_path)\n"
+            "        result = clean_data(frame, connection=connection)"
+            if has_custom_code
+            else "        result = clean_data(read_input(connection, input_path))"
+        )
+        connect_line = (
+            '    with duckdb.connect(config={"autoinstall_known_extensions": False, '
+            '"autoload_known_extensions": False, "enable_external_file_cache": False, '
+            '"preserve_insertion_order": True}) as connection:'
+        )
+        xlsx_row_line = (
+            "            for row in result.fetchall(): sheet.append([json.dumps(v, default=str) "
+            "if isinstance(v, (list, dict, tuple)) else v for v in row])"
+        )
         top_level.append(
             f'''def run_plan(input_path, output_path):
     """Read the input file, run clean_data, and write the result."""
-    connection = duckdb.connect(config={{"autoinstall_known_extensions": False, "autoload_known_extensions": False,
-        "enable_external_file_cache": False, "preserve_insertion_order": True}})
-    try:
+{connect_line}
         connection.execute("SET TimeZone = 'UTC'")
-        frame = read_input(connection, input_path)
-        result = {clean_call}
-        if output_path.suffix.lower() == ".csv":
-            write_csv(result, output_path)
+{clean_lines}
+        suffix = output_path.suffix.lower()
+        if suffix == ".csv":
+{csv_branch}
+        elif suffix == ".parquet":
+{parquet_branch}
+        elif suffix == ".jsonl":
+            sql_path = str(output_path).replace("'", "''")
+            connection.execute(f"COPY ({{result.sql_query()}}) TO '{{sql_path}}' (FORMAT JSON, ARRAY false)")
+        elif suffix == ".xlsx":
+            from openpyxl import Workbook
+            import json
+            workbook = Workbook(write_only=True)
+            sheet = workbook.create_sheet("Data")
+            sheet.append(result.columns)
+{xlsx_row_line}
+            workbook.save(str(output_path))
+        elif suffix in {{".feather", ".ipc"}}:
+            import pyarrow.feather as feather
+            feather.write_feather(result.to_arrow_table(), str(output_path))
         else:
-            write_parquet(connection, result, output_path)
-    finally:
-        connection.close()'''
+            raise ValueError("output_path must end in .csv, .parquet, .jsonl, .xlsx, .feather, or .ipc")'''
         )
 
         imports = [
@@ -2493,7 +2514,7 @@ def literal_file_path(path):
         query = "SELECT * FROM ow" if row_id is None else f"SELECT * EXCLUDE ({_quote_ident(row_id)}) FROM ow"
         try:
             with self._terminal_connection(frame) as (connection, source_sql):
-                _write_relation_export(connection, _compose_sql(source_sql, query), os.fspath(path), normalized)
+                _write_relation_export(connection, _compose_sql(source_sql, query), path, normalized)
         except EngineError:
             raise
         except Exception as error:
@@ -4000,19 +4021,66 @@ def _parquet_temporal_condition(
     return " OR ".join(conditions) or None
 
 
+@contextmanager
+def _export_sink(path: str | os.PathLike[str]) -> Iterator[BinaryIO]:
+    if isinstance(path, ExportWriterPath):
+        with path.open_binary_writer() as writer:
+            yield writer
+        return
+    with open(path, "wb") as writer:
+        yield writer
+
+
 def _write_relation_export(
     connection: Any,
     sql: str,
-    path: str,
+    path: str | os.PathLike[str],
     options: ExportOptions,
 ) -> None:
     """Write through a temporary relation that dies before connection close."""
 
     format_name = options["format"]
+    path_string = os.fspath(path)
     relation: Any = None
     metadata: str | None = None
     try:
         relation = connection.sql(sql)
+        if format_name == "jsonl":
+            with _export_sink(path) as output:
+                reader = connection.execute(f"SELECT to_json(export_row) AS line FROM ({sql}) AS export_row")
+                while True:
+                    rows = reader.fetchmany(4096)
+                    if not rows:
+                        break
+                    for (line,) in rows:
+                        output.write(str(line).encode("utf-8"))
+                        output.write(b"\n")
+            return
+        if format_name == "xlsx":
+            from ..export_helpers import write_xlsx_rows
+
+            def relation_rows() -> Iterator[Sequence[Any]]:
+                while True:
+                    rows = relation.fetchmany(4096)
+                    if not rows:
+                        return
+                    yield from rows
+
+            with _export_sink(path) as output:
+                write_xlsx_rows(output, [str(column) for column in relation.columns], relation_rows())
+            return
+        if format_name == "feather":
+            try:
+                import pyarrow.feather as feather
+            except ImportError as error:
+                raise EngineError(
+                    "DuckDB Feather export requires PyArrow in the selected Python environment. "
+                    "Install pyarrow, then try the export again."
+                ) from error
+            table = relation.to_arrow_table() if hasattr(relation, "to_arrow_table") else relation.fetch_arrow_table()
+            with _export_sink(path) as sink:
+                feather.write_feather(table, sink)
+            return
         if format_name == "parquet":
             import duckdb
 
@@ -4098,7 +4166,7 @@ def _write_relation_export(
         # revalidate and commit the shared export transaction.
         if format_name == "csv":
             relation.write_csv(
-                path,
+                path_string,
                 use_tmp_file=False,
                 sep=options["delimiter"],
                 quotechar=options["quoteChar"],
@@ -4107,17 +4175,28 @@ def _write_relation_export(
                 header=options["header"],
             )
         else:
-            _write_parquet(connection, relation, sql, path, metadata)
+            _write_parquet(connection, relation, sql, path_string, metadata, options.get("compression"))
     finally:
         relation = None
 
 
-def _write_parquet(connection: Any, relation: Any, sql: str, destination: str, metadata: str | None) -> None:
+def _write_parquet(
+    connection: Any,
+    relation: Any,
+    sql: str,
+    destination: str,
+    metadata: str | None,
+    compression: Any,
+) -> None:
     if metadata is None:
-        relation.write_parquet(destination, use_tmp_file=False)
+        if isinstance(compression, str):
+            relation.write_parquet(destination, use_tmp_file=False, compression=compression)
+        else:
+            relation.write_parquet(destination, use_tmp_file=False)
         return
+    compression_clause = f", COMPRESSION {compression.upper()}" if isinstance(compression, str) else ""
     connection.execute(
-        f"COPY ({sql}) TO {_sql_literal(destination)} (FORMAT parquet, USE_TMP_FILE false, "
+        f"COPY ({sql}) TO {_sql_literal(destination)} (FORMAT parquet, USE_TMP_FILE false{compression_clause}, "
         f"KV_METADATA {{{_sql_literal(ARROW_SCHEMA_KEY.decode('ascii'))}: {_sql_literal(metadata)}}})"
     )
 

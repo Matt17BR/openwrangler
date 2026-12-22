@@ -1662,12 +1662,27 @@ def test_protocol_v4_validates_export_format() -> None:
         "header": False,
         "rowAxisPolicy": "preserve",
     }
-    envelope["request"]["options"]["format"] = "xlsx"
-    with pytest.raises(ProtocolError, match="csv or parquet"):
-        decode_envelope(envelope)
+    envelope["request"]["options"] = {"format": "jsonl"}
+    assert decode_envelope(envelope)[2]["options"] == {"format": "jsonl"}
+    for export_format in ("xlsx", "feather"):
+        envelope["request"]["options"] = {"format": export_format}
+        assert decode_envelope(envelope)[2]["options"] == {"format": export_format}
+    envelope["request"]["options"] = {"format": "parquet", "compression": "zstd"}
+    assert decode_envelope(envelope)[2]["options"] == {"format": "parquet", "compression": "zstd"}
+    envelope["request"]["options"] = {
+        "format": "csv",
+        "delimiter": ";",
+        "quoteChar": "'",
+        "encoding": "latin-1",
+        "header": False,
+        "rowAxisPolicy": "preserve",
+    }
     envelope["request"]["options"]["format"] = "csv"
     envelope["request"]["options"]["rowAxisPolicy"] = "automatic"
     with pytest.raises(ProtocolError, match="rowAxisPolicy must be preserve or omit"):
+        decode_envelope(envelope)
+    envelope["request"]["options"] = {"format": "arrow"}
+    with pytest.raises(ProtocolError, match="csv, parquet, jsonl, xlsx, or feather"):
         decode_envelope(envelope)
 
 
@@ -1701,6 +1716,22 @@ def test_protocol_v4_validates_export_format() -> None:
         ),
         (
             {"format": "parquet", "rowAxisPolicy": []},
+            "rowAxisPolicy",
+        ),
+        (
+            {"format": "parquet", "compression": "lz4"},
+            "compression",
+        ),
+        (
+            {"format": "jsonl", "compression": "gzip"},
+            "invalid for jsonl",
+        ),
+        (
+            {"format": "xlsx", "delimiter": ","},
+            "invalid for xlsx",
+        ),
+        (
+            {"format": "feather", "rowAxisPolicy": "automatic"},
             "rowAxisPolicy",
         ),
     ],

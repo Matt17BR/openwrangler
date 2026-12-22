@@ -99,21 +99,133 @@ describe("native export commands", () => {
     const origin = exportableSnapshot("origin-session", "orders.csv", 3);
     const other = exportableSnapshot("other-session", "customers.csv", 8);
     const registered = register(origin);
-    nativeMocks.showQuickPick.mockImplementationOnce(async (items) => {
-      registered.setActiveSession(other);
-      return (items as Array<{ format: "csv" | "parquet" }>)[1];
-    });
+    nativeMocks.showQuickPick
+      .mockImplementationOnce(async (items) => {
+        registered.setActiveSession(other);
+        return (items as Array<{ format: string }>)[1];
+      })
+      .mockImplementationOnce(async (items) => (items as Array<{ value: string }>)[1]);
     nativeMocks.showSaveDialog.mockResolvedValueOnce(vscodeUri("/workspace/orders.cleaned.parquet"));
 
     await expect(command("openWrangler.exportData")()).resolves.toBe(true);
 
+    expect(nativeMocks.showQuickPick).toHaveBeenNthCalledWith(
+      2,
+      [
+        { label: "Snappy", description: "Fast compression supported by Parquet readers", value: "snappy" },
+        { label: "Zstd", description: "Smaller files with high compression", value: "zstd" },
+        { label: "Gzip", description: "Widely supported compression", value: "gzip" }
+      ],
+      { title: "Parquet Compression", placeHolder: "Choose how Parquet columns are compressed" }
+    );
     expect(registered.exportData).toHaveBeenCalledWith(
       "origin-session",
       3,
       "/workspace/orders.cleaned.parquet",
       {
-        format: "parquet"
+        format: "parquet",
+        compression: "zstd"
       },
+      nativeMocks.exportSourceProtection
+    );
+  });
+
+  it.each([
+    {
+      format: "jsonl",
+      extension: "jsonl",
+      label: "JSON Lines",
+      description: "One JSON object per line",
+      filters: { "JSON Lines": ["jsonl"] }
+    },
+    {
+      format: "xlsx",
+      extension: "xlsx",
+      label: "Excel Workbook",
+      description: "Excel .xlsx spreadsheet",
+      filters: { Excel: ["xlsx"] }
+    },
+    {
+      format: "feather",
+      extension: "feather",
+      label: "Feather",
+      description: "Arrow IPC file (.feather or .ipc)",
+      filters: { Feather: ["feather", "ipc"] }
+    }
+  ])(
+    "offers and exports $label cleaned data with matching Save filters",
+    async ({ format, extension, label, description, filters }) => {
+      const registered = register(exportableSnapshot("origin-session", "orders.csv", 3));
+      nativeMocks.showQuickPick.mockImplementationOnce(async (items) =>
+        (items as Array<{ format: string }>).find((item) => item.format === format)
+      );
+      const destination = `/workspace/orders.cleaned.${extension}`;
+      nativeMocks.showSaveDialog.mockResolvedValueOnce(vscodeUri(destination));
+
+      await expect(command("openWrangler.exportData")()).resolves.toBe(true);
+
+      const choices = nativeMocks.showQuickPick.mock.calls[0]?.[0] as Array<{
+        label: string;
+        description: string;
+        format: string;
+      }>;
+      expect(choices.map(({ label: itemLabel, format: itemFormat }) => [itemFormat, itemLabel])).toEqual([
+        ["csv", "CSV"],
+        ["parquet", "Parquet"],
+        ["jsonl", "JSON Lines"],
+        ["xlsx", "Excel Workbook"],
+        ["feather", "Feather"]
+      ]);
+      expect(choices.find((item) => item.format === format)).toMatchObject({ label, description });
+      expect(nativeMocks.showSaveDialog).toHaveBeenCalledWith({
+        title: "Export Cleaned Data",
+        defaultUri: expect.objectContaining({ fsPath: destination }),
+        filters,
+        saveLabel: "Export data"
+      });
+      expect(registered.exportData).toHaveBeenCalledWith(
+        "origin-session",
+        3,
+        destination,
+        { format },
+        nativeMocks.exportSourceProtection
+      );
+    }
+  );
+
+  it("aborts a Parquet export without writing when compression selection is cancelled", async () => {
+    const registered = register(exportableSnapshot("origin-session", "orders.csv", 3));
+    nativeMocks.showQuickPick
+      .mockImplementationOnce(async (items) => (items as Array<{ format: string }>)[1])
+      .mockResolvedValueOnce(undefined);
+
+    await expect(command("openWrangler.exportData")()).resolves.toBe(false);
+
+    expect(nativeMocks.showSaveDialog).not.toHaveBeenCalled();
+    expect(registered.exportData).not.toHaveBeenCalled();
+  });
+
+  it("includes the Pandas index policy when exporting Excel", async () => {
+    const registered = register(
+      pandasExportableSnapshot("pandas-session", "orders.csv", 3, {
+        kind: "positional",
+        levelNames: []
+      })
+    );
+    nativeMocks.showQuickPick
+      .mockImplementationOnce(async (items) =>
+        (items as Array<{ format: string }>).find((item) => item.format === "xlsx")
+      )
+      .mockImplementationOnce(async (items) => (items as Array<{ policy: string }>)[0]);
+    nativeMocks.showSaveDialog.mockResolvedValueOnce(vscodeUri("/workspace/orders.cleaned.xlsx"));
+
+    await expect(command("openWrangler.exportData")()).resolves.toBe(true);
+
+    expect(registered.exportData).toHaveBeenCalledWith(
+      "pandas-session",
+      3,
+      "/workspace/orders.cleaned.xlsx",
+      { format: "xlsx", rowAxisPolicy: "omit" },
       nativeMocks.exportSourceProtection
     );
   });

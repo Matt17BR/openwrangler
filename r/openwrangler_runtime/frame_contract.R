@@ -56,7 +56,7 @@ openwrangler_r_frame_contract <- local({
 
   require_package <- function(package_name, minimum_version = NULL, message, load_namespace = TRUE) {
     if (!base::is.character(package_name) || base::length(package_name) != 1L || base::is.na(package_name) ||
-        !package_name %in% c("arrow", "nanoparquet", "clock", "readxl", "bit64", "dplyr", "data.table", "collapse")) {
+        !package_name %in% c("arrow", "nanoparquet", "clock", "readxl", "bit64", "dplyr", "data.table", "collapse", "writexl")) {
       base::stop("Unknown native R dependency", call. = FALSE)
     }
     namespace_available <- if (base::isTRUE(load_namespace)) {
@@ -96,6 +96,11 @@ openwrangler_r_frame_contract <- local({
   require_readxl <- function() {
     require_package("readxl", "1.4.5",
       "R Excel input requires readxl 1.4.5 or newer. Run install.packages('readxl') in the selected R runtime, then reopen the file.")
+  }
+
+  require_writexl <- function() {
+    require_package("writexl", "1.5.1",
+      "R Excel export requires writexl 1.5.1 or newer. Run install.packages('writexl') in the selected R runtime, then restart this R runtime and reopen.")
   }
 
   clock_is_column <- function(column) base::inherits(column, "clock_time_point")
@@ -6509,6 +6514,7 @@ openwrangler_r_frame_contract <- local({
     require_arrow = require_arrow,
     require_nanoparquet = require_nanoparquet,
     require_readxl = require_readxl,
+    require_writexl = require_writexl,
     clock_helpers = list(
       abort = abort,
       require_package = require_package,
@@ -6676,6 +6682,9 @@ openwrangler_r_frame_contract <- local({
     normalize_export_options = normalize_export_options,
     write_csv = write_csv,
     write_parquet = write_parquet,
+    write_jsonl = write_jsonl,
+    write_xlsx = write_xlsx,
+    write_feather = write_feather,
     capture_metrics = capture_metrics,
     materialize_page = materialize_page,
     materialize_view_page = materialize_view_page,

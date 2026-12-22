@@ -1,6 +1,8 @@
 import * as vscode from "vscode";
-import type { CsvExportOptions, ExportOptions, RowAxisExportPolicy } from "../shared/protocol";
+import type { CsvExportOptions, ExportOptions, ParquetCompression, RowAxisExportPolicy } from "../shared/protocol";
 import type { ActiveSessionSnapshot } from "./sessionCoordinator";
+
+export type NativeExportFormat = "csv" | "parquet" | "jsonl" | "xlsx" | "feather";
 
 interface ValuePick<T> extends vscode.QuickPickItem {
   readonly value: T;
@@ -12,10 +14,17 @@ interface DelimiterPick extends ValuePick<string> {
 
 export async function selectNativeExportOptions(
   snapshot: ActiveSessionSnapshot,
-  format: "csv" | "parquet",
+  format: NativeExportFormat,
   rowAxisPolicy?: RowAxisExportPolicy
 ): Promise<ExportOptions | undefined> {
   if (format === "parquet") {
+    const compression = await selectParquetCompression();
+    if (!compression) return undefined;
+    return rowAxisPolicy === undefined
+      ? { format: "parquet", compression }
+      : { format: "parquet", compression, rowAxisPolicy };
+  }
+  if (format === "jsonl" || format === "xlsx" || format === "feather") {
     return rowAxisPolicy === undefined ? { format } : { format, rowAxisPolicy };
   }
   const defaults = csvExportDefaults(snapshot);
@@ -42,6 +51,18 @@ export async function selectNativeExportOptions(
   const selected = mode.value === "defaults" ? defaults : await promptCsvExportOptions(snapshot, defaults);
   if (!selected) return undefined;
   return rowAxisPolicy === undefined ? selected : { ...selected, rowAxisPolicy };
+}
+
+async function selectParquetCompression(): Promise<ParquetCompression | undefined> {
+  const selected = await vscode.window.showQuickPick<ValuePick<ParquetCompression>>(
+    [
+      { label: "Snappy", description: "Fast compression supported by Parquet readers", value: "snappy" },
+      { label: "Zstd", description: "Smaller files with high compression", value: "zstd" },
+      { label: "Gzip", description: "Widely supported compression", value: "gzip" }
+    ],
+    { title: "Parquet Compression", placeHolder: "Choose how Parquet columns are compressed" }
+  );
+  return selected?.value;
 }
 
 function hasConfirmedCsvExportDefaults(snapshot: ActiveSessionSnapshot): boolean {

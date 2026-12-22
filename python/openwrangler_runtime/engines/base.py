@@ -38,7 +38,7 @@ ColumnType = Literal[
     "unknown",
 ]
 EngineSourceKind = Literal["file", "notebookVariable", "notebookOutput"]
-ExportFormat = Literal["csv", "parquet"]
+ExportFormat = Literal["csv", "parquet", "jsonl", "xlsx", "feather"]
 RowAxisKind = Literal["positional", "index", "multiIndex"]
 RowAxisExportPolicy = Literal["preserve", "omit"]
 ExportOptions = Mapping[str, Any]
@@ -562,9 +562,12 @@ def normalize_export_options(options: Mapping[str, Any]) -> dict[str, Any]:
         allowed = required | {"rowAxisPolicy"}
     elif format_name == "parquet":
         required = {"format"}
+        allowed = required | {"rowAxisPolicy", "compression"}
+    elif format_name in {"jsonl", "xlsx", "feather"}:
+        required = {"format"}
         allowed = required | {"rowAxisPolicy"}
     else:
-        raise EngineError("Export options format must be csv or parquet.")
+        raise EngineError("Export options format must be csv, parquet, jsonl, xlsx, or feather.")
     missing = required - options.keys()
     if missing:
         raise EngineError(f"Export options are missing required fields: {', '.join(sorted(missing))}.")
@@ -592,6 +595,10 @@ def normalize_export_options(options: Mapping[str, Any]) -> dict[str, Any]:
             raise EngineError("CSV export encoding must be a non-empty string of at most 64 Unicode code points.")
         if not isinstance(options["header"], bool):
             raise EngineError("CSV export header must be a boolean.")
+    if format_name == "parquet" and "compression" in options:
+        compression = options["compression"]
+        if not isinstance(compression, str) or compression not in {"snappy", "zstd", "gzip"}:
+            raise EngineError("Parquet export compression must be snappy, zstd, or gzip.")
     row_axis_policy = options.get("rowAxisPolicy")
     if row_axis_policy is not None and (
         not isinstance(row_axis_policy, str) or row_axis_policy not in {"preserve", "omit"}

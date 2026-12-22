@@ -156,21 +156,31 @@ run_runnable_and_compare <- function(
   source_path,
   output_root,
   label,
-  csv_options
+  csv_options,
+  formats = c("csv", "parquet")
 ) {
   directory <- file.path(output_root, gsub("[^A-Za-z0-9_-]+", "-", label))
   dir.create(directory, recursive = TRUE, showWarnings = FALSE)
   script_path <- file.path(directory, "run script.R")
   writeLines(code, script_path, useBytes = TRUE)
   source_before <- readBin(source_path, "raw", n = file.size(source_path))
-  for (extension in c("csv", "parquet")) {
+  read_jsonl_objects <- function(path) {
+    lines <- readLines(path, warn = FALSE, encoding = "UTF-8")
+    jsonlite::fromJSON(paste0("[", paste(lines, collapse = ","), "]"), simplifyVector = FALSE)
+  }
+  for (extension in formats) {
     scripted <- file.path(directory, paste0("script output.", extension))
     completed <- run_rscript(script_path, c(source_path, scripted))
     if (completed$status != 0L) {
       stop(sprintf("%s script %s failed:\n%s", label, extension, completed$output), call. = FALSE)
     }
     live <- file.path(directory, paste0("live output.", extension))
-    options <- if (identical(extension, "csv")) csv_options else list(format = "parquet")
+    options <- switch(
+      extension,
+      csv = csv_options,
+      ipc = list(format = "feather"),
+      list(format = extension)
+    )
     export_live_file(send, session_id, revision, options, live, paste(label, extension))
     if (identical(extension, "csv")) {
       assert_identical(
@@ -178,11 +188,29 @@ run_runnable_and_compare <- function(
         readBin(live, "raw", n = file.size(live)),
         paste(label, "CSV output differs from live export")
       )
-    } else {
+    } else if (identical(extension, "parquet")) {
       assert_identical(
         arrow::read_parquet(scripted),
         arrow::read_parquet(live),
         paste(label, "Parquet output differs from live export")
+      )
+    } else if (identical(extension, "jsonl")) {
+      assert_identical(
+        read_jsonl_objects(scripted),
+        read_jsonl_objects(live),
+        paste(label, "JSON Lines output differs from live export")
+      )
+    } else if (extension %in% c("feather", "ipc")) {
+      assert_identical(
+        as.data.frame(arrow::read_feather(scripted)),
+        as.data.frame(arrow::read_feather(live)),
+        paste(label, "Feather output differs from live export")
+      )
+    } else if (identical(extension, "xlsx")) {
+      assert_identical(
+        as.data.frame(readxl::read_excel(scripted)),
+        as.data.frame(readxl::read_excel(live)),
+        paste(label, "Excel output differs from live export")
       )
     }
   }
@@ -248,6 +276,10 @@ for (index in seq_along(libraries)) {
   revision <- apply_r_steps(send, session_id, 0L, steps, page)
   code <- generate_r_runnable(send, session_id, revision, paste("basic", library_name))
   assert_runnable_r_code(code, basic_source, paste("basic", library_name))
+  output_formats <- c("csv", "parquet", "jsonl", "feather", "ipc")
+  if (requireNamespace("writexl", quietly = TRUE) && requireNamespace("readxl", quietly = TRUE)) {
+    output_formats <- c(output_formats, "xlsx")
+  }
   run_runnable_and_compare(
     send,
     session_id,
@@ -256,7 +288,8 @@ for (index in seq_along(libraries)) {
     basic_source,
     root,
     paste("basic", library_name),
-    list(format = "csv", delimiter = ",", quoteChar = "\"", encoding = "utf-8", header = TRUE)
+    list(format = "csv", delimiter = ",", quoteChar = "\"", encoding = "utf-8", header = TRUE),
+    output_formats
   )
   closed <- send("closeSession", list(sessionId = session_id))
   assert_identical(closed$kind, "closed", paste("basic", library_name, "session did not close"))
@@ -448,7 +481,7 @@ assert_true(one_arg$status != 0L, "Runnable script accepted one CLI argument")
 
 bad_extension <- run_rscript(cli_script, c(cli_source, file.path(cli_output_dir, "result.txt")))
 assert_true(bad_extension$status != 0L, "Runnable script accepted an unsupported output extension")
-assert_true(grepl("output_path must end in .csv or .parquet", bad_extension$output, fixed = TRUE),
+assert_true(grepl("output_path must end in .csv, .parquet, .jsonl, .xlsx, .feather, or .ipc", bad_extension$output, fixed = TRUE),
   "Runnable script did not reject unsupported output extensions")
 assert_true(!file.exists(file.path(cli_output_dir, "result.txt")), "Rejected extension created an output file")
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import sys
 from contextlib import nullcontext
 from datetime import date, datetime, time, timedelta, timezone
@@ -1448,7 +1449,7 @@ def test_duckdb_parquet_map_keys_retain_native_midnight_identity(tmp_path: Path,
         engine.close()
 
 
-@pytest.mark.parametrize("format_name", ["csv", "parquet"])
+@pytest.mark.parametrize("format_name", ["csv", "parquet", "jsonl", "xlsx", "feather", "ipc"])
 def test_native_exports_write_the_host_pinned_target(
     tmp_path: Path, native_export: tuple[Any, Any, str], format_name: str
 ) -> None:
@@ -1456,17 +1457,158 @@ def test_native_exports_write_the_host_pinned_target(
     destination = tmp_path / f"host-reserved.{format_name}"
     destination.touch()
     identity = _regular_file_identity(destination)
-    options = (
-        {"format": "parquet"}
-        if format_name == "parquet"
+    options: dict[str, Any] = (
+        {"format": "feather"}
+        if format_name == "ipc"
+        else {"format": format_name}
+        if format_name != "csv"
         else {"format": "csv", "delimiter": ",", "quoteChar": '"', "encoding": "utf-8", "header": True}
     )
     if backend == "pandas":
         options["rowAxisPolicy"] = "omit"
     with ExportTarget(destination, *identity).pinned_writer_path() as writer:
         engine.export_data(frame, writer, options)
-    loaded = pl.read_parquet(destination) if format_name == "parquet" else pl.read_csv(destination)
-    assert loaded.to_dict(as_series=False) == {"value": [1, 2]}
+    if format_name == "csv":
+        loaded_values = pl.read_csv(destination)["value"].to_list()
+    elif format_name == "parquet":
+        loaded_values = pl.read_parquet(destination)["value"].to_list()
+    elif format_name == "jsonl":
+        loaded_values = [json.loads(line)["value"] for line in destination.read_text().splitlines()]
+    elif format_name == "xlsx":
+        loaded_values = [int(value) for value in pd.read_excel(destination, header=None).iloc[1:, 0].tolist()]
+    else:
+        import pyarrow.feather as feather
+
+        loaded_values = feather.read_table(destination)["value"].to_pylist()
+    assert loaded_values == [1, 2]
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars", "duckdb"])
+@pytest.mark.parametrize(
+    ("format_name", "extension"),
+    [("jsonl", "jsonl"), ("xlsx", "xlsx"), ("feather", "feather"), ("feather", "ipc")],
+)
+def test_new_export_formats_round_trip_across_engines(
+    tmp_path: Path, backend: str, format_name: str, extension: str
+) -> None:
+    source_path = tmp_path / "export-source.csv"
+    source_path.write_text(
+        "id,label,value,flag\n2,beta,2.5,true\n1,alpha,,false\n3,gamma,-1.25,true\n",
+        encoding="utf-8",
+    )
+    destination = tmp_path / f"cleaned.{extension}"
+    destination.touch()
+    manager = SessionManager()
+    try:
+        opened = manager.open_session(
+            {"kind": "file", "label": source_path.name, "path": str(source_path)},
+            backend=backend,
+            mode="editing",
+            page_size=10,
+        )
+        options: dict[str, Any] = {"format": format_name}
+        if backend == "pandas":
+            options["rowAxisPolicy"] = "omit"
+        exported = manager.export_data(
+            opened["metadata"]["sessionId"],
+            0,
+            str(destination),
+            options,
+            {"device": str(destination.stat().st_dev), "inode": str(destination.stat().st_ino)},
+        )
+    finally:
+        manager.close_all()
+    assert exported["kind"] == "dataExported"
+    expected = [
+        {"id": 2, "label": "beta", "value": 2.5, "flag": True},
+        {"id": 1, "label": "alpha", "value": None, "flag": False},
+        {"id": 3, "label": "gamma", "value": -1.25, "flag": True},
+    ]
+    if format_name == "jsonl":
+        assert [json.loads(line) for line in destination.read_text(encoding="utf-8").splitlines()] == expected
+    elif format_name == "xlsx":
+        from openpyxl import load_workbook
+
+        workbook = load_workbook(destination, read_only=True, data_only=True)
+        try:
+            rows = list(workbook["Data"].iter_rows(values_only=True))
+        finally:
+            workbook.close()
+        assert rows[0] == ("id", "label", "value", "flag")
+        assert [dict(zip(rows[0], row, strict=True)) for row in rows[1:]] == expected
+    else:
+        import pyarrow.feather as feather
+
+        assert feather.read_table(destination).to_pylist() == expected
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars", "duckdb"])
+@pytest.mark.parametrize("compression", ["snappy", "zstd", "gzip"])
+def test_parquet_compression_round_trips_across_engines(tmp_path: Path, backend: str, compression: str) -> None:
+    import pyarrow.parquet as pq
+
+    source_path = tmp_path / "compression-source.csv"
+    source_path.write_text("id,label,value\n2,beta,2.5\n1,alpha,1\n", encoding="utf-8")
+    destination = tmp_path / f"{backend}-{compression}.parquet"
+    destination.touch()
+    manager = SessionManager()
+    try:
+        opened = manager.open_session(
+            {"kind": "file", "label": source_path.name, "path": str(source_path)},
+            backend=backend,
+            mode="editing",
+            page_size=10,
+        )
+        options: dict[str, Any] = {"format": "parquet", "compression": compression}
+        if backend == "pandas":
+            options["rowAxisPolicy"] = "omit"
+        manager.export_data(
+            opened["metadata"]["sessionId"],
+            0,
+            str(destination),
+            options,
+            {"device": str(destination.stat().st_dev), "inode": str(destination.stat().st_ino)},
+        )
+    finally:
+        manager.close_all()
+    metadata = pq.ParquetFile(destination).metadata
+    assert {metadata.row_group(0).column(index).compression for index in range(metadata.num_columns)} == {
+        compression.upper()
+    }
+    assert pq.read_table(destination).to_pylist() == [
+        {"id": 2, "label": "beta", "value": 2.5},
+        {"id": 1, "label": "alpha", "value": 1.0},
+    ]
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars", "duckdb"])
+def test_excel_export_reports_missing_openpyxl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+    source_path = tmp_path / "missing-openpyxl.csv"
+    source_path.write_text("value\n1\n", encoding="utf-8")
+    destination = tmp_path / "missing-openpyxl.xlsx"
+    destination.touch()
+    manager = SessionManager()
+    try:
+        opened = manager.open_session(
+            {"kind": "file", "label": source_path.name, "path": str(source_path)},
+            backend=backend,
+            mode="editing",
+            page_size=10,
+        )
+        monkeypatch.setitem(sys.modules, "openpyxl", None)
+        options: dict[str, Any] = {"format": "xlsx"}
+        if backend == "pandas":
+            options["rowAxisPolicy"] = "omit"
+        with pytest.raises(EngineError, match="Excel export requires openpyxl"):
+            manager.export_data(
+                opened["metadata"]["sessionId"],
+                0,
+                str(destination),
+                options,
+                {"device": str(destination.stat().st_dev), "inode": str(destination.stat().st_ino)},
+            )
+    finally:
+        manager.close_all()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows pins prevent target replacement")
@@ -1784,6 +1926,16 @@ def test_polars_csv_unsigned_values_allow_minus_syntax(tmp_path: Path, lazy: boo
             "duckdb",
             {"format": "parquet", "delimiter": ","},
             "invalid for parquet",
+        ),
+        (
+            "polars",
+            {"format": "parquet", "compression": "lz4"},
+            "compression",
+        ),
+        (
+            "duckdb",
+            {"format": "jsonl", "delimiter": ","},
+            "invalid for jsonl",
         ),
     ],
 )

@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
-import type { RowAxisExportPolicy } from "../shared/protocol";
+import type { RowAxisExportPolicy, SourceCapabilities } from "../shared/protocol";
 import type { ActiveSessionSnapshot, SessionCoordinator } from "./sessionCoordinator";
-import { selectNativeExportOptions } from "./nativeViewsExportOptions";
+import { selectNativeExportOptions, type NativeExportFormat } from "./nativeViewsExportOptions";
 import { captureExportSourceProtection } from "./files/safeFileExport";
 import { sessionSourceFileUris } from "./sessionOrigin";
 
@@ -48,6 +48,19 @@ async function exportSessionData(
       : undefined,
     initial.metadata.capabilities.exportParquet
       ? { label: "Parquet", description: "Typed columnar data", format: "parquet" as const }
+      : undefined,
+    initial.metadata.capabilities.exportJsonl
+      ? { label: "JSON Lines", description: "One JSON object per line", format: "jsonl" as const }
+      : undefined,
+    initial.metadata.capabilities.exportExcel
+      ? { label: "Excel Workbook", description: "Excel .xlsx spreadsheet", format: "xlsx" as const }
+      : undefined,
+    initial.metadata.capabilities.exportFeather
+      ? {
+          label: "Feather",
+          description: "Arrow IPC file (.feather or .ipc)",
+          format: "feather" as const
+        }
       : undefined
   ].filter((choice): choice is NonNullable<typeof choice> => Boolean(choice));
   if (!choices.length) {
@@ -81,19 +94,15 @@ async function exportSessionData(
   if (!exportOptions) return false;
   const confirmedBeforeSave = pinnedExportSnapshot(coordinator, pin, backend);
   if (!confirmedBeforeSave) return false;
-  const stillSupported =
-    selected.format === "csv"
-      ? confirmedBeforeSave.metadata.capabilities.exportCsv
-      : confirmedBeforeSave.metadata.capabilities.exportParquet;
-  if (!stillSupported) {
+  if (!formatSupported(confirmedBeforeSave.metadata.capabilities, selected.format)) {
     void vscode.window.showWarningMessage("The selected export format is no longer available for this dataframe.");
     return false;
   }
-  const extension = selected.format === "csv" ? ".cleaned.csv" : ".cleaned.parquet";
+  const saveFormat = exportSaveFormat(selected.format);
   const destination = await vscode.window.showSaveDialog({
     title: "Export Cleaned Data",
-    defaultUri: defaultExportUri(confirmedBeforeSave, extension),
-    filters: selected.format === "csv" ? { CSV: ["csv"] } : { Parquet: ["parquet"] },
+    defaultUri: defaultExportUri(confirmedBeforeSave, saveFormat.extension),
+    filters: saveFormat.filters,
     saveLabel: "Export data"
   });
   if (!destination) return false;
@@ -104,11 +113,7 @@ async function exportSessionData(
   if (!(await requireTrustedWorkspace("export cleaned data"))) return false;
   const confirmedBeforeDispatch = pinnedExportSnapshot(coordinator, pin, backend);
   if (!confirmedBeforeDispatch) return false;
-  const dispatchSupported =
-    selected.format === "csv"
-      ? confirmedBeforeDispatch.metadata.capabilities.exportCsv
-      : confirmedBeforeDispatch.metadata.capabilities.exportParquet;
-  if (!dispatchSupported) {
+  if (!formatSupported(confirmedBeforeDispatch.metadata.capabilities, selected.format)) {
     void vscode.window.showWarningMessage("The selected export format is no longer available for this dataframe.");
     return false;
   }
@@ -125,6 +130,39 @@ async function exportSessionData(
   } catch (error) {
     void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
     return false;
+  }
+}
+
+function formatSupported(capabilities: SourceCapabilities, format: NativeExportFormat): boolean {
+  switch (format) {
+    case "csv":
+      return capabilities.exportCsv;
+    case "parquet":
+      return capabilities.exportParquet;
+    case "jsonl":
+      return capabilities.exportJsonl === true;
+    case "xlsx":
+      return capabilities.exportExcel === true;
+    case "feather":
+      return capabilities.exportFeather === true;
+  }
+}
+
+function exportSaveFormat(format: NativeExportFormat): {
+  readonly extension: string;
+  readonly filters: Record<string, string[]>;
+} {
+  switch (format) {
+    case "csv":
+      return { extension: ".cleaned.csv", filters: { CSV: ["csv"] } };
+    case "parquet":
+      return { extension: ".cleaned.parquet", filters: { Parquet: ["parquet"] } };
+    case "jsonl":
+      return { extension: ".cleaned.jsonl", filters: { "JSON Lines": ["jsonl"] } };
+    case "xlsx":
+      return { extension: ".cleaned.xlsx", filters: { Excel: ["xlsx"] } };
+    case "feather":
+      return { extension: ".cleaned.feather", filters: { Feather: ["feather", "ipc"] } };
   }
 }
 

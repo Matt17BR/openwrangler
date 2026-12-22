@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import codecs
+import io
 import os
 import sys
 import weakref
@@ -1384,7 +1385,7 @@ class PandasEngine(DataFrameEngine):
         source_kinds=frozenset({"file", "notebookVariable", "notebookOutput"}),
         supports_editing=True,
         lazy_file_extensions=frozenset(),
-        export_formats=frozenset({"csv", "parquet"}),
+        export_formats=frozenset({"csv", "parquet", "jsonl", "xlsx", "feather"}),
         supports_shutdown_interrupt=False,
         supports_request_cancellation=False,
         supports_find=True,
@@ -1492,7 +1493,33 @@ class PandasEngine(DataFrameEngine):
                 )
                 return
             if format_name == "parquet":
-                _pandas_parquet_frame(df, preserve_index).to_parquet(destination, index=preserve_index)
+                kwargs: dict[str, Any] = {}
+                if normalized.get("compression") is not None:
+                    kwargs["compression"] = normalized["compression"]
+                _pandas_parquet_frame(df, preserve_index).to_parquet(
+                    destination,
+                    index=preserve_index,
+                    **kwargs,
+                )
+                return
+            if format_name == "jsonl":
+                _pandas_write_jsonl(df, destination, preserve_index=preserve_index)
+                return
+            if format_name == "xlsx":
+                from ..export_helpers import write_xlsx_rows
+
+                columns, rows = _pandas_xlsx_rows(df, preserve_index=preserve_index)
+                write_xlsx_rows(destination, columns, rows)
+                return
+            if format_name == "feather":
+                try:
+                    frame_to_write = df.reset_index() if preserve_index else df.reset_index(drop=True)
+                    frame_to_write.to_feather(destination)
+                except ImportError as error:
+                    raise EngineError(
+                        "Feather export requires PyArrow in the selected Python environment. "
+                        "Install pyarrow, then try the export again."
+                    ) from error
                 return
         raise EngineError(f"Unsupported Pandas export format: {format_name}")
 
@@ -2947,36 +2974,43 @@ class PandasEngine(DataFrameEngine):
             write_args.append("header=False")
         csv_arg_text = ", " + ", ".join(write_args) if write_args else ""
         if has_duration:
-            csv_body = (
-                f"    frame = prepare_csv_frame(df, {python_literal(preserve_index)})\n"
-                f"    frame.to_csv(path{csv_arg_text})"
+            csv_branch = (
+                f"        frame = prepare_csv_frame(df, {python_literal(preserve_index)})\n"
+                f"        frame.to_csv(path{csv_arg_text})"
             )
         else:
-            csv_body = f"    df.to_csv(path{csv_arg_text})"
-        top_level.append(
-            f'''def write_csv(df, path):
-    """Write the cleaned dataframe as CSV with Open Wrangler export conventions."""
-{csv_body}
-
-def write_parquet(df, path):
-    """Write the cleaned dataframe as Parquet with the selected index policy."""
-'''
-            + (
-                f"    frame = prepare_parquet_frame(df, {python_literal(preserve_index)})\n    frame.to_parquet(path"
-                + ("" if preserve_index else ", index=False")
-                + ")"
-                if needs_parquet_writer_helpers
-                else "    df.to_parquet(path" + ("" if preserve_index else ", index=False") + ")"
+            csv_branch = f"        df.to_csv(path{csv_arg_text})"
+        reset_index = "df.reset_index()" if preserve_index else "df.reset_index(drop=True)"
+        jsonl_frame = "df.reset_index()" if preserve_index else "df"
+        if needs_parquet_writer_helpers:
+            parquet_branch = (
+                f"        frame = prepare_parquet_frame(df, {python_literal(preserve_index)})\n"
+                f"        frame.to_parquet(path" + ("" if preserve_index else ", index=False") + ")"
             )
-            + '''
+        else:
+            parquet_branch = "        df.to_parquet(path" + ("" if preserve_index else ", index=False") + ")"
+        top_level.append(
+            f'''def write_output(df, path):
+    """Write the cleaned dataframe in the format selected by the output extension."""
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
+{csv_branch}
+    elif suffix == ".parquet":
+{parquet_branch}
+    elif suffix == ".jsonl":
+        {jsonl_frame}.to_json(path, orient="records", lines=True, date_format="iso", force_ascii=False)
+    elif suffix == ".xlsx":
+        df.to_excel(path, index={python_literal(preserve_index)}, engine="openpyxl")
+    elif suffix in {{".feather", ".ipc"}}:
+        {reset_index}.to_feather(path)
+    else:
+        raise ValueError("output_path must end in .csv, .parquet, .jsonl, .xlsx, .feather, or .ipc")
+
 
 def run_plan(input_path, output_path):
     """Read the input file, run clean_data, and write the result."""
     result = clean_data(read_input(input_path))
-    if output_path.suffix.lower() == ".csv":
-        write_csv(result, output_path)
-    else:
-        write_parquet(result, output_path)'''
+    write_output(result, output_path)'''
         )
         if needs_parquet_writer_helpers:
             top_level.append(_pandas_parquet_write_helpers_source())
@@ -4159,6 +4193,65 @@ def _pandas_csv_temporal_values(series: Any, *, format_category_values: bool = F
         del boxed, text, values
     result = pd.arrays.ArrowExtensionArray(pa.chunked_array(chunks, type=pa.string()))
     return pd.Series(result, index=series.index, name=series.name)
+
+
+def _pandas_xlsx_rows(
+    df: Any,
+    *,
+    preserve_index: bool,
+) -> tuple[list[str], Any]:
+    if preserve_index:
+        try:
+            frame = df.reset_index()
+        except ValueError as error:
+            raise EngineError(f"Pandas Excel export cannot preserve this index: {error}") from error
+        columns = list(frame.columns)
+        if df.index.nlevels == 1 and df.index.name is None:
+            columns[0] = ""
+    else:
+        frame = df
+        columns = list(frame.columns)
+
+    def rows() -> Any:
+        for values in frame.itertuples(index=False, name=None):
+            yield tuple(None if _pandas_is_missing_scalar(value) else value for value in values)
+
+    return [str(column) for column in columns], rows()
+
+
+def _pandas_write_jsonl(
+    df: Any,
+    destination: Any,
+    *,
+    preserve_index: bool,
+) -> None:
+    if preserve_index:
+        try:
+            frame = df.reset_index()
+        except ValueError as error:
+            raise EngineError(f"Pandas JSON Lines export cannot preserve this index: {error}") from error
+    else:
+        frame = df
+    options: dict[str, Any] = {
+        "orient": "records",
+        "lines": True,
+        "date_format": "iso",
+        "force_ascii": False,
+    }
+    if not isinstance(destination, (str, os.PathLike)):
+        text_writer = io.TextIOWrapper(destination, encoding="utf-8", newline="")
+        try:
+            frame.to_json(text_writer, **options)
+            text_writer.flush()
+        except (TypeError, ValueError) as error:
+            raise EngineError(f"Pandas JSON Lines export failed: {error}") from error
+        finally:
+            text_writer.detach()
+        return
+    try:
+        frame.to_json(destination, **options)
+    except (TypeError, ValueError) as error:
+        raise EngineError(f"Pandas JSON Lines export failed: {error}") from error
 
 
 def _pandas_scalar_export_frame(df: Any, preserve_index: bool, *, for_csv: bool = False) -> Any:

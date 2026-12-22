@@ -215,7 +215,11 @@ export function AppToolbar({
                 </button>
               </div>
             )}
-          {(metadata.capabilities.exportCsv || metadata.capabilities.exportParquet) && (
+          {(metadata.capabilities.exportCsv ||
+            metadata.capabilities.exportParquet ||
+            metadata.capabilities.exportJsonl ||
+            metadata.capabilities.exportExcel ||
+            metadata.capabilities.exportFeather) && (
             <button
               type="button"
               className="toolbarButton"

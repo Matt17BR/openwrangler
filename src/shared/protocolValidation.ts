@@ -294,16 +294,26 @@ export function isExportOptions(value: unknown): value is ExportOptions {
       candidate.delimiter !== candidate.quoteChar &&
       isBoundedExportEncoding(candidate.encoding) &&
       isBoolean(candidate.header) &&
-      optional(candidate, "rowAxisPolicy", (policy) => isOneOf(policy, ["preserve", "omit"]))
+      optional(candidate, "rowAxisPolicy", isRowAxisExportPolicy)
     );
   }
   if (value.format === "parquet") {
-    const candidate = exactRecord(value, ["format"], ["rowAxisPolicy"]);
+    const candidate = exactRecord(value, ["format"], ["rowAxisPolicy", "compression"]);
     return (
-      candidate !== undefined && optional(candidate, "rowAxisPolicy", (policy) => isOneOf(policy, ["preserve", "omit"]))
+      candidate !== undefined &&
+      optional(candidate, "rowAxisPolicy", isRowAxisExportPolicy) &&
+      optional(candidate, "compression", (compression) => isOneOf(compression, ["snappy", "zstd", "gzip"]))
     );
   }
+  if (value.format === "jsonl" || value.format === "xlsx" || value.format === "feather") {
+    const candidate = exactRecord(value, ["format"], ["rowAxisPolicy"]);
+    return candidate !== undefined && optional(candidate, "rowAxisPolicy", isRowAxisExportPolicy);
+  }
   return false;
+}
+
+function isRowAxisExportPolicy(value: unknown): boolean {
+  return isOneOf(value, ["preserve", "omit"]);
 }
 
 function isExportTargetIdentity(value: unknown): boolean {
@@ -521,7 +531,7 @@ function isDataExportedResponse(candidate: UnknownRecord): boolean {
   return (
     isNonNegativeInteger(candidate.revision) &&
     isString(candidate.path) &&
-    isOneOf(candidate.format, ["csv", "parquet"]) &&
+    isOneOf(candidate.format, ["csv", "parquet", "jsonl", "xlsx", "feather"]) &&
     isDataShape(candidate.shape)
   );
 }
@@ -614,6 +624,9 @@ function isSessionMetadata(value: unknown): value is SessionMetadata {
         candidate.capabilities.editable === false &&
         candidate.capabilities.exportCsv === false &&
         candidate.capabilities.exportParquet === false &&
+        candidate.capabilities.exportJsonl !== true &&
+        candidate.capabilities.exportExcel !== true &&
+        candidate.capabilities.exportFeather !== true &&
         (candidate.capabilities.supportedOperations === undefined ||
           (Array.isArray(candidate.capabilities.supportedOperations) &&
             candidate.capabilities.supportedOperations.length === 0)) &&
@@ -783,7 +796,18 @@ function isSourceCapabilities(value: unknown): boolean {
   const candidate = exactRecord(
     value,
     ["editable", "lazy", "cancel", "exportCsv", "exportParquet", "notebookInsert"],
-    ["documentInsert", "filter", "sort", "profile", "columnValues", "find", "supportedOperations"]
+    [
+      "exportJsonl",
+      "exportExcel",
+      "exportFeather",
+      "documentInsert",
+      "filter",
+      "sort",
+      "profile",
+      "columnValues",
+      "find",
+      "supportedOperations"
+    ]
   );
   return (
     candidate !== undefined &&
@@ -792,6 +816,9 @@ function isSourceCapabilities(value: unknown): boolean {
     isBoolean(candidate.cancel) &&
     isBoolean(candidate.exportCsv) &&
     isBoolean(candidate.exportParquet) &&
+    optional(candidate, "exportJsonl", isBoolean) &&
+    optional(candidate, "exportExcel", isBoolean) &&
+    optional(candidate, "exportFeather", isBoolean) &&
     isBoolean(candidate.notebookInsert) &&
     optional(candidate, "documentInsert", isBoolean) &&
     optional(candidate, "filter", isBoolean) &&

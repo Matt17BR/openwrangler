@@ -199,6 +199,9 @@ def test_session_manager_detects_live_variable_and_disables_mutation_capabilitie
         "find": False,
         "exportCsv": False,
         "exportParquet": False,
+        "exportJsonl": False,
+        "exportExcel": False,
+        "exportFeather": False,
         "notebookInsert": False,
     }
     assert opened["page"]["columnIds"] == ["c:source:0", "c:source:1"]

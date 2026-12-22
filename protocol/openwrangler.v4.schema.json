@@ -553,6 +553,9 @@
         "cancel": { "type": "boolean" },
         "exportCsv": { "type": "boolean" },
         "exportParquet": { "type": "boolean" },
+        "exportJsonl": { "type": "boolean" },
+        "exportExcel": { "type": "boolean" },
+        "exportFeather": { "type": "boolean" },
         "notebookInsert": { "type": "boolean" },
         "documentInsert": { "type": "boolean" },
         "filter": { "type": "boolean" },
@@ -2987,9 +2990,14 @@
       }
     },
     "RowAxisExportPolicy": {
-      "description": "Explicit Pandas CSV/Parquet export treatment for the dataframe index.",
+      "description": "Explicit Pandas export treatment for the dataframe index.",
       "type": "string",
       "enum": ["preserve", "omit"]
+    },
+    "ParquetCompression": {
+      "description": "Parquet column compression codec.",
+      "type": "string",
+      "enum": ["snappy", "zstd", "gzip"]
     },
     "CsvExportOptions": {
       "description": "Explicit CSV serialization choices. The host offers confirmed import options as defaults without making them immutable.",
@@ -3024,12 +3032,49 @@
       "required": ["format"],
       "properties": {
         "format": { "const": "parquet" },
+        "compression": { "$ref": "#/definitions/ParquetCompression" },
+        "rowAxisPolicy": { "$ref": "#/definitions/RowAxisExportPolicy" }
+      }
+    },
+    "JsonlExportOptions": {
+      "description": "Newline-delimited JSON export choices. Each line is one JSON object.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format"],
+      "properties": {
+        "format": { "const": "jsonl" },
+        "rowAxisPolicy": { "$ref": "#/definitions/RowAxisExportPolicy" }
+      }
+    },
+    "ExcelExportOptions": {
+      "description": "Excel workbook export choices for .xlsx files.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format"],
+      "properties": {
+        "format": { "const": "xlsx" },
+        "rowAxisPolicy": { "$ref": "#/definitions/RowAxisExportPolicy" }
+      }
+    },
+    "FeatherExportOptions": {
+      "description": "Arrow IPC file export choices for .feather and .ipc files.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format"],
+      "properties": {
+        "format": { "const": "feather" },
         "rowAxisPolicy": { "$ref": "#/definitions/RowAxisExportPolicy" }
       }
     },
     "ExportOptions": {
       "description": "One format-discriminated export serialization contract.",
-      "oneOf": [{ "$ref": "#/definitions/CsvExportOptions" }, { "$ref": "#/definitions/ParquetExportOptions" }]
+      "oneOf": [
+        { "$ref": "#/definitions/CsvExportOptions" },
+        { "$ref": "#/definitions/ParquetExportOptions" },
+        { "$ref": "#/definitions/JsonlExportOptions" },
+        { "$ref": "#/definitions/ExcelExportOptions" },
+        { "$ref": "#/definitions/FeatherExportOptions" }
+      ]
     },
     "ExportDataRequest": {
       "type": "object",
@@ -3287,7 +3332,7 @@
         "kind": { "const": "dataExported" },
         "revision": { "type": "integer", "minimum": 0 },
         "path": { "type": "string" },
-        "format": { "type": "string", "enum": ["csv", "parquet"] },
+        "format": { "type": "string", "enum": ["csv", "parquet", "jsonl", "xlsx", "feather"] },
         "shape": { "$ref": "#/definitions/DataShape" }
       }
     },

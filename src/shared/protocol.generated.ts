@@ -522,11 +522,16 @@ export type CustomCodeTransformStep = TransformStepTemplate & {
 /**
  * One format-discriminated export serialization contract.
  */
-export type ExportOptions = CsvExportOptions | ParquetExportOptions;
+export type ExportOptions =
+  CsvExportOptions | ParquetExportOptions | JsonlExportOptions | ExcelExportOptions | FeatherExportOptions;
 /**
- * Explicit Pandas CSV/Parquet export treatment for the dataframe index.
+ * Explicit Pandas export treatment for the dataframe index.
  */
 export type RowAxisExportPolicy = "preserve" | "omit";
+/**
+ * Parquet column compression codec.
+ */
+export type ParquetCompression = "snappy" | "zstd" | "gzip";
 export type OpenWranglerResponse =
   | InitializedResponse
   | SessionOpenedResponse
@@ -1428,6 +1433,28 @@ export interface CsvExportOptions {
  */
 export interface ParquetExportOptions {
   format: "parquet";
+  compression?: ParquetCompression;
+  rowAxisPolicy?: RowAxisExportPolicy;
+}
+/**
+ * Newline-delimited JSON export choices. Each line is one JSON object.
+ */
+export interface JsonlExportOptions {
+  format: "jsonl";
+  rowAxisPolicy?: RowAxisExportPolicy;
+}
+/**
+ * Excel workbook export choices for .xlsx files.
+ */
+export interface ExcelExportOptions {
+  format: "xlsx";
+  rowAxisPolicy?: RowAxisExportPolicy;
+}
+/**
+ * Arrow IPC file export choices for .feather and .ipc files.
+ */
+export interface FeatherExportOptions {
+  format: "feather";
   rowAxisPolicy?: RowAxisExportPolicy;
 }
 export interface ExportTargetIdentity {
@@ -1469,6 +1496,9 @@ export interface SourceCapabilities {
   cancel: boolean;
   exportCsv: boolean;
   exportParquet: boolean;
+  exportJsonl?: boolean;
+  exportExcel?: boolean;
+  exportFeather?: boolean;
   notebookInsert: boolean;
   documentInsert?: boolean;
   filter?: boolean;
@@ -1740,7 +1770,7 @@ export interface DataExportedResponse {
   kind: "dataExported";
   revision: number;
   path: string;
-  format: "csv" | "parquet";
+  format: "csv" | "parquet" | "jsonl" | "xlsx" | "feather";
   shape: DataShape;
 }
 export interface DataShape {

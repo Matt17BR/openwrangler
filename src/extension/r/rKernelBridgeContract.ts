@@ -38,6 +38,9 @@ const R_BASE_CAPABILITIES = Object.freeze({
   cancel: false,
   exportCsv: false,
   exportParquet: false,
+  exportJsonl: false,
+  exportExcel: false,
+  exportFeather: false,
   filter: true,
   sort: true,
   profile: true,
@@ -63,6 +66,9 @@ export interface RBridgeSession {
   readonly sourceRSchema: readonly RColumnSchema[];
   readonly exportCsv: boolean;
   readonly exportParquet: boolean;
+  readonly exportJsonl: boolean;
+  readonly exportExcel: boolean;
+  readonly exportFeather: boolean;
   readonly sourceRowNames: RFramePageContract["frameSemantics"]["rowNames"];
   rowNames: RFramePageContract["frameSemantics"]["rowNames"];
   mode: SessionMode;
@@ -181,6 +187,9 @@ export function sessionFromContract(
     sourceRSchema: contract.schema,
     exportCsv: exportFormats.includes("csv"),
     exportParquet: exportFormats.includes("parquet"),
+    exportJsonl: exportFormats.includes("jsonl"),
+    exportExcel: exportFormats.includes("xlsx"),
+    exportFeather: exportFormats.includes("feather"),
     committedSchema: schema,
     committedRSchema: contract.schema,
     committedRows: contract.page.totalRows,
@@ -222,7 +231,10 @@ export function metadataFor(session: RBridgeSession, filteredRows: number = sess
     capabilities: rCapabilitiesForSource(
       session.source,
       session.mode === "editing" && session.exportCsv,
-      session.mode === "editing" && session.exportParquet
+      session.mode === "editing" && session.exportParquet,
+      session.mode === "editing" && session.exportJsonl,
+      session.mode === "editing" && session.exportExcel,
+      session.mode === "editing" && session.exportFeather
     ),
     shape: { rows: session.rows, columns: session.schema.length },
     filteredShape: { rows: filteredRows, columns: session.schema.length },
@@ -241,12 +253,18 @@ export function metadataFor(session: RBridgeSession, filteredRows: number = sess
 export function rCapabilitiesForSource(
   source: SessionSource,
   exportCsv: boolean,
-  exportParquet: boolean
+  exportParquet: boolean,
+  exportJsonl = false,
+  exportExcel = false,
+  exportFeather = false
 ): SourceCapabilities {
   return {
     ...R_BASE_CAPABILITIES,
     exportCsv,
     exportParquet,
+    exportJsonl,
+    exportExcel,
+    exportFeather,
     notebookInsert: source.kind === "notebookVariable",
     ...(source.kind === "documentVariable" ? { documentInsert: true } : {})
   };

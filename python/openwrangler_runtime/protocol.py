@@ -831,9 +831,12 @@ def _validate_export_options(value: Any) -> dict[str, Any]:
         allowed = required | {"rowAxisPolicy"}
     elif format_name == "parquet":
         required = {"format"}
+        allowed = required | {"rowAxisPolicy", "compression"}
+    elif format_name in {"jsonl", "xlsx", "feather"}:
+        required = {"format"}
         allowed = required | {"rowAxisPolicy"}
     else:
-        raise ProtocolError("options.format must be csv or parquet.")
+        raise ProtocolError("options.format must be csv, parquet, jsonl, xlsx, or feather.")
     missing = required - options.keys()
     if missing:
         raise ProtocolError(f"options is missing required fields: {', '.join(sorted(missing))}")
@@ -860,6 +863,10 @@ def _validate_export_options(value: Any) -> dict[str, Any]:
             raise ProtocolError("options.encoding must be a non-empty string of at most 64 Unicode code points.")
         if not isinstance(options["header"], bool):
             raise ProtocolError("options.header must be a boolean.")
+    if format_name == "parquet" and "compression" in options:
+        compression = options["compression"]
+        if not isinstance(compression, str) or compression not in {"snappy", "zstd", "gzip"}:
+            raise ProtocolError("options.compression must be snappy, zstd, or gzip.")
     if "rowAxisPolicy" in options:
         row_axis_policy = options["rowAxisPolicy"]
         if not isinstance(row_axis_policy, str) or row_axis_policy not in {"preserve", "omit"}:
