@@ -210,7 +210,27 @@ function buildFixture(scenario) {
               newColumn: "adjusted_sales"
             }
           }
-        : undefined
+        : scenario === "byExampleDraft"
+          ? {
+              id: "draft-by-example",
+              kind: "byExample",
+              params: {
+                sourceColumns: [{ id: "c:0", name: "city" }],
+                newColumn: "region",
+                examples: [
+                  { inputs: ["DACH-DE-00482"], output: "DE" },
+                  { inputs: ["NORDICS-SE-01940"], output: "SE" }
+                ],
+                program: {
+                  kind: "split",
+                  input: { kind: "column", column: { id: "c:0", name: "city" } },
+                  delimiter: "-",
+                  index: 1
+                },
+                candidateCount: 1
+              }
+            }
+          : undefined
   };
 }
 
@@ -446,6 +466,13 @@ try {
     { label: "compact grid (dark, 800x760)", theme: "dark", scenario: "default", width: 800, height: 760 },
     { label: "narrow pane (dark, 360x640)", theme: "dark", scenario: "default", width: 360, height: 640 },
     { label: "draft preview (dark, 1280x760)", theme: "dark", scenario: "draft", width: 1280, height: 760 },
+    {
+      label: "by-example draft preview (dark, 1280x760)",
+      theme: "dark",
+      scenario: "byExampleDraft",
+      width: 1280,
+      height: 760
+    },
     { label: "wide 36-column grid (dark, 1280x760)", theme: "dark", scenario: "wide", width: 1280, height: 760 }
   ];
 
@@ -459,6 +486,22 @@ try {
     await page.goto(`${baseUrl}/harness?theme=${entry.theme}&scenario=${entry.scenario}`, { waitUntil: "networkidle" });
     await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
     await runAxeAudit(page, entry.label);
+    await page.close();
+  }
+
+  // 1b. Inferred by-example rule uses code chips instead of literal markdown backticks
+  {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => {
+      throw new Error(`Uncaught page error in by-example draft rule: ${error.message}`);
+    });
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.goto(`${baseUrl}/harness?theme=dark&scenario=byExampleDraft`, { waitUntil: "networkidle" });
+    const rule = page.locator("[data-by-example-rule]");
+    await rule.waitFor();
+    assert.equal(await rule.locator("code").textContent(), "city");
+    assert.equal((await rule.textContent()).includes(String.fromCharCode(96)), false);
     await page.close();
   }
 
@@ -538,8 +581,9 @@ try {
     const table = dialog.getByRole("table", { name: "Examples in source-column order" });
     await table.waitFor();
     assert.equal(await dialog.getByRole("combobox", { name: "Output type" }).inputValue(), "text");
-    assert.equal(await dialog.getByLabel("Example 1 input city", { exact: true }).inputValue(), "DACH-DE-00482");
-    assert.equal(await dialog.getByLabel("Example 2 output", { exact: true }).inputValue(), "SE");
+    assert.equal(await dialog.getByLabel("Example 1 input city", { exact: true }).inputValue(), "Milan");
+    assert.equal(await dialog.getByLabel("Example 2 input city", { exact: true }).inputValue(), "Berlin");
+    assert.equal(await dialog.getByLabel("Example 2 output", { exact: true }).inputValue(), "");
     await runAxeAudit(page, "by-example table (dark, 1280x760)");
 
     await dialog.getByRole("checkbox", { name: "sales" }).check();
@@ -589,7 +633,7 @@ try {
       () => document.querySelector('input[aria-label="Example 2 input city"]')?.value === "Paris"
     );
     assert.equal(await dialog.getByLabel("Example 2 input city", { exact: true }).inputValue(), "Paris");
-    assert.equal(await dialog.getByLabel("Example 3 input city", { exact: true }).inputValue(), "NORDICS-SE-01940");
+    assert.equal(await dialog.getByLabel("Example 3 input city", { exact: true }).isDisabled(), true);
     assert.equal(
       await dialog.getByRole("group", { name: "Examples" }).evaluate((element) => element === document.activeElement),
       true
@@ -621,7 +665,7 @@ try {
       ],
       newColumn: "example_result",
       examples: [
-        { inputs: ["DACH-DE-00482", 12.5], output: 1 },
+        { inputs: ["Milan", 12.5], output: 1 },
         { inputs: [null, 25.5], output: 2 }
       ]
     });
@@ -684,11 +728,67 @@ try {
       newColumn: "example_result",
       examples: [
         { inputs: ["Milan", 13.5], output: "MILAN" },
-        { inputs: ["Paris", null], output: "SE" }
+        { inputs: ["Paris", null], output: "" }
       ]
     });
     await page.close();
     console.log("PASS browser by-example row picker: current row, null cell, output focus, preview");
+  }
+  // 5. Transform by Example JSON editor: collapsible, synchronized, and keyboard accessible
+  {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => {
+      throw new Error(`Uncaught page error in by-example JSON editor: ${error.message}`);
+    });
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.goto(`${baseUrl}/harness?theme=dark&scenario=default`, { waitUntil: "networkidle" });
+    await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+    await page.getByRole("button", { name: "Add step" }).click();
+    const dialog = page.getByRole("dialog");
+    const search = dialog.getByRole("textbox", { name: "Search operations" });
+    await search.fill("Transform by example");
+    await dialog.getByRole("button", { name: /Transform by example/ }).click();
+    await dialog.getByRole("table", { name: "Examples in source-column order" }).waitFor();
+
+    const jsonToggle = dialog.getByRole("button", { name: "Edit as JSON" });
+    assert.equal(await jsonToggle.getAttribute("aria-expanded"), "false");
+    await jsonToggle.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await jsonToggle.getAttribute("aria-expanded"), "true");
+    const jsonInput = dialog.getByLabel("Examples JSON");
+    await jsonInput.waitFor();
+    await page.keyboard.press("Tab");
+    assert.equal(await jsonInput.evaluate((element) => element === document.activeElement), true);
+    assert.deepEqual(JSON.parse(await jsonInput.inputValue()), [
+      { inputs: ["Milan"], output: "" },
+      { inputs: ["Berlin"], output: "" }
+    ]);
+    await runAxeAudit(page, "by-example JSON editor open (dark, 1280x760)");
+
+    await jsonInput.fill(
+      JSON.stringify([
+        { inputs: ["Milan"], output: "M" },
+        { inputs: ["Paris"], output: "P" },
+        { inputs: ["Oslo"], output: "O" }
+      ])
+    );
+    await dialog.getByLabel("Example 3 input city", { exact: true }).waitFor();
+    assert.equal(await dialog.getByLabel("Example 2 input city", { exact: true }).inputValue(), "Paris");
+    assert.equal(await dialog.getByLabel("Example 3 output", { exact: true }).inputValue(), "O");
+
+    await dialog.getByLabel("Example 2 output", { exact: true }).fill("PARIS");
+    await page.waitForFunction(
+      () => JSON.parse(document.querySelector("textarea.byExampleJsonInput")?.value ?? "[]")[1]?.output === "PARIS"
+    );
+
+    await jsonInput.fill("{");
+    await dialog.getByText("Examples JSON must be valid JSON.").waitFor();
+    assert.equal(await dialog.getByLabel("Example 2 output", { exact: true }).inputValue(), "PARIS");
+    await jsonToggle.click();
+    assert.equal(await dialog.getByLabel("Examples JSON").count(), 0);
+    await page.close();
+    console.log("PASS browser by-example JSON editor: collapsible, keyboard accessible, table sync, validation");
   }
 } finally {
   try {

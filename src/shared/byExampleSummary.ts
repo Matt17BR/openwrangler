@@ -7,6 +7,12 @@ const ARITHMETIC_SYMBOLS = {
   divide: "/"
 } as const;
 
+export type ByExampleSummaryToken = { kind: "text"; text: string } | { kind: "column"; name: string };
+
+function textToken(text: string): ByExampleSummaryToken {
+  return { kind: "text", text };
+}
+
 function quote(text: string): string {
   return JSON.stringify(text);
 }
@@ -15,63 +21,104 @@ function literalSummary(value: JsonScalar): string {
   return JSON.stringify(value);
 }
 
-function joinList(parts: readonly string[]): string {
-  if (parts.length <= 1) return parts[0] ?? "";
-  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
-  return `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1)}`;
+function joinTokenParts(parts: readonly ByExampleSummaryToken[][]): ByExampleSummaryToken[] {
+  if (parts.length <= 1) return [...(parts[0] ?? [])];
+  if (parts.length === 2) return [...parts[0]!, textToken(" and "), ...parts[1]!];
+  const tokens: ByExampleSummaryToken[] = [];
+  for (const [index, part] of parts.entries()) {
+    if (index > 0) tokens.push(textToken(index === parts.length - 1 ? ", and " : ", "));
+    tokens.push(...part);
+  }
+  return tokens;
 }
 
-function operandSummary(program: ByExampleProgram): string {
-  const summary = byExampleProgramSummary(program);
-  return program.kind === "arithmetic" ? `(${summary})` : summary;
+function operandTokens(program: ByExampleProgram): ByExampleSummaryToken[] {
+  const summary = programSummaryTokens(program);
+  return program.kind === "arithmetic" ? [textToken("("), ...summary, textToken(")")] : summary;
 }
 
-export function byExampleProgramSummary(program: ByExampleProgram): string {
+function programSummaryTokens(program: ByExampleProgram): ByExampleSummaryToken[] {
   switch (program.kind) {
     case "column":
-      return `\`${program.column.name}\``;
+      return [{ kind: "column", name: program.column.name }];
     case "literal":
-      return literalSummary(program.value);
+      return [textToken(literalSummary(program.value))];
     case "slice": {
-      const input = operandSummary(program.input);
+      const input = operandTokens(program.input);
       if (program.stop === undefined || program.stop === null) {
         return program.start === 0
-          ? `all characters of ${input}`
-          : `characters from position ${program.start + 1} to the end of ${input}`;
+          ? [textToken("all characters of "), ...input]
+          : [textToken(`characters from position ${program.start + 1} to the end of `), ...input];
       }
-      if (program.stop <= program.start) return `no characters from ${input}`;
-      return `characters ${program.start + 1} to ${program.stop} of ${input}`;
+      if (program.stop <= program.start) return [textToken("no characters from "), ...input];
+      return [textToken(`characters ${program.start + 1} to ${program.stop} of `), ...input];
     }
     case "split":
-      return `split ${operandSummary(program.input)} on ${quote(program.delimiter)} and take part ${program.index + 1}`;
+      return [
+        textToken("split "),
+        ...operandTokens(program.input),
+        textToken(` on ${quote(program.delimiter)} and take part ${program.index + 1}`)
+      ];
     case "concat":
-      return `combine ${joinList(program.parts.map(operandSummary))}`;
+      return [textToken("combine "), ...joinTokenParts(program.parts.map(operandTokens))];
     case "regexExtract":
-      return `extract group ${program.group} from ${operandSummary(program.input)} with regex ${quote(program.pattern)}`;
+      return [
+        textToken(`extract group ${program.group} from `),
+        ...operandTokens(program.input),
+        textToken(` with regex ${quote(program.pattern)}`)
+      ];
     case "regexReplace":
-      return `replace regex ${quote(program.pattern)} with ${quote(program.replacement)} in ${operandSummary(program.input)}`;
+      return [
+        textToken(`replace regex ${quote(program.pattern)} with ${quote(program.replacement)} in `),
+        ...operandTokens(program.input)
+      ];
     case "case":
       switch (program.style) {
         case "lower":
-          return `lowercase ${operandSummary(program.input)}`;
+          return [textToken("lowercase "), ...operandTokens(program.input)];
         case "upper":
-          return `uppercase ${operandSummary(program.input)}`;
+          return [textToken("uppercase "), ...operandTokens(program.input)];
         case "capitalize":
-          return `capitalize ${operandSummary(program.input)}`;
+          return [textToken("capitalize "), ...operandTokens(program.input)];
         default:
           return unsupportedCaseStyle(program.style);
       }
     case "datetimeFormat":
-      return `reformat ${operandSummary(program.input)} from ${quote(program.inputFormat)} to ${quote(program.outputFormat)}`;
+      return [
+        textToken("reformat "),
+        ...operandTokens(program.input),
+        textToken(` from ${quote(program.inputFormat)} to ${quote(program.outputFormat)}`)
+      ];
     case "arithmetic":
-      return `${operandSummary(program.left)} ${ARITHMETIC_SYMBOLS[program.operator]} ${operandSummary(program.right)}`;
+      return [
+        ...operandTokens(program.left),
+        textToken(` ${ARITHMETIC_SYMBOLS[program.operator]} `),
+        ...operandTokens(program.right)
+      ];
     default:
       return unknownProgram(program);
   }
 }
 
+function tokensToText(tokens: readonly ByExampleSummaryToken[]): string {
+  return tokens.map((token) => (token.kind === "column" ? token.name : token.text)).join("");
+}
+
+export function byExampleProgramSummaryTokens(program: ByExampleProgram): ByExampleSummaryToken[] {
+  return programSummaryTokens(program);
+}
+
+export function byExampleProgramSummary(program: ByExampleProgram): string {
+  return tokensToText(programSummaryTokens(program));
+}
+
+export function byExampleStepSummaryTokens(step: ByExampleTransformStep): ByExampleSummaryToken[] | undefined {
+  return step.params.program ? byExampleProgramSummaryTokens(step.params.program) : undefined;
+}
+
 export function byExampleStepSummary(step: ByExampleTransformStep): string | undefined {
-  return step.params.program ? byExampleProgramSummary(step.params.program) : undefined;
+  const tokens = byExampleStepSummaryTokens(step);
+  return tokens ? tokensToText(tokens) : undefined;
 }
 
 function unsupportedCaseStyle(style: never): never {

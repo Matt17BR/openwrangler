@@ -222,13 +222,19 @@ describe("v2.8 Workbench Redesign (Schema Rail, Floating Dock, Precision Grid, A
     const { rerender } = render(<DraftReviewBanner {...props} draftWarnings={[]} floating />);
     const dock = screen.getByRole("region", { name: "Draft review" });
     expect(dock).toHaveClass("draftReviewFloatingDock");
-    expect(within(dock).getByText('split `market` on "-" and take part 2')).toBeVisible();
+    const dockRule = dock.querySelector("[data-by-example-rule]") as HTMLElement;
+    expect(dockRule).toHaveTextContent('Inferred rule: split market on "-" and take part 2');
+    expect(within(dockRule).getByText("market", { selector: "code" })).toHaveClass("draftReviewRuleColumn");
+    expect(dockRule.textContent).not.toContain("`");
 
     const warning = "Ambiguous examples: 2 equally simple programs match. Preview the selected result carefully.";
     rerender(<DraftReviewBanner {...props} draftWarnings={[warning]} floating />);
     const banner = screen.getByRole("region", { name: "Draft review" });
     expect(banner).not.toHaveClass("draftReviewFloatingDock");
-    expect(within(banner).getByText('split `market` on "-" and take part 2')).toBeVisible();
+    const bannerRule = banner.querySelector("[data-by-example-rule]") as HTMLElement;
+    expect(bannerRule).toHaveTextContent('Inferred rule: split market on "-" and take part 2');
+    expect(within(bannerRule).getByText("market", { selector: "code" })).toBeVisible();
+    expect(bannerRule.textContent).not.toContain("`");
     expect(within(banner).getByRole("alert")).toHaveTextContent(warning);
   });
 

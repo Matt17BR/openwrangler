@@ -13,6 +13,7 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ### Changed
 
+- **Transform by Example** now pre-fills inputs from current page rows when available, offers a collapsible **Edit as JSON** editor synchronized with the examples table, and renders inferred-rule column names as inline code chips instead of raw markdown backticks.
 - **Export Runnable Script** now emits compact, format-specific scripts with standard engine readers and writers, keeping one-step CSV scripts under 70 lines in Python and 80 lines in R. Specialized duration, exact integer, and nested schema helpers appear only when the session needs them, and R standalone scripts use slimmer frame helpers.
 - **Generated code preview** now opens in a native read-only VS Code tab with syntax highlighting, theme and font settings, find, and standard editor actions. The embedded preview panel and its CodeMirror dependencies were removed.
 - Packaged extension size dropped to about 1.5 MB by compressing the VSIX, bundling `js-yaml`, pruning auto-derived activation events, and removing duplicate protocol validation from the webview bundle.

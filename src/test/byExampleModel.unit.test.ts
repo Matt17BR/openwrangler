@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { CellValue, ColumnSchema, ColumnType } from "../shared/protocol";
+import type { CellValue, ColumnSchema, ColumnType, JsonScalar } from "../shared/protocol";
 import {
   applyByExampleSampleRow,
   byExampleCellErrorKey,
+  byExampleExamplesFromSamples,
   byExampleInputMode,
   byExampleScalarFromCell,
   convertByExampleOutputCell,
@@ -12,7 +13,9 @@ import {
   defaultByExampleExamples,
   inferByExampleOutputType,
   MAX_BY_EXAMPLE_SAMPLE_ROWS,
+  parseByExampleRowsJson,
   remapByExampleRowInputs,
+  serializeByExampleRows,
   validateByExampleRows,
   type ByExampleRowState
 } from "../webviews/operations/byExampleModel";
@@ -54,6 +57,70 @@ describe("byExampleModel", () => {
       { inputs: [true], output: "" },
       { inputs: [false], output: "" }
     ]);
+  });
+
+  it("prefills example inputs from loaded sample rows and leaves outputs empty", () => {
+    expect(
+      byExampleExamplesFromSamples(
+        [column("c:0", "city", "string")],
+        [
+          { id: "r:0", rowNumber: 0, values: new Map<string, JsonScalar>([["c:0", "Milan"]]) },
+          { id: "r:1", rowNumber: 1, values: new Map<string, JsonScalar>([["c:0", null]]) }
+        ]
+      )
+    ).toEqual([
+      { inputs: ["Milan"], output: "" },
+      { inputs: [null], output: "" }
+    ]);
+    expect(byExampleExamplesFromSamples([column("c:0", "city", "string")], [])).toBeUndefined();
+    expect(
+      byExampleExamplesFromSamples(
+        [column("c:0", "city", "string"), column("c:1", "sales", "float", 1)],
+        [
+          { id: "r:0", rowNumber: 0, values: new Map<string, JsonScalar>([["c:0", "Milan"]]) },
+          { id: "r:1", rowNumber: 1, values: new Map<string, JsonScalar>([["c:0", "Berlin"]]) }
+        ]
+      )
+    ).toEqual([
+      { inputs: ["Milan", null], output: "" },
+      { inputs: ["Berlin", null], output: "" }
+    ]);
+  });
+
+  it("serializes and parses editable example JSON with strict bounds and scalars", () => {
+    const rows = [
+      createByExampleRowState("row-1", textColumns, ["Milan", 13.5], "M", "text"),
+      createByExampleRowState("row-2", textColumns, [null, 2], null, "text")
+    ];
+    const serialized = serializeByExampleRows(rows, textColumns, "text");
+    expect(JSON.parse(serialized)).toEqual([
+      { inputs: ["Milan", 13.5], output: "M" },
+      { inputs: [null, 2], output: null }
+    ]);
+    expect(parseByExampleRowsJson(serialized, textColumns)).toEqual({
+      examples: [
+        { inputs: ["Milan", 13.5], output: "M" },
+        { inputs: [null, 2], output: null }
+      ]
+    });
+    expect(parseByExampleRowsJson("[", textColumns)).toEqual({ error: "Examples JSON must be valid JSON." });
+    expect(parseByExampleRowsJson('[{"inputs":["Milan",1],"output":"M"}]', textColumns)).toEqual({
+      error: "Examples JSON must include at least 2 examples."
+    });
+    expect(
+      parseByExampleRowsJson('[{"inputs":["Milan"],"output":"M"},{"inputs":["Rome"],"output":"R"}]', textColumns)
+    ).toEqual({
+      error: "Example 1 must include 2 inputs."
+    });
+    expect(
+      parseByExampleRowsJson(
+        '[{"inputs":["Milan",{"bad":1}],"output":"M"},{"inputs":["Rome",2],"output":"R"}]',
+        textColumns
+      )
+    ).toEqual({ error: "Example 1 inputs must contain only JSON strings, numbers, booleans, or null." });
+    expect(
+      parseByExampleRowsJson('[{"inputs":["Milan",-0],"output":"M"},{"inputs":["Rome",2],"output":"R"}]', textColumns)
+    ).toEqual({ error: "Example 1 inputs must contain only JSON strings, numbers, booleans, or null." });
   });
 
   it("infers an output selector type only from saved examples", () => {

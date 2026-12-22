@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { DataDiff, SessionMetadata } from "../shared/protocol";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import { operationByKind } from "../shared/operations";
-import { byExampleStepSummary } from "../shared/byExampleSummary";
+import { byExampleStepSummaryTokens } from "../shared/byExampleSummary";
 import { sessionOpenProgressHeading } from "./appState";
 import { draftDiffLabels, fillMissingResultLabel } from "./draftResultPresentation";
 
@@ -73,7 +73,7 @@ export function DraftReviewBanner({
   const addedColumns = diff?.addedColumns ?? [];
   const removedColumns = diff?.removedColumns ?? [];
   const useFloatingDock = floating && draftWarnings.length === 0;
-  const byExampleSummary = draftStep.kind === "byExample" ? byExampleStepSummary(draftStep) : undefined;
+  const byExampleSummaryTokens = draftStep.kind === "byExample" ? byExampleStepSummaryTokens(draftStep) : undefined;
   return (
     <section className={`draftReview${useFloatingDock ? " draftReviewFloatingDock" : ""}`} aria-label="Draft review">
       <div className="draftReviewHeading">
@@ -81,9 +81,18 @@ export function DraftReviewBanner({
         <span className="draftReviewLabel">Draft review</span>
         <strong>{operationByKind(draftStep.kind).title}</strong>
       </div>
-      {byExampleSummary && (
+      {byExampleSummaryTokens && (
         <span className="draftReviewRule" data-by-example-rule>
-          <span className="draftReviewRuleLabel">Inferred rule:</span> {byExampleSummary}
+          <span className="draftReviewRuleLabel">Inferred rule:</span>{" "}
+          {byExampleSummaryTokens.map((token, index) =>
+            token.kind === "column" ? (
+              <code key={`column-${index}`} className="draftReviewRuleColumn">
+                {token.name}
+              </code>
+            ) : (
+              <Fragment key={`text-${index}`}>{token.text}</Fragment>
+            )
+          )}
         </span>
       )}
       {(addedColumns.length > 0 || removedColumns.length > 0) && (

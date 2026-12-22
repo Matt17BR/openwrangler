@@ -2778,6 +2778,10 @@ describe("OperationBuilder", () => {
       />
     );
 
+    expect(screen.getByLabelText("Example 1 input city")).toHaveValue("Milan");
+    expect(screen.getByLabelText("Example 2 input city")).toHaveValue("Berlin");
+    expect(screen.getByLabelText("Example 1 output")).toHaveValue("");
+
     const sources = screen.getByRole("group", { name: "Source columns" });
     fireEvent.click(within(sources).getByRole("checkbox", { name: "sales" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a number or mark it null.");
@@ -2822,9 +2826,89 @@ describe("OperationBuilder", () => {
           ],
           newColumn: "example_result",
           examples: [
-            { inputs: ["Milan", 13.5], output: "DE" },
-            { inputs: ["Berlin", 26], output: "SE" },
+            { inputs: ["Milan", 13.5], output: "" },
+            { inputs: ["Berlin", 26], output: "" },
             { inputs: ["Milan", 13.5], output: "keep" }
+          ]
+        }
+      }),
+      undefined
+    );
+  });
+
+  it("edits examples as synchronized JSON and keeps table state on invalid JSON", () => {
+    const onPreview = vi.fn();
+    const sampleRows: ByExampleSampleRow[] = [
+      {
+        id: "r:0",
+        rowNumber: 0,
+        values: new Map<string, JsonScalar>([["c:0", "Milan"]])
+      },
+      {
+        id: "r:1",
+        rowNumber: 1,
+        values: new Map<string, JsonScalar>([["c:0", "Berlin"]])
+      }
+    ];
+    render(
+      <OperationBuilder
+        metadata={metadata}
+        filterModel={{ filters: [], sort: [] }}
+        initialKind="byExample"
+        sampleRows={sampleRows}
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+
+    const toggle = screen.getByRole("button", { name: "Edit as JSON" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Examples JSON")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const initialJson = JSON.parse((screen.getByLabelText("Examples JSON") as HTMLTextAreaElement).value);
+    expect(initialJson).toEqual([
+      { inputs: ["Milan"], output: "" },
+      { inputs: ["Berlin"], output: "" }
+    ]);
+
+    fireEvent.change(screen.getByLabelText("Examples JSON"), {
+      target: {
+        value: JSON.stringify([
+          { inputs: ["Milan"], output: "M" },
+          { inputs: ["Paris"], output: "P" },
+          { inputs: ["Oslo"], output: "O" }
+        ])
+      }
+    });
+    expect(screen.getByLabelText("Example 1 input city")).toHaveValue("Milan");
+    expect(screen.getByLabelText("Example 2 input city")).toHaveValue("Paris");
+    expect(screen.getByLabelText("Example 3 output")).toHaveValue("O");
+    expect(screen.queryByText("Examples JSON must be valid JSON.")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Example 2 output"), { target: { value: "PARIS" } });
+    expect(JSON.parse((screen.getByLabelText("Examples JSON") as HTMLTextAreaElement).value)[1].output).toBe("PARIS");
+
+    fireEvent.change(screen.getByLabelText("Examples JSON"), { target: { value: "{" } });
+    expect(screen.getByText("Examples JSON must be valid JSON.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Example 2 output")).toHaveValue("PARIS");
+
+    fireEvent.click(toggle);
+    expect(screen.queryByLabelText("Examples JSON")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(JSON.parse((screen.getByLabelText("Examples JSON") as HTMLTextAreaElement).value)[1].output).toBe("PARIS");
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "byExample",
+        params: {
+          sourceColumns: [{ id: "c:0", name: "city" }],
+          newColumn: "example_result",
+          examples: [
+            { inputs: ["Milan"], output: "M" },
+            { inputs: ["Paris"], output: "PARIS" },
+            { inputs: ["Oslo"], output: "O" }
           ]
         }
       }),

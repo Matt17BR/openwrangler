@@ -355,9 +355,47 @@
   min-width: 140px;
 }
 
+.byExampleToolbarMeta {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
 .byExampleCount {
   color: var(--vscode-descriptionForeground);
   font-size: var(--ow-font-size-caption);
+}
+
+.byExampleJsonToggle {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.byExampleJsonEditor {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.byExampleJsonLabel {
+  font-size: var(--ow-font-size-caption);
+  font-weight: 600;
+}
+
+.byExampleJsonInput {
+  box-sizing: border-box;
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: var(--ow-font-size-caption);
+  min-height: 130px;
+  resize: vertical;
+  width: 100%;
+}
+
+.byExampleJsonError {
+  color: var(--vscode-errorForeground, var(--vscode-inputValidation-errorForeground, var(--vscode-foreground)));
+  font-size: var(--ow-font-size-caption);
+  margin: 0;
 }
 
 .byExampleErrorList {
