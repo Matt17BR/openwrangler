@@ -81,6 +81,20 @@ describe("SessionRequestScheduler", () => {
     await vi.waitFor(() => expect(idle).toBe(true));
   });
 
+  it("runs a runnable-script request beside an active background profile", async () => {
+    const execution = controlledExecution();
+    const scheduler = new SessionRequestScheduler(execution.execute);
+    const profile = scheduler.enqueue(summary("profile-active"));
+    await vi.waitFor(() => expect(execution.order).toEqual(["profile-active"]));
+    const runnable = scheduler.enqueue({ kind: "generateRunnableScript", sessionId: "session", revision: 0 });
+    await vi.waitFor(() => expect(execution.order).toEqual(["profile-active", "generateRunnableScript"]));
+    execution.resolve("generateRunnableScript");
+    await runnable;
+    execution.resolve("profile-active");
+    await profile;
+    await expect(scheduler.waitForIdle()).resolves.toBeUndefined();
+  });
+
   it("lets interactive reads overtake queued profiling while mutations remain exclusive", async () => {
     const execution = controlledExecution();
     const scheduler = new SessionRequestScheduler(execution.execute);

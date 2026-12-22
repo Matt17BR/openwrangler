@@ -22,6 +22,7 @@ export type OpenWranglerRequest =
   | UndoStepRequest
   | RedoStepRequest
   | ExportDataRequest
+  | GenerateRunnableScriptRequest
   | CloseSessionRequest
   | CancelRequest;
 export type DuckDBConnectionSource =
@@ -539,6 +540,7 @@ export type OpenWranglerResponse =
   | StepInspectionResponse
   | PlanUpdatedResponse
   | DataExportedResponse
+  | RunnableScriptResponse
   | SessionClosedResponse
   | CancelledResponse
   | ErrorResponse;
@@ -1432,6 +1434,11 @@ export interface ExportTargetIdentity {
   device: string;
   inode: string;
 }
+export interface GenerateRunnableScriptRequest {
+  kind: "generateRunnableScript";
+  sessionId: string;
+  revision: number;
+}
 export interface CloseSessionRequest {
   kind: "closeSession";
   sessionId: string;
@@ -1740,6 +1747,11 @@ export interface DataShape {
   rows: number;
   columns: number;
 }
+export interface RunnableScriptResponse {
+  kind: "runnableScript";
+  revision: number;
+  code: string;
+}
 export interface SessionClosedResponse {
   kind: "sessionClosed";
   sessionId: string;
@@ -1922,6 +1934,11 @@ export const openWranglerRequestShapes = Object.freeze([
     optional: Object.freeze(["targetIdentity"])
   }),
   Object.freeze({
+    kind: "generateRunnableScript",
+    required: Object.freeze(["kind", "sessionId", "revision"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
     kind: "closeSession",
     required: Object.freeze(["kind", "sessionId", "revision"]),
     optional: Object.freeze([])
@@ -2011,6 +2028,11 @@ export const openWranglerResponseShapes = Object.freeze([
   Object.freeze({
     kind: "dataExported",
     required: Object.freeze(["kind", "revision", "path", "format", "shape"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "runnableScript",
+    required: Object.freeze(["kind", "revision", "code"]),
     optional: Object.freeze([])
   }),
   Object.freeze({

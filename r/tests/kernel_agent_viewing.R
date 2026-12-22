@@ -346,13 +346,13 @@ local({
 
 for (invalid_library in list(NULL, "pandas", 1L, list(), "")) {
   payload <- list(sessionId = session_id, variableName = "frame", page = page_window(), library = invalid_library)
-  request <- list(transportVersion = 18L, requestId = request_id, kind = "openSession", payload = payload)
+  request <- list(transportVersion = 19L, requestId = request_id, kind = "openSession", payload = payload)
   invalid <- jsonlite::fromJSON(agent$dispatch_json(as.character(jsonlite::toJSON(
     request, auto_unbox = TRUE, null = "null", na = "null"
   ))), simplifyVector = FALSE)
   assert_identical(invalid$code, "invalid_request", "an invalid native library choice was accepted")
 }
-missing_library_request <- list(transportVersion = 18L, requestId = request_id, kind = "openSession",
+missing_library_request <- list(transportVersion = 19L, requestId = request_id, kind = "openSession",
   payload = list(sessionId = session_id, variableName = "frame", page = page_window()))
 missing_library <- jsonlite::fromJSON(agent$dispatch_json(as.character(jsonlite::toJSON(
   missing_library_request, auto_unbox = TRUE, null = "null", na = "null"
@@ -462,7 +462,7 @@ assert_identical(wrapped$match$row, 1L, "Find did not wrap to the first match")
 assert_identical(find_cells("A", direction = "previous")$match$row, 2L, "Find did not start backward at the last match")
 assert_identical(find_cells("A", from = list(row = 2L, column = group_reference), includeFrom = TRUE)$match$row, 2L,
   "Find skipped the including origin")
-assert_identical(find_cells("A", matchCase = TRUE), list(transportVersion = 18L, requestId = request_id,
+assert_identical(find_cells("A", matchCase = TRUE), list(transportVersion = 19L, requestId = request_id,
   kind = "cellsFound", sessionId = session_id, matchCount = 0L), "Find ignored match case")
 assert_identical(find_cells("1.0", wholeCell = TRUE, columns = list(score_reference))$match,
   list(row = 0L, column = score_reference, ordinal = 1L), "Find did not match the whole displayed number")
@@ -738,7 +738,7 @@ local({
   id <- "92929292-9292-4292-8292-929292929292"
   send <- function(kind, payload) {
     if (identical(kind, "openSession") && !"library" %in% names(payload)) payload$library <- "base"
-    request <- list(transportVersion = 18L, requestId = request_id, kind = kind, payload = payload)
+    request <- list(transportVersion = 19L, requestId = request_id, kind = kind, payload = payload)
     jsonlite::fromJSON(boundary_agent$dispatch_json(as.character(jsonlite::toJSON(
       request, auto_unbox = TRUE, digits = 17L, null = "null", na = "null"
     ))), simplifyVector = FALSE)

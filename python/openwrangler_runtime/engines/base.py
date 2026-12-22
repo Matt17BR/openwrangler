@@ -1009,6 +1009,15 @@ class DataFrameEngine(ABC):
     def compile_plan(self, steps: Iterable[Mapping[str, Any]], *, function_name: str = "clean_data") -> str:
         raise NotImplementedError
 
+    def compile_runnable_script(
+        self,
+        steps: Iterable[Mapping[str, Any]],
+        *,
+        source: Mapping[str, Any],
+        row_axis_policy: str | None = None,
+    ) -> str:
+        raise EngineError(f"The {self.name} backend cannot export a runnable script.")
+
     @abstractmethod
     def export_data(
         self,

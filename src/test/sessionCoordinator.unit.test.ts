@@ -917,6 +917,41 @@ describe("SessionCoordinator", () => {
     expect(firstDelegate).toHaveBeenCalledTimes(2);
   });
 
+  it("generates a runnable script through the exact public session and rejects stale or closed sessions", async () => {
+    const delegate = vi.fn(async (request: OpenWranglerRequest): Promise<OpenWranglerResponse> => {
+      if (request.kind === "openSession") return openedResponse("runtime-runnable");
+      if (request.kind === "generateRunnableScript") {
+        return {
+          kind: "runnableScript",
+          revision: request.revision,
+          code: "def clean_data(df):\n    return df\n"
+        };
+      }
+      throw new Error(`Unexpected runnable-script request: ${request.kind}`);
+    });
+    const coordinator = new SessionCoordinator();
+    const bridge = coordinator.createBridge({ request: delegate });
+    const opened = await bridge.request(openRequest);
+    if (opened.kind !== "sessionOpened") throw new Error("Expected the runnable-script session to open.");
+
+    await expect(coordinator.generateRunnableScript(opened.metadata.sessionId, 0)).resolves.toEqual({
+      kind: "runnableScript",
+      revision: 0,
+      code: "def clean_data(df):\n    return df\n"
+    });
+    expect(delegate).toHaveBeenLastCalledWith(
+      { kind: "generateRunnableScript", sessionId: "runtime-runnable", revision: 0 },
+      undefined
+    );
+    expect(delegate).toHaveBeenCalledTimes(2);
+
+    await expect(coordinator.generateRunnableScript(opened.metadata.sessionId, 1)).rejects.toThrow(
+      "Ignored stale request revision 1"
+    );
+    await expect(coordinator.generateRunnableScript("missing-session", 0)).rejects.toThrow("is no longer open");
+    expect(delegate).toHaveBeenCalledTimes(2);
+  });
+
   it("requires and forwards an explicit Pandas row-axis export policy only for Pandas", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "openwrangler-coordinator-export-"));
     onTestFinished(() => rm(directory, { recursive: true, force: true }));

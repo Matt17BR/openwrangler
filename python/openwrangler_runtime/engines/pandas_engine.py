@@ -2816,6 +2816,192 @@ class PandasEngine(DataFrameEngine):
 
         return compile_pandas_plan(steps, function_name=function_name)
 
+    def compile_runnable_script(
+        self,
+        steps: Iterable[Mapping[str, Any]],
+        *,
+        source: Mapping[str, Any],
+        row_axis_policy: str | None = None,
+    ) -> str:
+        from ..runnable_script import (
+            assemble_python_script,
+            default_runnable_csv_options,
+            python_literal,
+            runnable_source_options,
+            validate_runnable_script_source,
+        )
+        from ._pandas_runnable_helpers import PANDAS_PARQUET_READ_HELPERS, PANDAS_PARQUET_WRITE_HELPERS
+
+        validate_runnable_script_source(source)
+        clean_code = self.compile_plan(steps)
+        source_options = runnable_source_options(source)
+        csv_options = default_runnable_csv_options("pandas", source)
+        preserve_index = row_axis_policy == "preserve"
+        read_block = '''def read_input(path):
+    """Read the input file with the import options used by the Open Wrangler session."""
+    options = __OPTIONS__
+    suffix = path.suffix.lower()
+    if suffix in {".csv", ".tsv"}:
+        requested_encoding = str(options.get("encoding") or "utf-8").lower()
+        lossy_utf8 = requested_encoding == "utf8-lossy"
+        delimiter = options.get("delimiter", "\\t" if suffix == ".tsv" else ",")
+        quote_char = options.get("quoteChar", '"')
+        parser_engine = (
+            "python"
+            if any(isinstance(value, str) and len(value.encode("utf-8")) > 1 for value in (delimiter, quote_char))
+            else None
+        )
+        try:
+            return pd.read_csv(
+                path,
+                sep=delimiter,
+                encoding="utf-8" if lossy_utf8 else requested_encoding,
+                encoding_errors="replace" if lossy_utf8 else "strict",
+                quotechar=quote_char,
+                header=0 if options.get("hasHeader", True) else None,
+                engine=parser_engine,
+            )
+        except pd.errors.EmptyDataError:
+            return pd.DataFrame()
+    if suffix == ".parquet":
+        return read_parquet_input(path)
+    if suffix in {".jsonl", ".ndjson"}:
+        return pd.read_json(path, lines=True)
+    if suffix in {".xlsx", ".xls"}:
+        sheet = options["sheetName"] if "sheetName" in options else options.get("sheetIndex", 0)
+        return pd.read_excel(
+            path,
+            sheet_name=sheet,
+            engine="openpyxl" if suffix == ".xlsx" else "xlrd",
+        )
+    raise ValueError(f"Unsupported input file extension: {suffix}")'''.replace(
+            "__OPTIONS__", python_literal(source_options)
+        )
+        write_blocks = '''def format_duration_column(series):
+    """Format one duration column as Python timedelta text for CSV export."""
+    scales = {
+        "W": (604800, 1), "D": (86400, 1), "h": (3600, 1), "m": (60, 1), "s": (1, 1),
+        "ms": (1, 1_000), "us": (1, 1_000_000), "ns": (1, 1_000_000_000),
+        "ps": (1, 10**12), "fs": (1, 10**15), "as": (1, 10**18),
+    }
+    out = []
+    for value in series.tolist():
+        if pd.isna(value):
+            out.append(None)
+            continue
+        if isinstance(value, pd.Timedelta):
+            value = value.asm8
+        if isinstance(value, timedelta):
+            ticks, scale = (value.days * 86400 + value.seconds) * 1_000_000 + value.microseconds, 1_000_000
+        elif isinstance(value, np.timedelta64):
+            unit, multiplier = np.datetime_data(value.dtype)
+            if unit not in scales:
+                out.append(str(value))
+                continue
+            factor, scale = scales[unit]
+            ticks = int(value.view(np.int64)) * multiplier * factor
+        else:
+            out.append(str(value))
+            continue
+        days, remainder = divmod(ticks, 86_400 * scale)
+        seconds, fraction = divmod(remainder, scale)
+        minutes, second = divmod(seconds, 60)
+        hour, minute = divmod(minutes, 60)
+        text = f"{hour}:{minute:02d}:{second:02d}"
+        if fraction:
+            digits = 6
+            while fraction * 10**digits % scale:
+                digits += 3
+            text += "." + str(fraction * 10**digits // scale).rjust(digits, "0")
+        out.append(f"{days} day{'' if abs(days) == 1 else 's'}, {text}" if days else text)
+    return pd.Series(out, index=series.index, name=series.name, dtype="string")
+
+
+def prepare_csv_frame(df, preserve_index):
+    """Format duration columns and apply the selected index policy before CSV export."""
+    result = df
+    for position in range(df.shape[1]):
+        series = df.iloc[:, position]
+        dtype = series.dtype
+        if isinstance(dtype, pd.SparseDtype):
+            is_duration = dtype.subtype.kind == "m"
+        elif isinstance(dtype, pd.DatetimeTZDtype) or isinstance(dtype, pd.ArrowDtype):
+            is_duration = dtype.kind == "m"
+        elif isinstance(dtype, np.dtype):
+            is_duration = dtype.kind == "m"
+        elif pd.api.types.is_object_dtype(dtype):
+            values = series.dropna()
+            is_duration = len(values) > 0 and all(
+                isinstance(value, (pd.Timedelta, timedelta, np.timedelta64)) for value in values
+            )
+        else:
+            is_duration = False
+        if not is_duration:
+            continue
+        if result is df:
+            result = df.copy(deep=False)
+        result.isetitem(position, format_duration_column(series).array)
+    if not preserve_index and not isinstance(result.index, pd.RangeIndex):
+        if result is df:
+            result = result.copy(deep=False)
+        result.index = pd.RangeIndex(len(result))
+    return result
+
+
+def write_csv(df, path):
+    """Write the cleaned dataframe as CSV with Open Wrangler export conventions."""
+    preserve_index = __PRESERVE_INDEX__
+    frame = prepare_csv_frame(df, preserve_index)
+    frame.to_csv(
+        path,
+        index=preserve_index,
+        sep=__DELIMITER__,
+        quotechar=__QUOTE__,
+        encoding=__ENCODING__,
+        header=__HEADER__,
+    )
+
+
+def write_parquet(df, path):
+    """Write the cleaned dataframe as Parquet with the selected index policy."""
+    preserve_index = __PRESERVE_INDEX__
+    frame = prepare_parquet_frame(df, preserve_index)
+    frame.to_parquet(path, index=preserve_index)
+
+
+def run_plan(input_path, output_path):
+    """Read the input file, run clean_data, and write the result."""
+    frame = read_input(input_path)
+    result = clean_data(frame)
+    if output_path.suffix.lower() == ".csv":
+        write_csv(result, output_path)
+    else:
+        write_parquet(result, output_path)'''
+        write_blocks = (
+            write_blocks.replace("__PRESERVE_INDEX__", python_literal(preserve_index))
+            .replace("__DELIMITER__", python_literal(csv_options["delimiter"]))
+            .replace("__QUOTE__", python_literal(csv_options["quoteChar"]))
+            .replace("__ENCODING__", python_literal(csv_options["encoding"]))
+            .replace("__HEADER__", python_literal(csv_options["header"]))
+        )
+        return assemble_python_script(
+            description="Run this Open Wrangler cleaning plan on a CSV, TSV, Parquet, JSON Lines, or Excel file.",
+            imports=[
+                "import argparse",
+                "from datetime import timedelta",
+                "from pathlib import Path",
+                "import numpy as np",
+                "import pandas as pd",
+            ],
+            top_level=[
+                read_block,
+                PANDAS_PARQUET_READ_HELPERS,
+                write_blocks,
+                PANDAS_PARQUET_WRITE_HELPERS,
+            ],
+            clean_code=clean_code,
+        )
+
 
 def _pandas_validate_pivot_wider(
     df: Any,

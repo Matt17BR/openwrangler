@@ -194,6 +194,51 @@ describe("interactive R session transport", () => {
     }
   );
 
+  it("generates a runnable script and rejects a mismatched response", async () => {
+    const temporaryParent = await mkdtemp(resolve(tmpdir(), "ow-r-live-runnable-unit-"));
+    const sessionId = "23232323-2323-4323-8323-232323232323";
+    const requestKinds: string[] = [];
+    let mismatched = false;
+    const transport = new RInteractiveSessionTransport({ extensionPath: repositoryRoot } as vscode.ExtensionContext, {
+      temporaryParent,
+      createId: sequenceIds(1, 2, 3, 4, 5, 6),
+      runSelection: async (code) => {
+        const { requestPath, responsePath } = mailboxPaths(code);
+        const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+        requestKinds.push(request.kind);
+        const response =
+          request.kind === "openSession"
+            ? openResponse(request.requestId, sessionId)
+            : request.kind === "generateRunnableScript"
+              ? JSON.stringify({
+                  transportVersion: R_KERNEL_TRANSPORT_VERSION,
+                  requestId: request.requestId,
+                  kind: "runnableScript",
+                  sessionId,
+                  revision: mismatched ? 1 : (request.payload?.revision ?? 0),
+                  code: "clean_data <- function(df) df\n"
+                })
+              : interactiveResponse(request);
+        await writeFile(responsePath, response, { flag: "wx", mode: 0o600 });
+      }
+    });
+    try {
+      await transport.open("orders", pageWindow(), { requestedSessionId: sessionId });
+      await expect(transport.generateRunnableScript(sessionId, 0)).resolves.toEqual({
+        sessionId,
+        revision: 0,
+        code: "clean_data <- function(df) df\n"
+      });
+      mismatched = true;
+      await expect(transport.generateRunnableScript(sessionId, 0)).rejects.toThrow("mismatched runnable script");
+      expect(requestKinds).toEqual(["openSession", "generateRunnableScript", "generateRunnableScript"]);
+    } finally {
+      await transport.dispose();
+      expect(await readdir(temporaryParent)).toEqual([]);
+      await rm(temporaryParent, { recursive: true, force: true });
+    }
+  });
+
   it("closes the exact private export when the host chunk writer fails", async () => {
     const temporaryParent = await mkdtemp(resolve(tmpdir(), "ow-r-live-writer-export-unit-"));
     const sessionId = "44444444-4444-4444-8444-444444444444";

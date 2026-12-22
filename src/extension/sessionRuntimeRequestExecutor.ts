@@ -411,6 +411,7 @@ function isIdempotentReadRequest(request: SessionBoundRequest): boolean {
     request.kind === "getColumnValues" ||
     request.kind === "findCells" ||
     request.kind === "describeLookupFile" ||
+    request.kind === "generateRunnableScript" ||
     request.kind === "inspectStep"
   );
 }

@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import {
   PROTOCOL_VERSION,
   type DataBackend,
+  type GenerateRunnableScriptRequest,
   type OpenSessionRequest,
   type OpenWranglerRequest,
   type OpenWranglerResponse,
@@ -27,6 +28,8 @@ import {
   kernelChangedError,
   metadataFor,
   sessionFromContract,
+  staleResponseError,
+  staleRevisionError,
   transportOptions,
   unknownSessionError,
   unsupportedRequest,
@@ -248,12 +251,82 @@ export class RKernelBridge implements OpenWranglerBridge {
         return this.mutations.updatePlan(request, options);
       case "inspectStep":
         return this.stepInspection.inspectStep(request, options);
+      case "generateRunnableScript":
+        return this.generateRunnableScript(request, options);
       case "exportData":
         return this.dataExport.exportData(request, options);
       case "closeSession":
         return this.closeSession(request.sessionId, options);
       default:
         return unsupportedRequest(request);
+    }
+  }
+
+  private async generateRunnableScript(
+    request: GenerateRunnableScriptRequest,
+    options: BridgeRequestOptions
+  ): Promise<OpenWranglerResponse> {
+    const session = this.sessions.get(request.sessionId);
+    if (!session) return unknownSessionError(request.sessionId);
+    if (session.invalidated) return kernelChangedError(request.sessionId);
+    if (session.source.kind !== "file") {
+      return errorResponse(
+        "unsupported_source",
+        "Runnable scripts require a file source. Open a local CSV, TSV, Parquet, JSON Lines, or Excel file before exporting a runnable script.",
+        true,
+        request.sessionId
+      );
+    }
+    if (session.mode !== "editing") {
+      return errorResponse(
+        "unsupported_mode",
+        "Change this R session to Editing mode before exporting a runnable script.",
+        true,
+        request.sessionId
+      );
+    }
+    const stale = staleRevisionError(session, request.revision);
+    if (stale) return stale;
+    if (session.draftStep) {
+      return errorResponse(
+        "invalid_request",
+        "Apply or discard the current R draft before exporting a runnable script.",
+        true,
+        request.sessionId
+      );
+    }
+    if (session.steps.length === 0) {
+      return errorResponse(
+        "invalid_request",
+        "Add a cleaning step before exporting a runnable script.",
+        true,
+        request.sessionId
+      );
+    }
+    const expectedGeneration = this.kernelGeneration;
+    const expectedRevision = session.revision;
+    try {
+      const result = await this.transport.generateRunnableScript(
+        request.sessionId,
+        expectedRevision,
+        transportOptions(options)
+      );
+      if (this.disposed || this.sessions.get(request.sessionId) !== session) {
+        return unknownSessionError(request.sessionId);
+      }
+      if (session.invalidated || expectedGeneration !== this.kernelGeneration) {
+        return kernelChangedError(request.sessionId);
+      }
+      if (session.revision !== expectedRevision) {
+        return staleResponseError(request.sessionId);
+      }
+      if (result.sessionId !== request.sessionId || result.revision !== expectedRevision) {
+        throw new Error("The R kernel returned a mismatched runnable script.");
+      }
+      return { kind: "runnableScript", revision: expectedRevision, code: result.code };
+    } catch (error) {
+      if (error instanceof RKernelDiagnosticError) return diagnosticResponse(error, request.sessionId);
+      throw error;
     }
   }
 

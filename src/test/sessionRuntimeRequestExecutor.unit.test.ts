@@ -378,6 +378,30 @@ describe("SessionRuntimeRequestExecutor", () => {
     expect(thrownHooks.replayAfterRuntimeLoss).not.toHaveBeenCalled();
   });
 
+  it("replays an idempotent runnable-script request after transport loss", async () => {
+    const request: SessionBoundRequest = { kind: "generateRunnableScript", sessionId: "public-session", revision: 0 };
+    const calls: OpenWranglerRequest[] = [];
+    const session = runtimeSession(
+      bridge(
+        requestMock(async (runtimeRequest) => {
+          calls.push(runtimeRequest);
+          if (calls.length === 1) throw new Error("transport lost");
+          return { kind: "runnableScript", revision: 0, code: "clean_data <- function(df) df\n" };
+        })
+      )
+    );
+    const replay = vi.fn(async () => {
+      replaceRuntime(session);
+      return true;
+    });
+
+    await expect(
+      runtimeExecutor().execute(session, request, undefined, hooks({ replayAfterRuntimeLoss: replay }))
+    ).resolves.toMatchObject({ kind: "runnableScript", revision: 0, code: "clean_data <- function(df) df\n" });
+    expect(replay).toHaveBeenCalledOnce();
+    expect(calls).toHaveLength(2);
+  });
+
   it("replays and reissues an idempotent read after transport loss", async () => {
     const request = statsRequest(0);
     const calls: OpenWranglerRequest[] = [];

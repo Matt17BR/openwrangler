@@ -11,6 +11,7 @@ import type {
   OpenSessionRequest,
   PageResponse,
   RLibrary,
+  RunnableScriptResponse,
   SessionMode,
   SessionSource,
   SessionBoundRequest,
@@ -657,6 +658,20 @@ export class SessionCoordinator implements vscode.Disposable {
     );
     if (response.kind === "error") throw new Error(response.message);
     if (response.kind !== "dataExported") throw new Error("The runtime returned an unexpected export response.");
+    return response;
+  }
+
+  async generateRunnableScript(sessionId: string, revision: number): Promise<RunnableScriptResponse> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error("The dataframe that started this script export is no longer open.");
+    const response = await this.request(session.delegate, {
+      kind: "generateRunnableScript",
+      sessionId: session.publicId,
+      revision
+    });
+    if (response.kind === "error") throw new Error(response.message);
+    if (response.kind !== "runnableScript")
+      throw new Error("The runtime returned an unexpected runnable-script response.");
     return response;
   }
 

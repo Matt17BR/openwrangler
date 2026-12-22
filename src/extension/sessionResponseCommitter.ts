@@ -201,6 +201,18 @@ export class SessionResponseCommitter {
       }
       return { ...response, revision: session.publicRevision };
     }
+    if (response.kind === "runnableScript") {
+      if (response.revision < requestRuntimeRevision) {
+        return protocolError(
+          "stale_response",
+          "Ignored a stale runnable-script response.",
+          true,
+          session.publicId,
+          requestViewId(publicRequest)
+        );
+      }
+      return { ...response, revision: session.publicRevision };
+    }
     if (response.kind === "datasetStats") {
       if (response.revision < requestRuntimeRevision || !isCurrentLogicalView(session, options)) {
         return protocolError(

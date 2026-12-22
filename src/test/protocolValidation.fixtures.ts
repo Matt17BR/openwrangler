@@ -193,6 +193,7 @@ const responses: OpenWranglerResponse[] = [
   },
   { kind: "planUpdated", action: "apply", revision: 4, metadata, page, code: "df\n" },
   { kind: "dataExported", revision: 3, path: "/tmp/export.parquet", format: "parquet", shape: { rows: 1, columns: 1 } },
+  { kind: "runnableScript", revision: 3, code: "def clean_data(df):\n    return df\n" },
   { kind: "sessionClosed", sessionId: "session-1" },
   { kind: "cancelled", targetRequestId: "request-1", viewRequestId: "view-1" },
   {
@@ -347,6 +348,7 @@ const requests: OpenWranglerRequest[] = [
     options: { format: "parquet" },
     targetIdentity: { device: "7", inode: "11" }
   },
+  { kind: "generateRunnableScript", sessionId: "session-1", revision: 3 },
   { kind: "closeSession", sessionId: "session-1", revision: 3 },
   { kind: "cancelRequest", targetRequestId: "request-1" }
 ];

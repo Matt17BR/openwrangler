@@ -885,6 +885,49 @@ describe("native R kernel protocol", () => {
     ).toThrow("typed selection");
   });
 
+  it("validates private runnable-script requests and responses", () => {
+    const request: Extract<RKernelRequest, { kind: "generateRunnableScript" }> = {
+      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      requestId: exportRequestId,
+      kind: "generateRunnableScript",
+      payload: { sessionId, revision: 4 }
+    };
+    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    for (const payload of [
+      { sessionId: "not-a-uuid", revision: 4 },
+      { sessionId, revision: -1 },
+      { sessionId, revision: 1.5 },
+      { sessionId, revision: 4, extra: true }
+    ]) {
+      expect(() => encodeRKernelRequest({ ...request, payload } as unknown as RKernelRequest)).toThrow();
+    }
+
+    const encoded = JSON.stringify({
+      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      requestId: exportRequestId,
+      kind: "runnableScript",
+      sessionId,
+      revision: 4,
+      code: "clean_data <- function(df) df\n"
+    });
+    expect(decodeRKernelResponseJson(encoded, exportRequestId)).toEqual({
+      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      requestId: exportRequestId,
+      kind: "runnableScript",
+      sessionId,
+      revision: 4,
+      code: "clean_data <- function(df) df\n"
+    });
+    for (const candidate of [
+      { ...JSON.parse(encoded), revision: -1 },
+      { ...JSON.parse(encoded), sessionId: "not-a-uuid" },
+      { ...JSON.parse(encoded), code: "" },
+      { ...JSON.parse(encoded), extra: true }
+    ]) {
+      expect(() => decodeRKernelResponseJson(JSON.stringify(candidate), exportRequestId)).toThrow(/response/u);
+    }
+  });
+
   it("validates private streamed CSV and Parquet exports", () => {
     const request: Extract<RKernelRequest, { kind: "exportData" }> = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,

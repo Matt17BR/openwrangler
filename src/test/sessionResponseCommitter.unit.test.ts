@@ -796,6 +796,36 @@ describe("SessionResponseCommitter", () => {
     expect(callbacks.activate).toHaveBeenCalledOnce();
   });
 
+  it("publishes runnable-script code under the public revision and drops stale responses", async () => {
+    const session = responseState({ publicRevision: 5 });
+    const request: SessionBoundRequest = {
+      kind: "generateRunnableScript",
+      sessionId: session.publicId,
+      revision: 5
+    };
+    const response: Extract<OpenWranglerResponse, { kind: "runnableScript" }> = {
+      kind: "runnableScript",
+      revision: 0,
+      code: "clean_data <- function(df) df\n"
+    };
+    const callbacks = callbackSpies();
+    const committer = new SessionResponseCommitter(new SessionPersistenceStore());
+
+    await expect(
+      committer.commit(session, request, response, 1, emptyFilter, undefined, callbacks)
+    ).resolves.toMatchObject({
+      kind: "error",
+      code: "stale_response",
+      message: "Ignored a stale runnable-script response."
+    });
+    await expect(committer.commit(session, request, response, 0, emptyFilter, undefined, callbacks)).resolves.toEqual({
+      kind: "runnableScript",
+      revision: 5,
+      code: "clean_data <- function(df) df\n"
+    });
+    expect(callbacks.activate).not.toHaveBeenCalled();
+  });
+
   it("drops stale dataset statistics and publishes current statistics under the public revision", async () => {
     const session = responseState({
       publicRevision: 5,

@@ -2192,6 +2192,268 @@ class DuckDBEngine(DataFrameEngine):
             lookup_reader=_duckdb_lookup_reader,
         )
 
+    def compile_runnable_script(
+        self,
+        steps: Iterable[Mapping[str, Any]],
+        *,
+        source: Mapping[str, Any],
+        row_axis_policy: str | None = None,
+    ) -> str:
+        from ..runnable_script import (
+            assemble_python_script,
+            default_runnable_csv_options,
+            python_literal,
+            runnable_source_options,
+            validate_runnable_script_source,
+        )
+        from ._duckdb_runnable_helpers import ARROW_SCHEMA_HELPERS
+
+        validate_runnable_script_source(source)
+        del row_axis_policy
+        plan = list(steps)
+        clean_code = self.compile_plan(plan)
+        self._assert_cleaning_supported()
+        source_options = runnable_source_options(source)
+        csv_options = default_runnable_csv_options("duckdb", source)
+        has_custom_code = any(step.get("kind") == "customCode" for step in plan)
+        read_block = '''def quote_identifier(name):
+    """Quote one DuckDB identifier."""
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def literal_file_path(path):
+    """Escape a file path for DuckDB's native readers."""
+    import os
+    from glob import escape as escape_glob
+    from pathlib import Path
+    if os.name == "nt":
+        if any(character in Path(path).anchor for character in "*?["):
+            raise ValueError("DuckDB cannot read a Windows drive or share containing glob characters.")
+        return escape_glob(path)
+    if "\\\\" in path and any(character in path for character in "*?["):
+        raise ValueError("DuckDB cannot read a Unix path containing both backslashes and glob characters.")
+    if path.startswith("/"):
+        end = path.find("/", len(path) - len(path.lstrip("/")))
+        if end < 0:
+            return path
+        return path[:end] + escape_glob(path[end:])
+    return escape_glob(path)
+
+
+def read_input(connection, path):
+    """Read the input file through DuckDB with the session import options."""
+    options = __OPTIONS__
+    suffix = path.suffix.lower()
+    path_text = str(path)
+    if suffix in {".csv", ".tsv"}:
+        encoding = str(options.get("encoding", "utf-8")).lower().replace("_", "-")
+        if encoding not in {"utf-8", "utf8"}:
+            raise ValueError(
+                f"DuckDB supports UTF-8 CSV input, not {encoding}. Use the Pandas backend for this encoding."
+            )
+        with path.open("rb") as source:
+            first_bytes = source.read(4).removeprefix(b"\\xef\\xbb\\xbf")
+        if first_bytes[:1] in {b"\\r", b"\\n"}:
+            raise ValueError(
+                "DuckDB CSV/TSV imports do not support an initial line break. "
+                "Use the Pandas or Polars backend for this file."
+            )
+        relation = connection.read_csv(
+            literal_file_path(path_text),
+            delimiter=options.get("delimiter", "\\t" if suffix == ".tsv" else ","),
+            encoding="utf-8",
+            quotechar=options.get("quoteChar", '"'),
+            header=False if not first_bytes else options.get("hasHeader", True),
+            comment="",
+            skiprows=0,
+        )
+        if any("'" in name for name in relation.columns):
+            raise ValueError(
+                "DuckDB CSV/TSV imports do not support column names containing apostrophes ('). "
+                "Use the Pandas or Polars backend for this file."
+            )
+        return relation
+    if suffix == ".parquet":
+        relation = connection.read_parquet(literal_file_path(path_text))
+        replacements = parquet_duration_replacements(connection, path_text)
+        return relation.project(f"* REPLACE ({replacements})") if replacements else relation
+    if suffix in {".jsonl", ".ndjson"}:
+        return connection.read_json(literal_file_path(path_text), format="newline_delimited")
+    if suffix in {".xlsx", ".xls"}:
+        raise ValueError("DuckDB does not support Excel input. Use the Pandas or Polars backend.")
+    raise ValueError(f"Unsupported input file extension: {suffix}")'''.replace(
+            "__OPTIONS__", python_literal(source_options)
+        )
+        write_blocks = (
+            '''def interval_text(identifier):
+    """Build SQL text that formats a DuckDB interval like the Python timedelta display."""
+    total = (
+        f"((CAST(system.main.datepart('year', {identifier}) AS HUGEINT) * 12 "
+        f"+ system.main.datepart('month', {identifier})) * 30 + system.main.datepart('day', {identifier})) "
+        f"* 86400000000 + CAST(system.main.datepart('hour', {identifier}) AS HUGEINT) * 3600000000 "
+        f"+ system.main.datepart('minute', {identifier}) * 60000000 "
+        f"+ system.main.datepart('microsecond', {identifier})"
+    )
+    clock = f"((({total}) % 86400000000 + 86400000000) % 86400000000)"
+    days = f"((({total}) - {clock}) // 86400000000)"
+    seconds = f"({clock} // 1000000)"
+    fraction = f"({clock} % 1000000)"
+    return (
+        f"CASE WHEN {days} = 0 THEN '' WHEN {days} IN (1, -1) THEN CAST({days} AS VARCHAR) || ' day, ' "
+        f"ELSE CAST({days} AS VARCHAR) || ' days, ' END "
+        f"|| CAST({seconds} // 3600 AS VARCHAR) "
+        f"|| ':' || system.main.lpad(CAST({seconds} // 60 % 60 AS VARCHAR), 2, '0') "
+        f"|| ':' || system.main.lpad(CAST({seconds} % 60 AS VARCHAR), 2, '0') "
+        f"|| CASE WHEN {fraction} = 0 THEN '' ELSE '.' || system.main.lpad(CAST({fraction} AS VARCHAR), 6, '0') END"
+    )
+
+
+def write_csv(relation, path):
+    """Write the DuckDB relation as CSV with Open Wrangler export conventions."""
+    names = relation.columns
+    types = relation.types
+    if any(dtype.id == "interval" for dtype in types):
+        relation = relation.project(
+            ", ".join(
+                f"{interval_text(quote_identifier(name))} AS {quote_identifier(name)}"
+                if dtype.id == "interval"
+                else quote_identifier(name)
+                for name, dtype in zip(names, types)
+            )
+        )
+    relation.write_csv(
+        str(path),
+        use_tmp_file=False,
+        sep=__DELIMITER__,
+        quotechar=__QUOTE__,
+        escapechar=__QUOTE__,
+        encoding=__ENCODING__,
+        header=__HEADER__,
+    )
+
+
+def write_parquet(connection, relation, path):
+    """Write the DuckDB relation as Parquet with Open Wrangler export conventions."""
+    import duckdb
+    release_parts = duckdb.__version__.split(".")
+    release = (
+        tuple(int(part) for part in release_parts)
+        if len(release_parts) == 3 and all(part.isdecimal() for part in release_parts)
+        else ()
+    )
+    utc_timetz_writer = False if release == (1, 5, 4) else True if release >= (1, 5, 5) else None
+    names = relation.columns
+    types = relation.types
+    sql = relation.sql_query()
+    expressions = []
+    arrow_fields = []
+    changed = False
+    durations = False
+    for name, dtype in zip(names, types):
+        quoted = quote_identifier(name)
+        arrow_fields.append((name, parquet_arrow_type(dtype)))
+        if dtype.id in {"hugeint", "uhugeint"}:
+            expressions.append(f"CAST({quoted} AS DECIMAL(38,0)) AS {quoted}")
+            arrow_fields[-1] = (name, _arrow_decimal(38, 0))
+            changed = True
+        elif dtype.id == "interval":
+            months = (
+                f"system.main.datepart('month', {quoted}) != 0 OR "
+                f"system.main.datepart('year', {quoted}) != 0"
+            )
+            expressions.append(
+                f"CASE WHEN {months} THEN system.main.error('DuckDB Parquet export cannot preserve this "
+                f"temporal value. Convert it explicitly or export CSV.') "
+                f"ELSE system.main.epoch_us({quoted}) END AS {quoted}"
+            )
+            arrow_fields[-1] = (name, _arrow_duration("us"))
+            changed = True
+            durations = True
+        elif dtype.id == "time with time zone":
+            if utc_timetz_writer is None:
+                raise ValueError("DuckDB Parquet TIMETZ export requires a recognized stable DuckDB version.")
+            if not utc_timetz_writer:
+                expressions.append(
+                    f"CASE WHEN datepart('timezone', {quoted}) != 0 THEN timezone('UTC', {quoted}) "
+                    f"ELSE {quoted} END AS {quoted}"
+                )
+                changed = True
+            else:
+                expressions.append(quoted)
+        else:
+            condition = parquet_temporal_condition(quoted, dtype, utc_timetz_writer)
+            if condition:
+                expressions.append(
+                    f"CASE WHEN ({condition}) THEN error('DuckDB Parquet export cannot preserve this "
+                    f"temporal value. Convert it explicitly or export CSV.') ELSE {quoted} END AS {quoted}"
+                )
+                changed = True
+            else:
+                expressions.append(quoted)
+    if changed:
+        relation = relation.project(", ".join(expressions))
+        sql = f"SELECT {', '.join(expressions)} FROM ({sql}) AS ow_export"
+    known = [(name, arrow_type) for name, arrow_type in arrow_fields if arrow_type is not None]
+    metadata = None
+    if durations and len(known) == len(arrow_fields):
+        metadata = arrow_schema_metadata(known)
+        if release >= (2, 0, 0):
+            optional_columns = ", ".join(
+                f"CASE WHEN (SELECT FALSE) THEN NULL ELSE {quote_identifier(name)} END AS {quote_identifier(name)}"
+                for name in relation.columns
+            )
+            sql = f"SELECT {optional_columns} FROM ({sql}) AS ow_optional"
+    if metadata is not None:
+        connection.execute(
+            f"COPY ({sql}) TO {sql_literal(str(path))} (FORMAT parquet, USE_TMP_FILE false, "
+            f"KV_METADATA {{{sql_literal(ARROW_SCHEMA_KEY)}: {sql_literal(metadata)}}})"
+        )
+    else:
+        relation.write_parquet(str(path), use_tmp_file=False)
+
+
+def run_plan(input_path, output_path):
+    """Read the input file, run clean_data, and write the result."""
+    import duckdb
+    connection = duckdb.connect(
+        config={
+            "autoinstall_known_extensions": False,
+            "autoload_known_extensions": False,
+            "enable_external_file_cache": False,
+            "preserve_insertion_order": True,
+        }
+    )
+    try:
+        connection.execute("SET TimeZone = 'UTC'")
+        frame = read_input(connection, input_path)
+        result = __CLEAN_CALL__
+        if output_path.suffix.lower() == ".csv":
+            write_csv(result, output_path)
+        else:
+            write_parquet(connection, result, output_path)
+    finally:
+        connection.close()'''.replace("__DELIMITER__", python_literal(csv_options["delimiter"]))
+            .replace("__QUOTE__", python_literal(csv_options["quoteChar"]))
+            .replace("__ENCODING__", python_literal(csv_options["encoding"]))
+            .replace("__HEADER__", python_literal(csv_options["header"]))
+            .replace(
+                "__CLEAN_CALL__", "clean_data(frame, connection=connection)" if has_custom_code else "clean_data(frame)"
+            )
+        )
+        return assemble_python_script(
+            description="Run this Open Wrangler cleaning plan on a CSV, TSV, Parquet, or JSON Lines file.",
+            imports=[
+                "import argparse",
+                "import base64",
+                "import binascii",
+                "import struct",
+                "from functools import partial",
+                "from pathlib import Path",
+            ],
+            top_level=[read_block, ARROW_SCHEMA_HELPERS, write_blocks],
+            clean_code=clean_code,
+        )
+
     def export_data(
         self,
         frame: Any,

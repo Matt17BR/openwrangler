@@ -29,6 +29,7 @@ import {
   type RKernelColumnReference,
   type RKernelPageWindow,
   type RKernelPlanUpdatedResult,
+  type RKernelRunnableScriptResult,
   type RKernelTransformStep,
   type RKernelRequest,
   type RKernelResponseDecodeContext,
@@ -377,6 +378,21 @@ export class RKernelSessionTransport {
     return Object.freeze({ columns: response.columns, rowCount: response.rowCount });
   }
 
+  async generateRunnableScript(
+    sessionId: string,
+    revision: number,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelRunnableScriptResult> {
+    const request = this.request("generateRunnableScript", { sessionId, revision });
+    encodeRKernelRequest(request);
+    const response = await this.executeMappedRequest(sessionId, request, options);
+    if (response.kind === "error") throw new RKernelDiagnosticError(response);
+    if (response.kind !== "runnableScript" || response.sessionId !== sessionId || response.revision !== revision) {
+      throw new Error("The R kernel returned a mismatched runnable script.");
+    }
+    return Object.freeze({ sessionId, revision, code: response.code });
+  }
+
   async exportData(
     sessionId: string,
     revision: number,
@@ -676,6 +692,7 @@ export class RKernelSessionTransport {
           | "redoStep"
           | "inspectStepInfo"
           | "inspectStepPage"
+          | "generateRunnableScript"
           | "exportData"
           | "readDataExport";
       }

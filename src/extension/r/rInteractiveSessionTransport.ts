@@ -26,6 +26,7 @@ import {
   type RKernelLookupFileDescription,
   type RKernelPageWindow,
   type RKernelPlanUpdatedResult,
+  type RKernelRunnableScriptResult,
   type RKernelRequest,
   type RKernelResponse,
   type RKernelResponseDecodeContext,
@@ -591,6 +592,19 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
       outputSchema,
       code: info.code
     });
+  }
+
+  async generateRunnableScript(
+    sessionId: string,
+    revision: number,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelRunnableScriptResult> {
+    const response = await this.executeMapped(this.request("generateRunnableScript", { sessionId, revision }), options);
+    if (response.kind === "error") throw new RKernelDiagnosticError(response);
+    if (response.kind !== "runnableScript" || response.sessionId !== sessionId || response.revision !== revision) {
+      throw new Error("The interactive R session returned a mismatched runnable script.");
+    }
+    return Object.freeze({ sessionId, revision, code: response.code });
   }
 
   exportData(

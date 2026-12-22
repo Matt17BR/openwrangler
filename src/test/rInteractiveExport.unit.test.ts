@@ -212,6 +212,7 @@ function activeExportTransport(contract: RFramePageContract): RKernelBridgeTrans
     undoStep: vi.fn(unexpected),
     redoStep: vi.fn(unexpected),
     inspectStep: vi.fn(unexpected),
+    generateRunnableScript: vi.fn(unexpected),
     exportData,
     close: vi.fn(async () => undefined),
     isSessionMapped: vi.fn(() => true),
