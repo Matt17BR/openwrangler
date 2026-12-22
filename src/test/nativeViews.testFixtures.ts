@@ -283,6 +283,7 @@ function register(
   setTextDocumentOrigin(origin: unknown): void;
   setSession(snapshot: ActiveSessionSnapshot): void;
   exportData: ReturnType<typeof vi.fn>;
+  generateRunnableScript: ReturnType<typeof vi.fn>;
   clearActiveStepInspection: ReturnType<typeof vi.fn>;
   notebookInsertionStatus():
     | "applied"
@@ -317,12 +318,18 @@ function register(
       shape: { rows: 2, columns: 1 }
     })
   );
+  const generateRunnableScript = vi.fn(async (_sessionId: string, revision: number) => ({
+    kind: "runnableScript" as const,
+    revision,
+    code: "def clean_data(df):\n    return df\n"
+  }));
   const activeSessionListeners = new Set<(snapshot: ActiveSessionSnapshot | undefined) => unknown>();
   const clearActiveStepInspection = vi.fn();
   const coordinator = {
     activeSession: () => activeSnapshot,
     sessionSnapshot: (sessionId: string) => sessions.get(sessionId),
     exportData,
+    generateRunnableScript,
     activeNotebookDocument: () => notebookDocument,
     activeTextDocumentOrigin: () => textDocumentOrigin,
     clearActiveStepInspection,
@@ -371,6 +378,7 @@ function register(
       sessions.set(nextSnapshot.sessionId, nextSnapshot);
     },
     exportData,
+    generateRunnableScript,
     clearActiveStepInspection,
     notebookInsertionStatus: () => nativeViews.notebookInsertionStatus(),
     viewSortDispatchStatus: () => nativeViews.viewSortDispatchStatus()

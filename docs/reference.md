@@ -49,6 +49,7 @@
 | `openWrangler.showCodePreview`                | Open Wrangler: Show Generated Code                             |
 | `openWrangler.copyCode`                       | Open Wrangler: Copy Generated Code                             |
 | `openWrangler.exportCode`                     | Open Wrangler: Export Generated Script                         |
+| `openWrangler.exportRunnableScript`           | Open Wrangler: Export Runnable Script                          |
 | `openWrangler.insertNotebookCode`             | Open Wrangler: Insert Generated Code into Originating Notebook |
 | `openWrangler.insertRDocumentCode`            | Open Wrangler: Insert Generated Code into Originating R File   |
 | `openWrangler.exportData`                     | Open Wrangler: Export Cleaned Data                             |

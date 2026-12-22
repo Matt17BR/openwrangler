@@ -671,6 +671,7 @@ export async function run(): Promise<void> {
     "openWrangler.replace",
     "openWrangler.copyCode",
     "openWrangler.exportCode",
+    "openWrangler.exportRunnableScript",
     "openWrangler.insertNotebookCode",
     "openWrangler.insertRDocumentCode",
     "openWrangler.exportData",

@@ -10,6 +10,7 @@ import {
   exportableSnapshot,
   nativeMocks,
   noDraftSnapshot,
+  notebookVariableSnapshot,
   pandasExportableSnapshot,
   register,
   resetNativeViewMocks,
@@ -765,5 +766,323 @@ describe("native export commands", () => {
     expect(nativeMocks.showErrorMessage).toHaveBeenCalledWith(
       expect.stringContaining("active source no longer belongs to the current VS Code remote workspace host")
     );
+  });
+
+  it("exports a runnable Python script from the active file session", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "openwrangler-runnable-export-"));
+    const destination = path.join(directory, "orders.runnable.py");
+    const code = "#!/usr/bin/env python3\nimport argparse\n\ndef clean_data(df):\n    return df\n";
+    try {
+      const registered = register(exportableSnapshot("origin-session", "orders.csv", 3));
+      registered.generateRunnableScript.mockResolvedValueOnce({
+        kind: "runnableScript",
+        revision: 3,
+        code
+      });
+      nativeMocks.showSaveDialog.mockResolvedValueOnce(resourceUri("file", destination));
+
+      await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(true);
+
+      expect(registered.generateRunnableScript).toHaveBeenCalledExactlyOnceWith("origin-session", 3);
+      expect(nativeMocks.showSaveDialog).toHaveBeenCalledWith({
+        title: "Export Runnable Python Script",
+        defaultUri: expect.objectContaining({ fsPath: "/workspace/orders.runnable.py" }),
+        filters: { "Python script": ["py"] },
+        saveLabel: "Export script"
+      });
+      expect(await readFile(destination, "utf8")).toBe(code);
+      expect(nativeMocks.showInformationMessage).toHaveBeenCalledWith(
+        `Exported Open Wrangler runnable script to ${destination}.`
+      );
+      expect(nativeMocks.captureExportSourceProtection).toHaveBeenCalledOnce();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("uses an R runnable-script Save dialog and honors cancellation", async () => {
+    const active = rDocumentSnapshot();
+    active.metadata.source = {
+      kind: "file",
+      label: "orders.csv",
+      path: "/workspace/orders.csv",
+      uri: "file:///workspace/orders.csv"
+    };
+    const registered = register(active);
+    nativeMocks.showSaveDialog.mockResolvedValueOnce(undefined);
+
+    await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(false);
+
+    expect(registered.generateRunnableScript).toHaveBeenCalledOnce();
+    expect(nativeMocks.showSaveDialog).toHaveBeenCalledWith({
+      title: "Export Runnable R Script",
+      defaultUri: expect.objectContaining({ fsPath: "/workspace/orders.runnable.R" }),
+      filters: { "R script": ["R", "r"] },
+      saveLabel: "Export script"
+    });
+    expect(nativeMocks.showInformationMessage).not.toHaveBeenCalledWith(
+      expect.stringContaining("Exported Open Wrangler runnable script")
+    );
+  });
+
+  it("requires an active file session before generating a runnable script", async () => {
+    const registered = register(exportableSnapshot("origin-session", "orders.csv", 3));
+    registered.setActiveSession(undefined);
+
+    await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(false);
+
+    expect(nativeMocks.showInformationMessage).toHaveBeenCalledWith(
+      "Open a file in Open Wrangler before exporting a runnable script."
+    );
+    expect(registered.generateRunnableScript).not.toHaveBeenCalled();
+    expect(nativeMocks.showSaveDialog).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      label: "notebook variable",
+      create: () => notebookVariableSnapshot(),
+      message:
+        "Runnable scripts require a file source. Open a local CSV, TSV, Parquet, JSON Lines, or Excel file before exporting a runnable script."
+    },
+    {
+      label: "R document variable",
+      create: () => rDocumentSnapshot(),
+      message:
+        "Runnable scripts require a file source. Open a local CSV, TSV, Parquet, JSON Lines, or Excel file before exporting a runnable script."
+    },
+    {
+      label: "R terminal variable",
+      create: () => {
+        const session = rDocumentSnapshot();
+        session.metadata.source = { kind: "rInteractiveVariable", label: "orders", variableName: "orders" };
+        return session;
+      },
+      message:
+        "Runnable scripts require a file source. Open a local CSV, TSV, Parquet, JSON Lines, or Excel file before exporting a runnable script."
+    },
+    {
+      label: "DuckDB table",
+      create: () => {
+        const session = exportableSnapshot("origin-session", "orders.csv", 3);
+        session.metadata.source = {
+          kind: "file",
+          label: "orders.csv",
+          path: "/workspace/orders.csv",
+          uri: "file:///workspace/orders.csv",
+          importOptions: { duckdbSchema: "main", duckdbTable: "orders" }
+        };
+        return session;
+      },
+      message:
+        "Runnable scripts do not support DuckDB database tables. Open a CSV, TSV, Parquet, JSON Lines, or Excel file."
+    },
+    {
+      label: "unsupported input",
+      create: () => exportableSnapshot("origin-session", "orders.txt", 3),
+      message:
+        "Runnable scripts do not support .txt file inputs. Supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel files."
+    },
+    {
+      label: "viewing mode",
+      create: () => {
+        const session = exportableSnapshot("origin-session", "orders.csv", 3);
+        session.metadata = { ...session.metadata, mode: "viewing" };
+        return session;
+      },
+      message: "Change this session to Editing mode before exporting a runnable script."
+    },
+    {
+      label: "open draft",
+      create: () => {
+        const session = exportableSnapshot("origin-session", "orders.csv", 3);
+        session.metadata = {
+          ...session.metadata,
+          draftStep: { id: "draft", kind: "dropMissingRows", params: {} }
+        };
+        return session;
+      },
+      message: "Apply or discard the current draft before exporting a runnable script."
+    },
+    {
+      label: "empty plan",
+      create: () => {
+        const session = exportableSnapshot("origin-session", "orders.csv", 3);
+        session.metadata = { ...session.metadata, steps: [] };
+        return session;
+      },
+      message: "Add a cleaning step before exporting a runnable script."
+    }
+  ])("rejects unavailable $label sessions before runtime generation", async ({ create, message }) => {
+    const registered = register(create());
+
+    await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(false);
+
+    expect(registered.generateRunnableScript).not.toHaveBeenCalled();
+    expect(nativeMocks.showSaveDialog).not.toHaveBeenCalled();
+    expect(nativeMocks.showWarningMessage).toHaveBeenCalledWith(message);
+  });
+
+  it("publishes runnable script eligibility as a context key", async () => {
+    const registered = register(exportableSnapshot("eligible-session", "orders.csv", 3));
+    await vi.waitFor(() =>
+      expect(nativeMocks.executeCommand).toHaveBeenCalledWith(
+        "setContext",
+        "openWrangler.canExportRunnableScript",
+        true
+      )
+    );
+
+    registered.setActiveSession(snapshot({ mode: "editing", steps: [] }));
+    await vi.waitFor(() =>
+      expect(nativeMocks.executeCommand).toHaveBeenCalledWith(
+        "setContext",
+        "openWrangler.canExportRunnableScript",
+        false
+      )
+    );
+  });
+
+  it("requires Workspace Trust before generating a runnable script", async () => {
+    nativeMocks.workspaceTrusted = false;
+    const registered = register(exportableSnapshot("origin-session", "orders.csv", 3));
+
+    await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(false);
+
+    expect(registered.generateRunnableScript).not.toHaveBeenCalled();
+    expect(nativeMocks.showSaveDialog).not.toHaveBeenCalled();
+    expect(nativeMocks.showWarningMessage).toHaveBeenCalledWith(
+      "Trust this workspace before Open Wrangler can export a runnable script."
+    );
+  });
+
+  it("rechecks Workspace Trust after the runnable script Save dialog", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "openwrangler-runnable-trust-"));
+    const destination = path.join(directory, "orders.runnable.py");
+    try {
+      const registered = register(exportableSnapshot("origin-session", "orders.csv", 3));
+      nativeMocks.showSaveDialog.mockImplementationOnce(async () => {
+        nativeMocks.workspaceTrusted = false;
+        return resourceUri("file", destination);
+      });
+
+      await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(false);
+
+      expect(registered.generateRunnableScript).toHaveBeenCalledOnce();
+      expect(nativeMocks.showWarningMessage).toHaveBeenCalledWith(
+        "Trust this workspace before Open Wrangler can export a runnable script."
+      );
+      expect(nativeMocks.showInformationMessage).not.toHaveBeenCalledWith(
+        expect.stringContaining("Exported Open Wrangler runnable script")
+      );
+      await expect(readFile(destination, "utf8")).rejects.toThrow();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("surfaces runtime generation failures without opening the Save dialog", async () => {
+    const registered = register(exportableSnapshot("origin-session", "orders.csv", 3));
+    registered.generateRunnableScript.mockRejectedValueOnce(new Error("The plan is no longer current."));
+
+    await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(false);
+
+    expect(nativeMocks.showSaveDialog).not.toHaveBeenCalled();
+    expect(nativeMocks.showErrorMessage).toHaveBeenCalledWith(
+      "Could not export Open Wrangler runnable script: The plan is no longer current."
+    );
+  });
+
+  it("rejects a runnable script generated for a different revision", async () => {
+    const registered = register(exportableSnapshot("origin-session", "orders.csv", 3));
+    registered.generateRunnableScript.mockResolvedValueOnce({
+      kind: "runnableScript",
+      revision: 4,
+      code: "def clean_data(df):\n    return df\n"
+    });
+
+    await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(false);
+
+    expect(nativeMocks.showSaveDialog).not.toHaveBeenCalled();
+    expect(nativeMocks.showErrorMessage).toHaveBeenCalledWith(
+      "Could not export Open Wrangler runnable script: the runtime returned a script for a different revision."
+    );
+  });
+
+  it("rejects a runnable script export when the session changes during the Save dialog", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "openwrangler-runnable-revision-"));
+    const destination = path.join(directory, "orders.runnable.py");
+    try {
+      const origin = exportableSnapshot("origin-session", "orders.csv", 3);
+      const registered = register(origin);
+      nativeMocks.showSaveDialog.mockImplementationOnce(async () => {
+        registered.setSession(exportableSnapshot("origin-session", "orders.csv", 4));
+        return resourceUri("file", destination);
+      });
+
+      await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(false);
+
+      expect(registered.generateRunnableScript).toHaveBeenCalledOnce();
+      expect(nativeMocks.showWarningMessage).toHaveBeenCalledWith(
+        "The dataframe changed before the runnable script could be exported. Try again."
+      );
+      await expect(readFile(destination, "utf8")).rejects.toThrow();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("protects the source from overwrite during runnable script export", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "openwrangler-runnable-source-"));
+    const source = path.join(directory, "orders.csv");
+    try {
+      const actual = await vi.importActual<typeof import("../extension/files/safeFileExport")>(
+        "../extension/files/safeFileExport"
+      );
+      nativeMocks.captureExportSourceProtection.mockImplementation(actual.captureExportSourceProtection);
+      await writeFile(source, "value\n1\n");
+      const session = exportableSnapshot("origin-session", "orders.csv", 3);
+      session.metadata.source = {
+        kind: "file",
+        label: "orders.csv",
+        path: source,
+        uri: vscode.Uri.file(source).toString()
+      };
+      session.sourceProtection = await actual.captureSessionSourceProtection([vscode.Uri.file(source)]);
+      const registered = register(session);
+      nativeMocks.showSaveDialog.mockResolvedValueOnce(resourceUri("file", source));
+
+      await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(false);
+
+      expect(registered.generateRunnableScript).toHaveBeenCalledOnce();
+      expect(await readFile(source, "utf8")).toBe("value\n1\n");
+      expect((await readdir(directory)).filter((name) => name.startsWith(".openwrangler-"))).toEqual([]);
+      expect(nativeMocks.showErrorMessage).toHaveBeenCalledWith(
+        expect.stringContaining("never overwrites the active source")
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("surfaces runnable script write failures without claiming success", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "openwrangler-runnable-write-"));
+    const destination = path.join(directory, "missing-folder", "orders.runnable.py");
+    try {
+      const registered = register(exportableSnapshot("origin-session", "orders.csv", 3));
+      nativeMocks.showSaveDialog.mockResolvedValueOnce(resourceUri("file", destination));
+
+      await expect(command("openWrangler.exportRunnableScript")()).resolves.toBe(false);
+
+      expect(registered.generateRunnableScript).toHaveBeenCalledOnce();
+      expect(nativeMocks.showErrorMessage).toHaveBeenCalledWith(
+        expect.stringContaining("Could not export Open Wrangler runnable script:")
+      );
+      expect(nativeMocks.showInformationMessage).not.toHaveBeenCalledWith(
+        expect.stringContaining("Exported Open Wrangler runnable script")
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
