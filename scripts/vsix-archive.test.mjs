@@ -12,7 +12,29 @@ import fs, {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { inspectVsixSizeBudgets, VSIX_SIZE_BUDGETS } from "./verify-vsix.mjs";
 import { MAX_VSIX_BYTES, packagedOpenWranglerIdentity, readBoundedVsixFileSnapshot } from "./vsix-archive.mjs";
+
+test("rejects VSIX artifacts and bundles above their size budgets", () => {
+  const withinBudget = {
+    extensionHostBundle: "x".repeat(10),
+    notebookRenderer: "x".repeat(10),
+    entrySizes: [["extension/media/webview.js", 10]]
+  };
+  assert.deepEqual(inspectVsixSizeBudgets(withinBudget, 10), []);
+
+  const oversized = {
+    extensionHostBundle: "x".repeat(VSIX_SIZE_BUDGETS.extensionHostBytes + 1),
+    notebookRenderer: "x".repeat(VSIX_SIZE_BUDGETS.notebookRendererBytes + 1),
+    entrySizes: [["extension/media/webview.js", VSIX_SIZE_BUDGETS.webviewBytes + 1]]
+  };
+  assert.deepEqual(inspectVsixSizeBudgets(oversized, VSIX_SIZE_BUDGETS.archiveBytes + 1), [
+    `compressed VSIX is ${VSIX_SIZE_BUDGETS.archiveBytes + 1} bytes, over its ${VSIX_SIZE_BUDGETS.archiveBytes}-byte budget.`,
+    `extension/activate.js is ${VSIX_SIZE_BUDGETS.extensionHostBytes + 1} bytes, over its ${VSIX_SIZE_BUDGETS.extensionHostBytes}-byte budget.`,
+    `media/webview.js is ${VSIX_SIZE_BUDGETS.webviewBytes + 1} bytes, over its ${VSIX_SIZE_BUDGETS.webviewBytes}-byte budget.`,
+    `media/notebookRenderer.js is ${VSIX_SIZE_BUDGETS.notebookRendererBytes + 1} bytes, over its ${VSIX_SIZE_BUDGETS.notebookRendererBytes}-byte budget.`
+  ]);
+});
 
 test("uses the packaged extension version for installed-editor checks", () => {
   assert.deepEqual(

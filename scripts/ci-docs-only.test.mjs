@@ -137,7 +137,7 @@ test("Windows-sensitive Python edits enable Windows contracts while skipping R",
   );
 });
 
-test("R edits run native R and skip Python; Windows supervisor edits also enable Windows contracts", () => {
+test("R edits run native R and skip Python; R process transport edits also enable Windows contracts", () => {
   withMergeRepo(
     { "r/openwrangler_runtime/frame_contract.R": "1\n" },
     (cwd) => {
