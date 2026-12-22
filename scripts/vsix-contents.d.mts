@@ -3,7 +3,6 @@ export const requiredVsixEntries: readonly string[];
 export function requiredVsixEntriesForRelease(
   options?: Readonly<{
     requireRFrameContract?: boolean;
-    requireRWindowsJobSupervisor?: boolean;
   }>
 ): readonly string[];
 export const packagedSourceDocumentEntries: readonly Readonly<{ source: string; archive: string }>[];
@@ -11,7 +10,6 @@ export function inspectVsixEntries(
   entries: readonly string[],
   options?: Readonly<{
     requireRFrameContract?: boolean;
-    requireRWindowsJobSupervisor?: boolean;
   }>
 ): {
   forbidden: string[];

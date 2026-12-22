@@ -51,7 +51,7 @@ function releaseEntries(
   readme = "# Open Wrangler\n",
   manifest = packageJson,
   preReleaseProperty = "",
-  { includeRFrameContract = true, includeRWindowsJobSupervisor = true } = {}
+  { includeRFrameContract = true } = {}
 ) {
   const entries = new Map([
     ["[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>'],
@@ -79,7 +79,6 @@ function releaseEntries(
     ["extension/r/openwrangler_runtime/kernel_agent.R", "openwrangler_kernel_agent <- list()\n"],
     ["extension/r/openwrangler_runtime/kernel_exports.R", "openwrangler_kernel_exports <- list()\n"],
     ["extension/r/openwrangler_runtime/process_agent.R", 'quit(save = "no")\n'],
-    ["extension/r/openwrangler_runtime/windows-job-supervisor.ps1", "exit 0\n"],
     ["extension/python/openwrangler_runtime/dependency_guard.py", "pass\n"],
     ["extension/python/openwrangler_runtime/dependency_integrity.py", "pass\n"],
     ["extension/python/openwrangler_runtime/trusted_pickle_to_parquet.py", "pass\n"],
@@ -89,7 +88,6 @@ function releaseEntries(
   if (!includeRFrameContract) {
     entries.delete("extension/r/openwrangler_runtime/frame_contract.R");
   }
-  if (!includeRWindowsJobSupervisor) entries.delete("extension/r/openwrangler_runtime/windows-job-supervisor.ps1");
   return entries;
 }
 
@@ -204,13 +202,8 @@ async function fixture(context, manifest = packageJson, preReleaseProperty = "")
 for (const scenario of [
   {
     name: "without the later R runtime",
-    entries: { includeRFrameContract: false, includeRWindowsJobSupervisor: false },
-    requirements: { requireRFrameContract: false, requireRWindowsJobSupervisor: false }
-  },
-  {
-    name: "with R but without the later Windows supervisor",
-    entries: { includeRWindowsJobSupervisor: false },
-    requirements: { requireRWindowsJobSupervisor: false }
+    entries: { includeRFrameContract: false },
+    requirements: { requireRFrameContract: false }
   }
 ]) {
   test(`verifies historical Marketplace packages ${scenario.name}`, async (context) => {

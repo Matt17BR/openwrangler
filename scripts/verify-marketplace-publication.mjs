@@ -433,7 +433,6 @@ export async function verifyMarketplacePublication({
   fetchImpl = fetch,
   prerelease,
   requireRFrameContract = true,
-  requireRWindowsJobSupervisor = true,
   sleep = delay,
   version
 }) {
@@ -458,8 +457,7 @@ export async function verifyMarketplacePublication({
     throw new Error("Canonical Marketplace candidate changed before public verification.");
   }
   const canonicalArchive = await inspectVsixArchive(candidate.bytes, {
-    requireRFrameContract,
-    requireRWindowsJobSupervisor
+    requireRFrameContract
   });
   const candidateIconSize = new Map(canonicalArchive.entrySizes).get("extension/media/icon.png");
   const candidateIconSha256 = new Map(canonicalArchive.entryDigests).get("extension/media/icon.png");
@@ -499,8 +497,7 @@ export async function verifyMarketplacePublication({
         version
       });
       const publishedArchive = await inspectVsixArchive(publishedBytes, {
-        requireRFrameContract,
-        requireRWindowsJobSupervisor
+        requireRFrameContract
       });
       assertSameVsixSemantics(canonicalArchive, publishedArchive);
       const finalCandidate = readBoundedVsixFileSnapshot(candidatePath, { requireOwner: true });
@@ -561,7 +558,6 @@ async function runCli() {
     candidateSha256: canonical.candidateSha256,
     prerelease: canonical.prerelease,
     requireRFrameContract: canonical.requireRFrameContract,
-    requireRWindowsJobSupervisor: canonical.requireRWindowsJobSupervisor,
     version: canonical.version
   };
   if (probeExisting) {

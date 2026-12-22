@@ -331,17 +331,11 @@ function decodeUtf8(contents, name) {
   }
 }
 
-export async function inspectVsixArchive(
-  bytes,
-  { requireRFrameContract = true, requireRWindowsJobSupervisor = true } = {}
-) {
+export async function inspectVsixArchive(bytes, { requireRFrameContract = true } = {}) {
   if (!Buffer.isBuffer(bytes) || bytes.length === 0 || bytes.length > MAX_VSIX_BYTES) {
     throw new Error(`VSIX input must be one non-empty Buffer no larger than ${MAX_VSIX_BYTES} bytes.`);
   }
-  const requiredEntries = requiredVsixEntriesForRelease({
-    requireRFrameContract,
-    requireRWindowsJobSupervisor
-  });
+  const requiredEntries = requiredVsixEntriesForRelease({ requireRFrameContract });
   const archive = await openArchive(bytes);
   const entries = [];
   const entryKinds = new Map();
@@ -415,10 +409,7 @@ export async function inspectVsixArchive(
     archive.readEntry();
   });
 
-  const inventory = inspectVsixEntries(entries, {
-    requireRFrameContract,
-    requireRWindowsJobSupervisor
-  });
+  const inventory = inspectVsixEntries(entries, { requireRFrameContract });
   if (inventory.forbidden.length > 0 || inventory.missing.length > 0 || inventory.duplicates.length > 0) {
     throw new Error(
       [

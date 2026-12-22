@@ -158,9 +158,7 @@ jobs:
       matrix:
         include:
           - shard: frame-catalog-and-transport
-            native_cancellation: true
           - shard: kernel-agent
-            native_cancellation: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -219,9 +217,6 @@ jobs:
         with:
           path: ${{ steps.r_prepare.outputs.archives }}
           key: ${{ steps.r_prepare.outputs.cache-key }}
-      - name: Native process cancellation contracts
-        if: ${{ matrix.native_cancellation }}
-        run: npm run test:scripts:native
       - name: Native R shard
         run: node scripts/run-r-contract-tests.mjs --shard "$R_CONTRACT_SHARD"
         env:
@@ -351,8 +346,6 @@ jobs:
           src/test/rPrivateArtifactBoundary.unit.test.ts
         env:
           OPEN_WRANGLER_TEST_PYTHON: ${{ steps.python_runtime.outputs.python-path }}
-      - name: Windows job supervisor process ownership
-        run: node --test scripts/windows-job-supervisor.native.test.mjs
 
   windows:
     name: Windows filesystem and process contracts

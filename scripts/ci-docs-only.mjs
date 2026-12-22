@@ -7,7 +7,7 @@ const DOC_ROOT_FILES = new Set(["README.md", "CHANGELOG.md", "CONTRIBUTING.md", 
 
 const WINDOWS_PYTHON_PATH =
   /(?:dependency_guard|dependency_integrity|_pep440|export_target|duckdb_engine|trusted_pickle_to_parquet|pyproject\.toml$)/u;
-const WINDOWS_R_PATH = /(?:windows-job-supervisor|rPrivateArtifactBoundary|rProcessTransport)/u;
+const WINDOWS_R_PATH = /(?:rPrivateArtifactBoundary|rProcessTransport)/u;
 const WINDOWS_UNIT_TEST_PATH =
   /^src\/test\/(?:dependencyInstaller|pythonDependencyPep440|processShutdown|kernelRuntimeBootstrap|rPrivateArtifactBoundary)\.unit\.test\.ts$/u;
 const R_TEST_SUPPORT_PATH =
@@ -17,8 +17,7 @@ const PYTHON_EXTENSION_PATH =
   /^src\/extension\/(?:.*(?:python|dependency|jupyter|notebook|session|workspace)|extension\.ts)/iu;
 const PYTHON_SCRIPT_PATH = /^scripts\/(?:python|run-python|run-pyright|packaged-python-|remote-jupyter)/u;
 const R_SCRIPT_PATH = /^scripts\/(?:r-|run-r-|jupyter-acceptance|editor-acceptance|packaged-editor|packaged-r-)/u;
-const WINDOWS_SCRIPT_PATH =
-  /^scripts\/(?:windows-job-supervisor|editor-acceptance|python|run-python|run-pyright|packaged-python-)/u;
+const WINDOWS_SCRIPT_PATH = /^scripts\/(?:editor-acceptance|python|run-python|run-pyright|packaged-python-)/u;
 
 function isRegularFileRecord(header) {
   return (
