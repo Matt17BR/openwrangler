@@ -72,7 +72,9 @@ npm run verify:vsix -- openwrangler.vsix
 
 `npm run check:pr` runs `npm run check` and `npm test`. `package:prepared` invokes `scripts/package-vsix.mjs` to pack,
 canonicalize with deterministic DEFLATE (`scripts/reproducible-vsix.mjs`), and validate VSIX inventory and channel
-metadata. `npm run package:dev` builds and writes `openwrangler-dev.vsix` for local development (never commit it).
+metadata. `verify:vsix` additionally enforces size ceilings for the compressed VSIX and the extension host, webview,
+and notebook renderer bundles. `npm run package:dev` builds and writes `openwrangler-dev.vsix` for local development
+(never commit it).
 
 ## Daily preview
 
