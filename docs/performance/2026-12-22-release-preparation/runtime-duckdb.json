@@ -1,0 +1,522 @@
+{
+  "backend": "duckdb",
+  "benchmarkMetadata": {
+    "fixtures": "deterministic synthetic integer CSV and Parquet sources only",
+    "measurementBoundary": "Direct Python SessionManager calls and standalone runtime protocol-v4 round trips. These are not VS Code, Cursor, webview, or editor first-paint timings.",
+    "releaseLimitsApplyToBackend": "polars",
+    "selectedBackend": "duckdb",
+    "selectedBackendIsReleaseGated": false
+  },
+  "csv": {
+    "backend": "duckdb",
+    "cachedColumnOffset": 0,
+    "cachedOffset": 0,
+    "cachedSamplesMs": [
+      7.265, 7.454, 7.46, 7.419, 7.387, 7.351, 7.784, 7.323, 7.289, 7.619, 7.667, 7.227, 7.359, 7.435, 7.436, 7.225,
+      7.501, 7.296, 7.412, 7.424
+    ],
+    "cachedWarmupMs": 7.062,
+    "directRuntimeCacheMissPageP95Ms": 126.792,
+    "directRuntimeCachedPageP95Ms": 7.667,
+    "engineMetadata": {
+      "adapterClass": "openwrangler_runtime.engines.duckdb_engine.DuckDBEngine",
+      "frameTypes": {
+        "committed": "openwrangler_runtime.engines.duckdb_engine.DuckDBSqlPlan",
+        "filtered": "openwrangler_runtime.engines.duckdb_engine.DuckDBSqlPlan",
+        "original": "openwrangler_runtime.engines.duckdb_engine.DuckDBSqlPlan"
+      },
+      "lazyNativeFrames": {
+        "committed": true,
+        "filtered": true,
+        "original": true
+      },
+      "name": "duckdb",
+      "nativeFrames": {
+        "committed": true,
+        "filtered": true,
+        "original": true
+      }
+    },
+    "exactRowCounts": true,
+    "expectedColumns": 50,
+    "expectedRows": 100000,
+    "firstMeasuredOpenMs": 378.466,
+    "firstOpenSourceCacheDrop": {
+      "applied": true,
+      "detail": "the kernel accepted a per-file page-cache eviction request",
+      "method": "posix_fadvise(POSIX_FADV_DONTNEED)",
+      "supported": true
+    },
+    "firstVisibleProfileMs": 968.823,
+    "fixtureContract": {
+      "columnNames": [
+        "c00",
+        "c01",
+        "c02",
+        "c03",
+        "c04",
+        "c05",
+        "c06",
+        "c07",
+        "c08",
+        "c09",
+        "c10",
+        "c11",
+        "c12",
+        "c13",
+        "c14",
+        "c15",
+        "c16",
+        "c17",
+        "c18",
+        "c19",
+        "c20",
+        "c21",
+        "c22",
+        "c23",
+        "c24",
+        "c25",
+        "c26",
+        "c27",
+        "c28",
+        "c29",
+        "c30",
+        "c31",
+        "c32",
+        "c33",
+        "c34",
+        "c35",
+        "c36",
+        "c37",
+        "c38",
+        "c39",
+        "c40",
+        "c41",
+        "c42",
+        "c43",
+        "c44",
+        "c45",
+        "c46",
+        "c47",
+        "c48",
+        "c49"
+      ],
+      "columnType": "Int64",
+      "sentinelRows": [0, 50000, 99999],
+      "validated": true
+    },
+    "freshManagerOpenMedianMs": 334.823,
+    "freshManagerOpenSamplesMs": [378.466, 334.823, 311.127, 311.982, 365.5],
+    "initialSummaryCount": 0,
+    "lazyFrames": {
+      "committed": true,
+      "filtered": true,
+      "original": true
+    },
+    "lazyNativeRetained": true,
+    "lazyPolarsRetained": false,
+    "nativeEngineRetained": true,
+    "openMeasurementNotes": {
+      "firstMeasuredOpenMs": "First fresh-manager open after the recorded per-file source-cache eviction request.",
+      "freshManagerOpenMedianMs": "Diagnostic median of all values in freshManagerOpenSamplesMs; not release-gated.",
+      "warmSourceReopenMedianMs": "Median of samples 2+ with a fresh manager per sample and a potentially warm OS source cache."
+    },
+    "pageCache": {
+      "byteLimit": 16777216,
+      "limit": 8,
+      "maxBytes": 1757380,
+      "maxEntries": 8,
+      "observable": true
+    },
+    "path": "100000-50.csv",
+    "profiledColumns": [
+      "c:source:0",
+      "c:source:1",
+      "c:source:2",
+      "c:source:3",
+      "c:source:4",
+      "c:source:5",
+      "c:source:6",
+      "c:source:7"
+    ],
+    "projectedGridColumns": 16,
+    "retainedSessions": 0,
+    "shape": {
+      "columns": 50,
+      "rows": 100000
+    },
+    "stdioTransport": {
+      "backend": "duckdb",
+      "boundary": "standalone Python process using canonical protocol-v4 newline-delimited JSON envelopes",
+      "cacheMissColumnOffsets": [16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0],
+      "cacheMissOffsets": [
+        200, 5400, 10600, 15800, 21000, 26400, 31600, 36800, 42000, 47200, 52600, 57800, 63000, 68200, 73400, 78800,
+        84000, 89200, 94400, 99800
+      ],
+      "cacheMissPageP95Ms": 129.585,
+      "cacheMissPageSamplesMs": [
+        74.7, 77.446, 43.479, 85.799, 89.915, 94.199, 58.01, 102.335, 104.986, 107.89, 67.803, 101.45, 114.296, 109.839,
+        73.188, 118.134, 125.918, 129.585, 91.77, 151.52
+      ],
+      "closedCleanly": true,
+      "coldSourceCacheDrop": {
+        "applied": true,
+        "detail": "the kernel accepted a per-file page-cache eviction request",
+        "method": "posix_fadvise(POSIX_FADV_DONTNEED)",
+        "supported": true
+      },
+      "coldSourceOpenRoundTripMs": 350.123,
+      "initializeRoundTripMs": 87.542,
+      "interactivePageOverlappedProfile": true,
+      "openRoundTripMs": 350.123,
+      "pageMinusStatsCompletionMs": -19.917,
+      "pageObservedAfterStatsFinishMs": -19.487305,
+      "pageSendAfterStatsStartMs": 0.256947,
+      "processResources": {
+        "boundary": "standalone Python runtime child only; excludes VS Code, Cursor, extension host, and webview",
+        "maxObservedPeakRssBytes": 318894080,
+        "maxObservedRssBytes": 107040768,
+        "samples": [
+          {
+            "peakRssBytes": 42373120,
+            "rssBytes": 42373120,
+            "sampler": "linux-proc-status",
+            "stage": "initialized",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 114937856,
+            "rssBytes": 86212608,
+            "sampler": "linux-proc-status",
+            "stage": "session-opened",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 124923904,
+            "rssBytes": 87629824,
+            "sampler": "linux-proc-status",
+            "stage": "cache-miss-pages-complete",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 318894080,
+            "rssBytes": 106975232,
+            "sampler": "linux-proc-status",
+            "stage": "profile-contention-complete",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 318894080,
+            "rssBytes": 107040768,
+            "sampler": "linux-proc-status",
+            "stage": "session-closed",
+            "supported": true
+          }
+        ],
+        "supported": true
+      },
+      "responseOrder": ["page", "stats"],
+      "sameSessionContentionColumnOffset": 16,
+      "sameSessionContentionOffset": 0,
+      "sameSessionStatsContendedPageLatencyMs": 102.257,
+      "sameSessionStatsDurationMs": 123.185,
+      "statsActiveWhenPageWasSent": true,
+      "statsCompletedBeforePageWasSent": false,
+      "statsFinishAfterPageSendMs": 121.725853,
+      "statsStartProof": "benchmark-only Duckdb header_stats entry/exit events on stderr using system-wide perf_counter_ns. Response-before-exit observation is diagnostic; a later response leaves overlap unproven.",
+      "statsStartedAfterPageWasSent": false
+    },
+    "uncachedColumnOffsets": [16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0, 16, 32, 48, 0],
+    "uncachedOffsets": [
+      200, 5400, 10600, 15800, 21000, 26400, 31600, 36800, 42000, 47200, 52600, 57800, 63000, 68200, 73400, 78800,
+      84000, 89200, 94400, 99800
+    ],
+    "uncachedSamplesMs": [
+      65.778, 68.55, 41.13, 94.086, 76.122, 74.725, 53.011, 93.057, 91.241, 93.559, 58.62, 97.685, 99.293, 120.113,
+      74.611, 116.868, 126.792, 126.153, 90.221, 135.687
+    ],
+    "warmSourceReopenMedianMs": 323.402,
+    "warmSourceReopenSamplesMs": [334.823, 311.127, 311.982, 365.5]
+  },
+  "limits": {
+    "csvColdSourceFirstGridMs": 3000.0,
+    "csvWarmSourceReopenMedianMs": 3000.0,
+    "directRuntimeCacheMissPageP95Ms": 500.0,
+    "directRuntimeCachedPageP95Ms": 100.0,
+    "parquetColdSourceFirstGridMs": 5000.0,
+    "parquetWarmSourceReopenMedianMs": 5000.0,
+    "stdioSameSessionStatsContendedPageLatencyMs": 500.0,
+    "stdioTransportCacheMissPageP95Ms": 500.0
+  },
+  "parquet": {
+    "backend": "duckdb",
+    "cachedColumnOffset": 0,
+    "cachedOffset": 0,
+    "cachedSamplesMs": [
+      6.607, 6.506, 6.449, 6.305, 6.321, 6.307, 7.86, 6.519, 6.412, 6.345, 6.421, 6.455, 6.382, 6.353, 6.474, 6.414,
+      6.388, 6.417, 6.368, 7.168
+    ],
+    "cachedWarmupMs": 7.01,
+    "directRuntimeCacheMissPageP95Ms": 74.738,
+    "directRuntimeCachedPageP95Ms": 7.168,
+    "engineMetadata": {
+      "adapterClass": "openwrangler_runtime.engines.duckdb_engine.DuckDBEngine",
+      "frameTypes": {
+        "committed": "openwrangler_runtime.engines.duckdb_engine.DuckDBSqlPlan",
+        "filtered": "openwrangler_runtime.engines.duckdb_engine.DuckDBSqlPlan",
+        "original": "openwrangler_runtime.engines.duckdb_engine.DuckDBSqlPlan"
+      },
+      "lazyNativeFrames": {
+        "committed": true,
+        "filtered": true,
+        "original": true
+      },
+      "name": "duckdb",
+      "nativeFrames": {
+        "committed": true,
+        "filtered": true,
+        "original": true
+      }
+    },
+    "exactRowCounts": true,
+    "expectedColumns": 20,
+    "expectedRows": 1000000,
+    "firstMeasuredOpenMs": 103.839,
+    "firstOpenSourceCacheDrop": {
+      "applied": true,
+      "detail": "the kernel accepted a per-file page-cache eviction request",
+      "method": "posix_fadvise(POSIX_FADV_DONTNEED)",
+      "supported": true
+    },
+    "firstVisibleProfileMs": 396.12,
+    "fixtureContract": {
+      "columnNames": [
+        "c00",
+        "c01",
+        "c02",
+        "c03",
+        "c04",
+        "c05",
+        "c06",
+        "c07",
+        "c08",
+        "c09",
+        "c10",
+        "c11",
+        "c12",
+        "c13",
+        "c14",
+        "c15",
+        "c16",
+        "c17",
+        "c18",
+        "c19"
+      ],
+      "columnType": "Int64",
+      "sentinelRows": [0, 500000, 999999],
+      "validated": true
+    },
+    "freshManagerOpenMedianMs": 99.888,
+    "freshManagerOpenSamplesMs": [103.839, 95.117, 98.885, 99.888, 100.198],
+    "initialSummaryCount": 0,
+    "lazyFrames": {
+      "committed": true,
+      "filtered": true,
+      "original": true
+    },
+    "lazyNativeRetained": true,
+    "lazyPolarsRetained": false,
+    "nativeEngineRetained": true,
+    "openMeasurementNotes": {
+      "firstMeasuredOpenMs": "First fresh-manager open after the recorded per-file source-cache eviction request.",
+      "freshManagerOpenMedianMs": "Diagnostic median of all values in freshManagerOpenSamplesMs; not release-gated.",
+      "warmSourceReopenMedianMs": "Median of samples 2+ with a fresh manager per sample and a potentially warm OS source cache."
+    },
+    "pageCache": {
+      "byteLimit": 16777216,
+      "limit": 8,
+      "maxBytes": 1480296,
+      "maxEntries": 8,
+      "observable": true
+    },
+    "path": "1000000-20.parquet",
+    "profiledColumns": [
+      "c:source:0",
+      "c:source:1",
+      "c:source:2",
+      "c:source:3",
+      "c:source:4",
+      "c:source:5",
+      "c:source:6",
+      "c:source:7"
+    ],
+    "projectedGridColumns": 16,
+    "retainedSessions": 0,
+    "shape": {
+      "columns": 20,
+      "rows": 1000000
+    },
+    "stdioTransport": {
+      "backend": "duckdb",
+      "boundary": "standalone Python process using canonical protocol-v4 newline-delimited JSON envelopes",
+      "cacheMissColumnOffsets": [16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0],
+      "cacheMissOffsets": [
+        200, 52800, 105400, 158000, 210600, 263200, 315800, 368400, 421000, 473600, 526200, 578800, 631400, 684000,
+        736600, 789200, 841800, 894400, 947000, 999800
+      ],
+      "cacheMissPageP95Ms": 79.34,
+      "cacheMissPageSamplesMs": [
+        35.46, 77.502, 35.536, 76.729, 34.076, 76.886, 35.841, 79.34, 36.203, 78.061, 38.727, 73.465, 35.894, 69.95,
+        37.734, 69.48, 34.908, 79.67, 35.703, 76.468
+      ],
+      "closedCleanly": true,
+      "coldSourceCacheDrop": {
+        "applied": true,
+        "detail": "the kernel accepted a per-file page-cache eviction request",
+        "method": "posix_fadvise(POSIX_FADV_DONTNEED)",
+        "supported": true
+      },
+      "coldSourceOpenRoundTripMs": 139.427,
+      "initializeRoundTripMs": 90.481,
+      "interactivePageOverlappedProfile": true,
+      "openRoundTripMs": 139.427,
+      "pageMinusStatsCompletionMs": -77.948,
+      "pageObservedAfterStatsFinishMs": -77.526214,
+      "pageSendAfterStatsStartMs": 0.198198,
+      "processResources": {
+        "boundary": "standalone Python runtime child only; excludes VS Code, Cursor, extension host, and webview",
+        "maxObservedPeakRssBytes": 481943552,
+        "maxObservedRssBytes": 106504192,
+        "samples": [
+          {
+            "peakRssBytes": 42332160,
+            "rssBytes": 42332160,
+            "sampler": "linux-proc-status",
+            "stage": "initialized",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 97566720,
+            "rssBytes": 84594688,
+            "sampler": "linux-proc-status",
+            "stage": "session-opened",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 110710784,
+            "rssBytes": 97710080,
+            "sampler": "linux-proc-status",
+            "stage": "cache-miss-pages-complete",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 481943552,
+            "rssBytes": 106504192,
+            "sampler": "linux-proc-status",
+            "stage": "profile-contention-complete",
+            "supported": true
+          },
+          {
+            "peakRssBytes": 481943552,
+            "rssBytes": 105521152,
+            "sampler": "linux-proc-status",
+            "stage": "session-closed",
+            "supported": true
+          }
+        ],
+        "supported": true
+      },
+      "responseOrder": ["page", "stats"],
+      "sameSessionContentionColumnOffset": 16,
+      "sameSessionContentionOffset": 0,
+      "sameSessionStatsContendedPageLatencyMs": 38.918,
+      "sameSessionStatsDurationMs": 117.695,
+      "statsActiveWhenPageWasSent": true,
+      "statsCompletedBeforePageWasSent": false,
+      "statsFinishAfterPageSendMs": 116.415642,
+      "statsStartProof": "benchmark-only Duckdb header_stats entry/exit events on stderr using system-wide perf_counter_ns. Response-before-exit observation is diagnostic; a later response leaves overlap unproven.",
+      "statsStartedAfterPageWasSent": false
+    },
+    "uncachedColumnOffsets": [16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0, 16, 0],
+    "uncachedOffsets": [
+      200, 52800, 105400, 158000, 210600, 263200, 315800, 368400, 421000, 473600, 526200, 578800, 631400, 684000,
+      736600, 789200, 841800, 894400, 947000, 999800
+    ],
+    "uncachedSamplesMs": [
+      33.134, 66.887, 31.684, 74.738, 34.655, 81.6, 30.914, 63.161, 28.454, 68.441, 36.251, 70.16, 32.96, 69.264,
+      34.196, 66.696, 36.967, 62.477, 31.001, 68.977
+    ],
+    "warmSourceReopenMedianMs": 99.387,
+    "warmSourceReopenSamplesMs": [95.117, 98.885, 99.888, 100.198]
+  },
+  "processResources": {
+    "boundary": "benchmark driver, Polars fixture generation/validation, and in-process direct runtime; excludes standalone child samples and editor processes",
+    "maxObservedPeakRssBytes": 641966080,
+    "maxObservedRssBytes": 556650496,
+    "samples": [
+      {
+        "peakRssBytes": 53063680,
+        "rssBytes": 53063680,
+        "sampler": "linux-proc-status",
+        "stage": "benchmark-started",
+        "supported": true
+      },
+      {
+        "peakRssBytes": 573136896,
+        "rssBytes": 556650496,
+        "sampler": "linux-proc-status",
+        "stage": "fixtures-ready",
+        "supported": true
+      },
+      {
+        "peakRssBytes": 641966080,
+        "rssBytes": 211763200,
+        "sampler": "linux-proc-status",
+        "stage": "benchmark-complete",
+        "supported": true
+      }
+    ],
+    "supported": true
+  },
+  "provenance": {
+    "generatedAtUtc": "2026-12-22T00:37:37.796534+00:00",
+    "machine": {
+      "architecture": "x86_64",
+      "cpuModel": "Intel(R) Core(TM) Ultra 9 185H",
+      "logicalCpuCount": 22,
+      "operatingSystem": "Linux",
+      "operatingSystemRelease": "7.0.0-48-generic",
+      "totalMemoryBytes": 65499017216
+    },
+    "packages": {
+      "duckdb": "2.0.1",
+      "openwrangler-runtime": "2.7.0",
+      "pandas": "3.1.2",
+      "polars": "1.44.2",
+      "pyarrow": "25.0.1"
+    },
+    "runtime": {
+      "openWranglerRuntimeVersion": "2.7.0",
+      "pythonImplementation": "CPython",
+      "pythonVersion": "3.12.13"
+    },
+    "selectedBackend": "duckdb",
+    "source": {
+      "commit": "447a6be0d1fac9912bb3e3c559636ab629b9852b",
+      "trackedWorktreeDirty": false
+    }
+  },
+  "releaseGateMetrics": {
+    "coldSourceCacheDropProof": "*.stdioTransport.coldSourceCacheDrop.applied (must be true)",
+    "csvColdSourceFirstGridMs": "csv.stdioTransport.coldSourceOpenRoundTripMs",
+    "csvWarmSourceReopenMedianMs": "csv.warmSourceReopenMedianMs",
+    "directRuntimeCacheMissPageP95Ms": "*.directRuntimeCacheMissPageP95Ms",
+    "directRuntimeCachedPageP95Ms": "*.directRuntimeCachedPageP95Ms",
+    "parquetColdSourceFirstGridMs": "parquet.stdioTransport.coldSourceOpenRoundTripMs",
+    "parquetWarmSourceReopenMedianMs": "parquet.warmSourceReopenMedianMs",
+    "stdioSameSessionActiveProfileProof": "*.stdioTransport.statsActiveWhenPageWasSent (must be true)",
+    "stdioSameSessionStatsContendedPageLatencyMs": "*.stdioTransport.sameSessionStatsContendedPageLatencyMs",
+    "stdioTransportCacheMissPageP95Ms": "*.stdioTransport.cacheMissPageP95Ms"
+  },
+  "smoke": false
+}
