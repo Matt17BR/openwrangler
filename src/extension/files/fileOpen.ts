@@ -3,7 +3,16 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { ColumnSchema, DataBackend, RLibrary, SessionSource } from "../../shared/protocol";
 import { engineLabel } from "../../shared/protocol";
-import { createSavedRecipe, MAX_RECIPE_NAME_CHARACTERS, type SavedRecipe } from "../../shared/recipes";
+import {
+  createSavedRecipe,
+  decodeSavedRecipe,
+  MAX_RECIPE_NAME_CHARACTERS,
+  recipeOwnEngine,
+  recipeStepSummary,
+  recipeSupportsEngine,
+  type SavedRecipe
+} from "../../shared/recipes";
+import type { FileEngine } from "../../shared/operations";
 import {
   FileBackendUnavailableError,
   type CancellationTokenLike,
@@ -431,6 +440,57 @@ export const registerFileCommands = (
       await vscode.window.showWarningMessage("Trust this workspace before applying a saved recipe.");
       return;
     }
+    const active = OpenWranglerPanel.activeRecipeTarget?.();
+    if (active) {
+      const targetChoice = await vscode.window.showQuickPick(
+        [
+          {
+            target: "active" as const,
+            label: "Apply to Active File",
+            description: `${active.sourceLabel} · ${engineLabel(active.engine.backend, active.engine.rLibrary)}`
+          },
+          {
+            target: "file" as const,
+            label: "Choose Another File…",
+            description: "Open another file with this recipe"
+          }
+        ],
+        {
+          title: "Apply Recipe",
+          placeHolder: "Choose where to apply the recipe",
+          ignoreFocusOut: true
+        }
+      );
+      if (!targetChoice || disposed) return;
+      if (targetChoice.target === "active") {
+        const engineChoice = await chooseRecipeTargetEngine(recipe, active.engine, "current");
+        if (disposed) return;
+        if (engineChoice.kind === "cancelled") return;
+        if (engineChoice.kind === "error") {
+          await vscode.window.showInformationMessage(engineChoice.message);
+          return;
+        }
+        const applyToActive = OpenWranglerPanel.applyRecipeToActiveFile;
+        if (!applyToActive) {
+          await vscode.window.showErrorMessage(
+            "Applying saved recipes to the active file is unavailable in this extension host."
+          );
+          return;
+        }
+        const failure = await applyToActive.call(
+          OpenWranglerPanel,
+          recipe,
+          engineChoice.engine,
+          (request, cancellation) =>
+            disposed ? Promise.resolve(undefined) : chooseFilePlanColumnMapping(request, cancellation)
+        );
+        if (disposed || !failure) return;
+        if (failure.code === "file_plan_mapping_declined") return;
+        if (failure.code === "workspace_untrusted") await vscode.window.showWarningMessage(failure.message);
+        else await vscode.window.showErrorMessage(failure.message);
+        return;
+      }
+    }
     const enabledFileTypes = getEnabledFileTypes();
     if (enabledFileTypes.length === 0) {
       await vscode.window.showWarningMessage("Enable at least one Open Wrangler file type in Settings.");
@@ -446,6 +506,19 @@ export const registerFileCommands = (
     if (!(await validateFileTarget(selected))) return;
     const importOptions = await detectImportOptions(selected);
     if (disposed || !vscode.workspace.isTrusted) return;
+    const configured = getConfiguredBackend();
+    const preferred: FileEngine | undefined =
+      configured === "auto"
+        ? undefined
+        : configured === "r"
+          ? { backend: "r", rLibrary: configuredRLibrary(selected) }
+          : { backend: configured };
+    const engineChoice = await chooseRecipeTargetEngine(recipe, preferred, "configured");
+    if (disposed || engineChoice.kind === "cancelled") return;
+    if (engineChoice.kind === "error") {
+      await vscode.window.showInformationMessage(engineChoice.message);
+      return;
+    }
     const source = fileSource(selected, importOptions);
     let targetBridge: OpenWranglerBridge | undefined;
     let captured: FilePlanOpenContext | undefined;
@@ -456,8 +529,13 @@ export const registerFileCommands = (
         await vscode.window.showErrorMessage("Applying saved recipes is unavailable in this extension host.");
         return;
       }
-      const candidate = createRecipePlan.call(bridge, recipe, source, (request, cancellation) =>
-        disposed ? Promise.resolve(undefined) : chooseFilePlanColumnMapping(request, cancellation)
+      const candidate = createRecipePlan.call(
+        bridge,
+        recipe,
+        source,
+        (request, cancellation) =>
+          disposed ? Promise.resolve(undefined) : chooseFilePlanColumnMapping(request, cancellation),
+        engineChoice.engine
       );
       if ("kind" in candidate) {
         await vscode.window.showInformationMessage(candidate.message);
@@ -499,34 +577,77 @@ export const registerFileCommands = (
         await vscode.window.showInformationMessage(captured.message);
         return;
       }
-      const name = await vscode.window.showInputBox({
-        title: "Save Plan as Recipe",
-        prompt: "Name this cleaning recipe",
-        placeHolder: "Orders cleanup",
-        ignoreFocusOut: true,
-        validateInput: (value) => {
-          const trimmed = value.trim();
-          if (!trimmed) return "Enter a recipe name.";
-          if (Array.from(trimmed).length > MAX_RECIPE_NAME_CHARACTERS)
-            return `Recipe names can have at most ${MAX_RECIPE_NAME_CHARACTERS} characters.`;
-          return undefined;
+      let suggestedName: string | undefined;
+      for (;;) {
+        const name = await vscode.window.showInputBox({
+          title: "Save Plan as Recipe",
+          prompt: "Name this cleaning recipe",
+          placeHolder: "Orders cleanup",
+          ...(suggestedName === undefined ? {} : { value: suggestedName }),
+          ignoreFocusOut: true,
+          validateInput: (value) => {
+            const trimmed = value.trim();
+            if (!trimmed) return "Enter a recipe name.";
+            if (Array.from(trimmed).length > MAX_RECIPE_NAME_CHARACTERS)
+              return `Recipe names can have at most ${MAX_RECIPE_NAME_CHARACTERS} characters.`;
+            return undefined;
+          }
+        });
+        if (name === undefined || disposed) return;
+        const trimmed = name.trim();
+        const existing = loadSavedRecipes(context.workspaceState).find((stored) => stored.name === trimmed);
+        if (!existing) {
+          const recipe = createSavedRecipe(captured, {
+            id: randomUUID(),
+            name: trimmed,
+            savedAt: new Date().toISOString()
+          });
+          if (!recipe) {
+            await vscode.window.showWarningMessage(
+              `Enter a recipe name with at most ${MAX_RECIPE_NAME_CHARACTERS} characters.`
+            );
+            return;
+          }
+          const result = await saveStoredRecipe(context.workspaceState, recipe);
+          if (disposed) return;
+          if (result.kind === "failed") {
+            await vscode.window.showWarningMessage(result.message);
+            return;
+          }
+          await vscode.window.showInformationMessage(`Saved recipe “${result.recipe.name}”.`);
+          return;
         }
-      });
-      if (name === undefined || disposed) return;
-      const recipe = createSavedRecipe(captured, { id: randomUUID(), name, savedAt: new Date().toISOString() });
-      if (!recipe) {
-        await vscode.window.showWarningMessage(
-          `Enter a recipe name with at most ${MAX_RECIPE_NAME_CHARACTERS} characters.`
+        const decision = await vscode.window.showWarningMessage(
+          `A saved recipe named “${existing.name}” already exists.`,
+          { modal: true, detail: "Update the saved recipe with this plan, or choose another name." },
+          "Update Recipe",
+          "Choose Another Name"
         );
+        if (decision === undefined || disposed) return;
+        if (decision === "Choose Another Name") {
+          suggestedName = existing.name;
+          continue;
+        }
+        const recipe = createSavedRecipe(captured, {
+          id: existing.id,
+          name: existing.name,
+          savedAt: new Date().toISOString()
+        });
+        if (!recipe) {
+          await vscode.window.showWarningMessage(
+            `Enter a recipe name with at most ${MAX_RECIPE_NAME_CHARACTERS} characters.`
+          );
+          return;
+        }
+        const result = await saveStoredRecipe(context.workspaceState, recipe);
+        if (disposed) return;
+        if (result.kind === "failed") {
+          await vscode.window.showWarningMessage(result.message);
+          return;
+        }
+        await vscode.window.showInformationMessage(`Updated recipe “${result.recipe.name}”.`);
         return;
       }
-      const result = await saveStoredRecipe(context.workspaceState, recipe);
-      if (disposed) return;
-      if (result.kind === "failed") {
-        await vscode.window.showWarningMessage(result.message);
-        return;
-      }
-      await vscode.window.showInformationMessage(`Saved recipe “${result.recipe.name}”.`);
     }),
     vscode.commands.registerCommand("openWrangler.applyRecipe", async () => {
       if (disposed) return;
@@ -546,6 +667,57 @@ export const registerFileCommands = (
       });
       if (!selected || disposed) return;
       await applySelectedRecipe(selected.recipe);
+    }),
+    vscode.commands.registerCommand("openWrangler.renameRecipe", async () => {
+      if (disposed) return;
+      const recipes = loadSavedRecipes(context.workspaceState);
+      if (recipes.length === 0) {
+        await vscode.window.showInformationMessage("No saved recipes to rename.");
+        return;
+      }
+      const selected = await vscode.window.showQuickPick(recipeQuickPickItems(recipes), {
+        title: "Rename Recipe",
+        placeHolder: "Choose a saved recipe to rename",
+        ignoreFocusOut: true
+      });
+      if (!selected || disposed) return;
+      const name = await vscode.window.showInputBox({
+        title: "Rename Recipe",
+        prompt: `Rename “${selected.recipe.name}”`,
+        value: selected.recipe.name,
+        ignoreFocusOut: true,
+        validateInput: (value) => {
+          const trimmed = value.trim();
+          if (!trimmed) return "Enter a recipe name.";
+          if (Array.from(trimmed).length > MAX_RECIPE_NAME_CHARACTERS)
+            return `Recipe names can have at most ${MAX_RECIPE_NAME_CHARACTERS} characters.`;
+          if (
+            trimmed !== selected.recipe.name &&
+            loadSavedRecipes(context.workspaceState).some(
+              (stored) => stored.id !== selected.recipe.id && stored.name === trimmed
+            )
+          )
+            return `A saved recipe named “${trimmed}” already exists. Choose another name.`;
+          return undefined;
+        }
+      });
+      if (name === undefined || disposed) return;
+      const trimmed = name.trim();
+      if (trimmed === selected.recipe.name) return;
+      const renamed = decodeSavedRecipe({ ...selected.recipe, name: trimmed });
+      if (!renamed) {
+        await vscode.window.showWarningMessage(
+          `Enter a recipe name with at most ${MAX_RECIPE_NAME_CHARACTERS} characters.`
+        );
+        return;
+      }
+      const result = await saveStoredRecipe(context.workspaceState, renamed);
+      if (disposed) return;
+      if (result.kind === "failed") {
+        await vscode.window.showWarningMessage(result.message);
+        return;
+      }
+      await vscode.window.showInformationMessage(`Renamed recipe to “${result.recipe.name}”.`);
     }),
     vscode.commands.registerCommand("openWrangler.deleteRecipe", async () => {
       if (disposed) return;
@@ -638,10 +810,58 @@ export const registerFileCommands = (
 const recipeQuickPickItems = (recipes: readonly SavedRecipe[]) =>
   [...recipes].reverse().map((recipe) => ({
     label: formatQuickPickName(recipe.name),
-    description: engineLabel(recipe.backend, recipe.rLibrary),
-    detail: `${recipe.steps.length} ${recipe.steps.length === 1 ? "step" : "steps"}`,
+    description: recipeStepSummary(recipe),
     recipe
   }));
+
+type RecipeEngineChoice =
+  | { readonly kind: "engine"; readonly engine: FileEngine }
+  | { readonly kind: "cancelled" }
+  | { readonly kind: "error"; readonly message: string };
+
+async function chooseRecipeTargetEngine(
+  recipe: SavedRecipe,
+  preferred: FileEngine | undefined,
+  preferredKind: "current" | "configured"
+): Promise<RecipeEngineChoice> {
+  const own = recipeOwnEngine(recipe);
+  if (!recipeSupportsEngine(recipe, own))
+    return {
+      kind: "error",
+      message: "This saved recipe is not valid for its recorded engine. Delete it and save the plan again."
+    };
+  if (preferred && recipeSupportsEngine(recipe, preferred)) {
+    if (preferred.backend !== "r" && own.backend !== "r" && preferred.backend !== own.backend) {
+      const label = preferredKind === "current" ? "current" : "configured";
+      const choice = await vscode.window.showQuickPick(
+        [
+          {
+            label: `Use ${label} engine (${engineLabel(preferred.backend, preferred.rLibrary)})`,
+            description:
+              preferredKind === "current"
+                ? "Keep the active file's current engine"
+                : "Use the default dataframe engine from Settings",
+            engine: preferred
+          },
+          {
+            label: `Use recipe engine (${engineLabel(own.backend, own.rLibrary)})`,
+            description: "Switch to the engine that saved the recipe",
+            engine: own
+          }
+        ],
+        {
+          title: "Apply Recipe",
+          placeHolder: "Choose the dataframe engine for the recipe",
+          ignoreFocusOut: true
+        }
+      );
+      if (!choice) return { kind: "cancelled" };
+      return { kind: "engine", engine: choice.engine };
+    }
+    return { kind: "engine", engine: preferred };
+  }
+  return { kind: "engine", engine: own };
+}
 
 const fileSource = (uri: vscode.Uri, importOptions?: SessionSource["importOptions"]): SessionSource => ({
   kind: "file",

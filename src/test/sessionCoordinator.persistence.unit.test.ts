@@ -18,6 +18,7 @@ import {
   persistenceKey,
   SESSION_STORAGE_KEY
 } from "../extension/sessionPersistence";
+import type { RecipePlan } from "../shared/recipes";
 import {
   type OpenWranglerBridge,
   type BridgeRequestOptions,
@@ -2805,7 +2806,262 @@ describe("SessionCoordinator file-plan reuse", () => {
       await fixture.close();
     }
   });
+
+  it("previews an active-file recipe without saving and overwrites its saved plan only when kept", async () => {
+    const fixture = await filePlanFixture();
+    try {
+      const recipe = activeRenameRecipePlan();
+      expect(fixture.steps).not.toEqual(recipe.steps);
+      const response = await fixture.bridge.applyRecipeToFileSession!(
+        fixture.originId,
+        fixture.originSnapshot.metadata.revision,
+        recipe,
+        { backend: "polars", chooseColumnMapping: async () => undefined }
+      );
+      expect(response.kind).toBe("sessionOpened");
+      if (response.kind !== "sessionOpened") throw new Error(JSON.stringify(response));
+      expect(response.metadata).toMatchObject({
+        sessionId: fixture.originId,
+        revision: fixture.originSnapshot.metadata.revision + 1,
+        backend: "polars",
+        steps: recipe.steps
+      });
+      expect(fixture.coordinator.activeSession()?.metadata).toMatchObject({
+        sessionId: fixture.originId,
+        backend: "polars",
+        steps: recipe.steps
+      });
+      expect(fixture.bridge.getSessionPresentation?.(fixture.originId)).toMatchObject({
+        copiedPlanPending: true
+      });
+      expect(fixture.stored[fixture.originKey]).toEqual(fixture.savedOrigin);
+
+      await expect(fixture.bridge.keepCopiedPlan!(fixture.originId)).resolves.toBeUndefined();
+      expect(fixture.stored[fixture.originKey]).toMatchObject({
+        backend: "polars",
+        cleaning: { steps: recipe.steps }
+      });
+      expect(fixture.stored[fixture.originKey]).not.toEqual(fixture.savedOrigin);
+      expect(fixture.bridge.getSessionPresentation?.(fixture.originId)).not.toHaveProperty("copiedPlanPending");
+      expect(fixture.coordinator.activeSession()?.code).toBe("# origin.csv");
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it("applies an active-file recipe on the configured Python engine and saves it there", async () => {
+    const fixture = await filePlanFixture();
+    try {
+      const recipe = activeRenameRecipePlan();
+      const response = await fixture.bridge.applyRecipeToFileSession!(
+        fixture.originId,
+        fixture.originSnapshot.metadata.revision,
+        recipe,
+        { backend: "duckdb", chooseColumnMapping: async () => undefined }
+      );
+      expect(response).toMatchObject({
+        kind: "sessionOpened",
+        metadata: {
+          sessionId: fixture.originId,
+          revision: fixture.originSnapshot.metadata.revision + 1,
+          backend: "duckdb",
+          steps: recipe.steps
+        }
+      });
+      expect(fixture.bridge.getSessionPresentation?.(fixture.originId)).toMatchObject({
+        copiedPlanPending: true
+      });
+      const duckdbKey = persistenceKey(fixture.originSnapshot.metadata.source, "duckdb");
+      expect(Object.hasOwn(fixture.stored, duckdbKey)).toBe(false);
+      expect(fixture.stored[fixture.originKey]).toEqual(fixture.savedOrigin);
+
+      await expect(fixture.bridge.keepCopiedPlan!(fixture.originId)).resolves.toBeUndefined();
+      expect(fixture.stored[duckdbKey]).toMatchObject({
+        backend: "duckdb",
+        cleaning: { steps: recipe.steps }
+      });
+      expect(fixture.stored[fixture.originKey]).toEqual(fixture.savedOrigin);
+      expect(fixture.coordinator.activeSession()?.metadata.backend).toBe("duckdb");
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it("enforces trust and cross-engine compatibility for active-file recipes", async () => {
+    const fixture = await filePlanFixture();
+    const trust = Object.getOwnPropertyDescriptor(vscode.workspace, "isTrusted");
+    try {
+      const recipe = activeRenameRecipePlan();
+      Object.defineProperty(vscode.workspace, "isTrusted", { configurable: true, value: false });
+      await expect(
+        fixture.bridge.applyRecipeToFileSession!(fixture.originId, fixture.originSnapshot.metadata.revision, recipe, {
+          backend: "polars",
+          chooseColumnMapping: async () => undefined
+        })
+      ).resolves.toMatchObject({ kind: "error", code: "workspace_untrusted" });
+      expect(fixture.coordinator.sessionSnapshot(fixture.originId)).toEqual(fixture.originSnapshot);
+      expect(fixture.stored[fixture.originKey]).toEqual(fixture.savedOrigin);
+      expect(fixture.bridge.getSessionPresentation?.(fixture.originId)).not.toHaveProperty("copiedPlanPending");
+
+      Object.defineProperty(vscode.workspace, "isTrusted", { configurable: true, value: true });
+      const explodeRecipe: RecipePlan = {
+        ...recipe,
+        steps: [
+          {
+            id: "explode",
+            kind: "explodeList",
+            params: { column: { id: "c:source:0", name: "value" } }
+          }
+        ]
+      };
+      await expect(
+        fixture.bridge.applyRecipeToFileSession!(
+          fixture.originId,
+          fixture.originSnapshot.metadata.revision,
+          explodeRecipe,
+          { backend: "pandas", chooseColumnMapping: async () => undefined }
+        )
+      ).resolves.toMatchObject({ kind: "error", code: "recipe_incompatible" });
+      expect(fixture.coordinator.sessionSnapshot(fixture.originId)).toEqual(fixture.originSnapshot);
+      expect(fixture.stored[fixture.originKey]).toEqual(fixture.savedOrigin);
+    } finally {
+      if (trust) Object.defineProperty(vscode.workspace, "isTrusted", trust);
+      else Reflect.deleteProperty(vscode.workspace, "isTrusted");
+      await fixture.close();
+    }
+  });
+
+  it("asks for column matches when an active-file recipe targets renamed columns", async () => {
+    const fixture = await filePlanFixture();
+    try {
+      const recipe: RecipePlan = {
+        backend: "polars",
+        sourceSchema: [
+          { id: "c:recipe:0", name: "amount", position: 0, type: "float", rawType: "Float64", nullable: false },
+          { id: "c:recipe:1", name: "other", position: 1, type: "float", rawType: "Float64", nullable: false }
+        ],
+        steps: [
+          {
+            id: "rename-amount",
+            kind: "renameColumn",
+            params: { column: { id: "c:recipe:0", name: "amount" }, newName: "total" }
+          }
+        ]
+      };
+      const requests: FilePlanColumnMappingRequest[] = [];
+      const declined = await fixture.bridge.applyRecipeToFileSession!(
+        fixture.originId,
+        fixture.originSnapshot.metadata.revision,
+        recipe,
+        {
+          backend: "polars",
+          chooseColumnMapping: async (request) => {
+            requests.push(structuredClone(request));
+            return undefined;
+          }
+        }
+      );
+      expect(declined).toMatchObject({ kind: "error", code: "file_plan_mapping_declined" });
+      expect(requests).toEqual([
+        {
+          unmatched: [expect.objectContaining({ id: "c:recipe:0", name: "amount" })],
+          candidates: [expect.objectContaining({ id: "c:source:0", name: "value" })]
+        }
+      ]);
+      expect(fixture.coordinator.sessionSnapshot(fixture.originId)).toEqual(fixture.originSnapshot);
+      expect(fixture.stored[fixture.originKey]).toEqual(fixture.savedOrigin);
+
+      const applied = await fixture.bridge.applyRecipeToFileSession!(
+        fixture.originId,
+        fixture.originSnapshot.metadata.revision,
+        recipe,
+        {
+          backend: "polars",
+          chooseColumnMapping: async ({ unmatched, candidates }) => new Map([[unmatched[0]!.id, candidates[0]!.id]])
+        }
+      );
+      expect(applied.kind).toBe("sessionOpened");
+      if (applied.kind !== "sessionOpened") throw new Error(JSON.stringify(applied));
+      expect(applied.metadata.steps).toEqual([
+        {
+          id: "rename-amount",
+          kind: "renameColumn",
+          params: { column: { id: "c:source:0", name: "value" }, newName: "total" }
+        }
+      ]);
+      expect(fixture.coordinator.activeSession()?.code).toBe("# origin.csv");
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it("selects compatible recipe engine targets in createRecipePlan and rejects incompatible ones", async () => {
+    const fixture = await filePlanFixture();
+    try {
+      const recipe = activeRenameRecipePlan();
+      const chooser = async () => undefined;
+      expect(
+        fixture.bridge.createRecipePlan!(recipe, fixture.targetRequest.source, chooser, { backend: "duckdb" })
+      ).toMatchObject({ backend: "duckdb" });
+      expect(
+        fixture.bridge.createRecipePlan!(recipe, fixture.targetRequest.source, chooser, { backend: "pandas" })
+      ).toMatchObject({ backend: "pandas" });
+      expect(
+        fixture.bridge.createRecipePlan!(recipe, fixture.targetRequest.source, chooser, {
+          backend: "r",
+          rLibrary: "base"
+        })
+      ).toMatchObject({ kind: "error", code: "recipe_incompatible" });
+
+      const rRecipe: RecipePlan = {
+        backend: "r",
+        rLibrary: "dplyr",
+        sourceSchema: [
+          { id: "r:c:0", name: "value", position: 0, type: "float", rawType: "double", nullable: false },
+          { id: "r:c:1", name: "other", position: 1, type: "float", rawType: "double", nullable: false }
+        ],
+        steps: [
+          {
+            id: "rename-value",
+            kind: "renameColumn",
+            params: { column: { id: "r:c:0", name: "value" }, newName: "amount" }
+          }
+        ]
+      };
+      expect(
+        fixture.bridge.createRecipePlan!(rRecipe, fixture.targetRequest.source, chooser, {
+          backend: "r",
+          rLibrary: "base"
+        })
+      ).toMatchObject({ kind: "error", code: "recipe_incompatible" });
+      expect(
+        fixture.bridge.createRecipePlan!(rRecipe, fixture.targetRequest.source, chooser, {
+          backend: "r",
+          rLibrary: "dplyr"
+        })
+      ).toMatchObject({ backend: "r", rLibrary: "dplyr" });
+    } finally {
+      await fixture.close();
+    }
+  });
 });
+
+function activeRenameRecipePlan(): RecipePlan {
+  return {
+    backend: "polars",
+    sourceSchema: [
+      { id: "c:source:0", name: "value", position: 0, type: "float", rawType: "Float64", nullable: false },
+      { id: "c:source:1", name: "other", position: 1, type: "float", rawType: "Float64", nullable: false }
+    ],
+    steps: [
+      {
+        id: "rename-value",
+        kind: "renameColumn",
+        params: { column: { id: "c:source:0", name: "value" }, newName: "amount" }
+      }
+    ]
+  };
+}
 
 async function filePlanFixture(reordered = false, backend: "polars" | "r" = "polars") {
   const columnId = (position: number): string => `${backend === "r" ? "r:c" : "c:source"}:${position}`;
@@ -2894,15 +3150,25 @@ async function filePlanFixture(reordered = false, backend: "polars" | "r" = "pol
     },
     request: async (request: OpenWranglerRequest, _options?: BridgeRequestOptions): Promise<OpenWranglerResponse> => {
       if (request.kind === "openSession") {
-        const metadata = { ...metadataFor({ runtimeId: `runtime-${++ordinal}`, source: request.source, backend }) };
+        const ordinalValue = ++ordinal;
+        const sessionBackend = request.backend ?? backend;
+        const metadata = {
+          ...metadataFor({
+            runtimeId: request.requestedSessionId ?? `runtime-${ordinalValue}`,
+            source: request.source,
+            backend: sessionBackend
+          })
+        };
+        if (sessionBackend === "r") metadata.rLibrary = request.rLibrary ?? "base";
+        const idPrefix = sessionBackend === "r" ? "r:c" : "c:source";
         metadata.schema = (
           request.source.path !== originPath
             ? (controls.targetColumnNames ?? (reordered ? ["other", "value"] : ["value", "other"]))
             : ["value", "other"]
         ).map((name, position) => ({
           ...metadata.schema[0],
-          rawType: backend === "r" ? "double" : metadata.schema[0].rawType,
-          id: columnId(position),
+          rawType: sessionBackend === "r" ? "double" : metadata.schema[0].rawType,
+          id: `${idPrefix}:${position}`,
           name,
           position
         }));

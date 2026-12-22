@@ -17,15 +17,16 @@ import type {
   SessionBoundRequest,
   TransformStep
 } from "../shared/protocol";
-import { isDuckDBTableSource, isRLibrary, isSessionBoundRequest } from "../shared/protocol";
+import { engineLabel, isDuckDBTableSource, isRLibrary, isSessionBoundRequest } from "../shared/protocol";
 import type { FileEngine } from "../shared/operations";
 import { sessionModeAction } from "../shared/sessionMode";
-import { decodeRecipePlan, isRecipeBackend, type RecipePlan } from "../shared/recipes";
+import { decodeRecipePlan, isRecipeBackend, recipeSupportsEngine, type RecipePlan } from "../shared/recipes";
 import type { GridViewState } from "../shared/viewState";
 import {
   type BridgeRequestOptions,
   type FilePlanColumnMappingChooser,
   type FilePlanOpenContext,
+  type FileRecipeApplyOptions,
   type FileReconfigurationOptions,
   type OpenWranglerBridge,
   type SavedFileWork,
@@ -178,8 +179,10 @@ export class SessionCoordinator implements vscode.Disposable {
       },
       captureActiveFilePlan: (chooseColumnMapping) => this.captureActiveFilePlan(chooseColumnMapping),
       captureActiveRecipe: () => this.captureActiveRecipe(),
-      createRecipePlan: (recipe, source, chooseColumnMapping) =>
-        this.createRecipePlan(delegate, recipe, source, chooseColumnMapping),
+      createRecipePlan: (recipe, source, chooseColumnMapping, targetEngine) =>
+        this.createRecipePlan(delegate, recipe, source, chooseColumnMapping, targetEngine),
+      applyRecipeToFileSession: (sessionId, revision, recipe, options) =>
+        this.applyRecipeToFileSession(delegate, sessionId, revision, recipe, options),
       prepareFileAutoFallback: (source, options) =>
         delegate.prepareFileAutoFallback?.(source, options) ?? Promise.resolve(undefined),
       discoverDuckDBTables: (source, options) =>
@@ -392,9 +395,10 @@ export class SessionCoordinator implements vscode.Disposable {
     baseDelegate: OpenWranglerBridge,
     recipe: RecipePlan,
     source: SessionSource,
-    chooseColumnMapping: FilePlanColumnMappingChooser
+    chooseColumnMapping: FilePlanColumnMappingChooser,
+    targetEngine?: FileEngine
   ): FilePlanOpenContext | ErrorResponse {
-    if (source.kind !== "file")
+    if (source.kind !== "file" || isDuckDBTableSource(source))
       return protocolError("invalid_recipe_target", "Saved recipes can only be applied to data files.", true);
     if (!vscode.workspace.isTrusted)
       return protocolError("workspace_untrusted", "Trust this workspace before applying a saved recipe.", true);
@@ -405,15 +409,34 @@ export class SessionCoordinator implements vscode.Disposable {
         "This saved recipe is not valid. Delete it and save the plan again.",
         true
       );
-    const backend = decoded.backend;
+    const backend = targetEngine?.backend ?? decoded.backend;
+    if (!isRecipeBackend(backend))
+      return protocolError(
+        "recipe_incompatible",
+        "The selected dataframe engine is not supported for saved recipes.",
+        true
+      );
+    const rLibrary = backend === "r" ? (targetEngine?.rLibrary ?? decoded.rLibrary ?? "base") : undefined;
+    if (backend === "r" && !isRLibrary(rLibrary))
+      return protocolError("recipe_incompatible", "Choose a supported R dataframe library.", true);
+    if (backend !== "r" && targetEngine?.rLibrary !== undefined)
+      return protocolError("recipe_incompatible", "An R library can be chosen only for an R recipe target.", true);
+    const engine: FileEngine = backend === "r" ? { backend: "r", rLibrary } : { backend };
+    if (!recipeSupportsEngine(decoded, engine))
+      return protocolError(
+        "recipe_incompatible",
+        `This saved recipe uses steps that ${engineLabel(engine.backend, engine.rLibrary)} cannot run.`,
+        true
+      );
     let target: SessionSource | undefined;
     const plan: InitialFilePlan = {
       backend,
-      ...(backend === "r" ? { rLibrary: decoded.rLibrary ?? "base" } : {}),
+      ...(backend === "r" ? { rLibrary } : {}),
       importOptions: structuredClone(source.importOptions),
       sourceSchema: structuredClone(decoded.sourceSchema),
       steps: structuredClone(decoded.steps),
       chooseColumnMapping,
+      matchRawType: backend === decoded.backend,
       isCurrent: () => vscode.workspace.isTrusted,
       assertTargetAvailable: async (selectedSource, protection) => {
         if (target && !isDeepStrictEqual(target, selectedSource)) throw new Error("The selected target changed.");
@@ -630,12 +653,14 @@ export class SessionCoordinator implements vscode.Disposable {
         sessionId
       );
     const { runtimeId, publicRevision, openRequest } = session;
+    const overwrite = session.copiedPlanOverwrite === true;
     const isCurrent = (): boolean =>
       this.isLiveSession(session) &&
       !session.closing &&
       !session.reconfiguring &&
       !session.recoveryRequired &&
       session.copiedPlanPending === true &&
+      session.copiedPlanOverwrite === (overwrite || undefined) &&
       session.runtimeId === runtimeId &&
       session.publicRevision === publicRevision &&
       session.openRequest === openRequest;
@@ -652,13 +677,15 @@ export class SessionCoordinator implements vscode.Disposable {
       isCurrent,
       () => {
         session.copiedPlanPending = false;
+        delete session.copiedPlanOverwrite;
         return () => {
           if (!this.isLiveSession(session) || session.runtimeId !== runtimeId) return false;
           session.copiedPlanPending = true;
+          if (overwrite) session.copiedPlanOverwrite = true;
           return true;
         };
       },
-      { requireAbsent: true }
+      { requireAbsent: !overwrite }
     );
     if (saved.kind === "committed") {
       if (this.activeSessionId === session.publicId) this.activeSessionEmitter.fire(activeSessionSnapshot(session));
@@ -1261,6 +1288,156 @@ export class SessionCoordinator implements vscode.Disposable {
         !session.closing &&
         this.activeSessionId === session.publicId
       ) {
+        this.activeSessionEmitter.fire(activeSessionSnapshot(session));
+      }
+      for (const reserved of delegates) {
+        const remaining = (this.pendingOpens.get(reserved) ?? 1) - 1;
+        if (remaining > 0) this.pendingOpens.set(reserved, remaining);
+        else this.pendingOpens.delete(reserved);
+      }
+      this.resolvePendingOpenWaitersIfIdle();
+      for (const reserved of delegates) this.runtimeCleanup.releaseIfIdle(reserved);
+    }
+  }
+
+  private async applyRecipeToFileSession(
+    delegate: OpenWranglerBridge,
+    sessionId: string,
+    revision: number,
+    recipe: RecipePlan,
+    options: FileRecipeApplyOptions
+  ): Promise<OpenWranglerResponse> {
+    if (this.disposed) {
+      return protocolError(
+        "coordinator_disposed",
+        "The Open Wrangler session coordinator has been disposed.",
+        false,
+        sessionId
+      );
+    }
+    const replaceable = this.replaceableSession(delegate, sessionId, revision);
+    if ("error" in replaceable) return replaceable.error;
+    const { session } = replaceable;
+    if (!vscode.workspace.isTrusted) {
+      return protocolError(
+        "workspace_untrusted",
+        "Trust this workspace before applying a saved recipe.",
+        true,
+        session.publicId
+      );
+    }
+    const decoded = decodeRecipePlan(recipe);
+    if (!decoded) {
+      return protocolError(
+        "invalid_recipe",
+        "This saved recipe is not valid. Delete it and save the plan again.",
+        true,
+        session.publicId
+      );
+    }
+    if (!isRecipeBackend(options.backend)) {
+      return protocolError(
+        "recipe_incompatible",
+        "The selected dataframe engine is not supported for saved recipes.",
+        true,
+        session.publicId
+      );
+    }
+    if (options.backend === "r") {
+      if (options.rLibrary !== undefined && !isRLibrary(options.rLibrary)) {
+        return protocolError("recipe_incompatible", "Choose a supported R dataframe library.", true, session.publicId);
+      }
+    } else if (options.rLibrary !== undefined) {
+      return protocolError(
+        "recipe_incompatible",
+        "An R library can be chosen only for an R recipe target.",
+        true,
+        session.publicId
+      );
+    }
+    const targetEngine: FileEngine =
+      options.backend === "r"
+        ? { backend: "r", rLibrary: options.rLibrary ?? decoded.rLibrary ?? "base" }
+        : { backend: options.backend };
+    if (!recipeSupportsEngine(decoded, targetEngine)) {
+      return protocolError(
+        "recipe_incompatible",
+        `This saved recipe uses steps that ${engineLabel(targetEngine.backend, targetEngine.rLibrary)} cannot run.`,
+        true,
+        session.publicId
+      );
+    }
+    const source = session.openRequest.source;
+    if (source.kind !== "file" || isDuckDBTableSource(source)) {
+      return protocolError(
+        "invalid_recipe_target",
+        "Saved recipes can only be applied to data files.",
+        true,
+        session.publicId
+      );
+    }
+    const targetDelegate = options.targetBridge ? this.bridgeDelegates.get(options.targetBridge)?.() : session.delegate;
+    if (!targetDelegate) {
+      return protocolError(
+        "unsupported_backend",
+        "Open Wrangler could not find the runtime for the selected engine.",
+        true,
+        session.publicId
+      );
+    }
+
+    const runtimeDelegate = session.delegate;
+    const delegates = new Set([runtimeDelegate, targetDelegate]);
+    for (const reserved of delegates) this.pendingOpens.set(reserved, (this.pendingOpens.get(reserved) ?? 0) + 1);
+    let published = false;
+    session.reconfiguring = true;
+    session.scheduler.cancelBackground();
+    try {
+      await session.scheduler.waitForIdle();
+      if (!this.isLiveSession(session) || session.closing) {
+        return protocolError(
+          this.disposed ? "coordinator_disposed" : "session_closing",
+          this.disposed
+            ? "The Open Wrangler session coordinator was disposed while the recipe preview was opening."
+            : `Open Wrangler session ${session.publicId} closed while its recipe preview was opening.`,
+          false,
+          session.publicId
+        );
+      }
+      if (revision !== session.publicRevision) {
+        return protocolError(
+          "stale_request",
+          `The recipe was not applied because the session advanced to revision ${session.publicRevision}.`,
+          true,
+          session.publicId
+        );
+      }
+      if (options.cancellation?.isCancellationRequested) {
+        return { kind: "cancelled", targetRequestId: `apply-recipe:${session.publicId}` };
+      }
+      const response = await this.serializeSessionEstablishment(targetDelegate, () =>
+        this.runtimeReconfigurer.previewRecipePlan(
+          session,
+          source,
+          options,
+          this.runtimeReconfigurationHooks(session),
+          {
+            delegate: targetDelegate,
+            backend: targetEngine.backend,
+            ...(targetEngine.backend === "r" ? { rLibrary: targetEngine.rLibrary } : {}),
+            recipe: decoded,
+            chooseColumnMapping: options.chooseColumnMapping,
+            matchRawType: targetEngine.backend === decoded.backend,
+            backendPreference: targetEngine.backend
+          }
+        )
+      );
+      published = response.kind === "sessionOpened";
+      if (published) this.sessionOwnerDelegates.set(session, targetDelegate);
+      return response;
+    } finally {
+      session.reconfiguring = false;
+      if (published && this.isLiveSession(session) && !session.closing && this.activeSessionId === session.publicId) {
         this.activeSessionEmitter.fire(activeSessionSnapshot(session));
       }
       for (const reserved of delegates) {

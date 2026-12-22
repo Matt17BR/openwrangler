@@ -62,7 +62,7 @@ The Pandas and Polars rows below are required for stable releases.
 - Viewing filters, sorts, find, and profiles never alter the cleaning plan or underlying source.
 - Every editing backend generates readable, standalone code (Python or R) matching live execution, with only the helpers needed by the plan.
 - **Export Generated Script** saves the reusable `clean_data(df)` function for notebooks, documents, and libraries. **Export Runnable Script** adds the file input and CSV or Parquet output CLI for eligible file sessions.
-- **Save Plan as Recipe** stores up to 50 confirmed built-in file plans (256 KiB total) in workspace storage without source paths, import options, drafts, or Custom Code. **Apply Recipe** opens another file through the copied-plan column-matching preview and **Delete Recipe** removes a saved recipe; applying requires Workspace Trust; test:src/test/recipeStore.unit.test.ts; test:src/test/fileOpen.unit.test.ts
+- **Save Plan as Recipe** stores up to 50 confirmed built-in file plans (256 KiB total) in workspace storage without source paths, import options, drafts, or Custom Code. **Apply Recipe** opens another file or previews the recipe on the active file through the copied-plan column-matching flow, using the active or configured engine when every step replays while preserving R libraries, and **Rename Recipe** and **Delete Recipe** manage saved recipes; applying requires Workspace Trust; test:src/test/recipeStore.unit.test.ts; test:src/test/fileOpen.unit.test.ts
 - Polars and DuckDB Custom Code captures materialize their result before paging; DuckDB file custom results may use temporary disk storage.
 
 ## Cleaning operations

@@ -4,6 +4,7 @@ import { commands, Uri, window, workspace } from "vscode";
 import type { BridgeRequestOptions, OpenWranglerBridge, SessionRuntimeReplacement } from "../extension/dataBridge";
 
 import type { SessionRecoveryMessage } from "../shared/sessionRecovery";
+import type { RecipePlan } from "../shared/recipes";
 
 import {
   confirmedFileConfiguration,
@@ -379,6 +380,88 @@ describe("OpenWranglerPanel lifecycle and prompts", () => {
     await vi.waitFor(() =>
       expect(closes()).toEqual([[{ kind: "closeSession", sessionId: "session", revision: 0 }, expect.anything()]])
     );
+  });
+
+  it("applies a recipe to the active file and publishes its pending copied-plan presentation", async () => {
+    const recipe: RecipePlan = {
+      backend: "polars",
+      sourceSchema: metadata.schema,
+      steps: [
+        {
+          id: "upper-city",
+          kind: "upperText",
+          params: { column: { id: "c:0", name: "city" } }
+        }
+      ]
+    };
+    const applied: SessionOpenedResponse = {
+      ...openedResponse,
+      metadata: {
+        ...metadata,
+        revision: 1,
+        steps: [...recipe.steps]
+      }
+    };
+    let pending = false;
+    const applyRecipeToFileSession = vi.fn(async () => {
+      pending = true;
+      return applied;
+    });
+    const harness = createPanelHarness({
+      request: vi.fn(async (request) =>
+        request.kind === "closeSession"
+          ? { kind: "sessionClosed" as const, sessionId: request.sessionId }
+          : openedResponse
+      ),
+      applyRecipeToFileSession,
+      getSessionPresentation: () => ({
+        sessionId: metadata.sessionId,
+        revision: pending ? 1 : 0,
+        code: "clean_data(df)",
+        ...(pending ? { copiedPlanPending: true as const } : {})
+      })
+    });
+    await harness.open();
+    await harness.receive({ kind: "ready" });
+    expect(OpenWranglerPanel.activeRecipeTarget()).toEqual({
+      sourceLabel: "sample.csv",
+      engine: { backend: "polars" }
+    });
+    harness.posted.length = 0;
+
+    await expect(
+      OpenWranglerPanel.applyRecipeToActiveFile(recipe, { backend: "polars" }, async () => undefined)
+    ).resolves.toBeUndefined();
+
+    expect(applyRecipeToFileSession).toHaveBeenCalledOnce();
+    expect(applyRecipeToFileSession).toHaveBeenCalledWith("session", 0, recipe, {
+      backend: "polars",
+      chooseColumnMapping: expect.any(Function)
+    });
+    const snapshot = harness.posted.filter(isSessionOpenedResponse).at(-1);
+    expect(snapshot).toMatchObject({
+      kind: "sessionOpened",
+      metadata: { sessionId: "session", revision: 1, steps: recipe.steps },
+      presentation: { sessionId: "session", revision: 1, copiedPlanPending: true }
+    });
+    expect(OpenWranglerPanel.activeRecipeTarget()).toBeUndefined();
+  });
+
+  it("reports an unavailable active-file recipe target without changing the panel", async () => {
+    const recipe: RecipePlan = {
+      backend: "polars",
+      sourceSchema: metadata.schema,
+      steps: [
+        {
+          id: "upper-city",
+          kind: "upperText",
+          params: { column: { id: "c:0", name: "city" } }
+        }
+      ]
+    };
+    await expect(
+      OpenWranglerPanel.applyRecipeToActiveFile(recipe, { backend: "polars" }, async () => undefined)
+    ).resolves.toMatchObject({ kind: "error", code: "recipe_target_unavailable" });
   });
 
   it("keeps an initial dependency error retryable when installation is declined", async () => {

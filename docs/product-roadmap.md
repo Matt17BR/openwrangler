@@ -35,7 +35,7 @@ The next work focuses on authoring and multi-file workflows:
 
 - Make **Transform by Example** a visual authoring surface with an example table and a plain-language rule summary.
 - Export a complete runnable Python or R script for file sessions, in addition to the reusable cleaning function.
-- Save confirmed cleaning plans as workspace recipes and apply them to new files.
+- Save confirmed cleaning plans as workspace recipes and apply them to new or active files, with recipe renaming and duplicate-name handling.
 - Extend formula authoring to chained arithmetic while keeping generated code readable across every engine.
 - Add vertical append and keyed inner or left joins against a second CSV, TSV, Parquet, or JSON Lines file. The
   closed [issue #1388](https://github.com/Matt17BR/openwrangler/issues/1388) selected Lookup Columns as the first

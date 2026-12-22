@@ -38,6 +38,7 @@ const fileMocks = vi.hoisted(() => ({
       title?: string;
       prompt?: string;
       placeHolder?: string;
+      value?: string;
       ignoreFocusOut?: boolean;
       validateInput?: (value: string) => string | undefined;
     }) => Promise<string | undefined>
@@ -46,6 +47,8 @@ const fileMocks = vi.hoisted(() => ({
     (options?: { filters?: Record<string, string[]>; canSelectMany?: boolean }) => Promise<unknown>
   >(async () => undefined),
   showQuickPick: vi.fn<(items: readonly unknown[]) => Promise<unknown>>(async (items) => items[0]),
+  activeRecipeTarget: vi.fn<() => unknown>(() => undefined),
+  applyRecipeToActiveFile: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => undefined),
   discoverTables: vi.fn<() => Promise<DuckDBTableDiscovery | undefined>>(async () => undefined),
   captureSource: vi.fn(async () => ({ available: true as const, anchors: [] })),
   confirmSource: vi.fn(async (source: SessionSourceProtection) => source),
@@ -204,6 +207,14 @@ vi.mock("../extension/webviewPanel", () => ({
       return fileMocks.changeActiveImportOptions();
     }
 
+    static activeRecipeTarget(): unknown {
+      return fileMocks.activeRecipeTarget();
+    }
+
+    static applyRecipeToActiveFile(...args: unknown[]): Promise<unknown> {
+      return fileMocks.applyRecipeToActiveFile(...args);
+    }
+
     static registerFileEngineBridges(selector: FileEngineBridgeSelector): unknown {
       return fileMocks.registerFileEngineBridges(selector);
     }
@@ -268,6 +279,8 @@ describe("file launch command", () => {
     fileMocks.captureSource.mockReset().mockResolvedValue({ available: true, anchors: [] });
     fileMocks.confirmSource.mockReset().mockImplementation(async (source) => source);
     fileMocks.showQuickPick.mockReset().mockImplementation(async (items) => items[0]);
+    fileMocks.activeRecipeTarget.mockReset().mockReturnValue(undefined);
+    fileMocks.applyRecipeToActiveFile.mockReset().mockResolvedValue(undefined);
   });
 
   it("delegates the change-import-options command to the active configurable panel", async () => {
@@ -1512,6 +1525,67 @@ describe("file launch command", () => {
     expect(context.workspaceState.get(RECIPE_STORAGE_KEY)).toEqual(stored);
   });
 
+  it("prompts to update or rename when saving with an existing recipe name", async () => {
+    const { context, bridge } = register();
+    const existing = savedRecipe({
+      id: "existing-id",
+      name: "Monthly cleanup",
+      backend: "pandas",
+      savedAt: "2026-12-20T12:00:00.000Z"
+    });
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [existing] });
+    bridge.captureActiveRecipe = vi.fn(() => recipePlan());
+    fileMocks.showInputBox.mockResolvedValueOnce("Monthly cleanup");
+    fileMocks.showWarningMessage.mockResolvedValueOnce("Update Recipe" as never);
+
+    await command("openWrangler.saveRecipe")();
+
+    expect(fileMocks.showWarningMessage).toHaveBeenCalledWith(
+      "A saved recipe named “Monthly cleanup” already exists.",
+      { modal: true, detail: "Update the saved recipe with this plan, or choose another name." },
+      "Update Recipe",
+      "Choose Another Name"
+    );
+    const stored = fileMocks.workspaceValues.get(RECIPE_STORAGE_KEY) as { recipes: SavedRecipe[] };
+    expect(stored.recipes).toHaveLength(1);
+    expect(stored.recipes[0]).toMatchObject({ id: "existing-id", name: "Monthly cleanup", backend: "polars" });
+    expect(stored.recipes[0]?.savedAt).not.toBe(existing.savedAt);
+    expect(fileMocks.showInformationMessage).toHaveBeenCalledWith("Updated recipe “Monthly cleanup”.");
+    expect(context.workspaceState.get(RECIPE_STORAGE_KEY)).toEqual(stored);
+  });
+
+  it("lets the user choose another name after a duplicate recipe prompt", async () => {
+    const { bridge } = register();
+    const existing = savedRecipe({ id: "existing-id", name: "Monthly cleanup" });
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [existing] });
+    bridge.captureActiveRecipe = vi.fn(() => recipePlan());
+    fileMocks.showInputBox.mockResolvedValueOnce("Monthly cleanup").mockResolvedValueOnce("Monthly cleanup v2");
+    fileMocks.showWarningMessage.mockResolvedValueOnce("Choose Another Name" as never);
+
+    await command("openWrangler.saveRecipe")();
+
+    expect(fileMocks.showInputBox).toHaveBeenCalledTimes(2);
+    expect(fileMocks.showInputBox.mock.calls[1]?.[0]?.value).toBe("Monthly cleanup");
+    const stored = fileMocks.workspaceValues.get(RECIPE_STORAGE_KEY) as { recipes: SavedRecipe[] };
+    expect(stored.recipes.map(({ name }) => name)).toEqual(["Monthly cleanup", "Monthly cleanup v2"]);
+    expect(stored.recipes[1]?.id).not.toBe("existing-id");
+    expect(fileMocks.showInformationMessage).toHaveBeenCalledWith("Saved recipe “Monthly cleanup v2”.");
+  });
+
+  it("does not save or update when the duplicate recipe prompt is dismissed", async () => {
+    const { bridge } = register();
+    const existing = savedRecipe({ id: "existing-id", name: "Monthly cleanup" });
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [existing] });
+    bridge.captureActiveRecipe = vi.fn(() => recipePlan());
+    fileMocks.showInputBox.mockResolvedValueOnce("Monthly cleanup");
+    fileMocks.showWarningMessage.mockResolvedValueOnce(undefined);
+
+    await command("openWrangler.saveRecipe")();
+
+    expect(fileMocks.workspaceValues.get(RECIPE_STORAGE_KEY)).toEqual({ version: 1, recipes: [existing] });
+    expect(fileMocks.showInformationMessage).not.toHaveBeenCalledWith(expect.stringContaining("recipe"));
+  });
+
   it.each([
     [
       "missing or draft-only steps",
@@ -1592,12 +1666,11 @@ describe("file launch command", () => {
     const items = fileMocks.showQuickPick.mock.calls[0]?.[0] as Array<{
       label: string;
       description: string;
-      detail: string;
       recipe: SavedRecipe;
     }>;
-    expect(items.map(({ label, description, detail }) => [label, description, detail])).toEqual([
-      ["Newer recipe", "Python · Pandas", "1 step"],
-      ["Older recipe", "Python · Polars", "1 step"]
+    expect(items.map(({ label, description }) => [label, description])).toEqual([
+      ["Newer recipe", "1 step (pandas): Rename column"],
+      ["Older recipe", "1 step (polars): Rename column"]
     ]);
     expect(items[0]?.recipe).toEqual(newer);
     expect(items[1]?.recipe).toEqual(older);
@@ -1616,7 +1689,8 @@ describe("file launch command", () => {
         uri: target.toString(),
         importOptions
       },
-      expect.any(Function)
+      expect.any(Function),
+      { backend: "pandas" }
     ]);
     expect(fileMocks.detectImportOptions).toHaveBeenCalledWith(target);
     expect(fileMocks.createPanel).toHaveBeenCalledExactlyOnceWith(
@@ -1634,6 +1708,179 @@ describe("file launch command", () => {
       "editing",
       undefined
     );
+  });
+
+  it("applies a recipe to the active file without opening a file dialog or duplicate panel", async () => {
+    const { bridge } = register();
+    const recipe = savedRecipe();
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [recipe] });
+    fileMocks.activeRecipeTarget.mockReturnValue({ sourceLabel: "orders.csv", engine: { backend: "polars" } });
+
+    await command("openWrangler.applyRecipe")();
+
+    expect(fileMocks.showQuickPick).toHaveBeenCalledTimes(2);
+    const targetItems = fileMocks.showQuickPick.mock.calls[1]?.[0] as Array<{
+      label: string;
+      description: string;
+      target: string;
+    }>;
+    expect(targetItems.map(({ label, description, target }) => [label, description, target])).toEqual([
+      ["Apply to Active File", "orders.csv · Python · Polars", "active"],
+      ["Choose Another File…", "Open another file with this recipe", "file"]
+    ]);
+    expect(fileMocks.showOpenDialog).not.toHaveBeenCalled();
+    expect(fileMocks.applyRecipeToActiveFile).toHaveBeenCalledOnce();
+    expect(fileMocks.applyRecipeToActiveFile).toHaveBeenCalledWith(recipe, { backend: "polars" }, expect.any(Function));
+    expect(fileMocks.createPanel).not.toHaveBeenCalled();
+    expect(bridge.createRecipePlan).toBeUndefined();
+  });
+
+  it("reports active-file recipe failures without falling back to choosing another file", async () => {
+    register();
+    const recipe = savedRecipe();
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [recipe] });
+    fileMocks.activeRecipeTarget.mockReturnValue({ sourceLabel: "orders.csv", engine: { backend: "polars" } });
+    fileMocks.applyRecipeToActiveFile.mockResolvedValueOnce({
+      kind: "error",
+      code: "workspace_untrusted",
+      message: "Trust this workspace before applying a saved recipe.",
+      recoverable: true
+    });
+    await command("openWrangler.applyRecipe")();
+    expect(fileMocks.showWarningMessage).toHaveBeenCalledWith("Trust this workspace before applying a saved recipe.");
+    expect(fileMocks.showOpenDialog).not.toHaveBeenCalled();
+
+    fileMocks.showWarningMessage.mockClear();
+    fileMocks.applyRecipeToActiveFile.mockResolvedValueOnce({
+      kind: "error",
+      code: "recipe_apply_failed",
+      message: "The recipe could not be replayed.",
+      recoverable: true
+    });
+    await command("openWrangler.applyRecipe")();
+    expect(fileMocks.showErrorMessage).toHaveBeenCalledWith("The recipe could not be replayed.");
+  });
+
+  it("offers the active Python engine and the recipe engine when they differ", async () => {
+    register();
+    const recipe = savedRecipe();
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [recipe] });
+    fileMocks.activeRecipeTarget.mockReturnValue({ sourceLabel: "orders.csv", engine: { backend: "duckdb" } });
+    fileMocks.showQuickPick
+      .mockImplementationOnce(async (items) => items[0])
+      .mockImplementationOnce(async (items) => items[0])
+      .mockImplementationOnce(async (items) => items[1]);
+
+    await command("openWrangler.applyRecipe")();
+
+    expect(fileMocks.showQuickPick).toHaveBeenCalledTimes(3);
+    const engineItems = fileMocks.showQuickPick.mock.calls[2]?.[0] as Array<{
+      label: string;
+      description: string;
+      engine: { backend: string; rLibrary?: string };
+    }>;
+    expect(engineItems.map(({ label, description }) => [label, description])).toEqual([
+      ["Use current engine (Python · DuckDB)", "Keep the active file's current engine"],
+      ["Use recipe engine (Python · Polars)", "Switch to the engine that saved the recipe"]
+    ]);
+    expect(fileMocks.applyRecipeToActiveFile).toHaveBeenCalledWith(recipe, { backend: "polars" }, expect.any(Function));
+  });
+
+  it("keeps an R recipe library when the active R session uses another library", async () => {
+    register();
+    const recipe = savedRecipe({ backend: "r", rLibrary: "dplyr" });
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [recipe] });
+    fileMocks.activeRecipeTarget.mockReturnValue({
+      sourceLabel: "orders.csv",
+      engine: { backend: "r", rLibrary: "base" }
+    });
+
+    await command("openWrangler.applyRecipe")();
+
+    expect(fileMocks.showQuickPick).toHaveBeenCalledTimes(2);
+    expect(fileMocks.applyRecipeToActiveFile).toHaveBeenCalledWith(
+      recipe,
+      { backend: "r", rLibrary: "dplyr" },
+      expect.any(Function)
+    );
+  });
+
+  it("uses the configured engine when supported and offers the saved recipe engine", async () => {
+    const { context, bridge } = register();
+    const recipe = savedRecipe();
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [recipe] });
+    fileMocks.defaultBackend = "duckdb";
+    const target = vscode.Uri.file("/workspace/next.csv");
+    fileMocks.showOpenDialog.mockResolvedValueOnce([target]);
+    const targetBridge: OpenWranglerBridge = { request: vi.fn() };
+    const captured: FilePlanOpenContext = {
+      backend: "duckdb",
+      importOptions: undefined,
+      isCurrent: () => true,
+      createBridge: vi.fn(() => targetBridge)
+    };
+    const createRecipePlan = vi.fn(() => captured);
+    bridge.createRecipePlan = createRecipePlan;
+    fileMocks.showQuickPick
+      .mockImplementationOnce(async (items) => items[0])
+      .mockImplementationOnce(async (items) => items[0]);
+
+    await command("openWrangler.applyRecipe")();
+
+    expect(fileMocks.showQuickPick).toHaveBeenCalledTimes(2);
+    const engineItems = fileMocks.showQuickPick.mock.calls[1]?.[0] as Array<{
+      label: string;
+      description: string;
+    }>;
+    expect(engineItems.map(({ label, description }) => [label, description])).toEqual([
+      ["Use configured engine (Python · DuckDB)", "Use the default dataframe engine from Settings"],
+      ["Use recipe engine (Python · Polars)", "Switch to the engine that saved the recipe"]
+    ]);
+    expect(createRecipePlan).toHaveBeenCalledWith(recipe, expect.any(Object), expect.any(Function), {
+      backend: "duckdb"
+    });
+    expect(fileMocks.createPanel).toHaveBeenCalledExactlyOnceWith(
+      context,
+      targetBridge,
+      expect.objectContaining({ path: target.fsPath }),
+      "duckdb",
+      "duckdb",
+      "editing",
+      undefined
+    );
+  });
+
+  it("falls back to the recipe engine when the configured engine cannot run every step", async () => {
+    const { bridge } = register();
+    const recipe = savedRecipe({
+      steps: [
+        {
+          id: "explode",
+          kind: "explodeList",
+          params: { column: { id: "c:value", name: "value" } }
+        }
+      ]
+    });
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [recipe] });
+    fileMocks.defaultBackend = "pandas";
+    const target = vscode.Uri.file("/workspace/next.csv");
+    fileMocks.showOpenDialog.mockResolvedValueOnce([target]);
+    const targetBridge: OpenWranglerBridge = { request: vi.fn() };
+    const captured: FilePlanOpenContext = {
+      backend: "polars",
+      importOptions: undefined,
+      isCurrent: () => true,
+      createBridge: vi.fn(() => targetBridge)
+    };
+    const createRecipePlan = vi.fn(() => captured);
+    bridge.createRecipePlan = createRecipePlan;
+
+    await command("openWrangler.applyRecipe")();
+
+    expect(fileMocks.showQuickPick).toHaveBeenCalledOnce();
+    expect(createRecipePlan).toHaveBeenCalledWith(recipe, expect.any(Object), expect.any(Function), {
+      backend: "polars"
+    });
   });
 
   it("passes the copy-plan column chooser when applying a recipe", async () => {
@@ -1796,6 +2043,61 @@ describe("file launch command", () => {
     expect(fileMocks.showErrorMessage).toHaveBeenCalledWith(
       "Applying saved recipes is unavailable in this extension host."
     );
+  });
+
+  it("renames a saved recipe with validation and duplicate-name protection", async () => {
+    const { context } = register();
+    await command("openWrangler.renameRecipe")();
+    expect(fileMocks.showInformationMessage).toHaveBeenCalledWith("No saved recipes to rename.");
+
+    const first = savedRecipe({ id: "first", name: "First recipe", savedAt: "2026-12-21T12:00:00.000Z" });
+    const second = savedRecipe({ id: "second", name: "Second recipe", savedAt: "2026-12-22T12:00:00.000Z" });
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [first, second] });
+    await command("openWrangler.renameRecipe")();
+    const options = fileMocks.showInputBox.mock.calls[0]?.[0];
+    expect(options).toMatchObject({ title: "Rename Recipe", value: "Second recipe" });
+    expect(options?.validateInput?.("   ")).toBe("Enter a recipe name.");
+    expect(options?.validateInput?.("x".repeat(121))).toBe("Recipe names can have at most 120 characters.");
+    expect(options?.validateInput?.("First recipe")).toBe(
+      "A saved recipe named “First recipe” already exists. Choose another name."
+    );
+    expect(options?.validateInput?.("Second recipe")).toBeUndefined();
+    expect(options?.validateInput?.("Orders")).toBeUndefined();
+    expect(fileMocks.workspaceValues.get(RECIPE_STORAGE_KEY)).toEqual({ version: 1, recipes: [first, second] });
+
+    fileMocks.showInputBox.mockResolvedValueOnce("  Orders  ");
+    await command("openWrangler.renameRecipe")();
+    const stored = fileMocks.workspaceValues.get(RECIPE_STORAGE_KEY) as { recipes: SavedRecipe[] };
+    expect(stored.recipes).toEqual([first, { ...second, name: "Orders" }]);
+    expect(fileMocks.showInformationMessage).toHaveBeenLastCalledWith("Renamed recipe to “Orders”.");
+
+    fileMocks.showInformationMessage.mockClear();
+    fileMocks.showInputBox.mockResolvedValueOnce("Orders");
+    await command("openWrangler.renameRecipe")();
+    expect(fileMocks.showInformationMessage).not.toHaveBeenCalledWith(expect.stringContaining("Renamed recipe"));
+    expect(context.workspaceState.get(RECIPE_STORAGE_KEY)).toEqual(stored);
+
+    fileMocks.showInputBox.mockResolvedValueOnce("Other name");
+    const update = vi.spyOn(context.workspaceState, "update").mockRejectedValueOnce(new Error("/private/denied"));
+    await command("openWrangler.renameRecipe")();
+    expect(fileMocks.showWarningMessage).toHaveBeenCalledWith(
+      "Open Wrangler could not save the recipe to workspace storage. Try again."
+    );
+    expect(fileMocks.workspaceValues.get(RECIPE_STORAGE_KEY)).toEqual(stored);
+    update.mockRestore();
+  });
+
+  it("cancels rename when no recipe or name is chosen", async () => {
+    register();
+    const recipe = savedRecipe();
+    fileMocks.workspaceValues.set(RECIPE_STORAGE_KEY, { version: 1, recipes: [recipe] });
+    fileMocks.showQuickPick.mockResolvedValueOnce(undefined);
+    await command("openWrangler.renameRecipe")();
+    expect(fileMocks.showInputBox).not.toHaveBeenCalled();
+
+    fileMocks.showInputBox.mockResolvedValueOnce(undefined);
+    await command("openWrangler.renameRecipe")();
+    expect(fileMocks.workspaceValues.get(RECIPE_STORAGE_KEY)).toEqual({ version: 1, recipes: [recipe] });
   });
 
   it("deletes a confirmed saved recipe and reports cancellation, missing records, and storage failures", async () => {

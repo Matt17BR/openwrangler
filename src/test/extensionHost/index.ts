@@ -648,6 +648,7 @@ export async function run(): Promise<void> {
     "openWrangler.openFile",
     "openWrangler.saveRecipe",
     "openWrangler.applyRecipe",
+    "openWrangler.renameRecipe",
     "openWrangler.deleteRecipe",
     "openWrangler.convertTrustedPickle",
     "openWrangler.changeImportOptions",

@@ -29,6 +29,7 @@ import type { ViewFilterRemovalTarget } from "../shared/filterModel";
 import { encodeGridViewState, type GridViewState } from "../shared/viewState";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import { stepReplaysOnEngine, type FileEngine } from "../shared/operations";
+import type { RecipePlan } from "../shared/recipes";
 import {
   isLookupFilePath,
   LOOKUP_FILE_EXTENSIONS,
@@ -38,6 +39,7 @@ import {
 } from "../shared/lookupColumns";
 import type {
   BridgeRequestOptions,
+  FilePlanColumnMappingChooser,
   FileReconfigurationOptions,
   OpenWranglerBridge,
   SessionRuntimeReplacement
@@ -464,6 +466,45 @@ export class OpenWranglerPanel {
     const active = OpenWranglerPanel.activePanel;
     if (!active?.panel.active || !canChangeImportOptions(active.source)) return Promise.resolve(false);
     return active.runNativeImportOptionsCommand();
+  }
+
+  /** The focused file panel that can preview a saved recipe in place, when it is idle. */
+  static activeRecipeTarget(): { readonly sourceLabel: string; readonly engine: FileEngine } | undefined {
+    const target = OpenWranglerPanel.activePanel;
+    if (
+      !target ||
+      target.disposed ||
+      !target.panel.active ||
+      target.opening ||
+      !target.sessionId ||
+      !target.snapshot ||
+      target.changingImportOptions ||
+      target.sessionModeChangeTask ||
+      target.reconnectingLiveSource ||
+      target.currentRuntimeReplacement()
+    )
+      return undefined;
+    const metadata = target.snapshot.metadata;
+    if (metadata.source.kind !== "file" || isDuckDBTableSource(metadata.source)) return undefined;
+    if (target.bridge.getSessionPresentation?.(target.sessionId)?.copiedPlanPending) return undefined;
+    const engine = fileEngine(metadata);
+    if (!engine) return undefined;
+    return { sourceLabel: metadata.source.label, engine };
+  }
+
+  /** Applies a saved recipe to the focused file session as a copied-plan preview. */
+  static async applyRecipeToActiveFile(
+    recipe: RecipePlan,
+    targetEngine: FileEngine,
+    chooseColumnMapping: FilePlanColumnMappingChooser
+  ): Promise<ErrorResponse | undefined> {
+    const target = OpenWranglerPanel.activePanel;
+    if (!target || !OpenWranglerPanel.activeRecipeTarget())
+      return recipePanelError(
+        "recipe_target_unavailable",
+        "Open a data file in Open Wrangler before applying a recipe to the active file."
+      );
+    return target.applyRecipe(recipe, targetEngine, chooseColumnMapping);
   }
 
   static create(
@@ -1625,6 +1666,103 @@ export class OpenWranglerPanel {
     return response;
   }
 
+  private isCurrentRecipeApply(sessionId: string, revision: number, generation: number): boolean {
+    return (
+      !this.disposed &&
+      this.openAttemptGeneration === generation &&
+      this.sessionId === sessionId &&
+      this.sessionRevision === revision &&
+      this.snapshot?.metadata.sessionId === sessionId
+    );
+  }
+
+  private async applyRecipe(
+    recipe: RecipePlan,
+    targetEngine: FileEngine,
+    chooseColumnMapping: FilePlanColumnMappingChooser
+  ): Promise<ErrorResponse | undefined> {
+    const sessionId = this.sessionId;
+    const revision = this.sessionRevision;
+    const generation = this.openAttemptGeneration;
+    if (
+      this.disposed ||
+      !sessionId ||
+      !this.snapshot ||
+      this.opening ||
+      this.changingImportOptions ||
+      this.sessionModeChangeTask ||
+      this.reconnectingLiveSource ||
+      this.currentRuntimeReplacement()
+    )
+      return recipePanelError(
+        "recipe_target_busy",
+        "Wait for the current file operation to finish, then apply the recipe.",
+        sessionId
+      );
+    if (this.bridge.getSessionPresentation?.(sessionId)?.copiedPlanPending)
+      return recipePanelError("copied_plan_pending", "Keep the copied plan before applying another recipe.", sessionId);
+    if (this.source.kind !== "file" || isDuckDBTableSource(this.source))
+      return recipePanelError("invalid_recipe_target", "Saved recipes can only be applied to data files.", sessionId);
+    const applyRecipeToFileSession = this.bridge.applyRecipeToFileSession;
+    if (!applyRecipeToFileSession)
+      return recipePanelError(
+        "recipe_apply_unavailable",
+        "Applying saved recipes to the active file is unavailable in this extension host.",
+        sessionId
+      );
+
+    this.changingImportOptions = true;
+    this.importActivity = { activity: "Applying recipe…" };
+    await this.postRendererMessage({ kind: "importOptionsState", busy: true, ...this.importActivity });
+    let targetBridge: OpenWranglerBridge | undefined;
+    try {
+      await this.drainForwardedRequests();
+      if (!this.isCurrentRecipeApply(sessionId, revision, generation))
+        return recipePanelError(
+          "recipe_target_busy",
+          "The active file changed before the recipe could be applied.",
+          sessionId
+        );
+      targetBridge = await this.fileEngineBridge(this.source, targetEngine);
+      if (!this.isCurrentRecipeApply(sessionId, revision, generation))
+        return recipePanelError(
+          "recipe_target_busy",
+          "The active file changed before the recipe could be applied.",
+          sessionId
+        );
+      const response = await applyRecipeToFileSession.call(this.bridge, sessionId, revision, recipe, {
+        backend: targetEngine.backend,
+        ...(targetEngine.backend === "r" ? { rLibrary: targetEngine.rLibrary ?? "base" } : {}),
+        ...(targetBridge !== this.bridge ? { targetBridge } : {}),
+        chooseColumnMapping
+      });
+      if (
+        this.disposed ||
+        generation !== this.openAttemptGeneration ||
+        this.sessionId !== sessionId ||
+        this.sessionRevision !== revision
+      )
+        return undefined;
+      if (response.kind === "sessionOpened") {
+        if (targetBridge !== this.bridge) {
+          this.bridge = targetBridge;
+          this.subscribeToRuntimeReplacement();
+        }
+        this.backendPreference = targetEngine.backend;
+        await this.adoptReconfiguredSession(response);
+        return undefined;
+      }
+      await this.postUnpublishedAuthoritativeSnapshot();
+      return response.kind === "error" ? response : undefined;
+    } catch (error) {
+      if (!this.disposed) await this.postUnpublishedAuthoritativeSnapshot();
+      return recipePanelError("recipe_apply_failed", error instanceof Error ? error.message : String(error), sessionId);
+    } finally {
+      if (targetBridge && targetBridge !== this.bridge) targetBridge.onIdle?.();
+      await this.finishImportChange(generation);
+    }
+  }
+
   private async adoptReconfiguredSession(response: SessionOpenedResponse): Promise<void> {
     this.invalidateRendererSynchronization();
     const blockSizeChanged =
@@ -2486,6 +2624,16 @@ export class OpenWranglerPanel {
 </body>
 </html>`;
   }
+}
+
+function recipePanelError(code: string, message: string, sessionId?: string): ErrorResponse {
+  return {
+    kind: "error",
+    code,
+    message,
+    recoverable: true,
+    ...(sessionId ? { sessionId } : {})
+  };
 }
 
 type NonSortEditorAction =

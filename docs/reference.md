@@ -12,6 +12,7 @@
 | `openWrangler.openFileWithPlan`               | Open Another File with This Plan                               |
 | `openWrangler.saveRecipe`                     | Open Wrangler: Save Plan as Recipe                             |
 | `openWrangler.applyRecipe`                    | Open Wrangler: Apply Recipe                                    |
+| `openWrangler.renameRecipe`                   | Open Wrangler: Rename Recipe                                   |
 | `openWrangler.deleteRecipe`                   | Open Wrangler: Delete Recipe                                   |
 | `openWrangler.convertTrustedPickle`           | Convert Trusted Pickle to Parquet…                             |
 | `openWrangler.changeImportOptions`            | Open Wrangler: Change Import Options                           |
