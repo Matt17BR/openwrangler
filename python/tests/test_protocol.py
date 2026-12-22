@@ -1612,6 +1612,27 @@ def test_protocol_v4_classifies_nonstring_transform_enums_as_invalid_requests(
     assert decode_envelope(envelope)[2]["step"] == step
 
 
+def test_protocol_v4_validates_generate_runnable_script_request() -> None:
+    request = {"kind": "generateRunnableScript", "sessionId": "session-1", "revision": 2}
+    envelope = {
+        "protocolVersion": PROTOCOL_VERSION,
+        "requestId": "runnable-1",
+        "priority": "interactive",
+        "request": request,
+    }
+    assert decode_envelope(envelope)[2] == request
+    for invalid in [
+        {"kind": "generateRunnableScript", "revision": 2},
+        {"kind": "generateRunnableScript", "sessionId": "session-1"},
+        {"kind": "generateRunnableScript", "sessionId": "", "revision": 2},
+        {"kind": "generateRunnableScript", "sessionId": "session-1", "revision": -1},
+        {"kind": "generateRunnableScript", "sessionId": "session-1", "revision": True},
+        {"kind": "generateRunnableScript", "sessionId": "session-1", "revision": 2, "code": "df"},
+    ]:
+        with pytest.raises(ProtocolError):
+            decode_envelope({**envelope, "request": invalid})
+
+
 def test_protocol_v4_validates_export_format() -> None:
     envelope = {
         "protocolVersion": 4,

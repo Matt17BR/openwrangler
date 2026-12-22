@@ -10,6 +10,7 @@ from .protocol_limits_generated import (
     MAX_PYTHON_RETAINED_PLAN_UTF8_BYTES,
 )
 from .response_framing import strict_json_byte_length
+from .runnable_script import validate_runnable_script_source
 
 
 def preflight_retained_plan(plan: Sequence[Mapping[str, Any]]) -> int:
@@ -51,6 +52,35 @@ def compile_plan_with_limits(
     if size > MAX_GENERATED_PYTHON_CODE_UTF8_BYTES:
         raise EngineError(
             f"Generated Python code may contain at most {MAX_GENERATED_PYTHON_CODE_UTF8_BYTES:,} UTF-8 bytes."
+        )
+    return generated_code
+
+
+def compile_runnable_script_with_limits(
+    engine: DataFrameEngine,
+    bound_plan: Sequence[Mapping[str, Any]],
+    *,
+    source: Mapping[str, Any],
+    row_axis_policy: str | None = None,
+) -> str:
+    validate_runnable_script_source(source)
+    if not bound_plan:
+        raise EngineError("Add a cleaning step before exporting a runnable script.")
+    _preflight_custom_code_generation(engine, bound_plan)
+    generated_code = engine.compile_runnable_script(
+        bound_plan,
+        source=source,
+        row_axis_policy=row_axis_policy,
+    )
+    if not isinstance(generated_code, str):
+        raise EngineError("The dataframe engine returned malformed runnable script code.")
+    try:
+        size = _bounded_utf8_size(generated_code, MAX_GENERATED_PYTHON_CODE_UTF8_BYTES)
+    except UnicodeEncodeError as error:
+        raise EngineError("Runnable script code must contain valid Unicode text.") from error
+    if size > MAX_GENERATED_PYTHON_CODE_UTF8_BYTES:
+        raise EngineError(
+            f"Runnable script code may contain at most {MAX_GENERATED_PYTHON_CODE_UTF8_BYTES:,} UTF-8 bytes."
         )
     return generated_code
 

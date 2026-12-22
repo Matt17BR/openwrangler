@@ -1,5 +1,5 @@
 openwrangler_r_kernel_agent <- local({
-  transport_version <- 18L
+  transport_version <- 19L
   # Sourced runtime closures carry no bytecode, and compiling them on first use
   # costs seconds in every new R process while vectorized work gains nothing.
   # Requests therefore run uncompiled; user code keeps the caller's JIT level.
@@ -7701,6 +7701,51 @@ openwrangler_r_kernel_agent <- local({
         response <- plan_response(request_id, session_id, "undo", candidate, page, frame_contract)
         preflight_response(response)
         assign(session_id, candidate, envir = sessions)
+        return(response)
+      }
+
+      if (identical(kind, "generateRunnableScript")) {
+        payload <- exact_record(
+          request$payload,
+          c("sessionId", "revision"),
+          "request.payload"
+        )
+        session_id <- identifier(payload$sessionId, "request.payload.sessionId")
+        if (!exists(session_id, envir = sessions, inherits = FALSE)) {
+          abort("unknown_session", "The requested R session is no longer available", TRUE)
+        }
+        session <- get(session_id, envir = sessions, inherits = FALSE)
+        assert_revision(session, payload$revision)
+        if (!is.null(session$draft)) {
+          abort("invalid_request", "Apply or discard the current R draft before exporting a runnable script", TRUE)
+        }
+        if (is.null(session$fileSource)) {
+          abort(
+            "unsupported_source",
+            "Runnable scripts require a file source. Notebook, document, and live R variable sessions cannot be exported as standalone scripts.",
+            TRUE
+          )
+        }
+        if (length(session$boundPlan) == 0L) {
+          abort("invalid_request", "Add a cleaning step before exporting a runnable script", TRUE)
+        }
+        response <- list(
+          transportVersion = transport_version,
+          requestId = request_id,
+          kind = "runnableScript",
+          sessionId = session_id,
+          revision = session$revision,
+          code = compile_plan(
+            "df",
+            session$boundPlan,
+            frame_contract,
+            session$fileSource,
+            session$source$descriptor$schema,
+            session$library,
+            standalone = TRUE
+          )
+        )
+        preflight_response(response)
         return(response)
       }
 

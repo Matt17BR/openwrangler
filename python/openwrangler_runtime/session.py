@@ -27,7 +27,7 @@ from .pivot_wider import PivotWiderContractError, checked_pivot_wider_column_cou
 from .protocol import MAX_COLUMN_LIMIT, PROTOCOL_VERSION
 from .response_framing import MAX_RESPONSE_FRAME_BYTES
 from .session_access import SessionRequestAdmission
-from .session_plan import compile_plan_with_limits, preflight_retained_plan
+from .session_plan import compile_plan_with_limits, compile_runnable_script_with_limits, preflight_retained_plan
 from .session_result import (
     MAX_STRICT_RESPONSE_PAYLOAD_BYTES,
     column_window,
@@ -1444,6 +1444,32 @@ class SessionManager:
                 "path": path,
                 "format": format_name,
                 "shape": dict(session.committed_shape),
+            }
+
+    def generate_runnable_script(self, session_id: str, revision: int) -> dict[str, Any]:
+        """Generate one standalone Python script for the committed file plan."""
+
+        session = self._session(session_id)
+        with session.access.shared(), self._validated_source_read(session):
+            self._assert_revision(session, revision)
+            self._assert_editable(session)
+            if session.draft_step is not None:
+                raise EngineError("Apply or discard the draft step before exporting a runnable script.")
+            row_axis_policy: str | None = None
+            if session.backend == "pandas":
+                row_axis_policy = (
+                    "preserve" if session.engine.row_axis(session.committed)["kind"] != "positional" else "omit"
+                )
+            code = compile_runnable_script_with_limits(
+                session.engine,
+                session.bound_plan,
+                source=session.source.metadata,
+                row_axis_policy=row_axis_policy,
+            )
+            return {
+                "kind": "runnableScript",
+                "revision": session.revision,
+                "code": code,
             }
 
     def close_session(self, session_id: str, revision: int) -> dict[str, Any]:

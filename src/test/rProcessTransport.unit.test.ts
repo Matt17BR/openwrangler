@@ -20,6 +20,37 @@ afterEach(async () => {
 });
 
 describe("managed R profile dispatch ownership", () => {
+  it("generates runnable scripts through the managed process and rejects a mismatched response", async () => {
+    const f = await fixture();
+    const scripted = f.transport.generateRunnableScript(sessionId, 4);
+    const request = await f.next();
+    expect(request.request).toMatchObject({
+      kind: "generateRunnableScript",
+      payload: { sessionId, revision: 4 }
+    });
+    await request.respond({
+      kind: "runnableScript",
+      sessionId,
+      revision: 4,
+      code: "clean_data <- function(df) df\n"
+    });
+    await expect(scripted).resolves.toEqual({
+      sessionId,
+      revision: 4,
+      code: "clean_data <- function(df) df\n"
+    });
+
+    const mismatched = f.transport.generateRunnableScript(sessionId, 4);
+    const mismatchRequest = await f.next();
+    await mismatchRequest.respond({
+      kind: "runnableScript",
+      sessionId,
+      revision: 5,
+      code: "clean_data <- function(df) df\n"
+    });
+    await expect(mismatched).rejects.toThrow("mismatched runnable script");
+  });
+
   it("admits a queued page before another dataset-statistics batch", async () => {
     const f = await fixture();
     const work = f.transport.getDatasetStats(sessionId, view);

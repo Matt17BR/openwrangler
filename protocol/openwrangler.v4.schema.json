@@ -3053,6 +3053,16 @@
         "inode": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,38})$" }
       }
     },
+    "GenerateRunnableScriptRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision"],
+      "properties": {
+        "kind": { "const": "generateRunnableScript" },
+        "sessionId": { "type": "string" },
+        "revision": { "type": "integer", "minimum": 0 }
+      }
+    },
     "CloseSessionRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -3089,6 +3099,7 @@
         { "$ref": "#/definitions/UndoStepRequest" },
         { "$ref": "#/definitions/RedoStepRequest" },
         { "$ref": "#/definitions/ExportDataRequest" },
+        { "$ref": "#/definitions/GenerateRunnableScriptRequest" },
         { "$ref": "#/definitions/CloseSessionRequest" },
         { "$ref": "#/definitions/CancelRequest" }
       ]
@@ -3280,6 +3291,16 @@
         "shape": { "$ref": "#/definitions/DataShape" }
       }
     },
+    "RunnableScriptResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "revision", "code"],
+      "properties": {
+        "kind": { "const": "runnableScript" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "code": { "type": "string" }
+      }
+    },
     "SessionClosedResponse": {
       "type": "object",
       "additionalProperties": false,
@@ -3327,6 +3348,7 @@
         { "$ref": "#/definitions/StepInspectionResponse" },
         { "$ref": "#/definitions/PlanUpdatedResponse" },
         { "$ref": "#/definitions/DataExportedResponse" },
+        { "$ref": "#/definitions/RunnableScriptResponse" },
         { "$ref": "#/definitions/SessionClosedResponse" },
         { "$ref": "#/definitions/CancelledResponse" },
         { "$ref": "#/definitions/ErrorResponse" }

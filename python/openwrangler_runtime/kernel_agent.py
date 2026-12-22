@@ -32,6 +32,7 @@ _RECOVERABLE_RESPONSE_ENCODING_KINDS = {
     "getColumnValues",
     "findCells",
     "describeLookupFile",
+    "generateRunnableScript",
     "inspectStep",
     "cancelRequest",
 }

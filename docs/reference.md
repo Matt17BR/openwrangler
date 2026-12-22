@@ -148,40 +148,42 @@ A `default` editor opens matching files unless a `workbench.editorAssociations` 
 
 Canonical schema: `protocol/openwrangler.v4.schema.json`. Protocol version: `4`.
 
-| Direction | Schema type                   | Message kind          |
-| --------- | ----------------------------- | --------------------- |
-| Request   | `InitializeRequest`           | `initialize`          |
-| Request   | `OpenSessionRequest`          | `openSession`         |
-| Request   | `PageRequest`                 | `getPage`             |
-| Request   | `SummaryRequest`              | `getSummary`          |
-| Request   | `DatasetStatsRequest`         | `getDatasetStats`     |
-| Request   | `ValuesRequest`               | `getColumnValues`     |
-| Request   | `FindRequest`                 | `findCells`           |
-| Request   | `DescribeLookupFileRequest`   | `describeLookupFile`  |
-| Request   | `PreviewStepRequest`          | `previewStep`         |
-| Request   | `InspectStepRequest`          | `inspectStep`         |
-| Request   | `ApplyDraftRequest`           | `applyDraft`          |
-| Request   | `DiscardDraftRequest`         | `discardDraft`        |
-| Request   | `UndoStepRequest`             | `undoStep`            |
-| Request   | `RedoStepRequest`             | `redoStep`            |
-| Request   | `ExportDataRequest`           | `exportData`          |
-| Request   | `CloseSessionRequest`         | `closeSession`        |
-| Request   | `CancelRequest`               | `cancelRequest`       |
-| Response  | `InitializedResponse`         | `initialized`         |
-| Response  | `SessionOpenedResponse`       | `sessionOpened`       |
-| Response  | `PageResponse`                | `page`                |
-| Response  | `SummaryResponse`             | `summary`             |
-| Response  | `DatasetStatsResponse`        | `datasetStats`        |
-| Response  | `ValuesResponse`              | `columnValues`        |
-| Response  | `FindResponse`                | `cellsFound`          |
-| Response  | `LookupFileDescribedResponse` | `lookupFileDescribed` |
-| Response  | `StepPreviewResponse`         | `stepPreview`         |
-| Response  | `StepInspectionResponse`      | `stepInspection`      |
-| Response  | `PlanUpdatedResponse`         | `planUpdated`         |
-| Response  | `DataExportedResponse`        | `dataExported`        |
-| Response  | `SessionClosedResponse`       | `sessionClosed`       |
-| Response  | `CancelledResponse`           | `cancelled`           |
-| Response  | `ErrorResponse`               | `error`               |
+| Direction | Schema type                     | Message kind             |
+| --------- | ------------------------------- | ------------------------ |
+| Request   | `InitializeRequest`             | `initialize`             |
+| Request   | `OpenSessionRequest`            | `openSession`            |
+| Request   | `PageRequest`                   | `getPage`                |
+| Request   | `SummaryRequest`                | `getSummary`             |
+| Request   | `DatasetStatsRequest`           | `getDatasetStats`        |
+| Request   | `ValuesRequest`                 | `getColumnValues`        |
+| Request   | `FindRequest`                   | `findCells`              |
+| Request   | `DescribeLookupFileRequest`     | `describeLookupFile`     |
+| Request   | `PreviewStepRequest`            | `previewStep`            |
+| Request   | `InspectStepRequest`            | `inspectStep`            |
+| Request   | `ApplyDraftRequest`             | `applyDraft`             |
+| Request   | `DiscardDraftRequest`           | `discardDraft`           |
+| Request   | `UndoStepRequest`               | `undoStep`               |
+| Request   | `RedoStepRequest`               | `redoStep`               |
+| Request   | `ExportDataRequest`             | `exportData`             |
+| Request   | `GenerateRunnableScriptRequest` | `generateRunnableScript` |
+| Request   | `CloseSessionRequest`           | `closeSession`           |
+| Request   | `CancelRequest`                 | `cancelRequest`          |
+| Response  | `InitializedResponse`           | `initialized`            |
+| Response  | `SessionOpenedResponse`         | `sessionOpened`          |
+| Response  | `PageResponse`                  | `page`                   |
+| Response  | `SummaryResponse`               | `summary`                |
+| Response  | `DatasetStatsResponse`          | `datasetStats`           |
+| Response  | `ValuesResponse`                | `columnValues`           |
+| Response  | `FindResponse`                  | `cellsFound`             |
+| Response  | `LookupFileDescribedResponse`   | `lookupFileDescribed`    |
+| Response  | `StepPreviewResponse`           | `stepPreview`            |
+| Response  | `StepInspectionResponse`        | `stepInspection`         |
+| Response  | `PlanUpdatedResponse`           | `planUpdated`            |
+| Response  | `DataExportedResponse`          | `dataExported`           |
+| Response  | `RunnableScriptResponse`        | `runnableScript`         |
+| Response  | `SessionClosedResponse`         | `sessionClosed`          |
+| Response  | `CancelledResponse`             | `cancelled`              |
+| Response  | `ErrorResponse`                 | `error`                  |
 
 ## Notebook MIME types
 

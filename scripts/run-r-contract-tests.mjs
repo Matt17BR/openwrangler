@@ -68,7 +68,11 @@ export const R_CONTRACT_SHARDS = Object.freeze([
   Object.freeze({ id: "frame-query", phaseIds: Object.freeze(["profiling", "interactive"].map(framePhaseId)) }),
   Object.freeze({
     id: "kernel-agent",
-    phaseIds: Object.freeze([...R_KERNEL_AGENT_CASES.map((caseId) => `kernel:${caseId}`), "generated-code"])
+    phaseIds: Object.freeze([
+      ...R_KERNEL_AGENT_CASES.map((caseId) => `kernel:${caseId}`),
+      "generated-code",
+      "runnable-script"
+    ])
   }),
   Object.freeze({
     id: "runtime-transport",
@@ -189,6 +193,13 @@ export function createRContractPhases({
       "generated-code",
       "readable generated R code contract",
       "r/tests/generated_code_contract.R",
+      CATALOG_CONTRACT_TIMEOUT_MS,
+      { environment: rEnvironment, rscript }
+    ),
+    nativeRPhase(
+      "runnable-script",
+      "standalone runnable R script contract",
+      "r/tests/runnable_script_contract.R",
       CATALOG_CONTRACT_TIMEOUT_MS,
       { environment: rEnvironment, rscript }
     ),

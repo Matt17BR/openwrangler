@@ -1435,6 +1435,24 @@ def test_dispatch_routes_applied_step_inspection_without_view_correlation() -> N
     assert response == {"kind": "stepInspection", "revision": 4, "stepId": "round-value"}
 
 
+def test_dispatch_routes_runnable_script_generation() -> None:
+    class RunnableManager:
+        def generate_runnable_script(self, *args: Any) -> dict[str, Any]:
+            assert args == ("session", 4)
+            return {"kind": "runnableScript", "revision": 4, "code": "def clean_data(df):\n    return df\n"}
+
+    response = server.dispatch(
+        RunnableManager(),  # type: ignore[arg-type]
+        {"kind": "generateRunnableScript", "sessionId": "session", "revision": 4},
+    )
+
+    assert response == {
+        "kind": "runnableScript",
+        "revision": 4,
+        "code": "def clean_data(df):\n    return df\n",
+    }
+
+
 def test_cancel_pending_future_only_cancels_work_that_has_not_started() -> None:
     pending_lock = threading.Lock()
     queued: Future[dict[str, Any]] = Future()

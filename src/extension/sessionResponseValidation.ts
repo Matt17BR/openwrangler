@@ -149,6 +149,11 @@ export function responseMismatch(
       return response.revision === request.revision
         ? undefined
         : `export revision ${response.revision} did not match ${request.revision}`;
+    case "generateRunnableScript":
+      if (response.kind !== "runnableScript") return `runtime returned ${response.kind}`;
+      return response.revision === request.revision
+        ? undefined
+        : `runnable-script revision ${response.revision} did not match ${request.revision}`;
     case "closeSession":
       if (response.kind !== "sessionClosed") return `runtime returned ${response.kind}`;
       return response.sessionId === runtimeSessionId

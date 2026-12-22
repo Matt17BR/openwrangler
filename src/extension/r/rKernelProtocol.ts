@@ -45,7 +45,7 @@ import {
 import { MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "../../shared/lookupColumns";
 import { hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
 
-export const R_KERNEL_TRANSPORT_VERSION = 18 as const;
+export const R_KERNEL_TRANSPORT_VERSION = 19 as const;
 export const R_KERNEL_MAX_REQUEST_BYTES = 16 * 1_024 * 1_024;
 export const R_KERNEL_MAX_RESPONSE_BYTES = 17 * 1_024 * 1_024;
 export const R_KERNEL_EXPORT_CHUNK_BYTES = 1 * 1_024 * 1_024;
@@ -305,6 +305,12 @@ export interface RKernelDataExportResult {
   readonly columns: number;
 }
 
+export interface RKernelRunnableScriptResult {
+  readonly sessionId: string;
+  readonly revision: number;
+  readonly code: string;
+}
+
 export type RKernelRequest =
   | Readonly<{
       transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
@@ -476,6 +482,15 @@ export type RKernelRequest =
         stepId: string;
         side: "input" | "output";
         page: RKernelPageWindow;
+      }>;
+    }>
+  | Readonly<{
+      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
+      requestId: string;
+      kind: "generateRunnableScript";
+      payload: Readonly<{
+        sessionId: string;
+        revision: number;
       }>;
     }>
   | Readonly<{
@@ -680,6 +695,14 @@ export type RKernelResponse =
       revision: number;
       stepId: string;
       stepIndex: number;
+      code: string;
+    }>
+  | Readonly<{
+      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
+      requestId: string;
+      kind: "runnableScript";
+      sessionId: string;
+      revision: number;
       code: string;
     }>
   | Readonly<{
@@ -1148,6 +1171,18 @@ export function decodeRKernelResponseJson(
       code: boundedText(record.code, "response.code", maximumGeneratedCodeBytes, false)
     });
   }
+  if (kind === "runnableScript") {
+    const record = exactRecord(value, ["transportVersion", "requestId", "kind", "sessionId", "revision", "code"]);
+    validateEnvelope(record, expected);
+    return Object.freeze({
+      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      requestId: expected,
+      kind: "runnableScript" as const,
+      sessionId: identifier(record.sessionId, "response.sessionId"),
+      revision: boundedInteger(record.revision, "response.revision", 2_147_483_647),
+      code: boundedText(record.code, "response.code", maximumGeneratedCodeBytes, false)
+    });
+  }
   if (kind === "dataExported") {
     const record = exactRecord(value, [
       "transportVersion",
@@ -1469,6 +1504,12 @@ function validateRequest(request: RKernelRequest): void {
       fail("request.payload.side must be input or output.");
     }
     validatePage(payload.page);
+    return;
+  }
+  if (record.kind === "generateRunnableScript") {
+    const payload = exactRecord(record.payload, ["sessionId", "revision"], "R kernel runnable-script payload");
+    identifier(payload.sessionId, "request.payload.sessionId");
+    boundedInteger(payload.revision, "request.payload.revision", 2_147_483_647);
     return;
   }
   if (record.kind === "exportData") {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isOpenWranglerRequest, isRuntimeRequestEnvelope, isTransformStep } from "../shared/protocolValidation";
-import { metadata, requests, valueReference } from "./protocolValidation.fixtures";
+import { metadata, requests, validateTransportSchema, valueReference } from "./protocolValidation.fixtures";
 
 describe("protocol-v4 bounded by-example request validation", () => {
   it("bounds by-example sources, examples, concat programs, depth, and scalar values", () => {
@@ -493,9 +493,25 @@ describe("protocol-v4 bounded by-example request validation", () => {
     },
     { kind: "closeSession", sessionId: 17, revision: 3 },
     { kind: "closeSession", sessionId: "session-1", revision: -1 },
-    { kind: "closeSession", sessionId: "session-1", revision: 3, force: true }
+    { kind: "closeSession", sessionId: "session-1", revision: 3, force: true },
+    { kind: "generateRunnableScript", sessionId: 17, revision: 3 },
+    { kind: "generateRunnableScript", sessionId: "session-1", revision: -1 },
+    { kind: "generateRunnableScript", sessionId: "session-1", revision: 3, force: true }
   ])("rejects malformed boundary input: %j", (request) => {
     expect(isOpenWranglerRequest(request)).toBe(false);
+  });
+
+  it("accepts one bounded runnable-script request and rejects malformed revisions", () => {
+    const request = requests.find((candidate) => candidate.kind === "generateRunnableScript");
+    if (!request || request.kind !== "generateRunnableScript") throw new Error("Expected the runnable-script fixture.");
+    expect(isOpenWranglerRequest(request)).toBe(true);
+    expect(
+      validateTransportSchema({ protocolVersion: 4, requestId: "runnable", priority: "interactive", request })
+    ).toBe(true);
+    for (const revision of [-1, 0.5, "3", null]) {
+      expect(isOpenWranglerRequest({ ...request, revision })).toBe(false);
+    }
+    expect(isOpenWranglerRequest({ ...request, code: "df" })).toBe(false);
   });
 
   it("rejects missing, fractional, negative, zero, and oversized column windows", () => {

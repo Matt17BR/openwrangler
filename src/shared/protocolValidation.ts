@@ -34,7 +34,7 @@ import { isFormulaLiteral } from "./formulaLiteral";
 import { compareExactNumericExtremumCells, isExactNumericExtremumCell } from "./exactNumericExtrema";
 import { isExactNumericSummaryCell, isExactNumericZeroCell } from "./numericSummary";
 import { operationCatalog, type OperationCatalogItem } from "./operationCatalog.generated";
-import { MAX_PYTHON_CUSTOM_CODE_UTF8_BYTES } from "./protocolLimits.generated";
+import { MAX_GENERATED_PYTHON_CODE_UTF8_BYTES, MAX_PYTHON_CUSTOM_CODE_UTF8_BYTES } from "./protocolLimits.generated";
 import {
   MAX_PIVOT_LONGER_COLUMNS,
   MIN_PIVOT_LONGER_COLUMNS,
@@ -267,6 +267,8 @@ export function isOpenWranglerRequest(value: unknown): value is OpenWranglerRequ
         isExportOptions(candidate.options) &&
         (candidate.targetIdentity === undefined || isExportTargetIdentity(candidate.targetIdentity))
       );
+    case "generateRunnableScript":
+      return isSessionRequest(candidate);
     case "closeSession":
       return isSessionRequest(candidate);
     case "cancelRequest":
@@ -363,6 +365,8 @@ export function isOpenWranglerResponse(value: unknown): value is OpenWranglerRes
       return isPlanUpdatedResponse(candidate);
     case "dataExported":
       return isDataExportedResponse(candidate);
+    case "runnableScript":
+      return isRunnableScriptResponse(candidate);
     case "sessionClosed":
       return isSessionClosedResponse(candidate);
     case "cancelled":
@@ -519,6 +523,14 @@ function isDataExportedResponse(candidate: UnknownRecord): boolean {
     isString(candidate.path) &&
     isOneOf(candidate.format, ["csv", "parquet"]) &&
     isDataShape(candidate.shape)
+  );
+}
+
+function isRunnableScriptResponse(candidate: UnknownRecord): boolean {
+  return (
+    isNonNegativeInteger(candidate.revision) &&
+    isString(candidate.code) &&
+    hasAtMostStrictUtf8Bytes(candidate.code, MAX_GENERATED_PYTHON_CODE_UTF8_BYTES)
   );
 }
 

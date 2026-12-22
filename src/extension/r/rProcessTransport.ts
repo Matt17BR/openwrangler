@@ -34,6 +34,7 @@ import {
   type RKernelLookupFileDescription,
   type RKernelPageWindow,
   type RKernelPlanUpdatedResult,
+  type RKernelRunnableScriptResult,
   type RKernelRequest,
   type RKernelResponse,
   type RKernelResponseDecodeContext,
@@ -639,6 +640,19 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
       throw new Error("The R process returned a mismatched lookup-file description.");
     }
     return Object.freeze({ columns: response.columns, rowCount: response.rowCount });
+  }
+
+  async generateRunnableScript(
+    sessionId: string,
+    revision: number,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelRunnableScriptResult> {
+    const response = await this.executeMapped(this.request("generateRunnableScript", { sessionId, revision }), options);
+    if (response.kind === "error") throw new RKernelDiagnosticError(response);
+    if (response.kind !== "runnableScript" || response.sessionId !== sessionId || response.revision !== revision) {
+      throw new Error("The R process returned a mismatched runnable script.");
+    }
+    return Object.freeze({ sessionId, revision, code: response.code });
   }
 
   async exportData(

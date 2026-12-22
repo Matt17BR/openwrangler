@@ -311,6 +311,11 @@ def _dispatch(
             request["options"],
             request["targetIdentity"],
         )
+    if kind == "generateRunnableScript":
+        return manager.generate_runnable_script(
+            request["sessionId"],
+            int(request["revision"]),
+        )
     if kind == "closeSession":
         return manager.close_session(request["sessionId"], int(request["revision"]))
     raise ProtocolError(f"Unsupported request kind: {kind}")

@@ -428,6 +428,27 @@ describe("session response validation", () => {
     ).toBe("runtime acknowledged session other instead of runtime-session");
   });
 
+  it("binds runnable-script success to the exact request revision", () => {
+    const request: SessionBoundRequest = {
+      kind: "generateRunnableScript",
+      sessionId: runtimeSessionId,
+      revision: 4
+    };
+    const response = { kind: "runnableScript" as const, revision: 4, code: "clean_data <- function(df) df\n" };
+    expect(responseMismatch(request, response, runtimeSessionId, schema)).toBeUndefined();
+    expect(responseMismatch(request, { ...response, revision: 5 }, runtimeSessionId, schema)).toBe(
+      "runnable-script revision 5 did not match 4"
+    );
+    expect(
+      responseMismatch(
+        request,
+        { kind: "dataExported", revision: 4, path: "/tmp/out.csv", format: "csv", shape: { rows: 1, columns: 2 } },
+        runtimeSessionId,
+        schema
+      )
+    ).toBe("runtime returned dataExported");
+  });
+
   it("validates the initial page plus strict requested session, backend, mode, and source", () => {
     const request: OpenSessionRequest = {
       kind: "openSession",

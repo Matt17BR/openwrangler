@@ -11,6 +11,7 @@ import {
   isTransformStep
 } from "../shared/protocolValidation";
 import { MAX_VIEW_VALUE_TEXT_CHARACTERS } from "../shared/viewValueLimits";
+import { MAX_GENERATED_PYTHON_CODE_UTF8_BYTES } from "../shared/protocolLimits.generated";
 import {
   capabilities,
   metadata,
@@ -62,6 +63,33 @@ describe("protocol-v4 response validation", () => {
     check({ ...applied, action: "redo" }, false);
     check({ ...applied, action: "redo", viewRequestId: "" }, false);
     for (const action of ["apply", "discard", "undo"]) check({ ...applied, action, viewRequestId: "redo-old" }, false);
+  });
+
+  it("validates bounded runnable script responses without admitting extra fields", () => {
+    const response = responses.find((candidate) => candidate.kind === "runnableScript");
+    if (!response) throw new Error("Expected the canonical runnable-script fixture.");
+    const check = (candidate: unknown, valid: boolean): void => {
+      expect(isOpenWranglerResponse(candidate)).toBe(valid);
+      expect(validateTransportSchema({ protocolVersion: 4, requestId: "wire-runnable", response: candidate })).toBe(
+        valid
+      );
+    };
+    check(response, true);
+    for (const invalid of [
+      { ...response, revision: -1 },
+      { ...response, revision: 1.5 },
+      { ...response, code: null },
+      { ...response, extra: true },
+      { ...response, sessionId: "session-1" }
+    ]) {
+      check(invalid, false);
+    }
+    for (const invalid of [
+      { ...response, code: "x".repeat(MAX_GENERATED_PYTHON_CODE_UTF8_BYTES + 1) },
+      { ...response, code: "\ud800" }
+    ]) {
+      expect(isOpenWranglerResponse(invalid)).toBe(false);
+    }
   });
 
   it.each(responses.map((response) => [response.kind, response] as const))(

@@ -33,6 +33,7 @@ export interface FakeRTransport extends RKernelBridgeTransport {
   redoStep: ReturnType<typeof vi.fn<RKernelBridgeTransport["redoStep"]>>;
   undoStep: ReturnType<typeof vi.fn<RKernelBridgeTransport["undoStep"]>>;
   inspectStep: ReturnType<typeof vi.fn<RKernelBridgeTransport["inspectStep"]>>;
+  generateRunnableScript: ReturnType<typeof vi.fn<RKernelBridgeTransport["generateRunnableScript"]>>;
   close: ReturnType<typeof vi.fn<RKernelBridgeTransport["close"]>>;
   isSessionMapped: ReturnType<typeof vi.fn<RKernelBridgeTransport["isSessionMapped"]>>;
   dispose: ReturnType<typeof vi.fn<RKernelBridgeTransport["dispose"]>>;
@@ -174,6 +175,9 @@ export function fakeRKernelTransport(
     }),
     inspectStep: vi.fn(async () => {
       throw new Error("Unexpected R step inspection.");
+    }),
+    generateRunnableScript: vi.fn(async () => {
+      throw new Error("Unexpected R runnable script generation.");
     }),
     close: vi.fn(async () => undefined),
     isSessionMapped: vi.fn(() => true),

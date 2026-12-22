@@ -61,6 +61,7 @@ REQUEST_FIELDS: dict[str, tuple[str, ...]] = {
     "undoStep": ("sessionId", "revision", "offset", "limit", "columnOffset", "columnLimit"),
     "redoStep": ("sessionId", "revision", "viewRequestId", "offset", "limit", "columnOffset", "columnLimit"),
     "exportData": ("sessionId", "revision", "path", "options"),
+    "generateRunnableScript": ("sessionId", "revision"),
     "closeSession": ("sessionId", "revision"),
     "cancelRequest": ("targetRequestId",),
 }
@@ -149,6 +150,7 @@ REQUEST_ALLOWED_FIELDS: dict[str, set[str]] = {
         "options",
         "targetIdentity",
     },
+    "generateRunnableScript": {"kind", "sessionId", "revision"},
     "closeSession": {"kind", "sessionId", "revision"},
     "cancelRequest": {"kind", "targetRequestId"},
 }

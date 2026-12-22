@@ -10,6 +10,7 @@ import type {
   RKernelLookupFileDescription,
   RKernelPageWindow,
   RKernelPlanUpdatedResult,
+  RKernelRunnableScriptResult,
   RKernelStepInspectionResult,
   RKernelStepPreviewResult,
   RKernelTransformStep,
@@ -91,6 +92,11 @@ export interface RKernelBridgeTransport {
     outputSchema: readonly RColumnSchema[],
     options?: RKernelRequestOptions
   ): Promise<RKernelStepInspectionResult>;
+  generateRunnableScript(
+    sessionId: string,
+    revision: number,
+    options?: RKernelRequestOptions
+  ): Promise<RKernelRunnableScriptResult>;
   exportData?(
     sessionId: string,
     revision: number,

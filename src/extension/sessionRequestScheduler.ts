@@ -302,6 +302,7 @@ function canRunAlongsideBackground(
     request.kind === "getColumnValues" ||
     request.kind === "findCells" ||
     request.kind === "describeLookupFile" ||
+    request.kind === "generateRunnableScript" ||
     (request.kind === "getSummary" && options?.priority === "interactive")
   );
 }
