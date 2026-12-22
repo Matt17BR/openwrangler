@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "vscode";
 import type {
@@ -47,6 +50,8 @@ const fileMocks = vi.hoisted(() => ({
     (options?: { filters?: Record<string, string[]>; canSelectMany?: boolean }) => Promise<unknown>
   >(async () => undefined),
   showQuickPick: vi.fn<(items: readonly unknown[]) => Promise<unknown>>(async (items) => items[0]),
+  readClipboardText: vi.fn<() => Promise<string>>(async () => ""),
+  storageRoot: "",
   activeRecipeTarget: vi.fn<() => unknown>(() => undefined),
   applyRecipeToActiveFile: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => undefined),
   discoverTables: vi.fn<() => Promise<DuckDBTableDiscovery | undefined>>(async () => undefined),
@@ -161,6 +166,11 @@ vi.mock("vscode", () => {
     TabInputCustom,
     FileType: { File: 1, Directory: 2 },
     ViewColumn: { Active: 1 },
+    env: {
+      clipboard: {
+        readText: fileMocks.readClipboardText
+      }
+    },
     commands: {
       executeCommand: fileMocks.executeCommand,
       registerCommand: (id: string, handler: CommandHandler) => {
@@ -279,8 +289,14 @@ describe("file launch command", () => {
     fileMocks.captureSource.mockReset().mockResolvedValue({ available: true, anchors: [] });
     fileMocks.confirmSource.mockReset().mockImplementation(async (source) => source);
     fileMocks.showQuickPick.mockReset().mockImplementation(async (items) => items[0]);
+    fileMocks.readClipboardText.mockReset().mockResolvedValue("");
+    fileMocks.storageRoot = mkdtempSync(join(tmpdir(), "openwrangler-file-open-"));
     fileMocks.activeRecipeTarget.mockReset().mockReturnValue(undefined);
     fileMocks.applyRecipeToActiveFile.mockReset().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    rmSync(fileMocks.storageRoot, { recursive: true, force: true });
   });
 
   it("delegates the change-import-options command to the active configurable panel", async () => {
@@ -2144,6 +2160,99 @@ describe("file launch command", () => {
     expect(fileMocks.workspaceValues.get(RECIPE_STORAGE_KEY)).toEqual({ version: 1, recipes: [first] });
     update.mockRestore();
   });
+
+  it("refuses to open a clipboard table in an untrusted workspace before reading the clipboard", async () => {
+    register();
+    fileMocks.trusted = false;
+
+    await command("openWrangler.openTableFromClipboard")();
+
+    expect(fileMocks.readClipboardText).not.toHaveBeenCalled();
+    expect(fileMocks.showInformationMessage).toHaveBeenCalledWith(
+      "Trust this workspace before opening a table from the clipboard."
+    );
+    expect(fileMocks.createPanel).not.toHaveBeenCalled();
+  });
+
+  it("reports clipboard read and malformed table errors without creating scratch files", async () => {
+    register();
+    fileMocks.readClipboardText.mockRejectedValueOnce(new Error("permission denied"));
+    await command("openWrangler.openTableFromClipboard")();
+    expect(fileMocks.showErrorMessage).toHaveBeenCalledWith("Open Wrangler could not read the clipboard.");
+
+    fileMocks.readClipboardText.mockResolvedValueOnce('name,value\n"unterminated,1');
+    await command("openWrangler.openTableFromClipboard")();
+    expect(fileMocks.showWarningMessage).toHaveBeenCalledWith("Row 2, column 1 has an unterminated quoted field.");
+    expect(fileMocks.createPanel).not.toHaveBeenCalled();
+    expect(existsSync(join(fileMocks.storageRoot, "workspace-temp", "clipboard-tables"))).toBe(false);
+  });
+
+  it.each([
+    {
+      name: "CSV with quoting and line breaks",
+      clipboard: 'name,note\r\nMilan,"a, b""c"""\r\nParis,"line 1\nline 2"\r\n',
+      expectedCsv: 'name,note\nMilan,"a, b""c"""\nParis,"line 1\nline 2"\n'
+    },
+    {
+      name: "TSV with quoted commas",
+      clipboard: 'name\tnote\nMilan\t"a,b"\nParis\tplain\n',
+      expectedCsv: 'name,note\nMilan,"a,b"\nParis,plain\n'
+    }
+  ])("opens $name in a private scratch CSV and removes it on close", async ({ clipboard, expectedCsv }) => {
+    const { context } = register();
+    fileMocks.readClipboardText.mockResolvedValueOnce(clipboard);
+
+    await command("openWrangler.openTableFromClipboard")();
+
+    expect(fileMocks.createPanel).toHaveBeenCalledOnce();
+    const args = fileMocks.createPanel.mock.calls[0]!;
+    const source = args[2] as SessionSource;
+    expect(args[0]).toBe(context);
+    expect(source).toMatchObject({
+      kind: "file",
+      label: "Clipboard Table",
+      importOptions: { delimiter: ",", encoding: "utf-8", quoteChar: '"', hasHeader: true }
+    });
+    expect(source.path).toBeDefined();
+    expect(source.path!).toContain(join(fileMocks.storageRoot, "workspace-temp", "clipboard-tables"));
+    expect(source.path!.endsWith(".csv")).toBe(true);
+    expect(source.uri).toBe(vscode.Uri.file(source.path!).toString());
+    expect(readFileSync(source.path!, "utf8")).toBe(expectedCsv);
+    expect(readdirSync(dirname(source.path!))).toEqual(["clipboard.csv"]);
+    if (process.platform !== "win32") expect(statSync(source.path!).mode & 0o777).toBe(0o600);
+
+    const onDispose = args[7] as () => Promise<void>;
+    expect(onDispose).toBeTypeOf("function");
+    await onDispose();
+
+    expect(existsSync(source.path!)).toBe(false);
+    expect(existsSync(dirname(source.path!))).toBe(false);
+  });
+
+  it("removes the scratch CSV when the editor cannot be created", async () => {
+    register();
+    fileMocks.readClipboardText.mockResolvedValueOnce("city,sales\nMilan,10.5");
+    fileMocks.createPanel.mockImplementationOnce(() => {
+      throw new Error("panel unavailable");
+    });
+
+    await command("openWrangler.openTableFromClipboard")();
+
+    expect(fileMocks.showErrorMessage).toHaveBeenCalledWith("panel unavailable");
+    expect(readdirSync(join(fileMocks.storageRoot, "workspace-temp", "clipboard-tables"))).toEqual([]);
+  });
+
+  it("removes open scratch CSVs when the extension command owner disposes", async () => {
+    const { context } = register();
+    fileMocks.readClipboardText.mockResolvedValueOnce("city\nMilan");
+
+    await command("openWrangler.openTableFromClipboard")();
+
+    const source = fileMocks.createPanel.mock.calls[0]?.[2] as SessionSource;
+    expect(existsSync(source.path!)).toBe(true);
+    for (const subscription of context.subscriptions) subscription.dispose();
+    await vi.waitFor(() => expect(existsSync(source.path!)).toBe(false));
+  });
 });
 
 function recipePlan(): RecipePlan {
@@ -2184,6 +2293,9 @@ function register(createRBridge?: RFileBridgeFactory): {
 } {
   const context = {
     extensionPath: "/tmp/openwrangler",
+    extensionUri: vscode.Uri.file("/tmp/openwrangler"),
+    storageUri: undefined,
+    globalStorageUri: vscode.Uri.file(fileMocks.storageRoot),
     subscriptions: [],
     workspaceState: {
       get: <T>(key: string, fallback?: T): T | undefined =>

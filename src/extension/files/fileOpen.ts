@@ -3,6 +3,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { ColumnSchema, DataBackend, RLibrary, SessionSource } from "../../shared/protocol";
 import { engineLabel } from "../../shared/protocol";
+import { parseClipboardTable } from "../../shared/clipboardTable";
 import {
   createSavedRecipe,
   decodeSavedRecipe,
@@ -25,6 +26,7 @@ import { escapeHtml } from "../escapeHtml";
 import { configuredRLibrary, getSetting } from "../configuration";
 import { formatQuickPickName } from "../quickPickName";
 import { confirmedFileConfiguration } from "./confirmedFileConfigurations";
+import { createClipboardScratchTable } from "./clipboardScratchTable";
 import { CUSTOM_EDITOR_IDS } from "./customEditorIds";
 import { detectImportOptions } from "./importOptions";
 import { deleteStoredRecipe, loadSavedRecipes, saveStoredRecipe } from "../recipes/recipeStore";
@@ -201,13 +203,28 @@ export const registerFileCommands = (
   createRBridge?: RFileBridgeFactory
 ): void => {
   let disposed = false;
+  const scratchCleanups = new Set<() => Promise<void>>();
   const openSource = async (
     source: SessionSource,
     backendPreference: FileDataBackend | "auto",
     isCurrent: () => boolean = () => true,
-    rLibrary?: RLibrary
+    rLibrary?: RLibrary,
+    lifecycle?: {
+      readonly onPanelDispose?: () => void | Promise<void>;
+      readonly cleanup?: () => Promise<void>;
+    }
   ): Promise<void> => {
-    if (!isCurrent()) return;
+    const cleanupOnFailure = async (): Promise<void> => {
+      try {
+        await lifecycle?.cleanup?.();
+      } catch {
+        // A temporary-file cleanup failure must not mask the original open failure.
+      }
+    };
+    if (!isCurrent()) {
+      await cleanupOnFailure();
+      return;
+    }
     const library = rLibrary ?? configuredRLibrary(source.uri ? vscode.Uri.parse(source.uri) : undefined);
     let selected: Awaited<ReturnType<typeof selectFileBridge>> | undefined;
     let handedOff = false;
@@ -220,19 +237,33 @@ export const registerFileCommands = (
       });
       if (!isCurrent()) return;
       if (!selected.isCurrent()) throw new Error("The file runtime selection changed. Open the file again.");
-      OpenWranglerPanel.create(
-        context,
-        selected.bridge,
-        source,
-        selected.backend,
-        backendPreference,
-        undefined,
-        selected.backend === "r" ? library : undefined
-      );
+      if (lifecycle?.onPanelDispose) {
+        OpenWranglerPanel.create(
+          context,
+          selected.bridge,
+          source,
+          selected.backend,
+          backendPreference,
+          undefined,
+          selected.backend === "r" ? library : undefined,
+          lifecycle.onPanelDispose
+        );
+      } else {
+        OpenWranglerPanel.create(
+          context,
+          selected.bridge,
+          source,
+          selected.backend,
+          backendPreference,
+          undefined,
+          selected.backend === "r" ? library : undefined
+        );
+      }
       handedOff = true;
     } catch (error) {
       if (isCurrent()) await vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
     } finally {
+      if (!handedOff) await cleanupOnFailure();
       if (!handedOff && selected && selected.bridge !== bridge) selected.bridge.onIdle?.();
     }
   };
@@ -248,6 +279,10 @@ export const registerFileCommands = (
     dispose: () => {
       disposed = true;
       for (const attempt of databaseOpens) attempt.cancel();
+      for (const cleanup of scratchCleanups) {
+        scratchCleanups.delete(cleanup);
+        void cleanup();
+      }
     }
   });
   context.subscriptions.push(
@@ -803,6 +838,56 @@ export const registerFileCommands = (
         undefined,
         library
       );
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("openWrangler.openTableFromClipboard", async () => {
+      if (disposed) return;
+      if (!vscode.workspace.isTrusted) {
+        await vscode.window.showInformationMessage("Trust this workspace before opening a table from the clipboard.");
+        return;
+      }
+      let clipboardText: string;
+      try {
+        clipboardText = await vscode.env.clipboard.readText();
+      } catch {
+        if (!disposed) await vscode.window.showErrorMessage("Open Wrangler could not read the clipboard.");
+        return;
+      }
+      if (disposed) return;
+      const parsed = parseClipboardTable(clipboardText);
+      if (!parsed.ok) {
+        await vscode.window.showWarningMessage(parsed.reason);
+        return;
+      }
+      let scratch: Awaited<ReturnType<typeof createClipboardScratchTable>>;
+      try {
+        scratch = await createClipboardScratchTable(context, parsed.table.rows);
+      } catch (error) {
+        if (!disposed) {
+          await vscode.window.showErrorMessage(
+            `Open Wrangler could not create a temporary clipboard table: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+        return;
+      }
+      if (disposed) {
+        await scratch.cleanup();
+        return;
+      }
+      const cleanup = (): Promise<void> => {
+        scratchCleanups.delete(cleanup);
+        return scratch.cleanup();
+      };
+      scratchCleanups.add(cleanup);
+      const library = configuredRLibrary(vscode.Uri.file(scratch.source.path ?? scratch.filePath));
+      await openSource(scratch.source, getConfiguredBackend(), () => !disposed, library, {
+        onPanelDispose: cleanup,
+        cleanup
+      });
     })
   );
 };

@@ -182,6 +182,16 @@ describe("operation command contributions", () => {
     }
   });
 
+  it("contributes the clipboard table command for the workspace palette", () => {
+    expect(manifest.contributes?.commands).toContainEqual({
+      command: "openWrangler.openTableFromClipboard",
+      title: "Open Wrangler: Open Table from Clipboard"
+    });
+    expect(manifest.contributes?.menus?.commandPalette).not.toContainEqual(
+      expect.objectContaining({ command: "openWrangler.openTableFromClipboard", when: "false" })
+    );
+  });
+
   it("hides step edit and delete actions while plan changes are unavailable", () => {
     expect(manifest.contributes?.menus?.["view/item/context"]).toContainEqual({
       command: "openWrangler.editLatestStep",

@@ -2002,6 +2002,135 @@ describe("DataGrid clipboard interactions", () => {
     expect(writeText).not.toHaveBeenCalled();
     expect(screen.queryByText(/stale-secret/u)).toBeNull();
   });
+
+  it("copies the selected rectangle as Markdown, JSON, CSV, R tribble, and Python dict from the Copy as menu", async () => {
+    renderGrid();
+    const milan = screen.getByRole("cell", { name: "Milan" });
+    const emptySales = screen.getByRole("cell", { name: "Null value" });
+    pointerDrag(milan, emptySales, 88);
+
+    const expected = [
+      [
+        "Copy as Markdown Table",
+        "markdown",
+        "Markdown table",
+        ["| city | sales |", "| --- | --- |", "| Milan | 10.5 |", "| Paris |  |"].join("\n")
+      ],
+      [
+        "Copy as JSON",
+        "json",
+        "JSON",
+        [
+          "[",
+          "  {",
+          '    "city": "Milan",',
+          '    "sales": 10.5',
+          "  },",
+          "  {",
+          '    "city": "Paris",',
+          '    "sales": null',
+          "  }",
+          "]"
+        ].join("\n")
+      ],
+      ["Copy as CSV", "csv", "CSV", ["city,sales", "Milan,10.5", "Paris,"].join("\n")],
+      [
+        "Copy as R tribble()",
+        "rTribble",
+        "R tribble()",
+        ["tribble(", "  ~city, ~sales,", '  "Milan", 10.5,', '  "Paris", NA_real_', ")"].join("\n")
+      ],
+      [
+        "Copy as Python dict",
+        "pythonDict",
+        "Python dict",
+        ["{", '    "city": ["Milan", "Paris"],', '    "sales": [10.5, None],', "}"].join("\n")
+      ]
+    ] as const;
+
+    for (const [label, mode, announcementLabel, text] of expected) {
+      writeText.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Copy as" }));
+      const menu = await screen.findByRole("menu", { name: "Copy as" });
+      expect(
+        within(menu)
+          .getAllByRole("menuitem")
+          .map((item) => item.textContent)
+      ).toEqual([
+        "Copy as Markdown Table",
+        "Copy as JSON",
+        "Copy as CSV",
+        "Copy as R tribble()",
+        "Copy as Python dict"
+      ]);
+      fireEvent.click(within(menu).getByRole("menuitem", { name: label }));
+
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(text));
+      const status = screen.getByRole("status", { name: "Clipboard copy result" });
+      expect(status).toHaveTextContent(`Copied 2 by 2 cells as ${announcementLabel}.`);
+      expect(status).toHaveAttribute("data-grid-clipboard-visible-notice", "true");
+      expect(status).toHaveAttribute("data-grid-clipboard-settlement-mode", mode);
+      expect(screen.queryByRole("menu", { name: "Copy as" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Copy as" })).toHaveFocus();
+    }
+  });
+
+  it("offers formatted copies in the range context menu and disables them for a whole column", async () => {
+    renderGrid();
+    const milan = screen.getByRole("cell", { name: "Milan" });
+    const emptySales = screen.getByRole("cell", { name: "Null value" });
+    pointerDrag(milan, emptySales, 89);
+    openClipboardMenu(milan, 90);
+
+    const menu = screen.getByRole("menu", { name: "Cell and range actions for city" });
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent)
+    ).toEqual([
+      "Keep only this value",
+      "Exclude this value",
+      "Copy selection",
+      "Copy as Markdown Table",
+      "Copy as JSON",
+      "Copy as CSV",
+      "Copy as R tribble()",
+      "Copy as Python dict"
+    ]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy as CSV" }));
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("city,sales\nMilan,10.5\nParis,"));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(document.activeElement).toBe(emptySales);
+    expect(screen.getByRole("status", { name: "Clipboard copy result" })).toHaveTextContent(
+      "Copied 2 by 2 cells as CSV."
+    );
+
+    fireEvent.click(screen.getByRole("columnheader", { name: "city" }));
+    const copyAs = screen.getByRole("button", { name: "Copy as" });
+    expect(copyAs).toBeDisabled();
+    expect(copyAs).toHaveAttribute("title", "A whole column is selected. Select cells to copy a formatted table.");
+  });
+
+  it("supports keyboard navigation and Escape in the Copy as menu", async () => {
+    renderGrid();
+    const copyAs = screen.getByRole("button", { name: "Copy as" });
+    fireEvent.click(copyAs);
+    const menu = await screen.findByRole("menu", { name: "Copy as" });
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+
+    fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
+    expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(items[1]!, { key: "End" });
+    expect(items[4]).toHaveFocus();
+    fireEvent.keyDown(items[4]!, { key: "ArrowDown" });
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0]!, { key: "Escape" });
+
+    expect(screen.queryByRole("menu", { name: "Copy as" })).toBeNull();
+    expect(copyAs).toHaveFocus();
+  });
 });
 
 interface PostedColumnRequest {

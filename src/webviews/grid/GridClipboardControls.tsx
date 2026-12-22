@@ -13,15 +13,26 @@ import {
   type GridClipboardResult,
   type GridClipboardSelection
 } from "./gridClipboard";
+import {
+  buildFormattedGridClipboard,
+  formattedClipboardCopyAnnouncement,
+  formattedGridClipboardCopyReason,
+  gridClipboardFormatLabel,
+  type GridClipboardFormat
+} from "./gridClipboardFormats";
+import { GridCopyAsMenu } from "./GridCopyAsMenu";
 import { useWholeColumnClipboard } from "./useWholeColumnClipboard";
 import type { WholeColumnClipboardAction } from "./useWholeColumnClipboard";
 
 export interface GridClipboardController {
   columnCopyAction(column: ColumnSchema): WholeColumnClipboardAction;
   announcement: string;
+  announcementVisible: boolean;
   copySettlementReceipt: GridClipboardSettlementReceipt;
   copy(mode: GridClipboardMode, ownsResult?: () => boolean): Promise<boolean>;
   copyColumn(columnOrOwnsResult?: ColumnSchema | (() => boolean)): Promise<boolean>;
+  copyFormatted(format: GridClipboardFormat, ownsResult?: () => boolean): Promise<boolean>;
+  formattedCopyReason: string | undefined;
   /** The selected column header, or else the focused cell's column. */
   focusedColumn: ColumnSchema | undefined;
   focusCell(coordinate: GridCellCoordinate): void;
@@ -38,7 +49,7 @@ export interface GridClipboardController {
 
 export interface GridClipboardSettlementReceipt {
   id: number;
-  mode: GridClipboardMode | "none";
+  mode: GridClipboardMode | GridClipboardFormat | "none";
   status: "idle" | "pending" | "success" | "failure";
 }
 
@@ -77,6 +88,7 @@ export function useGridClipboard({
 }): GridClipboardController {
   const [selection, setSelection] = useState(() => collapsedGridClipboardSelection(contextId, initialCoordinate));
   const [announcement, setAnnouncement] = useState("");
+  const [announcementVisible, setAnnouncementVisible] = useState(false);
   const [copySettlementReceipt, setCopySettlementReceipt] = useState<GridClipboardSettlementReceipt>({
     id: 0,
     mode: "none",
@@ -94,6 +106,7 @@ export function useGridClipboard({
       copyActionGenerationRef.current += 1;
       expectedResultRefreshRef.current = expectedResultRefresh;
       setAnnouncement("");
+      setAnnouncementVisible(false);
       setCopySettlementReceipt((current) =>
         current.status === "idle" ? current : { id: current.id, mode: "none", status: "idle" }
       );
@@ -152,6 +165,7 @@ export function useGridClipboard({
       resetWholeColumn();
       setSelection(nextSelection);
       setAnnouncement("");
+      setAnnouncementVisible(false);
     },
     [invalidateSelectionOwner, page, resetWholeColumn, schema]
   );
@@ -165,6 +179,7 @@ export function useGridClipboard({
           : collapsedGridClipboardSelection(contextId, coordinate)
       );
       setAnnouncement("");
+      setAnnouncementVisible(false);
     },
     [contextId, invalidateSelectionOwner, resetWholeColumn]
   );
@@ -188,6 +203,7 @@ export function useGridClipboard({
           : collapsedGridClipboardSelection(contextId, coordinate)
       );
       setAnnouncement("");
+      setAnnouncementVisible(false);
     },
     [contextId, invalidateSelectionOwner, resetWholeColumn, selection, wholeColumn.selectedColumnId]
   );
@@ -195,7 +211,10 @@ export function useGridClipboard({
     async (mode: GridClipboardMode, additionalOwnership?: () => boolean): Promise<boolean> => {
       const clipboardWrite = tryAcquireGridClipboardWrite();
       if (!clipboardWrite) {
-        if (mountedRef.current) setAnnouncement("Wait for the current clipboard copy to finish.");
+        if (mountedRef.current) {
+          setAnnouncement("Wait for the current clipboard copy to finish.");
+          setAnnouncementVisible(false);
+        }
         return false;
       }
       try {
@@ -215,6 +234,7 @@ export function useGridClipboard({
           if (ownsResult()) {
             setCopySettlementReceipt((current) => ({ id: current.id, mode: "none", status: "idle" }));
             setAnnouncement(result.reason);
+            setAnnouncementVisible(false);
           }
           return ownsResult();
         }
@@ -225,9 +245,13 @@ export function useGridClipboard({
           setAnnouncement(
             mode === "cell" ? "Copying cell." : mode === "row" ? "Copying row." : "Copying selected cells."
           );
+          setAnnouncementVisible(false);
         });
         const clearSettlementReceipt = (): void => {
-          if (copyActionGenerationRef.current === actionGeneration) setAnnouncement("");
+          if (copyActionGenerationRef.current === actionGeneration) {
+            setAnnouncement("");
+            setAnnouncementVisible(false);
+          }
           setCopySettlementReceipt((current) =>
             current.id === settlementReceiptId ? { id: current.id, mode: "none", status: "idle" } : current
           );
@@ -250,11 +274,13 @@ export function useGridClipboard({
                 ? `Copied ${result.payload.completeRow ? "row" : "loaded row columns"}${result.payload.includesRowLabel ? " with its row label" : ""}.`
                 : `Copied ${result.payload.rowCount.toLocaleString()} by ${result.payload.columnCount.toLocaleString()} cell range.`
           );
+          setAnnouncementVisible(false);
           return true;
         } catch {
           if (ownsResult()) {
             setCopySettlementReceipt({ id: settlementReceiptId, mode, status: "failure" });
             setAnnouncement("Could not write to the clipboard. Check this editor's clipboard permissions.");
+            setAnnouncementVisible(false);
             return true;
           }
           clearSettlementReceipt();
@@ -266,14 +292,106 @@ export function useGridClipboard({
     },
     [results]
   );
+  const copyFormatted = useCallback(
+    async (format: GridClipboardFormat, additionalOwnership?: () => boolean): Promise<boolean> => {
+      if (wholeColumn.selectedColumnId) {
+        if (mountedRef.current) {
+          setAnnouncement("A whole column is selected. Select cells to copy a formatted table.");
+          setAnnouncementVisible(true);
+        }
+        return false;
+      }
+      const clipboardWrite = tryAcquireGridClipboardWrite();
+      if (!clipboardWrite) {
+        if (mountedRef.current) {
+          setAnnouncement("Wait for the current clipboard copy to finish.");
+          setAnnouncementVisible(true);
+        }
+        return false;
+      }
+      try {
+        const result = buildFormattedGridClipboard({ format, selection, contextId, schema, page });
+        const actionGeneration = ++copyActionGenerationRef.current;
+        const actionContextId = contextIdRef.current;
+        const expectedResults = resultsRef.current;
+        const ownsAction = (): boolean =>
+          mountedRef.current &&
+          copyActionGenerationRef.current === actionGeneration &&
+          contextIdRef.current === actionContextId &&
+          resultsRef.current === expectedResults;
+        const ownsResult = (): boolean => {
+          if (!ownsAction() || !(additionalOwnership?.() ?? true)) return false;
+          return ownsAction();
+        };
+        if (!result.ok) {
+          if (ownsResult()) {
+            setCopySettlementReceipt((current) => ({ id: current.id, mode: "none", status: "idle" }));
+            setAnnouncement(result.reason);
+            setAnnouncementVisible(true);
+          }
+          return ownsResult();
+        }
+        if (!ownsResult()) return false;
+        const settlementReceiptId = nextGridClipboardSettlementReceipt();
+        flushSync(() => {
+          setCopySettlementReceipt({ id: settlementReceiptId, mode: format, status: "pending" });
+          setAnnouncement(`Copying as ${gridClipboardFormatLabel(format)}.`);
+          setAnnouncementVisible(true);
+        });
+        const clearSettlementReceipt = (): void => {
+          if (copyActionGenerationRef.current === actionGeneration) {
+            setAnnouncement("");
+            setAnnouncementVisible(false);
+          }
+          setCopySettlementReceipt((current) =>
+            current.id === settlementReceiptId ? { id: current.id, mode: "none", status: "idle" } : current
+          );
+        };
+        if (!ownsResult()) {
+          clearSettlementReceipt();
+          return false;
+        }
+        try {
+          await clipboardWrite.write(result.payload.text, ownsResult);
+          if (!ownsResult()) {
+            clearSettlementReceipt();
+            return false;
+          }
+          setCopySettlementReceipt({ id: settlementReceiptId, mode: format, status: "success" });
+          setAnnouncement(formattedClipboardCopyAnnouncement(result.payload));
+          setAnnouncementVisible(true);
+          return true;
+        } catch {
+          if (ownsResult()) {
+            setCopySettlementReceipt({ id: settlementReceiptId, mode: format, status: "failure" });
+            setAnnouncement("Could not write to the clipboard. Check this editor's clipboard permissions.");
+            setAnnouncementVisible(true);
+            return true;
+          }
+          clearSettlementReceipt();
+          return false;
+        }
+      } finally {
+        clipboardWrite.release();
+      }
+    },
+    [contextId, page, schema, selection, wholeColumn.selectedColumnId]
+  );
   const selectColumn = useCallback(
     (column: ColumnSchema): void => {
       invalidateSelectionOwner();
       setAnnouncement("");
+      setAnnouncementVisible(false);
       selectWholeColumn(column);
     },
     [invalidateSelectionOwner, selectWholeColumn]
   );
+  const formattedCopyReason = useMemo(() => {
+    if (wholeColumn.selectedColumnId) {
+      return "A whole column is selected. Select cells to copy a formatted table.";
+    }
+    return formattedGridClipboardCopyReason({ selection, contextId, schema, page });
+  }, [contextId, page, schema, selection, wholeColumn.selectedColumnId]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -292,11 +410,14 @@ export function useGridClipboard({
   return {
     columnCopyAction: wholeColumn.actionForColumn,
     announcement: wholeColumn.selectedColumnId ? wholeColumn.announcement : announcement,
+    announcementVisible: !wholeColumn.selectedColumnId && announcementVisible,
     copy,
     copyColumn: wholeColumn.copy,
+    copyFormatted,
     copySettlementReceipt,
     focusedColumn,
     focusCell,
+    formattedCopyReason,
     getSelectionGeneration: () => selectionGenerationRef.current,
     isColumnSelected: wholeColumn.isColumnSelected,
     isRangeSelected: (coordinate) =>
@@ -366,17 +487,23 @@ export function GridClipboardControls({ controller }: { controller: GridClipboar
         <span className="codicon codicon-copy" aria-hidden="true" />
         <span className="gridClipboardButtonLabel">{columnLabel}</span>
       </button>
+      <GridCopyAsMenu
+        disabledReason={controller.formattedCopyReason}
+        onCopy={(format) => void controller.copyFormatted(format)}
+      />
       <span
-        className="gridClipboardAnnouncement"
+        className={`gridClipboardAnnouncement${controller.announcementVisible ? " gridClipboardAnnouncementVisible" : ""}`}
         role="status"
         aria-label="Clipboard copy result"
         aria-live="polite"
         aria-atomic="true"
         aria-busy={controller.copySettlementReceipt.status === "pending"}
+        title={controller.announcementVisible ? controller.announcement : undefined}
         data-grid-clipboard-settlement-receipt="true"
         data-grid-clipboard-settlement-id={controller.copySettlementReceipt.id}
         data-grid-clipboard-settlement-mode={controller.copySettlementReceipt.mode}
         data-grid-clipboard-settlement-status={controller.copySettlementReceipt.status}
+        data-grid-clipboard-visible-notice={controller.announcementVisible ? "true" : undefined}
       >
         {controller.announcement}
       </span>

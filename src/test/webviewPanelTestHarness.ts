@@ -378,6 +378,7 @@ export function createPanelHarness(
     backendPreference?: DataBackend | "auto";
     initialMode?: SessionMode;
     rLibrary?: RLibrary;
+    onDispose?: () => void | Promise<void>;
     postMessage?: (message: unknown) => Promise<boolean>;
   }
 ): {
@@ -485,7 +486,8 @@ export function createPanelHarness(
         backend,
         backendPreference,
         options?.initialMode,
-        options?.rLibrary
+        options?.rLibrary,
+        options?.onDispose
       );
     } finally {
       if (descriptor) Object.defineProperty(window, "createWebviewPanel", descriptor);
@@ -501,7 +503,8 @@ export function createPanelHarness(
       false,
       backendPreference,
       options?.initialMode,
-      options?.rLibrary
+      options?.rLibrary,
+      options?.onDispose
     );
   }
   const harness = {

@@ -381,6 +381,11 @@
   padding: 2px 6px;
 }
 
+.gridClipboardButton:not(:disabled, [aria-disabled="true"]):hover {
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-foreground);
+}
+
 .gridClipboardAnnouncement,
 .findStatusLocation {
   border: 0;
@@ -392,6 +397,55 @@
   position: absolute;
   white-space: nowrap;
   width: 1px;
+}
+
+.gridClipboardAnnouncementVisible {
+  clip-path: none;
+  flex: 0 1 auto;
+  height: auto;
+  margin: 0;
+  max-width: 280px;
+  overflow: hidden;
+  padding: 0 4px;
+  position: static;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: auto;
+}
+
+.gridCopyAs {
+  display: inline-flex;
+  flex: 0 0 auto;
+  position: relative;
+}
+
+.gridCopyAsMenu {
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
+  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border));
+  box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.25));
+  display: grid;
+  min-width: 210px;
+  padding: 4px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 2px);
+  white-space: nowrap;
+  z-index: 30;
+}
+
+.gridCopyAsMenu button {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  padding: 5px 8px;
+  text-align: left;
+}
+
+.gridCopyAsMenu button:not(:disabled):hover,
+.gridCopyAsMenu button:not(:disabled):focus-visible {
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-menu-selectionForeground, var(--vscode-foreground));
 }
 
 .headerProfilesButton {

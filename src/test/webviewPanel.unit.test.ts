@@ -3102,4 +3102,24 @@ describe("OpenWranglerPanel retained view state", () => {
     expect(promptImportOptions).toHaveBeenCalled();
     expect(reconfigureFileSession).toHaveBeenCalledOnce();
   });
+
+  it("runs disposal cleanup after the session close settles and only once", async () => {
+    const close = deferred<OpenWranglerResponse>();
+    const request = vi.fn(async (message: OpenWranglerRequest): Promise<OpenWranglerResponse> => {
+      if (message.kind === "closeSession") return close.promise;
+      return openedResponse;
+    });
+    const onDispose = vi.fn();
+    const harness = createPanelHarness({ request }, { delegateOpen: true, openResponse: openedResponse, onDispose });
+    await harness.open();
+
+    harness.dispose();
+
+    expect(onDispose).not.toHaveBeenCalled();
+    close.resolve({ kind: "sessionClosed", sessionId: "session" });
+    await vi.waitFor(() => expect(onDispose).toHaveBeenCalledOnce());
+    harness.dispose();
+    await Promise.resolve();
+    expect(onDispose).toHaveBeenCalledOnce();
+  });
 });

@@ -71,12 +71,21 @@ The clipboard holds up to 100,000 cells or 4 MiB. A longer column copies its lea
 **Copy first N values**, its tooltip gives the column's total, and the result says how many values were copied. A
 column with more than 99,999 rows, or an unknown row count, is read only when you copy it.
 
+The **Copy as** menu beside the copy buttons formats the selected cell or range as a Markdown table, JSON, CSV, an R
+`tribble()`, or a Python dict. The same formats appear in the cell and range context menu when a range is selected;
+whole-column selections use **Copy column** instead. Formatted copy is limited to 500 rows, 50 columns, 10,000 cells,
+and the shared 4 MiB clipboard limit. A larger selection copies the leading complete rows and columns that fit, then
+shows a visible truncation notice and announces the copied and selected counts. The menu keeps focus inside its menu
+items: `Arrow Up` and `Arrow Down` move through formats, `Home` and `End` jump to the first and last format, and
+`Escape` closes the menu and returns focus to **Copy as**.
+
 PySpark traversal remains contiguous even after the total becomes exact. In that backend, `Ctrl/Cmd+End` advances
 only to the next permitted block instead of skipping directly to the final row.
 
 The cell filter menu focuses its first enabled action, or the menu itself when no action is available. `Arrow Up` and
 `Arrow Down` move through enabled actions and wrap at the ends. `Home` and `End` move to the first and last action.
-`Escape` closes the menu and returns focus to the cell.
+`Escape` closes the menu and returns focus to the cell. Range selections also offer the formatted copy actions in the
+menu.
 
 Column headers are separate Tab stops. `Enter` or `Space` selects a focused header. Header menus contain the filter,
 sort, **Pin left** or **Unpin**, **Move left**, and **Move right** actions available for that column. Press
