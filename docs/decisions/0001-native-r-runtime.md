@@ -28,8 +28,8 @@ Support four execution paths with distinct owners:
   and Quarto use the same process for supported R cells, without attaching to or replacing their render processes.
 - A local file session owns a private `Rscript` process bound to the exact file, format, import options and executable.
   It shares the managed process transport with documents but has no source-code document or live variable to execute.
-  Windows file sessions use an owned Job Object to contain R and descendants; document execution remains Linux/macOS.
-  The bundled supervisor also owns the existing Windows acceptance processes, so containment has one implementation.
+  Windows file sessions use a private process whose stdin closes for clean shutdown, with `taskkill /T /F` fallback
+  cleanup for descendants; document execution remains Linux/macOS.
 
 Failed local file opens may repair packages through separate owned VS Code terminals after explicit confirmation.
 They retain the captured Rscript environment, wait for the failed runtime's cleanup and reopen the file in a fresh

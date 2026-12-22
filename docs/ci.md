@@ -19,8 +19,7 @@ Branch protection requires CodeQL and five fast PR checks:
 - **Packaged VS Code smoke** builds and verifies one VSIX on Ubuntu 24.04, then opens those exact bytes with the
   `platform-smoke` and `daily-core` selector in minimum VS Code (1.106.0) and current stable VS Code.
 - **Windows filesystem and process contracts** runs fast headless Windows contracts: export paths, DuckDB local-drive
-  reads, pickle job supervision, dependency guard ACLs, process shutdown, R private artifact cleanup and Windows job
-  supervisor ownership.
+  reads, pickle job supervision, dependency guard ACLs, process shutdown, and R private artifact cleanup.
 
 ### Scoping pull request checks
 
@@ -34,7 +33,7 @@ mismatched merge commit fails closed and runs every check.
 - **Webviews, component tests and non-runtime scripts** (`src/webviews/**`, `src/test/*.component.test.tsx`,
   non-Python/R `scripts/**`): skips Python, R and Windows.
 - **Python** (`python/**`): skips R, and skips Windows contracts unless Windows-tested Python modules change.
-- **R** (`r/**`): skips Python, and skips Windows contracts unless Windows supervisor or artifact files change.
+- **R** (`r/**`): skips Python, and skips Windows contracts unless Windows process or private artifact files change.
 - **Extension host** (`src/extension/**`): runs Windows contracts and triggers Python checks when Python host files
   change.
 - **Shared contracts and fixtures** (`src/shared/**`, `fixtures/**`): runs Python, R and Windows checks.

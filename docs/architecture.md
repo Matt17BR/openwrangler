@@ -8,7 +8,7 @@ Open Wrangler is a VS Code extension that pairs a TypeScript host and React webv
 | ---------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Extension host   | `src/extension/`               | VS Code commands, custom editors, notebook/terminal discovery, session coordination, runtime process lifecycle, exports, and Workspace Trust checks. |
 | Shared protocol  | `src/shared/`                  | Versioned v4 schema types (`protocol/openwrangler.v4.schema.json`), validation, filter/operation models, and view-state encoding.                    |
-| Webviews         | `src/webviews/`                | Virtual grid, column profiles, filters, operation builder, code preview, and notebook output renderer. No Node APIs.                                 |
+| Webviews         | `src/webviews/`                | Virtual grid, column profiles, filters, operation builder, and notebook output renderer. No Node APIs.                                               |
 | Python runtime   | `python/openwrangler_runtime/` | Standalone JSONL server, session state, engine-native dataframe execution, profiling, readable code generation, and export writers.                  |
 | Native R runtime | `r/openwrangler_runtime/`      | Native R frame contract, process/kernel/interactive agents, cleaning operations, readable R code generation, and exports.                            |
 
@@ -48,6 +48,7 @@ Every backend executes natively in its own engine:
 - Each step binds its target column's native type privately (never persisted to saved steps) and maps it to broad type families so scripts emit only the code those families require.
 - Scripts omit upfront defensive schema/type preambles so the output stays short, idiomatic, and directly editable across compatible column types. In DuckDB, `validate_result` runs only when a step emits a deferred SQL `error(...)` check.
 - Helpers are emitted only when needed, with plain names and short docstrings, guarded by size and parity contract tests (`fixtures/generated-code-plans.json`).
+- The host presents generated code in a native read-only `openwrangler-code:` document tab, so syntax highlighting, find, themes, and copy behavior use the editor's own text controls.
 
 ### Pandas
 
