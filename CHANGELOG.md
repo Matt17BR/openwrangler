@@ -4,6 +4,18 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ## [Unreleased]
 
+### Changed
+
+- **Generated code preview** now opens in a native read-only VS Code tab with syntax highlighting, theme and font settings, find, and standard editor actions. The embedded preview panel and its CodeMirror dependencies were removed.
+- Packaged extension size dropped to about 1.5 MB by compressing the VSIX, bundling `js-yaml`, pruning auto-derived activation events, and removing duplicate protocol validation from the webview bundle.
+- R CSV and TSV imports use native `utils::read.table` readers instead of a custom regex parser, preserving encoding, quoting, and multiline field handling. R test, release, and contract environments now install packages from a dated Posit Package Manager snapshot instead of custom Node lockfiles.
+- Windows R file sessions and packaged acceptance launch `Rscript` directly, closing stdin for clean shutdown and using `taskkill /T /F` as a fallback for descendants instead of loading a PowerShell/C# process supervisor.
+- Browser acceptance and accessibility checks now run through one standalone Playwright harness that generates its own fixtures. The screenshot-coupled acceptance scripts and the unused installed-performance harness were removed.
+
+### Fixed
+
+- R kernel schemas and step validation share the protocol types again after the shadow TypeScript schema engine and transform logic were removed.
+
 ## [2.8.0] - 2026-12-22
 
 ### Added

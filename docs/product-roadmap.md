@@ -3,7 +3,49 @@
 [Feature parity](feature-parity.md) describes what works today and its limits. [Changelog](../CHANGELOG.md)
 records delivered changes. This page records release priorities and proposals that need further review.
 
-## Release priorities
+## Current priorities
+
+Open Wrangler 2.8.0 shipped the redesigned workbench ([issue #1830](https://github.com/Matt17BR/openwrangler/issues/1830),
+[PR #1859](https://github.com/Matt17BR/openwrangler/pull/1859)) with the collapsible Schema Rail, inline completeness
+bars, fitted density curves, resizable categorical profiles, inline numeric value bars, the Column profiles inspector,
+and the Floating Draft Action Dock.
+
+After 2.8.0, [issue #1877](https://github.com/Matt17BR/openwrangler/issues/1877) completed ten simplification tracks
+across PRs [#1878](https://github.com/Matt17BR/openwrangler/pull/1878) to
+[#1891](https://github.com/Matt17BR/openwrangler/pull/1891). The tracker and the earlier
+[simplification tracker #1829](https://github.com/Matt17BR/openwrangler/issues/1829) are closed. The work compressed the
+packaged VSIX, moved generated code preview to a native read-only editor tab, replaced the embedded CodeMirror panel,
+adopted native R file readers and Posit Package Manager snapshots, removed the Windows PowerShell process supervisor,
+simplified packaging and release verification, and replaced screenshot-coupled browser acceptance scripts with one
+standalone Playwright harness. The [Jupyter Variables issue #1498](https://github.com/Matt17BR/openwrangler/issues/1498)
+closed when released-Jupyter acceptance stopped driving Jupyter's own Variables webview
+([PR #1654](https://github.com/Matt17BR/openwrangler/pull/1654)). The
+[troubleshooting guide](troubleshooting.md#jupyter-variables-or-previews-do-not-appear) records the alternative entry
+points when that pane stays blank.
+
+The [completed milestone](https://github.com/Matt17BR/openwrangler/milestone/16) records the delivered 2.6 scope. The
+[public media and performance refresh](https://github.com/Matt17BR/openwrangler/issues/1554) delivered reviewed
+screenshots and comparison results. The [large R file responsiveness corrections](https://github.com/Matt17BR/openwrangler/issues/1616)
+are verified and merged. The [R viewing-performance investigation](https://github.com/Matt17BR/openwrangler/issues/1622)
+shipped in [Open Wrangler 2.7.0](https://github.com/Matt17BR/openwrangler/releases/tag/v2.7.0) alongside
+**Look up columns**, **Go to row**, **Find**, and **Replace**, DuckDB relation editing, and cross-engine performance
+improvements.
+
+The next work focuses on authoring and multi-file workflows:
+
+- Make **Transform by Example** a visual authoring surface with an example table and a plain-language rule summary.
+- Export a complete runnable Python or R script for file sessions, in addition to the reusable cleaning function.
+- Save confirmed cleaning plans as workspace recipes and apply them to new files.
+- Extend formula authoring to chained arithmetic while keeping generated code readable across every engine.
+- Add vertical append and keyed inner or left joins against a second CSV, TSV, Parquet, or JSON Lines file. The
+  closed [issue #1388](https://github.com/Matt17BR/openwrangler/issues/1388) selected Lookup Columns as the first
+  two-input workflow; append and join extend that surface with explicit schema, row-growth, and safety rules.
+
+Deferred work includes unifying the remaining R transport wire version, further trimming packaged end-to-end test
+surfaces, and support for right or full joins. Each deferred item needs a concrete workflow and evidence before it
+enters a release milestone.
+
+## Earlier releases
 
 [Open Wrangler 2.5.0](https://github.com/Matt17BR/openwrangler/milestone/15) delivered
 [stable R notebook support](https://github.com/Matt17BR/openwrangler/issues/1381) for the
@@ -19,8 +61,6 @@ in Pandas, Polars, DuckDB and native R.
 R profiles now provide [exact numeric histograms and low-cardinality categorical counts](https://github.com/Matt17BR/openwrangler/issues/1553)
 beyond 100,000 rows, plus [exact numeric distinct counts through 10,000 distinct values](https://github.com/Matt17BR/openwrangler/issues/1558).
 The [native R support guide](feature-parity.md#native-r-support) records remaining sampling and cardinality limits.
-The [Jupyter Variables failure](https://github.com/Matt17BR/openwrangler/issues/1498) remains open under the
-[documented support limitation](feature-parity.md#sessions-and-generated-code).
 
 The [native R file options, plan reuse and Windows execution](https://github.com/Matt17BR/openwrangler/pull/1571)
 and [bounded R List and Struct workflow](https://github.com/Matt17BR/openwrangler/pull/1572) shipped in 2.6.
@@ -28,22 +68,11 @@ Local R file support remains Preview. The [completed milestone](https://github.c
 records the delivered scope.
 
 [R cleaning library selection](https://github.com/Matt17BR/openwrangler/issues/1583) is available in 2.6:
-base R, dplyr, data.table and collapse drive built-in cleaning and matching generated code.
-
-The [public media and performance refresh](https://github.com/Matt17BR/openwrangler/issues/1554) delivered reviewed
-screenshots and comparison results. The
-[large R file responsiveness corrections](https://github.com/Matt17BR/openwrangler/issues/1616) are verified and merged.
-The final file and R measurements are recorded in the [latest comparison](#released-product-comparison);
-the later corrections do not change the displayed public screenshot states.
-The [operation support guide](feature-parity.md#cleaning-operations) records the engine-specific scope of
+base R, dplyr, data.table and collapse drive built-in cleaning and matching generated code. The
+[operation support guide](feature-parity.md#cleaning-operations) records the engine-specific scope of
 Explode List and Extract Struct Fields.
 
-The [R viewing-performance investigation](https://github.com/Matt17BR/openwrangler/issues/1622) shipped in
-[Open Wrangler 2.7.0](https://github.com/Matt17BR/openwrangler/releases/tag/v2.7.0) on 14 December 2026 alongside
-**Look up columns**, **Go to row**, **Find** and **Replace**, DuckDB relation editing, and cross-engine performance
-improvements. Headers and drawers keep one complete summary; the measured extra reductions did not establish a net
-benefit from partial results. The [architecture decision](architecture.md#viewing-and-profiling) records the retained
-owners and costs.
+The [architecture decision](architecture.md#viewing-and-profiling) records the retained profile owners and costs.
 
 ## Released-product comparison
 
@@ -71,22 +100,12 @@ The corrections, wide and narrow workflow checks, keyboard/accessibility checks 
 [#1574](https://github.com/Matt17BR/openwrangler/pull/1574), completing the selected design issue. The issue retains the
 observations and tradeoffs; it does not require another redesign or duplicate capture.
 
-The v2.8 workbench redesign ([issue #1830](https://github.com/Matt17BR/openwrangler/issues/1830), implemented in
-[PR #1859](https://github.com/Matt17BR/openwrangler/pull/1859)) built on that foundation with a collapsible Schema Rail
-(column search, type badges, completeness bars, and `+NEW` draft badges for added columns), 3px inline
-completeness bars, fitted density curves on numeric histograms, a vertical resize handle expanding categorical top
-values from 2 to 5 rows, subtle inline value bars for selected numeric columns, an actionable **Column profiles**
-inspector with **Linear** / **Log** scale toggles, median and mean reference markers, and one-click **Quick
-transforms**, plus the **Floating Draft Action Dock** (`Apply step`, `Discard`). Ongoing structural
-simplification across TypeScript, Python, R, tests, and CI is tracked in
-[issue #1829](https://github.com/Matt17BR/openwrangler/issues/1829).
+The [v2.8 workbench redesign](https://github.com/Matt17BR/openwrangler/issues/1830) built on that foundation.
 
 ## Feature proposals
 
 These proposals remain unscheduled. Further examples and practical constraints are
 welcome in their issues. Start with useful single-source operations before taking on broader source ownership.
-
-- [Join or append a second input](https://github.com/Matt17BR/openwrangler/issues/1388): a later proposal that first needs explicit source and row-growth rules.
 
 Spark remains a bounded local-notebook viewer. Broader Spark support, additional backends and remote or browser hosts
 need a concrete user job before selection. Historical ideas and their closure reasons remain in the
