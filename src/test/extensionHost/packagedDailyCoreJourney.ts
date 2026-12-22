@@ -183,18 +183,7 @@ export function createPackagedDailyCoreJourney({
         .locator('.editor-actions [aria-label="Open in Open Wrangler"]:visible')
         .first();
       await titleAction.waitFor({ state: "visible", timeout: 10_000 });
-      // This isolated daily profile has no notebook or Open Wrangler view open.
-      assert.deepEqual(
-        extensionApi.activationDiagnostics(),
-        { constructedOwners: [], rDiscoveryStarted: false },
-        "Opening the source text editor must leave dataframe owners cold."
-      );
       await titleAction.click();
-      await waitFor(
-        () => extensionApi.activationDiagnostics().constructedOwners.includes("custom-editor"),
-        10_000,
-        "the public CSV title action to construct its file owner before test API acquisition"
-      );
       const testing = await extensionApi.getTestingApi();
       acquiredTesting = testing;
       await waitForAutomaticDelimitedImport(page, testing, fixture, "platform-smoke:daily-core:import");

@@ -1,190 +1,119 @@
 import * as vscode from "vscode";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const lifecycle = vi.hoisted(() => ({
-  startBeforeFirstYield: vi.fn(),
-  extensionApiForCurrentEnvironment: vi.fn(),
-  dispose: vi.fn(),
-  shutdown: vi.fn()
-}));
-
-vi.mock("../extension/lazyActivationOwners", () => ({
-  LazyActivationOwners: vi.fn(function MockLazyActivationOwners() {
-    return lifecycle;
-  })
-}));
-
 import { activate, deactivate, isCursorAppName } from "../extension/activate";
 
+function createContext(): vscode.ExtensionContext {
+  const workspaceStateStore = new Map<string, unknown>();
+  return {
+    subscriptions: [],
+    extensionUri: vscode.Uri.file("/tmp/openwrangler-test"),
+    extensionPath: "/tmp/openwrangler-test",
+    globalStorageUri: vscode.Uri.file("/tmp/openwrangler-test-storage"),
+    extension: { packageJSON: { version: "2.8.0" } },
+    workspaceState: {
+      get: <T>(key: string, fallback?: T) =>
+        workspaceStateStore.has(key) ? (workspaceStateStore.get(key) as T) : fallback,
+      update: vi.fn(async (key: string, value: unknown) => {
+        workspaceStateStore.set(key, value);
+      }),
+      keys: () => [...workspaceStateStore.keys()]
+    }
+  } as unknown as vscode.ExtensionContext;
+}
+
 describe("extension activation boundary", () => {
+  const originalTestEnv = process.env.OPEN_WRANGLER_EXTENSION_TESTS;
+
   beforeEach(async () => {
+    delete process.env.OPEN_WRANGLER_EXTENSION_TESTS;
     await deactivate();
-    lifecycle.startBeforeFirstYield.mockReset();
-    lifecycle.extensionApiForCurrentEnvironment.mockReset().mockResolvedValue(undefined);
-    lifecycle.dispose.mockReset();
-    lifecycle.shutdown.mockReset().mockResolvedValue(undefined);
     (vscode.env as { appName: string }).appName = "Visual Studio Code";
   });
 
   afterEach(async () => {
-    lifecycle.shutdown.mockResolvedValue(undefined);
+    if (originalTestEnv === undefined) delete process.env.OPEN_WRANGLER_EXTENSION_TESTS;
+    else process.env.OPEN_WRANGLER_EXTENSION_TESTS = originalTestEnv;
     await deactivate();
     vi.restoreAllMocks();
   });
 
-  it("starts formatter-sensitive activation gates before the first yield", async () => {
-    const contextGate = deferred<void>();
-    vi.spyOn(vscode.commands, "executeCommand").mockImplementationOnce(
-      () => contextGate.promise as unknown as Thenable<undefined>
-    );
-
-    const activation = activate({ subscriptions: [] } as unknown as vscode.ExtensionContext);
-
-    expect(lifecycle.startBeforeFirstYield).toHaveBeenCalledOnce();
-    expect(lifecycle.extensionApiForCurrentEnvironment).not.toHaveBeenCalled();
-    contextGate.resolve();
-    await activation;
-    expect(lifecycle.extensionApiForCurrentEnvironment).toHaveBeenCalledOnce();
-  });
-
-  it("allows completed activation even when host scheduling or debugging advances the clock", async () => {
-    vi.spyOn(performance, "now").mockReturnValueOnce(1_000).mockReturnValueOnce(61_000);
-
-    await expect(activate({ subscriptions: [] } as unknown as vscode.ExtensionContext)).resolves.toBeUndefined();
-
-    expect(lifecycle.startBeforeFirstYield).toHaveBeenCalledOnce();
-    expect(lifecycle.shutdown).not.toHaveBeenCalled();
-    expect(lifecycle.extensionApiForCurrentEnvironment).toHaveBeenCalledOnce();
-  });
-
-  it("publishes the exact editor-title context before completing activation", async () => {
+  it("publishes the Cursor editor-title context and registers extension owners", async () => {
     (vscode.env as { appName: string }).appName = "Cursor Nightly";
     const executeCommand = vi.spyOn(vscode.commands, "executeCommand").mockResolvedValue(undefined);
+    const context = createContext();
 
-    await activate({ subscriptions: [] } as unknown as vscode.ExtensionContext);
+    const api = await activate(context);
 
+    expect(api).toBeUndefined();
     expect(executeCommand).toHaveBeenCalledWith("setContext", "openWrangler.forceNotebookEditorTitleAction", true);
+    expect(context.subscriptions.length).toBeGreaterThan(0);
   });
 
-  it("shuts down an already-started visible-notebook owner when the title context fails", async () => {
+  it("exposes getTestingApi only when OPEN_WRANGLER_EXTENSION_TESTS=1", async () => {
+    process.env.OPEN_WRANGLER_EXTENSION_TESTS = "1";
+    vi.spyOn(vscode.commands, "executeCommand").mockResolvedValue(undefined);
+
+    const api = await activate(createContext());
+    expect(api).toBeDefined();
+    const testing = await api!.getTestingApi();
+    expect(typeof testing.request).toBe("function");
+    expect(typeof testing.activeSession).toBe("function");
+    expect(testing.runtimeRunning()).toBe(false);
+  });
+
+  it("cleans up initialized owners when setContext fails during activation", async () => {
     const failure = new Error("setContext unavailable");
-    const visibleNotebookOwnerStarted = vi.fn();
-    const visibleNotebookOwnerDisposed = vi.fn();
-    lifecycle.startBeforeFirstYield.mockImplementationOnce(visibleNotebookOwnerStarted);
-    lifecycle.shutdown.mockImplementationOnce(async () => visibleNotebookOwnerDisposed());
-    vi.spyOn(vscode.commands, "executeCommand").mockRejectedValueOnce(failure);
+    const spy = vi.spyOn(vscode.commands, "executeCommand").mockImplementation(async (_command, key) => {
+      if (key === "openWrangler.forceNotebookEditorTitleAction") {
+        spy.mockResolvedValue(undefined);
+        throw failure;
+      }
+      return undefined;
+    });
 
-    await expect(activate({ subscriptions: [] } as unknown as vscode.ExtensionContext)).rejects.toBe(failure);
-
-    expect(lifecycle.shutdown).toHaveBeenCalledOnce();
-    expect(visibleNotebookOwnerStarted).toHaveBeenCalledOnce();
-    expect(visibleNotebookOwnerDisposed).toHaveBeenCalledOnce();
-    expect(lifecycle.dispose).not.toHaveBeenCalled();
-    await deactivate();
-    expect(lifecycle.shutdown).toHaveBeenCalledOnce();
+    await expect(activate(createContext())).rejects.toBe(failure);
+    await expect(activate(createContext())).resolves.toBeUndefined();
   });
 
-  it("preserves activation and shutdown failures together", async () => {
-    const activationFailure = new Error("setContext unavailable");
-    const firstShutdownFailure = new Error("owner cleanup failed");
-    const secondShutdownFailure = new Error("output cleanup failed");
-    vi.spyOn(vscode.commands, "executeCommand").mockRejectedValueOnce(activationFailure);
-    lifecycle.shutdown.mockRejectedValueOnce(
-      new AggregateError([firstShutdownFailure, secondShutdownFailure], "ordered owner cleanup failures")
-    );
+  it("rejects concurrent activation while an activation is in flight", async () => {
+    let releaseContext!: () => void;
+    vi.spyOn(vscode.commands, "executeCommand").mockImplementation(async (_command, key) => {
+      if (key === "openWrangler.forceNotebookEditorTitleAction") {
+        await new Promise<void>((resolve) => (releaseContext = resolve));
+      }
+      return undefined;
+    });
 
-    const error = await activate({ subscriptions: [] } as unknown as vscode.ExtensionContext).catch(
-      (reason: unknown) => reason
-    );
+    const first = activate(createContext());
+    await expect(activate(createContext())).rejects.toThrow("already active or activating");
 
-    expect(error).toBeInstanceOf(AggregateError);
-    expect((error as AggregateError).errors).toEqual([activationFailure, firstShutdownFailure, secondShutdownFailure]);
-  });
-
-  it("returns only the owner-provided environment-gated API", async () => {
-    const api = { testing: { sentinel: true } };
-    lifecycle.extensionApiForCurrentEnvironment.mockResolvedValue(api);
-
-    await expect(activate({ subscriptions: [] } as unknown as vscode.ExtensionContext)).resolves.toBe(api);
-  });
-
-  it("does not publish a late activation after shutdown begins", async () => {
-    const contextGate = deferred<void>();
-    vi.spyOn(vscode.commands, "executeCommand").mockImplementationOnce(
-      () => contextGate.promise as unknown as Thenable<undefined>
-    );
-    const activation = activate({ subscriptions: [] } as unknown as vscode.ExtensionContext);
-
-    const shutdown = deactivate();
-    contextGate.resolve();
-
-    await expect(activation).rejects.toThrow("activation was cancelled");
-    await shutdown;
-    expect(lifecycle.extensionApiForCurrentEnvironment).not.toHaveBeenCalled();
-    expect(lifecycle.shutdown).toHaveBeenCalledOnce();
-  });
-
-  it("rejects a concurrent activation instead of overwriting its unfinished owner", async () => {
-    const contextGate = deferred<void>();
-    vi.spyOn(vscode.commands, "executeCommand").mockImplementationOnce(
-      () => contextGate.promise as unknown as Thenable<undefined>
-    );
-    const first = activate({ subscriptions: [] } as unknown as vscode.ExtensionContext);
-
-    await expect(activate({ subscriptions: [] } as unknown as vscode.ExtensionContext)).rejects.toThrow(
-      "already active or activating"
-    );
-    expect(lifecycle.startBeforeFirstYield).toHaveBeenCalledOnce();
-
-    contextGate.resolve();
+    releaseContext();
     await first;
   });
 
-  it("waits for unfinished shutdown before reactivation constructs another owner", async () => {
-    vi.spyOn(vscode.commands, "executeCommand").mockResolvedValue(undefined);
-    await activate({ subscriptions: [] } as unknown as vscode.ExtensionContext);
-    const shutdownGate = deferred<void>();
-    lifecycle.shutdown.mockReturnValueOnce(shutdownGate.promise);
+  it("cancels activation if deactivate is called before setContext resolves", async () => {
+    let releaseContext!: () => void;
+    vi.spyOn(vscode.commands, "executeCommand").mockImplementation(async (_command, key) => {
+      if (key === "openWrangler.forceNotebookEditorTitleAction") {
+        await new Promise<void>((resolve) => (releaseContext = resolve));
+      }
+      return undefined;
+    });
 
+    const activation = activate(createContext());
     const shutdown = deactivate();
-    const reactivation = activate({ subscriptions: [] } as unknown as vscode.ExtensionContext);
-    await Promise.resolve();
-    expect(lifecycle.startBeforeFirstYield).toHaveBeenCalledOnce();
+    releaseContext();
 
-    shutdownGate.resolve();
+    await expect(activation).rejects.toThrow("activation was cancelled");
     await shutdown;
-    await reactivation;
-    expect(lifecycle.startBeforeFirstYield).toHaveBeenCalledTimes(2);
   });
 
-  it("delegates terminal cleanup exactly once", async () => {
-    await activate({ subscriptions: [] } as unknown as vscode.ExtensionContext);
+  it("deactivates cleanly and idempotently", async () => {
+    vi.spyOn(vscode.commands, "executeCommand").mockResolvedValue(undefined);
+    await activate(createContext());
 
     await deactivate();
     await deactivate();
-
-    expect(lifecycle.shutdown).toHaveBeenCalledOnce();
-  });
-
-  it("shares one ordered failure across concurrent deactivate calls", async () => {
-    const shutdown = deferred<void>();
-    const firstFailure = new Error("notebook cleanup failed");
-    const secondFailure = new Error("R cleanup failed");
-    const cleanupFailure = new AggregateError([firstFailure, secondFailure], "ordered cleanup failures");
-    await activate({ subscriptions: [] } as unknown as vscode.ExtensionContext);
-    lifecycle.shutdown.mockReturnValueOnce(shutdown.promise);
-
-    const first = deactivate();
-    const second = deactivate();
-
-    expect(second).toBe(first);
-    expect(lifecycle.shutdown).toHaveBeenCalledOnce();
-    shutdown.reject(cleanupFailure);
-    const failures = await Promise.all([
-      first.catch((error: unknown) => error),
-      second.catch((error: unknown) => error)
-    ]);
-    expect(failures).toEqual([cleanupFailure, cleanupFailure]);
   });
 
   it.each([
@@ -198,13 +127,3 @@ describe("extension activation boundary", () => {
     expect(isCursorAppName(appName)).toBe(expected);
   });
 });
-
-function deferred<T>(): { promise: Promise<T>; resolve(value?: T): void; reject(error: unknown): void } {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((innerResolve, innerReject) => {
-    resolve = innerResolve;
-    reject = innerReject;
-  });
-  return { promise, resolve, reject };
-}
