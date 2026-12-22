@@ -322,6 +322,92 @@ for (index in seq_along(libraries)) {
 }
 cat("Typed Parquet runnable scripts passed across all 4 R libraries!\n")
 
+cat("=== Testing one-step CSV runnable script line ceiling ===\n")
+for (index in seq_along(libraries)) {
+  library_name <- libraries[[index]]
+  session_id <- sprintf("22222222-2222-4222-8222-%012d", 300L + index)
+  setup <- make_file_agent(basic_file_source)
+  file_agent <- setup$agent
+  send <- function(kind, payload) dispatch_with(file_agent, kind, payload)
+  opened <- open_file_session(send, session_id, library_name, page)
+  columns <- schema_by_name(opened$page$schema)
+  revision <- apply_r_steps(send, session_id, 0L, list(list(
+    id = "compact-sort",
+    kind = "sortRows",
+    params = list(rules = list(list(column = columns$id, direction = "asc", nulls = "last")))
+  )), page)
+  code <- generate_r_runnable(send, session_id, revision, paste("compact", library_name))
+  assert_runnable_r_code(code, basic_source, paste("compact", library_name))
+  line_count <- length(strsplit(code, "\n", fixed = TRUE)[[1L]])
+  assert_true(
+    line_count < 80L,
+    sprintf("One-step CSV %s runnable script has %d lines, exceeding the 80-line ceiling", library_name, line_count)
+  )
+  cli_send_close <- send("closeSession", list(sessionId = session_id))
+  assert_identical(cli_send_close$kind, "closed", "Compact runnable session did not close")
+  file_agent$dispose()
+}
+cat("One-step CSV runnable scripts stay under 80 lines across all 4 R libraries!\n")
+
+cat("=== Testing TSV, JSONL, and Excel runnable script parity ===\n")
+formats_root <- file.path(root, "formats folder with spaces")
+dir.create(formats_root, recursive = TRUE)
+tsv_source <- file.path(formats_root, "formats input.tsv")
+writeLines(c("id\tlabel\tvalue", "2\tbeta\t10", "1\talpha\t5"), tsv_source, useBytes = TRUE)
+jsonl_source <- file.path(formats_root, "formats input.jsonl")
+writeLines(
+  c('{"id": 2, "label": "beta", "value": 10}', '{"id": 1, "label": "alpha", "value": 5}'),
+  jsonl_source,
+  useBytes = TRUE
+)
+excel_source <- normalizePath("fixtures/r-file-input.xlsx", mustWork = TRUE)
+format_sources <- list(
+  tsv = list(
+    source = list(path = tsv_source, format = "csv", header = TRUE, delimiter = "\t", encoding = "utf-8", quoteChar = "\""),
+    options = list(format = "csv", delimiter = "\t", quoteChar = "\"", encoding = "utf-8", header = TRUE)
+  ),
+  jsonl = list(
+    source = list(path = jsonl_source, format = "jsonl"),
+    options = list(format = "csv", delimiter = ",", quoteChar = "\"", encoding = "utf-8", header = TRUE)
+  ),
+  excel = list(
+    source = list(path = excel_source, format = "excel", sheetIndex = 0),
+    options = list(format = "csv", delimiter = ",", quoteChar = "\"", encoding = "utf-8", header = TRUE)
+  )
+)
+for (entry in names(format_sources)) {
+  for (index in seq_along(libraries)) {
+    library_name <- libraries[[index]]
+    session_id <- sprintf("22222222-2222-4222-8222-%012d", 400L + length(libraries) * match(entry, names(format_sources)) + index)
+    setup <- make_file_agent(format_sources[[entry]]$source)
+    file_agent <- setup$agent
+    send <- function(kind, payload) dispatch_with(file_agent, kind, payload)
+    opened <- open_file_session(send, session_id, library_name, page)
+    columns <- schema_by_name(opened$page$schema)
+    revision <- apply_r_steps(send, session_id, 0L, list(list(
+      id = paste0("format-", entry),
+      kind = "sortRows",
+      params = list(rules = list(list(column = columns$id, direction = "asc", nulls = "last")))
+    )), page)
+    code <- generate_r_runnable(send, session_id, revision, paste("format", entry, library_name))
+    assert_runnable_r_code(code, format_sources[[entry]]$source$path, paste("format", entry, library_name))
+    run_runnable_and_compare(
+      send,
+      session_id,
+      revision,
+      code,
+      format_sources[[entry]]$source$path,
+      root,
+      paste("format", entry, library_name),
+      format_sources[[entry]]$options
+    )
+    closed <- send("closeSession", list(sessionId = session_id))
+    assert_identical(closed$kind, "closed", paste("format", entry, library_name, "session did not close"))
+    file_agent$dispose()
+  }
+}
+cat("TSV, JSONL, and Excel runnable scripts passed across all 4 R libraries!\n")
+
 cat("=== Testing runnable script CLI failures and request guards ===\n")
 cli_source <- file.path(root, "cli folder with spaces", "source input.csv")
 dir.create(dirname(cli_source), recursive = TRUE)

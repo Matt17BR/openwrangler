@@ -1465,6 +1465,7 @@ class SessionManager:
                 session.bound_plan,
                 source=session.source.metadata,
                 row_axis_policy=row_axis_policy,
+                result_schema=session.committed_schema,
             )
             return {
                 "kind": "runnableScript",

@@ -7742,7 +7742,8 @@ openwrangler_r_kernel_agent <- local({
             session$fileSource,
             session$source$descriptor$schema,
             session$library,
-            standalone = TRUE
+            standalone = TRUE,
+            result_schema = if (is.null(session$committed)) NULL else session$committed$descriptor$schema
           )
         )
         preflight_response(response)

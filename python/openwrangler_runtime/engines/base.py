@@ -1015,6 +1015,7 @@ class DataFrameEngine(ABC):
         *,
         source: Mapping[str, Any],
         row_axis_policy: str | None = None,
+        result_schema: Sequence[Mapping[str, Any]] | None = None,
     ) -> str:
         raise EngineError(f"The {self.name} backend cannot export a runnable script.")
 

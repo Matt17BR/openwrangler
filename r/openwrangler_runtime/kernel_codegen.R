@@ -1625,6 +1625,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     env <- new.env(parent = emptyenv())
     env$helpers <- list()
     env$blocks <- list()
+    env$standalone <- FALSE
     env$add_helper <- function(name, comment, lines) {
       if (is.null(env$helpers[[name]])) {
         env$helpers[[name]] <- c(paste0("# ", comment), lines)
@@ -1726,7 +1727,21 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     env
   }
 
-  r_add_copy_frame_helper <- function(script, preserve_dt_names = FALSE, canonical_names = TRUE) {
+  r_add_copy_frame_helper <- function(script, preserve_dt_names = FALSE, canonical_names = TRUE, standalone = FALSE) {
+    if (standalone) {
+      script$add_helper(
+        "copy_frame",
+        "Copy the input data frame without modifying the caller's object.",
+        c(
+          "copy_frame <- function(df) {",
+          "  if (!is.data.frame(df)) stop(\"Open Wrangler expected an R dataframe\", call. = FALSE)",
+          "  if (inherits(df, \"indexed_frame\")) df <- collapse::unindex(df)",
+          "  if (inherits(df, \"data.table\")) data.table::copy(df) else unserialize(serialize(df, NULL, version = 3L))",
+          "}"
+        )
+      )
+      return(invisible(NULL))
+    }
     dt_copy <- if (preserve_dt_names) {
       c(
         "    el_names <- lapply(seq_along(df), function(i) attr(.subset2(df, i), \"names\", exact = TRUE))",
@@ -1775,6 +1790,18 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
   }
 
   r_add_restore_frame_helper <- function(script) {
+    if (isTRUE(script$standalone)) {
+      script$add_helper(
+        "restore_frame",
+        "Normalize a standalone data frame result.",
+        c(
+          "restore_frame <- function(out, template, rows = NULL, kept_names = NULL, renamed = NULL, assigned = NULL) {",
+          "  as.data.frame(out)",
+          "}"
+        )
+      )
+      return(invisible(NULL))
+    }
     script$add_helper(
       "restore_frame",
       "Restore the input data frame class, row names, and data.table key metadata.",
@@ -1852,6 +1879,16 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           "}"
         )
       )
+    } else if (isTRUE(script$standalone)) {
+      script$add_helper(
+        "slice_rows",
+        "Select rows by position in a standalone data frame.",
+        c(
+          "slice_rows <- function(df, rows) {",
+          "  as.data.frame(df)[rows, , drop = FALSE]",
+          "}"
+        )
+      )
     } else if (identical(library, "dplyr")) {
       r_add_restore_frame_helper(script)
       script$add_helper(
@@ -1900,6 +1937,20 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
   }
 
   r_add_assign_column_helper <- function(script, library) {
+    if (isTRUE(script$standalone)) {
+      script$add_helper(
+        "assign_column",
+        "Add or replace a column in the data frame.",
+        c(
+          "assign_column <- function(df, target, value) {",
+          "  df <- as.data.frame(df)",
+          "  df[[target]] <- value",
+          "  df",
+          "}"
+        )
+      )
+      return(invisible(NULL))
+    }
     if (identical(library, "base")) {
       script$add_helper(
         "assign_column",
@@ -2142,7 +2193,30 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     }
   }
 
-  r_add_sort_order_helper <- function(script, library) {
+  r_sort_rules_simple <- function(rules) {
+    length(rules) > 0L && all(vapply(rules, function(rule) {
+      kind <- rule$semanticsKind
+      is.character(kind) && length(kind) == 1L &&
+        !kind %in% c("integer64", "clock_datetime", "factor", "list", "struct")
+    }, logical(1L)))
+  }
+
+  r_add_sort_order_helper <- function(script, library, simple = FALSE) {
+    if (isTRUE(script$standalone) && isTRUE(simple)) {
+      script$add_helper(
+        "sort_order",
+        "Order row indices stably by one column with explicit missing-value placement.",
+        c(
+          "sort_order <- function(values, rows, decreasing = FALSE, nulls_first = FALSE) {",
+          "  vals <- if (is.factor(values)) as.character(values[rows]) else values[rows]",
+          "  present <- !is.na(vals)",
+          "  ordered <- rows[present][order(vals[present], decreasing = decreasing, method = \"radix\")]",
+          "  if (nulls_first) c(rows[!present], ordered) else c(ordered, rows[!present])",
+          "}"
+        )
+      )
+      return(invisible(NULL))
+    }
     exact_prep <- c(
       "  vals <- if (inherits(values, \"clock_time_point\")) vctrs::vec_slice(values, rows) else values[rows]",
       "  missing <- if (inherits(vals, \"integer64\")) bit64::is.na.integer64(vals) else if (inherits(vals, \"clock_time_point\")) vctrs::vec_detect_missing(vals) else is.na(vals)",
@@ -3237,7 +3311,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       lines <- c(lines, sprintf("rows <- which(%s)", paste(col_masks, collapse = join_op)))
     }
     if (length(model$sort) > 0L) {
-      r_add_sort_order_helper(script, library)
+      r_add_sort_order_helper(script, library, r_sort_rules_simple(model$sort))
       for (rule in rev(model$sort)) {
         lines <- c(lines, sprintf(
           "rows <- sort_order(%s, rows, decreasing = %s, nulls_first = %s)",
@@ -3298,13 +3372,20 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     NULL
   }
 
-  r_deparse_top_level_function <- function(name, fn) {
-    text <- paste(deparse(fn, width.cutoff = 100L), collapse = "\n")
-    lines <- strsplit(paste0(name, " <- ", text), "\n", fixed = TRUE)[[1L]]
-    r_sanitize_identifier_lines(lines)
+  r_runnable_semantics_kind <- function(column) {
+    kind <- tryCatch(column$semantics$kind, error = function(error) NULL)
+    if (is.null(kind) || !is.character(kind) || length(kind) != 1L) {
+      kind <- tryCatch(column$type, error = function(error) "unknown")
+    }
+    if (is.null(kind) || !is.character(kind) || length(kind) != 1L) kind <- "unknown"
+    kind
   }
 
-  r_runnable_csv_output_settings <- function(file_source) {
+  r_runnable_schema_kinds <- function(schema) {
+    vapply(schema, r_runnable_semantics_kind, character(1L), USE.NAMES = FALSE)
+  }
+
+  r_runnable_csv_settings <- function(file_source) {
     fallback <- if (endsWith(tolower(file_source$path), ".tsv")) "\t" else ","
     delimiter <- if (identical(file_source$format, "csv")) file_source$delimiter else NULL
     valid_delimiter <- is.character(delimiter) && length(delimiter) == 1L && !is.na(delimiter) &&
@@ -3315,318 +3396,263 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     list(delimiter = delimiter, header = header)
   }
 
-  r_runnable_reader_lines <- function(frame_contract, file_source) {
-    csv_reference <- identical(file_source$format, "csv")
-    csv_lines <- if (csv_reference) {
-      c(
-        sprintf("    header <- %s", if (isTRUE(file_source$header)) "TRUE" else "FALSE"),
-        sprintf("    delimiter <- %s", r_string(file_source$delimiter)),
-        sprintf("    quote_char <- %s", r_string(file_source$quoteChar)),
-        sprintf("    encoding <- %s", r_string(file_source$encoding))
-      )
-    } else {
-      c(
-        "    header <- TRUE",
-        "    delimiter <- if (identical(suffix, \"tsv\")) \"\\t\" else \",\"",
-        "    quote_char <- \"\\\"\"",
-        "    encoding <- \"utf-8\""
-      )
-    }
-    excel_sheet <- if (identical(file_source$format, "excel")) {
-      if ("sheetName" %in% names(file_source)) r_string(file_source$sheetName) else sprintf("%.0f", file_source$sheetIndex + 1)
-    } else "1"
-    c(
-      "# Standalone input readers and their native R dependency checks.",
-      r_deparse_top_level_function("require_package", frame_contract$require_package),
-      r_deparse_top_level_function("require_arrow", frame_contract$require_arrow),
-      r_deparse_top_level_function("require_nanoparquet", frame_contract$require_nanoparquet),
-      r_deparse_top_level_function("require_readxl", frame_contract$require_readxl),
-      r_deparse_top_level_function("require_clock", frame_contract$clock_helpers$clock_require),
-      r_deparse_top_level_function("read_parquet", load_parquet_source),
-      r_deparse_top_level_function("read_jsonl", load_jsonl_source),
-      r_deparse_top_level_function("excel_sheet_names", excel_sheet_names),
-      r_deparse_top_level_function("read_excel", load_excel_source),
-      r_delimited_source_helper_lines(""),
-      "",
-      "read_input <- function(input_path) {",
-      "  suffix <- tolower(tools::file_ext(input_path))",
-      "  if (suffix %in% c(\"csv\", \"tsv\")) {",
-      csv_lines,
-      "    return(read_delimited_source(input_path, header, delimiter, quote_char, encoding))",
-      "  }",
-      "  if (identical(suffix, \"parquet\")) {",
-      "    return(read_parquet(input_path, require_arrow = require_arrow, require_clock = require_clock, require_nanoparquet = require_nanoparquet, require_package = require_package))",
-      "  }",
-      "  if (suffix %in% c(\"jsonl\", \"ndjson\")) {",
-      "    return(read_jsonl(input_path, require_package = require_package))",
-      "  }",
-      "  if (suffix %in% c(\"xlsx\", \"xls\")) {",
-      sprintf("    return(read_excel(input_path, sheet = %s, require_readxl = require_readxl))", excel_sheet),
-      "  }",
-      "  stop(sprintf(\"Unsupported input file extension: .%s\", suffix), call. = FALSE)",
-      "}"
+  r_runnable_function_lines <- function(name, fn) {
+    text <- paste(deparse(fn, width.cutoff = 100L), collapse = "\n")
+    lines <- strsplit(paste0(name, " <- ", text), "\n", fixed = TRUE)[[1L]]
+    r_sanitize_identifier_lines(lines)
+  }
+
+  r_runnable_clock_lines <- function(frame_contract) {
+    names <- c(
+      "clock_is_column", "clock_require", "clock_validate", "clock_ticks",
+      "clock_identities", "clock_distinct", "clock_full_precision_text", "clock_display"
     )
+    unlist(lapply(names, function(name) {
+      fn <- frame_contract$clock_helpers[[name]]
+      if (is.null(fn)) character() else c(r_runnable_function_lines(name, fn), "")
+    }), use.names = FALSE)
   }
 
-  r_runnable_writer_lines <- function(frame_contract, file_source) {
-    csv_settings <- r_runnable_csv_output_settings(file_source)
-    lines <- c(
-      "# Standalone output writers.",
-      "abort <- function(code, message, ...) stop(message, call. = FALSE)",
-      r_deparse_top_level_function("clock_is_column", frame_contract$clock_helpers$clock_is_column),
-      r_deparse_top_level_function("clock_require", frame_contract$clock_helpers$clock_require),
-      r_deparse_top_level_function("clock_validate", frame_contract$clock_helpers$clock_validate),
-      r_deparse_top_level_function("clock_ticks", frame_contract$clock_helpers$clock_ticks),
-      r_deparse_top_level_function("clock_identities", frame_contract$clock_helpers$clock_identities),
-      r_deparse_top_level_function("clock_distinct", frame_contract$clock_helpers$clock_distinct),
-      r_deparse_top_level_function("clock_full_precision_text", frame_contract$clock_helpers$clock_full_precision_text),
-      r_deparse_top_level_function("clock_display", frame_contract$clock_helpers$clock_display),
-      strsplit(r"---(
-duration_unit_seconds <- c(secs = 1, mins = 60, hours = 3600, days = 86400, weeks = 604800)
-
-display_duration_values <- function(values, units) {
-  seconds <- as.double(values) * duration_unit_seconds[[units]]
-  if (any(is.finite(seconds) & abs(seconds) >= 2^53)) stop("R duration is outside the supported duration range", call. = FALSE)
-  present <- which(is.finite(seconds))
-  displays <- rep(NA_character_, length(seconds))
-  if (!length(present)) return(displays)
-  seconds <- seconds[present]
-  whole <- floor(seconds)
-  nanoseconds <- round((seconds - whole) * 1e9)
-  noisy <- which(nanoseconds %% 1000 != 0)
-  if (length(noisy) != 0L) {
-    microseconds <- round((seconds[noisy] - whole[noisy]) * 1e6)
-    exact <- whole[noisy] + microseconds / 1e6 == seconds[noisy]
-    nanoseconds[noisy[exact]] <- microseconds[exact] * 1000
-  }
-  carry <- which(nanoseconds == 1e9)
-  whole[carry] <- whole[carry] + 1
-  nanoseconds[carry] <- 0
-  days <- floor(whole / 86400)
-  clock <- whole - days * 86400
-  clocks <- unique(clock)
-  clock_text <- sprintf("%.0f:%02.0f:%02.0f", clocks %/% 3600, clocks %/% 60 %% 60, clocks %% 60)[match(clock, clocks)]
-  day_values <- unique(days)
-  day_text <- ifelse(day_values == 0, "", sprintf("%.0f %s, ", day_values, ifelse(abs(day_values) == 1, "day", "days")))[match(days, day_values)]
-  fraction <- character(length(seconds))
-  micro <- which(nanoseconds != 0 & nanoseconds %% 1000 == 0)
-  nano <- which(nanoseconds %% 1000 != 0)
-  fraction[micro] <- formatC(as.integer(nanoseconds[micro] / 1000), width = 6L, flag = "0")
-  fraction[nano] <- formatC(as.integer(nanoseconds[nano]), width = 9L, flag = "0")
-  displays[present] <- paste0(day_text, clock_text, c("", ".")[1L + (nanoseconds != 0)], fraction)
-  displays
-}
-
-runnable_csv_text <- function(values, label) {
-  encodings <- Encoding(values)
-  if (any(encodings == "bytes")) stop(paste(label, "uses the bytes encoding"), call. = FALSE)
-  latin1 <- encodings == "latin1"
-  result <- character(length(values))
-  result[latin1] <- iconv(values[latin1], from = "latin1", to = "UTF-8", sub = NA_character_)
-  result[!latin1] <- iconv(values[!latin1], from = "UTF-8", to = "UTF-8", sub = NA_character_)
-  if (any(!is.na(values) & is.na(result))) stop(paste(label, "is not valid UTF-8"), call. = FALSE)
-  Encoding(result) <- "unknown"
-  result
-}
-
-csv_delimiter <- __CSV_DELIMITER__
-csv_header <- __CSV_HEADER__
-
-write_csv <- function(frame, path) {
-  if (!is.data.frame(frame)) stop("clean_data must return an R dataframe", call. = FALSE)
-  if (any(vapply(frame, function(column) is.list(column) && !inherits(column, "clock_time_point"), logical(1L)))) {
-    stop("Extract or explode nested columns, then drop any remaining nested columns before exporting", call. = FALSE)
-  }
-  if (ncol(frame) == 0L) {
-    stop("CSV export requires at least one column because CSV cannot preserve a zero-column dataframe's row count", call. = FALSE)
-  }
-  prepared <- lapply(seq_along(frame), function(index) {
-    column <- frame[[index]]
-    if (inherits(column, "clock_time_point")) {
-      clock_validate(column, "CSV timestamp")
-      column <- clock_display(column)
-    } else if (is.character(column)) {
-      column <- runnable_csv_text(column, "CSV text")
-    } else if (is.factor(column)) {
-      attr(column, "levels") <- runnable_csv_text(attr(column, "levels", exact = TRUE), "CSV factor level")
-    } else if (inherits(column, "difftime")) {
-      values <- unclass(column)
-      attributes(values) <- NULL
-      units <- attr(column, "units", exact = TRUE)
-      if (!is.character(units) || length(units) != 1L || !units %in% names(duration_unit_seconds)) {
-        stop("R duration has unsupported units", call. = FALSE)
-      }
-      if (any(is.nan(values))) stop("R duration NaN cannot be exported as CSV without becoming missing", call. = FALSE)
-      if (any(abs(values) * duration_unit_seconds[[units]] >= 2^53, na.rm = TRUE)) {
-        stop("R durations that are infinite or 2^53 seconds or longer cannot be exported as CSV", call. = FALSE)
-      }
-      column <- display_duration_values(values, units)
-    }
-    unquoted <- NULL
-    unquoted_kind <- NULL
-    if (is.integer(column) && !inherits(column, "factor")) {
-      unquoted <- "-0123456789"
-      unquoted_kind <- "integer"
-    } else if (is.double(column) && !inherits(column, c("Date", "POSIXct", "POSIXt", "difftime", "integer64"))) {
-      unquoted <- ".0123456789e+-Inf"
-      unquoted_kind <- "double"
-    } else if (is.logical(column)) {
-      unquoted <- "TRUEFALSE"
-      unquoted_kind <- "logical"
-    }
-    if (!is.null(unquoted) && grepl(csv_delimiter, unquoted, fixed = TRUE) && any(!is.na(column))) {
-      stop(paste0(
-        "R CSV export does not support this delimiter for non-missing ", unquoted_kind,
-        " columns, even when their current values do not contain it. Choose comma, tab, semicolon or pipe."
-      ), call. = FALSE)
-    }
-    column
-  })
-  if (anyNA(names(frame))) stop("CSV column name is missing", call. = FALSE)
-  csv_names <- vapply(names(frame), runnable_csv_text, character(1L), label = "CSV column name", USE.NAMES = FALSE)
-  attributes(prepared) <- list(names = csv_names, row.names = attr(frame, "row.names", exact = TRUE), class = "data.frame")
-  frame <- prepared
-  for (position in seq_along(frame)) {
-    column <- frame[[position]]
-    if (!inherits(column, "POSIXct")) next
-    text <- as.character(column)
-    row_count <- length(text)
-    if (row_count > 0L) {
-      for (start in seq.int(1, row_count, by = 65536)) {
-        positions <- seq.int(start, min(start + 65535, row_count))
-        carry <- positions[which(endsWith(.subset(text, positions), ":60"))]
-        if (length(carry) > 0L) {
-          rounded <- .subset(column, carry)
-          attributes(rounded) <- NULL
-          rounded <- floor(rounded) + 1
-          attributes(rounded) <- list(class = attr(column, "class", exact = TRUE), tzone = attr(column, "tzone", exact = TRUE))
-          text[carry] <- as.character(rounded)
+  r_runnable_reader_lines <- function(file_source, library = "base") {
+    suffix_line <- "  suffix <- tolower(tools::file_ext(input_path))"
+    unsupported <- "  if (%s) stop(sprintf(\"Unsupported input file extension: .%%s\", suffix), call. = FALSE)"
+    if (identical(file_source$format, "csv")) {
+      header <- isTRUE(file_source$header)
+      delimiter <- if (is.null(file_source$delimiter)) "," else file_source$delimiter
+      quote_char <- if (is.null(file_source$quoteChar)) "\"" else file_source$quoteChar
+      encoding <- if (is.null(file_source$encoding)) "utf-8" else as.character(file_source$encoding)
+      default_encoding <- tolower(encoding) %in% c("utf-8", "utf8")
+      guard <- sprintf(unsupported, "!suffix %in% c(\"csv\", \"tsv\")")
+      if (header && identical(delimiter, ",") && identical(quote_char, "\"") && default_encoding) {
+        read_lines <- paste0(
+          "  return(utils::read.csv(input_path, check.names = FALSE, na.strings = c(\"\", \"NA\"), ",
+          "stringsAsFactors = FALSE, numerals = \"no.loss\"))"
+        )
+      } else {
+        table_args <- sprintf(
+          "header = %s, sep = %s, quote = %s, dec = \".\", row.names = NULL, fill = FALSE, comment.char = \"\", check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\", encoding = \"UTF-8\"",
+          if (header) "TRUE" else "FALSE",
+          r_string(delimiter),
+          r_string(quote_char)
+        )
+        if (default_encoding) {
+          read_lines <- sprintf("  return(utils::read.table(input_path, %s))", table_args)
+        } else {
+          from_encoding <- if (tolower(encoding) == "utf8-lossy") "UTF-8" else encoding
+          lossy <- tolower(encoding) == "utf8-lossy"
+          read_lines <- c(
+            "  bytes <- readBin(input_path, \"raw\", n = file.info(input_path)$size)",
+            sprintf(
+              "  text <- iconv(list(bytes), from = %s, to = \"UTF-8\", sub = %s)[[1L]]",
+              r_string(from_encoding),
+              if (lossy) r_string("\ufffd") else "NA_character_"
+            ),
+            "  if (is.na(text)) stop(\"CSV input has invalid or incomplete text in the selected encoding\", call. = FALSE)",
+            sprintf("  text <- sub(\"^\\ufeff\", \"\", text)"),
+            sprintf("  return(utils::read.table(text = text, %s))", table_args)
+          )
         }
       }
-    }
-    frame[[position]] <- text
-  }
-  connection <- file(path, open = "wb")
-  completed <- FALSE
-  on.exit({
-    if (!is.null(connection)) try(close(connection), silent = TRUE)
-    if (!completed && file.exists(path)) try(unlink(path), silent = TRUE)
-  }, add = TRUE)
-  utils::write.table(
-    frame,
-    file = connection,
-    sep = csv_delimiter,
-    eol = "\n",
-    na = "",
-    dec = ".",
-    row.names = FALSE,
-    col.names = csv_header,
-    quote = seq_along(frame),
-    qmethod = "double"
-  )
-  flush(connection)
-  close(connection)
-  connection <- NULL
-  completed <- TRUE
-  invisible(frame)
-}
-
-write_parquet <- function(frame, path) {
-  if (!is.data.frame(frame)) stop("clean_data must return an R dataframe", call. = FALSE)
-  if (any(vapply(frame, function(column) is.list(column) && !inherits(column, "clock_time_point"), logical(1L)))) {
-    stop("Extract or explode nested columns, then drop any remaining nested columns before exporting", call. = FALSE)
-  }
-  require_arrow()
-  if (length(frame) == 0L) require_nanoparquet()
-  for (position in seq_along(frame)) {
-    column <- frame[[position]]
-    is_duration <- inherits(column, "difftime")
-    if (!is_duration && !inherits(column, "POSIXct")) next
-    if (is_duration) {
-      units <- attr(column, "units", exact = TRUE)
-      if (!is.character(units) || length(units) != 1L || !units %in% names(duration_unit_seconds)) {
-        stop("R duration has unsupported units", call. = FALSE)
-      }
-      unit_seconds <- duration_unit_seconds[[units]]
+      body <- c(suffix_line, guard, read_lines)
+    } else if (identical(file_source$format, "parquet")) {
+      body <- c(
+        suffix_line,
+        sprintf(unsupported, "!identical(suffix, \"parquet\")"),
+        "  return(as.data.frame(arrow::read_parquet(input_path)))"
+      )
+    } else if (identical(file_source$format, "jsonl")) {
+      body <- c(
+        suffix_line,
+        sprintf(unsupported, "!suffix %in% c(\"jsonl\", \"ndjson\")"),
+        "  return(as.data.frame(jsonlite::fromJSON(paste0(\"[\", paste(readLines(input_path, warn = FALSE), collapse = \",\"), \"]\"))))"
+      )
+    } else if (identical(file_source$format, "excel")) {
+      sheet <- if ("sheetName" %in% names(file_source)) r_string(file_source$sheetName) else sprintf("%.0f", file_source$sheetIndex + 1)
+      body <- c(
+        suffix_line,
+        sprintf(unsupported, "!suffix %in% c(\"xlsx\", \"xls\")"),
+        sprintf("  return(as.data.frame(readxl::read_excel(input_path, sheet = %s, trim_ws = FALSE, .name_repair = \"minimal\")))", sheet)
+      )
     } else {
-      unit_seconds <- 1
+      stop("Unsupported R runnable script source format", call. = FALSE)
     }
-    precision <- if (is_duration) 1e9 else 1e6
-    values <- unclass(column)
-    attributes(values) <- NULL
-    row_count <- length(values)
-    if (row_count == 0L) next
-    for (start in seq.int(1, row_count, by = 65536)) {
-      subset <- values[seq.int(start, min(start + 65535, row_count))]
-      seconds <- subset * unit_seconds
-      scaled <- seconds * precision
-      if (
-        any(is.nan(scaled)) || any(is.infinite(scaled)) ||
-          any(scaled < -2^63 | scaled >= 2^63, na.rm = TRUE) ||
-          any(trunc(scaled) / precision != seconds | seconds / unit_seconds != subset, na.rm = TRUE)
-      ) {
-        label <- if (is_duration) "duration values cannot be represented exactly as Parquet nanosecond durations" else
-          "datetime values cannot be represented exactly as Parquet microsecond timestamps"
-        stop(paste("R", label), call. = FALSE)
-      }
-    }
+    c("read_input <- function(input_path) {", body, "}")
   }
-  if (length(frame) == 0L) {
-    nanoparquet::write_parquet(frame, path)
-    return(invisible(frame))
-  }
-  columns <- lapply(seq_along(frame), function(position) {
-    column <- frame[[position]]
-    if (inherits(column, "difftime")) return(arrow::Array$create(column, type = arrow::duration("ns")))
-    if (!inherits(column, "clock_time_point")) return(arrow::Array$create(column))
-    clock_validate(column, sprintf("Parquet column %d", position))
-    precision <- attr(column, "precision", exact = TRUE)
-    unit <- if (identical(precision, 8L)) "ms" else if (identical(precision, 9L)) "us" else "ns"
-    timezone <- if (identical(attr(column, "clock", exact = TRUE), 0L)) "UTC" else ""
-    arrow::Array$create(clock_ticks(column))$cast(arrow::int64())$cast(arrow::timestamp(unit, timezone = timezone))
-  })
-  names(columns) <- paste0("column_", seq_along(columns))
-  table <- do.call(arrow::Table$create, columns)$RenameColumns(names(frame))
-  arrow::write_parquet(table, path)
-  invisible(frame)
-}
 
-resolve_output_input_path <- function(path) {
-  if (file.exists(path)) return(normalizePath(path, mustWork = TRUE, winslash = "/"))
-  parent <- dirname(path)
-  if (dir.exists(parent)) return(file.path(normalizePath(parent, mustWork = TRUE, winslash = "/"), basename(path)))
-  normalizePath(path, mustWork = FALSE, winslash = "/")
-}
-
-main <- function() {
-  args <- commandArgs(trailingOnly = TRUE)
-  if (length(args) != 2L || !nzchar(args[[1L]]) || !nzchar(args[[2L]])) {
-    stop("Usage: Rscript script.R <input_path> <output_path>", call. = FALSE)
-  }
-  input_path <- path.expand(args[[1L]])
-  output_path <- path.expand(args[[2L]])
-  if (identical(resolve_output_input_path(input_path), resolve_output_input_path(output_path))) {
-    stop("output_path must differ from input_path", call. = FALSE)
-  }
-  extension <- tolower(tools::file_ext(output_path))
-  if (!extension %in% c("csv", "parquet")) stop("output_path must end in .csv or .parquet", call. = FALSE)
-  frame <- read_input(input_path)
-  result <- clean_data(frame)
-  if (identical(extension, "csv")) write_csv(result, output_path) else write_parquet(result, output_path)
-  invisible(NULL)
-}
-
-main()
-)---", "\n", fixed = TRUE)[[1L]]
+  r_runnable_writer_lines <- function(frame_contract, file_source, library = "base", result_schema = NULL) {
+    csv_settings <- r_runnable_csv_settings(file_source)
+    kinds <- r_runnable_schema_kinds(result_schema)
+    has_duration <- any(kinds %in% c("difftime", "duration"))
+    has_clock <- any(kinds == "clock_datetime")
+    simple_schema <- length(kinds) == 0L || all(kinds %in% c("integer", "double", "logical", "character", "factor"))
+    duration_lines <- c(
+      "duration_unit_seconds <- c(secs = 1, mins = 60, hours = 3600, days = 86400, weeks = 604800)",
+      "",
+      "display_duration_values <- function(values, units) {",
+      "  seconds <- as.double(values) * duration_unit_seconds[[units]]",
+      "  if (any(is.finite(seconds) & abs(seconds) >= 2^53)) stop(\"R duration is outside the supported duration range\", call. = FALSE)",
+      "  present <- which(is.finite(seconds))",
+      "  displays <- rep(NA_character_, length(seconds))",
+      "  if (!length(present)) return(displays)",
+      "  seconds <- seconds[present]",
+      "  whole <- floor(seconds)",
+      "  nanoseconds <- round((seconds - whole) * 1e9)",
+      "  noisy <- which(nanoseconds %% 1000 != 0)",
+      "  if (length(noisy) != 0L) {",
+      "    microseconds <- round((seconds[noisy] - whole[noisy]) * 1e6)",
+      "    exact <- whole[noisy] + microseconds / 1e6 == seconds[noisy]",
+      "    nanoseconds[noisy[exact]] <- microseconds[exact] * 1000",
+      "  }",
+      "  carry <- which(nanoseconds == 1e9)",
+      "  whole[carry] <- whole[carry] + 1",
+      "  nanoseconds[carry] <- 0",
+      "  days <- floor(whole / 86400)",
+      "  clock <- whole - days * 86400",
+      "  clocks <- unique(clock)",
+      "  clock_text <- sprintf(\"%.0f:%02.0f:%02.0f\", clocks %/% 3600, clocks %/% 60 %% 60, clocks %% 60)[match(clock, clocks)]",
+      "  day_values <- unique(days)",
+      "  day_text <- ifelse(day_values == 0, \"\", sprintf(\"%.0f %s, \", day_values, ifelse(abs(day_values) == 1, \"day\", \"days\")))[match(days, day_values)]",
+      "  fraction <- character(length(seconds))",
+      "  micro <- which(nanoseconds != 0 & nanoseconds %% 1000 == 0)",
+      "  nano <- which(nanoseconds %% 1000 != 0)",
+      "  fraction[micro] <- formatC(as.integer(nanoseconds[micro] / 1000), width = 6L, flag = \"0\")",
+      "  fraction[nano] <- formatC(as.integer(nanoseconds[nano]), width = 9L, flag = \"0\")",
+      "  displays[present] <- paste0(day_text, clock_text, c(\"\", \".\")[1L + (nanoseconds != 0)], fraction)",
+      "  displays",
+      "}"
     )
-    lines <- sub("__CSV_DELIMITER__", r_string(csv_settings$delimiter), lines, fixed = TRUE)
-    sub("__CSV_HEADER__", if (isTRUE(csv_settings$header)) "TRUE" else "FALSE", lines, fixed = TRUE)
+    helper_lines <- character()
+    if (has_duration) {
+      helper_lines <- c(helper_lines, duration_lines, "")
+    }
+    if (has_clock) {
+      helper_lines <- c(helper_lines, r_runnable_clock_lines(frame_contract), "")
+    }
+    delimiter <- r_string(csv_settings$delimiter)
+    header <- if (isTRUE(csv_settings$header)) "TRUE" else "FALSE"
+    if (has_duration || has_clock) {
+      conditions <- c(
+        if (has_clock) "inherits(column, \"clock_time_point\")",
+        if (has_duration) "inherits(column, \"difftime\")"
+      )
+      prep <- c(
+        "write_csv <- function(frame, path) {",
+        "  frame <- as.data.frame(frame)",
+        "  for (position in seq_along(frame)) {",
+        "    column <- frame[[position]]",
+        sprintf("    if (!%s) next", paste(conditions, collapse = " && !")),
+        if (has_clock) c(
+          "    if (inherits(column, \"clock_time_point\")) {",
+          "      clock_validate(column, \"CSV timestamp\")",
+          "      column <- clock_display(column)",
+          "    }"
+        ),
+        if (has_duration) c(
+          "    if (inherits(column, \"difftime\")) {",
+          "      values <- unclass(column)",
+          "      attributes(values) <- NULL",
+          "      units <- attr(column, \"units\", exact = TRUE)",
+          "      if (!is.character(units) || length(units) != 1L || !units %in% names(duration_unit_seconds)) stop(\"R duration has unsupported units\", call. = FALSE)",
+          "      if (any(is.nan(values))) stop(\"R duration NaN cannot be exported as CSV without becoming missing\", call. = FALSE)",
+          "      if (any(abs(values) * duration_unit_seconds[[units]] >= 2^53, na.rm = TRUE)) stop(\"R durations that are infinite or 2^53 seconds or longer cannot be exported as CSV\", call. = FALSE)",
+          "      column <- display_duration_values(values, units)",
+          "    }"
+        ),
+        "    frame[[position]] <- column",
+        "  }",
+        sprintf("  utils::write.table(frame, path, sep = %s, eol = \"\\n\", na = \"\", dec = \".\", row.names = FALSE, col.names = %s, quote = seq_along(frame), qmethod = \"double\")", delimiter, header),
+        "}"
+      )
+      csv_lines <- prep
+    } else if (identical(library, "data.table") && simple_schema &&
+      identical(csv_settings$delimiter, ",") && isTRUE(csv_settings$header)) {
+      csv_lines <- c(
+        "write_csv <- function(frame, path) {",
+        "  data.table::fwrite(as.data.frame(frame), path, quote = TRUE, na = \"\", eol = \"\\n\")",
+        "}"
+      )
+    } else if (simple_schema && identical(csv_settings$delimiter, ",") && isTRUE(csv_settings$header)) {
+      csv_lines <- c(
+        "write_csv <- function(frame, path) {",
+        "  utils::write.csv(as.data.frame(frame), path, row.names = FALSE, na = \"\")",
+        "}"
+      )
+    } else {
+      csv_lines <- c(
+        "write_csv <- function(frame, path) {",
+        "  frame <- as.data.frame(frame)",
+        sprintf("  utils::write.table(frame, path, sep = %s, eol = \"\\n\", na = \"\", dec = \".\", row.names = FALSE, col.names = %s, quote = seq_along(frame), qmethod = \"double\")", delimiter, header),
+        "}"
+      )
+    }
+
+    if (has_duration || has_clock) {
+      parquet_lines <- c(
+        "write_parquet <- function(frame, path) {",
+        "  frame <- as.data.frame(frame)",
+        "  columns <- lapply(seq_along(frame), function(position) {",
+        "    column <- frame[[position]]",
+        if (has_duration) c(
+          "    if (inherits(column, \"difftime\")) {",
+          "      units <- attr(column, \"units\", exact = TRUE)",
+          "      if (!is.character(units) || length(units) != 1L || !units %in% names(duration_unit_seconds)) stop(\"R duration has unsupported units\", call. = FALSE)",
+          "      return(arrow::Array$create(column, type = arrow::duration(\"ns\")))",
+          "    }"
+        ),
+        if (has_clock) c(
+          "    if (inherits(column, \"clock_time_point\")) {",
+          "      clock_validate(column, sprintf(\"Parquet column %d\", position))",
+          "      precision <- attr(column, \"precision\", exact = TRUE)",
+          "      unit <- if (identical(precision, 8L)) \"ms\" else if (identical(precision, 9L)) \"us\" else \"ns\"",
+          "      timezone <- if (identical(attr(column, \"clock\", exact = TRUE), 0L)) \"UTC\" else \"\"",
+          "      return(arrow::Array$create(clock_ticks(column))$cast(arrow::int64())$cast(arrow::timestamp(unit, timezone = timezone)))",
+          "    }"
+        ),
+        "    arrow::Array$create(column)",
+        "  })",
+        "  names(columns) <- paste0(\"column_\", seq_along(columns))",
+        "  table <- do.call(arrow::Table$create, columns)$RenameColumns(names(frame))",
+        "  arrow::write_parquet(table, path)",
+        "}"
+      )
+    } else {
+      parquet_lines <- c(
+        "write_parquet <- function(frame, path) {",
+        "  arrow::write_parquet(as.data.frame(frame), path)",
+        "}"
+      )
+    }
+
+    main_lines <- c(
+      "main <- function() {",
+      "  args <- commandArgs(trailingOnly = TRUE)",
+      "  if (length(args) != 2L || !nzchar(args[[1L]]) || !nzchar(args[[2L]])) {",
+      "    stop(\"Usage: Rscript script.R <input_path> <output_path>\", call. = FALSE)",
+      "  }",
+      "  input_path <- normalizePath(path.expand(args[[1L]]), mustWork = TRUE, winslash = \"/\")",
+      "  output_path <- path.expand(args[[2L]])",
+      "  output_check <- if (file.exists(output_path)) normalizePath(output_path, mustWork = TRUE, winslash = \"/\") else output_path",
+      "  if (identical(input_path, output_check)) stop(\"output_path must differ from input_path\", call. = FALSE)",
+      "  extension <- tolower(tools::file_ext(output_path))",
+      "  if (!extension %in% c(\"csv\", \"parquet\")) stop(\"output_path must end in .csv or .parquet\", call. = FALSE)",
+      "  frame <- read_input(input_path)",
+      "  result <- clean_data(frame)",
+      "  if (identical(extension, \"csv\")) write_csv(result, output_path) else write_parquet(result, output_path)",
+      "  invisible(NULL)",
+      "}",
+      "",
+      "main()"
+    )
+    c(helper_lines, csv_lines, "", parquet_lines, "", main_lines)
   }
 
-  compile_plan <- function(variable_name, bound_plan, frame_contract, file_source = NULL, source_schema = NULL, library, standalone = FALSE) {
+  compile_plan <- function(variable_name, bound_plan, frame_contract, file_source = NULL, source_schema = NULL, library, standalone = FALSE, result_schema = NULL) {
     if (length(bound_plan) == 0L) return("")
     source_schema <- unclass(source_schema)
     attributes(source_schema) <- NULL
+    if (is.null(result_schema)) result_schema <- source_schema
+    result_schema <- unclass(result_schema)
+    attributes(result_schema) <- NULL
     maximum_columns <- frame_contract$limits$columns
     maximum_factor_levels <- frame_contract$limits$factorLevels
     maximum_text_bytes <- frame_contract$limits$textBytes
@@ -3683,6 +3709,7 @@ main()
     }
 
     script <- new_r_script()
+    script$standalone <- standalone
     preamble <- character()
     if (!identical(library, "base")) {
       preamble <- c(
@@ -3694,7 +3721,7 @@ main()
       step$kind %in% c("cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "customCode", "extractStructFields", "explodeList")
     }, logical(1L)))
     has_custom_code <- any(vapply(bound_plan, function(step) identical(step$kind, "customCode"), logical(1L)))
-    r_add_copy_frame_helper(script, preserve_dt_names = preserve_dt_names, canonical_names = !has_custom_code)
+    r_add_copy_frame_helper(script, preserve_dt_names = preserve_dt_names, canonical_names = !has_custom_code, standalone = standalone)
 
     # Helper emitters for sanitized complex helpers (added only when a step needs them)
     add_clock_helpers <- function() {
@@ -3789,7 +3816,7 @@ main()
           )
         }
       } else if (identical(kind, "sortRows")) {
-        r_add_sort_order_helper(script, library)
+        r_add_sort_order_helper(script, library, r_sort_rules_simple(step$rules))
         r_add_slice_rows_helper(script, library)
         step_lines <- "rows <- seq_len(nrow(df))"
         for (rule in rev(step$rules)) {
@@ -4112,7 +4139,7 @@ main()
               sprintf("df <- assign_column(df, %s, filled)", target)
             )
           } else if (identical(step$replacement$kind, "directional")) {
-            r_add_sort_order_helper(script, library)
+            r_add_sort_order_helper(script, library, r_sort_rules_simple(step$orderBy))
             step_lines <- "rows <- seq_len(nrow(df))"
             for (rule in rev(step$orderBy)) {
               step_lines <- c(step_lines, sprintf(
@@ -4133,7 +4160,7 @@ main()
               sprintf("df <- assign_column(df, %s, filled)", target)
             )
           } else if (identical(step$replacement$kind, "groupedStatistic")) {
-            r_add_sort_order_helper(script, library)
+            r_add_sort_order_helper(script, library, r_sort_rules_simple(step$groupKeys))
             gk_exprs <- vapply(step$groupKeys, function(k) r_col_expr(k$name, k$position, positional), character(1L))
             step_lines <- "rows <- seq_len(nrow(df))"
             if (identical(library, "base")) {
@@ -4475,9 +4502,9 @@ main()
         c(
           script$render_standalone(preamble_lines = preamble),
           "",
-          r_runnable_reader_lines(frame_contract, file_source),
+          r_runnable_reader_lines(file_source, library),
           "",
-          r_runnable_writer_lines(frame_contract, file_source),
+          r_runnable_writer_lines(frame_contract, file_source, library, result_schema),
           ""
         ),
         collapse = "\n"

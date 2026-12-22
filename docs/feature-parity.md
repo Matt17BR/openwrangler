@@ -55,7 +55,7 @@ The Pandas and Polars rows below are required for stable releases.
 - Supported file formats: CSV, TSV, Parquet, JSONL, and Excel (`.xlsx`, `.xls`). Parquet and Excel open in Open Wrangler by default; CSV, TSV, and JSONL remain optional viewers.
 - Polars JSONL excludes glob-metacharacter paths on Windows. DuckDB does not support Excel files.
 - Data exports write CSV or Parquet to a new user-selected destination via atomic replacement. Duration columns export in the shared Python `timedelta` spelling across every engine (with 9 fractional digits for nanoseconds) and stay native durations in Parquet.
-- **Open Wrangler: Export Runnable Script** saves a standalone Python or R script from an editing file session with at least one applied step. The script takes `input_path` and `output_path`, chooses CSV or Parquet from the output extension, and refuses to overwrite its input. Supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel where the selected engine reads them.
+- **Open Wrangler: Export Runnable Script** saves a standalone Python or R script from an editing file session with at least one applied step. The script takes `input_path` and `output_path`, chooses CSV or Parquet from the output extension, and refuses to overwrite its input. Supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel where the selected engine reads them. Exported scripts use the session's input format and only include edge-case schema helpers when the session needs them.
 
 ## Sessions and generated code
 

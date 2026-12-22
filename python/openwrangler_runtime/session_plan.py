@@ -62,6 +62,7 @@ def compile_runnable_script_with_limits(
     *,
     source: Mapping[str, Any],
     row_axis_policy: str | None = None,
+    result_schema: Sequence[Mapping[str, Any]] | None = None,
 ) -> str:
     validate_runnable_script_source(source)
     if not bound_plan:
@@ -71,6 +72,7 @@ def compile_runnable_script_with_limits(
         bound_plan,
         source=source,
         row_axis_policy=row_axis_policy,
+        result_schema=result_schema,
     )
     if not isinstance(generated_code, str):
         raise EngineError("The dataframe engine returned malformed runnable script code.")
