@@ -9,7 +9,6 @@ import {
   supportedOperationCatalog,
   supportsOperation
 } from "../../shared/operations";
-import { isTransformStep } from "../../shared/protocolValidation";
 import { OperationFields } from "./OperationFields";
 import { buildParams } from "./operationParams";
 import { savedStepEditError } from "./savedStepEditValidation";
@@ -151,10 +150,7 @@ export function OperationBuilder({
           id: initialStep?.id ?? `${selectedKind}-${Date.now().toString(36)}`,
           kind: selectedKind,
           params
-        };
-        if (!isTransformStep(step)) {
-          throw new Error("The operation contains invalid or incomplete parameters.");
-        }
+        } as TransformStep;
         setFormError(undefined);
         onPreview(step, initialStep?.id);
       } catch (error) {

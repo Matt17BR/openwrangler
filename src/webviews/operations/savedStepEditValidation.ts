@@ -6,7 +6,7 @@ import {
   type SavedReferenceCheck
 } from "../../shared/transformStepReferences";
 import { createPredicate } from "../../shared/filterModel";
-import { isTransformStep } from "../../shared/protocolValidation";
+import { isExtractStructFieldMappings } from "../../shared/extractStructFields";
 import { LOOKUP_KEY_TYPES } from "../../shared/lookupColumns";
 import { CONVERT_TYPE_LABELS, CONVERT_TYPE_SOURCES } from "../../shared/convertType";
 import {
@@ -148,7 +148,7 @@ function savedOperationTypeError(
         "list expansion requires a List column"
       );
     case "extractStructFields":
-      return !isTransformStep(step)
+      return !isExtractStructFieldMappings(step.params.fields)
         ? "This form cannot preserve the saved field and output names. Use 1 to 64 unique, nonempty single-line names within the UTF-8 limit."
         : incompatibleReferenceType(
             [{ label: "Struct column", reference: step.params.column }],
