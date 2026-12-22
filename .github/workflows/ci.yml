@@ -20,7 +20,6 @@ jobs:
       docs_only: ${{ steps.proof.outputs.docs_only }}
       r_omittable: ${{ steps.proof.outputs.r_omittable }}
       python_omittable: ${{ steps.proof.outputs.python_omittable }}
-      native_spark_omittable: ${{ steps.proof.outputs.native_spark_omittable }}
       windows_omittable: ${{ steps.proof.outputs.windows_omittable }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,29 +109,10 @@ jobs:
         with:
           python-version: "3.10"
           cache: pip
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: ${{ needs.docs-proof.outputs.native_spark_omittable == 'false' }}
-        with:
-          distribution: temurin
-          java-version: "17"
-          verify-signature: true
       - run: npm ci --ignore-scripts
       - run: python -m pip install -e "python[dev]"
       - name: Install Python test dependencies
-        shell: bash
-        run: |
-          set -- "pandas>=2.2,<3.0" "python-dateutil<3"
-          case "$NATIVE_SPARK_OMITTABLE" in
-            true) ;;
-            false) set -- "$@" "pyspark[connect]==4.2.0" ;;
-            *) exit 1 ;;
-          esac
-          python -m pip install "$@"
-          if [ "$NATIVE_SPARK_OMITTABLE" = true ]; then
-            echo 'Native Spark Classic and Connect checks omitted for verified local dataframe code or test edits. Full pytest and fake/shared controls remain; no fresh native Spark execution is claimed.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-        env:
-          NATIVE_SPARK_OMITTABLE: ${{ needs.docs-proof.outputs.native_spark_omittable }}
+        run: python -m pip install "pandas>=2.2,<3.0" "python-dateutil<3"
       - name: Python lint and formatting
         run: |
           python -m ruff check python
@@ -142,9 +122,7 @@ jobs:
         env:
           OPEN_WRANGLER_PYTHON: ${{ steps.python_runtime.outputs.python-path }}
       - name: Python tests
-        run: |
-          python -m pytest python/tests -n auto --dist loadfile --ignore-glob='*test_pyspark_*' -q --durations=20
-          python -m pytest python/tests/test_pyspark_*.py -q --durations=10
+        run: python -m pytest python/tests -n auto --dist loadfile -q --durations=20
 
   python:
     name: Python runtime contracts

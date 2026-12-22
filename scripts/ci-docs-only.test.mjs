@@ -17,7 +17,6 @@ const ALL_REQUIRED = {
   docsOnly: false,
   rOmittable: false,
   pythonOmittable: false,
-  nativeSparkOmittable: false,
   windowsOmittable: false
 };
 
@@ -90,14 +89,13 @@ test("documentation edits (add, modify, delete) are docsOnly and skip all runtim
         docsOnly: true,
         rOmittable: true,
         pythonOmittable: true,
-        nativeSparkOmittable: false,
         windowsOmittable: true
       });
     }
   );
 });
 
-test("non-Spark Python edits (including deletions) skip R, Spark, and unrelated Windows contracts", () => {
+test("ordinary Python edits (including deletions) skip R and unrelated Windows contracts", () => {
   withMergeRepo(
     {
       "python/openwrangler_runtime/engines/polars_engine.py": "x = 1\n",
@@ -112,14 +110,13 @@ test("non-Spark Python edits (including deletions) skip R, Spark, and unrelated 
         docsOnly: false,
         rOmittable: true,
         pythonOmittable: false,
-        nativeSparkOmittable: true,
         windowsOmittable: true
       });
     }
   );
 });
 
-test("Spark and Windows-sensitive Python edits enable native Spark and Windows contracts", () => {
+test("Windows-sensitive Python edits enable Windows contracts while skipping R", () => {
   withMergeRepo(
     {
       "python/openwrangler_runtime/engines/pyspark_engine.py": "a = 1\n",
@@ -134,7 +131,6 @@ test("Spark and Windows-sensitive Python edits enable native Spark and Windows c
         docsOnly: false,
         rOmittable: true,
         pythonOmittable: false,
-        nativeSparkOmittable: false,
         windowsOmittable: false
       });
     }
@@ -152,7 +148,6 @@ test("R edits run native R and skip Python; Windows supervisor edits also enable
         docsOnly: false,
         rOmittable: false,
         pythonOmittable: true,
-        nativeSparkOmittable: false,
         windowsOmittable: true
       });
     }
@@ -168,7 +163,6 @@ test("R edits run native R and skip Python; Windows supervisor edits also enable
         docsOnly: false,
         rOmittable: false,
         pythonOmittable: true,
-        nativeSparkOmittable: false,
         windowsOmittable: false
       });
     }
@@ -188,7 +182,6 @@ test("R edits run native R and skip Python; Windows supervisor edits also enable
         docsOnly: false,
         rOmittable: false,
         pythonOmittable: true,
-        nativeSparkOmittable: false,
         windowsOmittable: true
       });
     }
@@ -216,7 +209,6 @@ test("webview, component test, TS test harness, and doc-script edits skip Python
         docsOnly: false,
         rOmittable: true,
         pythonOmittable: true,
-        nativeSparkOmittable: false,
         windowsOmittable: true
       });
     }
@@ -232,14 +224,13 @@ test("webview, component test, TS test harness, and doc-script edits skip Python
         docsOnly: false,
         rOmittable: false,
         pythonOmittable: true,
-        nativeSparkOmittable: false,
         windowsOmittable: true
       });
     }
   );
 });
 
-test("release metadata edits run JS, package, fast Python, and Windows while skipping R and Spark", () => {
+test("release metadata edits run JS, package, fast Python, and Windows while skipping R", () => {
   withMergeRepo(
     {
       "package.json": '{"version":"2.6.0"}\n',
@@ -258,7 +249,6 @@ test("release metadata edits run JS, package, fast Python, and Windows while ski
         docsOnly: false,
         rOmittable: true,
         pythonOmittable: false,
-        nativeSparkOmittable: true,
         windowsOmittable: false
       });
     }
@@ -313,18 +303,23 @@ test("CLI writes GITHUB_OUTPUT keys and workflows separate PR checks from cross-
       });
       assert.equal(
         readFileSync(output, "utf8"),
-        "docs_only=true\nr_omittable=true\npython_omittable=true\nnative_spark_omittable=false\nwindows_omittable=true\n"
+        "docs_only=true\nr_omittable=true\npython_omittable=true\nwindows_omittable=true\n"
       );
     }
   );
 
   assert.equal(ciWorkflow.jobs["r-macos"], undefined);
   assert.equal(ciWorkflow.jobs["r-windows"], undefined);
+  assert.equal(
+    ciWorkflow.jobs["python-runtime"].steps.some((step) => step.uses?.startsWith("actions/setup-java")),
+    false
+  );
   assert.deepEqual(ciWorkflow.jobs.r.needs, ["docs-proof", "r-runtime"]);
   assert.deepEqual(ciWorkflow.jobs.python.needs, ["docs-proof", "python-runtime"]);
   assert.deepEqual(ciWorkflow.jobs.windows.needs, ["docs-proof", "windows-runtime"]);
   assert.equal(ciWorkflow.jobs.javascript.needs, "docs-proof");
   assert.equal(ciWorkflow.jobs["package-editor"].needs, "docs-proof");
+  assert.equal(crossPlatformWorkflow.jobs["pyspark-native"]["runs-on"], "ubuntu-24.04");
   assert.equal(crossPlatformWorkflow.jobs["r-macos"].with.target, "macos-r");
   assert.equal(crossPlatformWorkflow.jobs["r-windows"].with.target, "windows-r");
 });

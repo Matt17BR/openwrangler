@@ -11,8 +11,9 @@ Branch protection requires CodeQL and five fast PR checks:
 - **Source contracts (Node 24)** runs formatting, lint, type checks, generated protocol and reference checks,
   documentation checks, dependency-lock checks, licenses, `npm run test:scripts` and Vitest, then verifies the build
   with Node 22.17.0.
-- **Python runtime contracts** runs Ruff, Pyright and Pytest on Ubuntu 24.04 with the declared Python dependencies.
-  Native PySpark (Java 17 plus `pyspark[connect]`) installs and runs when Spark or core runtime/protocol files change.
+- **Python runtime contracts** runs Ruff, Pyright and Pytest on Ubuntu 24.04 with the declared Python dependencies,
+  including fast fake/shared PySpark unit controls. Native JVM PySpark Classic and Connect suites run in
+  `cross-platform.yml` and `release-candidate.yml`.
 - **Native R frame, kernel, and transport contracts** installs the R 4.5 lock on two Ubuntu 24.04 workers (frame,
   catalog, transport, native cancellation and kernel-agent phases).
 - **Packaged VS Code smoke** builds and verifies one VSIX on Ubuntu 24.04, then opens those exact bytes with the
@@ -32,8 +33,7 @@ mismatched merge commit fails closed and runs every check.
   and installed VS Code launches while still running formatting, docs/reference checks and VSIX packaging verification.
 - **Webviews, component tests and non-runtime scripts** (`src/webviews/**`, `src/test/*.component.test.tsx`,
   non-Python/R `scripts/**`): skips Python, R and Windows.
-- **Python** (`python/**`): skips R. Skips Java 17 and native Spark unless Spark or shared session/protocol files
-  change, and skips Windows contracts unless Windows-tested Python modules change.
+- **Python** (`python/**`): skips R, and skips Windows contracts unless Windows-tested Python modules change.
 - **R** (`r/**`): skips Python, and skips Windows contracts unless Windows supervisor or artifact files change.
 - **Extension host** (`src/extension/**`): runs Windows contracts and triggers Python checks when Python host files
   change.
@@ -55,9 +55,9 @@ See [Testing](testing.md) for focused commands and installed-editor smoke.
 
 Heavy multi-OS packaged editor and Jupyter acceptance runs symmetrically across macOS and Windows outside PR gating:
 
-- `cross-platform.yml` runs weekly and on manual dispatch across macOS and Windows: full Python suite, VSIX build and
-  packaged VS Code acceptance (`full` mode), `r-macos` and `r-windows` (via `released-jupyter.yml`), Windows dependency
-  guard, Python dependency cohorts and R 4.4 lock qualification.
+- `cross-platform.yml` runs weekly and on manual dispatch across Linux, macOS and Windows: full Python suite, native
+  JVM PySpark contracts, VSIX build and packaged VS Code acceptance (`full` mode), `r-macos` and `r-windows` (via
+  `released-jupyter.yml`), Windows dependency guard, Python dependency cohorts and R 4.4 lock qualification.
 - `released-jupyter.yml` runs full Linux VS Code and Cursor acceptance (`linux-all`), or targeted `linux-python`,
   `linux-r`, `macos-r` and `windows-r` lanes on manual dispatch.
 - `performance.yml` runs the weekly Polars CSV and Parquet benchmark.

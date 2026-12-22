@@ -5,8 +5,6 @@ import { pathToFileURL } from "node:url";
 
 const DOC_ROOT_FILES = new Set(["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "AGENTS.md", "LICENSE", "SECURITY.md"]);
 
-const SPARK_PYTHON_PATH =
-  /(?:spark|pyproject\.toml$|^python\/openwrangler_runtime\/(?:__init__|session|protocol|kernel_agent)\.py$)/iu;
 const WINDOWS_PYTHON_PATH =
   /(?:dependency_guard|dependency_integrity|_pep440|export_target|duckdb_engine|trusted_pickle_to_parquet|pyproject\.toml$)/u;
 const WINDOWS_R_PATH = /(?:windows-job-supervisor|rPrivateArtifactBoundary|rProcessTransport)/u;
@@ -35,7 +33,6 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
     docsOnly: false,
     rOmittable: false,
     pythonOmittable: false,
-    nativeSparkOmittable: false,
     windowsOmittable: false
   };
   const { CI_EVENT, CI_BASE_REF, CI_BASE_SHA, CI_HEAD_SHA, CI_MERGE_SHA } = env;
@@ -83,7 +80,6 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
   let docsOnly = true;
   let rOmittable = true;
   let pythonOmittable = true;
-  let nativeSparkOmittable = true;
   let windowsOmittable = true;
 
   for (let index = 0; index < records.length; index += 2) {
@@ -105,7 +101,6 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
 
     if (path.startsWith("python/")) {
       pythonOmittable = false;
-      if (SPARK_PYTHON_PATH.test(path)) nativeSparkOmittable = false;
       if (WINDOWS_PYTHON_PATH.test(path)) windowsOmittable = false;
       continue;
     }
@@ -158,7 +153,6 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
       pythonOmittable = false;
       rOmittable = false;
       windowsOmittable = false;
-      if (path.startsWith("fixtures/") || path.includes("protocol")) nativeSparkOmittable = false;
       continue;
     }
 
@@ -182,7 +176,6 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
     docsOnly,
     rOmittable,
     pythonOmittable,
-    nativeSparkOmittable: !pythonOmittable && nativeSparkOmittable,
     windowsOmittable
   };
 }
@@ -196,14 +189,12 @@ if (process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).hre
       `docs_only=${scope.docsOnly}`,
       `r_omittable=${scope.rOmittable}`,
       `python_omittable=${scope.pythonOmittable}`,
-      `native_spark_omittable=${scope.nativeSparkOmittable}`,
       `windows_omittable=${scope.windowsOmittable}`
     ].join("\n") + "\n"
   );
   const skipped = [
     scope.docsOnly && "non-doc checks",
     scope.pythonOmittable && "Python",
-    !scope.pythonOmittable && scope.nativeSparkOmittable && "native Spark",
     scope.rOmittable && "R",
     scope.windowsOmittable && "Windows runtime"
   ].filter(Boolean);
