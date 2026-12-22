@@ -174,6 +174,8 @@ describe("session persistence", () => {
           ["__proto__", 180],
           ["列😀", 240]
         ]),
+        columnOrder: ["列😀", "__proto__"],
+        pinnedColumnIds: ["列😀"],
         selectedColumnId: "列😀",
         viewport: { firstVisibleRow: 41, scrollLeft: 320.5 }
       },
@@ -198,12 +200,32 @@ describe("session persistence", () => {
         ["__proto__", 180],
         ["列😀", 240]
       ]),
+      columnOrder: ["列😀", "__proto__"],
+      pinnedColumnIds: ["列😀"],
       selectedColumnId: "列😀",
       viewport: { firstVisibleRow: 41, scrollLeft: 320.5 }
     });
     expect(
       decodePersistedSession({ ...serialized, runtimeIdentity: runtimeIdentityForDataBackend("polars") })
     ).toBeUndefined();
+  });
+
+  it("rejects persisted column orders and pins that exceed bounded unique column references", () => {
+    const saved = serializePersistedSession(
+      persistedSessionState(metadata, {
+        columnWidths: new Map(),
+        columnOrder: ["c:0"],
+        viewport: { firstVisibleRow: 0, scrollLeft: 0 }
+      })
+    )!;
+    expect(decodePersistedSession(saved)?.view).toBeDefined();
+    expect(
+      decodePersistedSession({ ...saved, view: { ...saved.view, columnOrder: ["c:0", "c:0"] } })?.view
+    ).toBeUndefined();
+    expect(
+      decodePersistedSession({ ...saved, view: { ...saved.view, pinnedColumnIds: ["c:0", "c:0"] } })?.view
+    ).toBeUndefined();
+    expect(decodePersistedSession({ ...saved, view: { ...saved.view, pinnedColumnIds: "c:0" } })?.view).toBeUndefined();
   });
 
   it("rejects PySpark state because the viewing-only backend is excluded from persisted sessions", () => {

@@ -88,6 +88,67 @@ describe("grid virtual window", () => {
     expect(window.visibleColumnRange.end).toBeGreaterThan(window.profileColumnRange.end);
   });
 
+  it("always renders pinned columns while virtualizing the unpinned range", () => {
+    const window = createGridVirtualWindow({
+      logicalRowExtent: 40,
+      page: widePage,
+      pinnedColumnCount: 2,
+      rowHeaderWidth: 60,
+      viewport: { firstVisibleRow: 0, scrollLeft: 700, scrollTop: 0, width: 360, height: 58 },
+      widths: heterogeneousWidths
+    });
+
+    expect(window.pinnedColumnCount).toBe(2);
+    expect(window.scrollableColumnRange).toEqual({ start: 4, end: 10 });
+    expect(window.visibleColumnRange).toEqual({ start: 0, end: 10 });
+    expect(window.leftSpacerWidth).toBe(360);
+    expect(window.rightSpacerWidth).toBe(250);
+    expect(window.renderedColumnCount).toBe(11);
+    expect(window.profileColumnRange).toEqual({ start: 6, end: 8 });
+
+    const covered = createGridVirtualWindow({
+      logicalRowExtent: 40,
+      page: widePage,
+      pinnedColumnCount: 2,
+      rowHeaderWidth: 60,
+      viewport: { firstVisibleRow: 0, scrollLeft: 700, scrollTop: 0, width: 260, height: 58 },
+      widths: heterogeneousWidths
+    });
+    expect(covered.profileColumnRange).toEqual({ start: 6, end: 6 });
+    expect(covered.visibleColumnRange).toEqual({ start: 0, end: 8 });
+
+    const farRight = createGridVirtualWindow({
+      logicalRowExtent: 40,
+      page: widePage,
+      pinnedColumnCount: 2,
+      rowHeaderWidth: 60,
+      viewport: { firstVisibleRow: 0, scrollLeft: 1_400, scrollTop: 0, width: 360, height: 58 },
+      widths: heterogeneousWidths
+    });
+    expect(farRight.visibleColumnRange.start).toBe(0);
+    expect(farRight.scrollableColumnRange).toEqual({ start: 9, end: 12 });
+    expect(farRight.profileColumnRange).toEqual({ start: 11, end: 12 });
+    expect(farRight.leftSpacerWidth).toBe(1_000);
+    expect(farRight.rightSpacerWidth).toBe(0);
+    expect(farRight.renderedColumnCount).toBe(7);
+  });
+
+  it("bounds pinned-column windows when scrolling to the left edge", () => {
+    const window = createGridVirtualWindow({
+      logicalRowExtent: 40,
+      page: widePage,
+      pinnedColumnCount: 2,
+      rowHeaderWidth: 60,
+      viewport: { firstVisibleRow: 0, scrollLeft: 0, scrollTop: 0, width: 360, height: 58 },
+      widths: heterogeneousWidths
+    });
+    expect(window.scrollableColumnRange).toEqual({ start: 2, end: 5 });
+    expect(window.profileColumnRange).toEqual({ start: 2, end: 3 });
+    expect(window.leftSpacerWidth).toBe(0);
+    expect(window.rightSpacerWidth).toBe(980);
+    expect(window.visibleColumnRange).toEqual({ start: 0, end: 5 });
+  });
+
   it("maps reordered and partial projected values only through stable column IDs", () => {
     const schema = wideSchema.slice(0, 3);
     const page = pageAt(0, 1, ["c:2", "c:0"]);

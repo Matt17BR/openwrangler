@@ -135,13 +135,19 @@ export function decodePersistedSession(value: unknown): DecodedPersistedSessionS
 function decodePersistedView(value: unknown): PersistedViewingState | undefined {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ["filterModel", "columnWidths", "viewport"], ["selectedColumnId"]) ||
+    !hasExactKeys(
+      value,
+      ["filterModel", "columnWidths", "viewport"],
+      ["columnOrder", "pinnedColumnIds", "selectedColumnId"]
+    ) ||
     !isFilterModel(value.filterModel)
   ) {
     return undefined;
   }
   const gridViewState = decodeGridViewState({
     columnWidths: value.columnWidths,
+    ...(value.columnOrder === undefined ? {} : { columnOrder: value.columnOrder }),
+    ...(value.pinnedColumnIds === undefined ? {} : { pinnedColumnIds: value.pinnedColumnIds }),
     ...(value.selectedColumnId === undefined ? {} : { selectedColumnId: value.selectedColumnId }),
     viewport: value.viewport
   });

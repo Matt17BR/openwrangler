@@ -8,6 +8,7 @@ import type {
   SessionMetadata
 } from "../shared/protocol";
 import { emptyGridViewState, type GridViewState, type PersistedViewingState } from "../shared/viewState";
+import { reconcileGridColumnState } from "../shared/gridColumns";
 import {
   DetachedBridgeRequestError,
   type BridgeRequestOptions,
@@ -410,6 +411,8 @@ export function initialViewingState(metadata: SessionMetadata): PersistedViewing
 export function gridState(state: PersistedViewingState): GridViewState {
   return {
     columnWidths: new Map(state.columnWidths),
+    ...(state.columnOrder === undefined ? {} : { columnOrder: [...state.columnOrder] }),
+    ...(state.pinnedColumnIds === undefined ? {} : { pinnedColumnIds: [...state.pinnedColumnIds] }),
     ...(state.selectedColumnId === undefined ? {} : { selectedColumnId: state.selectedColumnId }),
     viewport: { ...state.viewport }
   };
@@ -423,8 +426,15 @@ export function reconcileViewingState(state: PersistedViewingState, metadata: Se
       ? state.viewport.firstVisibleRow
       : Math.max(0, metadata.filteredShape.rows - 1);
   const selectedColumnId = state.selectedColumnId;
+  const columnState = reconcileGridColumnState(
+    metadata.schema.map((column) => column.id),
+    state.columnOrder,
+    state.pinnedColumnIds
+  );
   return {
     columnWidths,
+    ...(columnState.columnOrder === undefined ? {} : { columnOrder: columnState.columnOrder }),
+    ...(columnState.pinnedColumnIds === undefined ? {} : { pinnedColumnIds: columnState.pinnedColumnIds }),
     ...(selectedColumnId !== undefined && columnIds.has(selectedColumnId) ? { selectedColumnId } : {}),
     viewport: {
       firstVisibleRow: Math.min(state.viewport.firstVisibleRow, finalRow),

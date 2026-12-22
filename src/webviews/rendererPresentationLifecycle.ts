@@ -64,7 +64,12 @@ export function useRendererPresentationLifecycle(committedSession: CommittedRend
       const previous = gridViewStateRef.current;
       gridViewStateRef.current = next;
       // Avoid re-rendering the entire App workbench on viewport-only scroll ticks.
-      if (previous.selectedColumnId !== next.selectedColumnId || previous.columnWidths !== next.columnWidths) {
+      if (
+        previous.selectedColumnId !== next.selectedColumnId ||
+        previous.columnWidths !== next.columnWidths ||
+        previous.columnOrder !== next.columnOrder ||
+        previous.pinnedColumnIds !== next.pinnedColumnIds
+      ) {
         setGridViewState(next);
       }
       pendingGridViewState.current = next;

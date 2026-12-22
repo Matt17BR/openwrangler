@@ -105,6 +105,57 @@ describe("grid view state", () => {
     ).toBeUndefined();
   });
 
+  it("round-trips bounded column order and pinned column lists", () => {
+    const state = {
+      columnWidths: new Map<string, number>(),
+      columnOrder: ["c:2", "c:0", "c:1"],
+      pinnedColumnIds: ["c:2"],
+      viewport
+    };
+    const serialized = encodeGridViewState(state);
+    expect(serialized).toEqual({
+      columnWidths: [],
+      columnOrder: ["c:2", "c:0", "c:1"],
+      pinnedColumnIds: ["c:2"],
+      viewport
+    });
+    expect(decodeGridViewState(serialized)).toEqual(state);
+    expect(encodeGridViewState({ columnWidths: new Map(), columnOrder: [], viewport })).toEqual({
+      columnWidths: [],
+      viewport
+    });
+  });
+
+  it("rejects malformed, duplicate, and over-budget column order and pinned lists", () => {
+    const decode = (overrides: Record<string, unknown>) =>
+      decodeGridViewState({ columnWidths: [], viewport, ...overrides });
+    expect(decode({ columnOrder: "c:0" })).toBeUndefined();
+    expect(decode({ columnOrder: ["c:0", "c:0"] })).toBeUndefined();
+    expect(decode({ columnOrder: [""] })).toBeUndefined();
+    expect(decode({ pinnedColumnIds: [1] })).toBeUndefined();
+    expect(decode({ columnOrder: ["x".repeat(MAX_GRID_COLUMN_ID_CODE_UNITS + 1)] })).toBeUndefined();
+    expect(
+      decode({
+        pinnedColumnIds: Array.from({ length: MAX_GRID_COLUMN_WIDTHS + 1 }, (_, index) => `c:${index}`)
+      })
+    ).toBeUndefined();
+    expect(
+      decode({
+        columnOrder: Array.from(
+          { length: 17 },
+          (_, index) => `${index}:${"x".repeat(MAX_GRID_COLUMN_ID_CODE_UNITS - 3)}`
+        )
+      })
+    ).toBeUndefined();
+    expect(
+      encodeGridViewState({
+        columnWidths: new Map(),
+        columnOrder: ["c:0", "c:0"],
+        viewport
+      })
+    ).toBeUndefined();
+  });
+
   it("keeps width updates immutable, bounded, and exact for prototype-name IDs", () => {
     const original = new Map<string, number>([["ordinary", 100]]);
     const updated = setGridColumnWidth(original, "__proto__", 220);

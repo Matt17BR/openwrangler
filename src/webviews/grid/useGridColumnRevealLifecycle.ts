@@ -41,6 +41,7 @@ interface UseGridColumnRevealLifecycleOptions {
   onCommit(commit: GridColumnRevealCommit): void;
   onHandled(requestId: number, outcome: "revealed" | "interrupted"): void;
   pageOffset: number;
+  pinnedColumnCount?: number;
   projecting: boolean;
   requestId: number | undefined;
   restoreVersion: number;
@@ -79,6 +80,7 @@ export function useGridColumnRevealLifecycle({
   onCommit,
   onHandled,
   pageOffset,
+  pinnedColumnCount = 0,
   projecting,
   requestId,
   restoreVersion,
@@ -167,22 +169,27 @@ export function useGridColumnRevealLifecycle({
     const reveal = (): "pending" | "revealed" | "stale" => {
       if (!requestIsCurrent()) return "stale";
 
-      const columnStart = rowHeaderWidth + sumBefore(widths, index);
-      const targetWidth = widths[index] ?? defaultColumnWidth;
-      scroller.scrollLeft = centeredColumnScrollLeft(
-        widths,
-        index,
-        scroller.clientWidth,
-        rowHeaderWidth,
-        defaultColumnWidth
-      );
+      if (index >= pinnedColumnCount) {
+        scroller.scrollLeft = centeredColumnScrollLeft(
+          widths,
+          index,
+          scroller.clientWidth,
+          rowHeaderWidth,
+          defaultColumnWidth,
+          pinnedColumnCount
+        );
+      }
       const scrollLeft = scroller.scrollLeft;
-      const columnEnd = columnStart + targetWidth;
-      const visibleStart = scrollLeft + rowHeaderWidth;
-      const visibleEnd = scrollLeft + scroller.clientWidth;
-      const requiredVisibleWidth = Math.min(targetWidth, Math.max(0, scroller.clientWidth - rowHeaderWidth));
-      const actualVisibleWidth = Math.max(0, Math.min(columnEnd, visibleEnd) - Math.max(columnStart, visibleStart));
-      const targetIsVisible = requiredVisibleWidth > 0 && actualVisibleWidth + scrollTolerance >= requiredVisibleWidth;
+      const targetIsVisible = revealTargetIsVisible({
+        defaultColumnWidth,
+        index,
+        pinnedColumnCount,
+        rowHeaderWidth,
+        scrollLeft,
+        scrollTolerance,
+        viewportWidth: scroller.clientWidth,
+        widths
+      });
       const firstVisibleRow = viewStateRef.current.viewport.firstVisibleRow;
       callbacksRef.current.onCommit({
         columnId,
@@ -294,6 +301,7 @@ export function useGridColumnRevealLifecycle({
   }, [
     columnId,
     defaultColumnWidth,
+    pinnedColumnCount,
     requestId,
     restoreVersion,
     rowHeaderWidth,
@@ -323,14 +331,17 @@ export function useGridColumnRevealLifecycle({
     const target = scroller?.querySelector<HTMLElement>(`th[data-grid-column="${index}"]`);
     if (!scroller || !target) return;
 
-    const targetWidth = widths[index] ?? defaultColumnWidth;
-    const columnStart = rowHeaderWidth + sumBefore(widths, index);
-    const columnEnd = columnStart + targetWidth;
-    const visibleStart = scroller.scrollLeft + rowHeaderWidth;
-    const visibleEnd = scroller.scrollLeft + scroller.clientWidth;
-    const requiredVisibleWidth = Math.min(targetWidth, Math.max(0, scroller.clientWidth - rowHeaderWidth));
-    const actualVisibleWidth = Math.max(0, Math.min(columnEnd, visibleEnd) - Math.max(columnStart, visibleStart));
-    if (requiredVisibleWidth <= 0 || actualVisibleWidth + scrollTolerance < requiredVisibleWidth) return;
+    const targetIsVisible = revealTargetIsVisible({
+      defaultColumnWidth,
+      index,
+      pinnedColumnCount,
+      rowHeaderWidth,
+      scrollLeft: scroller.scrollLeft,
+      scrollTolerance,
+      viewportWidth: scroller.clientWidth,
+      widths
+    });
+    if (!targetIsVisible) return;
 
     handled.current = { requestId, restoreVersion };
     callbacksRef.current.onHandled(requestId, "revealed");
@@ -339,6 +350,7 @@ export function useGridColumnRevealLifecycle({
     defaultColumnWidth,
     loadedColumnIds,
     loadedColumnSignature,
+    pinnedColumnCount,
     requestId,
     restoreVersion,
     rowHeaderWidth,
@@ -360,12 +372,55 @@ export function centeredColumnScrollLeft(
   column: number,
   viewportWidth: number,
   rowHeaderWidth: number,
-  defaultColumnWidth: number
+  defaultColumnWidth: number,
+  pinnedColumnCount = 0
 ): number {
   const columnStart = rowHeaderWidth + sumBefore(widths, column);
   const targetWidth = widths[column] ?? defaultColumnWidth;
-  const centeredOffset = Math.max(rowHeaderWidth, (viewportWidth - targetWidth) / 2);
+  if (pinnedColumnCount <= 0) {
+    const centeredOffset = Math.max(rowHeaderWidth, (viewportWidth - targetWidth) / 2);
+    return Math.max(0, columnStart - centeredOffset);
+  }
+  const pinnedWidth = sumBefore(widths, Math.min(Math.max(0, pinnedColumnCount), widths.length));
+  const availableLeft = rowHeaderWidth + pinnedWidth;
+  const centeredOffset = Math.max(availableLeft, (availableLeft + viewportWidth - targetWidth) / 2);
   return Math.max(0, columnStart - centeredOffset);
+}
+
+function revealTargetIsVisible({
+  defaultColumnWidth,
+  index,
+  pinnedColumnCount,
+  rowHeaderWidth,
+  scrollLeft,
+  scrollTolerance,
+  viewportWidth,
+  widths
+}: {
+  defaultColumnWidth: number;
+  index: number;
+  pinnedColumnCount: number;
+  rowHeaderWidth: number;
+  scrollLeft: number;
+  scrollTolerance: number;
+  viewportWidth: number;
+  widths: readonly number[];
+}): boolean {
+  const targetWidth = widths[index] ?? defaultColumnWidth;
+  if (targetWidth <= 0) return false;
+  if (index < pinnedColumnCount) {
+    const screenStart = rowHeaderWidth + sumBefore(widths, index);
+    return screenStart < viewportWidth;
+  }
+  const pinnedWidth = sumBefore(widths, Math.min(Math.max(0, pinnedColumnCount), widths.length));
+  const availableLeft = rowHeaderWidth + pinnedWidth;
+  const availableWidth = viewportWidth - availableLeft;
+  if (availableWidth <= 0) return false;
+  const columnStart = rowHeaderWidth + sumBefore(widths, index) - scrollLeft;
+  const columnEnd = columnStart + targetWidth;
+  const requiredVisibleWidth = Math.min(targetWidth, availableWidth);
+  const actualVisibleWidth = Math.max(0, Math.min(columnEnd, viewportWidth) - Math.max(columnStart, availableLeft));
+  return actualVisibleWidth + scrollTolerance >= requiredVisibleWidth;
 }
 
 function sameRequest(

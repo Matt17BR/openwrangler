@@ -24,6 +24,12 @@ import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import type { SessionPresentation } from "../shared/sessionRecovery";
 import { canEditLatestStep, canStartOperation, operationByKind, supportsOperation } from "../shared/operations";
 import { cleaningUnavailableReason } from "../shared/sessionMode";
+import {
+  arrangeGridColumns,
+  gridColumnOrderDiffersFromSchema,
+  normalizePinnedColumnIds,
+  reconcileGridColumnOrder
+} from "../shared/gridColumns";
 import { ActiveFilterBar, type FilterBarRequestLifecycle } from "./filters/ActiveFilterBar";
 import {
   buildPromotedFilterStep,
@@ -117,7 +123,7 @@ const viewRequestEpoch = `${Date.now().toString(36)}-${Math.random().toString(36
 let lastViewRequestSequence = 0;
 let lastPromotedStepSequence = 0;
 
-function nextPromotedStepId(kind: PromotedViewKind): string {
+function nextLocalStepId(kind: string): string {
   lastPromotedStepSequence += 1;
   return `${kind}-${Date.now().toString(36)}-${lastPromotedStepSequence.toString(36)}`;
 }
@@ -785,27 +791,30 @@ export function App() {
     [pageRef, restoreConfirmedViewState, restoreGridViewport]
   );
 
-  const previewStep = (step: TransformStep, replaceStepId?: string): boolean => {
-    if (!supportsOperation(metadataRef.current?.capabilities, step.kind)) {
-      setForegroundError({ message: "That cleaning operation is not available for the current dataframe." });
-      return false;
-    }
-    if (!beginMutation(operationDialog ? { dialog: operationDialog, kind: step.kind } : undefined)) return false;
-    const columnWindow = desiredColumnWindow.current;
-    vscode.postMessage({
-      kind: "runtimeRequest",
-      request: {
-        kind: "previewStep",
-        step,
-        ...(replaceStepId === undefined ? {} : { replaceStepId }),
-        offset: 0,
-        limit: pageSize,
-        columnOffset: columnWindow.offset,
-        columnLimit: columnWindow.limit
+  const previewStep = useCallback(
+    (step: TransformStep, replaceStepId?: string): boolean => {
+      if (!supportsOperation(metadataRef.current?.capabilities, step.kind)) {
+        setForegroundError({ message: "That cleaning operation is not available for the current dataframe." });
+        return false;
       }
-    });
-    return true;
-  };
+      if (!beginMutation(operationDialog ? { dialog: operationDialog, kind: step.kind } : undefined)) return false;
+      const columnWindow = desiredColumnWindow.current;
+      vscode.postMessage({
+        kind: "runtimeRequest",
+        request: {
+          kind: "previewStep",
+          step,
+          ...(replaceStepId === undefined ? {} : { replaceStepId }),
+          offset: 0,
+          limit: pageSize,
+          columnOffset: columnWindow.offset,
+          columnLimit: columnWindow.limit
+        }
+      });
+      return true;
+    },
+    [beginMutation, metadataRef, operationDialog]
+  );
 
   const promoteViewQuery = (kind: PromotedViewKind, expectedSessionId?: string, expectedRevision?: number): void => {
     const currentMetadata = metadataRef.current;
@@ -836,7 +845,7 @@ export function App() {
     }
     let step: TransformStep;
     try {
-      const stepId = nextPromotedStepId(kind);
+      const stepId = nextLocalStepId(kind);
       step =
         kind === "filterRows"
           ? buildPromotedFilterStep(stepId, currentModel, currentMetadata.schema)
@@ -848,6 +857,90 @@ export function App() {
     if (!previewStep(step)) return;
     pendingPromotedViewRef.current = { stepId: step.id, kind };
   };
+
+  const updateGridColumnOrder = useCallback(
+    (columnOrder: readonly string[] | undefined): void => {
+      const current = gridViewStateRef.current;
+      const currentMetadata = metadataRef.current;
+      const reconciled =
+        currentMetadata === undefined
+          ? columnOrder
+          : reconcileGridColumnOrder(
+              currentMetadata.schema.map((column) => column.id),
+              columnOrder
+            );
+      publishGridViewState({
+        columnWidths: current.columnWidths,
+        ...(reconciled === undefined ? {} : { columnOrder: reconciled }),
+        ...(current.pinnedColumnIds === undefined ? {} : { pinnedColumnIds: current.pinnedColumnIds }),
+        ...(current.selectedColumnId === undefined ? {} : { selectedColumnId: current.selectedColumnId }),
+        viewport: current.viewport
+      });
+    },
+    [gridViewStateRef, metadataRef, publishGridViewState]
+  );
+
+  const updatePinnedColumnIds = useCallback(
+    (pinnedColumnIds: readonly string[] | undefined): void => {
+      const current = gridViewStateRef.current;
+      const currentMetadata = metadataRef.current;
+      const reconciled =
+        currentMetadata === undefined
+          ? pinnedColumnIds
+          : normalizePinnedColumnIds(
+              currentMetadata.schema.map((column) => column.id),
+              pinnedColumnIds
+            );
+      publishGridViewState({
+        columnWidths: current.columnWidths,
+        ...(current.columnOrder === undefined ? {} : { columnOrder: current.columnOrder }),
+        ...(reconciled === undefined ? {} : { pinnedColumnIds: reconciled }),
+        ...(current.selectedColumnId === undefined ? {} : { selectedColumnId: current.selectedColumnId }),
+        viewport: current.viewport
+      });
+    },
+    [gridViewStateRef, metadataRef, publishGridViewState]
+  );
+
+  const commitGridColumnOrder = useCallback((): void => {
+    const currentMetadata = metadataRef.current;
+    if (!currentMetadata || copiedPlanPendingRef.current) return;
+    if (operationDialog) {
+      setForegroundError({ message: "Close the operation editor before committing the column order." });
+      return;
+    }
+    if (!supportsOperation(currentMetadata.capabilities, "selectColumns")) {
+      setForegroundError({ message: "That cleaning operation is not available for the current dataframe." });
+      return;
+    }
+    if (!canStartOperation(currentMetadata, "selectColumns")) {
+      setForegroundError({ message: cleaningUnavailableReason(currentMetadata) });
+      return;
+    }
+    const currentViewState = gridViewStateRef.current;
+    if (
+      !gridColumnOrderDiffersFromSchema(
+        currentMetadata.schema,
+        currentViewState.columnOrder,
+        currentViewState.pinnedColumnIds
+      )
+    )
+      return;
+    const orderedColumns = arrangeGridColumns(
+      currentMetadata.schema,
+      currentViewState.columnOrder,
+      currentViewState.pinnedColumnIds
+    );
+    const columns = orderedColumns.map((column) => ({ id: column.id, name: column.name }));
+    const [firstColumn, ...remainingColumns] = columns;
+    if (!firstColumn) return;
+    const step: TransformStep = {
+      id: nextLocalStepId("selectColumns"),
+      kind: "selectColumns",
+      params: { columns: [firstColumn, ...remainingColumns] }
+    };
+    previewStep(step);
+  }, [copiedPlanPendingRef, gridViewStateRef, metadataRef, operationDialog, previewStep]);
 
   const { findRequest, requestFindRef, findCells, settleFindMessage, replaceFromFind, replaceAvailability } =
     useFindAndReplaceLifecycle({
@@ -2242,6 +2335,13 @@ export function App() {
     return new Set(displayMetadata.schema.filter((column) => addedNames.has(column.name)).map((column) => column.id));
   }, [diff, displayMetadata]);
   const byExampleSampleRows = useMemo(() => (page ? createByExampleSampleRows(page) : []), [page]);
+  const columnLayoutControlsEnabled =
+    metadata !== undefined && !inspectionMode && !importOptionsPending && !copiedPlanPending;
+  const canCommitColumnOrder =
+    columnLayoutControlsEnabled &&
+    metadata !== undefined &&
+    canStartOperation(metadata, "selectColumns") &&
+    gridColumnOrderDiffersFromSchema(metadata.schema, gridViewState.columnOrder, gridViewState.pinnedColumnIds);
 
   if (foregroundError && !metadata) {
     return (
@@ -2373,6 +2473,14 @@ export function App() {
               summaries={inspectionMode ? [] : summaries}
               selectedColumnId={gridViewState.selectedColumnId}
               addedColumnIds={draftAddedColumnIds}
+              columnOrder={gridViewState.columnOrder}
+              pinnedColumnIds={gridViewState.pinnedColumnIds}
+              onColumnOrderChange={columnLayoutControlsEnabled ? updateGridColumnOrder : undefined}
+              onPinnedColumnIdsChange={columnLayoutControlsEnabled ? updatePinnedColumnIds : undefined}
+              onCommitColumnOrder={
+                metadata && !inspectionMode && !copiedPlanPending ? commitGridColumnOrder : undefined
+              }
+              canCommitColumnOrder={canCommitColumnOrder}
               onSelectColumn={requestColumnReveal}
               onClose={() => setSchemaRailPreference(false)}
             />

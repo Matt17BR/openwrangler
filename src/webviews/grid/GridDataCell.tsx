@@ -13,9 +13,13 @@ export interface GridDataCellProps {
   rowId: string;
   rowNumber: number;
   column: ColumnSchema;
+  columnIndex: number;
   cell: CellValue | undefined;
   cellUnavailable: boolean;
   selectedColumn: boolean;
+  pinned?: boolean;
+  pinnedLeft?: number;
+  pinnedLast?: boolean;
   inlineBarRatio?: number;
   clipboardSelected: boolean;
   clipboardMenuSelection: "column" | "range" | undefined;
@@ -57,9 +61,13 @@ export function GridDataCell({
   rowId,
   rowNumber,
   column,
+  columnIndex,
   cell,
   cellUnavailable,
   selectedColumn,
+  pinned = false,
+  pinnedLeft,
+  pinnedLast = false,
   inlineBarRatio,
   clipboardSelected,
   clipboardMenuSelection,
@@ -106,11 +114,11 @@ export function GridDataCell({
             : onApplyCellFilter === undefined
               ? "Filtering by individual cell values is unavailable for this dataframe."
               : undefined;
-  const cellMenuId = `cell-filter-menu-${rowNumber}-${column.position}`;
+  const cellMenuId = `cell-filter-menu-${rowNumber}-${columnIndex}`;
   const closeCellMenu = (restoreFocus = false) => cellActionMenu.close(cellFilterMenuTarget, restoreFocus);
   const openCellMenu = (clipboardSelection?: "column" | "range") => {
     onSelectColumnId(column.id);
-    const target = { row: rowNumber, column: column.position };
+    const target = { row: rowNumber, column: columnIndex };
     if (!clipboardSelection) {
       onSetFocusedCell(target);
       gridClipboard.resetSelection(target);
@@ -148,19 +156,23 @@ export function GridDataCell({
     <td
       key={`${rowId}-${column.id}`}
       data-grid-row={rowNumber}
-      data-grid-column={column.position}
-      aria-colindex={column.position + 2}
+      data-grid-column={columnIndex}
+      data-pinned={pinned ? "true" : undefined}
+      aria-colindex={columnIndex + 2}
       aria-selected={clipboardSelected}
       aria-label={accessibleLabel ?? displayCell.accessibilityLabel ?? renderedCell ?? ""}
       data-diff-state={changedCell ? "changed" : addedColumn ? "added" : undefined}
       data-clipboard-selected={clipboardSelected ? "true" : undefined}
       data-find-match={findCurrent ? "current" : findMatch ? "match" : undefined}
       tabIndex={rovingTabIndex ? 0 : -1}
+      style={pinnedLeft === undefined ? undefined : { left: pinnedLeft }}
       className={[
         "gridCell",
         isNumericColumn ? "numericCell" : "",
         cell?.isNull || cell?.isNaN ? "missingCell" : "",
         selectedColumn ? "selectedColumn" : "",
+        pinned ? "pinnedColumn" : "",
+        pinned && pinnedLast ? "pinnedColumnLast" : "",
         showInlineValueBar ? "hasInlineBar" : "",
         clipboardSelected ? "gridClipboardSelected" : "",
         changedCell ? "diffChangedCell" : "",
@@ -173,10 +185,10 @@ export function GridDataCell({
       title={accessibleLabel ?? displayCell.title ?? renderedCell}
       onFocus={(event) => {
         if (event.target !== event.currentTarget) return;
-        onCellFocus(rowNumber, column.position, column.id);
+        onCellFocus(rowNumber, columnIndex, column.id);
       }}
       onPointerDown={(event) => {
-        onCellPointerDown(event, rowNumber, column.position, column.id, clipboardMenuSelection);
+        onCellPointerDown(event, rowNumber, columnIndex, column.id, clipboardMenuSelection);
       }}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -202,7 +214,7 @@ export function GridDataCell({
           return;
         }
         if (event.target !== event.currentTarget) return;
-        onCellKeyDown(event, rowNumber, column.position);
+        onCellKeyDown(event, rowNumber, columnIndex);
       }}
     >
       {showInlineValueBar && (
