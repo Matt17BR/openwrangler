@@ -1447,7 +1447,12 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       paste0("  require_package <- ", paste(deparse(frame_contract$require_package, width.cutoff = 100L), collapse = "\n"))
     )
     if (any(formats %in% c("csv", "tsv"))) {
-      lines <- c(lines, paste0("  .ow_lookup_read_csv <- ", paste(deparse(load_csv_source, width.cutoff = 100L), collapse = "\n")))
+      lines <- c(
+        lines,
+        "  .ow_lookup_read_csv <- function(path, delimiter = \",\") {",
+        "    utils::read.table(path, header = TRUE, sep = delimiter, quote = \"\\\"\", dec = \".\", row.names = NULL, fill = FALSE, comment.char = \"\", check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\", fileEncoding = \"UTF-8-BOM\")",
+        "  }"
+      )
     }
     if ("parquet" %in% formats) {
       lines <- c(lines,
@@ -1465,8 +1470,8 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
   lookup_reader_call <- function(file, maximum_columns) {
     path <- r_string(file$path)
     switch(file$format,
-      csv = sprintf(".ow_lookup_read_csv(%s, header = TRUE, delimiter = \",\", encoding = \"utf-8\", quote_char = \"\\\"\", maximum_columns = %dL)", path, maximum_columns),
-      tsv = sprintf(".ow_lookup_read_csv(%s, header = TRUE, delimiter = \"\\t\", encoding = \"utf-8\", quote_char = \"\\\"\", maximum_columns = %dL)", path, maximum_columns),
+      csv = sprintf(".ow_lookup_read_csv(%s, \",\")", path),
+      tsv = sprintf(".ow_lookup_read_csv(%s, \"\\t\")", path),
       parquet = sprintf(".ow_lookup_read_parquet(%s, require_arrow = .ow_require_arrow, require_clock = .ow_clock_helpers$clock_require, require_nanoparquet = .ow_require_nanoparquet, require_package = require_package)", path),
       jsonl = sprintf(".ow_lookup_read_jsonl(%s, require_package = require_package)", path)
     )
@@ -3257,16 +3262,38 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         (isTRUE(s$dtype %in% c("string", "character")) && isTRUE(s$semanticKind %in% c("difftime", "duration", "Date", "date", "POSIXct", "datetime", "clock_datetime", "double")))
     }, logical(1L)))
 
-    file_read_lines <- if (is.null(file_source)) NULL else {
+    file_read_lines <- if (is.null(file_source)) NULL else if (identical(file_source$format, "csv")) {
+      enc <- file_source$encoding
+      file_enc <- if (enc %in% c("utf-8", "utf8")) "UTF-8-BOM" else enc
+      header_arg <- if (file_source$header) "TRUE" else "FALSE"
+      if (identical(enc, "utf8-lossy")) {
+        c(
+          sprintf(
+            "  source_text <- iconv(list(readBin(%s, \"raw\", n = file.info(%s)$size)), from = \"UTF-8\", to = \"UTF-8\", sub = \"\\ufffd\")[[1L]]",
+            r_string(file_source$path), r_string(file_source$path)
+          ),
+          sprintf(
+            "  source_df <- utils::read.table(text = sub(\"^\\ufeff\", \"\", source_text), header = %s, sep = %s, quote = %s, dec = \".\", row.names = NULL, fill = FALSE, comment.char = \"\", check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\")",
+            header_arg, r_string(file_source$delimiter), r_string(file_source$quoteChar)
+          )
+        )
+      } else if (identical(file_source$delimiter, ",") && identical(file_source$quoteChar, "\"") && isTRUE(file_source$header)) {
+        sprintf(
+          "  source_df <- utils::read.csv(%s, row.names = NULL, check.names = FALSE, stringsAsFactors = FALSE, comment.char = \"\", fill = FALSE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\", fileEncoding = %s)",
+          r_string(file_source$path), r_string(file_enc)
+        )
+      } else {
+        sprintf(
+          "  source_df <- utils::read.table(%s, header = %s, sep = %s, quote = %s, dec = \".\", row.names = NULL, fill = FALSE, comment.char = \"\", check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\", fileEncoding = %s)",
+          r_string(file_source$path), header_arg, r_string(file_source$delimiter), r_string(file_source$quoteChar), r_string(file_enc)
+        )
+      }
+    } else {
       reader_name <- paste0("read_", file_source$format)
-      reader <- switch(file_source$format, csv = load_csv_source, parquet = load_parquet_source,
+      reader <- switch(file_source$format, parquet = load_parquet_source,
         jsonl = load_jsonl_source, excel = load_excel_source)
       arguments <- r_string(file_source$path)
-      if (identical(file_source$format, "csv")) {
-        arguments <- sprintf("%s, header = %s, delimiter = %s, encoding = %s, quote_char = %s, maximum_columns = %dL",
-          arguments, if (file_source$header) "TRUE" else "FALSE", r_string(file_source$delimiter),
-          r_string(file_source$encoding), r_string(file_source$quoteChar), maximum_columns)
-      } else if (identical(file_source$format, "excel")) {
+      if (identical(file_source$format, "excel")) {
         sheet <- if ("sheetName" %in% names(file_source)) r_string(file_source$sheetName) else sprintf("%.0f", file_source$sheetIndex + 1)
         arguments <- sprintf("%s, sheet = %s, require_readxl = require_readxl", arguments, sheet)
       } else if (identical(file_source$format, "jsonl")) {
@@ -3275,7 +3302,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         arguments <- paste0(arguments, ", require_arrow = require_arrow, require_clock = clock_helpers$clock_require, require_nanoparquet = require_nanoparquet, require_package = require_package")
       }
       c(
-        if (!identical(file_source$format, "csv")) paste0("  require_package <- ", paste(deparse(frame_contract$require_package, width.cutoff = 100L), collapse = "\n")),
+        paste0("  require_package <- ", paste(deparse(frame_contract$require_package, width.cutoff = 100L), collapse = "\n")),
         if (identical(file_source$format, "excel")) paste0("  require_readxl <- ", paste(deparse(frame_contract$require_readxl, width.cutoff = 100L), collapse = "\n")),
         if (identical(file_source$format, "excel")) paste0("  excel_sheet_names <- ", paste(deparse(excel_sheet_names, width.cutoff = 100L), collapse = "\n")),
         if (identical(file_source$format, "parquet")) paste0("  require_arrow <- ", paste(deparse(frame_contract$require_arrow, width.cutoff = 100L), collapse = "\n")),

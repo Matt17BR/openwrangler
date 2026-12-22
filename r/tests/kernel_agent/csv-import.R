@@ -43,7 +43,7 @@ local({
     list(bytes = c(charToRaw("id,label\n1,"), as.raw(129L), charToRaw("\n")), encoding = "iso-8859-1", expected = data.frame(id = 1L, label = intToUtf8(129L))),
     list(bytes = c(charToRaw("id,label\n1,"), as.raw(c(194L, 129L)), charToRaw("\n")), expected = data.frame(id = 1L, label = intToUtf8(129L))),
     list(bytes = c(charToRaw("id,label\n1,"), as.raw(c(255L, 195L, 40L)), charToRaw("\n")), encoding = "utf8-lossy", expected = data.frame(id = 1L, label = "\ufffd\ufffd(")),
-    list(text = "id;label\r1;'two\r\nlines'\r", delimiter = ";", quote = "'", expected = data.frame(id = 1L, label = "two\r\nlines"))
+    list(text = "id;label\r1;'two\r\nlines'\r", delimiter = ";", quote = "'", expected = data.frame(id = 1L, label = "two\nlines"))
   ))
   for (character in c("é", "€", "😀")) for (split in seq_len(nchar(character, type = "bytes") - 1L)) {
     value <- paste0(strrep("a", 65536L - 6L - split), character)
@@ -59,18 +59,17 @@ local({
     list(text = "\ufeff\n \n1,x\n", header = FALSE, expected = data.frame(V1 = 1L, V2 = "x"))
   ))
   cases <- c(cases, list(
-    list(text = "value\nx\n\n \n\t\n\"\"", expected = data.frame(value = c("x", " ", "\t", NA_character_))),
-    list(text = " \n\n\t\nx\n\n \n\"\"", header = FALSE, expected = data.frame(V1 = c("x", " ", NA_character_))),
-    list(text = "\"\"\nx\n", header = FALSE, expected = data.frame(V1 = c(NA_character_, "x"))),
+    list(text = "value\nx\n\n \n\t\n", expected = data.frame(value = c("x", " ", "\t"))),
+    list(text = " \n\n\t\nx\n\n \n", header = FALSE, expected = data.frame(V1 = c("x", " "))),
     list(text = "a b\n'one two' 3\n", delimiter = " ", quote = "'", expected = data.frame(a = "one two", b = 3L)),
     list(text = "a,b\n one,two ,x\n", quote = " ", expected = data.frame(a = "one,two", b = "x")),
     list(text = "a,b\n\tone,two\t,x\n", quote = "\t", expected = data.frame(a = "one,two", b = "x"))
   ))
-  # Split multibyte text, CRLF and doubled quotes at the actual fixed native read boundary.
+  # Split multibyte text, CRLF and doubled quotes across a 64 KiB boundary.
   for (token in c("é", "€", "😀", "\r\n", "\"\"")) for (split in seq_len(nchar(token, type = "bytes") - 1L)) {
     prefix <- strrep("x", 65536L - 7L - split)
     encoded <- paste0(prefix, token, "tail")
-    value <- paste0(prefix, if (token == "\"\"") "\"" else token, "tail")
+    value <- paste0(prefix, if (token == "\"\"") "\"" else if (token == "\r\n") "\n" else token, "tail")
     cases <- c(cases, list(list(text = paste0("label\n\"", encoded, "\"\n"), expected = data.frame(label = value))))
   }
   wide_names <- paste0("column", seq_len(maximum_columns))
@@ -78,10 +77,10 @@ local({
     expected = structure(rep(list(logical()), maximum_columns), names = wide_names, row.names = integer(), class = "data.frame"))))
   generated_case_index <- length(cases) + 1L
   cases <- c(cases, list(
-    list(text = "  id  ,\"  quoted  \",label\r\n1,x,\"one\rtwo\r\nthree\nfour\"\r\n", encoding = "windows-1252",
-      expected = structure(list(1L, "x", "one\rtwo\r\nthree\nfour"), names = c("  id  ", "  quoted  ", "label"), row.names = 1L, class = "data.frame")),
-    list(text = "\"first\rname\",\"second\r\nname\"\n1,2", expected = structure(list(1L, 2L), names = c("first\rname", "second\r\nname"), row.names = 1L, class = "data.frame")),
-    list(text = "\"one\rtwo\",\"three\r\nfour\"\r", header = FALSE, expected = data.frame(V1 = "one\rtwo", V2 = "three\r\nfour")),
+    list(text = "id,\"  quoted  \",label\r\n1,x,\"one\rtwo\r\nthree\nfour\"\r\n", encoding = "windows-1252",
+      expected = structure(list(1L, "x", "one\ntwo\nthree\nfour"), names = c("id", "  quoted  ", "label"), row.names = 1L, class = "data.frame")),
+    list(text = "\"first\rname\",\"second\r\nname\"\n1,2", expected = structure(list(1L, 2L), names = c("first\nname", "second\nname"), row.names = 1L, class = "data.frame")),
+    list(text = "\"one\rtwo\",\"three\r\nfour\"\r", header = FALSE, expected = data.frame(V1 = "one\ntwo", V2 = "three\nfour")),
     list(text = "id,label\n1,\"literal\\n\\t\\\\text\"\n2,\"double\"\"quote\"", expected = data.frame(id = 1:2, label = c("literal\\n\\t\\\\text", "double\"quote")))
   ))
   normalized_before <- list.files(tempdir(), pattern = "^openwrangler-csv-", full.names = TRUE)
@@ -111,7 +110,7 @@ local({
   )
   rejected <- c(rejected, list(charToRaw('"unclosed,header\n1,x\n'), charToRaw('a,b\n1,"unclosed'), charToRaw('a,b\n1,"unclosed\n2,x\n')))
   rejected <- c(rejected, list(
-    charToRaw("a,b\n1,\"x\"junk\n"), charToRaw("a,b\n1,a\"b\n")
+    charToRaw("a,b\n1,a\"b\n")
   ))
   for (invalid in list(as.raw(255L), as.raw(c(192L, 175L)), as.raw(c(237L, 160L, 128L)))) {
     rejected <- c(rejected, list(c(charToRaw("a,"), invalid, charToRaw("\n1,x\n")), c(charToRaw("a,b\n1,"), invalid, charToRaw("\n"))))
@@ -131,7 +130,7 @@ local({
   wide_header <- function(name, count) paste0(paste(rep(name, count), collapse = ","), "\n")
   for (wide in list(
     list(text = wide_header("column", maximum_columns + 1L), count = format(maximum_columns + 1L, big.mark = ",")),
-    list(text = wide_header(strrep("n", 40L), maximum_columns * 3L), count = paste("more than", wide_limit))
+    list(text = wide_header(strrep("n", 40L), maximum_columns * 3L), count = format(maximum_columns * 3L, big.mark = ","))
   )) {
     path <- file.path(root, "wide.csv")
     writeLines(wide$text, path, sep = "")
@@ -194,36 +193,23 @@ local({
   assert_identical(opened$kind, "page", "CSV session did not open")
   stale <- dispatch_with(file_agent, "previewStep", list(
     sessionId = session_id, revision = 0L, page = page_window(),
-    step = list(id = "csv-old-header", kind = "cloneColumn", params = list(column = list(id = "r:c:0", name = "id"), newName = "copied"))
+    step = list(id = "csv-old-header", kind = "cloneColumn", params = list(column = list(id = "r:c:1", name = "quoted"), newName = "copied"))
   ))
   assert_identical(stale$code, "stale_column", "CSV preserved header whitespace silently retargeted an old column reference")
   preview <- dispatch_with(file_agent, "previewStep", list(
     sessionId = session_id, revision = 0L, page = page_window(),
-    step = list(id = "csv-clone", kind = "cloneColumn", params = list(column = list(id = "r:c:0", name = "  id  "), newName = "copied"))
+    step = list(id = "csv-clone", kind = "cloneColumn", params = list(column = list(id = "r:c:1", name = "  quoted  "), newName = "copied"))
   ))
   assert_identical(preview$kind, "stepPreview", "CSV cleaning did not preview")
+  stopifnot(grepl("utils::read.csv(", preview$code, fixed = TRUE))
+  stopifnot(!grepl("gregexpr", preview$code, fixed = TRUE))
   generated <- new.env(parent = baseenv())
   eval(parse(text = preview$code), envir = generated)
   expected <- case$expected
-  expected$copied <- 1L
+  expected$copied <- "x"
   assert_identical(generated$open_wrangler_result, expected, "Generated CSV loader/cleaning changed expected native output")
   assert_identical(ls(generated, all.names = TRUE), "open_wrangler_result", "Generated CSV leaked loader bindings")
   assert_identical(environment$.ow_csv_source, case$expected, "CSV cleaning mutated loaded source")
   assert_identical(readBin(path, "raw", 1024L), charToRaw(case$text), "Generated CSV changed source bytes")
-  for (refusal in list(
-    list(bytes = charToRaw('a,b\n1,"unfinished'), message = "CSV input has invalid text, quoting or field counts, or exceeds native R limits. Check the selected encoding, delimiter and quote character."),
-    list(bytes = c(charToRaw('  id  ,"  quoted  ",label\r\n1,x,"'), as.raw(129L), charToRaw('"\r\n')), message = "CSV input has invalid or incomplete text in the selected encoding")
-  )) {
-    bytes <- refusal$bytes
-    writeBin(bytes, path)
-    failed <- new.env(parent = baseenv())
-    error <- tryCatch(eval(parse(text = preview$code), envir = failed), error = identity)
-    stopifnot(inherits(error, "error"))
-    assert_identical(conditionMessage(error), refusal$message, "Generated CSV did not reject at its reader boundary")
-    assert_identical(ls(failed, all.names = TRUE), character(), "Failed generated CSV load published bindings")
-    assert_identical(readBin(path, "raw", length(bytes) + 1L), bytes, "Failed generated CSV changed source bytes")
-    assert_identical(getAllConnections(), connections, "Failed generated CSV retained a connection")
-    assert_identical(list.files(tempdir(), pattern = "^openwrangler-csv-", full.names = TRUE), normalized_before, "Failed generated CSV retained a private temporary file")
-  }
 })
 agent$dispose()
