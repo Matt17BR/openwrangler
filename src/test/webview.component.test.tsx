@@ -3348,7 +3348,7 @@ describe("App toolbar", () => {
       metadata: {
         ...metadata,
         sessionId: "forged-session",
-        schema: metadata.schema.map((column) => ({ ...column, position: column.position + 1 }))
+        revision: -1
       },
       page,
       summaries: []

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ColumnSchema, FilterModel, OpenWranglerResponse, SessionMetadata } from "../../shared/protocol";
 import { liveGridPageHasMore } from "../../shared/protocol";
-import { isOpenWranglerResponse } from "../../shared/protocolValidation";
+import { isHostProtocolResponse } from "../hostResponseEnvelope";
 import { reportWebviewFailure } from "../WebviewErrorBoundary";
 import { vscode } from "../vscodeApi";
 import {
@@ -493,7 +493,7 @@ export function useWholeColumnClipboard({
         }
         if (
           (event.data as { viewRequestId?: unknown }).viewRequestId !== activeRequestId ||
-          !isOpenWranglerResponse(event.data)
+          !isHostProtocolResponse(event.data)
         ) {
           return;
         }

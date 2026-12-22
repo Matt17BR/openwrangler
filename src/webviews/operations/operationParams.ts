@@ -1,6 +1,6 @@
 import { parseFormulaLiteral } from "../../shared/formulaLiteral";
 import { replaceMatchesIsPortable } from "../../shared/find";
-import { isTransformStep } from "../../shared/protocolValidation";
+import { isExtractStructFieldMappings } from "../../shared/extractStructFields";
 import type { FilterModel } from "../../shared/filterModel";
 import {
   createPredicate,
@@ -122,7 +122,7 @@ export function buildParams(
       const fields = form.getAll("structField").map(String);
       const outputs = form.getAll("structOutput").map(String);
       const params = { column, fields: fields.map((field, index) => ({ field, newColumn: outputs[index] })) };
-      if (fields.length !== outputs.length || !isTransformStep({ id: "fields", kind, params }))
+      if (fields.length !== outputs.length || !isExtractStructFieldMappings(params.fields))
         throw new Error(
           "Choose 1 to 64 unique fields and unique output names. Each name must be nonempty, single-line Unicode of at most 1,024 UTF-8 bytes."
         );

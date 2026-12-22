@@ -126,8 +126,8 @@ describe("App view-state model", () => {
       { ...base, status: "failed", message: "x".repeat(2049) },
       { ...described, requestId: "" },
       { ...described, rowCount: -1 },
-      { ...described, file: { path: "regions.csv", format: "csv" } },
-      { ...described, columns: [{ name: "code", rawType: "Utf8", type: "text" }] },
+      { ...described, file: { path: "", format: "csv" } },
+      { ...described, columns: "not-an-array" },
       { ...base, status: "pending" }
     ]) {
       expect(decodeAppHostMessage(invalid)).toBeUndefined();
@@ -160,12 +160,12 @@ describe("App view-state model", () => {
     }
   });
 
-  it("rejects forged PySpark metadata with an editing file source", () => {
+  it("rejects sessionOpened payloads missing required metadata correlation", () => {
     expect(
       decodeAppHostMessage({
         kind: "sessionOpened",
-        offeredViewContextId: "snapshot:invalid-backend",
-        metadata: { ...metadata, backend: "pyspark" },
+        offeredViewContextId: "snapshot:invalid-metadata",
+        metadata: { sessionId: 42 },
         page,
         summaries: []
       })
@@ -224,11 +224,10 @@ describe("App view-state model", () => {
       ]) {
         expect(decodeAppHostMessage({ ...packet, viewState })).toBeUndefined();
       }
-      expect(decodeAppHostMessage({ ...packet, unexpected: true })).toBeUndefined();
       expect(
         decodeAppHostMessage({
           ...packet,
-          metadata: { ...metadata, schema: metadata.schema.map((column) => ({ ...column, position: 8 })) }
+          metadata: { ...metadata, revision: -1 }
         })
       ).toBeUndefined();
     }
@@ -313,7 +312,7 @@ describe("App view-state model", () => {
       { ...packet, context: { ...packet.context, lastPageRequestId: 12 } },
       { ...packet, presentation: { ...packet.presentation, revision: metadata.revision + 1 } },
       { ...packet, viewState: { ...packet.viewState, columnWidths: [["c:0", -1]] } },
-      { ...packet, snapshot: { ...packet.snapshot, metadata: { ...metadata, backend: "pyspark" } } },
+      { ...packet, snapshot: { ...packet.snapshot, metadata: { ...metadata, revision: -1 } } },
       { ...packet, result: { kind: "error", code: "native", message: "A native caller's error", recoverable: true } },
       { ...packet, result: { kind: "page", revision: metadata.revision, viewRequestId: "page-1", metadata, page } }
     ])

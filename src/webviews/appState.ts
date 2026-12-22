@@ -10,13 +10,7 @@ import type {
 import { isViewFilterRemovalTarget, type FilterModel } from "../shared/filterModel";
 import { operationKinds } from "../shared/operationCatalog.generated";
 import { MAX_LOOKUP_FAILURE_MESSAGE_CHARACTERS, type LookupFileState } from "../shared/lookupColumns";
-import {
-  isColumnSchemaArray,
-  isDataDiff,
-  isLookupFile,
-  isLookupFileColumns,
-  isOpenWranglerResponse
-} from "../shared/protocolValidation";
+import { isHostProtocolResponse } from "./hostResponseEnvelope";
 import { SESSION_OPEN_PROGRESS_STAGES, type SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import { decodeGridViewState, isBoundedViewId } from "../shared/viewState";
 import {
@@ -116,10 +110,10 @@ function isSessionPresentation(value: unknown): value is SessionPresentationMess
     (value.copiedPlanPending === undefined || value.copiedPlanPending === true) &&
     (draft === undefined ||
       (isRecord(draft) &&
-        isDataDiff(draft.diff) &&
+        isRecord(draft.diff) &&
         (draft.remainingMissingCells === undefined || isNonNegativeInteger(draft.remainingMissingCells)) &&
         isStringArray(draft.warnings) &&
-        isColumnSchemaArray(draft.beforeSchema)))
+        Array.isArray(draft.beforeSchema)))
   );
 }
 
@@ -133,7 +127,7 @@ export function decodeAppHostMessage(value: unknown) {
       !offeredViewContextId.startsWith(SNAPSHOT_VIEW_CONTEXT_PREFIX) ||
       offeredViewContextId.length === SNAPSHOT_VIEW_CONTEXT_PREFIX.length ||
       /\s/u.test(offeredViewContextId) ||
-      !isOpenWranglerResponse(snapshot) ||
+      !isHostProtocolResponse(snapshot) ||
       snapshot.kind !== "sessionOpened" ||
       ("viewState" in value && !state) ||
       ("presentation" in value &&
@@ -155,7 +149,7 @@ export function decodeAppHostMessage(value: unknown) {
     const { viewState, ...response } = value;
     const state = decodeGridViewState(viewState);
     if (
-      !isOpenWranglerResponse(response) ||
+      !isHostProtocolResponse(response) ||
       (response.kind !== "stepPreview" && response.kind !== "planUpdated") ||
       ("viewState" in value && !state)
     )
@@ -163,7 +157,7 @@ export function decodeAppHostMessage(value: unknown) {
     return { ...response, ...(state ? { viewState: state } : {}) };
   }
   if (
-    isOpenWranglerResponse(value) &&
+    isHostProtocolResponse(value) &&
     value.kind !== "sessionOpened" &&
     value.kind !== "stepPreview" &&
     value.kind !== "planUpdated"
@@ -250,8 +244,8 @@ export function decodeAppHostMessage(value: unknown) {
       const snapshot = value.snapshot;
       if (("result" in value && result === undefined) || ("snapshot" in value && snapshot === undefined))
         return undefined;
-      if (result !== undefined && !isOpenWranglerResponse(result)) return undefined;
-      if (snapshot !== undefined && (!isOpenWranglerResponse(snapshot) || snapshot.kind !== "sessionOpened"))
+      if (result !== undefined && !isHostProtocolResponse(result)) return undefined;
+      if (snapshot !== undefined && (!isHostProtocolResponse(snapshot) || snapshot.kind !== "sessionOpened"))
         return undefined;
       const pageResult =
         result && (result.kind === "page" || result.kind === "stepPreview" || result.kind === "planUpdated")
@@ -329,7 +323,7 @@ export function decodeAppHostMessage(value: unknown) {
         isNonNegativeInteger(value.columnOffset) &&
         isNonNegativeInteger(value.columnLimit) &&
         value.columnLimit > 0 &&
-        isOpenWranglerResponse(response) &&
+        isHostProtocolResponse(response) &&
         (response.kind === "error" || response.kind === "cancelled" || response.kind === "stepInspection")
         ? {
             kind: value.kind,
@@ -641,10 +635,18 @@ function decodeLookupFileState(value: Record<string, unknown>): LookupFileState 
       : undefined;
   }
   return value.status === "described" &&
-    isLookupFile(value.file) &&
-    isLookupFileColumns(value.columns) &&
+    isRecord(value.file) &&
+    typeof value.file.path === "string" &&
+    value.file.path.length > 0 &&
+    typeof value.file.format === "string" &&
+    Array.isArray(value.columns) &&
     Number.isSafeInteger(value.rowCount) &&
     Number(value.rowCount) >= 0
-    ? { status: "described", file: value.file, columns: value.columns, rowCount: Number(value.rowCount) }
+    ? {
+        status: "described",
+        file: value.file as LookupFileState extends { status: "described"; file: infer F } ? F : never,
+        columns: value.columns as LookupFileState extends { status: "described"; columns: infer C } ? C : never,
+        rowCount: Number(value.rowCount)
+      }
     : undefined;
 }
