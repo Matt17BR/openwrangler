@@ -4,6 +4,10 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ## [Unreleased]
 
+### Added
+
+- **Transform by Example** draft review now shows the inferred rule in plain language, for example `split \`code\` on "-" and take part 2`, in both the floating draft dock and the warning banner alongside ambiguity messages.
+
 ### Changed
 
 - **Generated code preview** now opens in a native read-only VS Code tab with syntax highlighting, theme and font settings, find, and standard editor actions. The embedded preview panel and its CodeMirror dependencies were removed.
