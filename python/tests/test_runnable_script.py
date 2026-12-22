@@ -595,3 +595,145 @@ def test_generate_runnable_script_rejects_live_notebook_sources(
 def test_validate_runnable_script_source_rejects_unsupported_sources(source: dict[str, Any], message: str) -> None:
     with pytest.raises(EngineError, match=message):
         validate_runnable_script_source(source)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_one_step_csv_runnable_script_stays_compact(engine: str, tmp_path: Path) -> None:
+    input_path = tmp_path / "compact input.csv"
+    input_path.write_text("id,label,value,flag\n2,beta,10,true\n1,alpha,5,false\n3,gamma,7,true\n", encoding="utf-8")
+    manager = SessionManager()
+    try:
+        opened = _open_file_session(manager, input_path, engine)
+        session_id = str(opened["metadata"]["sessionId"])
+        revision = _apply_steps(
+            manager,
+            session_id,
+            int(opened["metadata"]["revision"]),
+            list(opened["metadata"]["schema"]),
+            [
+                {
+                    "kind": "sortRows",
+                    "params": {
+                        "rules": [{"column": {"$column": "id"}, "direction": "asc", "nulls": "last"}],
+                    },
+                }
+            ],
+            engine,
+        )
+        code = manager.generate_runnable_script(session_id, revision)["code"]
+    finally:
+        manager.close_all()
+    lines = code.splitlines()
+    assert len(lines) < 70, f"{engine} one-step CSV runnable script has {len(lines)} lines"
+    _assert_readable_runnable_python(code, input_path)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("format_name", ["csv", "tsv", "jsonl"])
+def test_supported_input_formats_match_live_export(
+    engine: str,
+    format_name: str,
+    tmp_path: Path,
+) -> None:
+    input_root = tmp_path / f"{format_name} input folder"
+    input_root.mkdir()
+    if format_name == "csv":
+        input_path = input_root / "format input.csv"
+        input_path.write_text(
+            "id,label,value,flag\n2,beta,10,true\n1,alpha,5,false\n3,gamma,7,true\n", encoding="utf-8"
+        )
+        import_options = None
+        csv_options = None
+    elif format_name == "tsv":
+        input_path = input_root / "format input.tsv"
+        input_path.write_text(
+            "id\tlabel\tvalue\tflag\n2\tbeta\t10\ttrue\n1\talpha\t5\tfalse\n3\tgamma\t7\ttrue\n",
+            encoding="utf-8",
+        )
+        import_options = None
+        csv_options = {"format": "csv", "delimiter": "\t", "quoteChar": '"', "encoding": "utf-8", "header": True}
+    else:
+        input_path = input_root / "format input.jsonl"
+        input_path.write_text(
+            '{"id": 2, "label": "beta", "value": 10, "flag": true}\n'
+            '{"id": 1, "label": "alpha", "value": 5, "flag": false}\n'
+            '{"id": 3, "label": "gamma", "value": 7, "flag": true}\n',
+            encoding="utf-8",
+        )
+        import_options = None
+        csv_options = None
+    output_root = tmp_path / f"{format_name} output folder"
+    output_root.mkdir()
+    manager = SessionManager()
+    try:
+        opened = _open_file_session(manager, input_path, engine, import_options=import_options)
+        session_id = str(opened["metadata"]["sessionId"])
+        revision = _apply_steps(
+            manager,
+            session_id,
+            int(opened["metadata"]["revision"]),
+            list(opened["metadata"]["schema"]),
+            [
+                {
+                    "kind": "sortRows",
+                    "params": {
+                        "rules": [{"column": {"$column": "id"}, "direction": "asc", "nulls": "last"}],
+                    },
+                }
+            ],
+            engine,
+        )
+        _generate_and_compare(
+            manager,
+            session_id,
+            revision,
+            engine,
+            input_path,
+            output_root,
+            format_name,
+            csv_options=csv_options,
+        )
+    finally:
+        manager.close_all()
+
+
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+def test_excel_input_matches_live_export(engine: str, tmp_path: Path) -> None:
+    import pandas as pd
+
+    input_root = tmp_path / "excel input folder"
+    input_root.mkdir()
+    input_path = input_root / "format input.xlsx"
+    with pd.ExcelWriter(input_path, engine="openpyxl") as writer:
+        pd.DataFrame(
+            {
+                "id": [2, 1, 3],
+                "label": ["beta", "alpha", "gamma"],
+                "value": [10, 5, 7],
+                "flag": [True, False, True],
+            }
+        ).to_excel(writer, sheet_name="data", index=False)
+    output_root = tmp_path / "excel output folder"
+    output_root.mkdir()
+    manager = SessionManager()
+    try:
+        opened = _open_file_session(manager, input_path, engine)
+        session_id = str(opened["metadata"]["sessionId"])
+        revision = _apply_steps(
+            manager,
+            session_id,
+            int(opened["metadata"]["revision"]),
+            list(opened["metadata"]["schema"]),
+            [
+                {
+                    "kind": "sortRows",
+                    "params": {
+                        "rules": [{"column": {"$column": "id"}, "direction": "asc", "nulls": "last"}],
+                    },
+                }
+            ],
+            engine,
+        )
+        _generate_and_compare(manager, session_id, revision, engine, input_path, output_root, "excel")
+    finally:
+        manager.close_all()

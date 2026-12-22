@@ -2822,183 +2822,169 @@ class PandasEngine(DataFrameEngine):
         *,
         source: Mapping[str, Any],
         row_axis_policy: str | None = None,
+        result_schema: Sequence[Mapping[str, Any]] | None = None,
     ) -> str:
         from ..runnable_script import (
             assemble_python_script,
             default_runnable_csv_options,
             python_literal,
+            runnable_source_format,
             runnable_source_options,
             validate_runnable_script_source,
         )
-        from ._pandas_runnable_helpers import PANDAS_PARQUET_READ_HELPERS, PANDAS_PARQUET_WRITE_HELPERS
 
         validate_runnable_script_source(source)
         clean_code = self.compile_plan(steps)
+        format_name = runnable_source_format(source)
         source_options = runnable_source_options(source)
         csv_options = default_runnable_csv_options("pandas", source)
         preserve_index = row_axis_policy == "preserve"
-        read_block = '''def read_input(path):
-    """Read the input file with the import options used by the Open Wrangler session."""
-    options = __OPTIONS__
-    suffix = path.suffix.lower()
-    if suffix in {".csv", ".tsv"}:
-        requested_encoding = str(options.get("encoding") or "utf-8").lower()
-        lossy_utf8 = requested_encoding == "utf8-lossy"
-        delimiter = options.get("delimiter", "\\t" if suffix == ".tsv" else ",")
-        quote_char = options.get("quoteChar", '"')
-        parser_engine = (
-            "python"
-            if any(isinstance(value, str) and len(value.encode("utf-8")) > 1 for value in (delimiter, quote_char))
-            else None
+        columns = list(result_schema or [])
+        has_duration = any(str(column.get("type")) == "duration" for column in columns)
+        needs_parquet_writer_helpers = any(
+            str(column.get("type")) == "integer" and str(column.get("rawType")) == "object" for column in columns
         )
-        try:
-            return pd.read_csv(
-                path,
-                sep=delimiter,
-                encoding="utf-8" if lossy_utf8 else requested_encoding,
-                encoding_errors="replace" if lossy_utf8 else "strict",
-                quotechar=quote_char,
-                header=0 if options.get("hasHeader", True) else None,
-                engine=parser_engine,
+        format_labels = {
+            "csv": "CSV",
+            "tsv": "TSV",
+            "parquet": "Parquet",
+            "jsonl": "JSON Lines",
+            "excel": "Excel",
+        }
+        imports = [
+            "import argparse",
+            "from pathlib import Path",
+            "import pandas as pd",
+        ]
+        if has_duration or "np." in clean_code:
+            imports.insert(1, "import numpy as np")
+        if has_duration:
+            imports.insert(1, "from datetime import timedelta")
+
+        top_level: list[str] = []
+        if format_name in {"csv", "tsv"}:
+            suffix = f".{format_name}"
+            delimiter = source_options.get("delimiter")
+            if not isinstance(delimiter, str) or not delimiter:
+                delimiter = "\t" if format_name == "tsv" else ","
+            quote_char = source_options.get("quoteChar")
+            if not isinstance(quote_char, str) or not quote_char:
+                quote_char = '"'
+            read_args: list[str] = []
+            if delimiter != ",":
+                read_args.append(f"sep={python_literal(delimiter)}")
+            requested_encoding = str(source_options.get("encoding") or "utf-8")
+            lossy = requested_encoding.lower() == "utf8-lossy"
+            if lossy:
+                read_args.extend(['encoding="utf-8"', 'encoding_errors="replace"'])
+            elif requested_encoding.lower().replace("_", "-") not in {"utf-8", "utf8"}:
+                read_args.append(f"encoding={python_literal(requested_encoding)}")
+            if quote_char != '"':
+                read_args.append(f"quotechar={python_literal(quote_char)}")
+            if source_options.get("hasHeader") is False:
+                read_args.append("header=None")
+            if any(len(value.encode("utf-8")) > 1 for value in (delimiter, quote_char)):
+                read_args.append('engine="python"')
+            read_call = f"pd.read_csv(path{', ' + ', '.join(read_args) if read_args else ''})"
+            top_level.append(
+                f'''def read_input(path):
+    """Read the {format_labels[format_name]} input with the options used by the Open Wrangler session."""
+    if path.suffix.lower() != "{suffix}":
+        raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
+    try:
+        return {read_call}
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()'''
             )
-        except pd.errors.EmptyDataError:
-            return pd.DataFrame()
-    if suffix == ".parquet":
-        return read_parquet_input(path)
-    if suffix in {".jsonl", ".ndjson"}:
-        return pd.read_json(path, lines=True)
-    if suffix in {".xlsx", ".xls"}:
-        sheet = options["sheetName"] if "sheetName" in options else options.get("sheetIndex", 0)
-        return pd.read_excel(
-            path,
-            sheet_name=sheet,
-            engine="openpyxl" if suffix == ".xlsx" else "xlrd",
-        )
-    raise ValueError(f"Unsupported input file extension: {suffix}")'''.replace(
-            "__OPTIONS__", python_literal(source_options)
-        )
-        write_blocks = '''def format_duration_column(series):
-    """Format one duration column as Python timedelta text for CSV export."""
-    scales = {
-        "W": (604800, 1), "D": (86400, 1), "h": (3600, 1), "m": (60, 1), "s": (1, 1),
-        "ms": (1, 1_000), "us": (1, 1_000_000), "ns": (1, 1_000_000_000),
-        "ps": (1, 10**12), "fs": (1, 10**15), "as": (1, 10**18),
-    }
-    out = []
-    for value in series.tolist():
-        if pd.isna(value):
-            out.append(None)
-            continue
-        if isinstance(value, pd.Timedelta):
-            value = value.asm8
-        if isinstance(value, timedelta):
-            ticks, scale = (value.days * 86400 + value.seconds) * 1_000_000 + value.microseconds, 1_000_000
-        elif isinstance(value, np.timedelta64):
-            unit, multiplier = np.datetime_data(value.dtype)
-            if unit not in scales:
-                out.append(str(value))
-                continue
-            factor, scale = scales[unit]
-            ticks = int(value.view(np.int64)) * multiplier * factor
-        else:
-            out.append(str(value))
-            continue
-        days, remainder = divmod(ticks, 86_400 * scale)
-        seconds, fraction = divmod(remainder, scale)
-        minutes, second = divmod(seconds, 60)
-        hour, minute = divmod(minutes, 60)
-        text = f"{hour}:{minute:02d}:{second:02d}"
-        if fraction:
-            digits = 6
-            while fraction * 10**digits % scale:
-                digits += 3
-            text += "." + str(fraction * 10**digits // scale).rjust(digits, "0")
-        out.append(f"{days} day{'' if abs(days) == 1 else 's'}, {text}" if days else text)
-    return pd.Series(out, index=series.index, name=series.name, dtype="string")
-
-
-def prepare_csv_frame(df, preserve_index):
-    """Format duration columns and apply the selected index policy before CSV export."""
-    result = df
-    for position in range(df.shape[1]):
-        series = df.iloc[:, position]
-        dtype = series.dtype
-        if isinstance(dtype, pd.SparseDtype):
-            is_duration = dtype.subtype.kind == "m"
-        elif isinstance(dtype, pd.DatetimeTZDtype) or isinstance(dtype, pd.ArrowDtype):
-            is_duration = dtype.kind == "m"
-        elif isinstance(dtype, np.dtype):
-            is_duration = dtype.kind == "m"
-        elif pd.api.types.is_object_dtype(dtype):
-            values = series.dropna()
-            is_duration = len(values) > 0 and all(
-                isinstance(value, (pd.Timedelta, timedelta, np.timedelta64)) for value in values
+        elif format_name == "parquet":
+            needs_read_helpers = _pandas_parquet_read_needs_helpers(str(validate_runnable_script_source(source)))
+            reader = "read_parquet_input(path)" if needs_read_helpers else "pd.read_parquet(path)"
+            top_level.append(
+                f'''def read_input(path):
+    """Read the Parquet input with the options used by the Open Wrangler session."""
+    if path.suffix.lower() != ".parquet":
+        raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
+    return {reader}'''
+            )
+            if needs_read_helpers:
+                top_level.append(_pandas_parquet_read_helpers_source())
+        elif format_name == "jsonl":
+            top_level.append(
+                '''def read_input(path):
+    """Read the JSON Lines input with the options used by the Open Wrangler session."""
+    if path.suffix.lower() not in {".jsonl", ".ndjson"}:
+        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
+    return pd.read_json(path, lines=True)'''
             )
         else:
-            is_duration = False
-        if not is_duration:
-            continue
-        if result is df:
-            result = df.copy(deep=False)
-        result.isetitem(position, format_duration_column(series).array)
-    if not preserve_index and not isinstance(result.index, pd.RangeIndex):
-        if result is df:
-            result = result.copy(deep=False)
-        result.index = pd.RangeIndex(len(result))
-    return result
+            suffix = Path(str(source.get("path") or "")).suffix.lower()
+            sheet = (
+                source_options["sheetName"] if "sheetName" in source_options else source_options.get("sheetIndex", 0)
+            )
+            engine = "openpyxl" if suffix == ".xlsx" else "xlrd"
+            top_level.append(
+                f'''def read_input(path):
+    """Read the Excel input with the options used by the Open Wrangler session."""
+    if path.suffix.lower() != "{suffix}":
+        raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
+    return pd.read_excel(path, sheet_name={python_literal(sheet)}, engine="{engine}")'''
+            )
 
+        if has_duration:
+            top_level.append(_PANDAS_CSV_DURATION_HELPERS)
 
-def write_csv(df, path):
+        write_args: list[str] = []
+        if not preserve_index:
+            write_args.append("index=False")
+        if csv_options["delimiter"] != ",":
+            write_args.append(f"sep={python_literal(csv_options['delimiter'])}")
+        if csv_options["quoteChar"] != '"':
+            write_args.append(f"quotechar={python_literal(csv_options['quoteChar'])}")
+        encoding = str(csv_options["encoding"])
+        if encoding.lower().replace("_", "-") not in {"utf-8", "utf8"}:
+            write_args.append(f"encoding={python_literal(encoding)}")
+        if not csv_options["header"]:
+            write_args.append("header=False")
+        csv_arg_text = ", " + ", ".join(write_args) if write_args else ""
+        if has_duration:
+            csv_body = (
+                f"    frame = prepare_csv_frame(df, {python_literal(preserve_index)})\n"
+                f"    frame.to_csv(path{csv_arg_text})"
+            )
+        else:
+            csv_body = f"    df.to_csv(path{csv_arg_text})"
+        top_level.append(
+            f'''def write_csv(df, path):
     """Write the cleaned dataframe as CSV with Open Wrangler export conventions."""
-    preserve_index = __PRESERVE_INDEX__
-    frame = prepare_csv_frame(df, preserve_index)
-    frame.to_csv(
-        path,
-        index=preserve_index,
-        sep=__DELIMITER__,
-        quotechar=__QUOTE__,
-        encoding=__ENCODING__,
-        header=__HEADER__,
-    )
-
+{csv_body}
 
 def write_parquet(df, path):
     """Write the cleaned dataframe as Parquet with the selected index policy."""
-    preserve_index = __PRESERVE_INDEX__
-    frame = prepare_parquet_frame(df, preserve_index)
-    frame.to_parquet(path, index=preserve_index)
-
+'''
+            + (
+                f"    frame = prepare_parquet_frame(df, {python_literal(preserve_index)})\n    frame.to_parquet(path"
+                + ("" if preserve_index else ", index=False")
+                + ")"
+                if needs_parquet_writer_helpers
+                else "    df.to_parquet(path" + ("" if preserve_index else ", index=False") + ")"
+            )
+            + '''
 
 def run_plan(input_path, output_path):
     """Read the input file, run clean_data, and write the result."""
-    frame = read_input(input_path)
-    result = clean_data(frame)
+    result = clean_data(read_input(input_path))
     if output_path.suffix.lower() == ".csv":
         write_csv(result, output_path)
     else:
         write_parquet(result, output_path)'''
-        write_blocks = (
-            write_blocks.replace("__PRESERVE_INDEX__", python_literal(preserve_index))
-            .replace("__DELIMITER__", python_literal(csv_options["delimiter"]))
-            .replace("__QUOTE__", python_literal(csv_options["quoteChar"]))
-            .replace("__ENCODING__", python_literal(csv_options["encoding"]))
-            .replace("__HEADER__", python_literal(csv_options["header"]))
         )
+        if needs_parquet_writer_helpers:
+            top_level.append(_pandas_parquet_write_helpers_source())
+
         return assemble_python_script(
-            description="Run this Open Wrangler cleaning plan on a CSV, TSV, Parquet, JSON Lines, or Excel file.",
-            imports=[
-                "import argparse",
-                "from datetime import timedelta",
-                "from pathlib import Path",
-                "import numpy as np",
-                "import pandas as pd",
-            ],
-            top_level=[
-                read_block,
-                PANDAS_PARQUET_READ_HELPERS,
-                write_blocks,
-                PANDAS_PARQUET_WRITE_HELPERS,
-            ],
+            description=f"Run this Open Wrangler cleaning plan on a {format_labels[format_name]} file.",
+            imports=imports,
+            top_level=top_level,
             clean_code=clean_code,
         )
 
@@ -6532,3 +6518,324 @@ def _isolated_object_frame(frame: Any) -> Any:
             raise EngineError(f"Could not isolate Python objects in Pandas column {column!r}: {error}") from error
         isolated.isetitem(position, values)
     return isolated
+
+
+_PANDAS_CSV_DURATION_HELPERS = '''def format_duration_column(series):
+    """Format one duration column as Python timedelta text for CSV export."""
+    scales = {
+        "W": (604800, 1), "D": (86400, 1), "h": (3600, 1), "m": (60, 1), "s": (1, 1),
+        "ms": (1, 1_000), "us": (1, 1_000_000), "ns": (1, 1_000_000_000),
+        "ps": (1, 10**12), "fs": (1, 10**15), "as": (1, 10**18),
+    }
+    out = []
+    for value in series.tolist():
+        if pd.isna(value):
+            out.append(None)
+            continue
+        if isinstance(value, pd.Timedelta):
+            value = value.asm8
+        if isinstance(value, timedelta):
+            ticks, scale = (value.days * 86400 + value.seconds) * 1_000_000 + value.microseconds, 1_000_000
+        elif isinstance(value, np.timedelta64):
+            unit, multiplier = np.datetime_data(value.dtype)
+            if unit not in scales:
+                out.append(str(value))
+                continue
+            factor, scale = scales[unit]
+            ticks = int(value.view(np.int64)) * multiplier * factor
+        else:
+            out.append(str(value))
+            continue
+        days, remainder = divmod(ticks, 86_400 * scale)
+        seconds, fraction = divmod(remainder, scale)
+        minutes, second = divmod(seconds, 60)
+        hour, minute = divmod(minutes, 60)
+        text = f"{hour}:{minute:02d}:{second:02d}"
+        if fraction:
+            digits = 6
+            while fraction * 10**digits % scale:
+                digits += 3
+            text += "." + str(fraction * 10**digits // scale).rjust(digits, "0")
+        out.append(f"{days} day{'' if abs(days) == 1 else 's'}, {text}" if days else text)
+    return pd.Series(out, index=series.index, name=series.name, dtype="string")
+
+
+def prepare_csv_frame(df, preserve_index):
+    """Format duration columns and apply the selected index policy before CSV export."""
+    result = df
+    for position in range(df.shape[1]):
+        series = df.iloc[:, position]
+        dtype = series.dtype
+        if isinstance(dtype, pd.SparseDtype):
+            is_duration = dtype.subtype.kind == "m"
+        elif isinstance(dtype, pd.DatetimeTZDtype) or isinstance(dtype, pd.ArrowDtype):
+            is_duration = dtype.kind == "m"
+        elif isinstance(dtype, np.dtype):
+            is_duration = dtype.kind == "m"
+        elif pd.api.types.is_object_dtype(dtype):
+            values = series.dropna()
+            is_duration = len(values) > 0 and all(
+                isinstance(value, (pd.Timedelta, timedelta, np.timedelta64)) for value in values
+            )
+        else:
+            is_duration = False
+        if not is_duration:
+            continue
+        if result is df:
+            result = df.copy(deep=False)
+        result.isetitem(position, format_duration_column(series).array)
+    if not preserve_index and not isinstance(result.index, pd.RangeIndex):
+        if result is df:
+            result = result.copy(deep=False)
+        result.index = pd.RangeIndex(len(result))
+    return result'''
+
+
+def _pandas_parquet_read_needs_helpers(path: str) -> bool:
+    try:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        schema = pq.read_schema(path)
+    except Exception:
+        return True
+    scalar_types = (pa.Bool8Type, pa.UuidType)
+    for field in schema:
+        dtype = field.type
+        if isinstance(dtype, scalar_types):
+            return True
+        if _pandas_arrow_contains_integer(dtype):
+            return True
+        if pa.types.is_struct(dtype) and _pandas_arrow_contains_ns_temporal(dtype, for_import=True):
+            return True
+    return False
+
+
+_PANDAS_PARQUET_READ_HELPERS = '''def arrow_contains_integer(dtype):
+    """Return whether an Arrow type contains an integer field at any depth."""
+    import pyarrow as pa
+
+    if pa.types.is_integer(dtype):
+        return True
+    if pa.types.is_list(dtype) or pa.types.is_large_list(dtype) or pa.types.is_fixed_size_list(dtype):
+        return arrow_contains_integer(dtype.value_type)
+    if pa.types.is_struct(dtype):
+        return any(arrow_contains_integer(field.type) for field in dtype)
+    if pa.types.is_map(dtype):
+        return arrow_contains_integer(dtype.key_type) or arrow_contains_integer(dtype.item_type)
+    return False
+
+
+def arrow_contains_ns_temporal(dtype, for_import=False):
+    """Return whether an Arrow type contains a nanosecond timestamp or duration."""
+    import pyarrow as pa
+
+    if pa.types.is_timestamp(dtype) or (not for_import and pa.types.is_duration(dtype)):
+        return dtype.unit == "ns"
+    if pa.types.is_struct(dtype):
+        return any(arrow_contains_ns_temporal(field.type, for_import=for_import) for field in dtype)
+    if not for_import and pa.types.is_map(dtype):
+        return arrow_contains_ns_temporal(dtype.field(0).type)
+    if pa.types.is_list(dtype) or pa.types.is_large_list(dtype) or pa.types.is_fixed_size_list(dtype):
+        return arrow_contains_ns_temporal(dtype.value_type, for_import=for_import)
+    return False
+
+
+def arrow_has_ns_minimum(array):
+    """Return whether an Arrow array contains the minimum nanosecond tick."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    dtype = array.type
+    if pa.types.is_timestamp(dtype) or pa.types.is_duration(dtype):
+        return dtype.unit == "ns" and pc.call_function("min", [array.cast(pa.int64())]).as_py() == -(2**63)
+    if pa.types.is_struct(dtype):
+        return any(
+            arrow_has_ns_minimum(pc.call_function("struct_field", [array], options=pc.StructFieldOptions(position)))
+            for position, field in enumerate(dtype)
+            if arrow_contains_ns_temporal(field.type)
+        )
+    if pa.types.is_map(dtype):
+        array = array.cast(pa.list_(dtype.field(0)))
+        dtype = array.type
+    if (
+        pa.types.is_list(dtype) or pa.types.is_large_list(dtype) or pa.types.is_fixed_size_list(dtype)
+    ) and arrow_contains_ns_temporal(dtype.value_type):
+        return arrow_has_ns_minimum(pc.call_function("list_flatten", [array]))
+    return False
+
+
+def scalar_arrow_values(series, arrow_type):
+    """Convert an Arrow scalar field back to the column type Open Wrangler uses."""
+    import pandas as pd
+    import pyarrow as pa
+
+    if isinstance(arrow_type, pa.Bool8Type):
+        return series.astype(pd.ArrowDtype(pa.bool_()))
+    values = pd.array(series.array.__arrow_array__().to_pylist(), dtype=pd.StringDtype(storage="python"))
+    return pd.Series(values, index=series.index, name=series.name)
+
+
+def read_parquet_input(path):
+    """Read a Parquet file while preserving exact nullable integer and scalar columns."""
+    import json
+
+    import pandas as pd
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    with open(path, "rb") as source:
+        schema = pq.ParquetFile(source).schema_arrow
+        scalar_types = (pa.Bool8Type, pa.UuidType)
+        has_scalar_fields = any(isinstance(field.type, scalar_types) for field in schema)
+        pandas_metadata = schema.pandas_metadata or {}
+        if has_scalar_fields:
+            metadata = dict(schema.metadata or {})
+            if pandas_metadata:
+                for column in pandas_metadata["columns"]:
+                    name = column.get("field_name", column.get("name"))
+                    position = schema.get_field_index(name) if isinstance(name, str) else -1
+                    if (
+                        position >= 0
+                        and isinstance(schema.field(position).type, scalar_types)
+                        and column.get("numpy_type") == str(pd.ArrowDtype(schema.field(position).type))
+                    ):
+                        column["numpy_type"] = "object"
+                metadata[b"pandas"] = json.dumps(pandas_metadata).encode()
+            frame = pd.read_parquet(source, schema=schema.with_metadata(metadata))
+        else:
+            frame = pd.read_parquet(source)
+    levels = [frame.index.get_level_values(level) for level in range(frame.index.nlevels)]
+    effective_fields = []
+    index_positions = set()
+    for item in pandas_metadata.get("index_columns", []):
+        if isinstance(item, str):
+            position = schema.get_field_index(item)
+            if position >= 0:
+                effective_fields.append(schema.field(position))
+                index_positions.add(position)
+        elif item["kind"] == "range":
+            index = pd.RangeIndex(item["start"], item["stop"], step=item["step"], name=item["name"])
+            if len(index) == len(frame):
+                effective_fields.append(None)
+    data_fields = [field for position, field in enumerate(schema) if position not in index_positions]
+    if len(data_fields) != len(frame.columns):
+        raise ValueError("Could not match Parquet column metadata to the loaded frame.")
+    selected_data = [
+        (position, field)
+        for position, field in enumerate(data_fields)
+        if (pa.types.is_integer(field.type) and pd.api.types.is_float_dtype(frame.iloc[:, position].dtype))
+        or (
+            frame.iloc[:, position].dtype == object
+            and not pa.types.is_integer(field.type)
+            and (
+                arrow_contains_integer(field.type)
+                or pa.types.is_struct(field.type)
+                and arrow_contains_ns_temporal(field.type, for_import=True)
+            )
+        )
+    ]
+    if (
+        not has_scalar_fields
+        and not selected_data
+        and not any(field is not None and pa.types.is_integer(field.type) for field in effective_fields)
+    ):
+        return frame
+    if effective_fields and len(effective_fields) != len(levels):
+        raise ValueError("Could not match Parquet index metadata to the loaded frame.")
+    selected = [
+        (level, field)
+        for level, field in enumerate(effective_fields)
+        if field is not None and pa.types.is_integer(field.type) and pd.api.types.is_float_dtype(levels[level].dtype)
+    ]
+    changed_index = bool(selected)
+    selected_fields = [field for _, field in [*selected, *selected_data]]
+    table = (
+        pq.read_table(path, columns=[field.name for field in selected_fields], use_pandas_metadata=False)
+        if selected_fields
+        else None
+    )
+    if table is not None:
+        if len(table) != len(frame):
+            raise ValueError("Could not match Parquet rows to the loaded frame.")
+        if table.column_names != [field.name for field in selected_fields] or any(
+            actual.type != expected.type for actual, expected in zip(table.schema, selected_fields, strict=True)
+        ):
+            raise ValueError("Could not match the selected Parquet fields to the loaded frame.")
+        for level, field in selected:
+            levels[level] = pd.Index(
+                table.column(field.name), dtype=pd.ArrowDtype(field.type), name=frame.index.names[level]
+            )
+        for position, field in selected_data:
+            frame.isetitem(position, pd.arrays.ArrowExtensionArray(table.column(field.name)))
+    if has_scalar_fields:
+        for position, field in enumerate(data_fields):
+            if isinstance(field.type, scalar_types):
+                array = pa.array(frame.iloc[:, position], type=field.type, from_pandas=True)
+                logical = scalar_arrow_values(pd.Series(pd.arrays.ArrowExtensionArray(array)), field.type)
+                frame.isetitem(position, logical.array)
+        for level, field in enumerate(effective_fields):
+            if field is not None and isinstance(field.type, scalar_types):
+                array = pa.array(levels[level], type=field.type, from_pandas=True)
+                logical = scalar_arrow_values(pd.Series(pd.arrays.ArrowExtensionArray(array)), field.type)
+                levels[level] = pd.Index(logical.array, name=frame.index.names[level])
+                changed_index = True
+    if changed_index:
+        frame.index = levels[0] if len(levels) == 1 else pd.MultiIndex.from_arrays(levels, names=frame.index.names)
+    return frame'''
+
+
+_PANDAS_PARQUET_WRITE_HELPERS = '''def is_missing_scalar(value):
+    """Return whether a scalar is missing for Parquet export."""
+    from decimal import Decimal
+
+    import numpy as np
+    import pandas as pd
+
+    if value is None or value is pd.NA or value is pd.NaT:
+        return True
+    if isinstance(value, (float, np.floating)) and np.isnan(value):
+        return True
+    return isinstance(value, Decimal) and value.is_nan()
+
+
+def prepare_parquet_frame(df, preserve_index):
+    """Write safe scalar values and omit or preserve the index like live export."""
+    from decimal import Decimal
+
+    import pandas as pd
+
+    result = df.copy()
+    if not preserve_index:
+        result.index = pd.RangeIndex(len(result))
+    for position in range(result.shape[1]):
+        series = result.iloc[:, position]
+        if series.dtype != object:
+            continue
+        values = [value for value in series.array if not is_missing_scalar(value)]
+        if not values or not all(isinstance(value, int) and not isinstance(value, bool) for value in values):
+            continue
+        if all(-(2**63) <= value <= (2**63) - 1 for value in values):
+            continue
+        precision = max(len(str(abs(value))) for value in values)
+        if precision > 76:
+            raise ValueError("Pandas Parquet export supports integer results up to 76 decimal digits.")
+        import pyarrow as pa
+
+        arrow_type = pa.decimal128(precision, 0) if precision <= 38 else pa.decimal256(precision, 0)
+        decimal_values = [None if is_missing_scalar(value) else Decimal(int(value)) for value in series.array]
+        converted = pd.Series(
+            pd.array(decimal_values, dtype=pd.ArrowDtype(arrow_type)),
+            index=series.index,
+            name=series.name,
+        )
+        result.isetitem(position, converted)
+    return result'''
+
+
+def _pandas_parquet_read_helpers_source() -> str:
+    return _PANDAS_PARQUET_READ_HELPERS
+
+
+def _pandas_parquet_write_helpers_source() -> str:
+    return _PANDAS_PARQUET_WRITE_HELPERS

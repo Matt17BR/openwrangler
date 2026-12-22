@@ -10,6 +10,15 @@ from .engines import EngineError
 from .session_source import is_duckdb_table_source
 
 RUNNABLE_INPUT_SUFFIXES = frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson", ".xlsx", ".xls"})
+RUNNABLE_INPUT_FORMATS = {
+    ".csv": "csv",
+    ".tsv": "tsv",
+    ".parquet": "parquet",
+    ".jsonl": "jsonl",
+    ".ndjson": "jsonl",
+    ".xlsx": "excel",
+    ".xls": "excel",
+}
 
 
 def validate_runnable_script_source(source: Mapping[str, Any]) -> str:
@@ -35,6 +44,13 @@ def validate_runnable_script_source(source: Mapping[str, Any]) -> str:
             "Supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel files."
         )
     return path
+
+
+def runnable_source_format(source: Mapping[str, Any]) -> str:
+    """Return the canonical input format for one validated runnable source."""
+
+    suffix = Path(validate_runnable_script_source(source)).suffix.lower()
+    return RUNNABLE_INPUT_FORMATS[suffix]
 
 
 def runnable_source_options(source: Mapping[str, Any]) -> dict[str, Any]:
@@ -133,7 +149,7 @@ def assemble_python_script(
             sections.append(stripped)
     sections.append(_MAIN_FUNCTION)
     sections.append('if __name__ == "__main__":\n    raise SystemExit(main())')
-    return "\n\n\n".join(sections) + "\n"
+    return "\n\n".join(sections) + "\n"
 
 
 _MAIN_FUNCTION = '''def main(argv=None):
@@ -142,8 +158,7 @@ _MAIN_FUNCTION = '''def main(argv=None):
     parser.add_argument("input_path", type=Path, help="Input data file")
     parser.add_argument("output_path", type=Path, help="Output .csv or .parquet file")
     args = parser.parse_args(argv)
-    input_path = args.input_path.expanduser().resolve()
-    output_path = args.output_path.expanduser().resolve()
+    input_path, output_path = (path.expanduser().resolve() for path in (args.input_path, args.output_path))
     if input_path == output_path:
         parser.error("output_path must differ from input_path")
     if output_path.suffix.lower() not in {".csv", ".parquet"}:

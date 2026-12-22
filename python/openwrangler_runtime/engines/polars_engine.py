@@ -2823,11 +2823,13 @@ class PolarsEngine(DataFrameEngine):
         *,
         source: Mapping[str, Any],
         row_axis_policy: str | None = None,
+        result_schema: Sequence[Mapping[str, Any]] | None = None,
     ) -> str:
         from ..runnable_script import (
             assemble_python_script,
             default_runnable_csv_options,
             python_literal,
+            runnable_source_format,
             runnable_source_options,
             validate_runnable_script_source,
         )
@@ -2835,175 +2837,144 @@ class PolarsEngine(DataFrameEngine):
         validate_runnable_script_source(source)
         del row_axis_policy
         clean_code = self.compile_plan(steps)
+        format_name = runnable_source_format(source)
         source_options = runnable_source_options(source)
         csv_options = default_runnable_csv_options("polars", source)
-        read_block = '''def read_input(path):
-    """Read the input file with the import options used by the Open Wrangler session."""
-    import polars as pl
-    options = __OPTIONS__
-    suffix = path.suffix.lower()
-    if suffix in {".csv", ".tsv"}:
-        requested_encoding = str(options.get("encoding", "utf8")).lower()
-        if requested_encoding not in {"utf-8", "utf8", "utf8-lossy"}:
-            raise ValueError(
-                f"Polars supports UTF-8 CSV input, not {requested_encoding}. Use the Pandas backend for this encoding."
-            )
-        encoding = "utf8-lossy" if requested_encoding == "utf8-lossy" else "utf8"
-        frame = pl.scan_csv(
-            str(path),
-            glob=False,
-            raise_if_empty=False,
-            separator=options.get("delimiter", "\\t" if suffix == ".tsv" else ","),
-            encoding=encoding,
-            quote_char=options.get("quoteChar", '"'),
-            has_header=options.get("hasHeader", True),
-            eol_char="\\r" if options.get("lineEnding") == "cr" else "\\n",
+        columns = list(result_schema or [])
+        has_duration = any(
+            str(column.get("type")) == "duration" or str(column.get("rawType", "")).startswith("Duration")
+            for column in columns
         )
-        frame.collect_schema()
-        return frame
-    if suffix == ".parquet":
-        return pl.scan_parquet(str(path), glob=False)
-    if suffix in {".jsonl", ".ndjson"}:
-        return pl.read_ndjson(str(path)).lazy()
-    if suffix in {".xlsx", ".xls"}:
-        if "sheetName" in options:
-            frame = pl.read_excel(str(path), sheet_name=options["sheetName"], engine="calamine")
+        needs_dialect_guard = _polars_csv_dialect_needs_guard(
+            columns,
+            str(csv_options["delimiter"]),
+            str(csv_options["quoteChar"]),
+        )
+        format_labels = {
+            "csv": "CSV",
+            "tsv": "TSV",
+            "parquet": "Parquet",
+            "jsonl": "JSON Lines",
+            "excel": "Excel",
+        }
+
+        top_level: list[str] = []
+        if format_name in {"csv", "tsv"}:
+            suffix = f".{format_name}"
+            delimiter = source_options.get("delimiter")
+            if not isinstance(delimiter, str) or not delimiter:
+                delimiter = "\t" if format_name == "tsv" else ","
+            quote_char = source_options.get("quoteChar")
+            if not isinstance(quote_char, str) or not quote_char:
+                quote_char = '"'
+            requested_encoding = str(source_options.get("encoding", "utf8")).lower()
+            encoding = "utf8-lossy" if requested_encoding == "utf8-lossy" else "utf8"
+            read_args = ["glob=False", "raise_if_empty=False"]
+            if delimiter != ",":
+                read_args.append(f"separator={python_literal(delimiter)}")
+            if quote_char != '"':
+                read_args.append(f"quote_char={python_literal(quote_char)}")
+            if encoding != "utf8":
+                read_args.append(f"encoding={python_literal(encoding)}")
+            if source_options.get("hasHeader") is False:
+                read_args.append("has_header=False")
+            if source_options.get("lineEnding") == "cr":
+                read_args.append('eol_char="\\r"')
+            top_level.append(
+                f'''def read_input(path):
+    """Read the {format_labels[format_name]} input with the options used by the Open Wrangler session."""
+    if path.suffix.lower() != "{suffix}":
+        raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
+    return pl.read_csv(str(path), {", ".join(read_args)})'''
+            )
+        elif format_name == "parquet":
+            top_level.append(
+                '''def read_input(path):
+    """Read the Parquet input with Polars."""
+    if path.suffix.lower() != ".parquet":
+        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
+    return pl.read_parquet(str(path), glob=False)'''
+            )
+        elif format_name == "jsonl":
+            top_level.append(
+                '''def read_input(path):
+    """Read the JSON Lines input with Polars."""
+    if path.suffix.lower() not in {".jsonl", ".ndjson"}:
+        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
+    return pl.read_ndjson(str(path))'''
+            )
         else:
-            frame = pl.read_excel(str(path), sheet_id=options.get("sheetIndex", 0) + 1, engine="calamine")
-        return frame.lazy()
-    raise ValueError(f"Unsupported input file extension: {suffix}")'''.replace(
-            "__OPTIONS__", python_literal(source_options)
-        )
-        write_blocks = (
-            '''def duration_text(expression, time_unit):
-    """Format a Polars Duration expression as Python timedelta text."""
-    import polars as pl
-    scale = {"ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}[time_unit]
-    ticks = expression.cast(pl.Int64)
-    days = ticks // (86_400 * scale)
-    remainder = ticks % (86_400 * scale)
-    seconds = remainder // scale
-    fraction = remainder % scale
-
-    def padded(value, width):
-        return value.cast(pl.String).str.zfill(width)
-
-    if scale == 1_000:
-        fraction_text = padded(fraction * 1_000, 6)
-    elif scale == 1_000_000:
-        fraction_text = padded(fraction, 6)
-    else:
-        fraction_text = (
-            pl.when(fraction % 1_000 == 0)
-            .then(padded(fraction // 1_000, 6))
-            .otherwise(padded(fraction, 9))
-        )
-    day_text = (
-        pl.when(days == 0)
-        .then(pl.lit(""))
-        .otherwise(pl.format("{} {}, ", days, pl.when(days.abs() == 1).then(pl.lit("day")).otherwise(pl.lit("days"))))
-    )
-    return pl.concat_str(
-        day_text,
-        (seconds // 3_600).cast(pl.String),
-        pl.lit(":"),
-        padded(seconds // 60 % 60, 2),
-        pl.lit(":"),
-        padded(seconds % 60, 2),
-        pl.when(fraction == 0).then(pl.lit("")).otherwise(pl.lit(".") + fraction_text),
-    )
-
-
-def validate_csv_dialect(frame, delimiter, quote_char):
-    """Reject CSV syntax that native Polars formatters cannot escape."""
-    import polars as pl
-    schema = frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema
-    for dtype in schema.values():
-        if dtype.is_signed_integer():
-            characters = "-0123456789"
-        elif dtype.is_unsigned_integer():
-            characters = "0123456789"
-        elif dtype.is_float():
-            characters = "-+.0123456789einfNaN"
-        elif dtype.base_type() == pl.Decimal:
-            characters = "-.0123456789"
-        elif dtype == pl.Boolean:
-            characters = "truefalse"
-        elif dtype == pl.Date:
-            characters = "-+0123456789"
-        elif dtype == pl.Time:
-            characters = ":.0123456789"
-        elif dtype.base_type() == pl.Datetime:
-            characters = "-+T:.0123456789"
-        else:
-            continue
-        if delimiter in characters:
-            raise ValueError(
-                f"Polars CSV export does not support this delimiter for {dtype} columns, "
-                "regardless of their values or row count. Choose comma, tab, semicolon or pipe "
-                "with a double-quote character."
-            )
-        if quote_char in characters:
-            raise ValueError(
-                f"Polars CSV export does not support this quote character for {dtype} columns, "
-                "regardless of their values or row count. Choose comma, tab, semicolon or pipe "
-                "with a double-quote character."
+            suffix = Path(str(source.get("path") or "")).suffix.lower()
+            if "sheetName" in source_options:
+                sheet_arg = f"sheet_name={python_literal(source_options['sheetName'])}"
+            else:
+                sheet_arg = f"sheet_id={int(source_options.get('sheetIndex', 0)) + 1}"
+            top_level.append(
+                f'''def read_input(path):
+    """Read the Excel input with the selected sheet."""
+    if path.suffix.lower() != "{suffix}":
+        raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
+    return pl.read_excel(str(path), {sheet_arg}, engine="calamine")'''
             )
 
+        if has_duration:
+            top_level.append(_POLARS_DURATION_HELPERS)
+        if needs_dialect_guard:
+            top_level.append(_POLARS_CSV_DIALECT_HELPER)
 
-def format_csv_durations(frame):
-    """Format duration columns as Python timedelta text before CSV export."""
-    import polars as pl
-    schema = frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema
-    expressions = [
-        duration_text(pl.nth(position), dtype.time_unit).alias(name)
-        for position, (name, dtype) in enumerate(schema.items())
-        if isinstance(dtype, pl.Duration)
-    ]
-    return frame.with_columns(expressions) if expressions else frame
-
-
-def write_csv(frame, path):
+        csv_args: list[str] = []
+        if csv_options["delimiter"] != ",":
+            csv_args.append(f"separator={python_literal(csv_options['delimiter'])}")
+        if csv_options["quoteChar"] != '"':
+            csv_args.append(f"quote_char={python_literal(csv_options['quoteChar'])}")
+        if not csv_options["header"]:
+            csv_args.append("include_header=False")
+        csv_arg_text = ", " + ", ".join(csv_args) if csv_args else ""
+        csv_lines = []
+        if needs_dialect_guard:
+            csv_lines.append(
+                f"    validate_csv_dialect(frame, {python_literal(csv_options['delimiter'])}, "
+                f"{python_literal(csv_options['quoteChar'])})"
+            )
+        if has_duration:
+            csv_lines.append("    frame = format_csv_durations(frame)")
+        csv_lines.extend(
+            [
+                "    sink = frame.sink_csv if isinstance(frame, pl.LazyFrame) else frame.write_csv",
+                f"    sink(str(path){csv_arg_text})",
+            ]
+        )
+        top_level.append(
+            '''def write_csv(frame, path):
     """Write the cleaned dataframe as CSV with Polars export conventions."""
-    import polars as pl
-    delimiter = __DELIMITER__
-    quote_char = __QUOTE__
-    header = __HEADER__
-    validate_csv_dialect(frame, delimiter, quote_char)
-    frame = format_csv_durations(frame)
-    if isinstance(frame, pl.LazyFrame):
-        frame.sink_csv(str(path), separator=delimiter, quote_char=quote_char, include_header=header)
-    else:
-        frame.write_csv(str(path), separator=delimiter, quote_char=quote_char, include_header=header)
+'''
+            + "\n".join(csv_lines)
+            + '''
 
 
 def write_parquet(frame, path):
     """Write the cleaned dataframe as Parquet."""
-    import polars as pl
-    if isinstance(frame, pl.LazyFrame):
-        frame.sink_parquet(str(path))
-    else:
-        frame.write_parquet(str(path))
+    sink = frame.sink_parquet if isinstance(frame, pl.LazyFrame) else frame.write_parquet
+    sink(str(path))
 
 
 def run_plan(input_path, output_path):
     """Read the input file, run clean_data, and write the result."""
-    frame = read_input(input_path)
-    result = clean_data(frame)
+    result = clean_data(read_input(input_path))
     if output_path.suffix.lower() == ".csv":
         write_csv(result, output_path)
     else:
-        write_parquet(result, output_path)'''.replace("__DELIMITER__", python_literal(csv_options["delimiter"]))
-            .replace("__QUOTE__", python_literal(csv_options["quoteChar"]))
-            .replace("__HEADER__", python_literal(csv_options["header"]))
+        write_parquet(result, output_path)'''
         )
+
         return assemble_python_script(
-            description="Run this Open Wrangler cleaning plan on a CSV, TSV, Parquet, JSON Lines, or Excel file.",
+            description=f"Run this Open Wrangler cleaning plan on a {format_labels[format_name]} file.",
             imports=[
                 "import argparse",
                 "from pathlib import Path",
+                "import polars as pl",
             ],
-            top_level=[read_block, write_blocks],
+            top_level=top_level,
             clean_code=clean_code,
         )
 
@@ -3965,3 +3936,121 @@ def _maybe_float(value: Any) -> float | None:
         return result if result is None or isfinite(result) else None
     except (TypeError, ValueError):
         return None
+
+
+_POLARS_DURATION_HELPERS = '''def duration_text(expression, time_unit):
+    """Format a Polars Duration expression as Python timedelta text."""
+    import polars as pl
+
+    scale = {"ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}[time_unit]
+    ticks = expression.cast(pl.Int64)
+    days = ticks // (86_400 * scale)
+    remainder = ticks % (86_400 * scale)
+    seconds = remainder // scale
+    fraction = remainder % scale
+
+    def padded(value, width):
+        return value.cast(pl.String).str.zfill(width)
+
+    if scale == 1_000:
+        fraction_text = padded(fraction * 1_000, 6)
+    elif scale == 1_000_000:
+        fraction_text = padded(fraction, 6)
+    else:
+        fraction_text = (
+            pl.when(fraction % 1_000 == 0)
+            .then(padded(fraction // 1_000, 6))
+            .otherwise(padded(fraction, 9))
+        )
+    day_text = (
+        pl.when(days == 0)
+        .then(pl.lit(""))
+        .otherwise(pl.format("{} {}, ", days, pl.when(days.abs() == 1).then(pl.lit("day")).otherwise(pl.lit("days"))))
+    )
+    return pl.concat_str(
+        day_text,
+        (seconds // 3_600).cast(pl.String),
+        pl.lit(":"),
+        padded(seconds // 60 % 60, 2),
+        pl.lit(":"),
+        padded(seconds % 60, 2),
+        pl.when(fraction == 0).then(pl.lit("")).otherwise(pl.lit(".") + fraction_text),
+    )
+
+
+def format_csv_durations(frame):
+    """Format duration columns as Python timedelta text before CSV export."""
+    import polars as pl
+
+    schema = frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema
+    expressions = [
+        duration_text(pl.nth(position), dtype.time_unit).alias(name)
+        for position, (name, dtype) in enumerate(schema.items())
+        if isinstance(dtype, pl.Duration)
+    ]
+    return frame.with_columns(expressions) if expressions else frame'''
+
+_POLARS_CSV_DIALECT_HELPER = '''def validate_csv_dialect(frame, delimiter, quote_char):
+    """Reject CSV syntax that native Polars formatters cannot escape."""
+    import polars as pl
+
+    schema = frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema
+    for dtype in schema.values():
+        if dtype.is_signed_integer():
+            characters = "-0123456789"
+        elif dtype.is_unsigned_integer():
+            characters = "0123456789"
+        elif dtype.is_float():
+            characters = "-+.0123456789einfNaN"
+        elif dtype.base_type() == pl.Decimal:
+            characters = "-.0123456789"
+        elif dtype == pl.Boolean:
+            characters = "truefalse"
+        elif dtype == pl.Date:
+            characters = "-+0123456789"
+        elif dtype == pl.Time:
+            characters = ":.0123456789"
+        elif dtype.base_type() == pl.Datetime:
+            characters = "-+T:.0123456789"
+        else:
+            continue
+        if delimiter in characters:
+            raise ValueError(
+                f"Polars CSV export does not support this delimiter for {dtype} columns, "
+                "regardless of their values or row count. Choose comma, tab, semicolon or pipe "
+                "with a double-quote character."
+            )
+        if quote_char in characters:
+            raise ValueError(
+                f"Polars CSV export does not support this quote character for {dtype} columns, "
+                "regardless of their values or row count. Choose comma, tab, semicolon or pipe "
+                "with a double-quote character."
+            )'''
+
+
+def _polars_csv_dialect_needs_guard(
+    columns: Sequence[Mapping[str, Any]],
+    delimiter: str,
+    quote_char: str,
+) -> bool:
+    for column in columns:
+        raw = str(column.get("rawType", ""))
+        if raw in {"Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64"}:
+            characters = "-0123456789" if not raw.startswith("UInt") else "0123456789"
+        elif raw in {"Float32", "Float64"}:
+            characters = "-+.0123456789einfNaN"
+        elif raw.startswith("Decimal("):
+            characters = "-.0123456789"
+        elif raw == "Boolean":
+            characters = "truefalse"
+        elif raw == "Date":
+            characters = "-+0123456789"
+        elif raw == "Time":
+            characters = ":.0123456789"
+        elif raw.startswith("Datetime("):
+            characters = "-+T:.0123456789"
+        else:
+            continue
+        if delimiter in characters or quote_char in characters:
+            return True
+    return False
