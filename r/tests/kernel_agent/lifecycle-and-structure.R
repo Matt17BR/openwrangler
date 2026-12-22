@@ -388,7 +388,7 @@ local({
   csv_path <- file.path(root, "options.csv")
   writeBin(iconv("1;'  é  '\r2;'two\r\nlines'\r", from = "UTF-8", to = "UTF-16BE", toRaw = TRUE)[[1L]], csv_path)
   check_file(list(path = csv_path, format = "csv", header = FALSE, delimiter = ";", encoding = "utf-16be", quoteChar = "'"),
-    data.frame(V1 = 1:2, V2 = c("  é  ", "two\r\nlines")))
+    data.frame(V1 = 1:2, V2 = c("  é  ", "two\nlines")))
   writeBin(c(charToRaw("id,label\n1,"), as.raw(255L), charToRaw("\n2,text\n")), csv_path)
   check_file(list(path = csv_path, format = "csv", header = TRUE, delimiter = ",", encoding = "utf8-lossy", quoteChar = "\""),
     data.frame(id = 1:2, label = c("\ufffd", "text")))

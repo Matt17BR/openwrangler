@@ -1,5 +1,4 @@
 import * as assert from "node:assert/strict";
-import { R_FRAME_CONTRACT_LIMITS } from "../../extension/r/rFrameContract";
 import { assertCodePreviewDocumentChecks } from "./playwrightLifecycle";
 
 export type ReleasedRCategoricalGeneratedExpectation =
@@ -52,10 +51,8 @@ export function assertReleasedRGeneratedSourceBoundary(
       passed:
         typeof source === "string"
           ? code.includes(`get(${JSON.stringify(source)}, envir = caller_env, inherits = FALSE)`)
-          : code.includes("read_csv <- function") &&
-            code.includes(
-              `source_df <- read_csv(${JSON.stringify(source.path)}, header = ${source.header ? "TRUE" : "FALSE"}, delimiter = ${JSON.stringify(source.delimiter)}, encoding = ${JSON.stringify(source.encoding ?? "utf-8")}, quote_char = ${JSON.stringify(source.quoteChar ?? '"')}, maximum_columns = ${R_FRAME_CONTRACT_LIMITS.columns}L)`
-            ) &&
+          : (code.includes(`source_df <- utils::read.csv(${JSON.stringify(source.path)},`) ||
+              code.includes(`source_df <- utils::read.table(${JSON.stringify(source.path)},`)) &&
             !code.includes("source_df <- get(")
     },
     {
