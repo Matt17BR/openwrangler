@@ -1,0 +1,529 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
+import { extname, resolve } from "node:path";
+import { chromium } from "playwright-core";
+import { createWebviewBrowserIsolation, resolveWebviewBrowserExecutable } from "./webview-browser.mjs";
+
+const root = resolve(import.meta.dirname, "..");
+const mediaDir = resolve(root, "media");
+const require = createRequire(import.meta.url);
+const axePath = require.resolve("axe-core/axe.min.js");
+
+if (!existsSync(resolve(mediaDir, "webview.js")) || !existsSync(resolve(mediaDir, "webview.css"))) {
+  throw new Error("Built webview assets not found in media/. Run `npm run build:webview` first.");
+}
+
+const MIME_TYPES = {
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".ttf": "font/ttf",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".html": "text/html; charset=utf-8"
+};
+
+const THEME_PALETTES = {
+  dark: {
+    bodyClass: "vscode-dark",
+    foreground: "#cccccc",
+    description: "#9d9d9d",
+    editor: "#1e1e1e",
+    header: "#252526",
+    sidebar: "#252526",
+    border: "#3c3c3c",
+    input: "#3c3c3c",
+    inputForeground: "#cccccc",
+    button: "#0e639c",
+    buttonForeground: "#ffffff",
+    badge: "#4d4d4d",
+    badgeForeground: "#ffffff",
+    focus: "#007fd4",
+    selection: "#04395e",
+    selectionForeground: "#ffffff"
+  },
+  light: {
+    bodyClass: "vscode-light",
+    foreground: "#333333",
+    description: "#616161",
+    editor: "#ffffff",
+    header: "#f3f3f3",
+    sidebar: "#f8f8f8",
+    border: "#d4d4d4",
+    input: "#ffffff",
+    inputForeground: "#333333",
+    button: "#007acc",
+    buttonForeground: "#ffffff",
+    badge: "#c4c4c4",
+    badgeForeground: "#333333",
+    focus: "#0090f1",
+    selection: "#0060c0",
+    selectionForeground: "#ffffff"
+  },
+  highContrast: {
+    bodyClass: "vscode-high-contrast",
+    foreground: "#ffffff",
+    description: "#ffffff",
+    editor: "#000000",
+    header: "#000000",
+    sidebar: "#000000",
+    border: "#ffffff",
+    input: "#000000",
+    inputForeground: "#ffffff",
+    button: "#000000",
+    buttonForeground: "#ffffff",
+    badge: "#000000",
+    badgeForeground: "#ffffff",
+    focus: "#ffff00",
+    selection: "#000000",
+    selectionForeground: "#ffffff"
+  }
+};
+
+function buildFixture(scenario) {
+  const wide = scenario === "wide";
+  const columnCount = wide ? 36 : 4;
+  const rowCount = wide ? 40 : 6;
+  const schema = wide
+    ? Array.from({ length: columnCount }, (_, index) => ({
+        id: `c:${index}`,
+        name: index === 0 ? "city" : `metric_${index}`,
+        position: index,
+        rawType: index === 0 ? "String" : "Float64",
+        type: index === 0 ? "string" : "float",
+        nullable: true
+      }))
+    : [
+        { id: "c:0", name: "city", position: 0, rawType: "String", type: "string", nullable: false },
+        { id: "c:1", name: "sales", position: 1, rawType: "Float64", type: "float", nullable: true },
+        { id: "c:2", name: "region", position: 2, rawType: "String", type: "string", nullable: false },
+        { id: "c:3", name: "active", position: 3, rawType: "Boolean", type: "boolean", nullable: false }
+      ];
+
+  const cities = ["Milan", "Berlin", "Paris", "Tokyo", "Madrid", "Oslo"];
+  const regions = ["EMEA", "EMEA", "EMEA", "APAC", "EMEA", "EMEA"];
+  const rows = Array.from({ length: rowCount }, (_, rowIndex) => ({
+    id: `r:${rowIndex}`,
+    rowNumber: rowIndex,
+    values: schema.map((column, colIndex) => {
+      if (colIndex === 0) {
+        const value = rowIndex === 0 && scenario === "clipboard" ? "=SUM(A1:A2)" : cities[rowIndex % cities.length];
+        return { kind: "string", raw: value, display: value, isNull: false, isNaN: false };
+      }
+      if (!wide && colIndex === 2) {
+        const value = regions[rowIndex % regions.length];
+        return { kind: "string", raw: value, display: value, isNull: false, isNaN: false };
+      }
+      if (!wide && colIndex === 3) {
+        const value = rowIndex % 2 === 0;
+        return { kind: "boolean", raw: value, display: String(value), isNull: false, isNaN: false };
+      }
+      if (rowIndex === 2 && colIndex === 1) {
+        return { kind: "null", raw: null, display: "", isNull: true, isNaN: false };
+      }
+      const value = Number(((rowIndex + 1) * 12.5 + colIndex).toFixed(1));
+      return { kind: "number", raw: value, display: String(value), isNull: false, isNaN: false };
+    })
+  }));
+
+  const summaries = schema.map((column) =>
+    column.type === "float"
+      ? {
+          column: column.name,
+          columnId: column.id,
+          type: "float",
+          rawType: "Float64",
+          totalCount: rowCount,
+          nullCount: 1,
+          nanCount: 0,
+          distinctCount: rowCount - 1,
+          numeric: { min: 12.5, max: 75.0, mean: 43.8, std: 21.4 },
+          topValues: []
+        }
+      : {
+          column: column.name,
+          columnId: column.id,
+          type: column.type,
+          rawType: column.rawType,
+          totalCount: rowCount,
+          nullCount: 0,
+          nanCount: 0,
+          distinctCount: column.type === "boolean" ? 2 : Math.min(rowCount, 6),
+          ...(column.type === "string" ? { text: { emptyCount: 0, minLength: 4, maxLength: 6, meanLength: 5 } } : {}),
+          topValues:
+            column.type === "boolean"
+              ? [
+                  { value: "true", count: Math.ceil(rowCount / 2) },
+                  { value: "false", count: Math.floor(rowCount / 2) }
+                ]
+              : [
+                  { value: "Milan", count: 2 },
+                  { value: "Berlin", count: 2 },
+                  { value: "Paris", count: 1 }
+                ]
+        }
+  );
+
+  const metadata = {
+    protocolVersion: 4,
+    sessionId: "browser-session",
+    revision: 0,
+    backend: "polars",
+    mode: "editing",
+    source: { kind: "file", label: "sample.csv", path: "/workspace/sample.csv" },
+    capabilities: {
+      editable: true,
+      lazy: true,
+      cancel: true,
+      exportCsv: true,
+      exportParquet: true,
+      notebookInsert: false
+    },
+    shape: { rows: rowCount, columns: columnCount },
+    filteredShape: { rows: rowCount, columns: columnCount },
+    filterModel: { filters: [], sort: [] },
+    steps: [],
+    schema,
+    stats: {
+      totalRows: rowCount,
+      filteredRows: rowCount,
+      totalColumns: columnCount,
+      missingCells: 1,
+      duplicateRows: 0
+    }
+  };
+
+  return {
+    metadata,
+    rows,
+    summaries,
+    draftStep:
+      scenario === "draft"
+        ? {
+            id: "draft-formula",
+            kind: "formula",
+            params: {
+              leftColumn: { id: "c:1", name: "sales" },
+              operator: "multiply",
+              value: 1.1,
+              newColumn: "adjusted_sales"
+            }
+          }
+        : undefined
+  };
+}
+
+function renderHarnessHtml(themeName, scenario) {
+  const palette = THEME_PALETTES[themeName] ?? THEME_PALETTES.dark;
+  const fixture = buildFixture(scenario);
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Open Wrangler Browser Harness</title>
+  <style>
+    :root {
+      --vscode-foreground: ${palette.foreground};
+      --vscode-descriptionForeground: ${palette.description};
+      --vscode-editor-background: ${palette.editor};
+      --vscode-editorGroupHeader-tabsBackground: ${palette.header};
+      --vscode-sideBar-background: ${palette.sidebar};
+      --vscode-panel-border: ${palette.border};
+      --vscode-input-background: ${palette.input};
+      --vscode-input-foreground: ${palette.inputForeground};
+      --vscode-button-background: ${palette.button};
+      --vscode-button-foreground: ${palette.buttonForeground};
+      --vscode-badge-background: ${palette.badge};
+      --vscode-badge-foreground: ${palette.badgeForeground};
+      --vscode-focusBorder: ${palette.focus};
+      --vscode-list-activeSelectionBackground: ${palette.selection};
+      --vscode-list-activeSelectionForeground: ${palette.selectionForeground};
+      --vscode-font-family: "Liberation Sans", Arial, sans-serif;
+      --vscode-editor-font-family: "Liberation Mono", monospace;
+    }
+    html, body, #root { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--vscode-editor-background); color: var(--vscode-foreground); }
+  </style>
+  <link rel="stylesheet" href="/media/webview.css" />
+</head>
+<body class="${palette.bodyClass}" data-fetch-block-size="200" data-fetch-column-block-size="16" data-default-column-width="190" data-insights-on-open="true" data-filter-mode="basic" data-can-change-import-options="true">
+  <div id="root"></div>
+  <script>
+    const FIXTURE = ${JSON.stringify(fixture)};
+    const posted = [];
+    window.__OW_POSTED__ = posted;
+    function slicePage(offset = 0, limit = 200, columnOffset = 0, columnLimit = 16) {
+      const schema = FIXTURE.metadata.schema;
+      const colStart = Math.max(0, Math.min(columnOffset, schema.length));
+      const colEnd = Math.max(colStart, Math.min(colStart + columnLimit, schema.length));
+      const columnIds = schema.slice(colStart, colEnd).map((c) => c.id);
+      const rows = FIXTURE.rows.slice(offset, offset + limit).map((row) => ({
+        ...row,
+        values: row.values.slice(colStart, colEnd)
+      }));
+      return { offset, limit, totalRows: FIXTURE.rows.length, columnOffset: colStart, columnLimit, totalColumns: schema.length, columnIds, rows };
+    }
+    window.acquireVsCodeApi = () => ({
+      getState: () => undefined,
+      setState: () => undefined,
+      postMessage(message) {
+        posted.push(message);
+        const reply = (payload, delayMs = 0) =>
+          setTimeout(
+            () => window.dispatchEvent(new MessageEvent("message", { data: payload, origin: window.location.origin })),
+            delayMs
+          );
+        if (message.kind === "ready") {
+          reply(
+            {
+              kind: "sessionOpened",
+              offeredViewContextId: "snapshot:browser-1",
+              metadata: FIXTURE.metadata,
+              page: slicePage(0, 200, 0, 16)
+            },
+            10
+          );
+          if (FIXTURE.draftStep) {
+            reply(
+              {
+                kind: "stepPreview",
+                revision: 1,
+                metadata: { ...FIXTURE.metadata, revision: 1, draftStep: FIXTURE.draftStep },
+                page: slicePage(0, 200, 0, 16),
+                diff: {
+                  addedRows: 0,
+                  removedRows: 0,
+                  addedColumns: [],
+                  removedColumns: [],
+                  changedCells: 1,
+                  cells: [
+                    {
+                      rowId: "r:0",
+                      columnId: "c:1",
+                      before: { kind: "number", raw: 13.5, display: "13.5", isNull: false, isNaN: false },
+                      after: { kind: "number", raw: 14.85, display: "14.85", isNull: false, isNaN: false }
+                    }
+                  ],
+                  truncated: false
+                },
+                code: "df = df.with_columns((pl.col('sales') * 1.1).alias('adjusted_sales'))"
+              },
+              40
+            );
+          }
+          return;
+        }
+        const req = message.kind === "runtimeRequest" ? message.request : message;
+        if (!req || typeof req !== "object") return;
+        if (req.kind === "getPage") {
+          reply({ kind: "page", viewRequestId: req.viewRequestId, metadata: FIXTURE.metadata, page: slicePage(req.offset, req.limit, req.columnOffset, req.columnLimit) });
+        } else if (req.kind === "getSummary") {
+          const ids = req.columnIds ? new Set(req.columnIds) : undefined;
+          const summaries = ids ? FIXTURE.summaries.filter((s) => ids.has(s.columnId)) : FIXTURE.summaries;
+          reply({ kind: "summary", viewRequestId: req.viewRequestId, sessionId: FIXTURE.metadata.sessionId, revision: FIXTURE.metadata.revision, summaries });
+        } else if (req.kind === "getDatasetStats") {
+          reply({ kind: "datasetStats", viewRequestId: req.viewRequestId, sessionId: FIXTURE.metadata.sessionId, revision: FIXTURE.metadata.revision, stats: FIXTURE.metadata.stats });
+        } else if (req.kind === "getColumnValues") {
+          reply({
+            kind: "columnValues",
+            viewRequestId: req.viewRequestId,
+            sessionId: FIXTURE.metadata.sessionId,
+            revision: FIXTURE.metadata.revision,
+            column: req.column,
+            columnId: req.columnId,
+            values: [
+              { value: "Milan", count: 2 },
+              { value: "Berlin", count: 2 },
+              { value: "Paris", count: 1 }
+            ],
+            totalDistinct: 3,
+            hasMore: false
+          });
+        } else if (req.kind === "findCells") {
+          reply({
+            kind: "cellsFound",
+            viewRequestId: req.viewRequestId,
+            sessionId: FIXTURE.metadata.sessionId,
+            revision: FIXTURE.metadata.revision,
+            matches: [{ rowNumber: 0, columnId: "c:0", columnName: "city" }],
+            totalMatches: 1,
+            activeIndex: 0
+          });
+        }
+      }
+    });
+  </script>
+  <script type="module" src="/media/webview.js"></script>
+</body>
+</html>`;
+}
+
+function startHarnessServer() {
+  return new Promise((resolveServer, rejectServer) => {
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (url.pathname === "/harness") {
+        const theme = url.searchParams.get("theme") ?? "dark";
+        const scenario = url.searchParams.get("scenario") ?? "default";
+        res.writeHead(200, { "Content-Type": MIME_TYPES[".html"] });
+        res.end(renderHarnessHtml(theme, scenario));
+        return;
+      }
+      if (url.pathname.startsWith("/media/")) {
+        const assetName = url.pathname.slice("/media/".length);
+        if (assetName.includes("..") || assetName.includes("/")) {
+          res.writeHead(403).end();
+          return;
+        }
+        const assetPath = resolve(mediaDir, assetName);
+        if (!existsSync(assetPath)) {
+          res.writeHead(404).end();
+          return;
+        }
+        res.writeHead(200, { "Content-Type": MIME_TYPES[extname(assetPath)] ?? "application/octet-stream" });
+        res.end(readFileSync(assetPath));
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    server.once("error", rejectServer);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        rejectServer(new Error("Could not determine harness server port."));
+        return;
+      }
+      resolveServer({ server, baseUrl: `http://127.0.0.1:${address.port}` });
+    });
+  });
+}
+
+async function runAxeAudit(page, label) {
+  await page.addScriptTag({ path: axePath });
+  const result = await page.evaluate(async () =>
+    globalThis.axe.run(document, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }
+    })
+  );
+  if (result.violations.length > 0) {
+    const details = result.violations
+      .map((v) => `  - [${v.impact ?? "unknown"}] ${v.id}: ${v.help} (${v.nodes.length} node(s))`)
+      .join("\n");
+    throw new Error(`Accessibility violations in ${label}:\n${details}`);
+  }
+  console.log(`PASS axe: ${label}`);
+}
+
+const { server, baseUrl } = await startHarnessServer();
+const browserIsolation = createWebviewBrowserIsolation({
+  workspaceTmp: resolve(root, "tmp"),
+  rootPrefix: "webview-browser-",
+  aliasPrefix: "ow-browser-"
+});
+const browserExecutable = resolveWebviewBrowserExecutable({ chromium });
+let browser;
+
+try {
+  browser = await chromium.launchPersistentContext(browserIsolation.createProfile("browser"), {
+    ...(browserExecutable.explicitOverride ? { executablePath: browserExecutable.executablePath } : {}),
+    headless: true,
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    env: browserIsolation.childEnvironment,
+    timeout: 30_000
+  });
+
+  // 1. Accessibility across themes, viewports, and states
+  const auditMatrix = [
+    { label: "default grid (dark, 1280x760)", theme: "dark", scenario: "default", width: 1280, height: 760 },
+    { label: "default grid (light, 1280x760)", theme: "light", scenario: "default", width: 1280, height: 760 },
+    {
+      label: "default grid (high contrast, 1280x760)",
+      theme: "highContrast",
+      scenario: "default",
+      width: 1280,
+      height: 760
+    },
+    { label: "compact grid (dark, 800x760)", theme: "dark", scenario: "default", width: 800, height: 760 },
+    { label: "narrow pane (dark, 360x640)", theme: "dark", scenario: "default", width: 360, height: 640 },
+    { label: "draft preview (dark, 1280x760)", theme: "dark", scenario: "draft", width: 1280, height: 760 },
+    { label: "wide 36-column grid (dark, 1280x760)", theme: "dark", scenario: "wide", width: 1280, height: 760 }
+  ];
+
+  for (const entry of auditMatrix) {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => {
+      throw new Error(`Uncaught page error in ${entry.label}: ${error.message}`);
+    });
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: entry.width, height: entry.height });
+    await page.goto(`${baseUrl}/harness?theme=${entry.theme}&scenario=${entry.scenario}`, { waitUntil: "networkidle" });
+    await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+    await runAxeAudit(page, entry.label);
+    await page.close();
+  }
+
+  // 2. Interactive filter panel, find bar, keyboard navigation, and clipboard copy
+  {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.addInitScript(() => {
+      window.__OW_COPIED__ = [];
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text) => {
+            window.__OW_COPIED__.push(text);
+          }
+        }
+      });
+    });
+    await page.goto(`${baseUrl}/harness?theme=dark&scenario=clipboard`, { waitUntil: "networkidle" });
+    const firstCell = page.locator('td[data-grid-row="0"][data-grid-column="0"]');
+    await firstCell.waitFor();
+    assert.equal(await firstCell.textContent(), "=SUM(A1:A2)");
+
+    // Copy cell and verify formula-injection prefixing on spreadsheet copy
+    await firstCell.click();
+    await page.keyboard.press("Control+C");
+    await page.waitForFunction(() => window.__OW_COPIED__.length === 1);
+    const copiedCell = await page.evaluate(() => window.__OW_COPIED__[0]);
+    assert.equal(copiedCell, "'=SUM(A1:A2)", "Spreadsheet formula cell must be escaped on copy.");
+
+    // Open Find bar via keyboard and dismiss with Escape
+    await page.keyboard.press("Control+F");
+    const findInput = page.getByRole("textbox", { name: /find/i }).first();
+    await findInput.waitFor();
+    await runAxeAudit(page, "find bar open (dark, 1280x760)");
+    await page.keyboard.press("Escape");
+
+    // Open Insights drawer, switch to Filters tab, and audit accessibility
+    const drawerToggle = page.getByRole("button", { name: /Column profiles/i }).first();
+    if ((await drawerToggle.getAttribute("aria-expanded")) !== "true") {
+      await drawerToggle.click();
+    }
+    await page
+      .getByRole("tab", { name: /Filter/i })
+      .first()
+      .click();
+    await page.getByRole("checkbox").first().waitFor();
+    await runAxeAudit(page, "filter panel open (dark, 1280x760)");
+
+    // Open the Operation Builder dialog and audit accessibility
+    await page
+      .getByRole("button", { name: /Add step|Clean|Operation/i })
+      .first()
+      .click();
+    await page.getByRole("dialog").first().waitFor();
+    await runAxeAudit(page, "operation builder open (dark, 1280x760)");
+    await page.close();
+    console.log("PASS browser interactions: clipboard escaping, find bar, filter panel, operation builder");
+  }
+} finally {
+  try {
+    await browser?.close();
+  } finally {
+    server.close();
+    browserIsolation.cleanup();
+  }
+}
