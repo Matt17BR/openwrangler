@@ -9,6 +9,8 @@ export interface GridViewportState {
 /** Host-owned, non-destructive grid presentation state. */
 export interface GridViewState {
   columnWidths: ReadonlyMap<string, number>;
+  columnOrder?: readonly string[];
+  pinnedColumnIds?: readonly string[];
   selectedColumnId?: string;
   viewport: GridViewportState;
 }
@@ -16,6 +18,8 @@ export interface GridViewState {
 /** JSON-safe representation used only across renderer and persistence boundaries. */
 export interface SerializedGridViewState {
   columnWidths: Array<[string, number]>;
+  columnOrder?: string[];
+  pinnedColumnIds?: string[];
   selectedColumnId?: string;
   viewport: GridViewportState;
 }
@@ -45,8 +49,12 @@ export function emptyGridViewState(): GridViewState {
 
 export function encodeGridViewState(state: GridViewState): SerializedGridViewState | undefined {
   const columnWidths = encodeColumnWidths(state.columnWidths);
+  const columnOrder = encodeColumnIds(state.columnOrder);
+  const pinnedColumnIds = encodeColumnIds(state.pinnedColumnIds);
   if (
     !columnWidths ||
+    columnOrder === null ||
+    pinnedColumnIds === null ||
     !isBoundedPosition(state.viewport.firstVisibleRow, true) ||
     !isBoundedPosition(state.viewport.scrollLeft, false) ||
     (state.selectedColumnId !== undefined && !isBoundedColumnId(state.selectedColumnId))
@@ -55,13 +63,18 @@ export function encodeGridViewState(state: GridViewState): SerializedGridViewSta
   }
   return {
     columnWidths,
+    ...(columnOrder === undefined ? {} : { columnOrder }),
+    ...(pinnedColumnIds === undefined ? {} : { pinnedColumnIds }),
     ...(state.selectedColumnId === undefined ? {} : { selectedColumnId: state.selectedColumnId }),
     viewport: { ...state.viewport }
   };
 }
 
 export function decodeGridViewState(value: unknown): GridViewState | undefined {
-  if (!isRecord(value) || !hasExactKeys(value, ["columnWidths", "viewport"], ["selectedColumnId"])) {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ["columnWidths", "viewport"], ["columnOrder", "pinnedColumnIds", "selectedColumnId"])
+  ) {
     return undefined;
   }
   if (!Array.isArray(value.columnWidths) || !isRecord(value.viewport)) return undefined;
@@ -76,9 +89,13 @@ export function decodeGridViewState(value: unknown): GridViewState | undefined {
     return undefined;
   }
   const columnWidths = decodeColumnWidths(value.columnWidths);
-  if (!columnWidths) return undefined;
+  const columnOrder = decodeColumnIds(value.columnOrder);
+  const pinnedColumnIds = decodeColumnIds(value.pinnedColumnIds);
+  if (!columnWidths || columnOrder === null || pinnedColumnIds === null) return undefined;
   return {
     columnWidths,
+    ...(columnOrder === undefined ? {} : { columnOrder }),
+    ...(pinnedColumnIds === undefined ? {} : { pinnedColumnIds }),
     ...(value.selectedColumnId === undefined ? {} : { selectedColumnId: value.selectedColumnId }),
     viewport: {
       firstVisibleRow: value.viewport.firstVisibleRow,
@@ -134,6 +151,42 @@ function decodeColumnWidths(value: unknown[]): ReadonlyMap<string, number> | und
     }
     remainingIdCodeUnits -= columnId.length;
     decoded.set(columnId, width);
+  }
+  return decoded;
+}
+
+function encodeColumnIds(columnIds: readonly string[] | undefined): string[] | undefined | null {
+  if (columnIds === undefined) return undefined;
+  if (!Array.isArray(columnIds) || columnIds.length > MAX_GRID_COLUMN_WIDTHS) return null;
+  if (columnIds.length === 0) return undefined;
+  const encoded: string[] = [];
+  const seen = new Set<string>();
+  let remainingIdCodeUnits = MAX_GRID_COLUMN_WIDTH_ID_CODE_UNITS;
+  for (const columnId of columnIds) {
+    if (!isBoundedColumnId(columnId) || seen.has(columnId) || columnId.length > remainingIdCodeUnits) {
+      return null;
+    }
+    seen.add(columnId);
+    remainingIdCodeUnits -= columnId.length;
+    encoded.push(columnId);
+  }
+  return encoded;
+}
+
+function decodeColumnIds(value: unknown): string[] | undefined | null {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > MAX_GRID_COLUMN_WIDTHS) return null;
+  if (value.length === 0) return undefined;
+  const decoded: string[] = [];
+  const seen = new Set<string>();
+  let remainingIdCodeUnits = MAX_GRID_COLUMN_WIDTH_ID_CODE_UNITS;
+  for (const columnId of value) {
+    if (!isBoundedColumnId(columnId) || seen.has(columnId) || columnId.length > remainingIdCodeUnits) {
+      return null;
+    }
+    seen.add(columnId);
+    remainingIdCodeUnits -= columnId.length;
+    decoded.push(columnId);
   }
   return decoded;
 }

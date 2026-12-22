@@ -78,19 +78,26 @@ The cell filter menu focuses its first enabled action, or the menu itself when n
 `Arrow Down` move through enabled actions and wrap at the ends. `Home` and `End` move to the first and last action.
 `Escape` closes the menu and returns focus to the cell.
 
-Column headers are separate Tab stops. `Enter` or `Space` selects a focused header. Header menus contain the filter
-and sort actions available for that column. A column's **Resize** control accepts `Arrow Left` and `Arrow Right` in
-10-pixel steps, `Home` for the 80-pixel minimum, and `End` for the 640-pixel maximum. Categorical header profiles also
-expose a vertical resize handle (`role="slider"`): press `Arrow Down` and `Arrow Up` to step between 2 and 5 visible top
-values, `Home` for 2 rows, and `End` for 5 rows.
+Column headers are separate Tab stops. `Enter` or `Space` selects a focused header. Header menus contain the filter,
+sort, **Pin left** or **Unpin**, **Move left**, and **Move right** actions available for that column. Press
+`Alt+Arrow Left` or `Alt+Arrow Right` on a focused header to move that column without opening its menu. Pinned
+columns form a sticky leading group and stay visible while the grid scrolls horizontally; column order and pins are
+saved with the session view state. A column's **Resize** control accepts `Arrow Left` and `Arrow Right` in 10-pixel
+steps, `Home` for the 80-pixel minimum, and `End` for the 640-pixel maximum. Categorical header profiles also expose a
+vertical resize handle (`role="slider"`): press `Arrow Down` and `Arrow Up` to step between 2 and 5 visible top values,
+`Home` for 2 rows, and `End` for 5 rows.
 
 ## Schema Rail
 
 The toolbar's **Toggle schema rail** button opens or closes the collapsible Schema Rail beside the grid. It lists every
 column with its type badge, completeness bar, missing percentage, and the `+NEW` draft badge for added columns, and
-includes a live search box to filter wide schemas. At viewports narrower than 1340px, the Schema Rail
-yields automatically when **Column profiles** opens so the grid remains readable; you can still toggle it open
-manually. Selecting a row jumps to and selects that column in the grid.
+includes a live search box to filter wide schemas. Each row has a pin button for **Pin left** and **Unpin**, and rows
+show pinned columns in the same leading order as the grid. Drag a row, or focus its column button and press
+`Alt+Arrow Left` or `Alt+Arrow Right`, to change the column order. **Commit order as step** opens a preview draft of a
+**Select columns** step that keeps every column in the current display order; applying that step makes the row order
+part of the cleaning plan. At viewports narrower than 1340px, the Schema Rail yields automatically when **Column
+profiles** opens so the grid remains readable; you can still toggle it open manually. Selecting a row jumps to and
+selects that column in the grid.
 
 ## Finding a column
 

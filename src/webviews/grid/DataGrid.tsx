@@ -14,6 +14,14 @@ import { cellMatchesFind } from "../../shared/find";
 import { liveGridLogicalRowExtent, liveGridPageHasMore, sourceDisplayLabel } from "../../shared/protocol";
 import type { SortDirection, SortRule } from "../../shared/filterModel";
 import { countViewColumnNames } from "../../shared/filterModel";
+import {
+  adjacentGridColumnMoveAvailability,
+  arrangeGridColumns,
+  moveGridColumn,
+  normalizePinnedColumnIds,
+  reconcileGridColumnOrder,
+  toggleGridColumnPinned
+} from "../../shared/gridColumns";
 import { setGridColumnWidth, type GridViewState } from "../../shared/viewState";
 import {
   createRowScrollModel,
@@ -200,6 +208,20 @@ export function DataGrid({
     () => createGridDiffPresentation(diff, page, metadata.schema, beforePage, beforeSchema),
     [beforePage, beforeSchema, diff, metadata.schema, page]
   );
+  const displayColumns = useMemo(
+    () => arrangeGridColumns(metadata.schema, viewState.columnOrder, viewState.pinnedColumnIds),
+    [metadata.schema, viewState.columnOrder, viewState.pinnedColumnIds]
+  );
+  const displayColumnIds = useMemo(() => displayColumns.map((column) => column.id), [displayColumns]);
+  const schemaColumnIds = useMemo(() => metadata.schema.map((column) => column.id), [metadata.schema]);
+  const pinnedColumnIds = useMemo(
+    () => new Set(normalizePinnedColumnIds(schemaColumnIds, viewState.pinnedColumnIds) ?? []),
+    [schemaColumnIds, viewState.pinnedColumnIds]
+  );
+  const pinnedColumnCount = displayColumns.reduce(
+    (count, column) => count + (pinnedColumnIds.has(column.id) ? 1 : 0),
+    0
+  );
   const scrollerRef = useRef<HTMLDivElement>(null);
   const {
     begin: beginPointerDrag,
@@ -259,7 +281,7 @@ export function DataGrid({
   });
   const [focusedCell, setFocusedCell] = useState({
     row: viewState.viewport.firstVisibleRow,
-    column: selectedColumnPosition(metadata.schema, viewState.selectedColumnId)
+    column: selectedColumnPosition(displayColumns, viewState.selectedColumnId)
   });
   const [goToRowOpen, setGoToRowOpen] = useState(false);
   const handledGoToRowRequest = useRef(goToRowRequestId);
@@ -278,7 +300,7 @@ export function DataGrid({
   const gridClipboard = useGridClipboard({
     contextId: logicalViewContext,
     metadata,
-    schema: metadata.schema,
+    schema: displayColumns,
     page,
     initialCoordinate: focusedCell,
     onSelectionWillChange: cellActionMenu.dismiss,
@@ -297,6 +319,28 @@ export function DataGrid({
   useLayoutEffect(() => {
     resetGridClipboardSelectionRef.current = resetGridClipboardSelection;
   }, [resetGridClipboardSelection]);
+
+  const previousDisplayColumnIds = useRef(displayColumnIds);
+  useLayoutEffect(() => {
+    const previous = previousDisplayColumnIds.current;
+    if (previous === displayColumnIds) return;
+    previousDisplayColumnIds.current = displayColumnIds;
+    const changed =
+      previous.length !== displayColumnIds.length ||
+      previous.some((columnId, index) => columnId !== displayColumnIds[index]);
+    if (!changed) return;
+    const focusedColumnId = previous[focusedCell.column];
+    const matched = focusedColumnId === undefined ? -1 : displayColumnIds.indexOf(focusedColumnId);
+    const nextColumn = matched >= 0 ? matched : Math.max(0, Math.min(focusedCell.column, displayColumnIds.length - 1));
+    if (nextColumn !== focusedCell.column) {
+      setFocusedCell((current) =>
+        current.row === focusedCell.row && current.column === focusedCell.column
+          ? { ...current, column: nextColumn }
+          : current
+      );
+    }
+    resetGridClipboardSelectionRef.current({ row: focusedCell.row, column: nextColumn });
+  }, [displayColumnIds, focusedCell.column, focusedCell.row]);
 
   useLayoutEffect(() => {
     visibleColumnRangeHandler.current = onVisibleColumnRangeChange;
@@ -346,8 +390,13 @@ export function DataGrid({
     requestedOffset.current = page.offset;
     pointerSelectionFocusRequest.current = undefined;
     preserveGridFocusAfterScroll.current = false;
-    const column = selectedColumnPosition(metadata.schema, viewStateRef.current.selectedColumnId);
-    const selectedColumnId = metadata.schema[column]?.id;
+    const resetColumns = arrangeGridColumns(
+      metadata.schema,
+      viewStateRef.current.columnOrder,
+      viewStateRef.current.pinnedColumnIds
+    );
+    const column = selectedColumnPosition(resetColumns, viewStateRef.current.selectedColumnId);
+    const selectedColumnId = resetColumns[column]?.id;
     const authoritativeRestorePending = appliedViewStateRestoreVersion.current !== viewStateRestoreVersion;
     const firstVisibleRow = authoritativeRestorePending
       ? Math.max(0, Math.min(viewStateRef.current.viewport.firstVisibleRow, Math.max(0, logicalRowExtent - 1)))
@@ -414,7 +463,12 @@ export function DataGrid({
       0,
       Math.min(restoration.viewState.viewport.firstVisibleRow, Math.max(0, restorationRowExtent - 1))
     );
-    const column = selectedColumnPosition(restoration.metadata.schema, restoration.viewState.selectedColumnId);
+    const restorationColumns = arrangeGridColumns(
+      restoration.metadata.schema,
+      restoration.viewState.columnOrder,
+      restoration.viewState.pinnedColumnIds
+    );
+    const column = selectedColumnPosition(restorationColumns, restoration.viewState.selectedColumnId);
     requestedOffset.current = restoration.page.offset;
     pointerSelectionFocusRequest.current = undefined;
     preserveGridFocusAfterScroll.current = false;
@@ -456,19 +510,20 @@ export function DataGrid({
   }, [page.offset]);
 
   const widths = useMemo(
-    () => gridColumnWidths(metadata.schema, viewState.columnWidths, defaultColumnWidth),
-    [defaultColumnWidth, metadata.schema, viewState.columnWidths]
+    () => gridColumnWidths(displayColumns, viewState.columnWidths, defaultColumnWidth),
+    [defaultColumnWidth, displayColumns, viewState.columnWidths]
   );
   const gridVirtualWindow = useMemo(
     () =>
       createGridVirtualWindow({
         logicalRowExtent,
         page,
+        pinnedColumnCount,
         rowHeaderWidth,
         viewport,
         widths
       }),
-    [logicalRowExtent, page, rowHeaderWidth, viewport, widths]
+    [logicalRowExtent, page, pinnedColumnCount, rowHeaderWidth, viewport, widths]
   );
   const {
     bottomSpacerHeight,
@@ -478,20 +533,42 @@ export function DataGrid({
     profileColumnRange,
     renderedColumnCount,
     rightSpacerWidth,
+    scrollableColumnRange,
     topSpacerHeight,
     totalColumnWidth,
     visibleColumnRange,
     visibleRows
   } = gridVirtualWindow;
-  const visibleColumns = useMemo(
-    () => metadata.schema.slice(visibleColumnRange.start, visibleColumnRange.end),
-    [metadata.schema, visibleColumnRange.end, visibleColumnRange.start]
+  const scrollableColumnStart = scrollableColumnRange.start;
+  const scrollableColumnEnd = scrollableColumnRange.end;
+  const pinnedEntries = useMemo(
+    () => displayColumns.slice(0, pinnedColumnCount).map((column, index) => ({ column, columnIndex: index })),
+    [displayColumns, pinnedColumnCount]
   );
-  const profileColumns = useMemo(
-    () => (viewport.measured ? metadata.schema.slice(profileColumnRange.start, profileColumnRange.end) : []),
-    [metadata.schema, profileColumnRange.end, profileColumnRange.start, viewport.measured]
+  const scrollableEntries = useMemo(
+    () =>
+      displayColumns
+        .slice(scrollableColumnStart, scrollableColumnEnd)
+        .map((column, offset) => ({ column, columnIndex: scrollableColumnStart + offset })),
+    [displayColumns, scrollableColumnEnd, scrollableColumnStart]
   );
-  const narrowHeaderStats = visibleColumns.some((column) => widths[column.position] <= narrowHeaderStatsColumnWidth);
+  const renderedEntries = useMemo(() => [...pinnedEntries, ...scrollableEntries], [pinnedEntries, scrollableEntries]);
+  const pinnedLeftByIndex = useMemo(() => {
+    const leftByIndex = new Map<number, number>();
+    let left = rowHeaderWidth;
+    for (let index = 0; index < pinnedColumnCount; index += 1) {
+      leftByIndex.set(index, left);
+      left += widths[index] ?? defaultColumnWidth;
+    }
+    return leftByIndex;
+  }, [defaultColumnWidth, pinnedColumnCount, rowHeaderWidth, widths]);
+  const profileColumns = useMemo(() => {
+    if (!viewport.measured) return [];
+    const pinned = displayColumns.slice(0, pinnedColumnCount);
+    const start = Math.max(profileColumnRange.start, pinnedColumnCount);
+    return [...pinned, ...displayColumns.slice(start, profileColumnRange.end)];
+  }, [displayColumns, pinnedColumnCount, profileColumnRange.end, profileColumnRange.start, viewport.measured]);
+  const narrowHeaderStats = renderedEntries.some((entry) => widths[entry.columnIndex] <= narrowHeaderStatsColumnWidth);
   const loadedColumnSignature = page.columnIds.join("\u0000");
   const viewScope = `${metadata.sessionId}:${metadata.revision}:${JSON.stringify({
     logic: metadata.filterModel.logic ?? "and",
@@ -571,7 +648,7 @@ export function DataGrid({
       if (outcome === "revealed" && document.hasFocus()) {
         const scroller = scrollerRef.current;
         const app = scroller?.closest<HTMLElement>(".app");
-        const column = metadata.schema.findIndex((candidate) => candidate.id === goToColumnId);
+        const column = displayColumns.findIndex((candidate) => candidate.id === goToColumnId);
         const header = scroller?.querySelector<HTMLElement>(`th[data-grid-column="${column}"]`);
         const cell = scroller?.querySelector<HTMLElement>(
           `td[data-grid-row="${focusedCell.row}"][data-grid-column="${column}"]`
@@ -605,7 +682,7 @@ export function DataGrid({
       }
       onGoToColumnHandled(requestId, outcome);
     },
-    [focusedCell.row, goToColumnId, metadata.schema, onGoToColumnHandled]
+    [displayColumns, focusedCell.row, goToColumnId, onGoToColumnHandled]
   );
   const { interrupt: interruptPendingColumnReveal, isPending: columnRevealIsPending } = useGridColumnRevealLifecycle({
     busy,
@@ -617,11 +694,12 @@ export function DataGrid({
     onCommit: commitColumnReveal,
     onHandled: handleColumnReveal,
     pageOffset: page.offset,
+    pinnedColumnCount,
     projecting,
     requestId: goToColumnRequestId,
     restoreVersion: viewStateRestoreVersion,
     rowHeaderWidth,
-    schema: metadata.schema,
+    schema: displayColumns,
     scrollTolerance: scrollQuantizationTolerance,
     scrollerRef,
     viewStateRef,
@@ -973,9 +1051,9 @@ export function DataGrid({
   const rovingRow = visibleRows.some((row) => row.rowNumber === focusedCell.row)
     ? focusedCell.row
     : visibleRows[0]?.rowNumber;
-  const rovingColumn = visibleColumns.some((column) => column.position === focusedCell.column)
+  const rovingColumn = renderedEntries.some((entry) => entry.columnIndex === focusedCell.column)
     ? focusedCell.column
-    : visibleColumns[0]?.position;
+    : (pinnedEntries[0]?.columnIndex ?? scrollableEntries[0]?.columnIndex);
   useLayoutEffect(() => {
     if (!preserveGridFocusAfterScroll.current) return;
     preserveGridFocusAfterScroll.current = false;
@@ -987,8 +1065,20 @@ export function DataGrid({
   }, [rovingColumn, rovingRow]);
 
   useLayoutEffect(() => {
-    visibleColumnRangeHandler.current({ start: visibleColumnRange.start, end: visibleColumnRange.end });
-  }, [busy, loadedColumnSignature, logicalViewContext, page.offset, visibleColumnRange.end, visibleColumnRange.start]);
+    if (renderedEntries.length === 0) {
+      visibleColumnRangeHandler.current({ start: 0, end: 0 });
+      return;
+    }
+    let start = metadata.schema.length;
+    let end = 0;
+    for (const entry of renderedEntries) {
+      const schemaIndex = metadata.schema.findIndex((column) => column.id === entry.column.id);
+      if (schemaIndex < 0) continue;
+      start = Math.min(start, schemaIndex);
+      end = Math.max(end, schemaIndex + 1);
+    }
+    visibleColumnRangeHandler.current(start < end ? { start, end } : { start: 0, end: 0 });
+  }, [busy, loadedColumnSignature, logicalViewContext, metadata.schema, page.offset, renderedEntries]);
 
   useEffect(() => {
     const requestedFocus = focusRequested.current;
@@ -1050,7 +1140,7 @@ export function DataGrid({
 
   const goToRow = (row: number) => {
     if (busy) return;
-    const column = Math.max(0, Math.min(focusedCell.column, metadata.schema.length - 1));
+    const column = Math.max(0, Math.min(focusedCell.column, displayColumns.length - 1));
     gridClipboard.selectCell({ row, column }, false);
     setFocusedCell({ row, column });
     goToPage(row, true);
@@ -1059,7 +1149,7 @@ export function DataGrid({
   const pendingFindReveal = useRef<GridCell | undefined>(undefined);
   // Selects a Find match without moving focus from the find bar, scrolling each axis only when the match is hidden.
   const revealFoundCell = (cell: GridCell) => {
-    const column = metadata.schema.findIndex((candidate) => candidate.id === cell.columnId);
+    const column = displayColumns.findIndex((candidate) => candidate.id === cell.columnId);
     if (column < 0 || cell.row >= logicalRowExtent) return;
     if (busy) {
       pendingFindReveal.current = cell;
@@ -1078,12 +1168,16 @@ export function DataGrid({
     ) {
       goToPage(cell.row);
     }
-    if (scroller) {
+    if (scroller && column >= pinnedColumnCount) {
+      let pinnedWidth = 0;
+      for (let index = 0; index < pinnedColumnCount; index += 1) {
+        pinnedWidth += widths[index] ?? defaultColumnWidth;
+      }
       let columnStart = rowHeaderWidth;
       for (let index = 0; index < column; index += 1) columnStart += widths[index] ?? defaultColumnWidth;
       const columnEnd = columnStart + (widths[column] ?? defaultColumnWidth);
       if (
-        columnStart < scroller.scrollLeft + rowHeaderWidth ||
+        columnStart < scroller.scrollLeft + rowHeaderWidth + pinnedWidth ||
         columnEnd > scroller.scrollLeft + scroller.clientWidth
       ) {
         scroller.scrollLeft = centeredColumnScrollLeft(
@@ -1091,7 +1185,8 @@ export function DataGrid({
           column,
           scroller.clientWidth,
           rowHeaderWidth,
-          defaultColumnWidth
+          defaultColumnWidth,
+          pinnedColumnCount
         );
         const scrollLeft = scroller.scrollLeft;
         const viewport = viewStateRef.current.viewport;
@@ -1125,7 +1220,7 @@ export function DataGrid({
     findCells: onFindCells ?? findUnavailable,
     onReplace: onReplace ?? replaceUnavailable,
     origin: () => {
-      const columnId = metadata.schema[focusedCell.column]?.id;
+      const columnId = displayColumns[focusedCell.column]?.id;
       return columnId === undefined || logicalRowExtent === 0 ? undefined : { row: focusedCell.row, columnId };
     },
     defaultScope: () => {
@@ -1178,6 +1273,179 @@ export function DataGrid({
     return Number.isFinite(min) && Number.isFinite(max) && max > min ? { columnId: selectedId, min, max } : undefined;
   }, [metadata.schema, page.rows, pageColumnPositionById, summaries, viewState.selectedColumnId]);
 
+  const reportColumnPresentation = (
+    columnOrder: readonly string[] | undefined,
+    nextPinnedColumnIds: readonly string[] | undefined
+  ): void => {
+    const current = viewStateRef.current;
+    reportViewState({
+      columnWidths: current.columnWidths,
+      ...(columnOrder === undefined ? {} : { columnOrder }),
+      ...(nextPinnedColumnIds === undefined ? {} : { pinnedColumnIds: nextPinnedColumnIds }),
+      ...(current.selectedColumnId === undefined ? {} : { selectedColumnId: current.selectedColumnId }),
+      viewport: current.viewport
+    });
+  };
+  const toggleColumnPin = (columnId: string): void => {
+    const current = viewStateRef.current;
+    reportColumnPresentation(
+      current.columnOrder,
+      toggleGridColumnPinned(schemaColumnIds, current.pinnedColumnIds, columnId)
+    );
+  };
+  const moveColumn = (columnId: string, delta: -1 | 1): void => {
+    const current = viewStateRef.current;
+    const moved = moveGridColumn(schemaColumnIds, current.columnOrder, current.pinnedColumnIds, columnId, delta);
+    if (!moved) return;
+    reportColumnPresentation(reconcileGridColumnOrder(schemaColumnIds, moved), current.pinnedColumnIds);
+  };
+  const renderColumnHeader = (column: ColumnSchema, columnIndex: number, pinned: boolean) => {
+    const activeSortIndex = sortRules.findIndex((rule) => rule.column === column.name);
+    const moveAvailability = adjacentGridColumnMoveAvailability(
+      schemaColumnIds,
+      viewState.columnOrder,
+      viewState.pinnedColumnIds,
+      column.id
+    );
+    return (
+      <GridColumnHeader
+        key={column.id}
+        column={column}
+        columnIndex={columnIndex}
+        ariaColumnIndex={columnIndex + 2}
+        width={widths[columnIndex]}
+        selected={viewState.selectedColumnId === column.id}
+        clipboardSelected={gridClipboard.isColumnSelected(column.id)}
+        pinned={pinned}
+        pinnedLeft={pinned ? pinnedLeftByIndex.get(columnIndex) : undefined}
+        pinnedLast={pinned && columnIndex === pinnedColumnCount - 1}
+        clipboardAction={gridClipboard.columnCopyAction(column)}
+        logicalViewOwner={logicalViewContext}
+        added={diffPresentation?.addedColumnIds.has(column.id) ?? false}
+        completeness={completenessForColumn(column.id)}
+        headerProfile={(filterAvailable) => renderColumnProfile(column, filterAvailable)}
+        onBeginProfileResize={beginHeaderProfileResize}
+        viewControlsDisabled={viewControlsDisabled}
+        viewControlsDisabledReason={viewControlsDisabledReason}
+        filterControlsDisabled={filterControlsDisabled}
+        filterControlsDisabledReason={filterControlsDisabledReason}
+        sortControlsDisabled={sortControlsDisabled}
+        sortControlsDisabledReason={sortControlsDisabledReason}
+        viewColumnNameCount={viewColumnNameCounts.get(column.name) ?? 0}
+        activeSort={activeSortIndex < 0 ? undefined : sortRules[activeSortIndex]}
+        activeSortIndex={activeSortIndex < 0 ? undefined : activeSortIndex}
+        sortCount={sortRules.length}
+        onOpenFilter={(name) => {
+          reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
+          onOpenFilter(name);
+        }}
+        onSortColumn={onSortColumn}
+        onClearSortColumn={onClearSortColumn}
+        onTogglePin={() => toggleColumnPin(column.id)}
+        canMoveLeft={moveAvailability.canMoveLeft}
+        canMoveRight={moveAvailability.canMoveRight}
+        onMoveColumn={(delta) => moveColumn(column.id, delta)}
+        onSelect={() => {
+          reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
+          gridClipboard.selectColumn(column);
+        }}
+        onCopy={() => gridClipboard.copyColumn(column)}
+        onBeginResize={beginColumnResize}
+        onResize={(width) =>
+          reportViewState({
+            ...viewStateRef.current,
+            columnWidths: setGridColumnWidth(viewStateRef.current.columnWidths, column.id, width)
+          })
+        }
+      />
+    );
+  };
+  const renderDataCell = (
+    row: LiveGridPage["rows"][number],
+    column: ColumnSchema,
+    columnIndex: number,
+    pinned: boolean
+  ) => {
+    const localColumnPosition = pageColumnPositionById.get(column.id);
+    const cell = localColumnPosition === undefined ? undefined : row.values[localColumnPosition];
+    const cellUnavailable = localColumnPosition === undefined;
+    const clipboardSelected = gridClipboard.isSelected({
+      row: row.rowNumber,
+      column: columnIndex
+    });
+    const clipboardMenuSelection = gridClipboard.isColumnSelected(column.id)
+      ? "column"
+      : gridClipboard.isRangeSelected({
+            row: row.rowNumber,
+            column: columnIndex
+          })
+        ? "range"
+        : undefined;
+    const findCurrent = findHighlight?.current?.row === row.rowNumber && findHighlight.current.columnId === column.id;
+    const findMatch =
+      findCurrent ||
+      (findHighlight !== undefined &&
+        cell !== undefined &&
+        (findHighlight.columnId === undefined || findHighlight.columnId === column.id) &&
+        cellMatchesFind(cell, column.type, findHighlight));
+    const diffCell = diffPresentation?.cell(row.id, column.id);
+    const cellMenuOpen = cellFilterMenuTarget?.row === row.rowNumber && cellFilterMenuTarget.columnId === column.id;
+    const cellMenuOpensAbove =
+      row.rowNumber >= viewport.firstVisibleRow + Math.max(2, Math.floor(viewport.height / gridRowHeight) - 4);
+    const inlineBarRatio =
+      selectedNumericRange &&
+      selectedNumericRange.columnId === column.id &&
+      cell?.kind === "number" &&
+      typeof cell.raw === "number" &&
+      Number.isFinite(cell.raw)
+        ? Math.max(
+            0.02,
+            Math.min(1, (cell.raw - selectedNumericRange.min) / (selectedNumericRange.max - selectedNumericRange.min))
+          )
+        : undefined;
+    return (
+      <GridDataCell
+        key={`${row.id}-${column.id}`}
+        rowId={row.id}
+        rowNumber={row.rowNumber}
+        column={column}
+        columnIndex={columnIndex}
+        cell={cell}
+        cellUnavailable={cellUnavailable}
+        selectedColumn={viewState.selectedColumnId === column.id}
+        pinned={pinned}
+        pinnedLeft={pinned ? pinnedLeftByIndex.get(columnIndex) : undefined}
+        pinnedLast={pinned && columnIndex === pinnedColumnCount - 1}
+        inlineBarRatio={inlineBarRatio}
+        clipboardSelected={clipboardSelected}
+        clipboardMenuSelection={clipboardMenuSelection}
+        findCurrent={findCurrent}
+        findMatch={findMatch}
+        changedCell={diffCell?.state === "changed"}
+        addedColumn={diffPresentation?.addedColumnIds.has(column.id) ?? false}
+        diffAccessibilityLabel={diffCell?.accessibilityLabel}
+        rovingTabIndex={rovingRow === row.rowNumber && rovingColumn === columnIndex}
+        viewColumnNameCount={viewColumnNameCounts.get(column.name) ?? 0}
+        viewControlsDisabled={viewControlsDisabled}
+        viewControlsDisabledReason={viewControlsDisabledReason}
+        filterControlsDisabled={filterControlsDisabled}
+        filterControlsDisabledReason={filterControlsDisabledReason}
+        projecting={projecting}
+        cellMenuOpen={cellMenuOpen}
+        cellMenuOpensAbove={cellMenuOpensAbove}
+        focusedCell={focusedCell}
+        gridClipboard={gridClipboard}
+        cellActionMenu={cellActionMenu}
+        onApplyCellFilter={onApplyCellFilter}
+        onCellFocus={handleCellFocus}
+        onCellPointerDown={handleCellPointerDown}
+        onCellKeyDown={handleCellKeyDown}
+        onSelectColumnId={(columnId) => reportViewState({ ...viewStateRef.current, selectedColumnId: columnId })}
+        onSetFocusedCell={setFocusedCell}
+      />
+    );
+  };
+
   return (
     <div className={`dataGrid${hasFloatingDraftDock ? " hasFloatingDraftDock" : ""}`}>
       {find.open && <FindBar controller={find} schema={metadata.schema} {...(replace ? { replace } : {})} />}
@@ -1212,9 +1480,12 @@ export function DataGrid({
           >
             <colgroup>
               <col style={{ width: rowHeaderWidth }} />
+              {pinnedEntries.map(({ column, columnIndex }) => (
+                <col key={`pinned:${column.id}`} style={{ width: widths[columnIndex] }} />
+              ))}
               {leftSpacerWidth > 0 && <col style={{ width: leftSpacerWidth }} />}
-              {visibleColumns.map((column) => (
-                <col key={column.id} style={{ width: widths[column.position] }} />
+              {scrollableEntries.map(({ column, columnIndex }) => (
+                <col key={column.id} style={{ width: widths[columnIndex] }} />
               ))}
               {rightSpacerWidth > 0 && <col style={{ width: rightSpacerWidth }} />}
             </colgroup>
@@ -1228,54 +1499,9 @@ export function DataGrid({
                   {rowAxisHeader ?? (hasRowLabels ? "Row" : "#")}
                   {headerResizeHandle}
                 </th>
+                {pinnedEntries.map(({ column, columnIndex }) => renderColumnHeader(column, columnIndex, true))}
                 {leftSpacerWidth > 0 && <th className="virtualSpacer" aria-hidden="true" />}
-                {visibleColumns.map((column) => {
-                  const activeSortIndex = sortRules.findIndex((rule) => rule.column === column.name);
-                  return (
-                    <GridColumnHeader
-                      key={column.id}
-                      column={column}
-                      ariaColumnIndex={column.position + 2}
-                      width={widths[column.position]}
-                      selected={viewState.selectedColumnId === column.id}
-                      clipboardSelected={gridClipboard.isColumnSelected(column.id)}
-                      clipboardAction={gridClipboard.columnCopyAction(column)}
-                      logicalViewOwner={logicalViewContext}
-                      added={diffPresentation?.addedColumnIds.has(column.id) ?? false}
-                      completeness={completenessForColumn(column.id)}
-                      headerProfile={(filterAvailable) => renderColumnProfile(column, filterAvailable)}
-                      onBeginProfileResize={beginHeaderProfileResize}
-                      viewControlsDisabled={viewControlsDisabled}
-                      viewControlsDisabledReason={viewControlsDisabledReason}
-                      filterControlsDisabled={filterControlsDisabled}
-                      filterControlsDisabledReason={filterControlsDisabledReason}
-                      sortControlsDisabled={sortControlsDisabled}
-                      sortControlsDisabledReason={sortControlsDisabledReason}
-                      viewColumnNameCount={viewColumnNameCounts.get(column.name) ?? 0}
-                      activeSort={activeSortIndex < 0 ? undefined : sortRules[activeSortIndex]}
-                      activeSortIndex={activeSortIndex < 0 ? undefined : activeSortIndex}
-                      sortCount={sortRules.length}
-                      onOpenFilter={(name) => {
-                        reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
-                        onOpenFilter(name);
-                      }}
-                      onSortColumn={onSortColumn}
-                      onClearSortColumn={onClearSortColumn}
-                      onSelect={() => {
-                        reportViewState({ ...viewStateRef.current, selectedColumnId: column.id });
-                        gridClipboard.selectColumn(column);
-                      }}
-                      onCopy={() => gridClipboard.copyColumn(column)}
-                      onBeginResize={beginColumnResize}
-                      onResize={(width) =>
-                        reportViewState({
-                          ...viewStateRef.current,
-                          columnWidths: setGridColumnWidth(viewStateRef.current.columnWidths, column.id, width)
-                        })
-                      }
-                    />
-                  );
-                })}
+                {scrollableEntries.map(({ column, columnIndex }) => renderColumnHeader(column, columnIndex, false))}
                 {rightSpacerWidth > 0 && <th className="virtualSpacer" aria-hidden="true" />}
               </tr>
             </thead>
@@ -1305,92 +1531,9 @@ export function DataGrid({
                   >
                     <span className="rowHeaderText">{row.rowLabel ?? row.rowNumber + 1}</span>
                   </td>
+                  {pinnedEntries.map(({ column, columnIndex }) => renderDataCell(row, column, columnIndex, true))}
                   {leftSpacerWidth > 0 && <td className="virtualSpacer" aria-hidden="true" />}
-                  {visibleColumns.map((column) => {
-                    const localColumnPosition = pageColumnPositionById.get(column.id);
-                    const cell = localColumnPosition === undefined ? undefined : row.values[localColumnPosition];
-                    const cellUnavailable = localColumnPosition === undefined;
-                    const clipboardSelected = gridClipboard.isSelected({
-                      row: row.rowNumber,
-                      column: column.position
-                    });
-                    const clipboardMenuSelection = gridClipboard.isColumnSelected(column.id)
-                      ? "column"
-                      : gridClipboard.isRangeSelected({
-                            row: row.rowNumber,
-                            column: column.position
-                          })
-                        ? "range"
-                        : undefined;
-                    const findCurrent =
-                      findHighlight?.current?.row === row.rowNumber && findHighlight.current.columnId === column.id;
-                    const findMatch =
-                      findCurrent ||
-                      (findHighlight !== undefined &&
-                        cell !== undefined &&
-                        (findHighlight.columnId === undefined || findHighlight.columnId === column.id) &&
-                        cellMatchesFind(cell, column.type, findHighlight));
-                    const diffCell = diffPresentation?.cell(row.id, column.id);
-                    const cellMenuOpen =
-                      cellFilterMenuTarget?.row === row.rowNumber && cellFilterMenuTarget.columnId === column.id;
-                    const cellMenuOpensAbove =
-                      row.rowNumber >=
-                      viewport.firstVisibleRow + Math.max(2, Math.floor(viewport.height / gridRowHeight) - 4);
-                    const inlineBarRatio =
-                      selectedNumericRange &&
-                      selectedNumericRange.columnId === column.id &&
-                      cell?.kind === "number" &&
-                      typeof cell.raw === "number" &&
-                      Number.isFinite(cell.raw)
-                        ? Math.max(
-                            0.02,
-                            Math.min(
-                              1,
-                              (cell.raw - selectedNumericRange.min) /
-                                (selectedNumericRange.max - selectedNumericRange.min)
-                            )
-                          )
-                        : undefined;
-                    return (
-                      <GridDataCell
-                        key={`${row.id}-${column.id}`}
-                        rowId={row.id}
-                        rowNumber={row.rowNumber}
-                        column={column}
-                        cell={cell}
-                        cellUnavailable={cellUnavailable}
-                        selectedColumn={viewState.selectedColumnId === column.id}
-                        inlineBarRatio={inlineBarRatio}
-                        clipboardSelected={clipboardSelected}
-                        clipboardMenuSelection={clipboardMenuSelection}
-                        findCurrent={findCurrent}
-                        findMatch={findMatch}
-                        changedCell={diffCell?.state === "changed"}
-                        addedColumn={diffPresentation?.addedColumnIds.has(column.id) ?? false}
-                        diffAccessibilityLabel={diffCell?.accessibilityLabel}
-                        rovingTabIndex={rovingRow === row.rowNumber && rovingColumn === column.position}
-                        viewColumnNameCount={viewColumnNameCounts.get(column.name) ?? 0}
-                        viewControlsDisabled={viewControlsDisabled}
-                        viewControlsDisabledReason={viewControlsDisabledReason}
-                        filterControlsDisabled={filterControlsDisabled}
-                        filterControlsDisabledReason={filterControlsDisabledReason}
-                        projecting={projecting}
-                        cellMenuOpen={cellMenuOpen}
-                        cellMenuOpensAbove={cellMenuOpensAbove}
-                        focusedCell={focusedCell}
-                        gridClipboard={gridClipboard}
-                        cellActionMenu={cellActionMenu}
-                        onApplyCellFilter={onApplyCellFilter}
-                        onCellFocus={handleCellFocus}
-                        onCellPointerDown={handleCellPointerDown}
-                        onCellKeyDown={handleCellKeyDown}
-                        onSelectColumnId={(columnId) =>
-                          reportViewState({ ...viewStateRef.current, selectedColumnId: columnId })
-                        }
-                        onSetFocusedCell={setFocusedCell}
-                      />
-                    );
-                  })}
+                  {scrollableEntries.map(({ column, columnIndex }) => renderDataCell(row, column, columnIndex, false))}
                   {rightSpacerWidth > 0 && <td className="virtualSpacer" aria-hidden="true" />}
                 </tr>
               ))}
@@ -1461,12 +1604,12 @@ export function DataGrid({
     if (event.pointerType === "touch") return;
 
     beginPointerDrag(event, start, {
-      columnCount: metadata.schema.length,
+      columnCount: displayColumns.length,
       rowCount: logicalRowExtent,
       onMove: (coordinate) => {
         gridClipboard.selectCell(coordinate, true);
         setFocusedCell(coordinate);
-        const selectedColumnId = metadata.schema[coordinate.column]?.id;
+        const selectedColumnId = displayColumns[coordinate.column]?.id;
         if (selectedColumnId) {
           reportViewState({ ...viewStateRef.current, selectedColumnId });
         }
@@ -1479,7 +1622,7 @@ export function DataGrid({
     rowNumber: number,
     columnPosition: number
   ): void {
-    navigateGrid(event, rowNumber, columnPosition, metadata.schema.length, logicalRowExtent);
+    navigateGrid(event, rowNumber, columnPosition, displayColumns.length, logicalRowExtent);
   }
 
   function navigateGrid(
@@ -1526,13 +1669,17 @@ export function DataGrid({
         createRowScrollModel(logicalRowExtent, scroller.clientHeight),
         firstVisibleRow
       );
-      const scrollLeft = centeredColumnScrollLeft(
-        widths,
-        nextColumn,
-        scroller.clientWidth,
-        rowHeaderWidth,
-        defaultColumnWidth
-      );
+      const scrollLeft =
+        nextColumn < pinnedColumnCount
+          ? scroller.scrollLeft
+          : centeredColumnScrollLeft(
+              widths,
+              nextColumn,
+              scroller.clientWidth,
+              rowHeaderWidth,
+              defaultColumnWidth,
+              pinnedColumnCount
+            );
       programmaticViewportTarget.current = {
         firstVisibleRow,
         scrollTop,
@@ -1544,7 +1691,7 @@ export function DataGrid({
     const currentViewState = viewStateRef.current;
     reportViewState({
       ...currentViewState,
-      selectedColumnId: metadata.schema[nextColumn]?.id,
+      selectedColumnId: displayColumns[nextColumn]?.id,
       viewport: {
         firstVisibleRow,
         scrollLeft: scroller?.scrollLeft ?? currentViewState.viewport.scrollLeft

@@ -9,10 +9,14 @@ import type { BeginColumnResize } from "./useColumnResizeLifecycle";
 
 function GridColumnHeaderComponent({
   column,
+  columnIndex,
   ariaColumnIndex,
   width,
   selected,
   clipboardSelected,
+  pinned,
+  pinnedLeft,
+  pinnedLast,
   clipboardAction,
   logicalViewOwner,
   added,
@@ -32,16 +36,24 @@ function GridColumnHeaderComponent({
   onOpenFilter,
   onSortColumn,
   onClearSortColumn,
+  onTogglePin,
+  canMoveLeft,
+  canMoveRight,
+  onMoveColumn,
   onSelect,
   onCopy,
   onBeginResize,
   onResize
 }: {
   column: ColumnSchema;
+  columnIndex: number;
   ariaColumnIndex: number;
   width: number;
   selected: boolean;
   clipboardSelected: boolean;
+  pinned: boolean;
+  pinnedLeft?: number;
+  pinnedLast: boolean;
   clipboardAction: {
     ariaLabel: string;
     disabled: boolean;
@@ -66,6 +78,10 @@ function GridColumnHeaderComponent({
   onOpenFilter(column: string): void;
   onSortColumn(column: string, direction: SortDirection): void;
   onClearSortColumn(column: string): void;
+  onTogglePin(): void;
+  canMoveLeft: boolean;
+  canMoveRight: boolean;
+  onMoveColumn(delta: -1 | 1): void;
   onSelect(): void;
   onCopy(): Promise<boolean>;
   onBeginResize: BeginColumnResize;
@@ -192,7 +208,8 @@ function GridColumnHeaderComponent({
   return (
     <th
       data-column={column.name}
-      data-grid-column={column.position}
+      data-grid-column={columnIndex}
+      data-pinned={pinned ? "true" : undefined}
       aria-colindex={ariaColumnIndex}
       aria-selected={selected || clipboardSelected}
       aria-sort={
@@ -206,6 +223,7 @@ function GridColumnHeaderComponent({
       }
       aria-label={[
         column.name,
+        pinned ? "pinned left" : "",
         clipboardSelected ? "whole filtered and sorted column selected" : "",
         added ? "added column" : "",
         activeSortLabel ? `sorted ${activeSortLabel}` : ""
@@ -213,13 +231,17 @@ function GridColumnHeaderComponent({
         .filter(Boolean)
         .join(", ")}
       data-diff-state={added ? "added" : undefined}
+      aria-keyshortcuts={viewControlsDisabled ? undefined : "Alt+ArrowLeft Alt+ArrowRight"}
       data-clipboard-selected={clipboardSelected ? "true" : undefined}
       data-clipboard-operation-generation={clipboardOperationState.generation}
       data-clipboard-operation-pending={clipboardOperationState.pending > 0 ? "true" : "false"}
+      style={pinnedLeft === undefined ? undefined : { left: pinnedLeft }}
       className={[
         selected ? "selectedColumn" : "",
         clipboardSelected ? "gridClipboardSelected" : "",
-        added ? "diffAddedColumn" : ""
+        added ? "diffAddedColumn" : "",
+        pinned ? "pinnedColumn" : "",
+        pinned && pinnedLast ? "pinnedColumnLast" : ""
       ]
         .filter(Boolean)
         .join(" ")}
@@ -234,6 +256,18 @@ function GridColumnHeaderComponent({
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
           event.preventDefault();
           void runClipboardAction();
+          return;
+        }
+        if (
+          event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          (event.key === "ArrowLeft" || event.key === "ArrowRight")
+        ) {
+          const delta = event.key === "ArrowLeft" ? -1 : 1;
+          if (viewControlsDisabled || (delta === -1 ? !canMoveLeft : !canMoveRight)) return;
+          event.preventDefault();
+          onMoveColumn(delta);
           return;
         }
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -329,6 +363,52 @@ function GridColumnHeaderComponent({
                   onClick={() => void runClipboardMenuAction()}
                 >
                   {clipboardAction.menuLabel}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={pinned}
+                  disabled={viewControlsDisabled}
+                  aria-describedby={viewControlsDisabled ? disabledDescriptionId : undefined}
+                  title={
+                    viewControlsDisabled
+                      ? viewControlsDisabledReason
+                      : pinned
+                        ? "Unpin this column so it scrolls with the rest of the grid."
+                        : "Keep this column visible while scrolling horizontally."
+                  }
+                  onClick={() => runMenuAction(onTogglePin)}
+                >
+                  {pinned ? "Unpin" : "Pin left"}
+                </button>
+                <button
+                  type="button"
+                  disabled={viewControlsDisabled || !canMoveLeft}
+                  aria-describedby={viewControlsDisabled ? disabledDescriptionId : undefined}
+                  title={
+                    viewControlsDisabled
+                      ? viewControlsDisabledReason
+                      : canMoveLeft
+                        ? "Move this column left."
+                        : "This column cannot move further left."
+                  }
+                  onClick={() => runMenuAction(() => onMoveColumn(-1))}
+                >
+                  Move left
+                </button>
+                <button
+                  type="button"
+                  disabled={viewControlsDisabled || !canMoveRight}
+                  aria-describedby={viewControlsDisabled ? disabledDescriptionId : undefined}
+                  title={
+                    viewControlsDisabled
+                      ? viewControlsDisabledReason
+                      : canMoveRight
+                        ? "Move this column right."
+                        : "This column cannot move further right."
+                  }
+                  onClick={() => runMenuAction(() => onMoveColumn(1))}
+                >
+                  Move right
                 </button>
                 <button
                   type="button"

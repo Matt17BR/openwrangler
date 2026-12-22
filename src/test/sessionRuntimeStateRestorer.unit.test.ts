@@ -563,6 +563,8 @@ describe("SessionRuntimeStateRestorer", () => {
             ["c:value", 200],
             ["removed", 300]
           ]),
+          columnOrder: ["removed", "c:value"],
+          pinnedColumnIds: ["removed"],
           selectedColumnId: "removed",
           viewport: { firstVisibleRow: 9, scrollLeft: 17 }
         },
@@ -572,6 +574,35 @@ describe("SessionRuntimeStateRestorer", () => {
       filterModel: confirmed.filterModel,
       columnWidths: new Map([["c:value", 200]]),
       viewport: { firstVisibleRow: 1, scrollLeft: 17 }
+    });
+  });
+
+  it("preserves valid reordered and pinned columns when reconciling presentation fields", () => {
+    const confirmed = metadata({
+      shape: { rows: 2, columns: 2 },
+      filteredShape: { rows: 2, columns: 2 },
+      schema: [
+        { id: "c:value", name: "value", position: 0, rawType: "Int64", type: "integer", nullable: false },
+        { id: "c:other", name: "other", position: 1, rawType: "String", type: "string", nullable: false }
+      ]
+    });
+    expect(
+      reconcileViewingState(
+        {
+          filterModel: emptyFilter,
+          columnWidths: new Map(),
+          columnOrder: ["removed", "c:other", "c:value"],
+          pinnedColumnIds: ["removed", "c:other"],
+          viewport: { firstVisibleRow: 0, scrollLeft: 0 }
+        },
+        confirmed
+      )
+    ).toEqual({
+      filterModel: confirmed.filterModel,
+      columnWidths: new Map(),
+      columnOrder: ["c:other", "c:value"],
+      pinnedColumnIds: ["c:other"],
+      viewport: { firstVisibleRow: 0, scrollLeft: 0 }
     });
   });
 });

@@ -477,6 +477,20 @@ th[data-grid-column]:hover:not(.selectedColumn) {
   --grid-header-surface: var(--vscode-list-hoverBackground);
 }
 
+td.pinnedColumn {
+  background-color: var(--vscode-editor-background);
+  position: sticky;
+  z-index: 2;
+}
+
+th.pinnedColumn {
+  z-index: 5;
+}
+
+.pinnedColumnLast {
+  box-shadow: inset -2px 0 0 var(--vscode-panel-border);
+}
+
 tbody tr:hover td {
   background: var(--vscode-list-hoverBackground);
 }

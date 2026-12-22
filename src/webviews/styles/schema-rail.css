@@ -101,6 +101,34 @@
   font-variant-numeric: tabular-nums;
 }
 
+.schemaRailOrderBar {
+  border-bottom: 1px solid var(--vscode-panel-border);
+  flex: 0 0 auto;
+  padding: 6px 8px;
+}
+
+.schemaRailCommitButton {
+  align-items: center;
+  display: inline-flex;
+  gap: 5px;
+  justify-content: center;
+  width: 100%;
+}
+
+.schemaRailRow {
+  align-items: stretch;
+  display: flex;
+  position: relative;
+}
+
+.schemaRailRow.dragging {
+  opacity: 0.5;
+}
+
+.schemaRailRow.dragOver {
+  box-shadow: inset 0 2px 0 var(--vscode-focusBorder, #0078d4);
+}
+
 .schemaRailItem {
   align-items: center;
   background: transparent;
@@ -109,12 +137,14 @@
   border-radius: 0;
   color: var(--vscode-foreground);
   display: grid;
+  flex: 1 1 auto;
   gap: 6px;
   grid-template-columns: 30px minmax(0, 1fr) auto;
   min-height: 30px;
+  min-width: 0;
   padding: 4px 10px 4px 8px;
   text-align: left;
-  width: 100%;
+  width: auto;
 }
 
 .schemaRailItem:not(:disabled):hover {
@@ -129,6 +159,48 @@
 
 .schemaRailItem.added {
   border-left-color: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #2ea043));
+}
+
+.schemaRailRowActions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding-right: 6px;
+}
+
+.schemaRailAction {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: var(--vscode-descriptionForeground);
+  display: inline-flex;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+  width: 24px;
+}
+
+.schemaRailAction:hover,
+.schemaRailAction:focus-visible {
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-foreground);
+}
+
+.schemaRailRow.pinned .schemaRailAction {
+  color: var(--vscode-textLink-foreground, var(--vscode-foreground));
+}
+
+.schemaRailDragHandle {
+  color: var(--vscode-descriptionForeground);
+  cursor: grab;
+  font-size: 12px;
+  opacity: 0.65;
+}
+
+.schemaRailRow:hover .schemaRailDragHandle {
+  opacity: 1;
 }
 
 .schemaTypePill {

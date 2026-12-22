@@ -21,6 +21,7 @@ export interface GridVirtualViewport {
 interface GridVirtualWindowOptions {
   readonly logicalRowExtent: number;
   readonly page: LiveGridPage;
+  readonly pinnedColumnCount?: number;
   readonly rowHeaderWidth: number;
   readonly viewport: GridVirtualViewport;
   readonly widths: readonly number[];
@@ -31,9 +32,11 @@ export interface GridVirtualWindow {
   readonly leftSpacerWidth: number;
   readonly localRowStart: number;
   readonly pageColumnPositionById: ReadonlyMap<string, number>;
+  readonly pinnedColumnCount: number;
   readonly profileColumnRange: VisibleColumnRange;
   readonly renderedColumnCount: number;
   readonly rightSpacerWidth: number;
+  readonly scrollableColumnRange: VisibleColumnRange;
   readonly topSpacerHeight: number;
   readonly totalColumnWidth: number;
   readonly visibleColumnRange: VisibleColumnRange;
@@ -52,31 +55,38 @@ export function gridColumnWidths(
 export function createGridVirtualWindow({
   logicalRowExtent,
   page,
+  pinnedColumnCount = 0,
   rowHeaderWidth,
   viewport,
   widths
 }: GridVirtualWindowOptions): GridVirtualWindow {
   const totalColumnWidth = sum(widths);
-  const visibleColumnRange = columnRange(widths, viewport.scrollLeft, viewport.width, rowHeaderWidth);
+  const pinnedCount = Math.max(0, Math.min(widths.length, Math.floor(pinnedColumnCount)));
+  const exactVisibleColumnRange = visibleUnpinnedColumnRange(
+    widths,
+    viewport.scrollLeft,
+    viewport.width,
+    rowHeaderWidth,
+    pinnedCount
+  );
+  const rawVisibleColumnRange = columnRange(widths, viewport.scrollLeft, viewport.width, rowHeaderWidth);
+  const scrollableColumnRange: VisibleColumnRange =
+    pinnedCount === 0
+      ? rawVisibleColumnRange
+      : {
+          start: Math.max(pinnedCount, exactVisibleColumnRange.start - overscanColumns),
+          end: Math.min(widths.length, exactVisibleColumnRange.end + overscanColumns)
+        };
+  const visibleColumnRange: VisibleColumnRange =
+    pinnedCount === 0 ? rawVisibleColumnRange : { start: 0, end: Math.max(scrollableColumnRange.end, pinnedCount) };
   const pageColumnPositionById = new Map(page.columnIds.map((columnId, position) => [columnId, position]));
-  const leftSpacerWidth = sum(widths.slice(0, visibleColumnRange.start));
-  // Profiling excludes overscan and columns covered by the sticky row header.
-  let profileStart = visibleColumnRange.start;
-  let profilePosition = leftSpacerWidth;
-  while (profileStart < visibleColumnRange.end && profilePosition + widths[profileStart] <= viewport.scrollLeft) {
-    profilePosition += widths[profileStart];
-    profileStart += 1;
-  }
-  let profileEnd = profileStart;
-  const profileRight = viewport.scrollLeft + Math.max(0, viewport.width - rowHeaderWidth);
-  while (viewport.width > rowHeaderWidth && profileEnd < visibleColumnRange.end && profilePosition < profileRight) {
-    profilePosition += widths[profileEnd];
-    profileEnd += 1;
-  }
-  const rightSpacerWidth = sum(widths.slice(visibleColumnRange.end));
+  const leftSpacerWidth = sum(widths.slice(pinnedCount, scrollableColumnRange.start));
+  const rightSpacerWidth = sum(widths.slice(scrollableColumnRange.end));
+  const profileColumnRange = exactVisibleColumnRange;
   const renderedColumnCount =
     1 +
-    (visibleColumnRange.end - visibleColumnRange.start) +
+    pinnedCount +
+    (scrollableColumnRange.end - scrollableColumnRange.start) +
     Number(leftSpacerWidth > 0) +
     Number(rightSpacerWidth > 0);
 
@@ -103,9 +113,11 @@ export function createGridVirtualWindow({
     leftSpacerWidth,
     localRowStart,
     pageColumnPositionById,
-    profileColumnRange: { start: profileStart, end: profileEnd },
+    pinnedColumnCount: pinnedCount,
+    profileColumnRange,
     renderedColumnCount,
     rightSpacerWidth,
+    scrollableColumnRange,
     topSpacerHeight: rowSegmentSpacers.top,
     totalColumnWidth,
     visibleColumnRange,
@@ -147,6 +159,34 @@ function pageIntersectsViewport(
   return (
     pageRowCount > 0 && pageOffset < firstVisibleRow + visibleRowCount && pageOffset + pageRowCount > firstVisibleRow
   );
+}
+
+function visibleUnpinnedColumnRange(
+  widths: readonly number[],
+  scrollLeft: number,
+  viewportWidth: number,
+  rowHeaderWidth: number,
+  pinnedCount: number
+): VisibleColumnRange {
+  const pinnedWidth = sum(widths.slice(0, pinnedCount));
+  let prefix = pinnedWidth;
+  let start = pinnedCount;
+  const leftThreshold = scrollLeft + pinnedWidth;
+  while (start < widths.length && prefix + widths[start] <= leftThreshold) {
+    prefix += widths[start];
+    start += 1;
+  }
+  if (start >= widths.length || viewportWidth <= rowHeaderWidth + pinnedWidth) {
+    return { start, end: start };
+  }
+  const rightThreshold = scrollLeft + viewportWidth - rowHeaderWidth;
+  let end = start;
+  let endPrefix = prefix;
+  while (end < widths.length && endPrefix < rightThreshold) {
+    endPrefix += widths[end];
+    end += 1;
+  }
+  return { start, end };
 }
 
 function columnRange(
