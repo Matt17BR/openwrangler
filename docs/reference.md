@@ -50,6 +50,8 @@
 | `openWrangler.moveViewSortUp`                 | Open Wrangler: Move View Sort Up                               |
 | `openWrangler.moveViewSortDown`               | Open Wrangler: Move View Sort Down                             |
 | `openWrangler.removeViewSort`                 | Open Wrangler: Remove View Sort                                |
+| `openWrangler.promoteViewFilters`             | Open Wrangler: Promote View Filters to Cleaning Step           |
+| `openWrangler.promoteViewSort`                | Open Wrangler: Promote View Sort to Cleaning Step              |
 | `openWrangler.showCodePreview`                | Open Wrangler: Show Generated Code                             |
 | `openWrangler.copyCode`                       | Open Wrangler: Copy Generated Code                             |
 | `openWrangler.exportCode`                     | Open Wrangler: Export Generated Script                         |

@@ -1,7 +1,13 @@
 import * as path from "path";
 import { randomUUID } from "crypto";
 import * as vscode from "vscode";
-import { isViewFilterRemovalTarget, viewFilterRemovalSignature, viewSortModelSignature } from "../shared/filterModel";
+import {
+  hasActiveFilters,
+  hasActiveSort,
+  isViewFilterRemovalTarget,
+  viewFilterRemovalSignature,
+  viewSortModelSignature
+} from "../shared/filterModel";
 import {
   canEditLatestStep,
   canStartOperation,
@@ -425,6 +431,56 @@ function registerNativeViewsTransactional(
     }
     return status === "sent";
   };
+  const promoteViewingQuery = async (kind: "filterRows" | "sortRows"): Promise<void> => {
+    const snapshot = coordinator.activeSession();
+    if (!snapshot) {
+      void vscode.window.showInformationMessage(
+        "Open a dataframe in Open Wrangler before promoting a viewing filter or sort."
+      );
+      return;
+    }
+    if (isStepInspectionActive(snapshot)) {
+      void vscode.window.showInformationMessage(
+        "Return to the current view before promoting viewing filters or sorts."
+      );
+      return;
+    }
+    const hasQuery =
+      kind === "filterRows"
+        ? hasActiveFilters(snapshot.viewState.filterModel)
+        : hasActiveSort(snapshot.viewState.filterModel);
+    if (!hasQuery) {
+      void vscode.window.showInformationMessage(
+        kind === "filterRows"
+          ? "Add a viewing filter before promoting it to a cleaning step."
+          : "Add a viewing sort before promoting it to a cleaning step."
+      );
+      return;
+    }
+    const capability = kind === "filterRows" ? "filter" : "sort";
+    if (
+      !supportsViewingCapability(snapshot.metadata.capabilities, capability) ||
+      !supportsOperation(snapshot.metadata.capabilities, kind)
+    ) {
+      void vscode.window.showInformationMessage(`${operationByKind(kind).title} is not available for this dataframe.`);
+      return;
+    }
+    if (!canStartOperation(snapshot.metadata, kind)) {
+      void vscode.window.showInformationMessage(cleaningUnavailableReason(snapshot.metadata));
+      return;
+    }
+    if (
+      !(await OpenWranglerPanel.sendEditorActionForSession({
+        action: kind === "filterRows" ? "promoteViewFilters" : "promoteViewSort",
+        expectedSessionId: snapshot.sessionId,
+        expectedRevision: snapshot.metadata.revision
+      }))
+    ) {
+      void vscode.window.showInformationMessage(
+        "Open the active dataframe editor before promoting viewing filters or sorts."
+      );
+    }
+  };
   context.subscriptions.push(
     contextSubscription,
     registerCommand("openWrangler.clearViewFilterColumn", async (target?: unknown) => {
@@ -476,6 +532,8 @@ function registerNativeViewsTransactional(
         void vscode.window.showInformationMessage("Open the active dataframe editor before editing viewing sorts.");
       }
     }),
+    registerCommand("openWrangler.promoteViewFilters", () => promoteViewingQuery("filterRows")),
+    registerCommand("openWrangler.promoteViewSort", () => promoteViewingQuery("sortRows")),
     registerCommand("openWrangler.moveViewSortUp", (node?: unknown) => runViewSortAction(node, "moveUp")),
     registerCommand("openWrangler.moveViewSortDown", (node?: unknown) => runViewSortAction(node, "moveDown")),
     registerCommand("openWrangler.removeViewSort", (node?: unknown) => runViewSortAction(node, "remove")),

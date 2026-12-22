@@ -103,6 +103,22 @@ describe("App view-state model", () => {
     expect(decodeAppHostMessage({ kind: "editorAction", action: "clearFilterColumn", column: "city" })).toBeUndefined();
   });
 
+  it("accepts bounded viewing query promotion editor actions", () => {
+    for (const action of ["promoteViewFilters", "promoteViewSort"] as const) {
+      const message = {
+        kind: "editorAction",
+        action,
+        expectedSessionId: "session",
+        expectedRevision: 2
+      };
+      expect(decodeAppHostMessage(message)).toEqual(message);
+      expect(decodeAppHostMessage({ kind: "editorAction", action })).toEqual({ kind: "editorAction", action });
+      expect(decodeAppHostMessage({ ...message, expectedSessionId: 3 })).toBeUndefined();
+      expect(decodeAppHostMessage({ ...message, expectedRevision: -1 })).toBeUndefined();
+      expect(decodeAppHostMessage({ ...message, expectedRevision: 1.5 })).toBeUndefined();
+    }
+  });
+
   it("decodes every lookup-file state and refuses malformed descriptions", () => {
     const base = { kind: "lookupFileState", requestId: "lookup-file-1" } as const;
     const described = {

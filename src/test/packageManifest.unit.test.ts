@@ -163,6 +163,25 @@ describe("operation command contributions", () => {
     );
   });
 
+  it("contributes viewing query promotion commands", () => {
+    expect(manifest.contributes?.commands).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          command: "openWrangler.promoteViewFilters",
+          title: "Open Wrangler: Promote View Filters to Cleaning Step"
+        }),
+        expect.objectContaining({
+          command: "openWrangler.promoteViewSort",
+          title: "Open Wrangler: Promote View Sort to Cleaning Step"
+        })
+      ])
+    );
+    const hidden = manifest.contributes?.menus?.commandPalette ?? [];
+    for (const command of ["openWrangler.promoteViewFilters", "openWrangler.promoteViewSort"]) {
+      expect(hidden).not.toContainEqual(expect.objectContaining({ command, when: "false" }));
+    }
+  });
+
   it("hides step edit and delete actions while plan changes are unavailable", () => {
     expect(manifest.contributes?.menus?.["view/item/context"]).toContainEqual({
       command: "openWrangler.editLatestStep",

@@ -291,7 +291,7 @@ describe("ActiveFilterBar", () => {
     rendered.rerender(
       <ActiveFilterBar
         metadata={metadata}
-        model={{ ...activeModel, filters: [] }}
+        model={{ ...activeModel, filters: [], sort: [] }}
         canUndo={false}
         paused={true}
         onApply={onApply}
@@ -518,8 +518,64 @@ describe("ActiveFilterBar", () => {
     expect(gridRow).toHaveFocus();
   });
 
+  it("shows active sorts and promotes filters and sorts through independent actions", () => {
+    const onPromoteFilters = vi.fn();
+    const onPromoteSort = vi.fn();
+    render(
+      <ActiveFilterBar
+        metadata={metadata}
+        model={activeModel}
+        canUndo={true}
+        onApply={() => undefined}
+        onUndo={() => undefined}
+        onPromoteFilters={onPromoteFilters}
+        onPromoteSort={onPromoteSort}
+      />
+    );
+
+    const sortGroup = screen.getByRole("group", { name: "Active viewing sort" });
+    expect(sortGroup).toHaveTextContent("1. sales: descending, nulls last");
+    fireEvent.click(screen.getByRole("button", { name: "Promote filters" }));
+    expect(onPromoteFilters).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Promote sort" }));
+    expect(onPromoteSort).toHaveBeenCalledOnce();
+  });
+
+  it("keeps promotion actions disabled without active rules or capability", () => {
+    const sortOnly: FilterModel = { logic: "and", filters: [], sort: activeModel.sort };
+    const view = (model: FilterModel, canPromoteFilters = true, canPromoteSort = true) => (
+      <ActiveFilterBar
+        metadata={metadata}
+        model={model}
+        canUndo={false}
+        canPromoteFilters={canPromoteFilters}
+        canPromoteSort={canPromoteSort}
+        onApply={() => undefined}
+        onUndo={() => undefined}
+        onPromoteFilters={() => undefined}
+        onPromoteSort={() => undefined}
+      />
+    );
+    const rendered = render(view(sortOnly));
+    expect(screen.getByRole("button", { name: "Promote filters" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Promote sort" })).toBeEnabled();
+    expect(screen.getByText("No active filters")).toBeVisible();
+    expect(screen.getByRole("group", { name: "Active viewing sort" })).toHaveTextContent(
+      "1. sales: descending, nulls last"
+    );
+
+    rendered.rerender(view(sortOnly, false, false));
+    expect(screen.getByRole("button", { name: "Promote filters" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Promote sort" })).toBeDisabled();
+
+    rendered.rerender(view({ logic: "and", filters: activeModel.filters, sort: [] }));
+    expect(screen.getByRole("button", { name: "Promote filters" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Promote sort" })).toBeDisabled();
+    expect(screen.queryByRole("group", { name: "Active viewing sort" })).not.toBeInTheDocument();
+  });
+
   it("falls back to the grid after a correlated final filter undo", () => {
-    const emptyModel = { ...activeModel, filters: [] } satisfies FilterModel;
+    const emptyModel = { ...activeModel, filters: [], sort: [] } satisfies FilterModel;
     const sequence = renderFocusSequence({ model: activeModel, canUndo: true });
 
     fireEvent.click(screen.getByRole("button", { name: "Undo latest filter" }));

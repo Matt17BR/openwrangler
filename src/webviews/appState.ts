@@ -32,6 +32,8 @@ type NonSortEditorAction =
   | "selectStep"
   | "clearFilterColumn"
   | "openFilters"
+  | "promoteViewFilters"
+  | "promoteViewSort"
   | "applyDraft"
   | "discardDraft"
   | "undoStep"
@@ -383,6 +385,8 @@ export function decodeAppHostMessage(value: unknown) {
         case "editLatest":
         case "selectStep":
         case "openFilters":
+        case "promoteViewFilters":
+        case "promoteViewSort":
         case "applyDraft":
         case "discardDraft":
         case "undoStep":
