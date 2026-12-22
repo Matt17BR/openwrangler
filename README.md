@@ -53,8 +53,9 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
 
 **Transform by Example** learns a rule from your input and output examples. Enter examples in a table, with inputs
 typed from each source column and a Text, Number, or Boolean output selector, and use Null when a value is missing.
-Preview applies the rule to other rows and Draft review shows the inferred rule and any ambiguity warning. **Custom
-Code** runs your own code in the dataframe's engine. Operations and fill methods vary by engine and column type; see
+For a new step, choose a current page row to fill the inputs, then edit the output. Preview applies the rule to other
+rows and Draft review shows the inferred rule and any ambiguity warning. **Custom Code** runs your own code in the
+dataframe's engine. Operations and fill methods vary by engine and column type; see
 the [operation support guide](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#cleaning-operations).
 
 <a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/operation-catalog.png"><img alt="The searchable cleaning-operation picker in Open Wrangler" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/operation-catalog.png" width="960"></a>

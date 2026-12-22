@@ -628,6 +628,68 @@ try {
     await page.close();
     console.log("PASS browser by-example authoring: typed cells, validation, null toggle, row controls, preview");
   }
+
+  // 4. Transform by Example row picker: choose current rows, edit output, preview
+  {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => {
+      throw new Error(`Uncaught page error in by-example row picker: ${error.message}`);
+    });
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.goto(`${baseUrl}/harness?theme=dark&scenario=default`, { waitUntil: "networkidle" });
+    await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+    await page.getByRole("button", { name: "Add step" }).click();
+    const dialog = page.getByRole("dialog");
+    const search = dialog.getByRole("textbox", { name: "Search operations" });
+    await search.fill("Transform by example");
+    await dialog.getByRole("button", { name: /Transform by example/ }).click();
+    await dialog.getByRole("table", { name: "Examples in source-column order" }).waitFor();
+    await dialog.getByRole("checkbox", { name: "sales" }).check();
+    await dialog.getByRole("alert").waitFor();
+
+    const useRow = dialog.getByRole("button", { name: "Use row as example for example 1" });
+    await useRow.focus();
+    await page.keyboard.press("Enter");
+    const picker = dialog.getByRole("region", { name: "Current rows for example 1" });
+    await picker.waitFor();
+    await runAxeAudit(page, "by-example row picker (dark, 1280x760)");
+    await picker.getByRole("button", { name: 'Row 1 city: "Milan", sales: 13.5' }).click();
+    assert.equal(await dialog.getByLabel("Example 1 input city", { exact: true }).inputValue(), "Milan");
+    assert.equal(await dialog.getByLabel("Example 1 input sales", { exact: true }).inputValue(), "13.5");
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Example 1 output");
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type("MILAN");
+
+    await dialog.getByRole("button", { name: "Use row as example for example 2" }).click();
+    await dialog.getByRole("button", { name: 'Row 3 city: "Paris", sales: null' }).click();
+    assert.equal(await dialog.getByLabel("Example 2 input city", { exact: true }).inputValue(), "Paris");
+    assert.equal(await dialog.getByLabel("Example 2 input sales", { exact: true }).isDisabled(), true);
+    assert.equal(await dialog.getByRole("checkbox", { name: "Example 2 input sales is null" }).isChecked(), true);
+    await dialog.getByRole("alert").waitFor({ state: "detached" });
+    await runAxeAudit(page, "by-example row picker applied (dark, 1280x760)");
+
+    await dialog.getByRole("button", { name: "Preview changes" }).click();
+    const previewHandle = await page.waitForFunction(() => {
+      const message = window.__OW_POSTED__.find((candidate) => candidate.request?.kind === "previewStep");
+      return message ?? false;
+    });
+    const previewMessage = await previewHandle.jsonValue();
+    assert.equal(previewMessage.request.step.kind, "byExample");
+    assert.deepEqual(previewMessage.request.step.params, {
+      sourceColumns: [
+        { id: "c:0", name: "city" },
+        { id: "c:1", name: "sales" }
+      ],
+      newColumn: "example_result",
+      examples: [
+        { inputs: ["Milan", 13.5], output: "MILAN" },
+        { inputs: ["Paris", null], output: "SE" }
+      ]
+    });
+    await page.close();
+    console.log("PASS browser by-example row picker: current row, null cell, output focus, preview");
+  }
 } finally {
   try {
     await browser?.close();

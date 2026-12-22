@@ -37,6 +37,7 @@ import { isReplaceShortcut } from "./grid/useGridFind";
 import type { SummaryPanelView } from "./summary/SummaryPanel";
 import type { ProfileValueMode } from "./profileValueMode";
 import { OperationBuilder } from "./operations/OperationBuilder";
+import { createByExampleSampleRows } from "./operations/byExampleModel";
 import { publishLookupFileState } from "./operations/lookupFileChannel";
 import { StepInspectionPanel } from "./StepInspectionPanel";
 import { AppToolbar } from "./AppToolbar";
@@ -2142,6 +2143,7 @@ export function App() {
     if (addedNames.size === 0 || !displayMetadata) return undefined;
     return new Set(displayMetadata.schema.filter((column) => addedNames.has(column.name)).map((column) => column.id));
   }, [diff, displayMetadata]);
+  const byExampleSampleRows = useMemo(() => (page ? createByExampleSampleRows(page) : []), [page]);
 
   if (foregroundError && !metadata) {
     return (
@@ -2506,6 +2508,7 @@ export function App() {
           initialKind={operationDialog.kind}
           initialStep={operationDialog.editingStep}
           editInputSchema={operationDialog.editingStepInputSchema}
+          sampleRows={operationDialog.editingStep === undefined ? byExampleSampleRows : undefined}
           busy={loading || mutationPending || projectionLoading || importOptionsPending}
           previewError={
             foregroundError?.form?.dialog === operationDialog

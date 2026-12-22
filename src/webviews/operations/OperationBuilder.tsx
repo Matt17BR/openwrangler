@@ -10,6 +10,7 @@ import {
   supportsOperation
 } from "../../shared/operations";
 import { OperationFields } from "./OperationFields";
+import type { ByExampleSampleRow } from "./byExampleModel";
 import { buildParams } from "./operationParams";
 import { savedStepEditError } from "./savedStepEditValidation";
 
@@ -19,6 +20,7 @@ interface OperationBuilderProps {
   initialKind?: OperationKind;
   initialStep?: TransformStep;
   editInputSchema?: readonly ColumnSchema[];
+  sampleRows?: readonly ByExampleSampleRow[];
   busy?: boolean;
   previewError?: { kind: OperationKind; message: string };
   onOperationChange?(): void;
@@ -71,6 +73,7 @@ export function OperationBuilder({
   initialKind,
   initialStep,
   editInputSchema,
+  sampleRows,
   busy = false,
   previewError,
   onOperationChange,
@@ -338,6 +341,7 @@ export function OperationBuilder({
                           columns={availableColumns}
                           filterModel={filterModel}
                           initialStep={activeInitial}
+                          sampleRows={initialStep === undefined ? sampleRows : undefined}
                           onValidityChange={handleFieldsValidityChange}
                         />
                         {visibleFormError && (

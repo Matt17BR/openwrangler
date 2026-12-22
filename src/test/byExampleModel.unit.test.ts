@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { ColumnSchema, ColumnType } from "../shared/protocol";
+import type { CellValue, ColumnSchema, ColumnType } from "../shared/protocol";
 import {
+  applyByExampleSampleRow,
   byExampleCellErrorKey,
   byExampleInputMode,
+  byExampleScalarFromCell,
   convertByExampleOutputCell,
   createByExampleRowState,
+  createByExampleSampleRows,
   createEmptyByExampleRowState,
   defaultByExampleExamples,
   inferByExampleOutputType,
+  MAX_BY_EXAMPLE_SAMPLE_ROWS,
   remapByExampleRowInputs,
   validateByExampleRows,
   type ByExampleRowState
@@ -211,5 +215,104 @@ describe("byExampleModel", () => {
     const validation = validateByExampleRows([row, { ...row, id: "row-2" }], [column("c:0", "city", "string")], "text");
     expect(validation.errors).toEqual([]);
     expect(validation.examples[0]?.inputs).toEqual([123]);
+  });
+
+  it("maps page cells to portable scalars without negative zero or unsafe numbers", () => {
+    const cell = (kind: CellValue["kind"], display: string, overrides: Partial<CellValue> = {}): CellValue => ({
+      kind,
+      display,
+      isNull: false,
+      isNaN: false,
+      ...overrides
+    });
+    expect(byExampleScalarFromCell(cell("null", "", { isNull: true }))).toBeNull();
+    expect(byExampleScalarFromCell(cell("nan", "NaN", { isNaN: true }))).toBeNull();
+    expect(byExampleScalarFromCell(cell("boolean", "true", { raw: true }))).toBe(true);
+    expect(byExampleScalarFromCell(cell("boolean", "false", { raw: false }))).toBe(false);
+    expect(byExampleScalarFromCell(cell("integer", "42", { raw: 42 }))).toBe(42);
+    expect(byExampleScalarFromCell(cell("number", "1.5", { raw: 1.5 }))).toBe(1.5);
+    expect(byExampleScalarFromCell(cell("number", "-0.0", { raw: -0 }))).toBe("-0.0");
+    expect(byExampleScalarFromCell(cell("integer", "9007199254740993", { raw: "9007199254740993" }))).toBe(
+      "9007199254740993"
+    );
+    expect(byExampleScalarFromCell(cell("infinity", "Infinity"))).toBe("Infinity");
+    expect(byExampleScalarFromCell(cell("string", "", { raw: "" }))).toBe("");
+    expect(byExampleScalarFromCell(cell("string", "Milan", { raw: "Milan" }))).toBe("Milan");
+    expect(byExampleScalarFromCell(cell("string", "from display"))).toBe("from display");
+    expect(byExampleScalarFromCell(cell("decimal", "123.45", { raw: "123.45" }))).toBe("123.45");
+    expect(byExampleScalarFromCell(cell("date", "2024-01-02", { raw: "2024-01-02" }))).toBe("2024-01-02");
+    expect(byExampleScalarFromCell(cell("list", "[1,2]", { raw: [1, 2] }))).toBe("[1,2]");
+  });
+
+  it("caps and maps current page rows for the example picker", () => {
+    const rows = Array.from({ length: MAX_BY_EXAMPLE_SAMPLE_ROWS + 5 }, (_, index) => ({
+      id: `r:${index}`,
+      rowNumber: index,
+      ...(index === 0 ? { rowLabel: "first" } : {}),
+      values: [
+        { kind: "string" as const, raw: `city-${index}`, display: `city-${index}`, isNull: false, isNaN: false },
+        { kind: "number" as const, raw: index, display: String(index), isNull: false, isNaN: false }
+      ]
+    }));
+    const samples = createByExampleSampleRows({ columnIds: ["c:0", "c:1", "c:2"], rows });
+    expect(samples).toHaveLength(MAX_BY_EXAMPLE_SAMPLE_ROWS);
+    expect(samples[0]).toEqual({
+      id: "r:0",
+      rowNumber: 0,
+      rowLabel: "first",
+      values: new Map<string, string | number>([
+        ["c:0", "city-0"],
+        ["c:1", 0]
+      ])
+    });
+    expect(samples[1]?.rowLabel).toBeUndefined();
+    expect(samples[1]?.values.get("c:0")).toBe("city-1");
+    expect(samples[1]?.values.has("c:2")).toBe(false);
+    expect(createByExampleSampleRows({ columnIds: ["c:0"], rows }, 2)).toHaveLength(2);
+  });
+
+  it("applies sampled row values to inputs, keeps the output, and surfaces unsafe samples", () => {
+    const columns = [
+      column("c:0", "city", "string"),
+      column("c:1", "sales", "float", 1),
+      column("c:2", "active", "boolean", 2)
+    ];
+    const row = createByExampleRowState("row-1", columns, ["a", 1, true], "DE", "text");
+    const filled = applyByExampleSampleRow(
+      row,
+      columns,
+      new Map<string, string | number | boolean>([
+        ["c:0", "Milan"],
+        ["c:1", 13.5],
+        ["c:2", true]
+      ])
+    );
+    expect(filled.output).toEqual(row.output);
+    expect(filled.inputs).toEqual([
+      { text: "Milan", isNull: false },
+      { text: "13.5", isNull: false },
+      { text: "true", isNull: false }
+    ]);
+    const withNull = applyByExampleSampleRow(
+      row,
+      columns,
+      new Map<string, string | number | null>([
+        ["c:0", null],
+        ["c:1", 2]
+      ])
+    );
+    expect(withNull.inputs[0]).toEqual({ text: "", isNull: true });
+    expect(withNull.inputs[2]).toEqual({ text: "true", isNull: true });
+    const validation = validateByExampleRows([withNull, withNull], columns, "text");
+    expect(validation.examples[0]).toEqual({
+      inputs: [null, 2, null],
+      output: "DE"
+    });
+
+    const unsafe = applyByExampleSampleRow(row, columns, new Map([["c:1", "-0.0"]]));
+    const negativeZero = validateByExampleRows([unsafe, { ...unsafe, id: "row-2" }], columns, "text");
+    expect(negativeZero.cellErrors.get(byExampleCellErrorKey("row-1", "c:1"))).toBe(
+      "Example 1 input sales: Negative zero is not supported."
+    );
   });
 });

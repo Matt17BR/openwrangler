@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LookupFileState } from "../shared/lookupColumns";
-import type { SessionMetadata, TransformStep } from "../shared/protocol";
+import type { JsonScalar, SessionMetadata, TransformStep } from "../shared/protocol";
 import { MAX_VIEW_VALUE_TEXT_CHARACTERS } from "../shared/viewValueLimits";
 import { operationCatalog } from "../shared/operations";
 import { OperationBuilder } from "../webviews/operations/OperationBuilder";
+import type { ByExampleSampleRow } from "../webviews/operations/byExampleModel";
 import { publishLookupFileState } from "../webviews/operations/lookupFileChannel";
 import { vscode } from "../webviews/vscodeApi";
 
@@ -2743,6 +2744,127 @@ describe("OperationBuilder", () => {
     expect(screen.queryByLabelText("Example 3 input city")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove example 1" })).toBeDisabled();
     expect(onPreview).not.toHaveBeenCalled();
+  });
+
+  it("fills examples from current page rows and focuses the output for editing", () => {
+    const onPreview = vi.fn();
+    const sampleRows: ByExampleSampleRow[] = [
+      {
+        id: "r:0",
+        rowNumber: 0,
+        values: new Map<string, JsonScalar>([
+          ["c:0", "Milan"],
+          ["c:1", 13.5]
+        ])
+      },
+      {
+        id: "r:1",
+        rowNumber: 1,
+        rowLabel: "second",
+        values: new Map<string, JsonScalar>([
+          ["c:0", "Berlin"],
+          ["c:1", 26]
+        ])
+      }
+    ];
+    render(
+      <OperationBuilder
+        metadata={metadata}
+        filterModel={{ filters: [], sort: [] }}
+        initialKind="byExample"
+        sampleRows={sampleRows}
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+
+    const sources = screen.getByRole("group", { name: "Source columns" });
+    fireEvent.click(within(sources).getByRole("checkbox", { name: "sales" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a number or mark it null.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Use row as example for example 1" }));
+    const picker = screen.getByRole("region", { name: "Current rows for example 1" });
+    expect(within(picker).getByRole("button", { name: 'Row 1 city: "Milan", sales: 13.5' })).toBeInTheDocument();
+    fireEvent.click(within(picker).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("region", { name: "Current rows for example 1" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use row as example for example 1" })).toHaveFocus();
+    expect(screen.getByLabelText("Example 1 input sales")).toHaveValue("");
+
+    fireEvent.click(screen.getByRole("button", { name: "Use row as example for example 1" }));
+    fireEvent.click(screen.getByRole("button", { name: 'Row 1 city: "Milan", sales: 13.5' }));
+    expect(screen.getByLabelText("Example 1 input city")).toHaveValue("Milan");
+    expect(screen.getByLabelText("Example 1 input sales")).toHaveValue("13.5");
+    expect(screen.getByLabelText("Example 1 output")).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Use row as example for example 2" }));
+    fireEvent.click(screen.getByRole("button", { name: 'second (row 2) city: "Berlin", sales: 26' }));
+    expect(screen.getByLabelText("Example 2 input city")).toHaveValue("Berlin");
+    expect(screen.getByLabelText("Example 2 input sales")).toHaveValue("26");
+    expect(screen.getByLabelText("Example 2 output")).toHaveFocus();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add example" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use row as example for example 3" }));
+    fireEvent.click(screen.getByRole("button", { name: 'Row 1 city: "Milan", sales: 13.5' }));
+    expect(screen.getByLabelText("Example 3 input city")).toHaveValue("Milan");
+    expect(screen.getByLabelText("Example 3 input sales")).toHaveValue("13.5");
+    expect(screen.getByLabelText("Example 3 output")).toHaveFocus();
+    fireEvent.change(screen.getByLabelText("Example 3 output"), { target: { value: "keep" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "byExample",
+        params: {
+          sourceColumns: [
+            { id: "c:0", name: "city" },
+            { id: "c:1", name: "sales" }
+          ],
+          newColumn: "example_result",
+          examples: [
+            { inputs: ["Milan", 13.5], output: "DE" },
+            { inputs: ["Berlin", 26], output: "SE" },
+            { inputs: ["Milan", 13.5], output: "keep" }
+          ]
+        }
+      }),
+      undefined
+    );
+  });
+
+  it("explains when current page rows do not include selected by-example source columns", () => {
+    const sampleRows: ByExampleSampleRow[] = [
+      {
+        id: "r:0",
+        rowNumber: 0,
+        values: new Map<string, JsonScalar>([["c:0", "Milan"]])
+      }
+    ];
+    render(
+      <OperationBuilder
+        metadata={metadata}
+        filterModel={{ filters: [], sort: [] }}
+        initialKind="byExample"
+        sampleRows={sampleRows}
+        onClose={() => undefined}
+        onPreview={() => undefined}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Use row as example for example 1" })).toBeEnabled();
+    const sources = screen.getByRole("group", { name: "Source columns" });
+    fireEvent.click(within(sources).getByRole("checkbox", { name: "sales" }));
+    const note = screen.getByText(/Current rows do not include sales/);
+    expect(note).toHaveTextContent(
+      "Current rows do not include sales. Scroll the grid to load that column before using current rows."
+    );
+    const useRow = screen.getByRole("button", { name: "Use row as example for example 1" });
+    expect(useRow).toBeDisabled();
+    expect(useRow).toHaveAttribute("aria-describedby", note.id);
+
+    fireEvent.click(within(sources).getByRole("checkbox", { name: "sales" }));
+    expect(screen.getByRole("button", { name: "Use row as example for example 1" })).toBeEnabled();
+    expect(screen.queryByText(/Current rows do not include/)).not.toBeInTheDocument();
   });
 
   it("builds group keys and repeated aggregation values from stable duplicate-safe identities", () => {

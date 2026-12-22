@@ -6,6 +6,7 @@ import type { FilterModel } from "../../shared/filterModel";
 import { hasActiveViewQuery, isActiveColumnFilter } from "../../shared/filterModel";
 import type { ColumnSchema, OperationKind, SessionMetadata, TransformStep } from "../../shared/protocol";
 import { ByExampleFields } from "./ByExampleFields";
+import type { ByExampleSampleRow } from "./byExampleModel";
 import { ConditionalColumnFields } from "./ConditionalColumnFields";
 import { FillMissingFields } from "./FillMissingFields";
 import { LookupColumnsFields } from "./LookupColumnsFields";
@@ -38,6 +39,7 @@ interface OperationFieldsProps {
   columns: ColumnSchema[];
   filterModel: FilterModel;
   initialStep?: TransformStep;
+  sampleRows?: readonly ByExampleSampleRow[];
   onValidityChange?: (valid: boolean) => void;
 }
 
@@ -47,6 +49,7 @@ export function OperationFields({
   columns,
   filterModel,
   initialStep,
+  sampleRows,
   onValidityChange
 }: OperationFieldsProps) {
   const params = initialStep?.params ?? {};
@@ -961,6 +964,7 @@ export function OperationFields({
       <ByExampleFields
         columns={sourceColumns}
         initial={initialStep?.kind === kind ? initialStep.params : undefined}
+        sampleRows={sampleRows}
         onValidityChange={onValidityChange}
       />
     );

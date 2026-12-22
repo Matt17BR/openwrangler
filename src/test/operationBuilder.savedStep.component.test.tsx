@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { SessionMetadata, TransformStep } from "../shared/protocol";
+import type { JsonScalar, SessionMetadata, TransformStep } from "../shared/protocol";
 import { OperationBuilder } from "../webviews/operations/OperationBuilder";
 
 const columns = [
@@ -380,12 +380,20 @@ describe("OperationBuilder saved-step forms", () => {
         metadata={{ ...metadata, steps: [savedStep] }}
         filterModel={{ filters: [], sort: [] }}
         initialStep={savedStep}
+        sampleRows={[
+          {
+            id: "r:0",
+            rowNumber: 0,
+            values: new Map<string, JsonScalar>([["c:1", "c"]])
+          }
+        ]}
         onClose={() => undefined}
         onPreview={onPreview}
       />
     );
 
     expect(screen.getByText("Selected order: value, column 2")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Use row as example/ })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Example 1 input value, column 2")).toHaveValue("a");
     expect(screen.getByLabelText("Example 1 output")).toHaveValue("A");
     expect(screen.getByLabelText("Example 2 input value, column 2")).toHaveValue("b");
