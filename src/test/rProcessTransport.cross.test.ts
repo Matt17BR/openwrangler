@@ -178,7 +178,7 @@ describe.skipIf(!enabled)("plain R process transport", () => {
       });
       expect(preview.kind, JSON.stringify(preview)).toBe("stepPreview");
       if (preview.kind !== "stepPreview") throw new Error("R file did not preview");
-      expect(preview.code).toContain("utils::read.table(");
+      expect(preview.code).toContain("source_df <- read_delimited_source(");
       const applied = await bridge.request({
         kind: "applyDraft",
         sessionId,

@@ -43,7 +43,7 @@ local({
     list(bytes = c(charToRaw("id,label\n1,"), as.raw(129L), charToRaw("\n")), encoding = "iso-8859-1", expected = data.frame(id = 1L, label = intToUtf8(129L))),
     list(bytes = c(charToRaw("id,label\n1,"), as.raw(c(194L, 129L)), charToRaw("\n")), expected = data.frame(id = 1L, label = intToUtf8(129L))),
     list(bytes = c(charToRaw("id,label\n1,"), as.raw(c(255L, 195L, 40L)), charToRaw("\n")), encoding = "utf8-lossy", expected = data.frame(id = 1L, label = "\ufffd\ufffd(")),
-    list(text = "id;label\r1;'two\r\nlines'\r", delimiter = ";", quote = "'", expected = data.frame(id = 1L, label = "two\nlines"))
+    list(text = "id;label\r1;'two\r\nlines'\r", delimiter = ";", quote = "'", expected = data.frame(id = 1L, label = "two\r\nlines"))
   ))
   for (character in c("é", "€", "😀")) for (split in seq_len(nchar(character, type = "bytes") - 1L)) {
     value <- paste0(strrep("a", 65536L - 6L - split), character)
@@ -69,7 +69,7 @@ local({
   for (token in c("é", "€", "😀", "\r\n", "\"\"")) for (split in seq_len(nchar(token, type = "bytes") - 1L)) {
     prefix <- strrep("x", 65536L - 7L - split)
     encoded <- paste0(prefix, token, "tail")
-    value <- paste0(prefix, if (token == "\"\"") "\"" else if (token == "\r\n") "\n" else token, "tail")
+    value <- paste0(prefix, if (token == "\"\"") "\"" else token, "tail")
     cases <- c(cases, list(list(text = paste0("label\n\"", encoded, "\"\n"), expected = data.frame(label = value))))
   }
   wide_names <- paste0("column", seq_len(maximum_columns))
@@ -78,9 +78,9 @@ local({
   generated_case_index <- length(cases) + 1L
   cases <- c(cases, list(
     list(text = "id,\"  quoted  \",label\r\n1,x,\"one\rtwo\r\nthree\nfour\"\r\n", encoding = "windows-1252",
-      expected = structure(list(1L, "x", "one\ntwo\nthree\nfour"), names = c("id", "  quoted  ", "label"), row.names = 1L, class = "data.frame")),
-    list(text = "\"first\rname\",\"second\r\nname\"\n1,2", expected = structure(list(1L, 2L), names = c("first\nname", "second\nname"), row.names = 1L, class = "data.frame")),
-    list(text = "\"one\rtwo\",\"three\r\nfour\"\r", header = FALSE, expected = data.frame(V1 = "one\ntwo", V2 = "three\nfour")),
+      expected = structure(list(1L, "x", "one\rtwo\r\nthree\nfour"), names = c("id", "  quoted  ", "label"), row.names = 1L, class = "data.frame")),
+    list(text = "\"first\rname\",\"second\r\nname\"\n1,2", expected = structure(list(1L, 2L), names = c("first\rname", "second\r\nname"), row.names = 1L, class = "data.frame")),
+    list(text = "\"one\rtwo\",\"three\r\nfour\"\r", header = FALSE, expected = data.frame(V1 = "one\rtwo", V2 = "three\r\nfour")),
     list(text = "id,label\n1,\"literal\\n\\t\\\\text\"\n2,\"double\"\"quote\"", expected = data.frame(id = 1:2, label = c("literal\\n\\t\\\\text", "double\"quote")))
   ))
   normalized_before <- list.files(tempdir(), pattern = "^openwrangler-csv-", full.names = TRUE)
@@ -201,7 +201,7 @@ local({
     step = list(id = "csv-clone", kind = "cloneColumn", params = list(column = list(id = "r:c:1", name = "  quoted  "), newName = "copied"))
   ))
   assert_identical(preview$kind, "stepPreview", "CSV cleaning did not preview")
-  stopifnot(grepl("utils::read.csv(", preview$code, fixed = TRUE))
+  stopifnot(grepl("read_delimited_source(", preview$code, fixed = TRUE))
   stopifnot(!grepl("gregexpr", preview$code, fixed = TRUE))
   generated <- new.env(parent = baseenv())
   eval(parse(text = preview$code), envir = generated)

@@ -56,6 +56,12 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
     if (base::nzchar(quote_char) && (base::sum(raw_bytes == base::charToRaw(quote_char)) %% 2L != 0L)) {
       fail()
     }
+    prepared <- openwrangler_r_frame_contract$csv_preserve_quoted_cr(raw_bytes, quote_char)
+    raw_bytes <- prepared$bytes
+    marker <- prepared$marker
+    if (!base::is.null(marker)) {
+      needs_temp <- TRUE
+    }
 
     read_path <- path
     if (needs_temp) {
@@ -79,7 +85,7 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
       )
       if (base::ncol(df) > maximum_columns) too_wide(base::format(base::ncol(df), big.mark = ","))
       if (base::ncol(df) != first_width) fail()
-      df
+      openwrangler_r_frame_contract$csv_restore_quoted_cr(df, marker)
     }, warning = function(warning) {
       if (base::grepl("incomplete final line", base::conditionMessage(warning), fixed = TRUE)) {
         base::invokeRestart("muffleWarning")
