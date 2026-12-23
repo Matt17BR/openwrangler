@@ -575,6 +575,44 @@ def test_binding_allows_formula_to_use_one_identity_on_both_sides() -> None:
     assert bound["params"]["rightColumn"]["position"] == 2
 
 
+def test_binding_resolves_every_chained_formula_right_column_without_mutating_public_terms() -> None:
+    public = step(
+        "formula",
+        leftColumn=ref("c:source:2", "value"),
+        newColumn="total",
+        terms=[
+            {"operator": "add", "rightColumn": ref("c:source:0", "duplicate")},
+            {"operator": "multiply", "value": 3},
+            {"operator": "subtract", "rightColumn": ref("c:source:1", "duplicate")},
+        ],
+    )
+
+    bound = bind_step(public, SCHEMA, LINEAGE)
+
+    assert bound["params"]["leftColumn"] == {"id": "c:source:2", "name": "value", "position": 2}
+    assert bound["params"]["terms"] == [
+        {"operator": "add", "rightColumn": {"id": "c:source:0", "name": "duplicate", "position": 0}},
+        {"operator": "multiply", "value": 3},
+        {"operator": "subtract", "rightColumn": {"id": "c:source:1", "name": "duplicate", "position": 1}},
+    ]
+    assert public["params"]["terms"] == [
+        {"operator": "add", "rightColumn": ref("c:source:0", "duplicate")},
+        {"operator": "multiply", "value": 3},
+        {"operator": "subtract", "rightColumn": ref("c:source:1", "duplicate")},
+    ]
+    with pytest.raises(ColumnBindingError, match="Unknown or stale"):
+        bind_step(
+            step(
+                "formula",
+                leftColumn=ref("c:source:2", "value"),
+                newColumn="bad",
+                terms=[{"operator": "add", "rightColumn": ref("c:source:99", "value")}],
+            ),
+            SCHEMA,
+            LINEAGE,
+        )
+
+
 def test_binding_resolves_value_transform_references_without_mutating_public_steps() -> None:
     public = step("roundNumber", column=ref("c:source:2", "value"), decimals=1)
 

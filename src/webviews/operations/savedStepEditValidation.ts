@@ -1,3 +1,4 @@
+import { formulaOperandReferences } from "../../shared/formulaTerms";
 import type { ColumnSchema, ColumnType, TransformStep } from "../../shared/protocol";
 import {
   byExampleProgramReferences,
@@ -158,10 +159,7 @@ function savedOperationTypeError(
           );
     case "formula":
       return incompatibleReferenceType(
-        [
-          { label: "left formula column", reference: step.params.leftColumn },
-          ...(step.params.rightColumn ? [{ label: "right formula column", reference: step.params.rightColumn }] : [])
-        ],
+        formulaOperandReferences(step.params),
         columnsById,
         operationColumnTypes(step.kind),
         "formula inputs must be numeric"

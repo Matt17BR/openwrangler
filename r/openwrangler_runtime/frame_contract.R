@@ -2892,6 +2892,7 @@ openwrangler_r_frame_contract <- local({
     by_example_kinds = NULL,
     formula_positions = NULL,
     formula_right_source_positions = NULL,
+    formula_operand_source_positions = NULL,
     text_length_positions = NULL,
     text_transform_positions = NULL,
     numeric_transform_positions = NULL,
@@ -2940,6 +2941,7 @@ openwrangler_r_frame_contract <- local({
             !is.null(by_example_kinds) ||
             !is.null(formula_positions) ||
             !is.null(formula_right_source_positions) ||
+            !is.null(formula_operand_source_positions) ||
             !is.null(text_length_positions) ||
             !is.null(text_transform_positions) ||
             !is.null(numeric_transform_positions) ||
@@ -2975,6 +2977,9 @@ openwrangler_r_frame_contract <- local({
     }
     if (!is.null(formula_right_source_positions) && is.null(formula_positions)) {
       abort("internal-error", "R formula right operands require formula output positions")
+    }
+    if (!is.null(formula_operand_source_positions) && is.null(formula_positions)) {
+      abort("internal-error", "R formula operand mappings require formula output positions")
     }
     if (!is.null(dense_rank_positions) && (is.null(source_positions) || is.null(output_ids))) {
       abort("internal-error", "R dense-rank outputs require explicit source mappings and identities")
@@ -3220,6 +3225,32 @@ openwrangler_r_frame_contract <- local({
           abort("internal-error", "a derived R frame has invalid formula right-operand mappings")
         }
         formula_right_source_positions <- as.integer(formula_right_source_positions)
+      }
+      if (is.null(formula_operand_source_positions)) {
+        formula_operand_source_positions <- lapply(formula_right_source_positions, function(position) {
+          if (position == 0L) integer() else as.integer(position)
+        })
+      } else {
+        if (
+          !is.list(formula_operand_source_positions) ||
+            is.object(formula_operand_source_positions) ||
+            length(formula_operand_source_positions) != length(formula_positions)
+        ) {
+          abort("internal-error", "a derived R frame has invalid formula operand mappings")
+        }
+        formula_operand_source_positions <- lapply(formula_operand_source_positions, function(positions) {
+          if (
+            !is.numeric(positions) ||
+              anyNA(positions) ||
+              any(!is.finite(positions)) ||
+              any(positions != floor(positions)) ||
+              any(positions < 0L) ||
+              any(positions > length(source_schema))
+          ) {
+            abort("internal-error", "a derived R frame has invalid formula operand mappings")
+          }
+          as.integer(positions[positions != 0L])
+        })
       }
       if (is.null(dense_rank_positions)) {
         dense_rank_positions <- integer()
@@ -3526,15 +3557,13 @@ openwrangler_r_frame_contract <- local({
           }
         } else if (index %in% formula_positions) {
           formula_index <- match(index, formula_positions)
-          formula_right_position <- formula_right_source_positions[[formula_index]]
-          formula_right_column <- if (formula_right_position == 0L) {
-            NULL
-          } else {
-            source_schema[[formula_right_position]]
-          }
+          formula_operand_positions <- formula_operand_source_positions[[formula_index]]
+          formula_operand_columns <- lapply(
+            formula_operand_positions,
+            function(position) source_schema[[position]]
+          )
           source_frame <- read_capture_frame(nullability_source, validated = TRUE)
           left_values <- source_frame[[source_positions[[index]]]]
-          right_values <- if (formula_right_position == 0L) NULL else source_frame[[formula_right_position]]
           output_values <- snapshot[[index]]
           output_nan <- if (inherits(output_values, "integer64")) {
             rep.int(FALSE, storage_length(output_values))
@@ -3561,7 +3590,8 @@ openwrangler_r_frame_contract <- local({
           } else {
             is.na(left_values) & !input_nan
           }
-          if (!is.null(right_values)) {
+          for (formula_operand_position in formula_operand_positions) {
+            right_values <- source_frame[[formula_operand_position]]
             right_nan <- if (inherits(right_values, "integer64")) {
               rep.int(FALSE, storage_length(right_values))
             } else {
@@ -3587,8 +3617,11 @@ openwrangler_r_frame_contract <- local({
           }
           if (
             !source_column$semantics$kind %in% c("integer", "double", "integer64") ||
-              (!is.null(formula_right_column) &&
-                !formula_right_column$semantics$kind %in% c("integer", "double", "integer64")) ||
+              any(!vapply(
+                formula_operand_columns,
+                function(column) column$semantics$kind %in% c("integer", "double", "integer64"),
+                logical(1L)
+              )) ||
               !output_column$semantics$kind %in% c("integer", "double", "integer64") ||
               identical(output_ids[[index]], mapped_source_ids[[index]]) ||
               any(output_nan & !input_nan) ||
@@ -3747,9 +3780,13 @@ openwrangler_r_frame_contract <- local({
           column_has_missing(snapshot[[index]], output_column$semantics)
         } else if (index %in% formula_positions) {
           formula_index <- match(index, formula_positions)
-          formula_right_position <- formula_right_source_positions[[formula_index]]
+          formula_operand_positions <- formula_operand_source_positions[[formula_index]]
           isTRUE(source_nullable[[index]]) ||
-            (formula_right_position != 0L && isTRUE(source_schema[[formula_right_position]]$nullable)) ||
+            any(vapply(
+              formula_operand_positions,
+              function(position) isTRUE(source_schema[[position]]$nullable),
+              logical(1L)
+            )) ||
             column_has_missing(snapshot[[index]], output_column$semantics)
         } else if (index %in% fill_missing_positions) {
           FALSE

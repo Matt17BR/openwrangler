@@ -294,19 +294,41 @@ export type FormulaTransformStep = TransformStepTemplate & {
   [k: string]: unknown;
 };
 export type FormulaParams = {
+  [k: string]: unknown;
+} & {
   leftColumn: ColumnReference;
-  operator: "add" | "subtract" | "multiply" | "divide" | "modulo" | "power";
+  operator?: FormulaOperator;
   newColumn: string;
   rightColumn?: ColumnReference;
   value?: FormulaLiteral;
-} & FormulaParams1;
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  terms?:
+    | [FormulaTerm]
+    | [FormulaTerm, FormulaTerm]
+    | [FormulaTerm, FormulaTerm, FormulaTerm]
+    | [FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm]
+    | [FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm]
+    | [FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm]
+    | [FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm]
+    | [FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm, FormulaTerm];
+};
+export type FormulaOperator = "add" | "subtract" | "multiply" | "divide" | "modulo" | "power";
 /**
  * A finite legacy number or a canonical exact integer string with at most 309 digits whose numeric conversion remains finite. Native engine capacity limits still apply.
  */
 export type FormulaLiteral = number | string;
-export type FormulaParams1 = {
-  [k: string]: unknown;
-};
+export type FormulaTerm =
+  | {
+      operator: FormulaOperator;
+      rightColumn: ColumnReference;
+    }
+  | {
+      operator: FormulaOperator;
+      value: FormulaLiteral;
+    };
 export type ConditionalColumnTransformStep = TransformStepTemplate & {
   kind: "conditionalColumn";
   params: ConditionalColumnParams;

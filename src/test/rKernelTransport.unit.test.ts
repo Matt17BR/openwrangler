@@ -2814,6 +2814,19 @@ describe("native R kernel protocol", () => {
         newColumn: "difference"
       }
     } as const;
+    const formulaWithChain = {
+      id: "formula-chain",
+      kind: "formula",
+      params: {
+        leftColumn: { id: "r:c:0", name: "value" },
+        newColumn: "chained",
+        terms: [
+          { operator: "subtract", value: 4 },
+          { operator: "multiply", rightColumn: { id: "r:c:1", name: "baseline" } },
+          { operator: "add", value: "9007199254740993" }
+        ]
+      }
+    } as const;
     const formatInPlace = {
       id: "format-in-place",
       kind: "formatDatetime",
@@ -2840,6 +2853,7 @@ describe("native R kernel protocol", () => {
       formulaWithScalar,
       ...formulaIntegerLiterals,
       formulaWithColumn,
+      formulaWithChain,
       formatInPlace,
       formatAppended
     ]) {
@@ -2900,6 +2914,28 @@ describe("native R kernel protocol", () => {
       { ...formulaWithScalar, params: { ...formulaWithScalar.params, newColumn: "" } },
       "request.payload.step.params.newColumn"
     );
+    for (const terms of [
+      [],
+      Array.from({ length: 9 }, () => ({ operator: "add", value: 1 })),
+      [{ value: 1 }],
+      [{ operator: "log", value: 1 }],
+      [{ operator: "add" }],
+      [{ operator: "add", value: 1, rightColumn: formulaWithColumn.params.rightColumn }],
+      [{ operator: "add", value: 1, extra: true }],
+      [{ operator: "add", value: "2.5" }],
+      [{ operator: "add", rightColumn: { id: "r:c:1", name: "baseline" }, value: 2 }]
+    ]) {
+      expectRejected({
+        ...formulaWithChain,
+        params: { leftColumn: formulaWithChain.params.leftColumn, newColumn: "chained", terms }
+      });
+    }
+    for (const legacy of [{ operator: "add" }, { rightColumn: formulaWithColumn.params.rightColumn }, { value: 2 }]) {
+      expectRejected({
+        ...formulaWithChain,
+        params: { ...formulaWithChain.params, ...legacy }
+      });
+    }
     expectRejected({ ...formatInPlace, params: { ...formatInPlace.params, extra: true } }, "invalid fields");
     const formatWithoutPattern = structuredClone(formatInPlace) as unknown as {
       params: Record<string, unknown>;

@@ -30,6 +30,7 @@ class OperationError(ValueError):
 
 OPERATION_BY_KIND = {definition.kind: definition for definition in OPERATION_DEFINITIONS}
 FORMULA_OPERATORS = {"add", "subtract", "multiply", "divide", "modulo", "power"}
+MAX_FORMULA_TERMS = 8
 _FORMULA_INTEGER_TEXT = re.compile(r"(?:0|-?[1-9][0-9]*)")
 AGGREGATIONS = {"sum", "mean", "min", "max", "median", "count", "nUnique", "first", "last"}
 CAST_DTYPES = {"string", "integer", "float", "boolean", "date", "datetime"}
@@ -126,6 +127,43 @@ def operation_catalog() -> list[dict[str, Any]]:
         }
         for definition in OPERATION_DEFINITIONS
     ]
+
+
+def _normalize_formula_term(term: Any, label: str) -> dict[str, Any]:
+    if not isinstance(term, Mapping):
+        raise OperationError(f"{label} must be an object.")
+    fields = set(term)
+    if "operator" not in fields:
+        raise OperationError(f"{label} is missing required parameters: operator.")
+    unexpected = fields - {"operator", "rightColumn", "value"}
+    if unexpected:
+        raise OperationError(f"{label} contains unknown parameters: {', '.join(sorted(map(str, unexpected)))}.")
+    operator = term["operator"]
+    if not _is_string_choice(operator, FORMULA_OPERATORS):
+        raise OperationError(f"{label}.operator is not supported.")
+    has_column = "rightColumn" in term
+    has_value = "value" in term
+    if has_column == has_value:
+        raise OperationError(f"{label} requires exactly one of rightColumn or numeric value.")
+    normalized: dict[str, Any] = {"operator": operator}
+    if has_column:
+        normalized["rightColumn"] = _normalize_column_reference(term["rightColumn"], f"{label}.rightColumn")
+    else:
+        normalized["value"] = term["value"]
+        formula_scalar_value(normalized["value"])
+    return normalized
+
+
+def formula_terms(params: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Expand a legacy single binary formula or a chained formula into ordered terms."""
+    if "terms" in params:
+        return [dict(term) for term in params["terms"]]
+    term: dict[str, Any] = {"operator": params["operator"]}
+    if "rightColumn" in params:
+        term["rightColumn"] = params["rightColumn"]
+    else:
+        term["value"] = params["value"]
+    return [term]
 
 
 def formula_scalar_value(value: Any) -> int | float:
@@ -262,14 +300,24 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
         ):
             raise OperationError("castColumn.inputFormat requires datetime and a supported fixed date layout.")
     elif kind == "formula":
-        if not _is_string_choice(params["operator"], FORMULA_OPERATORS):
-            raise OperationError("formula.operator is not supported.")
-        has_column = "rightColumn" in params
-        has_value = "value" in params
-        if has_column == has_value:
-            raise OperationError("formula requires exactly one of rightColumn or numeric value.")
-        if has_value:
-            formula_scalar_value(params["value"])
+        if "terms" in params:
+            if any(field in params for field in ("operator", "rightColumn", "value")):
+                raise OperationError("formula.terms cannot be combined with operator, rightColumn, or value.")
+            terms = params["terms"]
+            if not isinstance(terms, list) or not 1 <= len(terms) <= MAX_FORMULA_TERMS:
+                raise OperationError(f"formula.terms must contain between 1 and {MAX_FORMULA_TERMS} terms.")
+            params["terms"] = [
+                _normalize_formula_term(term, f"formula.terms[{index}]") for index, term in enumerate(terms)
+            ]
+        else:
+            if not _is_string_choice(params.get("operator"), FORMULA_OPERATORS):
+                raise OperationError("formula.operator is not supported.")
+            has_column = "rightColumn" in params
+            has_value = "value" in params
+            if has_column == has_value:
+                raise OperationError("formula requires exactly one of rightColumn or numeric value.")
+            if has_value:
+                formula_scalar_value(params["value"])
     elif kind == "oneHotEncode" and not isinstance(params.get("prefixSeparator", "_"), str):
         raise OperationError("oneHotEncode.prefixSeparator must be a string.")
     elif kind == "multiLabelBinarize":
@@ -916,6 +964,10 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
         references.append(("leftColumn.name", params["leftColumn"].get("name")))
         if "rightColumn" in params:
             references.append(("rightColumn.name", params["rightColumn"].get("name")))
+        if "terms" in params:
+            for index, term in enumerate(params["terms"]):
+                if "rightColumn" in term:
+                    references.append((f"terms[{index}].rightColumn.name", term["rightColumn"].get("name")))
     elif kind == "groupBy":
         references.extend(("keys.name", reference.get("name")) for reference in params["keys"])
         for aggregation in params["aggregations"]:

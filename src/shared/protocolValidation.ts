@@ -30,7 +30,7 @@ import {
   openWranglerResponseShapes,
   typedCellKinds
 } from "./protocol.generated";
-import { isFormulaLiteral } from "./formulaLiteral";
+import { MAX_FORMULA_TERMS, isFormulaLiteral } from "./formulaLiteral";
 import { compareExactNumericExtremumCells, isExactNumericExtremumCell } from "./exactNumericExtrema";
 import { isExactNumericSummaryCell, isExactNumericZeroCell } from "./numericSummary";
 import { operationCatalog, type OperationCatalogItem } from "./operationCatalog.generated";
@@ -1228,13 +1228,32 @@ export function isTransformStep(value: unknown): value is TransformStep {
         )
       );
     case "formula": {
-      if (
-        !isColumnReference(params.leftColumn) ||
-        !isEnumMember(params.operator, FORMULA_OPERATORS) ||
-        !isNonEmptyString(params.newColumn)
-      ) {
-        return false;
+      if (!isColumnReference(params.leftColumn) || !isNonEmptyString(params.newColumn)) return false;
+      const hasTerms = Object.prototype.hasOwnProperty.call(params, "terms");
+      if (hasTerms) {
+        if (
+          Object.prototype.hasOwnProperty.call(params, "operator") ||
+          Object.prototype.hasOwnProperty.call(params, "rightColumn") ||
+          Object.prototype.hasOwnProperty.call(params, "value") ||
+          !Array.isArray(params.terms) ||
+          params.terms.length < 1 ||
+          params.terms.length > MAX_FORMULA_TERMS
+        ) {
+          return false;
+        }
+        return params.terms.every((term) => {
+          const candidate = exactRecord(term, ["operator"], ["rightColumn", "value"]);
+          if (candidate === undefined || !isEnumMember(candidate.operator, FORMULA_OPERATORS)) return false;
+          const hasColumn = Object.prototype.hasOwnProperty.call(candidate, "rightColumn");
+          const hasValue = Object.prototype.hasOwnProperty.call(candidate, "value");
+          return (
+            hasColumn !== hasValue &&
+            (!hasColumn || isColumnReference(candidate.rightColumn)) &&
+            (!hasValue || isFormulaLiteral(candidate.value))
+          );
+        });
       }
+      if (!isEnumMember(params.operator, FORMULA_OPERATORS)) return false;
       const hasColumn = Object.prototype.hasOwnProperty.call(params, "rightColumn");
       const hasValue = Object.prototype.hasOwnProperty.call(params, "value");
       return (

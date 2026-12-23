@@ -1,4 +1,5 @@
-import { parseFormulaLiteral } from "../../shared/formulaLiteral";
+import { MAX_FORMULA_TERMS, parseFormulaLiteral } from "../../shared/formulaLiteral";
+import { isFormulaOperator } from "../../shared/formulaTerms";
 import { replaceMatchesIsPortable } from "../../shared/find";
 import { isExtractStructFieldMappings } from "../../shared/extractStructFields";
 import { transformViewFilterModel, type FilterModel } from "../../shared/filterModel";
@@ -138,10 +139,40 @@ export function buildParams(
       return { column, dtype, ...(inputFormat ? { inputFormat } : {}) };
     }
     case "formula": {
+      const leftColumn = columnReference("leftColumn");
+      const newColumn = value("newColumn");
+      const termOperators = form.getAll("formulaTermOperator").map(String);
+      if (termOperators.length > 0) {
+        const termModes = form.getAll("formulaTermMode").map(String);
+        const termValues = form.getAll("formulaTermValue").map(String);
+        const termColumns = form.getAll("formulaTermColumn").map(String);
+        if (termOperators.length > MAX_FORMULA_TERMS) {
+          throw new Error(`Formula supports at most ${MAX_FORMULA_TERMS} terms.`);
+        }
+        if (
+          termModes.length !== termOperators.length ||
+          termValues.length !== termOperators.length ||
+          termColumns.length !== termOperators.length
+        ) {
+          throw new Error("Formula terms are incomplete.");
+        }
+        const terms = termOperators.map((operator, index) => {
+          if (!isFormulaOperator(operator)) throw new Error("Choose a supported formula operator.");
+          if (termModes[index] === "column") {
+            const id = termColumns[index] ?? "";
+            if (id === "") throw new Error("Formula requires one finite numeric value or a right column.");
+            return { operator, rightColumn: referenceForId(id, availableColumns) };
+          }
+          if (termModes[index] !== "value") throw new Error("Choose a formula operand type.");
+          return { operator, value: parseFormulaLiteral(termValues[index] ?? "") };
+        });
+        if (terms.length === 1) return { leftColumn, ...terms[0], newColumn };
+        return { leftColumn, newColumn, terms };
+      }
       return {
-        leftColumn: columnReference("leftColumn"),
+        leftColumn,
         operator: value("operator"),
-        newColumn: value("newColumn"),
+        newColumn,
         ...(value("operandMode") === "column"
           ? { rightColumn: columnReference("rightColumn") }
           : { value: parseFormulaLiteral(value("value")) })

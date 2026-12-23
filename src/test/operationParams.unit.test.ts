@@ -797,6 +797,144 @@ describe("buildParams", () => {
     ).toThrow("Formula requires one finite numeric value or a right column.");
   });
 
+  it("builds legacy single-term or chained Formula parameters from ordered term fields", () => {
+    const legacy = buildParams(
+      "formula",
+      form([
+        ["leftColumn", "c:sales"],
+        ["newColumn", "adjusted"],
+        ["formulaTermOperator", "multiply"],
+        ["formulaTermMode", "value"],
+        ["formulaTermValue", "2.5"],
+        ["formulaTermColumn", ""]
+      ]),
+      emptyFilterModel,
+      schema
+    );
+    expect(legacy).toEqual({
+      leftColumn: sales,
+      operator: "multiply",
+      newColumn: "adjusted",
+      value: 2.5
+    });
+    const legacyColumn = buildParams(
+      "formula",
+      form([
+        ["leftColumn", "c:sales"],
+        ["newColumn", "adjusted"],
+        ["formulaTermOperator", "subtract"],
+        ["formulaTermMode", "column"],
+        ["formulaTermValue", ""],
+        ["formulaTermColumn", "c:units"]
+      ]),
+      emptyFilterModel,
+      schema
+    );
+    expect(legacyColumn).toEqual({
+      leftColumn: sales,
+      operator: "subtract",
+      newColumn: "adjusted",
+      rightColumn: units
+    });
+    const chained = buildParams(
+      "formula",
+      form([
+        ["leftColumn", "c:sales"],
+        ["newColumn", "adjusted"],
+        ["formulaTermOperator", "multiply"],
+        ["formulaTermMode", "column"],
+        ["formulaTermValue", ""],
+        ["formulaTermColumn", "c:units"],
+        ["formulaTermOperator", "subtract"],
+        ["formulaTermMode", "value"],
+        ["formulaTermValue", "3"],
+        ["formulaTermColumn", ""],
+        ["formulaTermOperator", "power"],
+        ["formulaTermMode", "value"],
+        ["formulaTermValue", "2"],
+        ["formulaTermColumn", ""]
+      ]),
+      emptyFilterModel,
+      schema
+    );
+    expect(chained).toEqual({
+      leftColumn: sales,
+      newColumn: "adjusted",
+      terms: [
+        { operator: "multiply", rightColumn: units },
+        { operator: "subtract", value: 3 },
+        { operator: "power", value: 2 }
+      ]
+    });
+    expect(isTransformStep({ id: "chain", kind: "formula", params: chained })).toBe(true);
+
+    const chainedForm = (operators: string[]) => {
+      const entries: [string, string][] = [
+        ["leftColumn", "c:sales"],
+        ["newColumn", "adjusted"]
+      ];
+      for (const operator of operators) {
+        entries.push(
+          ["formulaTermOperator", operator],
+          ["formulaTermMode", "value"],
+          ["formulaTermValue", "1"],
+          ["formulaTermColumn", ""]
+        );
+      }
+      return form(entries);
+    };
+    expect(() =>
+      buildParams("formula", chainedForm(Array.from({ length: 9 }, () => "add")), emptyFilterModel, schema)
+    ).toThrow("at most 8 terms");
+    expect(() => buildParams("formula", chainedForm(["log"]), emptyFilterModel, schema)).toThrow(
+      "supported formula operator"
+    );
+    expect(() =>
+      buildParams(
+        "formula",
+        form([
+          ["leftColumn", "c:sales"],
+          ["newColumn", "adjusted"],
+          ["formulaTermOperator", "add"],
+          ["formulaTermMode", "value"],
+          ["formulaTermValue", "1"]
+        ]),
+        emptyFilterModel,
+        schema
+      )
+    ).toThrow("incomplete");
+    expect(() =>
+      buildParams(
+        "formula",
+        form([
+          ["leftColumn", "c:sales"],
+          ["newColumn", "adjusted"],
+          ["formulaTermOperator", "add"],
+          ["formulaTermMode", "column"],
+          ["formulaTermValue", ""],
+          ["formulaTermColumn", ""]
+        ]),
+        emptyFilterModel,
+        schema
+      )
+    ).toThrow("finite numeric value or a right column");
+    expect(() =>
+      buildParams(
+        "formula",
+        form([
+          ["leftColumn", "c:sales"],
+          ["newColumn", "adjusted"],
+          ["formulaTermOperator", "add"],
+          ["formulaTermMode", "other"],
+          ["formulaTermValue", "1"],
+          ["formulaTermColumn", ""]
+        ]),
+        emptyFilterModel,
+        schema
+      )
+    ).toThrow("operand type");
+  });
+
   it("rejects incomplete group aggregations", () => {
     expect(() =>
       buildParams(

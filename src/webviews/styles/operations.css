@@ -606,3 +606,36 @@ button.byExampleRowPickerChoice:hover {
   color: var(--vscode-foreground);
   margin-bottom: 0;
 }
+
+.formulaTermRow {
+  grid-template-columns: minmax(96px, 0.8fr) minmax(112px, 0.9fr) minmax(112px, 1fr) auto;
+  margin-bottom: 0;
+}
+
+.formulaAddRow {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.formulaAddRow small,
+.formulaPreviewRow > span {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--ow-font-size-caption);
+}
+
+.formulaPreviewRow {
+  display: grid;
+  gap: 4px;
+}
+
+.formulaPreview {
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 2px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  padding: 6px 8px;
+}

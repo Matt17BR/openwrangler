@@ -155,11 +155,11 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
   Object.freeze({
     kind: "formula",
     title: "Formula column",
-    description: "Create a numeric column from a column and value or column.",
+    description: "Create a numeric column from 1 to 8 ordered arithmetic terms.",
     group: "Columns / types",
     icon: "symbol-operator",
-    required: Object.freeze(["leftColumn", "operator", "newColumn"]),
-    optional: Object.freeze(["rightColumn", "value"])
+    required: Object.freeze(["leftColumn", "newColumn"]),
+    optional: Object.freeze(["operator", "rightColumn", "value", "terms"])
   }),
   Object.freeze({
     kind: "conditionalColumn",

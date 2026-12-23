@@ -26,7 +26,7 @@ from ..custom_code_scope import (
     execute_custom_code,
 )
 from ..export_target import ExportWriterPath
-from ..operations import formula_scalar_value
+from ..operations import formula_scalar_value, formula_terms
 from ..pivot_longer import (
     PivotLongerContractError,
     checked_pivot_longer_row_count,
@@ -2469,13 +2469,14 @@ class PandasEngine(DataFrameEngine):
             df.isetitem(position, result)
             return df
         if kind == "formula":
-            left = _pandas_dictionary_values(df.iloc[:, self._bound_frame_position(df, params["leftColumn"], kind)])
-            right = (
-                _pandas_dictionary_values(df.iloc[:, self._bound_frame_position(df, params["rightColumn"], kind)])
-                if params.get("rightColumn")
-                else formula_scalar_value(params["value"])
-            )
-            result = _pandas_formula_result(left, right, params["operator"])
+            result = _pandas_dictionary_values(df.iloc[:, self._bound_frame_position(df, params["leftColumn"], kind)])
+            for term in formula_terms(params):
+                right = (
+                    _pandas_dictionary_values(df.iloc[:, self._bound_frame_position(df, term["rightColumn"], kind)])
+                    if "rightColumn" in term
+                    else formula_scalar_value(term["value"])
+                )
+                result = _pandas_formula_result(result, right, term["operator"])
             return _pandas_concat_columns([df, result.rename(params["newColumn"])])
         if kind == "textLength":
             position = self._bound_frame_position(df, params["column"], kind)

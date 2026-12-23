@@ -77,6 +77,7 @@ MULTI_STEP_LINE_LIMITS: dict[str, int] = {
     "active-region-summary": 49,
     "tag-features": 78,
     "reshape-prices": 64,
+    "chained-formula": 126,
 }
 
 

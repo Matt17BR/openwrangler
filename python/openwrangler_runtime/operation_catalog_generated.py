@@ -109,8 +109,8 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         kind="formula",
         title="Formula column",
         group="Columns / types",
-        required=("leftColumn", "operator", "newColumn"),
-        optional=("rightColumn", "value"),
+        required=("leftColumn", "newColumn"),
+        optional=("operator", "rightColumn", "value", "terms"),
     ),
     OperationDefinition(
         kind="conditionalColumn",

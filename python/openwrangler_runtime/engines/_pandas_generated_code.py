@@ -16,7 +16,7 @@ from ..custom_code_scope import (
     custom_code_prelude_lines,
     custom_code_step_lines,
 )
-from ..operations import formula_scalar_value
+from ..operations import formula_scalar_value, formula_terms
 from ..portable_regex import (
     MAX_PORTABLE_REGEX_TEXT_CODE_POINTS,
     MAX_PORTABLE_REGEX_TEXT_UTF8_BYTES,
@@ -1673,12 +1673,65 @@ def _compile_cast_column(
 # Formula
 
 
+def _compile_formula_term_expr(
+    script: GeneratedScript,
+    term: Mapping[str, Any],
+    *,
+    positional: bool,
+) -> str:
+    right_ref = term.get("rightColumn")
+    if right_ref is not None:
+        right_raw = _ref_raw_type(right_ref)
+        right_expr = _series_expr(right_ref, "formula", positional=positional)
+        if _is_arrow_dict_raw(right_raw) or positional:
+            _add_decode_dictionary_helper(script)
+            right_expr = f"decode_dictionary({right_expr})"
+        return right_expr
+    return repr(formula_scalar_value(term["value"]))
+
+
+def _compile_formula_chain(
+    script: GeneratedScript,
+    params: Mapping[str, Any],
+    *,
+    positional: bool,
+) -> list[str]:
+    target = str(params["newColumn"])
+    prefix_lines, name_expr = _long_output_guard(target, positional=positional)
+    left_ref = params["leftColumn"]
+    left_raw = _ref_raw_type(left_ref)
+    left_expr = _series_expr(left_ref, "formula", positional=positional)
+    if _is_arrow_dict_raw(left_raw) or positional:
+        _add_decode_dictionary_helper(script)
+        left_expr = f"decode_dictionary({left_expr})"
+    terms = formula_terms(params)
+    if any(str(term["operator"]) == "modulo" for term in terms):
+        _add_modulo_helper(script)
+    if any(str(term["operator"]) != "modulo" for term in terms):
+        _add_formula_result_helper(script)
+    if positional:
+        script.add_import("import pandas as pd")
+    lines = [*prefix_lines, f"formula_value = {left_expr}"]
+    for term in terms:
+        operator = str(term["operator"])
+        right_expr = _compile_formula_term_expr(script, term, positional=positional)
+        if operator == "modulo":
+            lines.append(f"formula_value = modulo_values(formula_value, {right_expr})")
+        else:
+            lines.append(f"formula_value = formula_result(formula_value, {right_expr}, {operator!r})")
+    lines.append(_assign_new_column(target, "formula_value", positional=positional, name_expr=name_expr))
+    return lines
+
+
 def _compile_formula(
     script: GeneratedScript,
     params: Mapping[str, Any],
     *,
     positional: bool,
 ) -> list[str]:
+    if "terms" in params:
+        return _compile_formula_chain(script, params, positional=positional)
+
     left_ref = params["leftColumn"]
     right_ref = params.get("rightColumn")
     operator = str(params["operator"])

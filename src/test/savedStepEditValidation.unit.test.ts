@@ -361,6 +361,15 @@ describe("savedStepEditError", () => {
       step("formula", { leftColumn: value, rightColumn: missing, operator: "add", newColumn: "total" }),
       "right formula column"
     ],
+    [
+      "formula chained operands",
+      step("formula", {
+        leftColumn: value,
+        newColumn: "total",
+        terms: [{ operator: "add", rightColumn: missing }]
+      }),
+      "formula term 1 right column"
+    ],
     ["fill targets", step("fillMissingValues", { column: missing, replacement: { kind: "median" } }), "fill target"],
     [
       "fill fallbacks",
@@ -575,6 +584,36 @@ describe("savedStepEditError", () => {
         schema
       )
     ).toBeUndefined();
+    const chain = step("formula", {
+      leftColumn: value,
+      newColumn: "combined",
+      terms: [
+        { operator: "add", rightColumn: value },
+        { operator: "multiply", value: 2 },
+        { operator: "subtract", rightColumn: otherValue }
+      ]
+    });
+    expect(savedStepEditError(chain, schema)).toBeUndefined();
+    expect(
+      remapStepColumnReferences(
+        chain,
+        new Map([
+          [value.id, { id: otherValue.id, name: value.name }],
+          [otherValue.id, { id: value.id, name: otherValue.name }]
+        ])
+      )
+    ).toEqual({
+      ...chain,
+      params: {
+        ...chain.params,
+        leftColumn: { ...value, id: otherValue.id },
+        terms: [
+          { operator: "add", rightColumn: { ...value, id: otherValue.id } },
+          { operator: "multiply", value: 2 },
+          { operator: "subtract", rightColumn: { ...otherValue, id: value.id } }
+        ]
+      }
+    });
   });
 
   it.each([
@@ -588,6 +627,19 @@ describe("savedStepEditError", () => {
       "formula right operand",
       step("formula", { leftColumn: value, rightColumn: text, operator: "add", newColumn: "total" }),
       "right formula column",
+      "formula inputs must be numeric"
+    ],
+    [
+      "formula chained operand",
+      step("formula", {
+        leftColumn: value,
+        newColumn: "total",
+        terms: [
+          { operator: "add", value: 1 },
+          { operator: "subtract", rightColumn: text }
+        ]
+      }),
+      "formula term 2 right column",
       "formula inputs must be numeric"
     ],
     ["text length", step("textLength", { column: value, newColumn: "length" }), "input column", "string column"],

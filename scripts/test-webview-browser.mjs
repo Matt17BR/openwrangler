@@ -307,6 +307,29 @@ function renderHarnessHtml(themeName, scenario) {
     }
     function generatedPromotionCode(step) {
       const newline = String.fromCharCode(10);
+      if (step.kind === "formula") {
+        const symbols = { add: "+", subtract: "-", multiply: "*", divide: "/", modulo: "%", power: "**" };
+        const terms = step.params.terms || [{
+          operator: step.params.operator,
+          ...(step.params.rightColumn ? { rightColumn: step.params.rightColumn } : { value: step.params.value })
+        }];
+        let expression = "pl.col(" + JSON.stringify(step.params.leftColumn.name) + ")";
+        for (const term of terms) {
+          const right = term.rightColumn
+            ? "pl.col(" + JSON.stringify(term.rightColumn.name) + ")"
+            : "pl.lit(" + JSON.stringify(term.value) + ")";
+          expression = "(" + expression + " " + symbols[term.operator] + " " + right + ")";
+        }
+        return [
+          "def clean_data(df):",
+          "    import polars as pl",
+          "",
+          "    # Formula column",
+          "    df = df.with_columns(" + expression + ".alias(" + JSON.stringify(step.params.newColumn) + "))",
+          "",
+          "    return df"
+        ].join(newline);
+      }
       if (step.kind === "selectColumns") {
         const names = step.params.columns.map((column) => JSON.stringify(column.name)).join(", ");
         return [
@@ -422,7 +445,10 @@ function renderHarnessHtml(themeName, scenario) {
         } else if (
           req.kind === "previewStep" &&
           req.step &&
-          (req.step.kind === "filterRows" || req.step.kind === "sortRows" || req.step.kind === "selectColumns")
+          (req.step.kind === "filterRows" ||
+            req.step.kind === "sortRows" ||
+            req.step.kind === "selectColumns" ||
+            req.step.kind === "formula")
         ) {
           pendingPromotionStep = req.step;
           pendingPromotionCode = generatedPromotionCode(req.step);
@@ -1289,6 +1315,70 @@ try {
     await page.close();
     console.log(
       "PASS browser column layout: sticky pinned columns during horizontal scroll, keyboard reorder, commit selectColumns step, axe"
+    );
+  }
+  // 6. Chained Formula Builder: ordered terms, live preview, keyboard controls, and axe
+  {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => {
+      throw new Error(`Uncaught page error in chained formula authoring: ${error.message}`);
+    });
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.goto(`${baseUrl}/harness?theme=dark&scenario=default`, { waitUntil: "networkidle" });
+    await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+    await page.getByRole("button", { name: "Add step" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Search operations" }).fill("Formula");
+    await dialog.getByRole("button", { name: /Formula column/ }).click();
+    const preview = dialog.getByLabel("Formula preview");
+    assert.equal(await dialog.getByLabel("Left column").inputValue(), "c:1");
+    assert.equal(await dialog.getByLabel("Operator").inputValue(), "add");
+    await dialog.getByLabel("Operator").selectOption("multiply");
+    await dialog.getByLabel("Numeric value").fill("2");
+    await dialog.getByLabel("New column").fill("projected_sales");
+    assert.equal(await preview.textContent(), "projected_sales = (sales * 2)");
+    await dialog.getByRole("button", { name: "Add term" }).click();
+    await dialog.getByLabel("Operator 2").selectOption("subtract");
+    await dialog.getByLabel("Right operand 2").selectOption("column");
+    await dialog.getByLabel("Right column 2").selectOption("c:1");
+    assert.equal(await preview.textContent(), "projected_sales = ((sales * 2) - sales)");
+    await runAxeAudit(page, "chained formula builder (dark, 1280x760)");
+    const moveUp = dialog.getByRole("button", { name: "Move formula term 2 up" });
+    await moveUp.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await preview.textContent(), "projected_sales = ((sales - sales) * 2)");
+    await dialog.getByRole("button", { name: "Move formula term 1 down" }).click();
+    assert.equal(await preview.textContent(), "projected_sales = ((sales * 2) - sales)");
+    await dialog.getByRole("button", { name: "Preview changes" }).click();
+    await page.waitForFunction(() =>
+      window.__OW_POSTED__.some(
+        (message) => message.request?.kind === "previewStep" && message.request.step?.kind === "formula"
+      )
+    );
+    const formulaRequest = await page.evaluate(
+      () =>
+        window.__OW_POSTED__
+          .filter((message) => message.request?.kind === "previewStep" && message.request.step?.kind === "formula")
+          .at(-1).request
+    );
+    assert.equal(formulaRequest.step.params.operator, undefined);
+    assert.equal(formulaRequest.step.params.rightColumn, undefined);
+    assert.equal(formulaRequest.step.params.value, undefined);
+    assert.deepEqual(formulaRequest.step.params.leftColumn, { id: "c:1", name: "sales" });
+    assert.equal(formulaRequest.step.params.newColumn, "projected_sales");
+    assert.deepEqual(formulaRequest.step.params.terms, [
+      { operator: "multiply", value: 2 },
+      { operator: "subtract", rightColumn: { id: "c:1", name: "sales" } }
+    ]);
+    await page.waitForFunction(() => window.__OW_STEP_RESPONSES__.some((response) => response.kind === "stepPreview"));
+    const formulaResponse = await page.evaluate(() =>
+      window.__OW_STEP_RESPONSES__.filter((response) => response.kind === "stepPreview").at(-1)
+    );
+    assert.match(formulaResponse.code, /\(\(pl\.col\("sales"\) \* pl\.lit\(2\)\) - pl\.col\("sales"\)\)/);
+    await page.close();
+    console.log(
+      "PASS browser chained formula: ordered terms, live preview, keyboard move controls, exact wire shape, axe"
     );
   }
 } finally {

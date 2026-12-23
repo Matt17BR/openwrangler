@@ -144,6 +144,34 @@ describe("R kernel transform binding", () => {
     }
   });
 
+  it("retains chained Formula terms and exact literals through binding and public plan copies", () => {
+    const step: FormulaTransformStep = {
+      id: "chain",
+      kind: "formula",
+      params: {
+        leftColumn: reference(0),
+        newColumn: "result",
+        terms: [
+          { operator: "subtract", value: "1152921504606846976" },
+          { operator: "multiply", rightColumn: reference(1) },
+          { operator: "divide", value: 2 }
+        ]
+      }
+    };
+    const bound = rTransformStep(step, schema);
+    expect(bound).toEqual(step);
+    expect(copyRTransformStep(step)).toEqual(step);
+    expect(copyRetainedStep(step)).toEqual(step);
+    expect(JSON.parse(JSON.stringify(copyRetainedStep(step))).params.terms[0].value).toBe("1152921504606846976");
+    expect(Object.isFrozen(bound.params)).toBe(true);
+    if (bound.kind !== "formula" || !("terms" in bound.params) || bound.params.terms === undefined) {
+      throw new Error("wrong Formula shape");
+    }
+    expect(bound.params.terms).not.toBe(step.params.terms);
+    expect(Object.isFrozen(bound.params.terms)).toBe(true);
+    expect(Object.isFrozen(bound.params.terms[0])).toBe(true);
+  });
+
   it("binds viewing-independent sort and filter steps to frozen stable identities", () => {
     const sort: SortRowsTransformStep = {
       id: "sort",
