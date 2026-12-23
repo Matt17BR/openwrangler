@@ -16,6 +16,7 @@ from ..custom_code_scope import (
     custom_code_prelude_lines,
     custom_code_step_lines,
 )
+from ..expression_ir import expression_node_type
 from ..operations import formula_scalar_value, formula_terms
 from ..portable_regex import (
     MAX_PORTABLE_REGEX_TEXT_CODE_POINTS,
@@ -68,6 +69,7 @@ _PANDAS_SUPPORTED_OPERATIONS = frozenset(
         "sortRows",
         "filterRows",
         "conditionalColumn",
+        "expression",
         "dropMissingRows",
         "fillMissingValues",
         "dropDuplicates",
@@ -765,6 +767,9 @@ def _compile_pandas_step(
 
     if kind == "conditionalColumn":
         return _compile_conditional_column(script, params, index, positional=positional)
+
+    if kind == "expression":
+        return _compile_expression(script, params, positional=positional)
 
     if kind == "fillMissingValues":
         return _compile_fill_missing(script, params, index, positional=positional)
@@ -1867,6 +1872,281 @@ def _compile_formula(
             name_expr=name_expr,
         ),
     ]
+
+
+def _add_pandas_expression_helper(script: GeneratedScript, name: str) -> None:
+    if name == "expression_numeric":
+        script.add_import("import numpy as np")
+        script.add_import("import pandas as pd")
+        script.add_helper(
+            name,
+            [
+                "def expression_numeric(values):",
+                '    """Convert a column to finite floating-point values with missing inputs as NaN."""',
+                '    result = pd.to_numeric(values, errors="coerce").astype("float64")',
+                "    return result.where(np.isfinite(result))",
+            ],
+        )
+    elif name == "expression_arithmetic":
+        script.add_import("import numpy as np")
+        script.add_helper(
+            name,
+            [
+                "def expression_arithmetic(left, right, operator):",
+                '    """Evaluate numeric arithmetic with missing or non-finite results as NaN."""',
+                '    with np.errstate(all="ignore"):',
+                '        if operator == "add":',
+                "            result = left + right",
+                '        elif operator == "subtract":',
+                "            result = left - right",
+                '        elif operator == "multiply":',
+                "            result = left * right",
+                '        elif operator == "divide":',
+                "            result = left / right.replace(0.0, np.nan)",
+                '        elif operator == "modulo":',
+                "            divisor = right.replace(0.0, np.nan)",
+                "            result = left - divisor * np.floor(left / divisor)",
+                "        else:",
+                "            result = left**right",
+                '    result = result.astype("float64")',
+                "    return result.where(np.isfinite(result))",
+            ],
+        )
+    elif name == "expression_log":
+        script.add_import("import numpy as np")
+        script.add_helper(
+            name,
+            [
+                "def expression_log(values):",
+                '    """Take natural logarithms, returning NaN for non-positive or invalid inputs."""',
+                '    with np.errstate(all="ignore"):',
+                "        result = np.log(values.where(values > 0))",
+                '    return pd.Series(result, index=values.index, dtype="float64").where(np.isfinite(result))',
+            ],
+        )
+    elif name == "expression_sqrt":
+        script.add_import("import numpy as np")
+        script.add_helper(
+            name,
+            [
+                "def expression_sqrt(values):",
+                '    """Take square roots, returning NaN for negative or invalid inputs."""',
+                '    with np.errstate(all="ignore"):',
+                "        result = np.sqrt(values.where(values >= 0))",
+                '    return pd.Series(result, index=values.index, dtype="float64").where(np.isfinite(result))',
+            ],
+        )
+    elif name == "expression_coalesce":
+        script.add_import("import pandas as pd")
+        script.add_helper(
+            name,
+            [
+                "def expression_coalesce(values, index, dtype):",
+                '    """Choose the first present value from each typed expression result."""',
+                "    result = pd.Series(values[0], index=index, dtype=dtype)",
+                "    for value in values[1:]:",
+                "        result = result.fillna(pd.Series(value, index=index, dtype=dtype))",
+                "    return result.astype(dtype)",
+            ],
+        )
+    elif name == "expression_logic":
+        script.add_import("import pandas as pd")
+        script.add_helper(
+            name,
+            [
+                "def expression_logic(operands, operator, index):",
+                '    """Combine Boolean expressions, treating missing conditions as false."""',
+                (
+                    '    values = [pd.Series(value, index=index, dtype="boolean").fillna(False).astype(bool) '
+                    "for value in operands]"
+                ),
+                '    result = ~values[0] if operator == "not" else values[0]',
+                '    if operator != "not":',
+                "        for value in values[1:]:",
+                '            result = result & value if operator == "and" else result | value',
+                '    return pd.Series(result, index=index, dtype="boolean")',
+            ],
+        )
+    elif name == "expression_case":
+        script.add_import("import pandas as pd")
+        script.add_helper(
+            name,
+            [
+                "def expression_case(branches, otherwise, index, dtype):",
+                '    """Evaluate CASE WHEN branches in order, treating missing conditions as false."""',
+                "    result = pd.Series(otherwise, index=index, dtype=dtype)",
+                "    for condition, value in reversed(branches):",
+                ('        condition = pd.Series(condition, index=index, dtype="boolean").fillna(False).astype(bool)'),
+                "        result = result.where(~condition, pd.Series(value, index=index, dtype=dtype))",
+                "    return result.astype(dtype)",
+            ],
+        )
+
+
+def _pandas_expression_dtype(value_type: str) -> str:
+    return {"number": "float64", "float": "float64", "string": "string", "boolean": "boolean"}[value_type]
+
+
+def _compile_expression(
+    script: GeneratedScript,
+    params: Mapping[str, Any],
+    *,
+    positional: bool,
+) -> list[str]:
+    script.add_import("import pandas as pd")
+    target = str(params["newColumn"])
+    result_type = str(params["resultType"])
+    value_type = {"float": "number", "string": "string", "boolean": "boolean"}[result_type]
+    lines: list[str] = []
+    counter = 0
+
+    def compile_node(node: Mapping[str, Any], expected: str) -> str:
+        nonlocal counter
+        variable = f"expression_value_{counter}"
+        counter += 1
+        kind = node["kind"]
+        node_type = expression_node_type(node)
+        if kind == "literal":
+            dtype = _pandas_expression_dtype(expected if node_type == "null" else node_type)
+            value = node["value"]
+            if value is None:
+                literal = 'float("nan")' if dtype == "float64" else "pd.NA"
+                lines.append(f"{variable} = pd.Series({literal}, index=df.index, dtype={dtype!r})")
+            elif dtype == "float64":
+                lines.append(f"{variable} = pd.Series({float(value)!r}, index=df.index, dtype={dtype!r})")
+            else:
+                lines.append(f"{variable} = pd.Series({value!r}, index=df.index, dtype={dtype!r})")
+            return variable
+        if kind == "column":
+            reference = node["column"]
+            raw = _series_expr(reference, "expression", positional=positional)
+            column_type = str(node["columnType"])
+            if positional:
+                _add_semantic_type_helper(script)
+                lines.append(f"if column_semantic_type({raw}) != {column_type!r}:")
+                lines.append("    raise ValueError('Expression input type no longer matches its declared type.')")
+            if node_type == "number":
+                _add_pandas_expression_helper(script, "expression_numeric")
+                lines.append(f"{variable} = expression_numeric({raw})")
+            elif node_type == "string":
+                text_expr = _string_series_expr(script, reference, "expression", positional=positional)
+                lines.append(f"{variable} = {text_expr}")
+            else:
+                lines.append(f"{variable} = ({raw}).astype('boolean')")
+            return variable
+        if kind == "condition":
+            reference = node["column"]
+            column_type = str(node["columnType"])
+            raw_type = _ref_raw_type(reference)
+            _, tz = _ref_family(reference)
+            raw = _series_expr(reference, "expression", positional=positional)
+            if positional:
+                _add_semantic_type_helper(script)
+                lines.append(f"if column_semantic_type({raw}) != {column_type!r}:")
+                lines.append("    raise ValueError('Expression input type no longer matches its declared type.')")
+            series_variable = f"expression_series_{counter}"
+            if _is_exotic_raw(raw_type) or positional:
+                _add_scalar_values_helper(script)
+                lines.append(f"{series_variable} = scalar_values({raw})")
+            else:
+                lines.append(f"{series_variable} = {raw}")
+            spec = _predicate_spec(node["predicate"], column_type)
+            duration_keys_var = None
+            if column_type == "duration" and spec.get("coerce") and spec.get("values"):
+                _add_duration_keys_helper(script)
+                duration_keys_var = f"duration_key_{counter}"
+                lines.append(f"{duration_keys_var} = duration_keys({series_variable}, {_NUMPY_DURATION_SECONDS!r})")
+            condition_expression = _compile_condition_expr(
+                script,
+                series_variable,
+                spec,
+                column_type,
+                raw_type,
+                tz,
+                duration_keys_var,
+            )
+            lines.append(
+                f"{variable} = pd.Series(({condition_expression}).fillna(False), index=df.index, dtype='boolean')"
+            )
+            return variable
+        if kind == "binary":
+            left = compile_node(node["left"], "number")
+            right = compile_node(node["right"], "number")
+            _add_pandas_expression_helper(script, "expression_arithmetic")
+            lines.append(f"{variable} = expression_arithmetic({left}, {right}, {str(node['operator'])!r})")
+            return variable
+        if kind == "call":
+            function = str(node["function"])
+            arguments = node["arguments"]
+            if function in {"abs", "round", "clip", "log", "sqrt"}:
+                value = compile_node(arguments[0], "number")
+                if function in {"abs", "round", "clip"}:
+                    if function == "abs":
+                        lines.append(f"{variable} = ({value}).abs()")
+                    elif function == "round":
+                        digits = int(arguments[1]["value"]) if len(arguments) == 2 else 0
+                        lines.append(f"{variable} = ({value}).round({digits})")
+                    else:
+                        minimum = float(arguments[1]["value"])
+                        maximum = float(arguments[2]["value"])
+                        lines.append(f"{variable} = ({value}).clip({minimum!r}, {maximum!r})")
+                else:
+                    helper = "expression_log" if function == "log" else "expression_sqrt"
+                    _add_pandas_expression_helper(script, helper)
+                    lines.append(f"{variable} = {helper}({value})")
+                return variable
+            if function == "coalesce":
+                values = [compile_node(argument, expected) for argument in arguments]
+                _add_pandas_expression_helper(script, "expression_coalesce")
+                dtype = _pandas_expression_dtype(node_type)
+                lines.append(f"{variable} = expression_coalesce([{', '.join(values)}], df.index, {dtype!r})")
+                return variable
+            if function in {"lower", "upper", "trim"}:
+                value = compile_node(arguments[0], "string")
+                if function == "lower":
+                    lines.append(f"{variable} = ({value}).str.lower()")
+                elif function == "upper":
+                    lines.append(f"{variable} = ({value}).str.upper()")
+                else:
+                    lines.append(f'{variable} = ({value}).str.strip(" \\t\\n\\r\\v\\f")')
+                return variable
+            if function == "length":
+                value = compile_node(arguments[0], "string")
+                lines.append(f"{variable} = pd.to_numeric(({value}).str.len(), errors='coerce').astype('float64')")
+                return variable
+            if function == "concat":
+                values = [compile_node(argument, "string") for argument in arguments]
+                combined = f"({values[0]}"
+                for value in values[1:]:
+                    combined += f" + {value}"
+                combined += ")"
+                lines.append(f"{variable} = {combined}.astype('string')")
+                return variable
+            raise ValueError(f"Unsupported expression function: {function}")
+        if kind == "logic":
+            operands = [compile_node(operand, "boolean") for operand in node["operands"]]
+            _add_pandas_expression_helper(script, "expression_logic")
+            lines.append(f"{variable} = expression_logic([{', '.join(operands)}], {str(node['operator'])!r}, df.index)")
+            return variable
+        if kind == "case":
+            pairs: list[tuple[str, str]] = []
+            for branch in node["branches"]:
+                condition = compile_node(branch["when"], "boolean")
+                value = compile_node(branch["then"], expected)
+                pairs.append((condition, value))
+            otherwise = compile_node(node["otherwise"], expected)
+            _add_pandas_expression_helper(script, "expression_case")
+            dtype = _pandas_expression_dtype(expected)
+            compiled_pairs = ", ".join(f"({condition}, {value})" for condition, value in pairs)
+            lines.append(f"{variable} = expression_case([{compiled_pairs}], {otherwise}, df.index, {dtype!r})")
+            return variable
+        raise ValueError(f"Unsupported expression node: {kind}")
+
+    result_variable = compile_node(params["expression"], value_type)
+    prefix_lines, name_expr = _long_output_guard(target, positional=positional)
+    lines.extend(prefix_lines)
+    lines.append(_assign_new_column(target, result_variable, positional=positional, name_expr=name_expr))
+    return lines
 
 
 # Text Operations

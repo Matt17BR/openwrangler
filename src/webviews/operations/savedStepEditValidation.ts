@@ -1,4 +1,5 @@
 import { formulaOperandReferences } from "../../shared/formulaTerms";
+import { expressionNodeContainsLineBreak, expressionParamsError } from "../../shared/expressionAst";
 import type { ColumnSchema, ColumnType, TransformStep } from "../../shared/protocol";
 import {
   byExampleProgramReferences,
@@ -139,6 +140,17 @@ function savedOperationTypeError(
         )
       )
         return "This form cannot preserve the saved condition operand exactly. Recreate the condition with text or Boolean comparison values.";
+      return undefined;
+    }
+    case "expression": {
+      const error = expressionParamsError(step.params);
+      if (error) return `This saved expression is not valid: ${error}`;
+      if (step.params.newColumn.toLowerCase().startsWith("__open_wrangler_internal_row_id_")) {
+        return "This saved expression uses Open Wrangler's reserved private row-identity prefix as an output name.";
+      }
+      if (/[\r\n]/u.test(step.params.newColumn) || expressionNodeContainsLineBreak(step.params.expression)) {
+        return "This form cannot preserve line breaks in the saved expression name or values.";
+      }
       return undefined;
     }
     case "explodeList":

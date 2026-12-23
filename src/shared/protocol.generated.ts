@@ -80,6 +80,7 @@ export type TransformStep =
   | CastColumnTransformStep
   | FormulaTransformStep
   | ConditionalColumnTransformStep
+  | ExpressionTransformStep
   | TextLengthTransformStep
   | OneHotEncodeTransformStep
   | MultiLabelBinarizeTransformStep
@@ -129,6 +130,7 @@ export type OperationKind =
   | "castColumn"
   | "formula"
   | "conditionalColumn"
+  | "expression"
   | "textLength"
   | "oneHotEncode"
   | "multiLabelBinarize"
@@ -351,6 +353,19 @@ export type ConditionalColumnParams = {
   falseValue: string | boolean | null;
   missingValue: string | boolean | null;
 };
+export type ExpressionTransformStep = TransformStepTemplate & {
+  kind: "expression";
+  params: ExpressionParams;
+  [k: string]: unknown;
+};
+export type ExpressionNode =
+  | ExpressionColumnNode
+  | ExpressionLiteralNode
+  | ExpressionBinaryNode
+  | ExpressionCallNode
+  | ExpressionConditionNode
+  | ExpressionLogicNode
+  | ExpressionCaseNode;
 export type TextLengthTransformStep = TransformStepTemplate & {
   kind: "textLength";
   params: ColumnOutputParams;
@@ -1090,6 +1105,245 @@ export interface CastColumnParams {
    * Exact text date layout for a datetime target. Invalid or unrepresentable dates become missing; valid dates become midnight.
    */
   inputFormat?: "DD/MM/YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD";
+}
+export interface ExpressionParams {
+  newColumn: string;
+  resultType: "float" | "string" | "boolean";
+  expression: ExpressionNode;
+}
+export interface ExpressionColumnNode {
+  kind: "column";
+  column: ColumnReference;
+  columnType: ColumnType;
+}
+export interface ExpressionLiteralNode {
+  kind: "literal";
+  value: string | boolean | null | number;
+}
+export interface ExpressionBinaryNode {
+  kind: "binary";
+  operator: FormulaOperator;
+  left: ExpressionNode;
+  right: ExpressionNode;
+}
+export interface ExpressionCallNode {
+  kind: "call";
+  function: "abs" | "round" | "clip" | "log" | "sqrt" | "coalesce" | "lower" | "upper" | "trim" | "length" | "concat";
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  arguments:
+    | [ExpressionNode]
+    | [ExpressionNode, ExpressionNode]
+    | [ExpressionNode, ExpressionNode, ExpressionNode]
+    | [ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode]
+    | [ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode]
+    | [ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode]
+    | [ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode]
+    | [
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode
+      ];
+}
+export interface ExpressionConditionNode {
+  kind: "condition";
+  column: ColumnReference;
+  columnType: ColumnType;
+  predicate: PredicateFilter;
+}
+export interface ExpressionLogicNode {
+  kind: "logic";
+  operator: "and" | "or" | "not";
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  operands:
+    | [ExpressionNode]
+    | [ExpressionNode, ExpressionNode]
+    | [ExpressionNode, ExpressionNode, ExpressionNode]
+    | [ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode]
+    | [ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode]
+    | [ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode]
+    | [ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode, ExpressionNode]
+    | [
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode,
+        ExpressionNode
+      ];
+}
+export interface ExpressionCaseNode {
+  kind: "case";
+  /**
+   * @minItems 1
+   * @maxItems 16
+   */
+  branches:
+    | [ExpressionCaseBranch]
+    | [ExpressionCaseBranch, ExpressionCaseBranch]
+    | [ExpressionCaseBranch, ExpressionCaseBranch, ExpressionCaseBranch]
+    | [ExpressionCaseBranch, ExpressionCaseBranch, ExpressionCaseBranch, ExpressionCaseBranch]
+    | [ExpressionCaseBranch, ExpressionCaseBranch, ExpressionCaseBranch, ExpressionCaseBranch, ExpressionCaseBranch]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ]
+    | [
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch,
+        ExpressionCaseBranch
+      ];
+  otherwise: ExpressionNode;
+}
+export interface ExpressionCaseBranch {
+  when: ExpressionNode;
+  then: ExpressionNode;
 }
 export interface ColumnOutputParams {
   column: ColumnReference;

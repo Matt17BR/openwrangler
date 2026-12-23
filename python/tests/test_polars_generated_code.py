@@ -44,6 +44,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "castColumn": 12,
     "formula": 12,
     "conditionalColumn": 12,
+    "expression": 75,
     "textLength": 12,
     "oneHotEncode": 63,
     "multiLabelBinarize": 56,

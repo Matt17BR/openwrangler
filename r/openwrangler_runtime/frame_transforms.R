@@ -311,6 +311,259 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result
     }
 
+    expression_finite_values <- function(values) {
+      values <- suppressWarnings(as.double(values))
+      values[!is.finite(values)] <- NA_real_
+      values
+    }
+
+    expression_coalesce <- function(values) {
+      result <- values[[1L]]
+      if (length(values) > 1L) {
+        for (index in seq.int(2L, length(values))) {
+          missing <- is.na(result)
+          if (any(missing)) result[missing] <- values[[index]][missing]
+        }
+      }
+      result
+    }
+
+    expression_concat <- function(values) {
+      missing <- Reduce(`|`, lapply(values, is.na))
+      result <- do.call(paste0, values)
+      result[missing] <- NA_character_
+      unname(result)
+    }
+
+    expression_value_column <- function(descriptor, node, expected, label) {
+      resolved <- resolve_column_reference(node$column, descriptor, paste0(label, ".column"))
+      column <- descriptor$schema[[resolved$position]]
+      if (is_private_column_name(column$name)) {
+        abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+      }
+      if (!identical(column$type, node$columnType)) {
+        abort("invalid-view-query", sprintf("%s column type no longer matches the captured schema", label))
+      }
+      mapped <- switch(
+        column$type,
+        integer = "number",
+        float = "number",
+        decimal = "number",
+        string = "string",
+        boolean = "boolean",
+        NULL
+      )
+      if (is.null(mapped) || !identical(mapped, expected)) {
+        abort("invalid-view-query", sprintf("%s does not match the expected expression type", label))
+      }
+      list(position = resolved$position, column = column)
+    }
+
+    expression_values_at <- function(source, descriptor, node, expected, label = "expression") {
+      row_count <- nrow(source)
+      kind <- node$kind
+      if (identical(kind, "literal")) {
+        value <- node$value
+        if (is.null(value)) {
+          return(switch(expected, number = rep.int(NA_real_, row_count), string = rep.int(NA_character_, row_count), boolean = rep.int(NA, row_count)))
+        }
+        return(switch(
+          expected,
+          number = rep.int(as.double(value), row_count),
+          string = rep.int(as.character(value), row_count),
+          boolean = rep.int(as.logical(value), row_count)
+        ))
+      }
+      if (identical(kind, "column")) {
+        resolved <- expression_value_column(descriptor, node, expected, label)
+        values <- source[[resolved$position]]
+        return(switch(
+          expected,
+          number = expression_finite_values(values),
+          string = as.character(values),
+          boolean = as.logical(values)
+        ))
+      }
+      if (identical(kind, "condition")) {
+        filter <- resolve_view_query(list(
+          filters = list(list(
+            column = node$column,
+            type = node$columnType,
+            predicates = list(node$predicate)
+          )),
+          sorts = list()
+        ), descriptor)$filters[[1L]]
+        column <- descriptor$schema[[filter$position]]
+        if (is_private_column_name(column$name)) {
+          abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+        }
+        return(as.logical(predicate_mask(source[[filter$position]], column, filter$predicates[[1L]])))
+      }
+      if (identical(kind, "binary")) {
+        left <- expression_values_at(source, descriptor, node$left, "number", paste0(label, ".left"))
+        right <- expression_values_at(source, descriptor, node$right, "number", paste0(label, ".right"))
+        result <- suppressWarnings(switch(
+          node$operator,
+          add = left + right,
+          subtract = left - right,
+          multiply = left * right,
+          divide = left / right,
+          modulo = left - right * floor(left / right),
+          power = left^right
+        ))
+        return(expression_finite_values(result))
+      }
+      if (identical(kind, "call")) {
+        function_name <- node[["function"]]
+        arguments <- node$arguments
+        if (function_name %in% c("abs", "round", "clip", "log", "sqrt")) {
+          value <- expression_values_at(source, descriptor, arguments[[1L]], "number", paste0(label, ".arguments[1]"))
+          if (identical(function_name, "abs")) return(expression_finite_values(abs(value)))
+          if (identical(function_name, "round")) {
+            digits <- as.integer(arguments[[2L]]$value)
+            return(expression_finite_values(round(value, digits)))
+          }
+          if (identical(function_name, "clip")) {
+            minimum <- as.double(arguments[[2L]]$value)
+            maximum <- as.double(arguments[[3L]]$value)
+            return(expression_finite_values(pmin(pmax(value, minimum), maximum)))
+          }
+          if (identical(function_name, "log")) {
+            return(expression_finite_values(suppressWarnings(log(value))))
+          }
+          return(expression_finite_values(suppressWarnings(sqrt(value))))
+        }
+        if (identical(function_name, "coalesce")) {
+          values <- lapply(seq_along(arguments), function(index) {
+            expression_values_at(source, descriptor, arguments[[index]], expected, sprintf("%s.arguments[%d]", label, index))
+          })
+          result <- expression_coalesce(values)
+          if (identical(expected, "number")) return(expression_finite_values(result))
+          return(result)
+        }
+        if (function_name %in% c("lower", "upper", "trim")) {
+          value <- expression_values_at(source, descriptor, arguments[[1L]], "string", paste0(label, ".arguments[1]"))
+          value <- as.character(value)
+          if (identical(function_name, "lower")) return(tolower(value))
+          if (identical(function_name, "upper")) return(toupper(value))
+          return(trimws(value, whitespace = "[ \t\r\n\x0b\x0c]"))
+        }
+        if (identical(function_name, "length")) {
+          value <- expression_values_at(source, descriptor, arguments[[1L]], "string", paste0(label, ".arguments[1]"))
+          return(expression_finite_values(nchar(as.character(value), type = "chars", allowNA = FALSE, keepNA = TRUE)))
+        }
+        if (identical(function_name, "concat")) {
+          values <- lapply(seq_along(arguments), function(index) {
+            expression_values_at(source, descriptor, arguments[[index]], "string", sprintf("%s.arguments[%d]", label, index))
+          })
+          return(expression_concat(values))
+        }
+        abort("invalid-view-query", sprintf("%s uses an unsupported function", label))
+      }
+      if (identical(kind, "logic")) {
+        operands <- lapply(seq_along(node$operands), function(index) {
+          values <- as.logical(expression_values_at(
+            source,
+            descriptor,
+            node$operands[[index]],
+            "boolean",
+            sprintf("%s.operands[%d]", label, index)
+          ))
+          values[is.na(values)] <- FALSE
+          values
+        })
+        if (identical(node$operator, "not")) return(!operands[[1L]])
+        result <- operands[[1L]]
+        for (index in seq.int(2L, length(operands))) {
+          result <- if (identical(node$operator, "and")) result & operands[[index]] else result | operands[[index]]
+        }
+        return(result)
+      }
+      if (identical(kind, "case")) {
+        result <- expression_values_at(source, descriptor, node$otherwise, expected, paste0(label, ".otherwise"))
+        if (length(node$branches) > 0L) {
+          for (index in rev(seq_along(node$branches))) {
+            branch <- node$branches[[index]]
+            branch_label <- sprintf("%s.branches[%d]", label, index)
+            condition <- as.logical(expression_values_at(
+              source,
+              descriptor,
+              branch$when,
+              "boolean",
+              paste0(branch_label, ".when")
+            ))
+            condition[is.na(condition)] <- FALSE
+            value <- expression_values_at(source, descriptor, branch$then, expected, paste0(branch_label, ".then"))
+            if (any(condition)) result[condition] <- value[condition]
+          }
+        }
+        return(result)
+      }
+      abort("invalid-view-query", sprintf("%s uses an unsupported expression node", label))
+    }
+
+    expression_column_at <- function(
+      capture,
+      expression,
+      new_name,
+      result_type,
+      first_position = 1L,
+      first_name = NULL,
+      library = "base"
+    ) {
+      validate_capture(capture)
+      descriptor <- capture$descriptor
+      schema <- descriptor$schema
+      column_count <- descriptor$shape$columns
+      result_type <- scalar_choice(result_type, c("float", "string", "boolean"), "expression result type")
+      new_name <- bounded_utf8(new_name, "new_name", maximum_name_bytes)
+      if (identical(new_name, "")) abort("invalid-column-name", "new_name must not be empty")
+      if (is_private_column_name(new_name)) {
+        abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+      }
+      source <- read_capture_frame(capture, validated = TRUE)
+      if (new_name %in% names(source)) {
+        abort("column-name-collision", sprintf("new_name collides with an existing column: %s", new_name))
+      }
+      if (column_count >= maximum_columns) {
+        abort("invalid-view-query", "Expression exceeds the supported R column limit")
+      }
+      first_position <- whole_number(first_position, "expression source position", column_count)
+      if (first_position < 1L || first_position > column_count) {
+        abort("stale-column", "the expression source position no longer matches the R dataframe")
+      }
+      first_position <- as.integer(first_position)
+      if (is.null(first_name)) {
+        first_name <- schema[[first_position]]$name
+      } else {
+        first_name <- bounded_utf8(first_name, "first_name", maximum_name_bytes)
+        if (!identical(schema[[first_position]]$name, first_name)) {
+          abort("stale-column", "the expression source column no longer matches the R dataframe")
+        }
+      }
+      expected <- switch(result_type, float = "number", string = "string", boolean = "boolean")
+      values <- expression_values_at(source, descriptor, expression, expected)
+      if (identical(expected, "number")) {
+        values <- expression_finite_values(values)
+      } else if (identical(expected, "string")) {
+        values <- as.character(values)
+      } else {
+        values <- as.logical(values)
+      }
+      values <- unname(values)
+      result <- clone_column_at(source, first_position, first_name, new_name, library)
+      if (!identical(library, "base")) {
+        result <- library_assign(result, storage_length(result), list(values), names(result), library)
+      } else if (identical(frame_flavor(result), "r.data.table")) {
+        data.table::set(result, j = new_name, value = values)
+      } else {
+        columns <- unclass(result)
+        columns[[storage_length(columns)]] <- values
+        result <- structure(columns, names = names(result), row.names = .row_names_info(result, type = 0L), class = class(result))
+      }
+      list(frame = result, nullable = TRUE)
+    }
+
     conditional_column <- function(capture, condition, new_name, result_type, arms, library = "base") {
       validate_capture(capture)
       result_type <- scalar_choice(result_type, c("string", "boolean"), "conditional result type")

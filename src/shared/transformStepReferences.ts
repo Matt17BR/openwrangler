@@ -1,4 +1,5 @@
 import { formulaOperandReferences } from "./formulaTerms";
+import { expressionColumnReferences } from "./expressionAst";
 import type {
   ByExampleProgram,
   ColumnReference,
@@ -178,6 +179,18 @@ export function savedReferencePolicy(step: TransformStep): SavedReferencePolicy 
         {
           label: "formula operands",
           references: formulaOperandReferences(step.params),
+          rejectRepeatedIds: false
+        }
+      ];
+    case "expression":
+      return [
+        {
+          label: "expression columns",
+          references: expressionColumnReferences(step.params.expression).map(({ path, reference, columnType }) => ({
+            label: path,
+            reference,
+            expectedType: columnType
+          })),
           rejectRepeatedIds: false
         }
       ];

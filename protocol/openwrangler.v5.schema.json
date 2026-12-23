@@ -117,6 +117,13 @@
       "icon": "git-compare"
     },
     {
+      "kind": "expression",
+      "title": "Expression column",
+      "description": "Build a typed arithmetic, function, or multi-branch CASE WHEN expression across columns.",
+      "group": "Columns / types",
+      "icon": "symbol-operator"
+    },
+    {
       "kind": "textLength",
       "title": "Text length",
       "description": "Create a column containing character counts.",
@@ -1409,6 +1416,7 @@
         "castColumn",
         "formula",
         "conditionalColumn",
+        "expression",
         "textLength",
         "oneHotEncode",
         "multiLabelBinarize",
@@ -1797,6 +1805,122 @@
         }
       ]
     },
+    "ExpressionNode": {
+      "oneOf": [
+        { "$ref": "#/definitions/ExpressionColumnNode" },
+        { "$ref": "#/definitions/ExpressionLiteralNode" },
+        { "$ref": "#/definitions/ExpressionBinaryNode" },
+        { "$ref": "#/definitions/ExpressionCallNode" },
+        { "$ref": "#/definitions/ExpressionConditionNode" },
+        { "$ref": "#/definitions/ExpressionLogicNode" },
+        { "$ref": "#/definitions/ExpressionCaseNode" }
+      ]
+    },
+    "ExpressionColumnNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "column", "columnType"],
+      "properties": {
+        "kind": { "const": "column" },
+        "column": { "$ref": "#/definitions/ColumnReference" },
+        "columnType": { "$ref": "#/definitions/ColumnType" }
+      }
+    },
+    "ExpressionLiteralNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "value"],
+      "properties": {
+        "kind": { "const": "literal" },
+        "value": {
+          "oneOf": [
+            { "type": "string", "maxLength": 65536 },
+            { "type": "boolean" },
+            { "type": "null" },
+            { "type": "number" }
+          ]
+        }
+      }
+    },
+    "ExpressionBinaryNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "operator", "left", "right"],
+      "properties": {
+        "kind": { "const": "binary" },
+        "operator": { "$ref": "#/definitions/FormulaOperator" },
+        "left": { "$ref": "#/definitions/ExpressionNode" },
+        "right": { "$ref": "#/definitions/ExpressionNode" }
+      }
+    },
+    "ExpressionCallNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "function", "arguments"],
+      "properties": {
+        "kind": { "const": "call" },
+        "function": {
+          "type": "string",
+          "enum": ["abs", "round", "clip", "log", "sqrt", "coalesce", "lower", "upper", "trim", "length", "concat"]
+        },
+        "arguments": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "$ref": "#/definitions/ExpressionNode" }
+        }
+      }
+    },
+    "ExpressionConditionNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "column", "columnType", "predicate"],
+      "properties": {
+        "kind": { "const": "condition" },
+        "column": { "$ref": "#/definitions/ColumnReference" },
+        "columnType": { "$ref": "#/definitions/ColumnType" },
+        "predicate": { "$ref": "#/definitions/PredicateFilter" }
+      }
+    },
+    "ExpressionLogicNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "operator", "operands"],
+      "properties": {
+        "kind": { "const": "logic" },
+        "operator": { "type": "string", "enum": ["and", "or", "not"] },
+        "operands": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "$ref": "#/definitions/ExpressionNode" }
+        }
+      }
+    },
+    "ExpressionCaseNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "branches", "otherwise"],
+      "properties": {
+        "kind": { "const": "case" },
+        "branches": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": { "$ref": "#/definitions/ExpressionCaseBranch" }
+        },
+        "otherwise": { "$ref": "#/definitions/ExpressionNode" }
+      }
+    },
+    "ExpressionCaseBranch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["when", "then"],
+      "properties": {
+        "when": { "$ref": "#/definitions/ExpressionNode" },
+        "then": { "$ref": "#/definitions/ExpressionNode" }
+      }
+    },
     "ConditionalColumnParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1839,6 +1963,16 @@
           }
         }
       ]
+    },
+    "ExpressionParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["newColumn", "resultType", "expression"],
+      "properties": {
+        "newColumn": { "type": "string", "minLength": 1 },
+        "resultType": { "type": "string", "enum": ["float", "string", "boolean"] },
+        "expression": { "$ref": "#/definitions/ExpressionNode" }
+      }
     },
     "ColumnOutputParams": {
       "type": "object",
@@ -2493,6 +2627,7 @@
         { "$ref": "#/definitions/CastColumnTransformStep" },
         { "$ref": "#/definitions/FormulaTransformStep" },
         { "$ref": "#/definitions/ConditionalColumnTransformStep" },
+        { "$ref": "#/definitions/ExpressionTransformStep" },
         { "$ref": "#/definitions/TextLengthTransformStep" },
         { "$ref": "#/definitions/OneHotEncodeTransformStep" },
         { "$ref": "#/definitions/MultiLabelBinarizeTransformStep" },
@@ -2687,6 +2822,18 @@
           "properties": {
             "kind": { "const": "conditionalColumn" },
             "params": { "$ref": "#/definitions/ConditionalColumnParams" }
+          }
+        }
+      ]
+    },
+    "ExpressionTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "expression" },
+            "params": { "$ref": "#/definitions/ExpressionParams" }
           }
         }
       ]

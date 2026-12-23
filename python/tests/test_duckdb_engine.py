@@ -2745,6 +2745,48 @@ def test_duckdb_notebook_session_operations_match_generated_code(
             )
         ],
         [
+            step(
+                "expression",
+                newColumn="expression_score",
+                resultType="float",
+                expression={
+                    "kind": "case",
+                    "branches": [
+                        {
+                            "when": {
+                                "kind": "condition",
+                                "column": value,
+                                "columnType": "float",
+                                "predicate": {"kind": "predicate", "operator": "isNull"},
+                            },
+                            "then": {"kind": "literal", "value": 0},
+                        },
+                        {
+                            "when": {
+                                "kind": "condition",
+                                "column": text,
+                                "columnType": "string",
+                                "predicate": {"kind": "predicate", "operator": "contains", "value": "alpha"},
+                            },
+                            "then": {
+                                "kind": "call",
+                                "function": "round",
+                                "arguments": [
+                                    {
+                                        "kind": "call",
+                                        "function": "abs",
+                                        "arguments": [{"kind": "column", "column": value, "columnType": "float"}],
+                                    },
+                                    {"kind": "literal", "value": 2},
+                                ],
+                            },
+                        },
+                    ],
+                    "otherwise": {"kind": "literal", "value": -1},
+                },
+            )
+        ],
+        [
             step("sliceRows", mode="last", count=2),
             step(
                 "combineColumns", columns=[text, group], delimiter="-", nullHandling="skipNulls", newColumn="text_group"

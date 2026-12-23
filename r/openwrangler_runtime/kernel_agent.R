@@ -2516,6 +2516,91 @@ openwrangler_r_kernel_agent <- local({
     if (identical(kind, "byExample")) {
       return(decode_by_example_params(step$params, step_id, limits))
     }
+    if (identical(kind, "expression")) {
+      params <- exact_record(
+        step$params,
+        c("newColumn", "resultType", "expression"),
+        "request.payload.step.params"
+      )
+      new_column <- bounded_text(params$newColumn, "request.payload.step.params.newColumn", maximum_variable_name_bytes)
+      if (identical(new_column, "")) abort("invalid_request", "Expression requires a non-empty output name")
+      result_type <- bounded_text(params$resultType, "request.payload.step.params.resultType", 16L)
+      if (!result_type %in% c("float", "string", "boolean")) {
+        abort("invalid_request", "Expression result type is unsupported")
+      }
+      clause <- tryCatch(
+        expression_ir_expression(list(newColumn = new_column, resultType = result_type, expression = params$expression)),
+        error = function(error) abort("invalid_request", conditionMessage(error), TRUE)
+      )
+      validate_expression_transport <- function(node, label) {
+        kind <- node$kind
+        if (identical(kind, "literal")) {
+          if (is.character(node$value)) {
+            node$value <- bounded_text(node$value, paste0(label, ".value"), limits$textBytes)
+          }
+          return(node)
+        }
+        if (kind %in% c("column", "condition")) {
+          node$column <- decode_column_reference(
+            node$column,
+            paste0(label, ".column"),
+            limits$columnIdBytes
+          )
+          if (identical(kind, "condition")) {
+            for (key in c("value", "secondValue")) {
+              if (key %in% names(node$predicate) && is.character(node$predicate[[key]])) {
+                node$predicate[[key]] <- bounded_text(
+                  node$predicate[[key]],
+                  paste0(label, ".predicate.", key),
+                  limits$textBytes
+                )
+              }
+            }
+          }
+          return(node)
+        }
+        if (identical(kind, "binary")) {
+          node$left <- validate_expression_transport(node$left, paste0(label, ".left"))
+          node$right <- validate_expression_transport(node$right, paste0(label, ".right"))
+          return(node)
+        }
+        if (identical(kind, "call")) {
+          node$arguments <- lapply(seq_along(node$arguments), function(index) {
+            validate_expression_transport(node$arguments[[index]], sprintf("%s.arguments[%d]", label, index))
+          })
+          return(node)
+        }
+        if (identical(kind, "logic")) {
+          node$operands <- lapply(seq_along(node$operands), function(index) {
+            validate_expression_transport(node$operands[[index]], sprintf("%s.operands[%d]", label, index))
+          })
+          return(node)
+        }
+        if (identical(kind, "case")) {
+          node$branches <- lapply(seq_along(node$branches), function(index) {
+            branch_label <- sprintf("%s.branches[%d]", label, index)
+            branch <- node$branches[[index]]
+            list(
+              when = validate_expression_transport(branch$when, paste0(branch_label, ".when")),
+              then = validate_expression_transport(branch$then, paste0(branch_label, ".then"))
+            )
+          })
+          node$otherwise <- validate_expression_transport(node$otherwise, paste0(label, ".otherwise"))
+          return(node)
+        }
+        node
+      }
+      expression <- validate_expression_transport(
+        clause$expression,
+        "request.payload.step.params.expression"
+      )
+      return(list(
+        id = step_id,
+        kind = kind,
+        params = list(newColumn = new_column, resultType = result_type, expression = expression),
+        outputId = bounded_text(paste0("c:step:", step_id, ":0"), "expression output identity", limits$columnIdBytes)
+      ))
+    }
     if (identical(kind, "sortRows")) {
       params <- exact_record(step$params, "rules", "request.payload.step.params")
       rules <- decode_sort_rules(params$rules, limits)
@@ -5307,6 +5392,156 @@ openwrangler_r_kernel_agent <- local({
     )
   }
 
+  bind_expression_step <- function(frame_contract, capture, step) {
+    schema <- unclass(capture$descriptor$schema)
+    attributes(schema) <- NULL
+    column_names <- vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    new_name <- step$params$newColumn
+    if (new_name %in% column_names) {
+      abort("invalid_request", "The Expression output column already exists", TRUE)
+    }
+    if (startsWith(tolower(new_name), "__open_wrangler_internal_row_id_")) {
+      abort("invalid_request", "Open Wrangler's reserved private row-identity prefix may not be used as an output name", TRUE)
+    }
+    if (length(schema) == 0L) {
+      abort("invalid_request", "Expression requires at least one source column", TRUE)
+    }
+    resolve_expression_column <- function(reference, column_type, label) {
+      matches <- which(vapply(schema, function(column) identical(column$id, reference$id), logical(1L)))
+      if (
+        length(matches) != 1L ||
+          !identical(schema[[matches[[1L]]]]$name, reference$name)
+      ) {
+        abort(
+          "stale_column",
+          sprintf("The %s expression column no longer matches the active R dataframe", label),
+          TRUE
+        )
+      }
+      position <- as.integer(matches[[1L]])
+      column <- schema[[position]]
+      if (startsWith(tolower(column$name), "__open_wrangler_internal_row_id_")) {
+        abort("invalid_request", "Open Wrangler's private row-identity column may not be referenced", TRUE)
+      }
+      if (!identical(column$type, column_type)) {
+        abort(
+          "invalid_request",
+          sprintf("Expression declares type %s for column '%s', but the R column is %s", column_type, column$name, column$type),
+          TRUE
+        )
+      }
+      list(
+        position = position,
+        name = column$name,
+        type = column$type,
+        semanticsKind = column$semantics$kind
+      )
+    }
+    bind_node <- function(node, label) {
+      kind <- node$kind
+      if (identical(kind, "literal")) return(node)
+      if (identical(kind, "column")) {
+        resolved <- resolve_expression_column(node$column, node$columnType, label)
+        node$position <- resolved$position
+        node$name <- resolved$name
+        node$semanticsKind <- resolved$semanticsKind
+        return(node)
+      }
+      if (identical(kind, "condition")) {
+        resolved <- resolve_expression_column(node$column, node$columnType, label)
+        condition <- frame_contract$resolve_expression_condition(node, capture$descriptor)
+        if (!identical(condition$position, resolved$position)) {
+          abort("stale_column", sprintf("The %s expression condition column changed", label), TRUE)
+        }
+        node$position <- condition$position
+        node$name <- condition$name
+        node$semanticsKind <- condition$semanticsKind
+        node$units <- condition$units
+        node$clock <- condition$clock
+        node$precision <- condition$precision
+        node$resolvedPredicate <- condition$predicate
+        return(node)
+      }
+      if (identical(kind, "binary")) {
+        node$left <- bind_node(node$left, paste0(label, ".left"))
+        node$right <- bind_node(node$right, paste0(label, ".right"))
+        return(node)
+      }
+      if (identical(kind, "call")) {
+        node$arguments <- lapply(seq_along(node$arguments), function(index) {
+          bind_node(node$arguments[[index]], sprintf("%s.arguments[%d]", label, index))
+        })
+        return(node)
+      }
+      if (identical(kind, "logic")) {
+        node$operands <- lapply(seq_along(node$operands), function(index) {
+          bind_node(node$operands[[index]], sprintf("%s.operands[%d]", label, index))
+        })
+        return(node)
+      }
+      if (identical(kind, "case")) {
+        node$branches <- lapply(seq_along(node$branches), function(index) {
+          branch_label <- sprintf("%s.branches[%d]", label, index)
+          branch <- node$branches[[index]]
+          list(
+            when = bind_node(branch$when, paste0(branch_label, ".when")),
+            then = bind_node(branch$then, paste0(branch_label, ".then"))
+          )
+        })
+        node$otherwise <- bind_node(node$otherwise, paste0(label, ".otherwise"))
+        return(node)
+      }
+      abort("invalid_request", sprintf("%s uses an unsupported expression node", label), TRUE)
+    }
+    bound_expression <- bind_node(step$params$expression, "request.payload.step.params.expression")
+    first_position <- local({
+      found <- NULL
+      scan <- function(node) {
+        if (!is.null(found)) return(NULL)
+        kind <- node$kind
+        if (kind %in% c("column", "condition")) {
+          found <<- node$position
+          return(NULL)
+        }
+        if (identical(kind, "binary")) {
+          scan(node$left)
+          scan(node$right)
+          return(NULL)
+        }
+        if (identical(kind, "call")) {
+          for (argument in node$arguments) scan(argument)
+          return(NULL)
+        }
+        if (identical(kind, "logic")) {
+          for (operand in node$operands) scan(operand)
+          return(NULL)
+        }
+        if (identical(kind, "case")) {
+          for (branch in node$branches) {
+            scan(branch$when)
+            scan(branch$then)
+          }
+          scan(node$otherwise)
+        }
+        NULL
+      }
+      scan(bound_expression)
+      if (is.null(found)) 1L else as.integer(found)
+    })
+    first_column <- schema[[first_position]]
+    list(
+      id = step$id,
+      kind = step$kind,
+      newName = new_name,
+      resultType = step$params$resultType,
+      resultKind = switch(step$params$resultType, float = "double", string = "character", boolean = "logical"),
+      expression = bound_expression,
+      firstPosition = first_position,
+      firstColumnName = first_column$name,
+      outputId = step$outputId
+    )
+  }
+
   bind_row_sort_rule <- function(capture, rule) {
     column <- capture$descriptor$schema[[rule$position]]
     list(
@@ -6080,6 +6315,35 @@ openwrangler_r_kernel_agent <- local({
           nullability_source = capture,
           source_positions = seq_along(capture$descriptor$schema),
           source_row_positions = transformed$sourcePositions
+        ),
+        bound = bound
+      ))
+    }
+    if (identical(step$kind, "expression")) {
+      bound <- bind_expression_step(frame_contract, capture, step)
+      transformed <- frame_contract$expression_column_at(
+        capture,
+        step$params$expression,
+        bound$newName,
+        bound$resultType,
+        bound$firstPosition,
+        bound$firstColumnName,
+        library = library
+      )
+      source_ids <- vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+      output_ids <- c(source_ids, bound$outputId)
+      return(list(
+        capture = capture_result(
+          transformed$frame,
+          nullability_source = capture,
+          source_positions = c(seq_along(source_ids), bound$firstPosition),
+          output_ids = output_ids,
+          expression_output = list(
+            position = length(output_ids),
+            kind = bound$resultKind,
+            nullable = isTRUE(transformed$nullable)
+          ),
+          preserve_data_table_element_names = TRUE
         ),
         bound = bound
       ))
@@ -7061,8 +7325,8 @@ openwrangler_r_kernel_agent <- local({
       bound$newNames
     } else if (
       bound$kind %in% c(
-        "cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "combineColumns", "formula",
-        "textLength", "byExample", "extractRegexGroup"
+        "cloneColumn", "conditionalColumn", "expression", "denseRank", "markDuplicates", "combineColumns",
+        "formula", "textLength", "byExample", "extractRegexGroup"
       ) ||
         (
           bound$kind %in% c(
@@ -8721,6 +8985,7 @@ openwrangler_r_kernel_agent <- local({
     operation_catalog = openwrangler_operation_catalog,
     operation_kinds = openwrangler_operation_kinds,
     expression_ir = list(
+      expression = expression_ir_expression,
       formula = expression_ir_formula,
       formula_terms = expression_ir_formula_terms,
       predicate = expression_ir_predicate,

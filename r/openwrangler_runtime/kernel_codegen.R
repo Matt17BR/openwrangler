@@ -3353,6 +3353,290 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     lines
   }
 
+  r_add_finite_numbers_helper <- function(script) {
+    script$add_helper(
+      "finite_numbers",
+      "Convert numeric values to finite doubles while preserving missing values.",
+      c(
+        "finite_numbers <- function(values) {",
+        "  values <- suppressWarnings(as.double(values))",
+        "  values[!is.finite(values)] <- NA_real_",
+        "  values",
+        "}"
+      )
+    )
+  }
+
+  r_add_coalesce_values_helper <- function(script) {
+    script$add_helper(
+      "coalesce_values",
+      "Choose the first present value from each typed vector argument.",
+      c(
+        "coalesce_values <- function(values) {",
+        "  result <- values[[1L]]",
+        "  if (length(values) > 1L) {",
+        "    for (index in seq.int(2L, length(values))) {",
+        "      missing <- is.na(result)",
+        "      if (any(missing)) result[missing] <- values[[index]][missing]",
+        "    }",
+        "  }",
+        "  result",
+        "}"
+      )
+    )
+  }
+
+  r_add_concat_text_values_helper <- function(script) {
+    script$add_helper(
+      "concat_text_values",
+      "Join text vectors row by row while propagating missing values.",
+      c(
+        "concat_text_values <- function(values) {",
+        "  missing <- Reduce(`|`, lapply(values, is.na))",
+        "  result <- do.call(paste0, values)",
+        "  result[missing] <- NA_character_",
+        "  unname(result)",
+        "}"
+      )
+    )
+  }
+
+  r_compile_expression_step <- function(script, step, library, positional, add_clock_helpers = NULL) {
+    del <- NULL
+    counter <- 0L
+    next_name <- function(prefix) {
+      counter <<- counter + 1L
+      sprintf("%s_%d", prefix, counter)
+    }
+    lines <- character()
+    add_line <- function(line) lines <<- c(lines, line)
+    compile_node <- function(node, expected) {
+      kind <- node$kind
+      if (identical(kind, "literal")) {
+        variable <- next_name("expression_value")
+        if (is.null(node$value)) {
+          expression <- switch(
+            expected,
+            number = "rep.int(NA_real_, nrow(df))",
+            string = "rep.int(NA_character_, nrow(df))",
+            boolean = "rep.int(NA, nrow(df))"
+          )
+        } else if (identical(expected, "number")) {
+          expression <- sprintf("rep.int(%s, nrow(df))", r_number(as.double(node$value)))
+        } else if (identical(expected, "string")) {
+          expression <- sprintf("rep.int(%s, nrow(df))", r_string(node$value))
+        } else {
+          expression <- sprintf(
+            "rep.int(%s, nrow(df))",
+            if (isTRUE(node$value)) "TRUE" else "FALSE"
+          )
+        }
+        add_line(sprintf("%s <- %s", variable, expression))
+        return(variable)
+      }
+      if (identical(kind, "column")) {
+        variable <- next_name("expression_value")
+        source <- r_col_expr(node$name, node$position, positional)
+        if (identical(expected, "number")) {
+          r_add_finite_numbers_helper(script)
+          add_line(sprintf("%s <- finite_numbers(%s)", variable, source))
+        } else if (identical(expected, "string")) {
+          add_line(sprintf("%s <- as.character(%s)", variable, source))
+        } else {
+          add_line(sprintf("%s <- as.logical(%s)", variable, source))
+        }
+        return(variable)
+      }
+      if (identical(kind, "condition")) {
+        variable <- next_name("expression_value")
+        column_variable <- next_name("expression_column")
+        nan_variable <- next_name("expression_nan")
+        null_variable <- next_name("expression_null")
+        add_line(sprintf("%s <- %s", column_variable, r_col_expr(node$name, node$position, positional)))
+        semantics <- node$semanticsKind
+        if (identical(semantics, "double")) {
+          add_line(sprintf("%s <- is.nan(%s)", nan_variable, column_variable))
+          add_line(sprintf(
+            "%s <- is.na(%s) & !%s",
+            null_variable,
+            column_variable,
+            nan_variable
+          ))
+        } else if (identical(semantics, "clock_datetime")) {
+          if (is.function(add_clock_helpers)) add_clock_helpers()
+          add_line(sprintf("%s <- vctrs::vec_detect_missing(%s)", null_variable, column_variable))
+          add_line(sprintf("%s <- rep.int(FALSE, nrow(df))", nan_variable))
+        } else if (identical(semantics, "integer64")) {
+          add_line(sprintf("%s <- bit64::is.na.integer64(%s)", null_variable, column_variable))
+          add_line(sprintf("%s <- rep.int(FALSE, nrow(df))", nan_variable))
+        } else if (identical(semantics, "integer")) {
+          add_line(sprintf(
+            "%s <- if (inherits(%s, \"integer64\")) bit64::is.na.integer64(%s) else is.na(%s)",
+            null_variable,
+            column_variable,
+            column_variable,
+            column_variable
+          ))
+          add_line(sprintf("%s <- rep.int(FALSE, nrow(df))", nan_variable))
+        } else {
+          add_line(sprintf("%s <- is.na(%s)", null_variable, column_variable))
+          add_line(sprintf("%s <- rep.int(FALSE, nrow(df))", nan_variable))
+        }
+        predicate_expression <- r_readable_predicate_expr(
+          script,
+          node$resolvedPredicate,
+          node,
+          column_variable,
+          null_variable,
+          nan_variable
+        )
+        add_line(sprintf("%s <- %s", variable, predicate_expression))
+        return(variable)
+      }
+      if (identical(kind, "binary")) {
+        left <- compile_node(node$left, "number")
+        right <- compile_node(node$right, "number")
+        r_add_finite_numbers_helper(script)
+        expression <- switch(
+          node$operator,
+          add = sprintf("(%s + %s)", left, right),
+          subtract = sprintf("(%s - %s)", left, right),
+          multiply = sprintf("(%s * %s)", left, right),
+          divide = sprintf("suppressWarnings(%s / %s)", left, right),
+          modulo = sprintf("suppressWarnings(%s - %s * floor(%s / %s))", left, right, left, right),
+          power = sprintf("suppressWarnings(%s ^ %s)", left, right)
+        )
+        variable <- next_name("expression_value")
+        add_line(sprintf("%s <- finite_numbers(%s)", variable, expression))
+        return(variable)
+      }
+      if (identical(kind, "call")) {
+        function_name <- node[["function"]]
+        arguments <- node$arguments
+        if (function_name %in% c("abs", "round", "clip", "log", "sqrt")) {
+          value <- compile_node(arguments[[1L]], "number")
+          r_add_finite_numbers_helper(script)
+          expression <- if (identical(function_name, "abs")) {
+            sprintf("abs(%s)", value)
+          } else if (identical(function_name, "round")) {
+            sprintf("round(%s, digits = %d)", value, as.integer(arguments[[2L]]$value))
+          } else if (identical(function_name, "clip")) {
+            sprintf(
+              "pmin(pmax(%s, %s), %s)",
+              value,
+              r_number(as.double(arguments[[2L]]$value)),
+              r_number(as.double(arguments[[3L]]$value))
+            )
+          } else if (identical(function_name, "log")) {
+            sprintf("suppressWarnings(log(%s))", value)
+          } else {
+            sprintf("suppressWarnings(sqrt(%s))", value)
+          }
+          variable <- next_name("expression_value")
+          add_line(sprintf("%s <- finite_numbers(%s)", variable, expression))
+          return(variable)
+        }
+        if (identical(function_name, "coalesce")) {
+          values <- vapply(seq_along(arguments), function(index) {
+            compile_node(arguments[[index]], expected)
+          }, character(1L))
+          r_add_coalesce_values_helper(script)
+          variable <- next_name("expression_value")
+          add_line(sprintf(
+            "%s <- coalesce_values(list(%s))",
+            variable,
+            paste(values, collapse = ", ")
+          ))
+          return(variable)
+        }
+        if (function_name %in% c("lower", "upper", "trim")) {
+          value <- compile_node(arguments[[1L]], "string")
+          variable <- next_name("expression_value")
+          expression <- if (identical(function_name, "lower")) {
+            sprintf("tolower(%s)", value)
+          } else if (identical(function_name, "upper")) {
+            sprintf("toupper(%s)", value)
+          } else {
+            sprintf("trimws(%s, whitespace = %s)", value, r_string("[ \t\r\n\x0b\x0c]"))
+          }
+          add_line(sprintf("%s <- %s", variable, expression))
+          return(variable)
+        }
+        if (identical(function_name, "length")) {
+          value <- compile_node(arguments[[1L]], "string")
+          r_add_finite_numbers_helper(script)
+          variable <- next_name("expression_value")
+          add_line(sprintf(
+            "%s <- finite_numbers(nchar(as.character(%s), type = \"chars\", allowNA = FALSE, keepNA = TRUE))",
+            variable,
+            value
+          ))
+          return(variable)
+        }
+        if (identical(function_name, "concat")) {
+          values <- vapply(seq_along(arguments), function(index) {
+            compile_node(arguments[[index]], "string")
+          }, character(1L))
+          r_add_concat_text_values_helper(script)
+          variable <- next_name("expression_value")
+          add_line(sprintf(
+            "%s <- concat_text_values(list(%s))",
+            variable,
+            paste(values, collapse = ", ")
+          ))
+          return(variable)
+        }
+        stop("Unsupported expression function in generated R code", call. = FALSE)
+      }
+      if (identical(kind, "logic")) {
+        operands <- vapply(seq_along(node$operands), function(index) {
+          operand <- compile_node(node$operands[[index]], "boolean")
+          cleaned <- next_name("expression_logic")
+          add_line(sprintf("%s <- %s", cleaned, operand))
+          add_line(sprintf("%s[is.na(%s)] <- FALSE", cleaned, cleaned))
+          cleaned
+        }, character(1L))
+        variable <- next_name("expression_value")
+        if (identical(node$operator, "not")) {
+          add_line(sprintf("%s <- !%s", variable, operands[[1L]]))
+        } else {
+          joiner <- if (identical(node$operator, "and")) " & " else " | "
+          add_line(sprintf("%s <- (%s)", variable, paste(operands, collapse = joiner)))
+        }
+        return(variable)
+      }
+      if (identical(kind, "case")) {
+        otherwise <- compile_node(node$otherwise, expected)
+        variable <- next_name("expression_value")
+        add_line(sprintf("%s <- %s", variable, otherwise))
+        if (length(node$branches) > 0L) {
+          for (index in rev(seq_along(node$branches))) {
+            branch <- node$branches[[index]]
+            condition <- compile_node(branch$when, "boolean")
+            value <- compile_node(branch$then, expected)
+            add_line(sprintf("%s[is.na(%s)] <- FALSE", condition, condition))
+            add_line(sprintf("%s[%s] <- %s[%s]", variable, condition, value, condition))
+          }
+        }
+        return(variable)
+      }
+      stop("Unsupported expression node in generated R code", call. = FALSE)
+    }
+    expected <- switch(step$resultType, float = "number", string = "string", boolean = "boolean")
+    result <- compile_node(step$expression, expected)
+    final <- next_name("expression_result")
+    if (identical(step$resultType, "float")) {
+      r_add_finite_numbers_helper(script)
+      add_line(sprintf("%s <- finite_numbers(%s)", final, result))
+    } else if (identical(step$resultType, "string")) {
+      add_line(sprintf("%s <- as.character(%s)", final, result))
+    } else {
+      add_line(sprintf("%s <- as.logical(%s)", final, result))
+    }
+    add_line(sprintf("df <- assign_column(df, %s, %s)", r_string(step$newName), final))
+    lines
+  }
+
   r_compile_simple_by_example <- function(program, source_columns, positional, script) {
     kind <- program$kind
     if (identical(kind, "literal")) {
@@ -3925,7 +4209,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       )
     }
     preserve_dt_names <- any(vapply(bound_plan, function(step) {
-      step$kind %in% c("cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "customCode", "extractStructFields", "explodeList")
+      step$kind %in% c("cloneColumn", "conditionalColumn", "expression", "denseRank", "markDuplicates", "customCode", "extractStructFields", "explodeList")
     }, logical(1L)))
     has_custom_code <- any(vapply(bound_plan, function(step) identical(step$kind, "customCode"), logical(1L)))
     r_add_copy_frame_helper(script, preserve_dt_names = preserve_dt_names, canonical_names = !has_custom_code, standalone = standalone)
@@ -4080,6 +4364,15 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           sprintf("out[!matched & !missing] <- %s", arms[[2L]]),
           sprintf("out[missing] <- %s", arms[[3L]]),
           sprintf("df <- assign_column(df, %s, out)", r_string(step$newName))
+        )
+      } else if (identical(kind, "expression")) {
+        r_add_assign_column_helper(script, library)
+        step_lines <- r_compile_expression_step(
+          script,
+          step,
+          library,
+          positional,
+          add_clock_helpers = add_clock_helpers
         )
       } else if (identical(kind, "formula")) {
         r_add_checked_formula_helper(script)
@@ -4809,7 +5102,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         abort("runtime_error", "The R cleaning plan contains an unsupported operation")
       }
 
-      if (preserve_dt_names && !kind %in% c("cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "customCode", "byExample", "extractStructFields", "explodeList")) {
+      if (preserve_dt_names && !kind %in% c("cloneColumn", "conditionalColumn", "expression", "denseRank", "markDuplicates", "customCode", "byExample", "extractStructFields", "explodeList")) {
         step_lines <- c("if (inherits(df, \"data.table\")) for (p in seq_len(ncol(df))) data.table::setattr(.subset2(df, p), \"names\", NULL)", step_lines)
       }
       if (preserve_dt_names && identical(kind, "byExample")) {

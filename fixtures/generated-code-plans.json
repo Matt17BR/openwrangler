@@ -404,6 +404,142 @@
         }
       ]
     },
+    "expression": {
+      "steps": [
+        {
+          "kind": "expression",
+          "params": {
+            "newColumn": "expression_total",
+            "resultType": "float",
+            "expression": {
+              "kind": "case",
+              "branches": [
+                {
+                  "when": {
+                    "kind": "condition",
+                    "column": {
+                      "$column": "price"
+                    },
+                    "columnType": "float",
+                    "predicate": {
+                      "kind": "predicate",
+                      "operator": "isNaN"
+                    }
+                  },
+                  "then": {
+                    "kind": "literal",
+                    "value": null
+                  }
+                },
+                {
+                  "when": {
+                    "kind": "logic",
+                    "operator": "and",
+                    "operands": [
+                      {
+                        "kind": "condition",
+                        "column": {
+                          "$column": "active"
+                        },
+                        "columnType": "boolean",
+                        "predicate": {
+                          "kind": "predicate",
+                          "operator": "equals",
+                          "value": true
+                        }
+                      },
+                      {
+                        "kind": "condition",
+                        "column": {
+                          "$column": "region"
+                        },
+                        "columnType": "string",
+                        "predicate": {
+                          "kind": "predicate",
+                          "operator": "equals",
+                          "value": "North"
+                        }
+                      }
+                    ]
+                  },
+                  "then": {
+                    "kind": "call",
+                    "function": "clip",
+                    "arguments": [
+                      {
+                        "kind": "call",
+                        "function": "round",
+                        "arguments": [
+                          {
+                            "kind": "call",
+                            "function": "sqrt",
+                            "arguments": [
+                              {
+                                "kind": "call",
+                                "function": "abs",
+                                "arguments": [
+                                  {
+                                    "kind": "binary",
+                                    "operator": "multiply",
+                                    "left": {
+                                      "kind": "column",
+                                      "column": {
+                                        "$column": "price"
+                                      },
+                                      "columnType": "float"
+                                    },
+                                    "right": {
+                                      "kind": "column",
+                                      "column": {
+                                        "$column": "units"
+                                      },
+                                      "columnType": "integer"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "literal",
+                            "value": 2
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "literal",
+                        "value": 0
+                      },
+                      {
+                        "kind": "literal",
+                        "value": 500
+                      }
+                    ]
+                  }
+                }
+              ],
+              "otherwise": {
+                "kind": "call",
+                "function": "coalesce",
+                "arguments": [
+                  {
+                    "kind": "column",
+                    "column": {
+                      "$column": "price"
+                    },
+                    "columnType": "float"
+                  },
+                  {
+                    "kind": "literal",
+                    "value": 0
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "textLength": {
       "steps": [
         {

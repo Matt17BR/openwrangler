@@ -175,6 +175,36 @@ const validCases: ParamsCases = {
     ],
     expected: { leftColumn: sales, operator: "multiply", rightColumn: units, newColumn: "revenue" }
   },
+  expression: {
+    kind: "expression",
+    fields: [
+      ["newColumn", "revenue"],
+      ["resultType", "float"],
+      [
+        "expression",
+        JSON.stringify({
+          kind: "call",
+          function: "coalesce",
+          arguments: [
+            { kind: "column", column: sales, columnType: "float" },
+            { kind: "literal", value: 0 }
+          ]
+        })
+      ]
+    ],
+    expected: {
+      newColumn: "revenue",
+      resultType: "float",
+      expression: {
+        kind: "call",
+        function: "coalesce",
+        arguments: [
+          { kind: "column", column: sales, columnType: "float" },
+          { kind: "literal", value: 0 }
+        ]
+      }
+    }
+  },
   conditionalColumn: {
     kind: "conditionalColumn",
     fields: [
@@ -672,6 +702,24 @@ describe("buildParams", () => {
     const fields = form(validCases.conditionalColumn.fields);
     fields.set(name, value);
     expect(() => buildParams("conditionalColumn", fields, emptyFilterModel, schema)).toThrow();
+  });
+
+  it("rejects stale or malformed expression builder definitions", () => {
+    const fields = form(validCases.expression.fields);
+    fields.set(
+      "expression",
+      JSON.stringify({
+        kind: "column",
+        column: { ...sales, name: "renamed" },
+        columnType: "float"
+      })
+    );
+    expect(() => buildParams("expression", fields, emptyFilterModel, schema)).toThrow("no longer available");
+    fields.set("expression", "{");
+    expect(() => buildParams("expression", fields, emptyFilterModel, schema)).toThrow("valid JSON");
+    fields.set("newColumn", "__open_wrangler_internal_row_id_bad");
+    fields.set("expression", validCases.expression.fields[2]![1]);
+    expect(() => buildParams("expression", fields, emptyFilterModel, schema)).toThrow("reserved private row-identity");
   });
 
   it("keeps an existing saved filter unless the form explicitly selects the current view", () => {

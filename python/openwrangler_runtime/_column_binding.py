@@ -549,6 +549,7 @@ def step_output_collision_checks(
     elif kind in {
         "formula",
         "conditionalColumn",
+        "expression",
         "textLength",
         "denseRank",
         "byExample",
@@ -609,6 +610,7 @@ def bind_step(
         "castColumn",
         "formula",
         "conditionalColumn",
+        "expression",
         "textLength",
         "denseRank",
         "sortRows",
@@ -1014,6 +1016,29 @@ def _bind_step_body(
             params["terms"] = bound_terms
     elif kind == "conditionalColumn":
         context.require_type(params["column"], params.get("columnType"), "conditionalColumn.columnType")
+    elif kind == "expression":
+
+        def bind_node(node: dict[str, Any], label: str) -> None:
+            node_kind = node.get("kind")
+            if node_kind in {"column", "condition"}:
+                node["column"] = context.bind(node.get("column"), f"{label}.column")
+                context.require_type(node["column"], node.get("columnType"), f"{label}.columnType")
+            elif node_kind == "binary":
+                bind_node(node["left"], f"{label}.left")
+                bind_node(node["right"], f"{label}.right")
+            elif node_kind == "call":
+                for index, argument in enumerate(node["arguments"]):
+                    bind_node(argument, f"{label}.arguments[{index}]")
+            elif node_kind == "logic":
+                for index, operand in enumerate(node["operands"]):
+                    bind_node(operand, f"{label}.operands[{index}]")
+            elif node_kind == "case":
+                for index, branch in enumerate(node["branches"]):
+                    bind_node(branch["when"], f"{label}.branches[{index}].when")
+                    bind_node(branch["then"], f"{label}.branches[{index}].then")
+                bind_node(node["otherwise"], f"{label}.otherwise")
+
+        bind_node(params["expression"], "expression.expression")
     elif kind == "extractStructFields":
         context.require_type(params["column"], "struct", "extractStructFields.column")
     elif kind == "explodeList":

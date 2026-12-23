@@ -15,6 +15,7 @@ from ..custom_code_scope import (
     custom_code_definition_lines,
     custom_code_step_lines,
 )
+from ..expression_ir import expression_node_type
 from ..operations import formula_scalar_value, formula_terms
 from ..pivot_wider import pivot_wider_key_value
 from ..portable_regex import (
@@ -355,6 +356,9 @@ def _compile_polars_step(
 
     if kind == "conditionalColumn":
         return _compile_conditional_column(script, params)
+
+    if kind == "expression":
+        return _compile_expression(script, params)
 
     if kind == "fillMissingValues":
         return _compile_fill_missing(script, params)
@@ -993,6 +997,229 @@ def _compile_conditional_column(script: GeneratedScript, params: Mapping[str, An
             f"pl.when({missing}).then(pl.lit({params['missingValue']!r}, dtype={output_dtype})).otherwise({result})"
         )
     return [f"df = df.with_columns(({result}).alias({params['newColumn']!r}))"]
+
+
+# ---------------------------------------------------------------------------
+# Expression / CASE WHEN
+# ---------------------------------------------------------------------------
+
+
+def _add_polars_expression_helper(script: GeneratedScript, name: str) -> None:
+    script.add_import("import polars as pl")
+    if name == "finite_values":
+        script.add_helper(
+            name,
+            [
+                "def finite_values(expression):",
+                '    """Return finite numeric values, using null for invalid results."""',
+                "    return pl.when(expression.is_finite()).then(expression.cast(pl.Float64)).otherwise(",
+                "        pl.lit(None, dtype=pl.Float64)",
+                "    )",
+            ],
+        )
+    elif name == "numeric_values":
+        _add_polars_expression_helper(script, "finite_values")
+        script.add_helper(
+            name,
+            [
+                "def numeric_values(expression):",
+                '    """Convert an expression column to finite floating-point values with null for missing inputs."""',
+                "    return finite_values(expression.cast(pl.Float64))",
+            ],
+        )
+    elif name == "arithmetic_values":
+        _add_polars_expression_helper(script, "finite_values")
+        script.add_helper(
+            name,
+            [
+                "def arithmetic_values(left, right, operator):",
+                '    """Evaluate numeric arithmetic, using null for zero divisors and non-finite results."""',
+                '    if operator == "add":',
+                "        result = left + right",
+                '    elif operator == "subtract":',
+                "        result = left - right",
+                '    elif operator == "multiply":',
+                "        result = left * right",
+                '    elif operator == "divide":',
+                "        result = left / pl.when(right == 0).then(None).otherwise(right)",
+                '    elif operator == "modulo":',
+                "        divisor = pl.when(right == 0).then(None).otherwise(right)",
+                "        result = left - divisor * (left / divisor).floor()",
+                "    else:",
+                "        result = left.pow(right)",
+                "    return finite_values(result)",
+            ],
+        )
+    elif name == "log_values":
+        _add_polars_expression_helper(script, "finite_values")
+        script.add_helper(
+            name,
+            [
+                "def log_values(values):",
+                '    """Take natural logarithms, using null for non-positive inputs."""',
+                "    guarded = pl.when(values > 0).then(values.log()).otherwise(pl.lit(None, dtype=pl.Float64))",
+                "    return finite_values(guarded)",
+            ],
+        )
+    elif name == "sqrt_values":
+        _add_polars_expression_helper(script, "finite_values")
+        script.add_helper(
+            name,
+            [
+                "def sqrt_values(values):",
+                '    """Take square roots, using null for negative inputs."""',
+                "    guarded = pl.when(values >= 0).then(values.sqrt()).otherwise(pl.lit(None, dtype=pl.Float64))",
+                "    return finite_values(guarded)",
+            ],
+        )
+    elif name == "logic_values":
+        script.add_helper(
+            name,
+            [
+                "def logic_values(operands, operator):",
+                '    """Combine Boolean expressions, treating null conditions as false."""',
+                "    values = [operand.fill_null(False).cast(pl.Boolean) for operand in operands]",
+                '    if operator == "not":',
+                "        return ~values[0]",
+                "    result = values[0]",
+                "    for value in values[1:]:",
+                '        result = result & value if operator == "and" else result | value',
+                "    return result",
+            ],
+        )
+
+
+_POLARS_EXPRESSION_DTYPES = {
+    "number": "Float64",
+    "float": "Float64",
+    "string": "String",
+    "boolean": "Boolean",
+}
+
+
+def _compile_expression(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
+    script.add_import("import polars as pl")
+    target = str(params["newColumn"])
+    result_type = str(params["resultType"])
+    value_type = {"float": "number", "string": "string", "boolean": "boolean"}[result_type]
+    lines: list[str] = []
+    counter = 0
+
+    def compile_node(node: Mapping[str, Any], expected: str) -> str:
+        nonlocal counter
+        variable = f"expression_value_{counter}"
+        counter += 1
+        kind = node["kind"]
+        node_type = expression_node_type(node)
+        if kind == "literal":
+            dtype = expected if node_type == "null" else node_type
+            dtype_name = _POLARS_EXPRESSION_DTYPES[dtype]
+            value = node["value"]
+            if value is None:
+                lines.append(f"{variable} = pl.lit(None, dtype=pl.{dtype_name})")
+            elif dtype == "number":
+                lines.append(f"{variable} = pl.lit({float(value)!r}, dtype=pl.Float64)")
+            else:
+                lines.append(f"{variable} = pl.lit({value!r}, dtype=pl.{dtype_name})")
+            return variable
+        if kind in {"column", "condition"}:
+            column = bound_column_name(node["column"], "expression")
+            expression = _col_expr(script, column)
+            if kind == "condition":
+                mask = _compile_predicate_expr(script, expression, column, node["predicate"], node["columnType"])
+                lines.append(f"{variable} = ({mask}).fill_null(False).cast(pl.Boolean)")
+                return variable
+            if node_type == "number":
+                _add_polars_expression_helper(script, "numeric_values")
+                lines.append(f"{variable} = numeric_values({expression})")
+            elif node_type == "string":
+                lines.append(f"{variable} = ({expression}).cast(pl.String)")
+            else:
+                lines.append(f"{variable} = ({expression}).cast(pl.Boolean)")
+            return variable
+        if kind == "binary":
+            left = compile_node(node["left"], "number")
+            right = compile_node(node["right"], "number")
+            _add_polars_expression_helper(script, "arithmetic_values")
+            lines.append(f"{variable} = arithmetic_values({left}, {right}, {str(node['operator'])!r})")
+            return variable
+        if kind == "call":
+            function = str(node["function"])
+            arguments = node["arguments"]
+            if function in {"abs", "round", "clip", "log", "sqrt"}:
+                value = compile_node(arguments[0], "number")
+                if function == "abs":
+                    lines.append(f"{variable} = ({value}).abs()")
+                elif function == "round":
+                    digits = int(arguments[1]["value"]) if len(arguments) == 2 else 0
+                    lines.append(f"{variable} = ({value}).round({digits})")
+                elif function == "clip":
+                    minimum = float(arguments[1]["value"])
+                    maximum = float(arguments[2]["value"])
+                    lines.append(f"{variable} = ({value}).clip({minimum!r}, {maximum!r})")
+                else:
+                    helper = "log_values" if function == "log" else "sqrt_values"
+                    _add_polars_expression_helper(script, helper)
+                    lines.append(f"{variable} = {helper}({value})")
+                return variable
+            if function == "coalesce":
+                values = [compile_node(argument, expected) for argument in arguments]
+                lines.append(f"{variable} = pl.coalesce([{', '.join(values)}])")
+                return variable
+            if function in {"lower", "upper", "trim"}:
+                value = compile_node(arguments[0], "string")
+                method = {
+                    "lower": "to_lowercase",
+                    "upper": "to_uppercase",
+                    "trim": "strip_chars",
+                }[function]
+                if function == "trim":
+                    lines.append(f'{variable} = ({value}).str.strip_chars(" \\t\\n\\r\\v\\f")')
+                else:
+                    lines.append(f"{variable} = ({value}).str.{method}()")
+                return variable
+            if function == "length":
+                value = compile_node(arguments[0], "string")
+                lines.append(f"{variable} = ({value}).str.len_chars().cast(pl.Float64)")
+                return variable
+            if function == "concat":
+                values = [compile_node(argument, "string") for argument in arguments]
+                lines.append(f"{variable} = pl.concat_str([{', '.join(values)}], separator='', ignore_nulls=False)")
+                return variable
+            raise ValueError(f"Unsupported expression function: {function}")
+        if kind == "logic":
+            operands = [compile_node(operand, "boolean") for operand in node["operands"]]
+            _add_polars_expression_helper(script, "logic_values")
+            lines.append(f"{variable} = logic_values([{', '.join(operands)}], {str(node['operator'])!r})")
+            return variable
+        if kind == "case":
+            pairs = []
+            for branch in node["branches"]:
+                condition = compile_node(branch["when"], "boolean")
+                value = compile_node(branch["then"], expected)
+                pairs.append((condition, value))
+            otherwise = compile_node(node["otherwise"], expected)
+            first_condition, first_value = pairs[0]
+            lines.append(
+                f"{variable} = pl.when(({first_condition}).fill_null(False).cast(pl.Boolean)).then({first_value})"
+            )
+            for condition, value in pairs[1:]:
+                lines.append(
+                    f"{variable} = ({variable}).when(({condition}).fill_null(False).cast(pl.Boolean)).then({value})"
+                )
+            lines.append(f"{variable} = ({variable}).otherwise({otherwise})")
+            return variable
+        raise ValueError(f"Unsupported expression node: {kind}")
+
+    result = compile_node(params["expression"], value_type)
+    if result_type == "float":
+        cast_expression = f"({result}).cast(pl.Float64).fill_nan(None)"
+    elif result_type == "string":
+        cast_expression = f"({result}).cast(pl.String)"
+    else:
+        cast_expression = f"({result}).cast(pl.Boolean)"
+    lines.append(f"df = df.with_columns({cast_expression}.alias({target!r}))")
+    return lines
 
 
 # ---------------------------------------------------------------------------

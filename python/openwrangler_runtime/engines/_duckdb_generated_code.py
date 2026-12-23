@@ -12,6 +12,7 @@ from ..custom_code_scope import (
     custom_code_definition_lines,
     custom_code_step_lines,
 )
+from ..expression_ir import expression_node_type
 from ..operations import formula_terms
 from ..pivot_wider import pivot_wider_key_value
 from ..portable_regex import (
@@ -41,6 +42,7 @@ _ASCII_LOWER = "abcdefghijklmnopqrstuvwxyz"
 _ASCII_TO_LOWER = str.maketrans(_ASCII_UPPER, _ASCII_LOWER)
 _PORTABLE_INTEGER_MAX = 10**38 - 1
 _UNSET_TZ: Any = object()
+_DUCKDB_EXPRESSION_TRIM_CHARACTERS = " \t\n\r\v\f"
 _DUCKDB_INT_TYPES = (
     "TINYINT",
     "SMALLINT",
@@ -336,6 +338,9 @@ def _compile_duckdb_step(
 
     if kind == "conditionalColumn":
         return _compile_conditional_column(params)
+
+    if kind == "expression":
+        return _compile_expression(params)
 
     if kind == "dropMissingRows":
         return _compile_drop_missing_rows(params)
@@ -681,6 +686,137 @@ def _compile_drop_missing_rows(params: Mapping[str, Any]) -> list[str]:
         "if col_types[c] in ('FLOAT', 'DOUBLE', 'REAL') else '') + ')' for c in visible]",
         f"    df = df.filter({joiner!r}.join(checks))",
     ]
+
+
+# ---------------------------------------------------------------------------
+# Expression / CASE WHEN
+# ---------------------------------------------------------------------------
+
+
+_DUCKDB_EXPRESSION_SQL_TYPES = {
+    "number": "DOUBLE",
+    "float": "DOUBLE",
+    "string": "VARCHAR",
+    "boolean": "BOOLEAN",
+}
+
+
+def _duckdb_generated_expression_sql(
+    node: Mapping[str, Any],
+    expected: str | None = None,
+) -> str:
+    kind = node["kind"]
+    if kind == "literal":
+        value = node["value"]
+        if value is None:
+            dtype = expected or "number"
+            return f"CAST(NULL AS {_DUCKDB_EXPRESSION_SQL_TYPES[dtype]})"
+        if isinstance(value, bool):
+            return f"CAST({_sql_literal(value)} AS BOOLEAN)"
+        if isinstance(value, str):
+            return f"CAST({_sql_literal(value)} AS VARCHAR)"
+        return f"CAST({_sql_literal(float(value))} AS DOUBLE)"
+    if kind in {"column", "condition"}:
+        column = bound_column_name(node["column"], "expression")
+        identifier = _quote_ident(column)
+        if kind == "condition":
+            return _compile_predicate_sql(identifier, node["predicate"], node["columnType"])
+        family = str(node["columnType"])
+        if family in {"integer", "float", "decimal"}:
+            numeric = f"CAST({identifier} AS DOUBLE)"
+            return f"CASE WHEN isfinite({numeric}) THEN {numeric} ELSE CAST(NULL AS DOUBLE) END"
+        if family == "string":
+            return f"CAST({identifier} AS VARCHAR)"
+        return f"CAST({identifier} AS BOOLEAN)"
+    if kind == "binary":
+        left = _duckdb_generated_expression_sql(node["left"], "number")
+        right = _duckdb_generated_expression_sql(node["right"], "number")
+        operator = str(node["operator"])
+        if operator == "add":
+            result = f"({left} + {right})"
+        elif operator == "subtract":
+            result = f"({left} - {right})"
+        elif operator == "multiply":
+            result = f"({left} * {right})"
+        elif operator == "divide":
+            result = f"({left} / CASE WHEN {right} = 0 THEN NULL ELSE {right} END)"
+        elif operator == "modulo":
+            result = f"(CASE WHEN {right} = 0 THEN NULL ELSE {left} - {right} * floor({left} / {right}) END)"
+        else:
+            result = (
+                f"(CASE WHEN ({left} = 0 AND {right} < 0) "
+                f"OR ({left} < 0 AND {right} <> floor({right})) THEN NULL "
+                f"ELSE power({left}, {right}) END)"
+            )
+        return f"CASE WHEN isfinite({result}) THEN {result} ELSE CAST(NULL AS DOUBLE) END"
+    if kind == "call":
+        function = str(node["function"])
+        arguments = node["arguments"]
+        if function in {"abs", "round", "clip", "log", "sqrt"}:
+            value = _duckdb_generated_expression_sql(arguments[0], "number")
+            if function == "abs":
+                return f"abs({value})"
+            if function == "round":
+                digits = int(arguments[1]["value"]) if len(arguments) == 2 else 0
+                return f"round_even({value}, {digits})"
+            if function == "clip":
+                minimum = f"CAST({_sql_literal(float(arguments[1]['value']))} AS DOUBLE)"
+                maximum = f"CAST({_sql_literal(float(arguments[2]['value']))} AS DOUBLE)"
+                return (
+                    f"CASE WHEN {value} < {minimum} THEN {minimum} "
+                    f"WHEN {value} > {maximum} THEN {maximum} ELSE {value} END"
+                )
+            if function == "log":
+                return f"CASE WHEN {value} > 0 THEN ln({value}) ELSE CAST(NULL AS DOUBLE) END"
+            return f"CASE WHEN {value} >= 0 THEN sqrt({value}) ELSE CAST(NULL AS DOUBLE) END"
+        if function == "coalesce":
+            node_type = expression_node_type(node)
+            values = [_duckdb_generated_expression_sql(argument, expected or node_type) for argument in arguments]
+            return f"coalesce({', '.join(values)})"
+        if function in {"lower", "upper", "trim"}:
+            value = _duckdb_generated_expression_sql(arguments[0], "string")
+            if function == "lower":
+                return f"lower({value})"
+            if function == "upper":
+                return f"upper({value})"
+            return f"trim({value}, {_sql_literal(_DUCKDB_EXPRESSION_TRIM_CHARACTERS)})"
+        if function == "length":
+            value = _duckdb_generated_expression_sql(arguments[0], "string")
+            return f"CAST(length({value}) AS DOUBLE)"
+        if function == "concat":
+            values = [_duckdb_generated_expression_sql(argument, "string") for argument in arguments]
+            return "(" + " || ".join(values) + ")"
+        raise EngineError(f"Unsupported expression function: {function}")
+    if kind == "logic":
+        operands = [_duckdb_generated_expression_sql(operand, "boolean") for operand in node["operands"]]
+        if node["operator"] == "not":
+            return f"(NOT coalesce({operands[0]}, FALSE))"
+        joiner = " AND " if node["operator"] == "and" else " OR "
+        return "(" + joiner.join(f"coalesce({operand}, FALSE)" for operand in operands) + ")"
+    if kind == "case":
+        branch_type = expected or "number"
+        branches = []
+        for branch in node["branches"]:
+            condition = _duckdb_generated_expression_sql(branch["when"], "boolean")
+            value = _duckdb_generated_expression_sql(branch["then"], branch_type)
+            branches.append(f"WHEN coalesce({condition}, FALSE) THEN {value}")
+        otherwise = _duckdb_generated_expression_sql(node["otherwise"], branch_type)
+        return f"CASE {' '.join(branches)} ELSE {otherwise} END"
+    raise EngineError(f"Unsupported expression node: {kind}")
+
+
+def _compile_expression(params: Mapping[str, Any]) -> list[str]:
+    target = str(params["newColumn"])
+    result_type = str(params["resultType"])
+    expected = "number" if result_type == "float" else result_type
+    expression = _duckdb_generated_expression_sql(params["expression"], expected)
+    target_type = _DUCKDB_EXPRESSION_SQL_TYPES[result_type]
+    return _assign_lines(
+        target,
+        f"CAST(({expression}) AS {target_type})",
+        in_place=False,
+        long_target=len(target) > 256,
+    )
 
 
 # ---------------------------------------------------------------------------

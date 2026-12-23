@@ -3812,4 +3812,97 @@ describe("OperationBuilder", () => {
     expect(screen.getByRole("combobox", { name: "Lookup column 1" })).toHaveValue("region");
     expect(screen.getByRole("textbox", { name: "New column 1" })).toHaveValue("area");
   });
+
+  it("builds and restores a multi-branch expression with cross-column predicates", () => {
+    const onPreview = vi.fn();
+    const props = {
+      metadata,
+      filterModel: metadata.filterModel,
+      initialKind: "expression" as const,
+      onClose: () => undefined,
+      onPreview
+    };
+    const view = render(<OperationBuilder {...props} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "New column name" }), { target: { value: "score" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Expression structure" }), {
+      target: { value: "case" }
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Branch 1 condition operator" }), {
+      target: { value: "contains" }
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Branch 1 condition comparison value" }), {
+      target: { value: "M" }
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Branch 1 condition column" }), {
+      target: { value: "c:0" }
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Branch 1 condition operator" }), {
+      target: { value: "contains" }
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Branch 1 condition comparison value" }), {
+      target: { value: "Mil" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add branch" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Branch 2 condition operator" }), {
+      target: { value: "isNull" }
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Branch 2 result type" }), {
+      target: { value: "literal" }
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Branch 2 result number" }), {
+      target: { value: "12.5" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    const sales = { id: "c:1", name: "sales" };
+    const city = { id: "c:0", name: "city" };
+    const expected = {
+      newColumn: "score",
+      resultType: "float",
+      expression: {
+        kind: "case",
+        branches: [
+          {
+            when: {
+              kind: "condition",
+              column: city,
+              columnType: "string",
+              predicate: { kind: "predicate", operator: "contains", value: "Mil" }
+            },
+            then: { kind: "column", column: sales, columnType: "float" }
+          },
+          {
+            when: {
+              kind: "condition",
+              column: city,
+              columnType: "string",
+              predicate: { kind: "predicate", operator: "isNull" }
+            },
+            then: { kind: "literal", value: 12.5 }
+          }
+        ],
+        otherwise: { kind: "column", column: sales, columnType: "float" }
+      }
+    };
+    expect(onPreview).toHaveBeenCalledExactlyOnceWith(
+      { id: expect.any(String), kind: "expression", params: expected },
+      undefined
+    );
+    const saved = onPreview.mock.calls[0]?.[0] as TransformStep;
+    view.unmount();
+    onPreview.mockClear();
+    render(
+      <OperationBuilder
+        metadata={metadata}
+        filterModel={metadata.filterModel}
+        initialStep={saved}
+        editInputSchema={metadata.schema}
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    expect(screen.getByRole("combobox", { name: "Branch 2 condition operator" })).toHaveValue("isNull");
+    expect(screen.getByRole("textbox", { name: "Branch 2 result number" })).toHaveValue("12.5");
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledExactlyOnceWith(saved, saved.id);
+  });
 });

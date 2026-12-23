@@ -15,6 +15,7 @@ import { AppendFileFields } from "./AppendFileFields";
 import { ByExampleFields } from "./ByExampleFields";
 import type { ByExampleSampleRow } from "./byExampleModel";
 import { ConditionalColumnFields } from "./ConditionalColumnFields";
+import { ExpressionFields } from "./ExpressionFields";
 import { FormulaFields } from "./FormulaFields";
 import { FillMissingFields } from "./FillMissingFields";
 import { JoinTablesFields } from "./JoinTablesFields";
@@ -106,6 +107,9 @@ export function OperationFields({
   const initialColumnReferences = (name: string) =>
     Array.isArray(params[name]) ? params[name].map(columnReferenceId).filter(isDefined) : [];
 
+  if (kind === "expression") {
+    return <ExpressionFields columns={columns} initial={initialStep?.kind === kind ? initialStep.params : undefined} />;
+  }
   if (kind === "conditionalColumn") {
     return (
       <ConditionalColumnFields

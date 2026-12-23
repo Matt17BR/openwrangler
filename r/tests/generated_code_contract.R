@@ -52,6 +52,7 @@ STEP_TITLES <- c(
   castColumn = "Convert type",
   formula = "Formula column",
   conditionalColumn = "Conditional column",
+  expression = "Expression column",
   textLength = "Text length",
   oneHotEncode = "One-hot encode",
   multiLabelBinarize = "Multi-label binarize",
@@ -264,6 +265,7 @@ ONE_STEP_LINE_LIMITS <- c(
   castColumn = 158L,
   formula = 199L,
   conditionalColumn = 154L,
+  expression = 220L,
   textLength = 142L,
   oneHotEncode = 99L,
   multiLabelBinarize = 93L,
@@ -409,5 +411,274 @@ assert_true(!grepl("# Stop if the data differs", clean_res$code, fixed = TRUE), 
 reused_env <- new.env(parent = baseenv()); reused_env$fixture_df <- data.frame(revenue = c(10L, 20L), stringsAsFactors = FALSE)
 eval(parse(text = clean_res$code, keep.source = FALSE), envir = reused_env)
 assert_identical(reused_env$open_wrangler_result$projected_revenue, c(11.5, 23.0), "float formula script should work on integer column")
+
+cat("=== Testing expression semantics and parity across all 4 R libraries ===\n")
+expression_literal <- function(value) list(kind = "literal", value = value)
+expression_node <- function(value) {
+  if (is.list(value) && !is.null(value$kind)) value else expression_literal(value)
+}
+expression_column <- function(name, column_type) {
+  list(kind = "column", column = list(`$column` = name), columnType = column_type)
+}
+expression_call <- function(function_name, ...) {
+  list(
+    kind = "call",
+    `function` = function_name,
+    arguments = I(lapply(list(...), expression_node))
+  )
+}
+expression_binary <- function(operator, left, right) {
+  list(
+    kind = "binary",
+    operator = operator,
+    left = expression_node(left),
+    right = expression_node(right)
+  )
+}
+expression_condition <- function(name, column_type, operator, ...) {
+  predicate <- c(list(kind = "predicate", operator = operator), list(...))
+  list(kind = "condition", column = list(`$column` = name), columnType = column_type, predicate = predicate)
+}
+expression_step <- function(new_column, result_type, expression) {
+  list(
+    kind = "expression",
+    params = list(newColumn = new_column, resultType = result_type, expression = expression)
+  )
+}
+
+price_node <- expression_column("price", "float")
+discount_node <- expression_column("discount", "float")
+customer_node <- expression_column("customer", "string")
+expression_steps <- list(
+  expression_step(
+    "expr_arithmetic",
+    "float",
+    expression_call(
+      "round",
+      expression_binary("multiply", expression_binary("subtract", price_node, expression_column("units", "integer")), discount_node),
+      2
+    )
+  ),
+  expression_step("expr_power", "float", expression_call("round", expression_binary("power", price_node, 2), 1)),
+  expression_step(
+    "expr_modulo",
+    "float",
+    expression_call(
+      "round",
+      expression_binary("modulo", expression_binary("subtract", discount_node, 1), 0.3),
+      2
+    )
+  ),
+  expression_step(
+    "expr_divide",
+    "float",
+    expression_call("round", expression_call("coalesce", expression_binary("divide", price_node, discount_node), -1), 3)
+  ),
+  expression_step(
+    "expr_zero_divide",
+    "float",
+    expression_call("round", expression_call("coalesce", expression_binary("divide", 1, discount_node), -99), 3)
+  ),
+  expression_step(
+    "expr_log",
+    "float",
+    expression_call("round", expression_call("log", expression_binary("subtract", price_node, 10)), 4)
+  ),
+  expression_step(
+    "expr_sqrt",
+    "float",
+    expression_call("round", expression_call("sqrt", expression_binary("subtract", price_node, 24.5)), 4)
+  ),
+  expression_step(
+    "expr_abs_clip",
+    "float",
+    expression_call(
+      "round",
+      expression_call(
+        "clip",
+        expression_call("abs", expression_binary("subtract", price_node, 20)),
+        0,
+        10
+      ),
+      2
+    )
+  ),
+  expression_step(
+    "expr_coalesce",
+    "float",
+    expression_call("coalesce", price_node, expression_column("units", "integer"), 99)
+  ),
+  expression_step(
+    "expr_string",
+    "string",
+    expression_call(
+      "concat",
+      expression_call("lower", expression_call("trim", customer_node)),
+      "|",
+      expression_call(
+        "upper",
+        expression_call("coalesce", expression_column("region", "string"), "none")
+      )
+    )
+  ),
+  expression_step(
+    "expr_length",
+    "float",
+    expression_call("length", expression_call("trim", customer_node))
+  ),
+  expression_step(
+    "expr_case",
+    "float",
+    list(
+      kind = "case",
+      branches = I(list(
+        list(
+          when = expression_condition("price", "float", "isNaN"),
+          then = expression_literal(NULL)
+        ),
+        list(
+          when = expression_condition("price", "float", "isNull"),
+          then = expression_call("coalesce", price_node, -1)
+        ),
+        list(
+          when = list(
+            kind = "logic",
+            operator = "and",
+            operands = I(list(
+              expression_condition("region", "string", "equals", value = "North"),
+              expression_condition("active", "boolean", "equals", value = TRUE)
+            ))
+          ),
+          then = expression_call(
+            "clip",
+            expression_call(
+              "round",
+              expression_call(
+                "sqrt",
+                expression_call(
+                  "abs",
+                  expression_binary("multiply", price_node, expression_column("units", "integer"))
+                )
+              ),
+              2
+            ),
+            0,
+            100
+          )
+        ),
+        list(
+          when = list(
+            kind = "logic",
+            operator = "not",
+            operands = I(list(
+              expression_condition("delivered_on", "date", "gte", value = "2024-07-01")
+            ))
+          ),
+          then = expression_call(
+            "clip",
+            expression_binary("divide", price_node, 2),
+            0,
+            15
+          )
+        )
+      )),
+      otherwise = expression_literal(7.5)
+    )
+  ),
+  expression_step(
+    "expr_boolean",
+    "boolean",
+    list(
+      kind = "case",
+      branches = I(list(
+        list(
+          when = expression_condition("price", "float", "isNull"),
+          then = expression_literal(NULL)
+        ),
+        list(
+          when = expression_condition("region", "string", "contains", value = "th"),
+          then = expression_literal(TRUE)
+        ),
+        list(
+          when = expression_condition("price", "float", "isNaN"),
+          then = expression_literal(FALSE)
+        )
+      )),
+      otherwise = list(
+        kind = "logic",
+        operator = "and",
+        operands = I(list(
+          expression_condition("active", "boolean", "equals", value = TRUE),
+          expression_condition("delivered_on", "date", "gte", value = "2024-07-01")
+        ))
+      )
+    )
+  )
+)
+
+expression_frame <- data.frame(
+  price = c(19.99, 24.5, NA_real_, NaN, 10, 8.5, 19.99, 12),
+  units = c(12L, 8L, NA_integer_, 15L, 20L, 5L, 12L, 9L),
+  discount = c(0.05, 0.1, 0, NA_real_, 0.15, 0.2, 0.05, 0.1),
+  active = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE, NA, FALSE),
+  region = c("North", "South", "North", NA, "East", "West", "North", "South"),
+  customer = c("  Acme Corp ", "beta LLC", "Beta LLC", NA, "\u00c9lodie", "stra\u00dfe GmbH", "  Acme Corp ", "gamma inc"),
+  delivered_on = as.Date(c(
+    "2024-01-20", "2024-02-25", "2024-03-15", NA, "2024-05-18", "2024-07-05", "2024-07-10", "2024-08-25"
+  )),
+  stringsAsFactors = FALSE
+)
+expression_expected <- list(
+  expr_arithmetic = c(0.4, 1.65, NA, NA, -1.5, 0.7, 0.4, 0.3),
+  expr_power = c(399.6, 600.2, NA, NA, 100, 72.2, 399.6, 144),
+  expr_modulo = c(0.25, 0, 0.2, NA, 0.05, 0.1, 0.25, 0),
+  expr_divide = c(399.8, 245, -1, -1, 66.667, 42.5, 399.8, 120),
+  expr_zero_divide = c(20, 10, -99, -99, 6.667, 5, 20, 10),
+  expr_log = c(2.3016, 2.6741, NA, NA, NA, NA, 2.3016, 0.6931),
+  expr_sqrt = c(NA, 0, NA, NA, NA, NA, NA, NA),
+  expr_abs_clip = c(0.01, 4.5, NA, NA, 10, 10, 0.01, 8),
+  expr_coalesce = c(19.99, 24.5, 99, 15, 10, 8.5, 19.99, 12),
+  expr_string = c(
+    "acme corp|NORTH", "beta llc|SOUTH", "beta llc|NORTH", NA,
+    "\u00e9lodie|EAST", "stra\u00dfe gmbh|WEST", "acme corp|NORTH", "gamma inc|SOUTH"
+  ),
+  expr_length = c(9, 8, 8, NA, 6, 11, 9, 9),
+  expr_case = c(15.49, 12.25, -1, NA, 5, 7.5, 7.5, 7.5),
+  expr_boolean = c(TRUE, TRUE, NA, FALSE, FALSE, TRUE, TRUE, TRUE)
+)
+assert_expression_column <- function(frame, name, expected, label) {
+  actual <- unname(frame[[name]])
+  if (is.double(expected)) {
+    assert_true(!any(is.nan(actual)), paste(label, "returned a non-finite numeric value"))
+    assert_identical(is.na(actual), is.na(expected), paste(label, "missing-value mask differs"))
+    present <- !is.na(expected)
+    assert_true(
+      all(abs(actual[present] - expected[present]) <= 1e-9),
+      paste(label, "numeric values differ")
+    )
+  } else {
+    assert_identical(actual, unname(expected), paste(label, "values differ"))
+  }
+}
+for (lib in libraries) {
+  result <- run_r_plan(expression_frame, expression_steps, lib, fixture_root)
+  assert_readable_r(result$code, result$step_kinds, paste(lib, "expression semantics"))
+  assert_same_frame(result$live, result$generated, paste(lib, "expression live/generated parity"))
+  for (name in names(expression_expected)) {
+    assert_expression_column(
+      result$live,
+      name,
+      expression_expected[[name]],
+      paste(lib, name)
+    )
+    assert_expression_column(
+      result$generated,
+      name,
+      expression_expected[[name]],
+      paste(lib, name, "generated")
+    )
+  }
+}
+cat("Expression semantics and parity passed across all 4 R libraries!\n")
 
 cat("ALL R readable generated code contract tests PASSED!\n")

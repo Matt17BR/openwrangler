@@ -10,6 +10,7 @@ from .append_file import validate_append_source_params
 from .by_example import SynthesisError, normalize_by_example
 from .custom_code_scope import CustomCodeScopeError, validate_custom_code_scope
 from .engines.base import EngineError, coerce_typed_view_value, is_internal_row_id_label
+from .expression_ir import ExpressionIrError, expression_clause
 from .expression_ir import formula_terms as formula_terms
 from .join_tables import validate_join_tables_params
 from .limits import MAX_FIND_QUERY_CHARACTERS, MAX_VIEW_VALUE_TEXT_CHARACTERS
@@ -226,6 +227,12 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
             raise OperationError("denseRank.direction must be asc or desc.")
     elif kind == "filterRows":
         params["filterModel"] = _normalize_transform_filter_model(params["filterModel"])
+    elif kind == "expression":
+        try:
+            clause = expression_clause(params)
+        except ExpressionIrError as error:
+            raise OperationError(str(error)) from error
+        params["expression"] = clause["expression"]
     elif kind == "conditionalColumn":
         if not _is_string_choice(params["columnType"], COLUMN_TYPES):
             raise OperationError("conditionalColumn.columnType is not a supported column type.")
@@ -960,6 +967,28 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
             references.extend(("replacement.keys.name", key.get("name")) for key in params["replacement"]["keys"])
         elif kind == "fillMissingValues" and params["replacement"].get("kind") == "linearInterpolation":
             references.append(("replacement.coordinate.name", params["replacement"]["coordinate"].get("name")))
+    elif kind == "expression":
+
+        def collect_node(node: Mapping[str, Any], label: str) -> None:
+            node_kind = node.get("kind")
+            if node_kind in {"column", "condition"}:
+                references.append((f"{label}.column.name", node["column"].get("name")))
+            elif node_kind == "binary":
+                collect_node(node["left"], f"{label}.left")
+                collect_node(node["right"], f"{label}.right")
+            elif node_kind == "call":
+                for index, argument in enumerate(node["arguments"]):
+                    collect_node(argument, f"{label}.arguments[{index}]")
+            elif node_kind == "logic":
+                for index, operand in enumerate(node["operands"]):
+                    collect_node(operand, f"{label}.operands[{index}]")
+            elif node_kind == "case":
+                for index, branch in enumerate(node["branches"]):
+                    collect_node(branch["when"], f"{label}.branches[{index}].when")
+                    collect_node(branch["then"], f"{label}.branches[{index}].then")
+                collect_node(node["otherwise"], f"{label}.otherwise")
+
+        collect_node(params["expression"], "expression")
     elif kind == "formula":
         references.append(("leftColumn.name", params["leftColumn"].get("name")))
         if "rightColumn" in params:
