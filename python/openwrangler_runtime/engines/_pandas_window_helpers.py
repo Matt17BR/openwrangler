@@ -23,15 +23,13 @@ def _open_wrangler_window_function(
 
     n = len(index)
 
-    def missing(value: Any) -> bool:
-        try:
-            result = pd.isna(value)
-        except (TypeError, ValueError):
-            return False
-        return bool(result) if isinstance(result, (bool, np.bool_)) else False
-
     def scalar(value: Any) -> Any:
-        if missing(value):
+        """Normalize one scalar, mapping missing and NaN values to None."""
+        try:
+            absent = pd.isna(value)
+        except (TypeError, ValueError):
+            absent = False
+        if isinstance(absent, (bool, np.bool_)) and bool(absent):
             return None
         if isinstance(value, np.generic):
             value = value.item()
@@ -42,21 +40,21 @@ def _open_wrangler_window_function(
         return value
 
     def column_values(series: Any) -> list[Any]:
-        return [scalar(series.iloc[position]) for position in range(n)]
+        """Return normalized scalar values for one Series."""
+        return [scalar(value) for value in series]
 
     partition_values = [column_values(series) for series in partition_by]
     order_values = [(column_values(series), direction, nulls) for series, direction, nulls in order_by]
 
     def compare_rows(left: int, right: int) -> int:
+        """Compare two rows by the requested ordering rules."""
         for values_for_order, direction, nulls in order_values:
-            left_value = values_for_order[left]
-            right_value = values_for_order[right]
+            left_value, right_value = values_for_order[left], values_for_order[right]
             if left_value is None or right_value is None:
                 if left_value is None and right_value is None:
                     continue
-                if left_value is None:
-                    return -1 if nulls == "first" else 1
-                return 1 if nulls == "first" else -1
+                first = left_value is None
+                return -1 if first == (nulls == "first") else 1
             if left_value == right_value:
                 continue
             less = left_value < right_value
@@ -67,19 +65,17 @@ def _open_wrangler_window_function(
 
     groups: dict[tuple[Any, ...], list[int]] = {}
     for row in range(n):
-        key = tuple(column_values_for_partition[row] for column_values_for_partition in partition_values)
+        key = tuple(values[row] for values in partition_values)
         groups.setdefault(key, []).append(row)
-
     order_key = cmp_to_key(compare_rows)
-    ordered_groups: list[list[int]] = []
-    for rows in groups.values():
-        ordered_groups.append(sorted(rows, key=order_key) if len(rows) > 1 else rows)
+    ordered_groups = [sorted(rows, key=order_key) if len(rows) > 1 else rows for rows in groups.values()]
 
     def numeric_values(series: Any) -> list[float | None]:
+        """Convert a numeric Series to floats with missing values as None."""
         converted: list[float | None] = []
-        for position in range(n):
-            value = series.iloc[position]
-            if missing(value) or (isinstance(value, Decimal) and value.is_nan()):
+        for value in series:
+            value = scalar(value)
+            if value is None:
                 converted.append(None)
                 continue
             try:
@@ -90,6 +86,7 @@ def _open_wrangler_window_function(
         return converted
 
     def take_source(series: Any, positions: list[int]) -> Any:
+        """Select rows by position with negative positions as typed missing values."""
         dtype = series.dtype
         if any(position < 0 for position in positions):
             if isinstance(dtype, pd.api.extensions.ExtensionDtype):
@@ -99,25 +96,13 @@ def _open_wrangler_window_function(
                     dtype=dtype,
                 )
             if pd.api.types.is_integer_dtype(dtype):
-                return pd.Series(
-                    pd.array(
-                        [pd.NA if position < 0 else int(series.iloc[position]) for position in positions],
-                        dtype="Int64",
-                    ),
-                    index=index,
-                )
+                values = [pd.NA if position < 0 else int(series.iloc[position]) for position in positions]
+                return pd.Series(pd.array(values, dtype="Int64"), index=index)
             if pd.api.types.is_bool_dtype(dtype):
-                return pd.Series(
-                    pd.array(
-                        [pd.NA if position < 0 else bool(series.iloc[position]) for position in positions],
-                        dtype="boolean",
-                    ),
-                    index=index,
-                )
+                values = [pd.NA if position < 0 else bool(series.iloc[position]) for position in positions]
+                return pd.Series(pd.array(values, dtype="boolean"), index=index)
             return pd.Series(
-                [None if position < 0 else series.iloc[position] for position in positions],
-                index=index,
-                dtype=dtype,
+                [None if position < 0 else series.iloc[position] for position in positions], index=index, dtype=dtype
             )
         if isinstance(dtype, pd.api.extensions.ExtensionDtype):
             return pd.Series([series.iloc[position] for position in positions], index=index, dtype=dtype)
@@ -131,8 +116,6 @@ def _open_wrangler_window_function(
                     result[row] = position + 1
                 continue
             if not order_values:
-                for row in rows:
-                    result[row] = 1
                 continue
             previous_key: tuple[Any, ...] | None = None
             current = 0
@@ -143,14 +126,13 @@ def _open_wrangler_window_function(
                     previous_key = key
                 result[row] = current
         return pd.Series(pd.array(result, dtype="Int64"), index=index)
-
     if function in {"lag", "lead"}:
         source_positions = [-1] * n
         for rows in ordered_groups:
             for position, row in enumerate(rows):
-                source_position = position - offset if function == "lag" else position + offset
-                if 0 <= source_position < len(rows):
-                    source_positions[row] = rows[source_position]
+                source = position - offset if function == "lag" else position + offset
+                if 0 <= source < len(rows):
+                    source_positions[row] = rows[source]
         return take_source(values, source_positions)
 
     converted = numeric_values(values)
@@ -159,48 +141,40 @@ def _open_wrangler_window_function(
         for rows in ordered_groups:
             total = 0.0
             for row in rows:
-                value = converted[row]
-                if value is None:
-                    continue
-                total += value
-                output[row] = total
+                if (value := converted[row]) is not None:
+                    total += value
+                    output[row] = total
     elif function == "cummean":
         for rows in ordered_groups:
-            total = 0.0
-            count = 0
+            total, count = 0.0, 0
             for row in rows:
-                value = converted[row]
-                if value is None:
-                    continue
-                total += value
-                count += 1
-                output[row] = total / count
+                if (value := converted[row]) is not None:
+                    total += value
+                    count += 1
+                    output[row] = total / count
     elif function in {"cummin", "cummax"}:
         for rows in ordered_groups:
             current: float | None = None
             for row in rows:
                 value = converted[row]
-                if value is None:
-                    continue
-                if current is None or (value < current if function == "cummin" else value > current):
-                    current = value
-                output[row] = current
+                if value is not None:
+                    if current is None or (value < current if function == "cummin" else value > current):
+                        current = value
+                    output[row] = current
     elif function in {"rolling_sum", "rolling_mean"}:
         size = int(window or 1)
         for rows in ordered_groups:
-            running = 0.0
-            count = 0
+            running, count = 0.0, 0
             for position, row in enumerate(rows):
                 value = converted[row]
                 if value is not None:
                     running += value
                     count += 1
-                expired_position = position - size
-                if expired_position >= 0:
-                    expired = converted[rows[expired_position]]
-                    if expired is not None:
-                        running -= expired
-                        count -= 1
+                if (expired_position := position - size) >= 0 and (
+                    expired := converted[rows[expired_position]]
+                ) is not None:
+                    running -= expired
+                    count -= 1
                 if count:
                     output[row] = running if function == "rolling_sum" else running / count
     elif function == "pct_change":
@@ -213,19 +187,12 @@ def _open_wrangler_window_function(
                 previous = value
     elif function == "percent_of_group":
         for rows in ordered_groups:
-            present = [value for row in rows if (value := converted[row]) is not None]
+            present = [float(value) for row in rows if (value := converted[row]) is not None]
             total = sum(present)
-            if not present or total == 0:
-                continue
-            for row in rows:
-                value = converted[row]
-                if value is not None:
-                    output[row] = value * 100.0 / total
+            if present and total != 0:
+                for row in rows:
+                    if (value := converted[row]) is not None:
+                        output[row] = value * 100.0 / total
     else:
         raise ValueError(f"Unsupported window function: {function}")
-
-    return pd.Series(
-        [float("nan") if value is None else value for value in output],
-        index=index,
-        dtype="float64",
-    )
+    return pd.Series([float("nan") if value is None else value for value in output], index=index, dtype="float64")

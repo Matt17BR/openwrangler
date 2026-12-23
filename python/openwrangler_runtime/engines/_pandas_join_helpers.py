@@ -15,40 +15,32 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
         if arrow is not None:
             import pyarrow as pa
 
-            if pa.types.is_boolean(arrow):
-                return "boolean"
-            if pa.types.is_integer(arrow):
-                return "integer"
-            if pa.types.is_floating(arrow):
-                return "float"
-            if pa.types.is_decimal(arrow):
-                return "decimal"
-            if pa.types.is_date(arrow):
-                return "date"
-            if pa.types.is_timestamp(arrow):
-                return "datetime"
-            if pa.types.is_duration(arrow):
-                return "duration"
-            if pa.types.is_binary(arrow) or pa.types.is_large_binary(arrow):
-                return "binary"
-            if pa.types.is_string(arrow) or pa.types.is_large_string(arrow):
-                return "string"
-            if pa.types.is_list(arrow) or pa.types.is_large_list(arrow):
-                return "list"
-            if pa.types.is_struct(arrow):
-                return "struct"
+            for names, kind in (
+                ("is_boolean", "boolean"),
+                ("is_integer", "integer"),
+                ("is_floating", "float"),
+                ("is_decimal", "decimal"),
+                ("is_date", "date"),
+                ("is_timestamp", "datetime"),
+                ("is_duration", "duration"),
+                ("is_binary|is_large_binary", "binary"),
+                ("is_string|is_large_string", "string"),
+                ("is_list|is_large_list", "list"),
+                ("is_struct", "struct"),
+            ):
+                if any(getattr(pa.types, name)(arrow) for name in names.split("|")):
+                    return kind
         if isinstance(dtype, pd.CategoricalDtype):
             return "string"
-        if pd.api.types.is_bool_dtype(dtype):
-            return "boolean"
-        if pd.api.types.is_integer_dtype(dtype):
-            return "integer"
-        if pd.api.types.is_float_dtype(dtype):
-            return "float"
-        if pd.api.types.is_datetime64_any_dtype(dtype):
-            return "datetime"
-        if pd.api.types.is_timedelta64_dtype(dtype):
-            return "duration"
+        for name, kind in (
+            ("is_bool_dtype", "boolean"),
+            ("is_integer_dtype", "integer"),
+            ("is_float_dtype", "float"),
+            ("is_datetime64_any_dtype", "datetime"),
+            ("is_timedelta64_dtype", "duration"),
+        ):
+            if getattr(pd.api.types, name)(dtype):
+                return kind
         if dtype == np.dtype(object):
             inferred = pd.api.types.infer_dtype(series, skipna=True)
             mapped = {
@@ -75,23 +67,21 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
                 ]
                 if not values and not len(series):
                     return "string"
-                if values:
-                    if all(isinstance(value, bool) for value in values):
-                        return "boolean"
-                    if all(isinstance(value, (int, np.integer)) and not isinstance(value, bool) for value in values):
-                        return "integer"
-                    if all(isinstance(value, (float, np.floating)) for value in values):
-                        return "float"
-                    if all(isinstance(value, date) for value in values):
-                        return "date"
-                    if all(isinstance(value, (list, tuple)) for value in values):
-                        return "list"
-                    if all(isinstance(value, dict) for value in values):
-                        return "struct"
+                checks = (
+                    (bool, (), "boolean"),
+                    ((int, np.integer), (bool,), "integer"),
+                    ((float, np.floating), (), "float"),
+                    (date, (), "date"),
+                    ((list, tuple), (), "list"),
+                    (dict, (), "struct"),
+                )
+                for types, excluded, kind in checks:
+                    if values and all(
+                        isinstance(value, types) and not (excluded and isinstance(value, excluded)) for value in values
+                    ):
+                        return kind
             return "unknown"
-        if pd.api.types.is_string_dtype(dtype):
-            return "string"
-        return "unknown"
+        return "string" if pd.api.types.is_string_dtype(dtype) else "unknown"
 
     def portable_fold(name):
         """Fold ASCII case and German sharp s like the shared lookup collision rule."""
@@ -113,11 +103,9 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
         if name.casefold().startswith(private_prefix):
             raise ValueError("Column names beginning with Open Wrangler's private row-identity prefix are reserved.")
     for names, side in ((left_names, "current data"), (right_names, "right table")):
-        seen = set()
-        for name in names:
-            if name in seen:
-                raise ValueError(f"Can't join rows because the {side} has more than one column named {name!r}.")
-            seen.add(name)
+        if len(set(names)) != len(names):
+            duplicate = next(name for index, name in enumerate(names) if name in names[:index])
+            raise ValueError(f"Can't join rows because the {side} has more than one column named {duplicate!r}.")
     left_series = {name: left.iloc[:, position] for name, position in zip(left_names, left_positions, strict=True)}
     right_series = {name: right.iloc[:, position] for position, name in enumerate(right_names)}
     left_kinds = {name: col_kind(series) for name, series in left_series.items()}
@@ -139,8 +127,7 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
                 f"Can't match {left_name!r} ({label(left_kinds[left_name])}) with right column {right_name!r} "
                 f"({label(right_kinds[right_name])}). Key columns must have the same type."
             )
-    for index in range(len(outputs)):
-        right_name = outputs[index][0]
+    for right_name, _ in outputs:
         if right_name not in right_kinds:
             raise ValueError(f"The right table has no column named {right_name!r}.")
         if right_kinds[right_name] not in output_types:
@@ -149,8 +136,7 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
                 "which can't be added."
             )
     taken = {portable_fold(name): name for name in left_names}
-    for index in range(len(outputs)):
-        new_name = outputs[index][1]
+    for _, new_name in outputs:
         key = portable_fold(new_name)
         if key in taken:
             raise ValueError(
@@ -165,29 +151,26 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
         if kind == "date":
             normalized = np.empty(len(values), dtype=object)
             for index, value in enumerate(values):
-                if value is None or missing[index]:
-                    normalized[index] = None
-                elif isinstance(value, datetime):
-                    normalized[index] = value.date()
-                elif isinstance(value, date):
-                    normalized[index] = value
-                else:
-                    normalized[index] = pd.Timestamp(value).date()
+                normalized[index] = (
+                    None
+                    if value is None or missing[index]
+                    else value.date()
+                    if isinstance(value, datetime)
+                    else value
+                    if isinstance(value, date)
+                    else pd.Timestamp(value).date()
+                )
             values = normalized
         return values, missing
 
     def key_frame(names, sides, mask):
         """Build one non-null key frame with row positions for joining."""
         data: dict[str, object] = {"__ow_pos": np.flatnonzero(mask).astype(np.int64)}
-        for index in range(len(sides)):
-            values = sides[index][1][0]
-            data[f"__ow_k{index}"] = pd.Series(values[mask], dtype=object)
+        data.update({f"__ow_k{index}": pd.Series(side[1][0][mask], dtype=object) for index, side in enumerate(sides)})
         return pd.DataFrame(data)
 
-    left_key_data = []
-    right_key_data = []
-    left_valid = np.ones(len(left), dtype=bool)
-    right_valid = np.ones(len(right), dtype=bool)
+    left_key_data, right_key_data = [], []
+    left_valid, right_valid = np.ones(len(left), dtype=bool), np.ones(len(right), dtype=bool)
     for left_name, right_name in keys:
         kind = left_kinds[left_name]
         left_values, left_missing = key_parts(left_series[left_name], kind)
@@ -199,13 +182,9 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
     key_columns = [f"__ow_k{index}" for index in range(len(keys))]
     left_keys = key_frame(left_names, left_key_data, left_valid)
     right_keys = key_frame(right_names, right_key_data, right_valid)
-    left_rows = len(left)
-    right_rows = len(right)
-    matched_pairs = 0
-    matched_left = 0
-    matched_right = 0
-    left_freq = None
-    right_freq = None
+    left_rows, right_rows = len(left), len(right)
+    matched_pairs = matched_left = matched_right = 0
+    left_freq = right_freq = None
     if len(left_keys) and len(right_keys):
         left_freq = left_keys.groupby(key_columns, dropna=False, sort=False).size().to_frame("__ow_lc").reset_index()
         right_freq = right_keys.groupby(key_columns, dropna=False, sort=False).size().to_frame("__ow_rc").reset_index()
@@ -218,8 +197,7 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
     duplicate_right_rows = 0
     if right_freq is not None:
         duplicate_right_rows = int(right_freq.loc[right_freq["__ow_rc"] > 1, "__ow_rc"].sum())
-    unmatched_left = left_rows - matched_left
-    unmatched_right = right_rows - matched_right
+    unmatched_left, unmatched_right = left_rows - matched_left, right_rows - matched_right
     if summary is not None:
         summary.update(
             left_rows=left_rows,
@@ -247,10 +225,13 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
         if isinstance(dtype, pd.api.extensions.ExtensionDtype):
             return dtype
         if isinstance(dtype, np.dtype):
-            if dtype.kind in "iu":
-                return pd.Int64Dtype() if dtype.kind == "i" or dtype.itemsize < 8 else pd.UInt64Dtype()
-            if dtype.kind == "b":
-                return pd.BooleanDtype()
+            return (
+                (pd.Int64Dtype() if dtype.kind == "i" or dtype.itemsize < 8 else pd.UInt64Dtype())
+                if dtype.kind in "iu"
+                else pd.BooleanDtype()
+                if dtype.kind == "b"
+                else dtype
+            )
         return dtype
 
     def take_series(series, positions):
@@ -267,11 +248,9 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
             output[~present] = None
             return pd.Series(output, dtype=object).reset_index(drop=True)
         if isinstance(dtype, np.dtype) and dtype.kind in "iub":
-            target = nullable_target(dtype)
-            converted = pd.Series(pd.array(series, dtype=target))
+            converted = pd.Series(pd.array(series, dtype=nullable_target(dtype)))
             return pd.Series(converted.array.take(positions, allow_fill=True)).reset_index(drop=True)
-        taken = series.array.take(positions, allow_fill=True)
-        result = pd.Series(taken)
+        result = pd.Series(series.array.take(positions, allow_fill=True))
         if isinstance(result.dtype, pd.CategoricalDtype):
             result = result.astype("category")
         return result.reset_index(drop=True)
@@ -285,8 +264,7 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
                 for index, value in enumerate(values):
                     if isinstance(value, datetime):
                         values[index] = value.date()
-        count = len(left_positions_value)
-        output = np.empty(count, dtype=object)
+        output = np.empty(len(left_positions_value), dtype=object)
         present = left_positions_value >= 0
         output[present] = lvalues[left_positions_value[present]]
         output[~present] = rvalues[right_positions_value[~present]]
@@ -294,32 +272,25 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
             [value is None or value is pd.NA or (isinstance(value, float) and np.isnan(value)) for value in output],
             dtype=bool,
         )
+        targets = []
         if kind == "integer":
-            try:
-                return pd.Series(pd.array(output, dtype="Int64")).reset_index(drop=True)
-            except (TypeError, ValueError, OverflowError):
-                pass
+            targets = ["Int64"]
         elif kind == "boolean":
-            return pd.Series(pd.array(output, dtype="boolean")).reset_index(drop=True)
-        elif kind == "date":
-            dtype = left_series_value.dtype
-            if dtype == right_series_value.dtype and isinstance(dtype, pd.api.extensions.ExtensionDtype):
-                try:
-                    return pd.Series(pd.array(output, dtype=dtype)).reset_index(drop=True)
-                except (TypeError, ValueError):
-                    pass
-            return pd.Series(output, dtype=object).reset_index(drop=True)
-        if kind == "string" and not np.any(missing):
-            dtype = left_series_value.dtype
-            if dtype == right_series_value.dtype and isinstance(dtype, pd.api.extensions.ExtensionDtype):
-                try:
-                    return pd.Series(pd.array(output, dtype=dtype)).reset_index(drop=True)
-                except (TypeError, ValueError):
-                    pass
+            targets = ["boolean"]
+        elif kind in {"date", "string"} and (
+            left_series_value.dtype == right_series_value.dtype
+            and isinstance(left_series_value.dtype, pd.api.extensions.ExtensionDtype)
+            and (kind == "date" or not np.any(missing))
+        ):
+            targets = [left_series_value.dtype]
+        for dtype in [*targets, object]:
+            try:
+                return pd.Series(pd.array(output, dtype=dtype)).reset_index(drop=True)
+            except (TypeError, ValueError, OverflowError):
+                continue
         return pd.Series(output, dtype=object).reset_index(drop=True)
 
-    matched_left_positions = np.empty(0, dtype=np.int64)
-    matched_right_positions = np.empty(0, dtype=np.int64)
+    matched_left_positions, matched_right_positions = np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
     if join_type in {"semi", "anti"}:
         distinct_right = pd.DataFrame(right_keys[key_columns]).drop_duplicates()
         hits = left_keys[key_columns + ["__ow_pos"]].merge(
@@ -328,9 +299,8 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
         hit_mask = np.zeros(left_rows, dtype=bool)
         if len(hits):
             hit_mask[hits["__ow_pos"].to_numpy(dtype=np.int64)] = True
-        selected = np.flatnonzero(hit_mask if join_type == "semi" else ~hit_mask)
-        left_positions_out = selected
-        right_positions_out = np.full(len(selected), -1, dtype=np.int64)
+        left_positions_out = np.flatnonzero(hit_mask if join_type == "semi" else ~hit_mask)
+        right_positions_out = np.full(len(left_positions_out), -1, dtype=np.int64)
     else:
         matched = pd.merge(
             left_keys[key_columns + ["__ow_pos"]],
@@ -344,55 +314,25 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
             lpos = matched["__ow_pos__ow_l"].to_numpy(dtype=np.int64)
             rpos = matched["__ow_pos__ow_r"].to_numpy(dtype=np.int64)
             order = np.lexsort((rpos, lpos))
-            matched_left_positions = lpos[order]
-            matched_right_positions = rpos[order]
+            matched_left_positions, matched_right_positions = lpos[order], rpos[order]
         if join_type == "inner":
-            left_positions_out = matched_left_positions
-            right_positions_out = matched_right_positions
-        elif join_type == "left":
-            left_hit = np.zeros(left_rows, dtype=bool)
-            left_hit[matched_left_positions] = True
-            unmatched = np.flatnonzero(~left_hit)
-            left_positions_out = np.concatenate([matched_left_positions, unmatched])
-            right_positions_out = np.concatenate([matched_right_positions, np.full(len(unmatched), -1, dtype=np.int64)])
-            order = np.lexsort((right_positions_out, left_positions_out))
-            left_positions_out = left_positions_out[order]
-            right_positions_out = right_positions_out[order]
-        elif join_type == "right":
-            right_hit = np.zeros(right_rows, dtype=bool)
-            right_hit[matched_right_positions] = True
-            unmatched = np.flatnonzero(~right_hit)
-            left_positions_out = np.concatenate([matched_left_positions, np.full(len(unmatched), -1, dtype=np.int64)])
-            right_positions_out = np.concatenate([matched_right_positions, unmatched])
-            sort_left = np.where(left_positions_out >= 0, left_positions_out, left_rows + right_positions_out)
-            order = np.lexsort((right_positions_out, sort_left))
-            left_positions_out = left_positions_out[order]
-            right_positions_out = right_positions_out[order]
+            left_positions_out, right_positions_out = matched_left_positions, matched_right_positions
         else:
             left_hit = np.zeros(left_rows, dtype=bool)
             left_hit[matched_left_positions] = True
             right_hit = np.zeros(right_rows, dtype=bool)
             right_hit[matched_right_positions] = True
-            left_extra = np.flatnonzero(~left_hit)
-            right_extra = np.flatnonzero(~right_hit)
+            left_extra = np.flatnonzero(~left_hit) if join_type in {"left", "full"} else np.empty(0, dtype=np.int64)
+            right_extra = np.flatnonzero(~right_hit) if join_type in {"right", "full"} else np.empty(0, dtype=np.int64)
             left_positions_out = np.concatenate(
-                [
-                    matched_left_positions,
-                    left_extra,
-                    np.full(len(right_extra), -1, dtype=np.int64),
-                ]
+                [matched_left_positions, left_extra, np.full(len(right_extra), -1, dtype=np.int64)]
             )
             right_positions_out = np.concatenate(
-                [
-                    matched_right_positions,
-                    np.full(len(left_extra), -1, dtype=np.int64),
-                    right_extra,
-                ]
+                [matched_right_positions, np.full(len(left_extra), -1, dtype=np.int64), right_extra]
             )
             sort_left = np.where(left_positions_out >= 0, left_positions_out, left_rows + right_positions_out)
             order = np.lexsort((right_positions_out, sort_left))
-            left_positions_out = left_positions_out[order]
-            right_positions_out = right_positions_out[order]
+            left_positions_out, right_positions_out = left_positions_out[order], right_positions_out[order]
 
     output = {}
     key_columns_out = {left_name: right_name for left_name, right_name in keys}

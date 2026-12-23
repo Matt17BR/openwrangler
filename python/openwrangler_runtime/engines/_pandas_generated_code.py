@@ -1232,6 +1232,8 @@ def _compile_condition_expr(
         if clean_simple and column_type in {"boolean", "string", "integer"}:
             script.add_import("import pandas as pd")
             return f"pd.Series(False, index={series_var}.index, dtype=bool)"
+        if clean_simple and column_type == "float" and raw_type in {"float32", "float64"}:
+            return f"{series_var}.isna()"
         _add_scalar_mask_helpers(script)
         return f"scalar_mask({series_var}, is_nan_value)"
 
@@ -2150,7 +2152,7 @@ def _compile_expression(
                 lines.append(f"if column_semantic_type({raw}) != {column_type!r}:")
                 lines.append("    raise ValueError('Expression input type no longer matches its declared type.')")
             series_variable = f"expression_series_{counter}"
-            if _is_exotic_raw(raw_type) or positional:
+            if (_is_exotic_raw(raw_type) and not (column_type == "string" and raw_type == "object")) or positional:
                 _add_scalar_values_helper(script)
                 lines.append(f"{series_variable} = scalar_values({raw})")
             else:
@@ -3855,6 +3857,96 @@ def _add_pandas_datetime_helpers(script: GeneratedScript, kind: str) -> None:
     _add_live_helper(script, helpers, func_name, public_name, docstring)
 
 
+def _pandas_naive_datetime64(reference: Mapping[str, Any]) -> bool:
+    raw = _ref_raw_type(reference)
+    family, time_zone = _ref_family(reference)
+    return (
+        family == "datetime"
+        and time_zone is None
+        and raw in {"datetime64[s]", "datetime64[ms]", "datetime64[us]", "datetime64[ns]"}
+    )
+
+
+def _compile_naive_datetime_operation(
+    script: GeneratedScript,
+    kind: str,
+    params: Mapping[str, Any],
+    *,
+    positional: bool,
+) -> list[str]:
+    if kind == "extractDatetimePart":
+        ref = params["column"]
+        source = _series_expr(ref, kind, positional=positional)
+        part = str(params["part"])
+        if part == "week":
+            expression = f"({source}.dt.isocalendar().week)"
+        elif part == "weekday":
+            expression = f"({source}.dt.weekday + 1)"
+        else:
+            expression = f"{source}.dt.{part}"
+        expr = f"({expression}).astype('Int64')"
+        target = params.get("newColumn")
+        in_place = target is None or target == bound_column_name(ref, kind)
+    elif kind == "truncateDatetime":
+        ref = params["column"]
+        source = _series_expr(ref, kind, positional=positional)
+        script.add_import("import pandas as pd")
+        part = str(params["part"])
+        truncations = {
+            "year": f"({source}.dt.normalize() - pd.to_timedelta({source}.dt.dayofyear - 1, unit='D'))",
+            "month": f"({source}.dt.normalize() - pd.to_timedelta({source}.dt.day - 1, unit='D'))",
+            "week": f"({source}.dt.normalize() - pd.to_timedelta({source}.dt.weekday, unit='D'))",
+            "day": f"{source}.dt.normalize()",
+            "hour": f"{source}.dt.floor('h')",
+            "minute": f"{source}.dt.floor('min')",
+        }
+        expr = f"({truncations[part]}).astype({source}.dtype)"
+        target = params.get("newColumn")
+        in_place = target is None or target == bound_column_name(ref, kind)
+    elif kind == "dateAdd":
+        ref = params["column"]
+        source = _series_expr(ref, kind, positional=positional)
+        script.add_import("import pandas as pd")
+        amount = int(params["amount"])
+        unit = str(params["unit"])
+        if unit == "year":
+            offset = f"pd.DateOffset(years={amount!r})"
+        elif unit == "quarter":
+            offset = f"pd.DateOffset(months={amount * 3!r})"
+        elif unit == "month":
+            offset = f"pd.DateOffset(months={amount!r})"
+        elif unit == "week":
+            offset = f"pd.Timedelta(days={amount * 7!r})"
+        elif unit == "day":
+            offset = f"pd.Timedelta(days={amount!r})"
+        else:
+            seconds = amount * {"hour": 3600, "minute": 60, "second": 1}[unit]
+            offset = f"pd.Timedelta(seconds={seconds!r})"
+        expr = f"({source} + {offset}).astype({source}.dtype)"
+        target = params.get("newColumn")
+        in_place = target is None or target == bound_column_name(ref, kind)
+    elif kind == "convertTimezone":
+        ref = params["column"]
+        source = _series_expr(ref, kind, positional=positional)
+        expr = f"{source}.dt.tz_localize('UTC').dt.tz_convert({str(params['timezone'])!r})"
+        target = params.get("newColumn")
+        in_place = target is None or target == bound_column_name(ref, kind)
+    else:
+        start = params["startColumn"]
+        end = params["endColumn"]
+        start_expr = _series_expr(start, kind, positional=positional)
+        end_expr = _series_expr(end, kind, positional=positional)
+        seconds = {"day": 86_400, "hour": 3_600, "second": 1}[str(params["unit"])]
+        expr = f"(({end_expr} - {start_expr}).dt.total_seconds() / {seconds!r}).astype('float64')"
+        target = str(params["newColumn"])
+        in_place = False
+
+    if in_place:
+        return [_assign_in_place(params["column"], kind, expr, positional=positional)]
+    prefix_lines, name_expr = _long_output_guard(str(target), positional=positional)
+    return [*prefix_lines, _assign_new_column(str(target), expr, positional=positional, name_expr=name_expr)]
+
+
 def _compile_datetime_operation(
     script: GeneratedScript,
     kind: str,
@@ -3862,6 +3954,9 @@ def _compile_datetime_operation(
     *,
     positional: bool,
 ) -> list[str]:
+    references = [params["startColumn"], params["endColumn"]] if kind == "dateDiff" else [params["column"]]
+    if all(_pandas_naive_datetime64(reference) for reference in references):
+        return _compile_naive_datetime_operation(script, kind, params, positional=positional)
     _add_pandas_datetime_helpers(script, kind)
     if kind == "extractDatetimePart":
         ref = params["column"]

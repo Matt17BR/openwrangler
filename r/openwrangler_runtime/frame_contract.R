@@ -4343,31 +4343,32 @@ openwrangler_r_frame_contract <- local({
       )
     }
 
-    datetime_part_values <- function(value, part) {
-      if (inherits(value, "clock_time_point")) {
-        missing <- vctrs::vec_detect_missing(value)
-        if (all(missing)) return(rep.int(NA_integer_, length(missing)))
-        ymd <- clock::as_year_month_day(value)
-        if (part == "week" || part == "weekday") {
-          iso <- clock::as_iso_year_week_day(value)
-          result <- if (part == "week") clock::get_week(iso) else clock::get_day(iso)
-        } else {
-          result <- switch(
-            part,
-            year = clock::get_year(ymd),
-            quarter = (clock::get_month(ymd) - 1) %/% 3 + 1,
-            month = clock::get_month(ymd),
-            day = clock::get_day(ymd),
-            hour = clock::get_hour(ymd),
-            minute = clock::get_minute(ymd),
-            second = clock::get_second(ymd),
-            stop("Open Wrangler Extract datetime part received an unknown part", call. = FALSE)
-          )
-        }
-        result <- as.integer(result)
-        result[missing] <- NA_integer_
-        return(result)
+    datetime_part_clock_values <- function(value, part) {
+      missing <- vctrs::vec_detect_missing(value)
+      if (all(missing)) return(rep.int(NA_integer_, length(missing)))
+      ymd <- clock::as_year_month_day(value)
+      if (part %in% c("week", "weekday")) {
+        iso <- clock::as_iso_year_week_day(value)
+        result <- if (part == "week") clock::get_week(iso) else clock::get_day(iso)
+      } else {
+        result <- switch(
+          part,
+          year = clock::get_year(ymd),
+          quarter = (clock::get_month(ymd) - 1) %/% 3 + 1,
+          month = clock::get_month(ymd),
+          day = clock::get_day(ymd),
+          hour = clock::get_hour(ymd),
+          minute = clock::get_minute(ymd),
+          second = clock::get_second(ymd),
+          stop("Open Wrangler Extract datetime part received an unknown part", call. = FALSE)
+        )
       }
+      result <- as.integer(result)
+      result[missing] <- NA_integer_
+      result
+    }
+
+    datetime_part_standard_values <- function(value, part) {
       if (inherits(value, "Date")) {
         seconds <- as.double(unclass(value)) * 86400
       } else if (inherits(value, "POSIXct")) {
@@ -4406,60 +4407,70 @@ openwrangler_r_frame_contract <- local({
       result
     }
 
-    truncate_datetime_values <- function(value, part) {
+    datetime_part_values <- function(value, part) {
+      if (inherits(value, "clock_time_point")) {
+        datetime_part_clock_values(value, part)
+      } else {
+        datetime_part_standard_values(value, part)
+      }
+    }
+
+    truncate_datetime_clock_values <- function(value, part) {
       if (!part %in% c("year", "month", "week", "day", "hour", "minute")) {
         stop("Open Wrangler Truncate datetime received an unknown part", call. = FALSE)
       }
-      if (inherits(value, "clock_time_point")) {
-        missing <- vctrs::vec_detect_missing(value)
-        precision <- datetime_clock_precision(value)
-        sys <- identical(attr(value, "clock", exact = TRUE), 0L)
-        ymd <- clock::as_year_month_day(value)
-        year <- clock::get_year(ymd)
-        month <- clock::get_month(ymd)
-        day <- clock::get_day(ymd)
-        hour <- clock::get_hour(ymd)
-        minute <- clock::get_minute(ymd)
-        if (part == "week") {
-          iso <- clock::as_iso_year_week_day(value)
-          civil <- datetime_civil_from_days(
-            datetime_days_from_civil(year, month, day) - (clock::get_day(iso) - 1)
-          )
-          year <- civil$year
-          month <- civil$month
-          day <- civil$day
-        }
-        if (part %in% c("year", "month", "week", "day")) {
-          if (part == "year") {
-            month <- rep.int(1, length(month))
-            day <- rep.int(1, length(day))
-          }
-          if (part == "month") day <- rep.int(1, length(day))
-          hour <- rep.int(0, length(hour))
-          minute <- rep.int(0, length(minute))
-        } else if (part == "hour") {
-          minute <- rep.int(0, length(minute))
-        }
-        text <- ifelse(
-          missing,
-          NA_character_,
-          sprintf("%04.0f-%02.0f-%02.0fT%02.0f:%02.0f:00", year, month, day, hour, minute)
+      missing <- vctrs::vec_detect_missing(value)
+      precision <- datetime_clock_precision(value)
+      sys <- identical(attr(value, "clock", exact = TRUE), 0L)
+      ymd <- clock::as_year_month_day(value)
+      year <- clock::get_year(ymd)
+      month <- clock::get_month(ymd)
+      day <- clock::get_day(ymd)
+      hour <- clock::get_hour(ymd)
+      minute <- clock::get_minute(ymd)
+      if (part == "week") {
+        iso <- clock::as_iso_year_week_day(value)
+        civil <- datetime_civil_from_days(
+          datetime_days_from_civil(year, month, day) - (clock::get_day(iso) - 1)
         )
-        return(datetime_clock_parse(text, precision, sys))
+        year <- civil$year
+        month <- civil$month
+        day <- civil$day
+      }
+      if (part %in% c("year", "month", "week", "day")) {
+        if (part == "year") {
+          month <- rep.int(1, length(month))
+          day <- rep.int(1, length(day))
+        }
+        if (part == "month") day <- rep.int(1, length(day))
+        hour <- rep.int(0, length(hour))
+        minute <- rep.int(0, length(minute))
+      } else if (part == "hour") {
+        minute <- rep.int(0, length(minute))
+      }
+      text <- ifelse(
+        missing,
+        NA_character_,
+        sprintf("%04.0f-%02.0f-%02.0fT%02.0f:%02.0f:00", year, month, day, hour, minute)
+      )
+      datetime_clock_parse(text, precision, sys)
+    }
+
+    truncate_datetime_standard_values <- function(value, part) {
+      if (!part %in% c("year", "month", "week", "day", "hour", "minute")) {
+        stop("Open Wrangler Truncate datetime received an unknown part", call. = FALSE)
       }
       if (inherits(value, "Date")) {
         if (part %in% c("hour", "minute")) return(value)
-        days <- as.double(unclass(value))
-        fields <- datetime_fields(days * 86400)
-        if (part == "year") {
-          target <- datetime_days_from_civil(fields$year, 1, 1)
+        fields <- datetime_fields(as.double(unclass(value)) * 86400)
+        target <- if (part == "year") {
+          datetime_days_from_civil(fields$year, 1, 1)
         } else if (part == "month") {
-          target <- datetime_days_from_civil(fields$year, fields$month, 1)
+          datetime_days_from_civil(fields$year, fields$month, 1)
         } else if (part == "week") {
-          weekday <- (fields$day + 3) %% 7 + 1
-          target <- fields$day - (weekday - 1)
+          fields$day - ((fields$day + 3) %% 7)
         } else {
-          target <- fields$day
+          fields$day
         }
         return(structure(as.double(target), class = "Date"))
       }
@@ -4474,28 +4485,17 @@ openwrangler_r_frame_contract <- local({
       result <- rep.int(NA_real_, length(wall))
       if (any(!missing)) {
         fields <- datetime_fields(wall[!missing])
-        target_day <- fields$day
-        hour <- fields$hour
-        minute <- fields$minute
-        if (part == "year") {
-          target_day <- datetime_days_from_civil(fields$year, 1, 1)
-          hour <- rep.int(0, length(target_day))
-          minute <- rep.int(0, length(target_day))
+        target_day <- if (part == "year") {
+          datetime_days_from_civil(fields$year, 1, 1)
         } else if (part == "month") {
-          target_day <- datetime_days_from_civil(fields$year, fields$month, 1)
-          hour <- rep.int(0, length(target_day))
-          minute <- rep.int(0, length(target_day))
+          datetime_days_from_civil(fields$year, fields$month, 1)
         } else if (part == "week") {
-          weekday <- (fields$day + 3) %% 7 + 1
-          target_day <- fields$day - (weekday - 1)
-          hour <- rep.int(0, length(target_day))
-          minute <- rep.int(0, length(target_day))
-        } else if (part == "day") {
-          hour <- rep.int(0, length(target_day))
-          minute <- rep.int(0, length(target_day))
-        } else if (part == "hour") {
-          minute <- rep.int(0, length(target_day))
+          fields$day - ((fields$day + 3) %% 7)
+        } else {
+          fields$day
         }
+        hour <- if (part %in% c("year", "month", "week", "day")) rep.int(0, length(fields$day)) else fields$hour
+        minute <- if (part %in% c("year", "month", "week", "day", "hour")) rep.int(0, length(fields$day)) else fields$minute
         target_wall <- target_day * 86400 + hour * 3600 + minute * 60
         result[!missing] <- if (aware) datetime_localize_wall(target_wall, timezone[[1L]]) else target_wall
       }
@@ -4504,60 +4504,68 @@ openwrangler_r_frame_contract <- local({
       output
     }
 
-    datetime_add_values <- function(value, amount, unit) {
+    truncate_datetime_values <- function(value, part) {
+      if (inherits(value, "clock_time_point")) truncate_datetime_clock_values(value, part)
+      else truncate_datetime_standard_values(value, part)
+    }
+
+    datetime_add_clock_values <- function(value, amount, unit) {
       if (!unit %in% c("year", "quarter", "month", "week", "day", "hour", "minute", "second")) {
         stop("Open Wrangler Add to date received an unknown unit", call. = FALSE)
       }
-      if (inherits(value, "clock_time_point")) {
-        missing <- vctrs::vec_detect_missing(value)
-        precision <- datetime_clock_precision(value)
-        sys <- identical(attr(value, "clock", exact = TRUE), 0L)
-        if (unit %in% c("hour", "minute", "second")) {
-          multiplier <- switch(unit, hour = 3600, minute = 60, second = 1)
-          return(value + clock::duration_seconds(amount * multiplier))
-        }
-        ymd <- clock::as_year_month_day(value)
-        year <- clock::get_year(ymd)
-        month <- clock::get_month(ymd)
-        day <- clock::get_day(ymd)
-        hour <- clock::get_hour(ymd)
-        minute <- clock::get_minute(ymd)
-        second <- clock::get_second(ymd)
-        subsecond <- datetime_clock_subsecond(ymd, precision)
-        if (unit %in% c("year", "quarter", "month")) {
-          month_delta <- amount * switch(unit, year = 12, quarter = 3, month = 1)
-          total <- year * 12 + (month - 1) + month_delta
-          new_year <- floor(total / 12)
-          new_month <- total - new_year * 12 + 1
-          days_in_month <- datetime_days_from_civil(new_year, new_month + 1, 1) -
-            datetime_days_from_civil(new_year, new_month, 1)
-          year <- new_year
-          month <- new_month
-          day <- pmin(day, days_in_month)
-        } else {
-          day_delta <- amount * switch(unit, week = 7, day = 1)
-          civil <- datetime_civil_from_days(datetime_days_from_civil(year, month, day) + day_delta)
-          year <- civil$year
-          month <- civil$month
-          day <- civil$day
-        }
-        digits <- switch(precision, millisecond = 3, microsecond = 6, nanosecond = 9)
-        fraction <- if (digits == 3) {
-          sprintf("%03.0f", subsecond)
-        } else if (digits == 6) {
-          sprintf("%06.0f", subsecond)
-        } else {
-          sprintf("%09.0f", subsecond)
-        }
-        text <- ifelse(
-          missing,
-          NA_character_,
-          sprintf(
-            "%04.0f-%02.0f-%02.0fT%02.0f:%02.0f:%02.0f.%s",
-            year, month, day, hour, minute, second, fraction
-          )
-        )
-        return(datetime_clock_parse(text, precision, sys))
+      missing <- vctrs::vec_detect_missing(value)
+      precision <- datetime_clock_precision(value)
+      sys <- identical(attr(value, "clock", exact = TRUE), 0L)
+      if (unit %in% c("hour", "minute", "second")) {
+        multiplier <- switch(unit, hour = 3600, minute = 60, second = 1)
+        return(value + clock::duration_seconds(amount * multiplier))
+      }
+      ymd <- clock::as_year_month_day(value)
+      year <- clock::get_year(ymd)
+      month <- clock::get_month(ymd)
+      day <- clock::get_day(ymd)
+      hour <- clock::get_hour(ymd)
+      minute <- clock::get_minute(ymd)
+      second <- clock::get_second(ymd)
+      subsecond <- datetime_clock_subsecond(ymd, precision)
+      if (unit %in% c("year", "quarter", "month")) {
+        month_delta <- amount * switch(unit, year = 12, quarter = 3, month = 1)
+        total <- year * 12 + (month - 1) + month_delta
+        new_year <- floor(total / 12)
+        new_month <- total - new_year * 12 + 1
+        days_in_month <- datetime_days_from_civil(new_year, new_month + 1, 1) -
+          datetime_days_from_civil(new_year, new_month, 1)
+        year <- new_year
+        month <- new_month
+        day <- pmin(day, days_in_month)
+      } else {
+        day_delta <- amount * switch(unit, week = 7, day = 1)
+        civil <- datetime_civil_from_days(datetime_days_from_civil(year, month, day) + day_delta)
+        year <- civil$year
+        month <- civil$month
+        day <- civil$day
+      }
+      digits <- switch(precision, millisecond = 3, microsecond = 6, nanosecond = 9)
+      fraction <- sprintf(paste0("%0", digits, ".0f"), subsecond)
+      text <- ifelse(
+        missing,
+        NA_character_,
+        sprintf("%04.0f-%02.0f-%02.0fT%02.0f:%02.0f:%02.0f.%s", year, month, day, hour, minute, second, fraction)
+      )
+      datetime_clock_parse(text, precision, sys)
+    }
+
+    datetime_add_standard_values <- function(value, amount, unit) {
+      if (!unit %in% c("year", "quarter", "month", "week", "day", "hour", "minute", "second")) {
+        stop("Open Wrangler Add to date received an unknown unit", call. = FALSE)
+      }
+      shift_month <- function(year, month, day, delta) {
+        total <- year * 12 + (month - 1) + delta
+        new_year <- floor(total / 12)
+        new_month <- total - new_year * 12 + 1
+        days_in_month <- datetime_days_from_civil(new_year, new_month + 1, 1) -
+          datetime_days_from_civil(new_year, new_month, 1)
+        datetime_days_from_civil(new_year, new_month, pmin(day, days_in_month))
       }
       if (inherits(value, "Date")) {
         days <- as.double(unclass(value))
@@ -4567,12 +4575,7 @@ openwrangler_r_frame_contract <- local({
           } else {
             fields <- datetime_fields(days * 86400)
             month_delta <- amount * switch(unit, year = 12, quarter = 3, month = 1)
-            total <- fields$year * 12 + (fields$month - 1) + month_delta
-            new_year <- floor(total / 12)
-            new_month <- total - new_year * 12 + 1
-            days_in_month <- datetime_days_from_civil(new_year, new_month + 1, 1) -
-              datetime_days_from_civil(new_year, new_month, 1)
-            target <- datetime_days_from_civil(new_year, new_month, pmin(fields$mday, days_in_month))
+            target <- shift_month(fields$year, fields$month, fields$mday, month_delta)
           }
           return(structure(as.double(target), class = "Date"))
         }
@@ -4601,12 +4604,7 @@ openwrangler_r_frame_contract <- local({
         fields <- datetime_fields(wall[!missing])
         if (unit %in% c("year", "quarter", "month")) {
           month_delta <- amount * switch(unit, year = 12, quarter = 3, month = 1)
-          total <- fields$year * 12 + (fields$month - 1) + month_delta
-          new_year <- floor(total / 12)
-          new_month <- total - new_year * 12 + 1
-          days_in_month <- datetime_days_from_civil(new_year, new_month + 1, 1) -
-            datetime_days_from_civil(new_year, new_month, 1)
-          target_day <- datetime_days_from_civil(new_year, new_month, pmin(fields$mday, days_in_month))
+          target_day <- shift_month(fields$year, fields$month, fields$mday, month_delta)
         } else {
           target_day <- fields$day + amount * if (unit == "week") 7 else 1
         }
@@ -4617,6 +4615,11 @@ openwrangler_r_frame_contract <- local({
       output <- structure(result, class = c("POSIXct", "POSIXt"))
       if (!is.null(timezone)) attr(output, "tzone") <- timezone
       output
+    }
+
+    datetime_add_values <- function(value, amount, unit) {
+      if (inherits(value, "clock_time_point")) datetime_add_clock_values(value, amount, unit)
+      else datetime_add_standard_values(value, amount, unit)
     }
 
     datetime_diff_values <- function(start, end, unit) {
@@ -7243,27 +7246,15 @@ openwrangler_r_frame_contract <- local({
       if (is.factor(column) || is.character(column)) return("string")
       if (is.list(column)) {
         for (value in column) {
-          if (is.null(value)) next
-          if (is.list(value) && !is.null(names(value))) return("struct")
-          return("list")
+          if (!is.null(value)) return(if (is.list(value) && !is.null(names(value))) "struct" else "list")
         }
         return("list")
       }
-      if (is.logical(column)) return("boolean")
-      if (is.integer(column)) return("integer")
-      if (is.double(column)) return("float")
-      "unknown"
+      switch(typeof(column), logical = "boolean", integer = "integer", double = "float", "unknown")
     }
-    join_label <- function(kind) {
-      if (identical(kind, "string")) "text" else if (identical(kind, "boolean")) "Boolean" else kind
-    }
+    join_label <- function(kind) if (identical(kind, "string")) "text" else if (identical(kind, "boolean")) "Boolean" else kind
     join_fold <- function(name) {
-      points <- utf8ToInt(enc2utf8(name))
-      paste0(vapply(points, function(point) {
-        if (point >= 65L && point <= 90L) return(intToUtf8(point + 32L))
-        if (point %in% c(223L, 7838L)) return("ss")
-        intToUtf8(point)
-      }, character(1L), USE.NAMES = FALSE), collapse = "")
+      chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", gsub("[ßẞ]", "ss", enc2utf8(name), perl = TRUE))
     }
     private_prefix <- "__open_wrangler_internal_row_id_"
     all_left_names <- names(left)
@@ -7278,17 +7269,12 @@ openwrangler_r_frame_contract <- local({
         stop("Column names beginning with Open Wrangler's private row-identity prefix are reserved.", call. = FALSE)
       }
     }
-    check_join_duplicates <- function(values, label) {
-      seen <- character()
-      for (value in values) {
-        if (value %in% seen) {
-          stop(sprintf("Can't join rows because the %s has more than one column named '%s'.", label, value), call. = FALSE)
-        }
-        seen <- c(seen, value)
+    for (pair in list(list(left_names, "current data"), list(right_names, "right table"))) {
+      duplicate <- anyDuplicated(pair[[1L]])
+      if (duplicate > 0L) {
+        stop(sprintf("Can't join rows because the %s has more than one column named '%s'.", pair[[2L]], pair[[1L]][[duplicate]]), call. = FALSE)
       }
     }
-    check_join_duplicates(left_names, "current data")
-    check_join_duplicates(right_names, "right table")
     left_kinds <- vapply(seq_along(left_names), function(index) join_kind(left[[visible_left[[index]]]]), character(1L), USE.NAMES = FALSE)
     right_kinds <- vapply(seq_along(right_names), function(index) join_kind(right[[index]]), character(1L), USE.NAMES = FALSE)
     key_types <- c("string", "integer", "boolean", "date")
@@ -7331,31 +7317,21 @@ openwrangler_r_frame_contract <- local({
     for (name in left_names) taken[[join_fold(name)]] <- name
     for (entry in output_plan) {
       folded <- join_fold(entry$new_name)
-      if (!is.null(taken[[folded]])) {
-        stop(sprintf("Join tables would add '%s', but the data already has a column named '%s'.", entry$new_name, taken[[folded]]), call. = FALSE)
-      }
+      if (!is.null(taken[[folded]])) stop(sprintf("Join tables would add '%s', but the data already has a column named '%s'.", entry$new_name, taken[[folded]]), call. = FALSE)
       taken[[folded]] <- entry$new_name
     }
     key_part <- function(column, kind, use_integer64) {
       missing <- is.na(column)
-      if (identical(kind, "string")) {
-        values <- as.character(column)
-        values[missing] <- NA_character_
+      values <- if (identical(kind, "string")) {
+        as.character(column)
       } else if (identical(kind, "integer")) {
-        if (use_integer64) {
-          values <- as.character(column)
-          values[missing] <- NA_character_
-        } else {
-          values <- as.integer(column)
-          values[missing] <- NA_integer_
-        }
+        if (use_integer64) as.character(column) else as.integer(column)
       } else if (identical(kind, "boolean")) {
-        values <- as.logical(column)
-        values[missing] <- NA
+        as.logical(column)
       } else {
-        values <- as.double(unclass(column))
-        values[missing] <- NA_real_
+        as.double(unclass(column))
       }
+      values[missing] <- NA
       list(values = values, missing = missing)
     }
     left_rows <- nrow(left)
@@ -7387,17 +7363,13 @@ openwrangler_r_frame_contract <- local({
     present_right <- which(!is.na(right_codes))
     unique_left <- unique(left_codes[present_left])
     unique_right <- unique(right_codes[present_right])
-    count_codes <- function(codes, values) {
-      if (length(codes) == 0L) return(integer())
-      tabulate(match(codes, values), nbins = length(values))
-    }
-    left_count <- count_codes(left_codes[present_left], unique_left)
-    right_count <- count_codes(right_codes[present_right], unique_right)
+    left_count <- if (length(present_left) > 0L) tabulate(match(left_codes[present_left], unique_left), nbins = length(unique_left)) else integer()
+    right_count <- if (length(present_right) > 0L) tabulate(match(right_codes[present_right], unique_right), nbins = length(unique_right)) else integer()
     common_right <- if (length(unique_right) == 0L) integer() else match(unique_right, unique_left)
     shared <- which(!is.na(common_right))
-    matched_pairs <- if (length(shared) > 0L) sum(as.double(left_count[common_right[shared]]) * as.double(right_count[shared])) else 0
-    matched_left <- if (length(shared) > 0L) sum(as.double(left_count[common_right[shared]])) else 0
-    matched_right <- if (length(shared) > 0L) sum(as.double(right_count[shared])) else 0
+    matched_left <- sum(as.double(left_count[common_right[shared]]))
+    matched_right <- sum(as.double(right_count[shared]))
+    matched_pairs <- sum(as.double(left_count[common_right[shared]]) * as.double(right_count[shared]))
     duplicate_right_rows <- sum(as.double(right_count[right_count > 1L]))
     unmatched_left <- left_rows - matched_left
     unmatched_right <- right_rows - matched_right
@@ -7429,11 +7401,7 @@ openwrangler_r_frame_contract <- local({
     left_match_count <- integer(left_rows)
     visible_groups <- which(!is.na(right_group_for_left))
     if (length(visible_groups) > 0L) left_match_count[visible_groups] <- right_count[right_group_for_left[visible_groups]]
-    right_groups <- vector("list", length(unique_right))
-    if (length(present_right) > 0L) {
-      group_index <- match(right_codes[present_right], unique_right)
-      right_groups <- split(present_right, factor(group_index, levels = seq_along(unique_right)))
-    }
+    right_groups <- if (length(present_right) > 0L) split(present_right, factor(match(right_codes[present_right], unique_right), levels = seq_along(unique_right))) else vector("list", length(unique_right))
     matched_left_rows <- which(left_match_count > 0L)
     matched_lpos <- integer()
     matched_rpos <- integer()
@@ -7492,19 +7460,12 @@ openwrangler_r_frame_contract <- local({
       if (identical(kind, "string")) {
         combined <- as.character(out_left)
         combined[need_right] <- as.character(out_right)
-        if (is.factor(left_column)) {
-          levels_out <- levels(left_column)
-          extra_levels <- if (is.factor(right_column)) levels(right_column) else unique(combined[!is.na(combined)])
-          levels_out <- c(levels_out, setdiff(extra_levels, levels_out))
-          factor(combined, levels = levels_out, ordered = is.ordered(left_column))
-        } else {
-          combined
-        }
+        if (!is.factor(left_column)) return(combined)
+        extra_levels <- if (is.factor(right_column)) levels(right_column) else unique(combined[!is.na(combined)])
+        factor(combined, levels = c(levels(left_column), setdiff(extra_levels, levels(left_column))), ordered = is.ordered(left_column))
       } else if (identical(kind, "integer")) {
         if (inherits(left_column, "integer64") || inherits(right_column, "integer64")) {
-          if (!requireNamespace("bit64", quietly = TRUE)) {
-            stop("The bit64 package is required to join 64-bit integer columns.", call. = FALSE)
-          }
+          if (!requireNamespace("bit64", quietly = TRUE)) stop("The bit64 package is required to join 64-bit integer columns.", call. = FALSE)
           left_i64 <- if (inherits(left_column, "integer64")) out_left else bit64::as.integer64(out_left)
           right_i64 <- if (inherits(right_column, "integer64")) out_right else bit64::as.integer64(out_right)
           left_i64[need_right] <- right_i64
@@ -7526,20 +7487,13 @@ openwrangler_r_frame_contract <- local({
     }
     output_columns <- vector("list", length(left_names) + length(output_plan))
     output_names <- c(left_names, vapply(output_plan, `[[`, character(1L), "new_name", USE.NAMES = FALSE))
+    key_positions <- vapply(key_plan, `[[`, integer(1L), "left_position")
     for (index in seq_along(left_names)) {
       source_column <- left[[visible_left[[index]]]]
-      key_index <- NA_integer_
-      for (candidate in seq_along(key_plan)) {
-        if (key_plan[[candidate]]$left_position == index) {
-          key_index <- candidate
-          break
-        }
-      }
+      key_index <- match(index, key_positions)
       if (join_type %in% c("right", "full") && !is.na(key_index) && any(lpos_out < 0L)) {
         plan <- key_plan[[key_index]]
-        output_columns[[index]] <- coalesce_key(
-          source_column, right[[plan$right_position]], plan$kind, lpos_out, rpos_out
-        )
+        output_columns[[index]] <- coalesce_key(source_column, right[[plan$right_position]], plan$kind, lpos_out, rpos_out)
       } else {
         output_columns[[index]] <- take_column(source_column, lpos_out)
       }
@@ -7580,64 +7534,47 @@ openwrangler_r_frame_contract <- local({
       if (inherits(column, "difftime")) return("duration")
       if (is.factor(column) || is.character(column)) return("string")
       if (is.list(column)) {
-        for (index in seq_along(column)) {
-          value <- column[[index]]
-          if (is.null(value)) next
-          if (is.list(value) && !is.null(names(value))) return("struct")
-          return("list")
+        for (value in column) {
+          if (!is.null(value)) return(if (is.list(value) && !is.null(names(value))) "struct" else "list")
         }
         return("list")
       }
-      if (is.logical(column)) return("boolean")
-      if (is.integer(column)) return("integer")
-      if (is.double(column)) return("float")
-      "unknown"
+      switch(typeof(column), logical = "boolean", integer = "integer", double = "float", "unknown")
     }
-    append_label <- function(kind) {
-      if (identical(kind, "string")) "text" else if (identical(kind, "boolean")) "Boolean" else kind
-    }
+    append_label <- function(kind) if (identical(kind, "string")) "text" else if (identical(kind, "boolean")) "Boolean" else kind
     fold_name <- function(name) chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", name)
     left_names <- names(left)
     right_names <- names(right)
     if (is.null(left_names)) left_names <- rep("", length(left))
     if (is.null(right_names)) right_names <- rep("", length(right))
-    for (name in right_names) {
-      if (startsWith(fold_name(name), "__open_wrangler_internal_row_id_")) {
-        stop("Column names beginning with Open Wrangler's private row-identity prefix are reserved.", call. = FALSE)
+    if (any(startsWith(fold_name(right_names), "__open_wrangler_internal_row_id_"))) {
+      stop("Column names beginning with Open Wrangler's private row-identity prefix are reserved.", call. = FALSE)
+    }
+    for (pair in list(list(left_names, "current data"), list(right_names, "appended data"))) {
+      names_for_check <- pair[[1L]]
+      duplicate <- anyDuplicated(names_for_check)
+      if (duplicate > 0L) {
+        stop(sprintf("Can't append rows because the %s has more than one column named '%s'.", pair[[2L]], names_for_check[[duplicate]]), call. = FALSE)
       }
     }
-    check_duplicates <- function(values, label) {
-      seen <- character()
-      for (value in values) {
-        if (value %in% seen) {
-          stop(sprintf("Can't append rows because the %s has more than one column named '%s'.", label, value),
-            call. = FALSE)
-        }
-        seen <- c(seen, value)
-      }
-    }
-    check_duplicates(left_names, "current data")
-    check_duplicates(right_names, "appended data")
-    left_types <- vapply(seq_along(left_names), function(index) append_kind(left[[index]]), character(1L))
+    left_types <- vapply(left, append_kind, character(1L))
     names(left_types) <- left_names
-    right_types <- vapply(seq_along(right_names), function(index) append_kind(right[[index]]), character(1L))
+    right_types <- vapply(right, append_kind, character(1L))
     names(right_types) <- right_names
     supported <- c("string", "integer", "float", "boolean", "date", "datetime", "duration", "list", "struct")
     ordered <- c(left_names, right_names[!right_names %in% left_names])
     right_rows <- as.integer(nrow(right))
-    plan <- vector("list", length(ordered))
-    for (index in seq_along(ordered)) {
-      name <- ordered[[index]]
+    plan <- lapply(ordered, function(name) {
       left_kind <- if (name %in% left_names) left_types[[name]] else NULL
       right_kind <- if (name %in% right_names) right_types[[name]] else NULL
       if (!is.null(left_kind) && !is.null(right_kind)) {
-        if (right_rows == 0L) {
-          common <- left_kind
+        common <- if (right_rows == 0L) {
+          left_kind
         } else if (left_kind %in% supported && identical(left_kind, right_kind)) {
-          common <- left_kind
+          left_kind
         } else if (!identical(left_kind, right_kind) && left_kind %in% c("integer", "float") &&
             right_kind %in% c("integer", "float")) {
-          common <- "float"
+          "float"
         } else {
           stop(sprintf(
             "Can't append column '%s': incompatible types %s (current data) and %s (appended data). Convert one side to a compatible type first.",
@@ -7647,16 +7584,12 @@ openwrangler_r_frame_contract <- local({
       } else {
         common <- if (!is.null(left_kind)) left_kind else right_kind
         if (!common %in% supported) {
-          stop(sprintf("Can't append column '%s': unsupported column type %s.", name, append_label(common)),
-            call. = FALSE)
+          stop(sprintf("Can't append column '%s': unsupported column type %s.", name, append_label(common)), call. = FALSE)
         }
       }
-      plan[[index]] <- list(name = name, kind = common, left = left_kind, right = right_kind)
-    }
-    missing_like <- function(column, count) {
-      if (count == 0L) return(column[integer()])
-      column[rep(NA_integer_, count)]
-    }
+      list(name = name, kind = common, left = left_kind, right = right_kind)
+    })
+    missing_like <- function(column, count) if (count == 0L) column[integer()] else column[rep(NA_integer_, count)]
     as_int64 <- function(column) if (inherits(column, "integer64")) column else bit64::as.integer64(column)
     as_posix_utc <- function(column) {
       if (inherits(column, "POSIXct")) return(column)
@@ -7666,15 +7599,12 @@ openwrangler_r_frame_contract <- local({
     }
     concat_values <- function(left_column, right_column, kind) {
       if (identical(kind, "string")) {
-        if (is.factor(left_column) && is.factor(right_column)) {
-          levels_out <- c(levels(left_column), setdiff(levels(right_column), levels(left_column)))
-          return(factor(
-            c(as.character(left_column), as.character(right_column)),
-            levels = levels_out,
-            ordered = is.ordered(left_column) && is.ordered(right_column)
-          ))
-        }
-        return(c(as.character(left_column), as.character(right_column)))
+        if (!is.factor(left_column) || !is.factor(right_column)) return(c(as.character(left_column), as.character(right_column)))
+        levels_out <- c(levels(left_column), setdiff(levels(right_column), levels(left_column)))
+        return(factor(
+          c(as.character(left_column), as.character(right_column)), levels = levels_out,
+          ordered = is.ordered(left_column) && is.ordered(right_column)
+        ))
       }
       if (identical(kind, "integer")) {
         if (inherits(left_column, "integer64") || inherits(right_column, "integer64")) {
@@ -7684,35 +7614,23 @@ openwrangler_r_frame_contract <- local({
         }
         return(as.integer(c(left_column, right_column)))
       }
-      if (identical(kind, "float")) {
-        return(as.double(c(suppressWarnings(as.double(left_column)), suppressWarnings(as.double(right_column)))))
-      }
+      if (identical(kind, "float")) return(as.double(c(suppressWarnings(as.double(left_column)), suppressWarnings(as.double(right_column)))))
       if (identical(kind, "boolean")) return(as.logical(c(left_column, right_column)))
-      if (identical(kind, "date")) {
-        return(structure(c(as.double(left_column), as.double(right_column)), class = "Date"))
-      }
+      if (identical(kind, "date")) return(structure(c(as.double(left_column), as.double(right_column)), class = "Date"))
       if (identical(kind, "datetime")) {
         if (inherits(left_column, "clock_time_point") && inherits(right_column, "clock_time_point")) {
           return(vctrs::vec_c(left_column, right_column))
         }
         left_posix <- as_posix_utc(left_column)
-        right_posix <- as_posix_utc(right_column)
-        result <- structure(c(as.double(left_posix), as.double(right_posix)), class = c("POSIXct", "POSIXt"))
-        zone <- if (inherits(left_column, "POSIXct")) {
-          attr(left_column, "tzone", exact = TRUE)
-        } else {
-          attr(left_posix, "tzone", exact = TRUE)
-        }
+        result <- structure(c(as.double(left_posix), as.double(as_posix_utc(right_column))), class = c("POSIXct", "POSIXt"))
+        zone <- if (inherits(left_column, "POSIXct")) attr(left_column, "tzone", exact = TRUE) else attr(left_posix, "tzone", exact = TRUE)
         if (!is.null(zone)) attr(result, "tzone") <- zone
         return(result)
       }
       if (identical(kind, "duration")) {
         units_out <- attr(left_column, "units", exact = TRUE)
         if (is.null(units_out)) units_out <- "secs"
-        return(as.difftime(
-          c(as.double(left_column, units = units_out), as.double(right_column, units = units_out)),
-          units = units_out
-        ))
+        return(as.difftime(c(as.double(left_column, units = units_out), as.double(right_column, units = units_out)), units = units_out))
       }
       if (kind %in% c("list", "struct")) {
         result <- c(unclass(left_column), unclass(right_column))
@@ -7730,23 +7648,19 @@ openwrangler_r_frame_contract <- local({
         if (!is.null(entry$left)) return(left[[name]])
         return(missing_like(right[[name]], nrow(left)))
       }
-      if (!is.null(entry$left) && !is.null(entry$right)) {
-        return(concat_values(left[[name]], right[[name]], kind))
-      }
+      if (!is.null(entry$left) && !is.null(entry$right)) return(concat_values(left[[name]], right[[name]], kind))
       if (!is.null(entry$left)) {
         left_column <- left[[name]]
         return(concat_values(left_column, missing_like(left_column, right_rows), kind))
       }
       right_column <- right[[name]]
-      return(concat_values(missing_like(right_column, nrow(left)), right_column, kind))
+      concat_values(missing_like(right_column, nrow(left)), right_column, kind)
     })
     names(output) <- ordered
     total <- as.integer(nrow(left)) + right_rows
     row_names <- if (right_rows == 0L) attr(left, "row.names", exact = TRUE) else .set_row_names(total)
     if (inherits(left, "data.table")) {
-      if (!requireNamespace("data.table", quietly = TRUE)) {
-        stop("data.table is required to append rows to a data.table.", call. = FALSE)
-      }
+      if (!requireNamespace("data.table", quietly = TRUE)) stop("data.table is required to append rows to a data.table.", call. = FALSE)
       data.table::setDT(output)
       data.table::setnames(output, ordered)
       data.table::setattr(output, "row.names", row_names)
@@ -8253,8 +8167,14 @@ openwrangler_r_frame_contract <- local({
       datetime_clock_parse = datetime_clock_parse,
       datetime_fields = datetime_fields,
       datetime_part_values = datetime_part_values,
+      datetime_part_standard_values = datetime_part_standard_values,
+      datetime_part_clock_values = datetime_part_clock_values,
       truncate_datetime_values = truncate_datetime_values,
+      truncate_datetime_standard_values = truncate_datetime_standard_values,
+      truncate_datetime_clock_values = truncate_datetime_clock_values,
       datetime_add_values = datetime_add_values,
+      datetime_add_standard_values = datetime_add_standard_values,
+      datetime_add_clock_values = datetime_add_clock_values,
       datetime_diff_values = datetime_diff_values,
       convert_timezone_values = convert_timezone_values
     ),

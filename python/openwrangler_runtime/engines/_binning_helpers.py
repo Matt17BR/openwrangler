@@ -9,7 +9,6 @@ from __future__ import annotations
 
 def bin_number(value, exact):
     """Return one finite binning number in the exact or floating-point domain, or None."""
-
     import math
     from decimal import Decimal
     from fractions import Fraction
@@ -38,7 +37,6 @@ def bin_number(value, exact):
 
 def bin_cut_values(values, method, params, exact):
     """Compute ordered bin cut thresholds, or None when no finite input values exist."""
-
     import math
     from fractions import Fraction
 
@@ -46,10 +44,11 @@ def bin_cut_values(values, method, params, exact):
         cuts = []
         for threshold in params["thresholds"]:
             if exact:
-                if isinstance(threshold, int) and not isinstance(threshold, bool):
-                    cuts.append(Fraction(threshold))
-                else:
-                    cuts.append(Fraction(str(float(threshold))))
+                cuts.append(
+                    Fraction(threshold)
+                    if isinstance(threshold, int) and not isinstance(threshold, bool)
+                    else Fraction(str(float(threshold)))
+                )
             else:
                 try:
                     number = float(threshold)
@@ -59,12 +58,7 @@ def bin_cut_values(values, method, params, exact):
                     raise ValueError("Custom bin thresholds must be finite numbers.")
                 cuts.append(number)
         return cuts
-
-    numbers = []
-    for value in values:
-        parsed = bin_number(value, exact)
-        if parsed is not None:
-            numbers.append(parsed)
+    numbers = [parsed for value in values if (parsed := bin_number(value, exact)) is not None]
     if not numbers:
         return None
     if method == "equalWidth":
@@ -75,8 +69,7 @@ def bin_cut_values(values, method, params, exact):
         cuts = []
         for index in range(1, count):
             if exact:
-                fraction = Fraction(index, count)
-                cuts.append(low + (high - low) * fraction)
+                cuts.append(low + (high - low) * Fraction(index, count))
             else:
                 fraction = index / count
                 cuts.append(low * (1.0 - fraction) + high * fraction)
@@ -103,17 +96,9 @@ def bin_cut_values(values, method, params, exact):
 
 def bin_column_values(values, method, params, exact):
     """Return one 1-based integer bin index or None for each input value."""
-
     from bisect import bisect_left
 
     cuts = bin_cut_values(values, method, params, exact)
     if cuts is None:
         return [None] * len(values)
-    result = []
-    for value in values:
-        parsed = bin_number(value, exact)
-        if parsed is None:
-            result.append(None)
-        else:
-            result.append(1 + bisect_left(cuts, parsed))
-    return result
+    return [None if (parsed := bin_number(value, exact)) is None else 1 + bisect_left(cuts, parsed) for value in values]

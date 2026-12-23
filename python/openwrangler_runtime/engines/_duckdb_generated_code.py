@@ -914,6 +914,28 @@ def _compile_bin_column(
         options = {"quantile": str(params["quantile"])}
     else:
         options = {"thresholds": list(params["thresholds"])}
+    raw_type = params["column"].get("rawType") if isinstance(params["column"], Mapping) else None
+    base_type = str(raw_type or "").split("(", 1)[0].strip().upper()
+    if method == "equalWidth" and len(target) <= 256 and base_type in {"FLOAT", "DOUBLE", "REAL", "FLOAT4", "FLOAT8"}:
+        _add_run_query_helper(script, has_custom_code=has_custom_code)
+        quoted_input, quoted_output = _quote_ident(column), _quote_ident(target)
+        valid = f"({quoted_input} IS NOT NULL AND isfinite({quoted_input}))"
+        count = int(params["binCount"])
+        fractions = [index / count for index in range(1, count)]
+        query = f"SELECT min({quoted_input}), max({quoted_input}) FROM ow WHERE {valid}"
+        return [
+            f"bounds = run_query(df, {query!r}).fetchall()[0]",
+            "low, high = bounds",
+            f"fractions = {fractions!r}",
+            "cuts = [] if low is None or high is None or low == high else ["
+            "low * (1.0 - fraction) + high * fraction for fraction in fractions]",
+            f"conditions = [f'({quoted_input} > CAST({{cut!r}} AS DOUBLE))' for cut in cuts]",
+            "body = '1 + ' + ' + '.join("
+            "f'CAST(({condition}) AS BIGINT)' for condition in conditions"
+            ") if conditions else '1'",
+            f"expression = f'CAST(CASE WHEN {valid} THEN {{body}} ELSE NULL END AS BIGINT)'",
+            f"df = df.set_alias('ow').project('*, ' + expression + ' AS {quoted_output}')",
+        ]
     _add_run_query_helper(script, has_custom_code=has_custom_code)
     _add_duckdb_binning_helpers(script)
     lines = [
