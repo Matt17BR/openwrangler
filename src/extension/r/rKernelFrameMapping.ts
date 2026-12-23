@@ -1,6 +1,6 @@
 import type { CellValue, ColumnSchema, GridPage } from "../../shared/protocol";
 import { R_FRAME_CONTRACT_LIMITS, type RFrameCell, type RFramePageContract } from "./rFrameContract";
-import type { RKernelPageWindow, RKernelViewQuery } from "./rKernelProtocol";
+import type { RKernelPageWindow, RKernelViewQuery } from "../../shared/rRuntimeProtocol";
 
 export function validateRPageWindow(
   rowOffset: number,

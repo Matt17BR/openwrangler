@@ -166,7 +166,7 @@ function buildFixture(scenario) {
   );
 
   const metadata = {
-    protocolVersion: 4,
+    protocolVersion: 5,
     sessionId: "browser-session",
     revision: 0,
     backend: "polars",

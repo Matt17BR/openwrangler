@@ -1936,7 +1936,9 @@ export function parseKernelResponse(output: string, marker: string, requestId: s
   }
   if (
     isPlainRecord(parsed) &&
-    (parsed.protocolVersion === 2 || parsed.protocolVersion === 3) &&
+    typeof parsed.protocolVersion === "number" &&
+    parsed.protocolVersion >= 2 &&
+    parsed.protocolVersion < PROTOCOL_VERSION &&
     parsed.requestId === requestId
   ) {
     throw new Error(

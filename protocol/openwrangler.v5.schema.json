@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://github.com/Matt17BR/openwrangler/protocol/openwrangler.v4.schema.json",
+  "$id": "https://github.com/Matt17BR/openwrangler/protocol/openwrangler.v5.schema.json",
   "title": "OpenWranglerTransportMessage",
-  "description": "Runtime transport contract for Open Wrangler protocol v4.",
+  "description": "Runtime transport contract for Open Wrangler protocol v5.",
   "x-openwrangler-limits": {
     "pythonCustomCodeUtf8Bytes": 65536,
     "pythonRetainedPlanUtf8Bytes": 4194304,
@@ -299,9 +299,14 @@
       "icon": "list-selection"
     }
   ],
-  "oneOf": [{ "$ref": "#/definitions/RuntimeRequestEnvelope" }, { "$ref": "#/definitions/RuntimeResponseEnvelope" }],
+  "anyOf": [
+    { "$ref": "#/definitions/RuntimeRequestEnvelope" },
+    { "$ref": "#/definitions/RuntimeResponseEnvelope" },
+    { "$ref": "#/definitions/RRuntimeRequestEnvelope" },
+    { "$ref": "#/definitions/RRuntimeResponseEnvelope" }
+  ],
   "definitions": {
-    "ProtocolVersion": { "type": "integer", "enum": [4] },
+    "ProtocolVersion": { "type": "integer", "enum": [5] },
     "DataBackend": { "type": "string", "enum": ["polars", "duckdb", "pandas", "pyspark", "r"] },
     "RLibrary": {
       "description": "Native R cleaning library, independent of frame class. R open requests may omit it to select base; confirmed R metadata must include it. Other backends forbid it.",
@@ -3580,6 +3585,1624 @@
         "protocolVersion": { "$ref": "#/definitions/ProtocolVersion" },
         "requestId": { "type": "string", "minLength": 1 },
         "response": { "$ref": "#/definitions/OpenWranglerResponse" }
+      }
+    },
+    "RViewValue": {
+      "description": "One R viewing filter value or versioned typed selection token.",
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 65536
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/definitions/TypedSelectionToken"
+        }
+      ]
+    },
+    "RColumnFilterType": {
+      "type": "string",
+      "enum": ["string", "integer", "float", "boolean", "datetime", "date", "duration"]
+    },
+    "RPageWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rowOffset", "rowLimit", "columnOffset", "columnLimit", "view"],
+      "properties": {
+        "rowOffset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rowLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "columnOffset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "columnLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "view": {
+          "$ref": "#/definitions/RViewQuery"
+        }
+      }
+    },
+    "RViewQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["filters", "sorts"],
+      "properties": {
+        "logic": {
+          "type": "string",
+          "enum": ["and", "or"]
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RColumnFilter"
+          }
+        },
+        "sorts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TransformSortRule"
+          }
+        }
+      }
+    },
+    "RColumnFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "type", "predicates"],
+      "properties": {
+        "column": {
+          "$ref": "#/definitions/ColumnReference"
+        },
+        "type": {
+          "$ref": "#/definitions/RColumnFilterType"
+        },
+        "logic": {
+          "type": "string",
+          "enum": ["and", "or"]
+        },
+        "valueFilter": {
+          "$ref": "#/definitions/RValueFilter"
+        },
+        "predicates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RViewPredicate"
+          }
+        }
+      }
+    },
+    "RValueFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "selectedValues", "includeNulls", "includeNaN"],
+      "properties": {
+        "kind": {
+          "const": "values"
+        },
+        "selectedValues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RViewValue"
+          }
+        },
+        "includeNulls": {
+          "type": "boolean"
+        },
+        "includeNaN": {
+          "type": "boolean"
+        },
+        "search": {
+          "type": "string"
+        }
+      }
+    },
+    "RViewPredicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "operator"],
+      "properties": {
+        "kind": {
+          "const": "predicate"
+        },
+        "operator": {
+          "type": "string",
+          "enum": [
+            "equals",
+            "notEquals",
+            "contains",
+            "startsWith",
+            "endsWith",
+            "gt",
+            "gte",
+            "lt",
+            "lte",
+            "between",
+            "isNull",
+            "isNotNull",
+            "isNaN",
+            "isNotNaN"
+          ]
+        },
+        "value": {
+          "$ref": "#/definitions/RViewValue"
+        },
+        "secondValue": {
+          "$ref": "#/definitions/RViewValue"
+        }
+      }
+    },
+    "RFindOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["row", "column"],
+      "properties": {
+        "row": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "column": {
+          "$ref": "#/definitions/ColumnReference"
+        }
+      }
+    },
+    "RFoundCell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["row", "column", "ordinal"],
+      "properties": {
+        "row": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "column": {
+          "$ref": "#/definitions/ColumnReference"
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "RPageContract": {
+      "description": "R frame page contract defined by src/extension/r/rFrameContract.ts (contract version 7).",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "RExportFormat": {
+      "type": "string",
+      "enum": ["csv", "parquet", "jsonl", "xlsx", "feather"]
+    },
+    "RDiagnosticCode": {
+      "type": "string",
+      "enum": [
+        "duplicate_session",
+        "invalid_request",
+        "invalid_source",
+        "missing_package",
+        "operation-output-too-large",
+        "page_too_large",
+        "profile_too_large",
+        "read_in_progress",
+        "runtime_error",
+        "redo_unavailable",
+        "stale_column",
+        "stale_revision",
+        "unknown_profile",
+        "unknown_session",
+        "unknown_variable",
+        "unsupported_operation",
+        "unsupported_frame"
+      ]
+    },
+    "RDependencyRequirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["packageName", "namespaceAvailable"],
+      "properties": {
+        "packageName": {
+          "type": "string",
+          "enum": [
+            "jsonlite",
+            "rlang",
+            "arrow",
+            "nanoparquet",
+            "clock",
+            "bit64",
+            "readxl",
+            "data.table",
+            "dplyr",
+            "collapse"
+          ]
+        },
+        "minimumVersion": {
+          "type": "string"
+        },
+        "observedVersion": {
+          "type": "string"
+        },
+        "namespaceAvailable": {
+          "type": "boolean"
+        },
+        "missingExports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "RDependencyRequirements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/RDependencyRequirement"
+      },
+      "minItems": 1,
+      "maxItems": 10
+    },
+    "RListExcelSheetsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId"],
+      "properties": {
+        "kind": {
+          "const": "listExcelSheets"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      }
+    },
+    "ROpenSessionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "variableName", "library", "page"],
+      "properties": {
+        "kind": {
+          "const": "openSession"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "variableName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "library": {
+          "$ref": "#/definitions/RLibrary"
+        },
+        "page": {
+          "$ref": "#/definitions/RPageWindow"
+        },
+        "cloneFromSessionId": {
+          "type": "string"
+        },
+        "cloneFromRevision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "RGetPageRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "page"],
+      "properties": {
+        "kind": {
+          "const": "getPage"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "page": {
+          "$ref": "#/definitions/RPageWindow"
+        }
+      }
+    },
+    "RBeginSummaryRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "summaryId", "columns", "view"],
+      "properties": {
+        "kind": {
+          "const": "beginSummary"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "summaryId": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ColumnReference"
+          },
+          "minItems": 1
+        },
+        "view": {
+          "$ref": "#/definitions/RViewQuery"
+        }
+      }
+    },
+    "RContinueSummaryRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "summaryId", "revision"],
+      "properties": {
+        "kind": {
+          "const": "continueSummary"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "summaryId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "RCloseSummaryRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "summaryId"],
+      "properties": {
+        "kind": {
+          "const": "closeSummary"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "summaryId": {
+          "type": "string"
+        }
+      }
+    },
+    "RBeginDatasetStatsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "statsId", "view"],
+      "properties": {
+        "kind": {
+          "const": "beginDatasetStats"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "statsId": {
+          "type": "string"
+        },
+        "view": {
+          "$ref": "#/definitions/RViewQuery"
+        }
+      }
+    },
+    "RContinueDatasetStatsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "statsId", "revision"],
+      "properties": {
+        "kind": {
+          "const": "continueDatasetStats"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "statsId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "RCloseDatasetStatsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "statsId"],
+      "properties": {
+        "kind": {
+          "const": "closeDatasetStats"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "statsId": {
+          "type": "string"
+        }
+      }
+    },
+    "RGetSummaryRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "columns", "view"],
+      "properties": {
+        "kind": {
+          "const": "getSummary"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ColumnReference"
+          },
+          "minItems": 1
+        },
+        "view": {
+          "$ref": "#/definitions/RViewQuery"
+        }
+      }
+    },
+    "RGetDatasetStatsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "view"],
+      "properties": {
+        "kind": {
+          "const": "getDatasetStats"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "view": {
+          "$ref": "#/definitions/RViewQuery"
+        }
+      }
+    },
+    "RGetColumnValuesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "column", "view", "search", "limit"],
+      "properties": {
+        "kind": {
+          "const": "getColumnValues"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "column": {
+          "$ref": "#/definitions/ColumnReference"
+        },
+        "view": {
+          "$ref": "#/definitions/RViewQuery"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      }
+    },
+    "RDescribeLookupFileRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "file"],
+      "properties": {
+        "kind": {
+          "const": "describeLookupFile"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "file": {
+          "$ref": "#/definitions/LookupFile"
+        }
+      }
+    },
+    "RFindCellsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "sessionId",
+        "view",
+        "query",
+        "matchCase",
+        "wholeCell",
+        "direction",
+        "columns",
+        "from",
+        "includeFrom",
+        "includePosition"
+      ],
+      "properties": {
+        "kind": {
+          "const": "findCells"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "view": {
+          "$ref": "#/definitions/RViewQuery"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "matchCase": {
+          "type": "boolean"
+        },
+        "wholeCell": {
+          "type": "boolean"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["next", "previous"]
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ColumnReference"
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RFindOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "includeFrom": {
+          "type": "boolean"
+        },
+        "includePosition": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RPreviewStepRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "step", "page"],
+      "properties": {
+        "kind": {
+          "const": "previewStep"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "step": {
+          "$ref": "#/definitions/TransformStep"
+        },
+        "page": {
+          "$ref": "#/definitions/RPageWindow"
+        },
+        "replaceStepId": {
+          "type": "string"
+        }
+      }
+    },
+    "RRedoStepRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "expectedStepId", "page"],
+      "properties": {
+        "kind": {
+          "const": "redoStep"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expectedStepId": {
+          "type": "string"
+        },
+        "page": {
+          "$ref": "#/definitions/RPageWindow"
+        }
+      }
+    },
+    "RApplyDraftRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "page"],
+      "properties": {
+        "kind": {
+          "const": "applyDraft"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "page": {
+          "$ref": "#/definitions/RPageWindow"
+        }
+      }
+    },
+    "RDiscardDraftRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "page"],
+      "properties": {
+        "kind": {
+          "const": "discardDraft"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "page": {
+          "$ref": "#/definitions/RPageWindow"
+        }
+      }
+    },
+    "RUndoStepRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "page"],
+      "properties": {
+        "kind": {
+          "const": "undoStep"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "page": {
+          "$ref": "#/definitions/RPageWindow"
+        }
+      }
+    },
+    "RInspectStepInfoRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "stepId"],
+      "properties": {
+        "kind": {
+          "const": "inspectStepInfo"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stepId": {
+          "type": "string"
+        }
+      }
+    },
+    "RInspectStepPageRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "stepId", "side", "page"],
+      "properties": {
+        "kind": {
+          "const": "inspectStepPage"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stepId": {
+          "type": "string"
+        },
+        "side": {
+          "type": "string",
+          "enum": ["input", "output"]
+        },
+        "page": {
+          "$ref": "#/definitions/RPageWindow"
+        }
+      }
+    },
+    "RGenerateRunnableScriptRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision"],
+      "properties": {
+        "kind": {
+          "const": "generateRunnableScript"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "RExportDataRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "exportId", "options"],
+      "properties": {
+        "kind": {
+          "const": "exportData"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exportId": {
+          "type": "string"
+        },
+        "options": {
+          "$ref": "#/definitions/ExportOptions"
+        }
+      }
+    },
+    "RReadDataExportRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "exportId", "offset", "limit"],
+      "properties": {
+        "kind": {
+          "const": "readDataExport"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exportId": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        }
+      }
+    },
+    "RCloseDataExportRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "exportId"],
+      "properties": {
+        "kind": {
+          "const": "closeDataExport"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exportId": {
+          "type": "string"
+        }
+      }
+    },
+    "RCloseSessionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId"],
+      "properties": {
+        "kind": {
+          "const": "closeSession"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      }
+    },
+    "RSummaryPendingResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "summaryId", "revision"],
+      "properties": {
+        "kind": {
+          "const": "summaryPending"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "summaryId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "RSummaryCompleteResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "summaryId", "revision", "summaries"],
+      "properties": {
+        "kind": {
+          "const": "summaryComplete"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "summaryId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "summaries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ColumnSummary"
+          }
+        }
+      }
+    },
+    "RSummaryClosedResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "summaryId"],
+      "properties": {
+        "kind": {
+          "const": "summaryClosed"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "summaryId": {
+          "type": "string"
+        }
+      }
+    },
+    "RDatasetStatsPendingResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "statsId", "revision"],
+      "properties": {
+        "kind": {
+          "const": "datasetStatsPending"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "statsId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "RDatasetStatsCompleteResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "statsId", "revision", "totalRows", "stats"],
+      "properties": {
+        "kind": {
+          "const": "datasetStatsComplete"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "statsId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalRows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stats": {
+          "$ref": "#/definitions/DatasetStats"
+        }
+      }
+    },
+    "RDatasetStatsClosedResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "statsId"],
+      "properties": {
+        "kind": {
+          "const": "datasetStatsClosed"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "statsId": {
+          "type": "string"
+        }
+      }
+    },
+    "RExcelSheetsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "sheets"],
+      "properties": {
+        "kind": {
+          "const": "excelSheets"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "sheets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "RPageResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "page"],
+      "properties": {
+        "kind": {
+          "const": "page"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "page": {
+          "$ref": "#/definitions/RPageContract"
+        },
+        "exportFormats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RExportFormat"
+          },
+          "minItems": 1,
+          "maxItems": 5
+        },
+        "library": {
+          "$ref": "#/definitions/RLibrary"
+        }
+      }
+    },
+    "RClosedResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId"],
+      "properties": {
+        "kind": {
+          "const": "closed"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      }
+    },
+    "RSummaryResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "summaries"],
+      "properties": {
+        "kind": {
+          "const": "summary"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "summaries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ColumnSummary"
+          }
+        }
+      }
+    },
+    "RDatasetStatsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "totalRows", "stats"],
+      "properties": {
+        "kind": {
+          "const": "datasetStats"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "totalRows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stats": {
+          "$ref": "#/definitions/DatasetStats"
+        }
+      }
+    },
+    "RColumnValuesResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "column", "values", "hasMore"],
+      "properties": {
+        "kind": {
+          "const": "columnValues"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "column": {
+          "type": "string"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ValueCount"
+          }
+        },
+        "hasMore": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RLookupFileDescribedResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "columns", "rowCount"],
+      "properties": {
+        "kind": {
+          "const": "lookupFileDescribed"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LookupFileColumn"
+          }
+        },
+        "rowCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "RCellsFoundResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "matchCount"],
+      "properties": {
+        "kind": {
+          "const": "cellsFound"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "matchCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "match": {
+          "$ref": "#/definitions/RFoundCell"
+        }
+      }
+    },
+    "RStepPreviewResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "page", "diff", "code"],
+      "properties": {
+        "kind": {
+          "const": "stepPreview"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "page": {
+          "$ref": "#/definitions/RPageContract"
+        },
+        "diff": {
+          "$ref": "#/definitions/DataDiff"
+        },
+        "code": {
+          "type": "string"
+        },
+        "remainingMissingCells": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retainedStep": {
+          "$ref": "#/definitions/RetainedTransformStep"
+        },
+        "effectiveView": {
+          "$ref": "#/definitions/RViewQuery"
+        }
+      }
+    },
+    "RPlanUpdatedResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "action", "revision", "page", "code"],
+      "properties": {
+        "kind": {
+          "const": "planUpdated"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["apply", "discard", "undo", "redo"]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "page": {
+          "$ref": "#/definitions/RPageContract"
+        },
+        "code": {
+          "type": "string"
+        },
+        "diff": {
+          "$ref": "#/definitions/DataDiff"
+        },
+        "remainingMissingCells": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retainedStep": {
+          "$ref": "#/definitions/RetainedTransformStep"
+        },
+        "effectiveView": {
+          "$ref": "#/definitions/RViewQuery"
+        }
+      }
+    },
+    "RStepInspectionPageResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "stepId", "stepIndex", "side", "page"],
+      "properties": {
+        "kind": {
+          "const": "stepInspectionPage"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stepId": {
+          "type": "string"
+        },
+        "stepIndex": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "side": {
+          "type": "string",
+          "enum": ["input", "output"]
+        },
+        "page": {
+          "$ref": "#/definitions/RPageContract"
+        }
+      }
+    },
+    "RStepInspectionInfoResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "stepId", "stepIndex", "code"],
+      "properties": {
+        "kind": {
+          "const": "stepInspectionInfo"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stepId": {
+          "type": "string"
+        },
+        "stepIndex": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "code": {
+          "type": "string"
+        }
+      }
+    },
+    "RRunnableScriptResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "code"],
+      "properties": {
+        "kind": {
+          "const": "runnableScript"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "code": {
+          "type": "string"
+        }
+      }
+    },
+    "RDataExportedResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "exportId", "format", "rows", "columns", "bytes"],
+      "properties": {
+        "kind": {
+          "const": "dataExported"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exportId": {
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/definitions/RExportFormat"
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "RDataExportChunkResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "exportId", "offset", "bytes", "data"],
+      "properties": {
+        "kind": {
+          "const": "dataExportChunk"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exportId": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "data": {
+          "type": "string"
+        }
+      }
+    },
+    "RDataExportClosedResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "exportId"],
+      "properties": {
+        "kind": {
+          "const": "dataExportClosed"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exportId": {
+          "type": "string"
+        }
+      }
+    },
+    "RErrorResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "code", "message", "recoverable"],
+      "properties": {
+        "kind": {
+          "const": "error"
+        },
+        "code": {
+          "$ref": "#/definitions/RDiagnosticCode"
+        },
+        "message": {
+          "type": "string"
+        },
+        "recoverable": {
+          "type": "boolean"
+        },
+        "requirements": {
+          "$ref": "#/definitions/RDependencyRequirements"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      }
+    },
+    "RRuntimeRequest": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/RListExcelSheetsRequest"
+        },
+        {
+          "$ref": "#/definitions/ROpenSessionRequest"
+        },
+        {
+          "$ref": "#/definitions/RGetPageRequest"
+        },
+        {
+          "$ref": "#/definitions/RBeginSummaryRequest"
+        },
+        {
+          "$ref": "#/definitions/RContinueSummaryRequest"
+        },
+        {
+          "$ref": "#/definitions/RCloseSummaryRequest"
+        },
+        {
+          "$ref": "#/definitions/RBeginDatasetStatsRequest"
+        },
+        {
+          "$ref": "#/definitions/RContinueDatasetStatsRequest"
+        },
+        {
+          "$ref": "#/definitions/RCloseDatasetStatsRequest"
+        },
+        {
+          "$ref": "#/definitions/RGetSummaryRequest"
+        },
+        {
+          "$ref": "#/definitions/RGetDatasetStatsRequest"
+        },
+        {
+          "$ref": "#/definitions/RGetColumnValuesRequest"
+        },
+        {
+          "$ref": "#/definitions/RDescribeLookupFileRequest"
+        },
+        {
+          "$ref": "#/definitions/RFindCellsRequest"
+        },
+        {
+          "$ref": "#/definitions/RPreviewStepRequest"
+        },
+        {
+          "$ref": "#/definitions/RRedoStepRequest"
+        },
+        {
+          "$ref": "#/definitions/RApplyDraftRequest"
+        },
+        {
+          "$ref": "#/definitions/RDiscardDraftRequest"
+        },
+        {
+          "$ref": "#/definitions/RUndoStepRequest"
+        },
+        {
+          "$ref": "#/definitions/RInspectStepInfoRequest"
+        },
+        {
+          "$ref": "#/definitions/RInspectStepPageRequest"
+        },
+        {
+          "$ref": "#/definitions/RGenerateRunnableScriptRequest"
+        },
+        {
+          "$ref": "#/definitions/RExportDataRequest"
+        },
+        {
+          "$ref": "#/definitions/RReadDataExportRequest"
+        },
+        {
+          "$ref": "#/definitions/RCloseDataExportRequest"
+        },
+        {
+          "$ref": "#/definitions/RCloseSessionRequest"
+        }
+      ]
+    },
+    "RRuntimeResponse": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/RSummaryPendingResponse"
+        },
+        {
+          "$ref": "#/definitions/RSummaryCompleteResponse"
+        },
+        {
+          "$ref": "#/definitions/RSummaryClosedResponse"
+        },
+        {
+          "$ref": "#/definitions/RDatasetStatsPendingResponse"
+        },
+        {
+          "$ref": "#/definitions/RDatasetStatsCompleteResponse"
+        },
+        {
+          "$ref": "#/definitions/RDatasetStatsClosedResponse"
+        },
+        {
+          "$ref": "#/definitions/RExcelSheetsResponse"
+        },
+        {
+          "$ref": "#/definitions/RPageResponse"
+        },
+        {
+          "$ref": "#/definitions/RClosedResponse"
+        },
+        {
+          "$ref": "#/definitions/RSummaryResponse"
+        },
+        {
+          "$ref": "#/definitions/RDatasetStatsResponse"
+        },
+        {
+          "$ref": "#/definitions/RColumnValuesResponse"
+        },
+        {
+          "$ref": "#/definitions/RLookupFileDescribedResponse"
+        },
+        {
+          "$ref": "#/definitions/RCellsFoundResponse"
+        },
+        {
+          "$ref": "#/definitions/RStepPreviewResponse"
+        },
+        {
+          "$ref": "#/definitions/RPlanUpdatedResponse"
+        },
+        {
+          "$ref": "#/definitions/RStepInspectionPageResponse"
+        },
+        {
+          "$ref": "#/definitions/RStepInspectionInfoResponse"
+        },
+        {
+          "$ref": "#/definitions/RRunnableScriptResponse"
+        },
+        {
+          "$ref": "#/definitions/RDataExportedResponse"
+        },
+        {
+          "$ref": "#/definitions/RDataExportChunkResponse"
+        },
+        {
+          "$ref": "#/definitions/RDataExportClosedResponse"
+        },
+        {
+          "$ref": "#/definitions/RErrorResponse"
+        }
+      ]
+    },
+    "RRuntimeRequestEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "requestId", "priority", "request"],
+      "properties": {
+        "protocolVersion": {
+          "$ref": "#/definitions/ProtocolVersion"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "priority": {
+          "$ref": "#/definitions/RequestPriority"
+        },
+        "request": {
+          "$ref": "#/definitions/RRuntimeRequest"
+        }
+      }
+    },
+    "RRuntimeResponseEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "requestId", "response"],
+      "properties": {
+        "protocolVersion": {
+          "$ref": "#/definitions/ProtocolVersion"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "response": {
+          "$ref": "#/definitions/RRuntimeResponse"
+        }
       }
     }
   }

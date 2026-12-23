@@ -2919,16 +2919,16 @@ formula_datetime_s3_isolation_child <- function(frame_contract_path, kernel_expo
     request_number <<- request_number + 1L
     encoded <- jsonlite::toJSON(
       list(
-        transportVersion = 19L,
+        protocolVersion = openwrangler_r_kernel_agent$protocol_version,
         requestId = sprintf("11111111-1111-4111-8111-%012d", request_number),
-        kind = kind,
-        payload = payload
+        priority = "interactive",
+        request = c(list(kind = kind), payload)
       ),
       auto_unbox = TRUE,
       null = "null",
       na = "null"
     )
-    jsonlite::fromJSON(agent$dispatch_json(as.character(encoded)), simplifyVector = FALSE)
+    jsonlite::fromJSON(agent$dispatch_json(as.character(encoded)), simplifyVector = FALSE)$response
   }
   formula_step <- function(id) {
     list(
@@ -3705,16 +3705,16 @@ categorical_attributed_metadata_s3_child <- function(frame_contract_path, kernel
     request_number <<- request_number + 1L
     request <- jsonlite::toJSON(
       list(
-        transportVersion = 19L,
+        protocolVersion = openwrangler_r_kernel_agent$protocol_version,
         requestId = sprintf("99999999-9999-4999-8999-%012d", request_number),
-        kind = kind,
-        payload = payload
+        priority = "interactive",
+        request = c(list(kind = kind), payload)
       ),
       auto_unbox = TRUE,
       null = "null",
       na = "null"
     )
-    jsonlite::fromJSON(agent$dispatch_json(as.character(request)), simplifyVector = FALSE)
+    jsonlite::fromJSON(agent$dispatch_json(as.character(request)), simplifyVector = FALSE)$response
   }
   compile_case <- function(variable_name, session_id, step) {
     opened <- dispatch(
@@ -4053,10 +4053,10 @@ categorical_ascii_locale_child <- function(frame_contract_path, kernel_exports_p
     request_number <<- request_number + 1L
     encoded <- as.character(jsonlite::toJSON(
       list(
-        transportVersion = 19L,
+        protocolVersion = openwrangler_r_kernel_agent$protocol_version,
         requestId = sprintf("11111111-1111-4111-8111-%012d", request_number),
-        kind = kind,
-        payload = payload
+        priority = "interactive",
+        request = c(list(kind = kind), payload)
       ),
       auto_unbox = TRUE,
       null = "null",
@@ -4068,7 +4068,7 @@ categorical_ascii_locale_child <- function(frame_contract_path, kernel_exports_p
       all(as.integer(charToRaw(wire)) <= 127L),
       sprintf("%s emitted non-ASCII JSON under the C locale", kind)
     )
-    jsonlite::fromJSON(wire, simplifyVector = FALSE)
+    jsonlite::fromJSON(wire, simplifyVector = FALSE)$response
   }
   session_id <- "11111111-1111-4111-8111-111111111111"
   opened <- dispatch(
@@ -4148,10 +4148,11 @@ categorical_ascii_locale_child <- function(frame_contract_path, kernel_exports_p
   on.exit(malformed_agent$dispose(), add = TRUE)
   malformed_request <- jsonlite::toJSON(
     list(
-      transportVersion = 19L,
+      protocolVersion = openwrangler_r_kernel_agent$protocol_version,
       requestId = "22222222-2222-4222-8222-222222222222",
-      kind = "openSession",
-      payload = list(
+      priority = "interactive",
+      request = list(
+        kind = "openSession",
         sessionId = "22222222-2222-4222-8222-222222222222",
         variableName = "locale_frame",
         library = "base",
@@ -4164,7 +4165,7 @@ categorical_ascii_locale_child <- function(frame_contract_path, kernel_exports_p
   )
   malformed_wire <- malformed_agent$dispatch_json(as.character(malformed_request))
   assert_child(all(as.integer(charToRaw(malformed_wire)) <= 127L), "malformed response text escaped the ASCII transport")
-  malformed_response <- jsonlite::fromJSON(malformed_wire, simplifyVector = FALSE)
+  malformed_response <- jsonlite::fromJSON(malformed_wire, simplifyVector = FALSE)$response
   assert_child(
     identical(malformed_response$kind, "error") && identical(malformed_response$code, "runtime_error"),
     "malformed response bytes did not fail closed"
@@ -6612,17 +6613,17 @@ by_example_utf8_locale_child <- function(frame_contract_path, kernel_exports_pat
     if (identical(kind, "openSession") && !"library" %in% names(payload)) payload$library <- "base"
     request <- jsonlite::toJSON(
       list(
-        transportVersion = 19L,
+        protocolVersion = openwrangler_r_kernel_agent$protocol_version,
         requestId = "acdcacdc-acdc-4cdc-8cdc-acdcacdcacdc",
-        kind = kind,
-        payload = payload
+        priority = "interactive",
+        request = c(list(kind = kind), payload)
       ),
       auto_unbox = TRUE,
       null = "null",
       na = "null",
       digits = 17L
     )
-    jsonlite::fromJSON(agent$dispatch_json(as.character(request)), simplifyVector = FALSE)
+    jsonlite::fromJSON(agent$dispatch_json(as.character(request)), simplifyVector = FALSE)$response
   }
   opened <- dispatch(
     "openSession",
@@ -6892,17 +6893,17 @@ by_example_s3_isolation_child <- function(frame_contract_path, kernel_exports_pa
     if (identical(kind, "openSession") && !"library" %in% names(payload)) payload$library <- "base"
     request <- jsonlite::toJSON(
       list(
-        transportVersion = 19L,
+        protocolVersion = openwrangler_r_kernel_agent$protocol_version,
         requestId = "f1f1f1f1-f1f1-41f1-81f1-f1f1f1f1f1f1",
-        kind = kind,
-        payload = payload
+        priority = "interactive",
+        request = c(list(kind = kind), payload)
       ),
       auto_unbox = TRUE,
       null = "null",
       na = "null",
       digits = 17L
     )
-    jsonlite::fromJSON(agent$dispatch_json(as.character(request)), simplifyVector = FALSE)
+    jsonlite::fromJSON(agent$dispatch_json(as.character(request)), simplifyVector = FALSE)$response
   }
   opened <- dispatch(
     "openSession",
@@ -7485,10 +7486,11 @@ assert_identical(
 program_null_request_id <- "b6b6b6b6-b6b6-46b6-86b6-b6b6b6b6b6b6"
 program_null_request <- as.character(jsonlite::toJSON(
   list(
-    transportVersion = 19L,
+    protocolVersion = openwrangler_r_kernel_agent$protocol_version,
     requestId = program_null_request_id,
-    kind = "previewStep",
-    payload = list(
+    priority = "interactive",
+    request = list(
+      kind = "previewStep",
       sessionId = by_example_adversarial_session,
       revision = adversarial_revision,
       step = program_null_step,
@@ -7504,10 +7506,11 @@ by_example_assert(
   grepl('"program":null', program_null_request, fixed = TRUE),
   "the explicit-null program fixture did not reach the raw R protocol"
 )
-program_null_response <- jsonlite::fromJSON(
+program_null_envelope <- jsonlite::fromJSON(
   agent$dispatch_json(program_null_request),
   simplifyVector = FALSE
 )
+program_null_response <- program_null_envelope$response
 assert_identical(program_null_response$kind, "error", "R accepted params.program: null")
 assert_identical(
   program_null_response$code,
@@ -7515,7 +7518,7 @@ assert_identical(
   "R normalized params.program: null incorrectly"
 )
 assert_identical(
-  program_null_response$requestId,
+  program_null_envelope$requestId,
   program_null_request_id,
   "R lost request correlation while rejecting params.program: null"
 )
@@ -7562,10 +7565,11 @@ negative_zero_step$params$examples[[1L]]$output <- 0L
 negative_zero_step$params$examples[[2L]]$output <- 0L
 negative_zero_request <- jsonlite::toJSON(
   list(
-    transportVersion = 19L,
+    protocolVersion = openwrangler_r_kernel_agent$protocol_version,
     requestId = "b8b8b8b8-b8b8-48b8-88b8-b8b8b8b8b8b8",
-    kind = "previewStep",
-    payload = list(
+    priority = "interactive",
+    request = list(
+      kind = "previewStep",
       sessionId = by_example_adversarial_session,
       revision = adversarial_revision,
       step = negative_zero_step,
@@ -7588,7 +7592,7 @@ for (negative_zero_token in c("-0", "-0.0", "-0e0", "-0.000e+9")) {
   negative_zero_response <- jsonlite::fromJSON(
     agent$dispatch_json(raw_negative_zero_request),
     simplifyVector = FALSE
-  )
+  )$response
   assert_identical(
     negative_zero_response$kind,
     "error",
@@ -7612,12 +7616,13 @@ escaped_negative_zero_request <- sub(
   escaped_negative_zero_request,
   fixed = TRUE
 )
-escaped_negative_zero_response <- jsonlite::fromJSON(
+escaped_negative_zero_envelope <- jsonlite::fromJSON(
   agent$dispatch_json(escaped_negative_zero_request),
   simplifyVector = FALSE
 )
+escaped_negative_zero_response <- escaped_negative_zero_envelope$response
 assert_identical(
-  escaped_negative_zero_response$requestId,
+  escaped_negative_zero_envelope$requestId,
   "b8b8b8b8-b8b8-48b8-88b8-b8b8b8b8b8b8",
   "R lost an escaped request ID while rejecting raw negative zero"
 )
@@ -7631,7 +7636,7 @@ negative_exponent_request <- gsub(
 negative_exponent_response <- jsonlite::fromJSON(
   agent$dispatch_json(negative_exponent_request),
   simplifyVector = FALSE
-)
+)$response
 assert_identical(
   negative_exponent_response$kind,
   "stepPreview",
@@ -7731,10 +7736,11 @@ for (case in structural_negative_zero_cases) {
   step$params$program <- case$program
   request <- as.character(jsonlite::toJSON(
     list(
-      transportVersion = 19L,
+      protocolVersion = openwrangler_r_kernel_agent$protocol_version,
       requestId = case$request_id,
-      kind = "previewStep",
-      payload = list(
+      priority = "interactive",
+      request = list(
+        kind = "previewStep",
         sessionId = by_example_adversarial_session,
         revision = adversarial_revision,
         step = step,
@@ -7752,7 +7758,7 @@ for (case in structural_negative_zero_cases) {
     sprintf("the raw %s negative-zero fixture lost its field", case$label)
   )
   request <- sub(marker, sprintf('"%s":-0.0', case$field), request, fixed = TRUE)
-  response <- jsonlite::fromJSON(agent$dispatch_json(request), simplifyVector = FALSE)
+  response <- jsonlite::fromJSON(agent$dispatch_json(request), simplifyVector = FALSE)$response
   assert_identical(response$kind, "error", sprintf("R accepted negative zero for %s", case$label))
   assert_identical(
     response$code,
@@ -7769,10 +7775,11 @@ for (case in structural_negative_zero_cases) {
 nul_step <- adversarial_valid_step("by-example-nul", "nul-safe")
 nul_request <- jsonlite::toJSON(
   list(
-    transportVersion = 19L,
+    protocolVersion = openwrangler_r_kernel_agent$protocol_version,
     requestId = "b7b7b7b7-b7b7-47b7-87b7-b7b7b7b7b7b7",
-    kind = "previewStep",
-    payload = list(
+    priority = "interactive",
+    request = list(
+      kind = "previewStep",
       sessionId = by_example_adversarial_session,
       revision = adversarial_revision,
       step = nul_step,
@@ -7796,11 +7803,12 @@ nul_request <- sub(
   nul_request,
   fixed = TRUE
 )
-nul_response <- jsonlite::fromJSON(agent$dispatch_json(nul_request), simplifyVector = FALSE)
+nul_envelope <- jsonlite::fromJSON(agent$dispatch_json(nul_request), simplifyVector = FALSE)
+nul_response <- nul_envelope$response
 assert_identical(nul_response$kind, "error", "R accepted a raw JSON U+0000 escape")
 assert_identical(nul_response$code, "invalid_request", "R normalized a raw JSON U+0000 escape incorrectly")
 assert_identical(
-  nul_response$requestId,
+  nul_envelope$requestId,
   "b7b7b7b7-b7b7-47b7-87b7-b7b7b7b7b7b7",
   "R lost request correlation while rejecting raw JSON U+0000"
 )

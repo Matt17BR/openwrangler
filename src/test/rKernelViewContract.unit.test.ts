@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ColumnSchema, ColumnSummary, FilterModel } from "../shared/protocol";
 import {
-  decodeRKernelResponseJson,
-  encodeRKernelRequest,
+  decodeTestRKernelResponseJson as decodeRKernelResponseJson,
+  encodeTestRKernelRequest as encodeRKernelRequest,
   R_KERNEL_TRANSPORT_VERSION
-} from "../extension/r/rKernelProtocol";
+} from "./rKernelProtocolTestCompat";
 import {
   assertRColumnValuesContract,
   assertRDatasetStatsContract,
@@ -228,7 +228,7 @@ describe("R kernel view contract", () => {
         kind: "findCells",
         payload: { ...payload, ...patch }
       } as Parameters<typeof encodeRKernelRequest>[0]);
-    expect(JSON.parse(encode({})).payload).toEqual(payload);
+    expect(JSON.parse(encode({})).request).toEqual({ kind: "findCells", ...payload });
     expect(() => encode({ columns: null, from: null })).not.toThrow();
     expect(() => encode({ query: "a\u0000b" })).toThrow("request.payload.query");
     expect(() => encode({ query: "x".repeat(1_025) })).toThrow("request.payload.query");

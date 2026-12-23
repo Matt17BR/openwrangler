@@ -7,7 +7,7 @@ import {
   verifyRNotebookVariableSelection,
   type RNotebookVariableDescriptor
 } from "../extension/r/rNotebookVariableDiscovery";
-import { R_KERNEL_TRANSPORT_VERSION, type RKernelRequest } from "../extension/r/rKernelProtocol";
+import { R_KERNEL_TRANSPORT_VERSION, type LegacyRKernelRequest as RKernelRequest } from "./rKernelProtocolTestCompat";
 import { SessionCoordinator } from "../extension/sessionCoordinator";
 import type { OpenSessionRequest, OpenWranglerRequest } from "../shared/protocol";
 import { rKernelFrameContract } from "./rKernelBridgeTestFixtures";
@@ -376,7 +376,18 @@ async function* dispatchOutput(
   const marker = code.match(/__OPEN_WRANGLER_R_START_([a-f0-9]{32})__/)?.[1];
   const payload = code.match(/\.__ow_payload <- rawToChar\(jsonlite::base64_dec\("([A-Za-z0-9+/=]+)"\)\)/u)?.[1];
   if (!marker || !payload) throw new Error("The test could not decode the R dispatch frame.");
-  const request = JSON.parse(Buffer.from(payload, "base64").toString("utf8")) as RKernelRequest;
+  const encoded = JSON.parse(Buffer.from(payload, "base64").toString("utf8")) as {
+    protocolVersion: number;
+    requestId: string;
+    request: { kind: string; [key: string]: unknown };
+  };
+  const { kind, ...requestPayload } = encoded.request;
+  const request = {
+    transportVersion: encoded.protocolVersion,
+    requestId: encoded.requestId,
+    kind,
+    payload: requestPayload
+  } as RKernelRequest;
   yield {
     text: [
       `__OPEN_WRANGLER_R_START_${marker}__`,
@@ -388,12 +399,14 @@ async function* dispatchOutput(
 
 function response(request: RKernelRequest, body: Record<string, unknown>): Record<string, unknown> {
   return {
-    transportVersion: R_KERNEL_TRANSPORT_VERSION,
+    protocolVersion: R_KERNEL_TRANSPORT_VERSION,
     requestId: request.requestId,
-    ...(request.kind === "openSession" && body.kind === "page"
-      ? { library: "base" as const, exportFormats: ["csv"] }
-      : {}),
-    ...body
+    response: {
+      ...(request.kind === "openSession" && body.kind === "page"
+        ? { library: "base" as const, exportFormats: ["csv"] }
+        : {}),
+      ...body
+    }
   };
 }
 

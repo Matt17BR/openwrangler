@@ -16,6 +16,8 @@ import openwrangler_runtime.response_framing as response_framing
 import openwrangler_runtime.server as server
 from openwrangler_runtime.response_framing import (
     MAX_STRICT_JSON_NESTING_DEPTH,
+    RECORD_SEPARATOR,
+    RECORD_SEPARATOR_BYTES,
     ResponseEncodingError,
     ResponseFrameTooLargeError,
     encode_response_frame,
@@ -45,7 +47,7 @@ def test_response_frame_is_compact_strict_utf8() -> None:
         }
     )
 
-    assert frame == (b'{"values":[null,true,false,0,1.5,"\xc3\xa9"],"object":{"nested":"value"}}\n')
+    assert frame == (b'{"values":[null,true,false,0,1.5,"\xc3\xa9"],"object":{"nested":"value"}}\x1e')
     assert b"\\u00e9" not in frame
     assert b": " not in frame
 
@@ -113,7 +115,7 @@ def test_response_frame_matches_canonical_json_escaping_and_numbers() -> None:
             ensure_ascii=False,
             separators=(",", ":"),
         ).encode("utf-8")
-        + b"\n"
+        + RECORD_SEPARATOR_BYTES
     )
 
 
@@ -188,9 +190,12 @@ def test_response_frame_accepts_exact_depth_and_rejects_one_more_level() -> None
         encode_response_frame(rejected)
 
 
-def test_response_frame_cap_counts_multibyte_utf8_and_lf_exactly() -> None:
+def test_response_frame_cap_counts_multibyte_utf8_and_rs_exactly() -> None:
     payload = {"value": "é" * 64}
-    expected = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+    expected = (
+        json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        + RECORD_SEPARATOR_BYTES
+    )
 
     assert encode_response_frame(payload, len(expected)) == expected
     with pytest.raises(ResponseFrameTooLargeError):
@@ -216,7 +221,7 @@ def test_response_frame_cap_is_exact_for_one_string_value_or_key(payload: dict[s
             ensure_ascii=False,
             separators=(",", ":"),
         ).encode("utf-8")
-        + b"\n"
+        + RECORD_SEPARATOR_BYTES
     )
 
     assert encode_response_frame(payload, len(expected)) == expected
@@ -270,7 +275,10 @@ def test_oversized_single_string_is_rejected_without_json_dumps(
 )
 def test_string_chunk_boundaries_match_canonical_json_escaping(value: str) -> None:
     payload = {value: value}
-    expected = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+    expected = (
+        json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        + RECORD_SEPARATOR_BYTES
+    )
 
     assert encode_response_frame(payload, len(expected)) == expected
     with pytest.raises(ResponseFrameTooLargeError):
@@ -344,12 +352,12 @@ def test_response_payload_error_maps_to_a_correlated_recoverable_response(
     class SignallingOutput(StringIO):
         def write(self, value: str) -> int:
             result = super().write(value)
-            if value.endswith("\n"):
+            if value.endswith(RECORD_SEPARATOR):
                 response_written.set()
             return result
 
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "bounded-response-payload",
         "priority": "interactive",
         "request": {
@@ -366,7 +374,7 @@ def test_response_payload_error_maps_to_a_correlated_recoverable_response(
     }
 
     def input_lines():
-        yield f"{json.dumps(envelope)}\n"
+        yield f"{json.dumps(envelope)}{RECORD_SEPARATOR}"
         assert response_written.wait(5)
 
     output = SignallingOutput()
@@ -375,8 +383,8 @@ def test_response_payload_error_maps_to_a_correlated_recoverable_response(
     monkeypatch.setattr(server.sys, "stdout", output)
 
     assert server.main() == 0
-    assert json.loads(output.getvalue()) == {
-        "protocolVersion": 4,
+    assert json.loads(output.getvalue().removesuffix(RECORD_SEPARATOR)) == {
+        "protocolVersion": 5,
         "requestId": "bounded-response-payload",
         "response": {
             "kind": "error",
@@ -401,7 +409,7 @@ def test_response_publisher_writes_one_compact_utf8_frame() -> None:
 
     assert publisher.publish({"protocolVersion": 2, "response": {"kind": "page", "value": "é"}}) is True
 
-    assert output.buffer.getvalue() == b'{"protocolVersion":2,"response":{"kind":"page","value":"\xc3\xa9"}}\n'
+    assert output.buffer.getvalue() == b'{"protocolVersion":2,"response":{"kind":"page","value":"\xc3\xa9"}}\x1e'
     assert failed.is_set() is False
     assert failures == []
 
@@ -410,7 +418,10 @@ def test_response_publisher_preflights_the_exact_multibyte_frame_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     payload = {"protocolVersion": 2, "response": {"kind": "page", "value": "é" * 32}}
-    expected = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+    expected = (
+        json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        + RECORD_SEPARATOR_BYTES
+    )
 
     accepted_output = _BinaryOutput()
     accepted_failed = threading.Event()
@@ -437,7 +448,7 @@ def test_response_publisher_preflights_the_exact_multibyte_frame_cap(
     assert rejected.publish(payload) is False
     assert rejected_output.buffer.getvalue() == b""
     assert rejected_failed.is_set() is True
-    assert failures == [f"response frame exceeds the {len(expected) - 1}-byte limit including LF"]
+    assert failures == [f"response frame exceeds the {len(expected) - 1}-byte limit including RS"]
 
 
 @pytest.mark.parametrize("failure_point", ["write", "short-write", "flush", "encoding"])
@@ -515,7 +526,7 @@ def test_async_oversized_mutation_publication_failure_returns_nonzero_without_co
 
     manager = OversizedMutationManager()
     request = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "oversized-running-mutation",
         "priority": "interactive",
         "request": {
@@ -533,7 +544,7 @@ def test_async_oversized_mutation_publication_failure_returns_nonzero_without_co
     failure_reported = threading.Event()
 
     def input_until_publication_fails():
-        yield f"{json.dumps(request)}\n"
+        yield f"{json.dumps(request)}{RECORD_SEPARATOR}"
         assert manager.started.wait(5)
         manager.release_result.set()
         assert close_started.wait(5)

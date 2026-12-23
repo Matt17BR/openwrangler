@@ -6,7 +6,7 @@ import { DataGrid } from "../webviews/grid/DataGrid";
 import { gridRowHeight } from "../webviews/grid/rowScrollModel";
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "selection-session",
   revision: 3,
   backend: "pandas",

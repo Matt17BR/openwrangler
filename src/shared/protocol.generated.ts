@@ -1,10 +1,11 @@
-/* Generated from protocol/openwrangler.v4.schema.json. Do not edit. */
+/* Generated from protocol/openwrangler.v5.schema.json. Do not edit. */
 
 /**
- * Runtime transport contract for Open Wrangler protocol v4.
+ * Runtime transport contract for Open Wrangler protocol v5.
  */
-export type OpenWranglerTransportMessage = RuntimeRequestEnvelope | RuntimeResponseEnvelope;
-export type ProtocolVersion = 4;
+export type OpenWranglerTransportMessage =
+  RuntimeRequestEnvelope | RuntimeResponseEnvelope | RRuntimeRequestEnvelope | RRuntimeResponseEnvelope;
+export type ProtocolVersion = 5;
 export type RequestPriority = "interactive" | "background";
 export type OpenWranglerRequest =
   | InitializeRequest
@@ -613,6 +614,147 @@ export type ColumnVisualization =
       min?: string | null;
       max?: string | null;
     };
+export type RRuntimeRequest =
+  | RListExcelSheetsRequest
+  | ROpenSessionRequest
+  | RGetPageRequest
+  | RBeginSummaryRequest
+  | RContinueSummaryRequest
+  | RCloseSummaryRequest
+  | RBeginDatasetStatsRequest
+  | RContinueDatasetStatsRequest
+  | RCloseDatasetStatsRequest
+  | RGetSummaryRequest
+  | RGetDatasetStatsRequest
+  | RGetColumnValuesRequest
+  | RDescribeLookupFileRequest
+  | RFindCellsRequest
+  | RPreviewStepRequest
+  | RRedoStepRequest
+  | RApplyDraftRequest
+  | RDiscardDraftRequest
+  | RUndoStepRequest
+  | RInspectStepInfoRequest
+  | RInspectStepPageRequest
+  | RGenerateRunnableScriptRequest
+  | RExportDataRequest
+  | RReadDataExportRequest
+  | RCloseDataExportRequest
+  | RCloseSessionRequest;
+export type RColumnFilterType = "string" | "integer" | "float" | "boolean" | "datetime" | "date" | "duration";
+/**
+ * One R viewing filter value or versioned typed selection token.
+ */
+export type RViewValue = string | number | boolean | null | TypedSelectionToken1;
+export type RRuntimeResponse =
+  | RSummaryPendingResponse
+  | RSummaryCompleteResponse
+  | RSummaryClosedResponse
+  | RDatasetStatsPendingResponse
+  | RDatasetStatsCompleteResponse
+  | RDatasetStatsClosedResponse
+  | RExcelSheetsResponse
+  | RPageResponse
+  | RClosedResponse
+  | RSummaryResponse
+  | RDatasetStatsResponse
+  | RColumnValuesResponse
+  | RLookupFileDescribedResponse
+  | RCellsFoundResponse
+  | RStepPreviewResponse
+  | RPlanUpdatedResponse
+  | RStepInspectionPageResponse
+  | RStepInspectionInfoResponse
+  | RRunnableScriptResponse
+  | RDataExportedResponse
+  | RDataExportChunkResponse
+  | RDataExportClosedResponse
+  | RErrorResponse;
+export type RExportFormat = "csv" | "parquet" | "jsonl" | "xlsx" | "feather";
+export type RDiagnosticCode =
+  | "duplicate_session"
+  | "invalid_request"
+  | "invalid_source"
+  | "missing_package"
+  | "operation-output-too-large"
+  | "page_too_large"
+  | "profile_too_large"
+  | "read_in_progress"
+  | "runtime_error"
+  | "redo_unavailable"
+  | "stale_column"
+  | "stale_revision"
+  | "unknown_profile"
+  | "unknown_session"
+  | "unknown_variable"
+  | "unsupported_operation"
+  | "unsupported_frame";
+/**
+ * @minItems 1
+ * @maxItems 10
+ */
+export type RDependencyRequirements =
+  | [RDependencyRequirement]
+  | [RDependencyRequirement, RDependencyRequirement]
+  | [RDependencyRequirement, RDependencyRequirement, RDependencyRequirement]
+  | [RDependencyRequirement, RDependencyRequirement, RDependencyRequirement, RDependencyRequirement]
+  | [
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement
+    ]
+  | [
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement
+    ]
+  | [
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement
+    ]
+  | [
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement
+    ]
+  | [
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement
+    ]
+  | [
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement,
+      RDependencyRequirement
+    ];
 
 export interface RuntimeRequestEnvelope {
   protocolVersion: ProtocolVersion;
@@ -2015,6 +2157,431 @@ export interface ErrorResponse {
   sessionId?: string;
   viewRequestId?: string;
 }
+export interface RRuntimeRequestEnvelope {
+  protocolVersion: ProtocolVersion;
+  requestId: string;
+  priority: RequestPriority;
+  request: RRuntimeRequest;
+}
+export interface RListExcelSheetsRequest {
+  kind: "listExcelSheets";
+  sessionId: string;
+}
+export interface ROpenSessionRequest {
+  kind: "openSession";
+  sessionId: string;
+  variableName: string;
+  library: RLibrary;
+  page: RPageWindow;
+  cloneFromSessionId?: string;
+  cloneFromRevision?: number;
+}
+export interface RPageWindow {
+  rowOffset: number;
+  rowLimit: number;
+  columnOffset: number;
+  columnLimit: number;
+  view: RViewQuery;
+}
+export interface RViewQuery {
+  logic?: "and" | "or";
+  filters: RColumnFilter[];
+  sorts: TransformSortRule[];
+}
+export interface RColumnFilter {
+  column: ColumnReference;
+  type: RColumnFilterType;
+  logic?: "and" | "or";
+  valueFilter?: RValueFilter;
+  predicates: RViewPredicate[];
+}
+export interface RValueFilter {
+  kind: "values";
+  selectedValues: RViewValue[];
+  includeNulls: boolean;
+  includeNaN: boolean;
+  search?: string;
+}
+export interface RViewPredicate {
+  kind: "predicate";
+  operator:
+    | "equals"
+    | "notEquals"
+    | "contains"
+    | "startsWith"
+    | "endsWith"
+    | "gt"
+    | "gte"
+    | "lt"
+    | "lte"
+    | "between"
+    | "isNull"
+    | "isNotNull"
+    | "isNaN"
+    | "isNotNaN";
+  value?: RViewValue;
+  secondValue?: RViewValue;
+}
+export interface RGetPageRequest {
+  kind: "getPage";
+  sessionId: string;
+  page: RPageWindow;
+}
+export interface RBeginSummaryRequest {
+  kind: "beginSummary";
+  sessionId: string;
+  summaryId: string;
+  /**
+   * @minItems 1
+   */
+  columns: [ColumnReference, ...ColumnReference[]];
+  view: RViewQuery;
+}
+export interface RContinueSummaryRequest {
+  kind: "continueSummary";
+  sessionId: string;
+  summaryId: string;
+  revision: number;
+}
+export interface RCloseSummaryRequest {
+  kind: "closeSummary";
+  sessionId: string;
+  summaryId: string;
+}
+export interface RBeginDatasetStatsRequest {
+  kind: "beginDatasetStats";
+  sessionId: string;
+  statsId: string;
+  view: RViewQuery;
+}
+export interface RContinueDatasetStatsRequest {
+  kind: "continueDatasetStats";
+  sessionId: string;
+  statsId: string;
+  revision: number;
+}
+export interface RCloseDatasetStatsRequest {
+  kind: "closeDatasetStats";
+  sessionId: string;
+  statsId: string;
+}
+export interface RGetSummaryRequest {
+  kind: "getSummary";
+  sessionId: string;
+  /**
+   * @minItems 1
+   */
+  columns: [ColumnReference, ...ColumnReference[]];
+  view: RViewQuery;
+}
+export interface RGetDatasetStatsRequest {
+  kind: "getDatasetStats";
+  sessionId: string;
+  view: RViewQuery;
+}
+export interface RGetColumnValuesRequest {
+  kind: "getColumnValues";
+  sessionId: string;
+  column: ColumnReference;
+  view: RViewQuery;
+  search: string | null;
+  limit: number;
+}
+export interface RDescribeLookupFileRequest {
+  kind: "describeLookupFile";
+  sessionId: string;
+  file: LookupFile;
+}
+export interface RFindCellsRequest {
+  kind: "findCells";
+  sessionId: string;
+  view: RViewQuery;
+  query: string;
+  matchCase: boolean;
+  wholeCell: boolean;
+  direction: "next" | "previous";
+  columns: [ColumnReference, ...ColumnReference[]] | null;
+  from: RFindOrigin | null;
+  includeFrom: boolean;
+  includePosition: boolean;
+}
+export interface RFindOrigin {
+  row: number;
+  column: ColumnReference;
+}
+export interface RPreviewStepRequest {
+  kind: "previewStep";
+  sessionId: string;
+  revision: number;
+  step: TransformStep;
+  page: RPageWindow;
+  replaceStepId?: string;
+}
+export interface RRedoStepRequest {
+  kind: "redoStep";
+  sessionId: string;
+  revision: number;
+  expectedStepId: string;
+  page: RPageWindow;
+}
+export interface RApplyDraftRequest {
+  kind: "applyDraft";
+  sessionId: string;
+  revision: number;
+  page: RPageWindow;
+}
+export interface RDiscardDraftRequest {
+  kind: "discardDraft";
+  sessionId: string;
+  revision: number;
+  page: RPageWindow;
+}
+export interface RUndoStepRequest {
+  kind: "undoStep";
+  sessionId: string;
+  revision: number;
+  page: RPageWindow;
+}
+export interface RInspectStepInfoRequest {
+  kind: "inspectStepInfo";
+  sessionId: string;
+  revision: number;
+  stepId: string;
+}
+export interface RInspectStepPageRequest {
+  kind: "inspectStepPage";
+  sessionId: string;
+  revision: number;
+  stepId: string;
+  side: "input" | "output";
+  page: RPageWindow;
+}
+export interface RGenerateRunnableScriptRequest {
+  kind: "generateRunnableScript";
+  sessionId: string;
+  revision: number;
+}
+export interface RExportDataRequest {
+  kind: "exportData";
+  sessionId: string;
+  revision: number;
+  exportId: string;
+  options: ExportOptions;
+}
+export interface RReadDataExportRequest {
+  kind: "readDataExport";
+  sessionId: string;
+  revision: number;
+  exportId: string;
+  offset: number;
+  limit: number;
+}
+export interface RCloseDataExportRequest {
+  kind: "closeDataExport";
+  sessionId: string;
+  revision: number;
+  exportId: string;
+}
+export interface RCloseSessionRequest {
+  kind: "closeSession";
+  sessionId: string;
+}
+export interface RRuntimeResponseEnvelope {
+  protocolVersion: ProtocolVersion;
+  requestId: string;
+  response: RRuntimeResponse;
+}
+export interface RSummaryPendingResponse {
+  kind: "summaryPending";
+  sessionId: string;
+  summaryId: string;
+  revision: number;
+}
+export interface RSummaryCompleteResponse {
+  kind: "summaryComplete";
+  sessionId: string;
+  summaryId: string;
+  revision: number;
+  summaries: ColumnSummary[];
+}
+export interface RSummaryClosedResponse {
+  kind: "summaryClosed";
+  sessionId: string;
+  summaryId: string;
+}
+export interface RDatasetStatsPendingResponse {
+  kind: "datasetStatsPending";
+  sessionId: string;
+  statsId: string;
+  revision: number;
+}
+export interface RDatasetStatsCompleteResponse {
+  kind: "datasetStatsComplete";
+  sessionId: string;
+  statsId: string;
+  revision: number;
+  totalRows: number;
+  stats: DatasetStats;
+}
+export interface RDatasetStatsClosedResponse {
+  kind: "datasetStatsClosed";
+  sessionId: string;
+  statsId: string;
+}
+export interface RExcelSheetsResponse {
+  kind: "excelSheets";
+  sessionId: string;
+  sheets: string[];
+}
+export interface RPageResponse {
+  kind: "page";
+  sessionId: string;
+  page: RPageContract;
+  /**
+   * @minItems 1
+   * @maxItems 5
+   */
+  exportFormats?:
+    | [RExportFormat]
+    | [RExportFormat, RExportFormat]
+    | [RExportFormat, RExportFormat, RExportFormat]
+    | [RExportFormat, RExportFormat, RExportFormat, RExportFormat]
+    | [RExportFormat, RExportFormat, RExportFormat, RExportFormat, RExportFormat];
+  library?: RLibrary;
+}
+/**
+ * R frame page contract defined by src/extension/r/rFrameContract.ts (contract version 7).
+ */
+export interface RPageContract {
+  [k: string]: unknown;
+}
+export interface RClosedResponse {
+  kind: "closed";
+  sessionId: string;
+}
+export interface RSummaryResponse {
+  kind: "summary";
+  sessionId: string;
+  summaries: ColumnSummary[];
+}
+export interface RDatasetStatsResponse {
+  kind: "datasetStats";
+  sessionId: string;
+  totalRows: number;
+  stats: DatasetStats;
+}
+export interface RColumnValuesResponse {
+  kind: "columnValues";
+  sessionId: string;
+  column: string;
+  values: ValueCount[];
+  hasMore: boolean;
+}
+export interface RLookupFileDescribedResponse {
+  kind: "lookupFileDescribed";
+  sessionId: string;
+  columns: LookupFileColumn[];
+  rowCount: number;
+}
+export interface RCellsFoundResponse {
+  kind: "cellsFound";
+  sessionId: string;
+  matchCount: number;
+  match?: RFoundCell;
+}
+export interface RFoundCell {
+  row: number;
+  column: ColumnReference;
+  ordinal: number;
+  position?: number;
+}
+export interface RStepPreviewResponse {
+  kind: "stepPreview";
+  sessionId: string;
+  revision: number;
+  page: RPageContract;
+  diff: DataDiff;
+  code: string;
+  remainingMissingCells?: number;
+  retainedStep?: RetainedTransformStep;
+  effectiveView?: RViewQuery;
+}
+export interface RPlanUpdatedResponse {
+  kind: "planUpdated";
+  sessionId: string;
+  action: "apply" | "discard" | "undo" | "redo";
+  revision: number;
+  page: RPageContract;
+  code: string;
+  diff?: DataDiff;
+  remainingMissingCells?: number;
+  retainedStep?: RetainedTransformStep;
+  effectiveView?: RViewQuery;
+}
+export interface RStepInspectionPageResponse {
+  kind: "stepInspectionPage";
+  sessionId: string;
+  revision: number;
+  stepId: string;
+  stepIndex: number;
+  side: "input" | "output";
+  page: RPageContract;
+}
+export interface RStepInspectionInfoResponse {
+  kind: "stepInspectionInfo";
+  sessionId: string;
+  revision: number;
+  stepId: string;
+  stepIndex: number;
+  code: string;
+}
+export interface RRunnableScriptResponse {
+  kind: "runnableScript";
+  sessionId: string;
+  revision: number;
+  code: string;
+}
+export interface RDataExportedResponse {
+  kind: "dataExported";
+  sessionId: string;
+  revision: number;
+  exportId: string;
+  format: RExportFormat;
+  rows: number;
+  columns: number;
+  bytes: number;
+}
+export interface RDataExportChunkResponse {
+  kind: "dataExportChunk";
+  sessionId: string;
+  revision: number;
+  exportId: string;
+  offset: number;
+  bytes: number;
+  data: string;
+}
+export interface RDataExportClosedResponse {
+  kind: "dataExportClosed";
+  sessionId: string;
+  revision: number;
+  exportId: string;
+}
+export interface RErrorResponse {
+  kind: "error";
+  code: RDiagnosticCode;
+  message: string;
+  recoverable: boolean;
+  requirements?: RDependencyRequirements;
+  sessionId?: string;
+}
+export interface RDependencyRequirement {
+  packageName:
+    "jsonlite" | "rlang" | "arrow" | "nanoparquet" | "clock" | "bit64" | "readxl" | "data.table" | "dplyr" | "collapse";
+  minimumVersion?: string;
+  observedVersion?: string;
+  namespaceAvailable: boolean;
+  missingExports?: string[];
+}
 
 export const columnTypes = Object.freeze([
   "string",
@@ -2296,3 +2863,278 @@ export const openWranglerResponseShapes = Object.freeze([
     optional: Object.freeze(["detail", "sessionId", "viewRequestId"])
   })
 ]) satisfies readonly OpenWranglerResponseShape[];
+
+export interface RRuntimeRequestShape {
+  readonly kind: RRuntimeRequest["kind"];
+  readonly required: readonly string[];
+  readonly optional: readonly string[];
+}
+
+export const rRuntimeRequestShapes = Object.freeze([
+  Object.freeze({
+    kind: "listExcelSheets",
+    required: Object.freeze(["kind", "sessionId"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "openSession",
+    required: Object.freeze(["kind", "sessionId", "variableName", "library", "page"]),
+    optional: Object.freeze(["cloneFromSessionId", "cloneFromRevision"])
+  }),
+  Object.freeze({
+    kind: "getPage",
+    required: Object.freeze(["kind", "sessionId", "page"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "beginSummary",
+    required: Object.freeze(["kind", "sessionId", "summaryId", "columns", "view"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "continueSummary",
+    required: Object.freeze(["kind", "sessionId", "summaryId", "revision"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "closeSummary",
+    required: Object.freeze(["kind", "sessionId", "summaryId"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "beginDatasetStats",
+    required: Object.freeze(["kind", "sessionId", "statsId", "view"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "continueDatasetStats",
+    required: Object.freeze(["kind", "sessionId", "statsId", "revision"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "closeDatasetStats",
+    required: Object.freeze(["kind", "sessionId", "statsId"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "getSummary",
+    required: Object.freeze(["kind", "sessionId", "columns", "view"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "getDatasetStats",
+    required: Object.freeze(["kind", "sessionId", "view"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "getColumnValues",
+    required: Object.freeze(["kind", "sessionId", "column", "view", "search", "limit"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "describeLookupFile",
+    required: Object.freeze(["kind", "sessionId", "file"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "findCells",
+    required: Object.freeze([
+      "kind",
+      "sessionId",
+      "view",
+      "query",
+      "matchCase",
+      "wholeCell",
+      "direction",
+      "columns",
+      "from",
+      "includeFrom",
+      "includePosition"
+    ]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "previewStep",
+    required: Object.freeze(["kind", "sessionId", "revision", "step", "page"]),
+    optional: Object.freeze(["replaceStepId"])
+  }),
+  Object.freeze({
+    kind: "redoStep",
+    required: Object.freeze(["kind", "sessionId", "revision", "expectedStepId", "page"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "applyDraft",
+    required: Object.freeze(["kind", "sessionId", "revision", "page"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "discardDraft",
+    required: Object.freeze(["kind", "sessionId", "revision", "page"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "undoStep",
+    required: Object.freeze(["kind", "sessionId", "revision", "page"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "inspectStepInfo",
+    required: Object.freeze(["kind", "sessionId", "revision", "stepId"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "inspectStepPage",
+    required: Object.freeze(["kind", "sessionId", "revision", "stepId", "side", "page"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "generateRunnableScript",
+    required: Object.freeze(["kind", "sessionId", "revision"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "exportData",
+    required: Object.freeze(["kind", "sessionId", "revision", "exportId", "options"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "readDataExport",
+    required: Object.freeze(["kind", "sessionId", "revision", "exportId", "offset", "limit"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "closeDataExport",
+    required: Object.freeze(["kind", "sessionId", "revision", "exportId"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "closeSession",
+    required: Object.freeze(["kind", "sessionId"]),
+    optional: Object.freeze([])
+  })
+]) satisfies readonly RRuntimeRequestShape[];
+
+export interface RRuntimeResponseShape {
+  readonly kind: RRuntimeResponse["kind"];
+  readonly required: readonly string[];
+  readonly optional: readonly string[];
+}
+
+export const rRuntimeResponseShapes = Object.freeze([
+  Object.freeze({
+    kind: "summaryPending",
+    required: Object.freeze(["kind", "sessionId", "summaryId", "revision"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "summaryComplete",
+    required: Object.freeze(["kind", "sessionId", "summaryId", "revision", "summaries"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "summaryClosed",
+    required: Object.freeze(["kind", "sessionId", "summaryId"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "datasetStatsPending",
+    required: Object.freeze(["kind", "sessionId", "statsId", "revision"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "datasetStatsComplete",
+    required: Object.freeze(["kind", "sessionId", "statsId", "revision", "totalRows", "stats"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "datasetStatsClosed",
+    required: Object.freeze(["kind", "sessionId", "statsId"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "excelSheets",
+    required: Object.freeze(["kind", "sessionId", "sheets"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "page",
+    required: Object.freeze(["kind", "sessionId", "page"]),
+    optional: Object.freeze(["exportFormats", "library"])
+  }),
+  Object.freeze({
+    kind: "closed",
+    required: Object.freeze(["kind", "sessionId"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "summary",
+    required: Object.freeze(["kind", "sessionId", "summaries"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "datasetStats",
+    required: Object.freeze(["kind", "sessionId", "totalRows", "stats"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "columnValues",
+    required: Object.freeze(["kind", "sessionId", "column", "values", "hasMore"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "lookupFileDescribed",
+    required: Object.freeze(["kind", "sessionId", "columns", "rowCount"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "cellsFound",
+    required: Object.freeze(["kind", "sessionId", "matchCount"]),
+    optional: Object.freeze(["match"])
+  }),
+  Object.freeze({
+    kind: "stepPreview",
+    required: Object.freeze(["kind", "sessionId", "revision", "page", "diff", "code"]),
+    optional: Object.freeze(["remainingMissingCells", "retainedStep", "effectiveView"])
+  }),
+  Object.freeze({
+    kind: "planUpdated",
+    required: Object.freeze(["kind", "sessionId", "action", "revision", "page", "code"]),
+    optional: Object.freeze(["diff", "remainingMissingCells", "retainedStep", "effectiveView"])
+  }),
+  Object.freeze({
+    kind: "stepInspectionPage",
+    required: Object.freeze(["kind", "sessionId", "revision", "stepId", "stepIndex", "side", "page"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "stepInspectionInfo",
+    required: Object.freeze(["kind", "sessionId", "revision", "stepId", "stepIndex", "code"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "runnableScript",
+    required: Object.freeze(["kind", "sessionId", "revision", "code"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "dataExported",
+    required: Object.freeze(["kind", "sessionId", "revision", "exportId", "format", "rows", "columns", "bytes"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "dataExportChunk",
+    required: Object.freeze(["kind", "sessionId", "revision", "exportId", "offset", "bytes", "data"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "dataExportClosed",
+    required: Object.freeze(["kind", "sessionId", "revision", "exportId"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "error",
+    required: Object.freeze(["kind", "code", "message", "recoverable"]),
+    optional: Object.freeze(["requirements", "sessionId"])
+  })
+]) satisfies readonly RRuntimeResponseShape[];

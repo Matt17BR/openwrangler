@@ -36,7 +36,7 @@ const selectStep: TransformStep = {
   }
 };
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "session",
   revision: 2,
   backend: "pandas",

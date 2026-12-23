@@ -40,7 +40,7 @@ describe("Find protocol", () => {
     const { match: _match, ...noMatch } = response;
     expect(isOpenWranglerResponse({ ...noMatch, matchCount: 0 })).toBe(true);
     expect(
-      validateTransportSchema({ protocolVersion: 4, requestId: "find", response: { ...noMatch, matchCount: 0 } })
+      validateTransportSchema({ protocolVersion: 5, requestId: "find", response: { ...noMatch, matchCount: 0 } })
     ).toBe(true);
     for (const invalid of [
       { ...noMatch, matchCount: 1 },

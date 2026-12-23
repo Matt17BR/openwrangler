@@ -4,7 +4,7 @@ import type { OpenSessionRequest, SessionSource } from "../shared/protocol";
 import { isOpenWranglerResponse } from "../shared/protocolValidation";
 import { RKernelBridge } from "../extension/r/rKernelBridge";
 import type { RKernelBridgeTransport } from "../extension/r/rKernelBridgeTransport";
-import { R_KERNEL_TRANSPORT_VERSION, type RKernelRunnableScriptResult } from "../extension/r/rKernelProtocol";
+import type { RKernelRunnableScriptResult } from "../shared/rRuntimeProtocol";
 import { RKernelDiagnosticError } from "../extension/r/rKernelTransport";
 import type { RFramePageContract } from "../extension/r/rFrameContract";
 import {
@@ -248,8 +248,6 @@ describe("R runnable script generation", () => {
       await applyRenameStep(bridge, transport, frameContract());
       transport.generateRunnableScript.mockRejectedValueOnce(
         new RKernelDiagnosticError({
-          transportVersion: R_KERNEL_TRANSPORT_VERSION,
-          requestId: "request-1",
           kind: "error",
           code: "missing_package",
           message: "Missing package required for portable output.",

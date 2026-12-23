@@ -14,7 +14,7 @@ import { PythonSessionOwnership } from "../extension/pythonSessionOwnership";
 const initializeRequest: OpenWranglerRequest = { kind: "initialize" };
 const initializedResponse: OpenWranglerResponse = {
   kind: "initialized",
-  protocolVersion: 4,
+  protocolVersion: 5,
   runtimeVersion: "test-runtime",
   capabilities: {
     editable: true,
@@ -98,9 +98,13 @@ function createHarness(stdin?: Writable): TransportHarness {
     releasePendingForRequest,
     stopRuntimeIfIdle,
     diagnostics,
-    writes: () => rawWrites.map((line) => JSON.parse(line) as RuntimeRequestEnvelope),
+    writes: () =>
+      rawWrites.map((frame) => {
+        expect(frame.endsWith("\x1e")).toBe(true);
+        return JSON.parse(frame.slice(0, -1)) as RuntimeRequestEnvelope;
+      }),
     respond: (requestId, response) =>
-      respondRaw({ protocolVersion: 4, requestId, response } satisfies RuntimeResponseEnvelope),
+      respondRaw({ protocolVersion: 5, requestId, response } satisfies RuntimeResponseEnvelope),
     respondRaw
   };
 }
@@ -142,7 +146,9 @@ describe("PythonRuntimeTransport", () => {
     const errors: Error[] = [];
     const stdin = new Writable({
       write(chunk: Buffer, _encoding, callback) {
-        writes.push(JSON.parse(chunk.toString()) as RuntimeRequestEnvelope);
+        const frame = chunk.toString();
+        expect(frame.endsWith("\x1e")).toBe(true);
+        writes.push(JSON.parse(frame.slice(0, -1)) as RuntimeRequestEnvelope);
         callback(writes.length === 2 ? failure : undefined);
       }
     });
@@ -317,14 +323,14 @@ describe("PythonRuntimeTransport", () => {
 
     harness.transport.handleLine(harness.runtime, harness.runtime.process!, `{"credential":"${secret}`);
     harness.respondRaw({
-      protocolVersion: 4,
+      protocolVersion: 5,
       requestId,
       response: { kind: "initialized", runtimeVersion: secret }
     });
     expect(harness.runtime.pendingIds.size).toBe(1);
     expect(harness.diagnostics).toEqual([
       "Invalid runtime response: non-JSON payload omitted.",
-      "Invalid runtime response: non-protocol-v4 payload omitted."
+      "Invalid runtime response: non-protocol-v5 payload omitted."
     ]);
     expect(harness.diagnostics.join("\n")).not.toContain("OW_SECRET_DO_NOT_REPORT");
     expect(harness.diagnostics.every((diagnostic) => Buffer.byteLength(diagnostic, "utf8") < 128)).toBe(true);
@@ -380,7 +386,7 @@ it.each(["undoStep", "getPage"] as const)(
         const envelope = harness.writes()[0]!;
         expect(envelope.request).toEqual(request);
         expect(envelope).toEqual({
-          protocolVersion: 4,
+          protocolVersion: 5,
           requestId: envelope.requestId,
           priority: "interactive",
           request,

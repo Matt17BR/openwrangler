@@ -30,7 +30,7 @@ import {
   validateProfileRequest,
   type RBridgeSession
 } from "./rKernelBridgeContract";
-import type { RKernelColumnReference, RKernelFindQuery, RKernelViewQuery } from "./rKernelProtocol";
+import type { RKernelColumnReference, RKernelFindQuery, RKernelViewQuery } from "../../shared/rRuntimeProtocol";
 import { RKernelDiagnosticError } from "./rKernelTransport";
 import type { RKernelBridgeTransport } from "./rKernelBridgeTransport";
 import {

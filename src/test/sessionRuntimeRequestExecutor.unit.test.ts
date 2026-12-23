@@ -1416,7 +1416,7 @@ function replaceRuntime(session: RuntimeRequestSession): void {
 
 function metadata(overrides: Partial<SessionMetadata> = {}): SessionMetadata {
   return {
-    protocolVersion: 4,
+    protocolVersion: 5,
     sessionId: "runtime-session",
     revision: 0,
     backend: "polars",

@@ -8,11 +8,8 @@ import * as vscode from "vscode";
 import { describe, expect, it, vi } from "vitest";
 import { DetachedBridgeRequestError } from "../extension/dataBridge";
 import { KernelRequestCancelledError } from "../extension/notebooks/kernelLifecycle";
-import {
-  R_KERNEL_EXPORT_CHUNK_BYTES,
-  R_KERNEL_MAX_REQUEST_BYTES,
-  R_KERNEL_TRANSPORT_VERSION
-} from "../extension/r/rKernelProtocol";
+import { R_KERNEL_EXPORT_CHUNK_BYTES, R_KERNEL_MAX_REQUEST_BYTES } from "../shared/rRuntimeProtocol";
+import { R_KERNEL_TRANSPORT_VERSION } from "./rKernelProtocolTestCompat";
 import { RInteractiveSessionTransport } from "../extension/r/rInteractiveSessionTransport";
 import { rStringExpression } from "../extension/r/rCode";
 import { buildRInteractiveDispatchCode } from "../extension/r/rInteractiveRuntime";
@@ -38,7 +35,7 @@ describe("interactive R session transport", () => {
         createId: sequenceIds(1, 2, 3, 4, 5, 6, 7, 8),
         runSelection: async (code) => {
           const { requestPath, responsePath } = mailboxPaths(code);
-          const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+          const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
           requests.push(request);
           const response =
             request.kind === "openSession"
@@ -158,7 +155,7 @@ describe("interactive R session transport", () => {
         createId: sequenceIds(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
         runSelection: async (code) => {
           const { requestPath, responsePath } = mailboxPaths(code);
-          const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+          const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
           requestKinds.push(request.kind);
           requests.push(request);
           await writeFile(responsePath, exportTransportResponse(request, sessionId, exportId, format), {
@@ -204,15 +201,13 @@ describe("interactive R session transport", () => {
       createId: sequenceIds(1, 2, 3, 4, 5, 6),
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
         requestKinds.push(request.kind);
         const response =
           request.kind === "openSession"
             ? openResponse(request.requestId, sessionId)
             : request.kind === "generateRunnableScript"
-              ? JSON.stringify({
-                  transportVersion: R_KERNEL_TRANSPORT_VERSION,
-                  requestId: request.requestId,
+              ? kernelEnvelope(request.requestId, {
                   kind: "runnableScript",
                   sessionId,
                   revision: mismatched ? 1 : (request.payload?.revision ?? 0),
@@ -249,7 +244,7 @@ describe("interactive R session transport", () => {
       createId: sequenceIds(1, 2, 3, 4, 5, 6, 7, 8, 9),
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
         requestKinds.push(request.kind);
         await writeFile(responsePath, exportTransportResponse(request, sessionId, exportId, "csv", true), {
           flag: "wx",
@@ -282,12 +277,12 @@ describe("interactive R session transport", () => {
       createId: sequenceIds(1, 2, 3, 4, 5, 6, 7, 8),
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
         requestKinds.push(request.kind);
         let response = exportTransportResponse(request, sessionId, exportId, "csv", true);
         if (request.kind === "readDataExport") {
-          const decoded = JSON.parse(response) as Record<string, unknown>;
-          decoded.offset = 1;
+          const decoded = JSON.parse(response) as { response: Record<string, unknown> };
+          decoded.response.offset = 1;
           response = JSON.stringify(decoded);
         }
         await writeFile(responsePath, response, { flag: "wx", mode: 0o600 });
@@ -325,7 +320,7 @@ describe("interactive R session transport", () => {
       createId: sequenceIds(1, 2, 3, 4, 5, 6, 7, 8),
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
         requestKinds.push(request.kind);
         if (request.kind === "exportData") {
           beginStarted();
@@ -398,7 +393,7 @@ describe("interactive R session transport", () => {
         waitWithTimeout: timeouts.wait,
         runSelection: async (code) => {
           const { requestPath, responsePath } = mailboxPaths(code);
-          const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+          const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
           requestKinds.push(request.kind);
           if (request.kind === "closeDataExport") {
             artifactCloseStarted();
@@ -459,13 +454,11 @@ describe("interactive R session transport", () => {
       createId: sequenceIds(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
         requestKinds.push(request.kind);
         const response =
           request.kind === "closeDataExport" || request.kind === "closeSession"
-            ? JSON.stringify({
-                transportVersion: R_KERNEL_TRANSPORT_VERSION,
-                requestId: request.requestId,
+            ? kernelEnvelope(request.requestId, {
                 kind: "error",
                 code: "runtime_error",
                 message: "injected export cleanup failure",
@@ -517,7 +510,7 @@ describe("interactive R session transport", () => {
             expect(requestMetadata.mode & 0o777).toBe(0o600);
             expect(requestMetadata.size).toBeGreaterThan(0);
             expect(requestMetadata.size).toBeLessThanOrEqual(R_KERNEL_MAX_REQUEST_BYTES);
-            request = JSON.parse(await requestHandle.readFile("utf8")) as { requestId: string; kind: string };
+            request = mailboxRequest(await requestHandle.readFile("utf8")) as { requestId: string; kind: string };
           } finally {
             await requestHandle.close();
           }
@@ -556,7 +549,7 @@ describe("interactive R session transport", () => {
         notificationPath ??= mailboxNotificationPath(code);
         notificationRequestId ??= mailboxNotificationRequestId(code);
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         if (firstDispatch) {
           firstDispatch = false;
           await writeFile(notificationPath!, discoveryNotification(notificationRequestId!, "too_early"), {
@@ -610,7 +603,7 @@ describe("interactive R session transport", () => {
         notificationPath ??= mailboxNotificationPath(code);
         notificationRequestId ??= mailboxNotificationRequestId(code);
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         await writeFile(responsePath, interactiveResponse(request), { flag: "wx", mode: 0o600 });
       }
     });
@@ -699,7 +692,7 @@ describe("interactive R session transport", () => {
           notificationPath ??= mailboxNotificationPath(code);
           notificationRequestId ??= mailboxNotificationRequestId(code);
           const { requestPath, responsePath } = mailboxPaths(code);
-          const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+          const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
           await writeFile(responsePath, interactiveResponse(request), { flag: "wx", mode: 0o600 });
         }
       });
@@ -765,7 +758,7 @@ describe("interactive R session transport", () => {
       temporaryParent,
       runSelection: async (dispatchCode) => {
         const { requestPath, responsePath } = mailboxPaths(dispatchCode);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as {
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as {
           requestId: string;
           kind: string;
           code?: string;
@@ -848,7 +841,7 @@ describe("interactive R session transport", () => {
       temporaryParent,
       runSelection: async (dispatchCode) => {
         const { requestPath, responsePath } = mailboxPaths(dispatchCode);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         dispatchedKinds.push(request.kind);
         if (request.kind === "discoverInteractiveVariables") {
           markFirstDispatched();
@@ -900,7 +893,7 @@ describe("interactive R session transport", () => {
       createId: sequenceIds(1, 2, 3, 4, 5, 6, 7, 8),
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
         requests.push(request);
         if (request.kind === "getPage") {
           markPageDispatched();
@@ -972,7 +965,7 @@ describe("interactive R session transport", () => {
       temporaryParent,
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         dispatched();
         await allowResponse;
         await writeFile(responsePath, interactiveResponse(request), { flag: "wx", mode: 0o600 });
@@ -1102,7 +1095,7 @@ describe("interactive R session transport", () => {
       submittedCode.push(code);
       responseWrite = responseWrite.then(async () => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         await writeMockAttachment(code, 2_718);
         await writeFile(responsePath, interactiveResponse(request), { flag: "wx", mode: 0o600 });
       });
@@ -1235,7 +1228,7 @@ describe("interactive R session transport", () => {
     const secondSendText = vi.fn((code: string) => {
       responseWrite = responseWrite.then(async () => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         await writeMockAttachment(code, 3_141);
         await writeFile(responsePath, interactiveResponse(request), { flag: "wx", mode: 0o600 });
       });
@@ -1312,7 +1305,7 @@ describe("interactive R session transport", () => {
     const sendText = vi.fn((code: string) => {
       responseWrite = responseWrite.then(async () => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         requestKinds.push(request.kind);
         await writeMockAttachment(code, 2_718);
         await writeFile(responsePath, interactiveResponse(request), { flag: "wx", mode: 0o600 });
@@ -1383,7 +1376,7 @@ describe("interactive R session transport", () => {
       temporaryParent,
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         requestKinds.push(request.kind);
         if (request.kind === "discoverInteractiveVariables") {
           started();
@@ -1436,7 +1429,7 @@ describe("interactive R session transport", () => {
       },
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         await writeFile(responsePath, interactiveResponse(request), { flag: "wx", mode: 0o600 });
       }
     });
@@ -1492,7 +1485,7 @@ describe("interactive R session transport", () => {
       },
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         await writeFile(responsePath, interactiveResponse(request), { flag: "wx", mode: 0o600 });
       }
     });
@@ -1535,7 +1528,7 @@ describe("interactive R session transport", () => {
       },
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         await writeFile(responsePath, interactiveResponse(request), { flag: "wx", mode: 0o600 });
       }
     });
@@ -1572,7 +1565,7 @@ describe("interactive R session transport", () => {
       },
       runSelection: async (code) => {
         const { requestPath, responsePath } = mailboxPaths(code);
-        const request = JSON.parse(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
+        const request = mailboxRequest(await readFile(requestPath, "utf8")) as { requestId: string; kind: string };
         await writeFile(responsePath, interactiveResponse(request), { flag: "wx", mode: 0o600 });
       }
     });
@@ -1681,7 +1674,7 @@ describe("interactive R session transport", () => {
         temporaryParent,
         runSelection: async (code) => {
           const { requestPath, responsePath } = mailboxPaths(code);
-          const request = JSON.parse(await readFile(requestPath, "utf8")) as {
+          const request = mailboxRequest(await readFile(requestPath, "utf8")) as {
             requestId: string;
             kind: string;
             payload?: { sessionId?: string };
@@ -1734,15 +1727,17 @@ describe("interactive R session transport", () => {
         temporaryParent,
         runSelection: async (code) => {
           const { requestPath, responsePath } = mailboxPaths(code);
-          const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+          const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
           if (request.kind === "redoStep") {
             expect(request.payload?.expectedStepId).toBe(expectedStep?.id);
             expect(request.payload?.step).toBeUndefined();
             if (!expectedStep) throw new Error("Missing exact expected R command.");
             const decoded = JSON.parse(
               previewResponse({ ...request, payload: { ...request.payload, step: expectedStep } }, sessionId)
-            ) as Record<string, unknown>;
-            await writeFile(responsePath, JSON.stringify({ ...decoded, kind: "planUpdated", action: "redo" }), {
+            ) as { response: Record<string, unknown> };
+            decoded.response.kind = "planUpdated";
+            decoded.response.action = "redo";
+            await writeFile(responsePath, JSON.stringify(decoded), {
               flag: "wx",
               mode: 0o600
             });
@@ -1812,7 +1807,7 @@ describe("interactive R session transport", () => {
         temporaryParent,
         runSelection: async (code) => {
           const { requestPath, responsePath } = mailboxPaths(code);
-          const request = JSON.parse(await readFile(requestPath, "utf8")) as KernelRequestRecord;
+          const request = mailboxRequest(await readFile(requestPath, "utf8")) as KernelRequestRecord;
           let response: string;
           if (request.kind === "openSession") response = openResponse(request.requestId, sessionId);
           else if (request.kind === "previewStep") {
@@ -1924,6 +1919,24 @@ async function writeMockAttachment(code: string, processId: number): Promise<voi
     }),
     { encoding: "utf8" }
   );
+}
+
+function kernelEnvelope(requestId: string, body: Record<string, unknown>): string {
+  return JSON.stringify({
+    protocolVersion: R_KERNEL_TRANSPORT_VERSION,
+    requestId,
+    response: body
+  });
+}
+
+function mailboxRequest(raw: string): KernelRequestRecord {
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  const request = parsed.request;
+  if (typeof request === "object" && request !== null && !Array.isArray(request)) {
+    const { kind, ...payload } = request as { kind: string; [key: string]: unknown };
+    return { requestId: parsed.requestId as string, kind, payload };
+  }
+  return parsed as unknown as KernelRequestRecord;
 }
 
 interface KernelRequestRecord {
@@ -2044,9 +2057,7 @@ function exportTransportResponse(
   if (request.kind === "openSession") return openResponse(request.requestId, sessionId);
   if (request.kind === "exportData") {
     expect(request.payload).toMatchObject({ sessionId, revision: 0, exportId, options: rExportOptions(format) });
-    return JSON.stringify({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: request.requestId,
+    return kernelEnvelope(request.requestId, {
       kind: "dataExported",
       sessionId,
       revision: 0,
@@ -2066,9 +2077,7 @@ function exportTransportResponse(
         ? Buffer.from("end", "utf8").subarray(0, Math.max(0, totalBytes - offset))
         : Buffer.alloc(R_KERNEL_EXPORT_CHUNK_BYTES, 0x61);
     expect(data.byteLength).toBeLessThanOrEqual(limit);
-    return JSON.stringify({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: request.requestId,
+    return kernelEnvelope(request.requestId, {
       kind: "dataExportChunk",
       sessionId,
       revision: 0,
@@ -2080,9 +2089,7 @@ function exportTransportResponse(
   }
   if (request.kind === "closeDataExport") {
     expect(request.payload).toMatchObject({ sessionId, revision: 0, exportId });
-    return JSON.stringify({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: request.requestId,
+    return kernelEnvelope(request.requestId, {
       kind: "dataExportClosed",
       sessionId,
       revision: 0,
@@ -2098,12 +2105,7 @@ function interactiveResponse(request: { requestId: string; kind: string }): stri
   }
   if (request.kind === "closeSession") {
     const sessionId = (request as { payload?: { sessionId?: string } }).payload?.sessionId;
-    return JSON.stringify({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: request.requestId,
-      kind: "closed",
-      sessionId
-    });
+    return kernelEnvelope(request.requestId, { kind: "closed", sessionId });
   }
   return JSON.stringify({
     protocolVersion: 1,
@@ -2119,9 +2121,7 @@ function pageWindow() {
 }
 
 function openResponse(requestId: string, sessionId: string, includeFormats = true, library: RLibrary = "base"): string {
-  return JSON.stringify({
-    transportVersion: R_KERNEL_TRANSPORT_VERSION,
-    requestId,
+  return kernelEnvelope(requestId, {
     kind: "page",
     sessionId,
     ...(includeFormats ? { library, exportFormats: ["csv"] } : {}),
@@ -2168,16 +2168,18 @@ function previewResponse(
   const step = request.payload?.step;
   const revision = request.payload?.revision;
   if (!step || revision === undefined) throw new Error("The fake R preview request is incomplete.");
-  const opened = JSON.parse(openResponse(request.requestId, sessionId)) as {
-    page: {
-      shape: { columns: number };
-      schema: Array<Record<string, unknown>>;
-      page: { columnLimit: number; columnIds: string[]; rows: Array<{ values: unknown[] }> };
-    };
-  };
+  const opened = (
+    JSON.parse(openResponse(request.requestId, sessionId)) as {
+      response: {
+        page: {
+          shape: { columns: number };
+          schema: Array<Record<string, unknown>>;
+          page: { columnLimit: number; columnIds: string[]; rows: Array<{ values: unknown[] }> };
+        };
+      };
+    }
+  ).response;
   const response: Record<string, unknown> = {
-    transportVersion: R_KERNEL_TRANSPORT_VERSION,
-    requestId: request.requestId,
     kind: "stepPreview",
     sessionId,
     revision: revision + 1,
@@ -2223,5 +2225,5 @@ function previewResponse(
       }
     };
   }
-  return JSON.stringify(response);
+  return kernelEnvelope(request.requestId, response);
 }

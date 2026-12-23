@@ -182,7 +182,7 @@ assert captures == ([source, source, source] if ${snapshot ? "True" : "False"} e
     return {
       mimeVersion: 2,
       metadata: {
-        protocolVersion: 4,
+        protocolVersion: 5,
         sessionId: "snapshot",
         revision: 0,
         backend: "duckdb",

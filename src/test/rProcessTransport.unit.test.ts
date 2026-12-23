@@ -1,12 +1,12 @@
 import { Writable } from "node:stream";
-import { mkdtemp, rename, writeFile } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DetachedBridgeRequestError } from "../extension/dataBridge";
 import { RProcessSessionTransport } from "../extension/r/rProcessTransport";
-import { R_KERNEL_TRANSPORT_VERSION, type RKernelRequest } from "../extension/r/rKernelProtocol";
+import { R_KERNEL_TRANSPORT_VERSION, type LegacyRKernelRequest as RKernelRequest } from "./rKernelProtocolTestCompat";
 
 const sessionId = "11111111-1111-4111-8111-111111111111";
 const secondSessionId = "22222222-2222-4222-8222-222222222222";
@@ -517,13 +517,16 @@ async function fixture(managed = true) {
   function deliver(request: RKernelRequest) {
     const payload: { sessionId: string; statsId?: string; summaryId?: string } = request.payload;
     const respond = async (body: Record<string, unknown>) => {
-      const destination = join(root, `${request.requestId}.json`);
-      await writeFile(
-        `${destination}.tmp`,
-        JSON.stringify({ transportVersion: R_KERNEL_TRANSPORT_VERSION, requestId: request.requestId, ...body }),
-        { mode: 0o600 }
+      const waiter = owned.responseWaiter;
+      if (!waiter) throw new Error(`No pending R process response for ${request.requestId}.`);
+      owned.responseWaiter = undefined;
+      waiter.resolve(
+        JSON.stringify({
+          protocolVersion: R_KERNEL_TRANSPORT_VERSION,
+          requestId: request.requestId,
+          response: body
+        })
       );
-      await rename(`${destination}.tmp`, destination);
     };
     const isSummary = "summaryId" in payload;
     const identity = {
@@ -551,9 +554,20 @@ async function fixture(managed = true) {
   const child = {
     stdin: new Writable({
       write(chunk: Buffer, _encoding, done) {
-        const request = JSON.parse(
-          chunk.subarray(4).toString("utf8").split("\n").slice(1).join("\n")
-        ) as RKernelRequest;
+        const text = chunk.toString("utf8");
+        if (!text.endsWith("\x1e")) throw new Error("R process request was not record-terminated.");
+        const encoded = JSON.parse(text.slice(0, -1)) as {
+          protocolVersion: number;
+          requestId: string;
+          request: { kind: string; [key: string]: unknown };
+        };
+        const { kind, ...payload } = encoded.request;
+        const request = {
+          transportVersion: encoded.protocolVersion,
+          requestId: encoded.requestId,
+          kind,
+          payload
+        } as RKernelRequest;
         requests.push(request);
         const delivery = deliver(request);
         const waiter = waiters.shift();
@@ -564,7 +578,23 @@ async function fixture(managed = true) {
     })
   };
   let resolveClosed!: (result: { code: number; signal: null }) => void;
-  const owned = {
+  const owned: {
+    [key: string]: unknown;
+    child: typeof child;
+    root: string;
+    responseRoot: string;
+    exportRoot: string;
+    rootCleanupSafe: boolean;
+    closed: Promise<{ code: number; signal: null }>;
+    closeState?: { code: number; signal: null };
+    responseWaiter?: { resolve(payload: string): void; reject(error: Error): void; requestId: string };
+    stdoutReader: {
+      failure?: Error;
+      readyPromise: Promise<void>;
+      accept(chunk: Buffer): void;
+      fail(error: Error): void;
+    };
+  } = {
     child,
     root,
     responseRoot: root,
@@ -573,7 +603,13 @@ async function fixture(managed = true) {
     closed: new Promise<{ code: number; signal: null }>((resolve) => {
       resolveClosed = resolve;
     }),
-    closeState: undefined as { code: number; signal: null } | undefined
+    closeState: undefined as { code: number; signal: null } | undefined,
+    stdoutReader: {
+      failure: undefined as Error | undefined,
+      readyPromise: Promise.resolve(),
+      accept() {},
+      fail() {}
+    }
   };
   // Inject only an already-started child. Real queue, framing, private mailbox,
   // response validation and cleanup execute unchanged; native startup has its cross-test owner.

@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from "../../shared/protocol";
 import { randomUUID } from "node:crypto";
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
@@ -25,7 +26,7 @@ import {
   encodeRKernelRequest,
   R_KERNEL_MAX_REQUEST_BYTES,
   R_KERNEL_MAX_RESPONSE_BYTES,
-  R_KERNEL_TRANSPORT_VERSION,
+  type RKernelRequestBody,
   type RKernelColumnReference,
   type RKernelDataExportResult,
   type RKernelDatasetStatsResult,
@@ -42,7 +43,7 @@ import {
   type RKernelStepPreviewResult,
   type RKernelTransformStep,
   type RKernelViewQuery
-} from "./rKernelProtocol";
+} from "../../shared/rRuntimeProtocol";
 import { RKernelDiagnosticError, type RKernelOpenResult, type RKernelRequestOptions } from "./rKernelTransport";
 import type { RColumnSchema, RDataframeFlavor, RFramePageContract } from "./rFrameContract";
 import {
@@ -55,6 +56,12 @@ import {
 import { hasControlCharacter, hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
 
 const PROCESS_PROTOCOL_VERSION = 1;
+const R_PROCESS_RECORD_SEPARATOR = 0x1e;
+const R_PROCESS_READY_MARKER = Buffer.concat([
+  Buffer.from([R_PROCESS_RECORD_SEPARATOR]),
+  Buffer.from("OPENWRANGLER_R_PROCESS_READY", "utf8"),
+  Buffer.from([R_PROCESS_RECORD_SEPARATOR])
+]);
 const MAX_READY_BYTES = 64 * 1_024;
 const MAX_DOCUMENT_BYTES = 64 * 1_024 * 1_024;
 const MAX_DOCUMENT_UNITS = 1_024;
@@ -68,7 +75,7 @@ const PROCESS_GROUP_POLL_MS = 25;
 const MAX_RETIRED_SESSION_IDS = 1_024;
 const EXPORT_CHUNK_BYTES = 1 * 1_024 * 1_024;
 const PROFILE_CLEANUP_TIMEOUT_MS = 5_000;
-const PROFILE_EXCLUSIVE_REQUESTS = new Set<RKernelRequest["kind"]>([
+const PROFILE_EXCLUSIVE_REQUESTS = new Set<RKernelRequestBody["kind"]>([
   "previewStep",
   "redoStep",
   "undoStep",
@@ -129,16 +136,24 @@ export type RProcessSessionTransportOptions = {
   | { readonly fileSource: RProcessFileSource; readonly documentText?: never }
 );
 
+interface ProcessResponseWaiter {
+  readonly requestId: string;
+  readonly resolve: (payload: string) => void;
+  readonly reject: (error: Error) => void;
+}
+
 interface OwnedProcess {
   readonly child: ChildProcessWithoutNullStreams;
   readonly root: string;
   readonly responseRoot: string;
   readonly exportRoot: string;
   readonly closed: Promise<ProcessClose>;
+  readonly stdoutReader: RProcessStdoutReader;
+  responseWaiter?: ProcessResponseWaiter;
+  stopPromise?: Promise<void>;
+  spawnError?: Error;
   rootCleanupSafe: boolean;
   closeState?: ProcessClose;
-  spawnError?: Error;
-  stopPromise?: Promise<void>;
 }
 
 interface ProcessClose {
@@ -157,7 +172,9 @@ interface ProcessRequestExecution {
   readonly beforeDispatch?: () => void;
 }
 
-type ProfileBeginRequest = Extract<RKernelRequest, { kind: "beginSummary" | "beginDatasetStats" }>;
+type ProfileBeginRequest = RKernelRequest & {
+  readonly request: Extract<RKernelRequestBody, { kind: "beginSummary" | "beginDatasetStats" }>;
+};
 type ProfileCompleteResponse = Extract<RKernelResponse, { kind: "summaryComplete" | "datasetStatsComplete" }>;
 
 interface ScheduledRequest {
@@ -171,9 +188,10 @@ interface ScheduledRequest {
 /**
  * Long-lived native-R transport for one captured document or eagerly loaded file source.
  *
- * Protocol responses are atomically published in a private mailbox rather than
- * written to stdout. User code can therefore print freely, spawn noisy child
- * commands, or emit messages without ever becoming protocol input.
+ * Protocol requests and responses are strict-JSON v5 records framed with the
+ * ASCII Record Separator (`\x1e`) on stdin/stdout. Startup synchronizes on a
+ * stdout readiness marker after the private `ready.json` preflight receipt so
+ * document output emitted while initializing can never become protocol data.
  */
 export class RProcessSessionTransport implements RKernelBridgeTransport {
   private readonly createId: () => string;
@@ -431,7 +449,8 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
   private async profile(begin: ProfileBeginRequest, options: RKernelRequestOptions): Promise<ProfileCompleteResponse> {
     this.assertActive();
     const owned = this.owned;
-    const sessionId = begin.payload.sessionId;
+    const beginRequest = begin.request;
+    const sessionId = beginRequest.sessionId;
     if (!owned || !this.mappedSessions.has(sessionId))
       throw new Error(`Open Wrangler has no live R process session ${sessionId}.`);
     encodeRKernelRequest(begin);
@@ -464,9 +483,9 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
       if (!this.mappedSessions.has(sessionId)) throw new Error("The owning R profile session is no longer mapped.");
     };
     const close =
-      begin.kind === "beginSummary"
-        ? this.request("closeSummary", { sessionId, summaryId: begin.payload.summaryId })
-        : this.request("closeDatasetStats", { sessionId, statsId: begin.payload.statsId });
+      beginRequest.kind === "beginSummary"
+        ? this.request("closeSummary", { sessionId, summaryId: beginRequest.summaryId })
+        : this.request("closeDatasetStats", { sessionId, statsId: beginRequest.statsId });
     try {
       let request: RKernelRequest = begin;
       let revision: number | undefined;
@@ -491,11 +510,11 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
           }
         );
         if (response.kind === "error") throw new RKernelDiagnosticError(response);
-        if (begin.kind === "beginSummary") {
+        if (beginRequest.kind === "beginSummary") {
           if (
             (response.kind !== "summaryPending" && response.kind !== "summaryComplete") ||
             response.sessionId !== sessionId ||
-            response.summaryId !== begin.payload.summaryId ||
+            response.summaryId !== beginRequest.summaryId ||
             (revision !== undefined && response.revision !== revision)
           ) {
             throw new Error("The R process returned a mismatched summary continuation.");
@@ -506,12 +525,12 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
             checkpoint();
             return response;
           }
-          request = this.request("continueSummary", { sessionId, summaryId: begin.payload.summaryId, revision });
+          request = this.request("continueSummary", { sessionId, summaryId: beginRequest.summaryId, revision });
         } else {
           if (
             (response.kind !== "datasetStatsPending" && response.kind !== "datasetStatsComplete") ||
             response.sessionId !== sessionId ||
-            response.statsId !== begin.payload.statsId ||
+            response.statsId !== beginRequest.statsId ||
             (revision !== undefined && response.revision !== revision)
           ) {
             throw new Error("The R process returned mismatched dataset-statistics continuation.");
@@ -522,7 +541,7 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
             checkpoint();
             return response;
           }
-          request = this.request("continueDatasetStats", { sessionId, statsId: begin.payload.statsId, revision });
+          request = this.request("continueDatasetStats", { sessionId, statsId: beginRequest.statsId, revision });
         }
       }
     } catch (error) {
@@ -544,7 +563,9 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
 
   private async closeProfile(
     owned: OwnedProcess,
-    request: Extract<RKernelRequest, { kind: "closeSummary" | "closeDatasetStats" }>
+    request: RKernelRequest & {
+      readonly request: Extract<RKernelRequestBody, { kind: "closeSummary" | "closeDatasetStats" }>;
+    }
   ): Promise<void> {
     if (owned.closeState) return;
     try {
@@ -568,10 +589,10 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
       const response = await this.waitForScheduled(scheduled, { timeoutMs: PROFILE_CLEANUP_TIMEOUT_MS });
       if (response.kind === "error") throw new RKernelDiagnosticError(response);
       if (
-        response.sessionId !== request.payload.sessionId ||
-        (request.kind === "closeSummary"
-          ? response.kind !== "summaryClosed" || response.summaryId !== request.payload.summaryId
-          : response.kind !== "datasetStatsClosed" || response.statsId !== request.payload.statsId)
+        response.sessionId !== request.request.sessionId ||
+        (request.request.kind === "closeSummary"
+          ? response.kind !== "summaryClosed" || response.summaryId !== request.request.summaryId
+          : response.kind !== "datasetStatsClosed" || response.statsId !== request.request.statsId)
       ) {
         throw new Error("The R process returned a mismatched profile close receipt.");
       }
@@ -974,13 +995,13 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
   }
 
   private async executeMapped(
-    request: Exclude<RKernelRequest, Extract<RKernelRequest, { kind: "openSession" | "closeSession" }>>,
+    request: RKernelRequest,
     options: RKernelRequestOptions,
     decodeContext?: RKernelResponseDecodeContext
   ): Promise<RKernelResponse> {
     this.assertActive();
-    if (!this.mappedSessions.has(request.payload.sessionId)) {
-      throw new Error(`Open Wrangler has no live R process session ${request.payload.sessionId}.`);
+    if (!this.mappedSessions.has(request.request.sessionId)) {
+      throw new Error(`Open Wrangler has no live R process session ${request.request.sessionId}.`);
     }
     encodeRKernelRequest(request);
     return this.waitForScheduled(this.schedule(request, decodeContext), options);
@@ -992,11 +1013,12 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
     execution: ProcessRequestExecution = {}
   ): ScheduledRequest {
     this.assertActive();
-    const requiresTrust = !["closeSession", "closeSummary", "closeDatasetStats"].includes(request.kind);
+    const requiresTrust = !["closeSession", "closeSummary", "closeDatasetStats"].includes(request.request.kind);
     if (requiresTrust) this.assertWorkspaceTrusted();
     const payload = encodeRKernelRequest(request);
-    const exclusive = this.fileSource !== undefined && PROFILE_EXCLUSIVE_REQUESTS.has(request.kind);
-    let admission = execution.admission ?? (request.kind === "closeSession" ? Promise.resolve() : this.exclusiveTail);
+    const exclusive = this.fileSource !== undefined && PROFILE_EXCLUSIVE_REQUESTS.has(request.request.kind);
+    let admission =
+      execution.admission ?? (request.request.kind === "closeSession" ? Promise.resolve() : this.exclusiveTail);
     if (exclusive) {
       // Capture only earlier profile lifetimes. Later begins wait behind this
       // exclusive request, while earlier advances remain able to finish.
@@ -1017,12 +1039,19 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
         if (requiresTrust) this.assertWorkspaceTrusted();
         execution.beforeDispatch?.();
         state.dispatched = true;
-        await writeRequestFrame(owned.child, request.requestId, payload);
-        const responsePath = path.join(owned.responseRoot, `${request.requestId}.json`);
-        const responsePayload = await waitForResponse(owned, responsePath, R_KERNEL_MAX_RESPONSE_BYTES);
+        const responsePromise = waitForProcessResponse(owned, request.requestId);
+        let responsePayload: string;
+        try {
+          await writeRequestFrame(owned.child, payload);
+          responsePayload = await responsePromise;
+        } catch (error) {
+          void responsePromise.catch(() => undefined);
+          if (owned.responseWaiter?.requestId === request.requestId) owned.responseWaiter = undefined;
+          throw error;
+        }
         const response = decodeRKernelResponseJson(responsePayload, request.requestId, decodeContext);
-        if (request.kind === "closeSession" && isCorrelatedClose(response, request.payload.sessionId)) {
-          this.retireSession(request.payload.sessionId);
+        if (request.request.kind === "closeSession" && isCorrelatedClose(response, request.request.sessionId)) {
+          this.retireSession(request.request.sessionId);
         }
         return response;
       })();
@@ -1134,7 +1163,6 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
         stdio: ["pipe", "pipe", "pipe"],
         env: environment
       });
-      child.stdout.on("data", () => undefined);
       owned = createOwnedProcess(child, root, responseRoot, exportRoot, (error) => {
         if (!this.stopping) {
           // Before readiness, the pending open owns the startup error. There is
@@ -1146,6 +1174,7 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
       this.owned = owned;
       const readyPayload = await waitForResponse(owned, path.join(responseRoot, "ready.json"), MAX_READY_BYTES);
       const discovery = decodeReadyPayload(readyPayload);
+      await owned.stdoutReader.readyPromise;
       this.assertActive();
       ready = true;
       return Object.freeze({ owned, discovery });
@@ -1226,16 +1255,16 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
     }
   }
 
-  private request<TKind extends RKernelRequest["kind"]>(
+  private request<TKind extends RKernelRequestBody["kind"]>(
     kind: TKind,
-    payload: Extract<RKernelRequest, { kind: TKind }>["payload"]
-  ): Extract<RKernelRequest, { kind: TKind }> {
+    payload: object
+  ): RKernelRequest & { readonly request: Extract<RKernelRequestBody, { kind: TKind }> } {
     return {
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
       requestId: this.createId(),
-      kind,
-      payload
-    } as Extract<RKernelRequest, { kind: TKind }>;
+      priority: "interactive",
+      request: { kind, ...payload } as Extract<RKernelRequestBody, { kind: TKind }>
+    } as RKernelRequest & { readonly request: Extract<RKernelRequestBody, { kind: TKind }> };
   }
 
   private async disposeOnce(): Promise<void> {
@@ -1325,8 +1354,45 @@ function createOwnedProcess(
   const closed = new Promise<ProcessClose>((resolve) => {
     resolveClosed = resolve;
   });
-  const owned: OwnedProcess = { child, root, responseRoot, exportRoot, closed, rootCleanupSafe: true };
+  class OwnedProcessImpl implements OwnedProcess {
+    readonly child = child;
+    readonly root = root;
+    readonly responseRoot = responseRoot;
+    readonly exportRoot = exportRoot;
+    readonly closed = closed;
+    readonly stdoutReader: RProcessStdoutReader;
+    responseWaiter?: ProcessResponseWaiter;
+    stopPromise?: Promise<void>;
+    spawnError?: Error;
+    rootCleanupSafe = true;
+    closeState?: ProcessClose;
+
+    constructor() {
+      this.stdoutReader = new RProcessStdoutReader(
+        R_KERNEL_MAX_RESPONSE_BYTES + 1,
+        (frame) => {
+          const waiter = this.responseWaiter;
+          if (!waiter) return;
+          this.responseWaiter = undefined;
+          waiter.resolve(frame);
+        },
+        (error) => {
+          const waiter = this.responseWaiter;
+          if (!waiter) return;
+          this.responseWaiter = undefined;
+          waiter.reject(error);
+        }
+      );
+    }
+  }
+  const owned = new OwnedProcessImpl();
+  void owned.stdoutReader.readyPromise.catch(() => undefined);
+  child.stdout.on("data", (chunk: Buffer | Uint8Array | string) => {
+    owned.stdoutReader.accept(chunk);
+  });
+  child.stdout.on("error", () => undefined);
   child.stderr.on("data", () => undefined);
+  child.stderr.on("error", () => undefined);
   // Write callbacks settle writes; queued stream errors can outlive shutdown.
   child.stdin.on("error", () => undefined);
   child.on("error", (error) => {
@@ -1334,6 +1400,7 @@ function createOwnedProcess(
     if (child.pid === undefined && !owned.closeState) {
       const state = Object.freeze({ code: null, signal: null });
       owned.closeState = state;
+      owned.stdoutReader.fail(processClosedError(owned));
       resolveClosed(state);
       onUnexpectedClose(processClosedError(owned));
     }
@@ -1342,6 +1409,7 @@ function createOwnedProcess(
     if (owned.closeState) return;
     const state = Object.freeze({ code, signal });
     owned.closeState = state;
+    owned.stdoutReader.fail(processClosedError(owned));
     resolveClosed(state);
     child.stdout.destroy();
     child.stderr.destroy();
@@ -1350,18 +1418,174 @@ function createOwnedProcess(
   return owned;
 }
 
-async function writeRequestFrame(
-  child: ChildProcessWithoutNullStreams,
-  requestId: string,
-  payload: string
-): Promise<void> {
-  const envelope = Buffer.from(`${requestId}\n${payload}`, "utf8");
-  if (envelope.byteLength > R_KERNEL_MAX_REQUEST_BYTES + 37) {
+class RProcessStdoutReader {
+  private readonly startupBuffer: Buffer[] = [];
+  private startupLength = 0;
+  private startupSeen = false;
+  private buffered = Buffer.alloc(0);
+  private bufferedLength = 0;
+  failure?: Error;
+  private settled = false;
+  private resolveReady!: () => void;
+  private rejectReady!: (error: Error) => void;
+  readonly readyPromise = new Promise<void>((resolve, reject) => {
+    this.resolveReady = resolve;
+    this.rejectReady = reject;
+  });
+
+  constructor(
+    private readonly maximumFrameBytes: number,
+    private readonly onFrame: (payload: string) => void,
+    private readonly onFailure: (error: Error) => void
+  ) {}
+
+  accept(chunk: Buffer | Uint8Array | string): void {
+    if (this.failure) return;
+    let bytes: Buffer;
+    if (Buffer.isBuffer(chunk)) bytes = chunk;
+    else if (typeof chunk === "string") bytes = Buffer.from(chunk, "utf8");
+    else bytes = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    if (!this.startupSeen) {
+      if (bytes.length === 0) return;
+      this.startupBuffer.push(bytes);
+      this.startupLength += bytes.length;
+      const combined = Buffer.concat(this.startupBuffer, this.startupLength);
+      const marker = combined.indexOf(R_PROCESS_READY_MARKER);
+      if (marker !== -1) {
+        this.startupSeen = true;
+        this.startupBuffer.length = 0;
+        this.startupLength = 0;
+        if (!this.settled) {
+          this.settled = true;
+          this.resolveReady();
+        }
+        const remainder = combined.subarray(marker + R_PROCESS_READY_MARKER.length);
+        if (remainder.length > 0) this.acceptFrames(remainder);
+        return;
+      }
+      const retain = R_PROCESS_READY_MARKER.length - 1;
+      if (combined.length > retain) {
+        const kept = combined.subarray(combined.length - retain);
+        this.startupBuffer.length = 0;
+        this.startupBuffer.push(Buffer.from(kept));
+        this.startupLength = kept.length;
+      }
+      return;
+    }
+    this.acceptFrames(bytes);
+  }
+
+  fail(error: Error): void {
+    if (this.failure) return;
+    this.failure = error;
+    if (!this.settled) {
+      this.settled = true;
+      this.rejectReady(error);
+    }
+    this.onFailure(error);
+  }
+
+  private acceptFrames(bytes: Buffer): void {
+    let offset = 0;
+    while (offset < bytes.length) {
+      const separator = bytes.indexOf(R_PROCESS_RECORD_SEPARATOR, offset);
+      if (this.bufferedLength === 0) {
+        if (separator === -1) {
+          const remainder = bytes.length - offset;
+          if (remainder >= this.maximumFrameBytes) {
+            this.fail(new Error("The R process response frame exceeded its byte limit."));
+            return;
+          }
+          this.append(bytes.subarray(offset));
+          return;
+        }
+        const frameLength = separator - offset + 1;
+        if (frameLength > this.maximumFrameBytes) {
+          this.fail(new Error("The R process response frame exceeded its byte limit."));
+          return;
+        }
+        const payload = this.decodeFrame(bytes.subarray(offset, separator));
+        if (payload === undefined) return;
+        offset = separator + 1;
+        if (payload.length > 0) this.onFrame(payload);
+        continue;
+      }
+      if (separator !== -1) {
+        const take = separator - offset;
+        const frameLength = this.bufferedLength + take + 1;
+        if (frameLength > this.maximumFrameBytes) {
+          this.fail(new Error("The R process response frame exceeded its byte limit."));
+          return;
+        }
+        this.append(bytes.subarray(offset, separator));
+        const frameBytes = this.buffered.subarray(0, this.bufferedLength);
+        const payload = this.decodeFrame(frameBytes);
+        if (payload === undefined) return;
+        this.bufferedLength = 0;
+        offset = separator + 1;
+        if (payload.length > 0) this.onFrame(payload);
+        continue;
+      }
+      const remainder = bytes.length - offset;
+      if (this.bufferedLength + remainder >= this.maximumFrameBytes) {
+        this.fail(new Error("The R process response frame exceeded its byte limit."));
+        return;
+      }
+      this.append(bytes.subarray(offset));
+      return;
+    }
+  }
+
+  private decodeFrame(frameBytes: Buffer): string | undefined {
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(frameBytes);
+    } catch {
+      this.fail(new Error("The R process response frame was not valid UTF-8."));
+      return undefined;
+    }
+  }
+
+  private append(bytes: Buffer): void {
+    if (bytes.length === 0) return;
+    const required = this.bufferedLength + bytes.length;
+    if (required > this.buffered.length) {
+      let capacity = Math.max(16_384, this.buffered.length);
+      while (capacity < required) {
+        capacity = Math.min(this.maximumFrameBytes, Math.max(required, capacity * 2));
+      }
+      if (capacity < required) capacity = required;
+      const replacement = Buffer.allocUnsafe(capacity);
+      this.buffered.copy(replacement, 0, 0, this.bufferedLength);
+      this.buffered = replacement;
+    }
+    bytes.copy(this.buffered, this.bufferedLength);
+    this.bufferedLength = required;
+  }
+}
+
+function waitForProcessResponse(owned: OwnedProcess, requestId: string): Promise<string> {
+  if (owned.closeState) return Promise.reject(processClosedError(owned));
+  if (owned.stdoutReader.failure) return Promise.reject(owned.stdoutReader.failure);
+  if (owned.responseWaiter) {
+    return Promise.reject(new Error("The R process already has a pending response."));
+  }
+  return new Promise<string>((resolve, reject) => {
+    const waiter: ProcessResponseWaiter = { requestId, resolve, reject };
+    owned.responseWaiter = waiter;
+    void owned.closed.then(() => {
+      if (owned.responseWaiter !== waiter) return;
+      owned.responseWaiter = undefined;
+      reject(processClosedError(owned));
+    });
+  });
+}
+
+async function writeRequestFrame(child: ChildProcessWithoutNullStreams, payload: string): Promise<void> {
+  const payloadBytes = Buffer.from(payload, "utf8");
+  if (payloadBytes.byteLength > R_KERNEL_MAX_REQUEST_BYTES) {
     throw new RangeError("The R process request frame exceeds the byte limit.");
   }
-  const header = Buffer.allocUnsafe(4);
-  header.writeUInt32BE(envelope.byteLength, 0);
-  const frame = Buffer.concat([header, envelope]);
+  const frame = Buffer.concat([payloadBytes, Buffer.from([R_PROCESS_RECORD_SEPARATOR])]);
   await writeProcessInput(child, frame);
 }
 

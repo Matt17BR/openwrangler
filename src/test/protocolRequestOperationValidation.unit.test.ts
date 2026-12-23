@@ -10,7 +10,7 @@ import {
 } from "../shared/viewValueLimits";
 import { otherReference, requests, validateTransportSchema, valueReference } from "./protocolValidation.fixtures";
 
-describe("protocol-v4 operation request validation", () => {
+describe("protocol-v5 operation request validation", () => {
   it("admits exactly one literal List column reference", () => {
     const column = { id: "c:list", name: " ^a.*$ 城市 " };
     for (const [params, expected] of [
@@ -35,7 +35,7 @@ describe("protocol-v4 operation request validation", () => {
       expect(isTransformStep(step)).toBe(expected);
       expect(isOpenWranglerRequest(request)).toBe(expected);
       expect(
-        validateTransportSchema({ protocolVersion: 4, requestId: "explode", priority: "interactive", request })
+        validateTransportSchema({ protocolVersion: 5, requestId: "explode", priority: "interactive", request })
       ).toBe(expected);
     }
   });
@@ -68,7 +68,7 @@ describe("protocol-v4 operation request validation", () => {
     const withFields = (fields: unknown) => ({ ...step, params: { ...step.params, fields } });
     const schemaAdmission = (step: unknown) =>
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "fields",
         priority: "interactive",
         request: {
@@ -118,7 +118,7 @@ describe("protocol-v4 operation request validation", () => {
     const admission = (params: unknown) => {
       const step = { id: "cast", kind: "castColumn", params };
       const envelope = {
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "date-preview",
         priority: "interactive",
         request: {
@@ -160,7 +160,7 @@ describe("protocol-v4 operation request validation", () => {
     const admission = (value: unknown) => {
       const step = { id: "conditional", kind: "conditionalColumn", params: value };
       const envelope = {
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "conditional-preview",
         priority: "interactive",
         request: {
@@ -218,7 +218,7 @@ describe("protocol-v4 operation request validation", () => {
         columnLimit: 8,
         step
       };
-      const envelope = { protocolVersion: 4, requestId: "mark-preview", priority: "interactive", request };
+      const envelope = { protocolVersion: 5, requestId: "mark-preview", priority: "interactive", request };
       return [
         isTransformStep(step),
         isOpenWranglerRequest(request),
@@ -271,7 +271,7 @@ describe("protocol-v4 operation request validation", () => {
         columnLimit: 8,
         step
       };
-      const envelope = { protocolVersion: 4, requestId: "rank-preview", priority: "interactive", request };
+      const envelope = { protocolVersion: 5, requestId: "rank-preview", priority: "interactive", request };
       return [
         isTransformStep(step),
         isOpenWranglerRequest(request),
@@ -317,7 +317,7 @@ describe("protocol-v4 operation request validation", () => {
       params: { leftColumn: valueReference, operator: "add", newColumn: "result", value }
     });
     const envelope = (value: unknown) => ({
-      protocolVersion: 4,
+      protocolVersion: 5,
       requestId: "formula-literal",
       priority: "interactive",
       request: {
@@ -378,7 +378,7 @@ describe("protocol-v4 operation request validation", () => {
       params
     });
     const envelope = (params: unknown) => ({
-      protocolVersion: 4,
+      protocolVersion: 5,
       requestId: "formula-chain",
       priority: "interactive",
       request: {
@@ -423,7 +423,7 @@ describe("protocol-v4 operation request validation", () => {
     expect(preview?.kind).toBe("previewStep");
     if (preview?.kind !== "previewStep") return;
     const envelope = (code: string) => ({
-      protocolVersion: 4,
+      protocolVersion: 5,
       requestId: "custom-code-byte-limit",
       priority: "interactive",
       request: {
@@ -482,7 +482,7 @@ describe("protocol-v4 operation request validation", () => {
       params: { column: valueReference, pattern: "([A-Za-z]+)", group: 1, newColumn: "word" }
     };
     const envelope = (candidateStep: typeof step) => ({
-      protocolVersion: 4,
+      protocolVersion: 5,
       requestId: "regex-schema-single-line",
       priority: "interactive",
       request: { ...preview, step: candidateStep }
@@ -537,7 +537,7 @@ describe("protocol-v4 operation request validation", () => {
       params: { column: valueReference, replacement }
     });
     const previewEnvelope = (replacement: unknown) => ({
-      protocolVersion: 4,
+      protocolVersion: 5,
       requestId: "preview-fill",
       priority: "interactive",
       request: {
@@ -758,7 +758,7 @@ describe("protocol-v4 operation request validation", () => {
       }
     });
     const transportEnvelope = (requestValue: unknown) => ({
-      protocolVersion: 4,
+      protocolVersion: 5,
       requestId: "bounded-filter",
       priority: "interactive",
       request: requestValue
@@ -883,7 +883,7 @@ describe("protocol-v4 operation request validation", () => {
       expect(
         [
           isOpenWranglerRequest(request),
-          validateTransportSchema({ protocolVersion: 4, requestId: "sheet", priority: "interactive", request })
+          validateTransportSchema({ protocolVersion: 5, requestId: "sheet", priority: "interactive", request })
         ],
         JSON.stringify(sheetName)
       ).toEqual([expected, expected]);
@@ -901,7 +901,7 @@ describe("protocol-v4 operation request validation", () => {
         columnLimit: 16,
         ...(source.kind === "rInteractiveVariable" ? { backend: "r" } : {})
       };
-      const envelope = { protocolVersion: 4, requestId: "line-ending", priority: "interactive", request };
+      const envelope = { protocolVersion: 5, requestId: "line-ending", priority: "interactive", request };
       return [isOpenWranglerRequest(request), isRuntimeRequestEnvelope(envelope), validateTransportSchema(envelope)];
     };
     const source = { kind: "file", label: "records.csv", path: "/tmp/records.csv" };

@@ -18,7 +18,7 @@ Set `OPEN_WRANGLER_PYTHON` to an absolute Python 3.10-3.14 executable (or prepar
 ## Architecture
 
 - `src/extension/`: VS Code host, commands, custom editors, notebook integration, sessions, runtime processes.
-- `src/shared/`: Versioned v4 protocol types (`protocol/openwrangler.v4.schema.json`), shared models and validation.
+- `src/shared/`: Versioned v5 protocol types (`protocol/openwrangler.v5.schema.json`), shared models and validation.
 - `src/webviews/`: React UI (zero Node APIs, strict CSP, VS Code theme tokens).
 - `python/openwrangler_runtime/`: Engine-native Python backends (`pandas`, `polars`, `duckdb`, viewing-only `pyspark`), profiling, codegen, export.
 - `r/openwrangler_runtime/`: Native R runtime (`base`, `dplyr`, `data.table`, `collapse`). Never routes through Python.

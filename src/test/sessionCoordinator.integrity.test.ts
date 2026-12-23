@@ -883,7 +883,7 @@ function openedResponse(sessionId = "runtime-session"): SessionOpenedResponse {
 
 function metadataFor(sessionId: string, revision = 0): SessionMetadata {
   return {
-    protocolVersion: 4,
+    protocolVersion: 5,
     sessionId,
     revision,
     backend: "polars",

@@ -12,7 +12,8 @@ import type {
 } from "./protocol.generated";
 import { rLibraries } from "./protocol.generated";
 
-export const PROTOCOL_VERSION = 4 as const;
+export const PROTOCOL_VERSION = 5 as const;
+export const PROTOCOL_RECORD_SEPARATOR = "\x1e" as const;
 
 export type NumericVisualization = Extract<ColumnVisualization, { kind: "numeric" }>;
 export type SessionBoundRequest = Extract<OpenWranglerRequest, { sessionId: string }>;

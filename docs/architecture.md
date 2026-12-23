@@ -4,13 +4,13 @@ Open Wrangler is a VS Code extension that pairs a TypeScript host and React webv
 
 ## Layer Map
 
-| Layer            | Directory                      | Responsibility                                                                                                                                       |
-| ---------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Extension host   | `src/extension/`               | VS Code commands, custom editors, notebook/terminal discovery, session coordination, runtime process lifecycle, exports, and Workspace Trust checks. |
-| Shared protocol  | `src/shared/`                  | Versioned v4 schema types (`protocol/openwrangler.v4.schema.json`), validation, filter/operation models, and view-state encoding.                    |
-| Webviews         | `src/webviews/`                | Virtual grid, column profiles, filters, operation builder, and notebook output renderer. No Node APIs.                                               |
-| Python runtime   | `python/openwrangler_runtime/` | Standalone JSONL server, session state, engine-native dataframe execution, profiling, readable code generation, and export writers.                  |
-| Native R runtime | `r/openwrangler_runtime/`      | Native R frame contract, process/kernel/interactive agents, cleaning operations, readable R code generation, and exports.                            |
+| Layer            | Directory                      | Responsibility                                                                                                                                            |
+| ---------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Extension host   | `src/extension/`               | VS Code commands, custom editors, notebook/terminal discovery, session coordination, runtime process lifecycle, exports, and Workspace Trust checks.      |
+| Shared protocol  | `src/shared/`                  | Versioned v5 schema types (`protocol/openwrangler.v5.schema.json`), validation, filter/operation models, and view-state encoding.                         |
+| Webviews         | `src/webviews/`                | Virtual grid, column profiles, filters, operation builder, and notebook output renderer. No Node APIs.                                                    |
+| Python runtime   | `python/openwrangler_runtime/` | Standalone record-separated JSON stdio server, session state, engine-native dataframe execution, profiling, readable code generation, and export writers. |
+| Native R runtime | `r/openwrangler_runtime/`      | Native R frame contract, process/kernel/interactive agents, cleaning operations, readable R code generation, and exports.                                 |
 
 Detailed per-operation semantics, edge cases, and regression coverage live in the owning source modules and test suites rather than duplicated here.
 
@@ -23,10 +23,10 @@ Detailed per-operation semantics, edge cases, and regression coverage live in th
 
 ## Protocol and publication
 
-- Host and runtimes communicate over versioned, strict-JSON JSONL frames (`protocol/openwrangler.v4.schema.json`).
+- Host and runtimes communicate over versioned, strict-JSON protocol v5 frames (`protocol/openwrangler.v5.schema.json`). Stdio transports terminate each UTF-8 JSON record with an ASCII Record Separator (`\x1e`) and bound frames at the read boundary; the interactive Jupyter R adapter keeps its private mailbox framing around the same canonical envelope shapes.
 - Every request carries a monotonic correlation identity and session revision. Stale responses are discarded at the coordinator boundary.
 - Mutations publish atomically as one confirmed snapshot or restore the prior state on failure.
-- Generated protocol types and limits are produced by `npm run generate:protocol` and must stay synchronized with `protocol/openwrangler.v4.schema.json`.
+- Generated protocol types and limits are produced by `npm run generate:protocol` and must stay synchronized with `protocol/openwrangler.v5.schema.json`.
 
 ## Schemas and bounded transport
 

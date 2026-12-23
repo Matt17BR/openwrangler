@@ -626,7 +626,7 @@ function bridge(request: OpenWranglerBridge["request"]): OpenWranglerBridge {
 function metadata(overrides: Partial<SessionMetadata> = {}): SessionMetadata {
   const backend: DataBackend = overrides.backend ?? "polars";
   return {
-    protocolVersion: 4,
+    protocolVersion: 5,
     sessionId: "runtime-session",
     revision: 0,
     backend,

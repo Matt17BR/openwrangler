@@ -14,7 +14,7 @@ vi.mock("../webviews/vscodeApi", () => ({
 let App: (typeof import("../webviews/App"))["App"];
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "layout-session",
   revision: 0,
   backend: "polars",

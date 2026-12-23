@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import type * as vscode from "vscode";
 import { describe, expect, it } from "vitest";
-import type { RKernelPageWindow } from "../extension/r/rKernelProtocol";
+import type { RKernelPageWindow } from "../shared/rRuntimeProtocol";
 import { RInteractiveSessionTransport } from "../extension/r/rInteractiveSessionTransport";
 import { rStringExpression } from "../extension/r/rCode";
 import { buildRInteractiveDispatchCode } from "../extension/r/rInteractiveRuntime";

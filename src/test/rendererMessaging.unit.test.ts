@@ -195,7 +195,7 @@ describe("notebook renderer messaging", () => {
     const saved = validPayload();
     const original = structuredClone(saved);
     const rendererPayload = normalizeNotebookOutputPayload(saved);
-    expect(rendererPayload?.metadata.protocolVersion).toBe(4);
+    expect(rendererPayload?.metadata.protocolVersion).toBe(5);
     dispatch(editorA, rendererPayload);
     await settleMessages();
 
@@ -1642,7 +1642,7 @@ describe("notebook renderer messaging", () => {
     await settleMessages();
     const upgrade = rendererMocks.inlinePosts.at(-1)?.message as { payload?: unknown };
     const rendererPayload = normalizeNotebookOutputPayload(upgrade.payload);
-    expect(rendererPayload?.metadata.protocolVersion).toBe(4);
+    expect(rendererPayload?.metadata.protocolVersion).toBe(5);
     expect(rendererPayload).toEqual(upgrade.payload);
     rendererMocks.inlineListener?.({
       editor: exactEditor,

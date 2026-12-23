@@ -14,7 +14,7 @@ import type { AtomicFileTransaction } from "../extension/files/safeFileExport";
 import { RKernelBridge } from "../extension/r/rKernelBridge";
 import type { RKernelBridgeFileOperations } from "../extension/r/rKernelDataExport";
 import type { RKernelBridgeTransport } from "../extension/r/rKernelBridgeTransport";
-import type { RKernelStepPreviewResult } from "../extension/r/rKernelProtocol";
+import type { RKernelStepPreviewResult } from "../shared/rRuntimeProtocol";
 import type { RColumnSchema, RFrameCell, RFramePageContract } from "../extension/r/rFrameContract";
 import type { RNotebookVariableDescriptor } from "../extension/r/rNotebookVariableDiscovery";
 

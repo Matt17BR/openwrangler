@@ -13,7 +13,7 @@ const schema: ColumnSchema[] = [
 ];
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "grid-session",
   revision: 1,
   backend: "polars",

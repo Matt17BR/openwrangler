@@ -15,7 +15,7 @@ import type {
   RKernelSortRule,
   RKernelTransformFilterModel,
   RKernelViewQuery
-} from "./rKernelProtocol";
+} from "../../shared/rRuntimeProtocol";
 
 const R_PRIVATE_ROW_ID_PREFIX = "__open_wrangler_internal_row_id_";
 

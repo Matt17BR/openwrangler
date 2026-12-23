@@ -1,6 +1,6 @@
 openwrangler_r_interactive_agent <- local({
   protocol_version <- 1L
-  kernel_transport_version <- 19L
+  kernel_transport_version <- 5L
   maximum_request_bytes <- 16L * 1024L * 1024L
   maximum_response_bytes <- 17L * 1024L * 1024L
   maximum_error_bytes <- 4096L
@@ -75,10 +75,10 @@ openwrangler_r_interactive_agent <- local({
   missing_jsonlite_response <- function(request_id) {
     sprintf(
       paste0(
-        '{"transportVersion":%d,"requestId":"%s","kind":"error",',
+        '{"protocolVersion":%d,"requestId":"%s","response":{"kind":"error",',
         '"code":"missing_package","message":"Open Wrangler requires the jsonlite package ',
         "in the active R session. Install it with install.packages('jsonlite').",
-        '","recoverable":true}'
+        '","recoverable":true}}'
       ),
       kernel_transport_version,
       request_id
@@ -155,12 +155,14 @@ openwrangler_r_interactive_agent <- local({
 
   error_response <- function(request_id, error) {
     encode_json(list(
-      transportVersion = kernel_transport_version,
+      protocolVersion = kernel_transport_version,
       requestId = request_id,
-      kind = "error",
-      code = "runtime_error",
-      message = bounded_message(error, "The interactive R request failed."),
-      recoverable = FALSE
+      response = list(
+        kind = "error",
+        code = "runtime_error",
+        message = bounded_message(error, "The interactive R request failed."),
+        recoverable = FALSE
+      )
     ))
   }
 
@@ -659,11 +661,12 @@ openwrangler_r_interactive_agent <- local({
     response <- tryCatch({
       validate_identifier(request_id, "request identity")
       claim_terminal(owner_token, allow_terminal_claim)
-      if (identical(request$value$kind, "discoverInteractiveVariables")) {
+      request_body <- if (is.list(request$value$request)) request$value$request else request$value
+      if (identical(request_body$kind, "discoverInteractiveVariables")) {
         discover_variables(request_id)
-      } else if (identical(request$value$kind, "evaluateAndDiscoverInteractiveVariables")) {
-        evaluate_and_discover_variables(request_id, request$value$code, request$value$workingDirectory)
-      } else if (identical(request$value$kind, "teardownInteractiveRuntime")) {
+      } else if (identical(request_body$kind, "evaluateAndDiscoverInteractiveVariables")) {
+        evaluate_and_discover_variables(request_id, request_body$code, request_body$workingDirectory)
+      } else if (identical(request_body$kind, "teardownInteractiveRuntime")) {
         tryCatch(
           teardown_runtime(request_id, owner_token, bundle_id),
           finally = {

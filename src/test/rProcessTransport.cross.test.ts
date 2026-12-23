@@ -28,7 +28,7 @@ import { buildRFileDependencyInstallCode, buildRFileDependencyProbeCode } from "
 import type { SessionSource, TransformStep } from "../shared/protocol";
 import { isOpenWranglerResponse } from "../shared/protocolValidation";
 import { RProcessSessionTransport, type RProcessFileSource } from "../extension/r/rProcessTransport";
-import type { RKernelPageWindow } from "../extension/r/rKernelProtocol";
+import type { RKernelPageWindow } from "../shared/rRuntimeProtocol";
 import { rCsvExportOptions, rExportOptions } from "./rExportTestOptions";
 import { rKernelOpenRequest } from "./rKernelBridgeTestFixtures";
 
@@ -2361,17 +2361,17 @@ async function openCleanupRuntime(
     processAgent.replace(
       dispatch,
       `${dispatch}
-cleanup_request <- jsonlite::fromJSON(payload, simplifyVector = FALSE)
-cleanup_response <- jsonlite::fromJSON(response, simplifyVector = FALSE)
+cleanup_request <- jsonlite::fromJSON(payload, simplifyVector = FALSE)$request
+cleanup_response <- jsonlite::fromJSON(response, simplifyVector = FALSE)$response
 cat(as.character(jsonlite::toJSON(list(
   requestKind = cleanup_request$kind,
-  requestSessionId = cleanup_request$payload$sessionId,
+  requestSessionId = cleanup_request$sessionId,
   responseKind = cleanup_response$kind,
   responseSessionId = cleanup_response$sessionId,
   responseCode = cleanup_response$code
 ), auto_unbox = TRUE, null = "null")), "\\n", file = ${rString(responseCallsPath)}, append = TRUE)
 if (identical(cleanup_request$kind, "openSession") &&
-    identical(cleanup_request$payload$sessionId, ${rString(candidateSessionId)}) &&
+    identical(cleanup_request$sessionId, ${rString(candidateSessionId)}) &&
     identical(cleanup_response$kind, "page") &&
     identical(cleanup_response$sessionId, ${rString(candidateSessionId)})) {
   if (identical(${rString(failure)}, "malformed")) response <- "{"

@@ -26,8 +26,7 @@ import {
 import { RKernelDiagnosticError } from "../extension/r/rKernelTransport";
 import { RKernelBridge } from "../extension/r/rKernelBridge";
 import { RDependencyError } from "../extension/r/rDependencyRequirements";
-import { R_KERNEL_TRANSPORT_VERSION } from "../extension/r/rKernelProtocol";
-import type { RKernelStepPreviewResult } from "../extension/r/rKernelProtocol";
+import type { RKernelStepPreviewResult } from "../shared/rRuntimeProtocol";
 import type { RColumnSchema, RFrameCell, RFramePageContract } from "../extension/r/rFrameContract";
 import {
   createRKernelBridge as createBridge,
@@ -52,9 +51,7 @@ describe("canonical R kernel bridge", () => {
         failure === "startup"
           ? new RDependencyError("Missing Arrow", requirements)
           : new RKernelDiagnosticError({
-              transportVersion: R_KERNEL_TRANSPORT_VERSION,
               kind: "error",
-              requestId: sessionId,
               code: "missing_package",
               message: "Missing Arrow",
               recoverable: false,
@@ -226,8 +223,6 @@ describe("canonical R kernel bridge", () => {
           await expect(result).resolves.toEqual([" Overview ", "销售"]);
           transport.listExcelSheets.mockRejectedValueOnce(
             new RKernelDiagnosticError({
-              transportVersion: R_KERNEL_TRANSPORT_VERSION,
-              requestId: sessionId,
               kind: "error",
               code: "runtime_error",
               message: "Workbook metadata could not be read",
@@ -498,7 +493,7 @@ describe("canonical R kernel bridge", () => {
 
       await expect(bridge.request({ kind: "initialize" })).resolves.toMatchObject({
         kind: "initialized",
-        protocolVersion: 4,
+        protocolVersion: 5,
         runtimeVersion: "2.0.0-preview.1",
         capabilities: {
           editable: true,
@@ -845,8 +840,6 @@ describe("canonical R kernel bridge", () => {
     const redoRequest = { ...planRequest("undoStep", 3), kind: "redoStep" as const, viewRequestId: "redo-dynamic" };
     transport.redoStep.mockRejectedValueOnce(
       new RKernelDiagnosticError({
-        transportVersion: R_KERNEL_TRANSPORT_VERSION,
-        requestId: sessionId,
         kind: "error",
         code: "invalid_request",
         message: "owned failure",
@@ -905,8 +898,6 @@ describe("canonical R kernel bridge", () => {
     });
     transport.redoStep.mockRejectedValueOnce(
       new RKernelDiagnosticError({
-        transportVersion: R_KERNEL_TRANSPORT_VERSION,
-        requestId: sessionId,
         kind: "error",
         code: "redo_unavailable",
         message: "No runtime suffix",

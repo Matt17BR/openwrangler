@@ -267,33 +267,50 @@ repeat {
 }
 atomic_write_raw(ready_path, ready_bytes)
 
-input <- file("stdin", open = "rb")
-on.exit(close(input), add = TRUE)
+record_separator <- as.raw(30L)
+cat(
+  rawToChar(c(record_separator, charToRaw("OPENWRANGLER_R_PROCESS_READY"), record_separator)),
+  sep = ""
+)
+flush(stdout())
 
+input <- file("stdin", open = "rb")
+on.exit(try(close(input), silent = TRUE), add = TRUE)
+
+frame_buffer <- raw(4096L)
+frame_length <- 0L
 repeat {
-  frame_length <- readBin(input, what = "integer", n = 1L, size = 4L, signed = TRUE, endian = "big")
-  if (length(frame_length) == 0L) break
-  if (frame_length < 38L || frame_length > maximum_request_bytes + 37L) {
-    stop("Open Wrangler rejected an invalid R process request frame.", call. = FALSE)
+  byte <- readBin(input, what = "raw", n = 1L)
+  if (length(byte) == 0L) {
+    if (frame_length > 0L) {
+      stop("Open Wrangler received a truncated R process request frame.", call. = FALSE)
+    }
+    break
   }
-  frame <- readBin(input, what = "raw", n = frame_length)
-  if (length(frame) != frame_length) {
-    stop("Open Wrangler received a truncated R process request frame.", call. = FALSE)
+  value <- byte[[1L]]
+  if (identical(value, record_separator)) {
+    if (frame_length == 0L) next
+    payload <- rawToChar(frame_buffer[seq_len(frame_length)])
+    Encoding(payload) <- "UTF-8"
+    response <- initialized$agent$dispatch_json(payload)
+    response_bytes <- charToRaw(enc2utf8(response))
+    if (length(response_bytes) > maximum_response_bytes) {
+      stop("Open Wrangler rejected an oversized R process response.", call. = FALSE)
+    }
+    cat(rawToChar(c(response_bytes, record_separator)), sep = "")
+    flush(stdout())
+    frame_length <- 0L
+    next
   }
-  request_id <- rawToChar(frame[seq_len(36L)])
-  if (
-    !grepl(identifier_pattern, request_id, perl = TRUE) ||
-      !identical(frame[[37L]], charToRaw("\n")[[1L]])
-  ) {
-    stop("Open Wrangler rejected an invalid R process request envelope.", call. = FALSE)
+  frame_length <- frame_length + 1L
+  if (frame_length > maximum_request_bytes) {
+    stop("Open Wrangler rejected an oversized R process request frame.", call. = FALSE)
   }
-  payload <- rawToChar(frame[seq.int(38L, length(frame))])
-  Encoding(payload) <- "UTF-8"
-  response <- initialized$agent$dispatch_json(payload)
-  response_bytes <- charToRaw(enc2utf8(response))
-  if (length(response_bytes) > maximum_response_bytes) {
-    stop("Open Wrangler rejected an oversized R process response.", call. = FALSE)
+  if (frame_length > length(frame_buffer)) {
+    replacement <- raw(min(maximum_request_bytes, max(frame_length, length(frame_buffer) * 2L)))
+    replacement[seq_len(frame_length - 1L)] <- frame_buffer[seq_len(frame_length - 1L)]
+    frame_buffer <- replacement
   }
-  atomic_write_raw(file.path(response_root, paste0(request_id, ".json")), response_bytes)
+  frame_buffer[[frame_length]] <- value
 }
 })

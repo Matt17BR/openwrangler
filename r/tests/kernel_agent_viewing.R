@@ -255,9 +255,9 @@ local({
   agent_runtime <- environment(openwrangler_r_kernel_agent$new_agent)
   native_preflight <- get("preflight_response", agent_runtime, inherits = FALSE)
   on.exit(assign("preflight_response", native_preflight, agent_runtime), add = TRUE)
-  assign("preflight_response", function(response) {
+  assign("preflight_response", function(request_id, response) {
     if (identical(response$kind, "closed")) stop("expected close preflight failure", call. = FALSE)
-    native_preflight(response)
+    native_preflight(request_id, response)
   }, agent_runtime)
   assert_identical(send("closeSession", list(sessionId = second_session_id))$kind, "error", "the close preflight fixture did not fail")
   assert_identical(is.null(cache$capture) && is.null(cache$key) && length(cache$rows) == 0L && is.null(cache$sorts), TRUE,
@@ -346,17 +346,26 @@ local({
 
 for (invalid_library in list(NULL, "pandas", 1L, list(), "")) {
   payload <- list(sessionId = session_id, variableName = "frame", page = page_window(), library = invalid_library)
-  request <- list(transportVersion = 19L, requestId = request_id, kind = "openSession", payload = payload)
+  request <- list(
+    protocolVersion = openwrangler_r_kernel_agent$protocol_version,
+    requestId = request_id, priority = "interactive",
+    request = c(list(kind = "openSession"), payload)
+  )
   invalid <- jsonlite::fromJSON(agent$dispatch_json(as.character(jsonlite::toJSON(
     request, auto_unbox = TRUE, null = "null", na = "null"
   ))), simplifyVector = FALSE)
+  assert_identical(invalid$requestId, request_id, "an invalid native library lost correlation")
+  invalid <- invalid$response
   assert_identical(invalid$code, "invalid_request", "an invalid native library choice was accepted")
 }
-missing_library_request <- list(transportVersion = 19L, requestId = request_id, kind = "openSession",
-  payload = list(sessionId = session_id, variableName = "frame", page = page_window()))
+missing_library_request <- list(
+  protocolVersion = openwrangler_r_kernel_agent$protocol_version,
+  requestId = request_id, priority = "interactive",
+  request = list(kind = "openSession", sessionId = session_id, variableName = "frame", page = page_window())
+)
 missing_library <- jsonlite::fromJSON(agent$dispatch_json(as.character(jsonlite::toJSON(
   missing_library_request, auto_unbox = TRUE, null = "null", na = "null"
-))), simplifyVector = FALSE)
+))), simplifyVector = FALSE)$response
 assert_identical(missing_library$code, "invalid_request", "the native boundary inferred a missing library")
 
 opened <- dispatch(
@@ -466,8 +475,8 @@ assert_identical(wrapped$match$row, 1L, "Find did not wrap to the first match")
 assert_identical(find_cells("A", direction = "previous")$match$row, 2L, "Find did not start backward at the last match")
 assert_identical(find_cells("A", from = list(row = 2L, column = group_reference), includeFrom = TRUE)$match$row, 2L,
   "Find skipped the including origin")
-assert_identical(find_cells("A", matchCase = TRUE), list(transportVersion = 19L, requestId = request_id,
-  kind = "cellsFound", sessionId = session_id, matchCount = 0L), "Find ignored match case")
+assert_identical(find_cells("A", matchCase = TRUE),
+  list(kind = "cellsFound", sessionId = session_id, matchCount = 0L), "Find ignored match case")
 assert_identical(find_cells("1.0", wholeCell = TRUE, columns = list(score_reference))$match,
   list(row = 0L, column = score_reference, ordinal = 1L), "Find did not match the whole displayed number")
 assert_identical(find_cells(".", columns = list(score_reference))$matchCount, 2L, "Find matched a missing number")
@@ -502,7 +511,6 @@ summary_response <- dispatch(
   )
 )
 assert_identical(summary_response$kind, "summary", "the R agent did not return column profiles")
-assert_identical(summary_response$requestId, request_id, "the R agent changed profile correlation")
 assert_identical(
   vapply(summary_response$summaries, `[[`, character(1L), "columnId"),
   c("r:c:1", "r:c:0"),
@@ -515,7 +523,6 @@ assert_identical(summary_response$summaries[[2L]]$topValues[[1L]]$value, "a", "t
 
 stats_response <- dispatch("getDatasetStats", list(sessionId = session_id, view = empty_view()))
 assert_identical(stats_response$kind, "datasetStats", "the R agent did not return dataset statistics")
-assert_identical(stats_response$requestId, request_id, "the R agent changed dataset-profile correlation")
 assert_identical(stats_response$totalRows, 3L, "the R agent omitted the dataset-profile row count")
 assert_identical(stats_response$stats$missingCells, 1L, "the R agent changed missing-cell counts")
 assert_identical(stats_response$stats$missingRows, 1L, "the R agent changed missing-row counts")
@@ -742,10 +749,16 @@ local({
   id <- "92929292-9292-4292-8292-929292929292"
   send <- function(kind, payload) {
     if (identical(kind, "openSession") && !"library" %in% names(payload)) payload$library <- "base"
-    request <- list(transportVersion = 19L, requestId = request_id, kind = kind, payload = payload)
-    jsonlite::fromJSON(boundary_agent$dispatch_json(as.character(jsonlite::toJSON(
+    request <- list(
+      protocolVersion = openwrangler_r_kernel_agent$protocol_version,
+      requestId = request_id, priority = "interactive",
+      request = c(list(kind = kind), payload)
+    )
+    envelope <- jsonlite::fromJSON(boundary_agent$dispatch_json(as.character(jsonlite::toJSON(
       request, auto_unbox = TRUE, digits = 17L, null = "null", na = "null"
     ))), simplifyVector = FALSE)
+    assert_identical(envelope$requestId, request_id, "malformed R boundary response lost correlation")
+    envelope$response
   }
   window <- function(view = '{"filters":[],"sorts":[]}') {
     list(rowOffset = 0L, rowLimit = 3L, columnOffset = 0L, columnLimit = 1L,
@@ -773,7 +786,6 @@ local({
     result <- send("getPage", list(sessionId = id, page = window(view)))
     assert_identical(result$kind, "error", "malformed R view was accepted")
     assert_identical(result$code, "invalid_request", "malformed R view escaped structural admission")
-    assert_identical(result$requestId, request_id, "malformed R view lost correlation")
   }
   for (view in malformed_views[c(1L, 2L, 5L, 8L)]) {
     model <- window(view)$view
@@ -800,7 +812,6 @@ local({
   assert_identical(preview$revision, 1L, "malformed requests advanced the R revision")
   failed_apply <- send("applyDraft", list(sessionId = id, revision = 1L, page = window(malformed_views[[5L]])))
   assert_identical(failed_apply$code, "invalid_request", "malformed apply page was accepted")
-  assert_identical(failed_apply$requestId, request_id, "malformed apply lost correlation")
   applied <- send("applyDraft", list(sessionId = id, revision = 1L, page = window()))
   assert_identical(applied$kind, "planUpdated", "malformed apply consumed the retained draft")
   assert_identical(applied$revision, 2L, "malformed apply advanced the revision")

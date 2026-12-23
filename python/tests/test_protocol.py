@@ -20,13 +20,13 @@ from openwrangler_runtime.protocol import (
 def test_initialize_advertises_the_canonical_runtime_version() -> None:
     initialized = SessionManager().initialize()
     assert initialized["runtimeVersion"] == __version__
-    assert initialized["protocolVersion"] == 4
+    assert initialized["protocolVersion"] == 5
 
 
-def test_protocol_v4_decodes_correlated_request() -> None:
+def test_protocol_v5_decodes_correlated_request() -> None:
     request_id, priority, request, confirmed_view = decode_envelope(
         {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": "request-1",
             "priority": "interactive",
             "request": {"kind": "initialize"},
@@ -51,7 +51,7 @@ def test_cancel_request_rejects_malformed_target_request_ids(target_request_id: 
     ):
         decode_envelope(
             {
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "requestId": "cancel-malformed",
                 "priority": "interactive",
                 "request": {"kind": "cancelRequest", "targetRequestId": target_request_id},
@@ -63,7 +63,7 @@ def test_cancel_request_rejects_malformed_target_request_ids(target_request_id: 
 def test_cancel_request_accepts_exactly_256_utf8_bytes(target_request_id: str) -> None:
     decoded = decode_envelope(
         {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": "cancel-boundary",
             "priority": "interactive",
             "request": {"kind": "cancelRequest", "targetRequestId": target_request_id},
@@ -75,7 +75,7 @@ def test_cancel_request_accepts_exactly_256_utf8_bytes(target_request_id: str) -
 
 def test_open_session_accepts_only_a_non_empty_requested_session_identity() -> None:
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "open-1",
         "priority": "interactive",
         "request": {
@@ -105,7 +105,7 @@ def test_open_session_clone_source_is_exact_and_requires_a_host_session_identity
         "columnLimit": 64,
     }
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "open-clone",
         "priority": "interactive",
         "request": request,
@@ -123,7 +123,7 @@ def test_open_session_clone_source_is_exact_and_requires_a_host_session_identity
 
 def test_open_session_accepts_supported_backends_and_scopes_pyspark_to_live_notebooks() -> None:
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "open-duckdb",
         "priority": "interactive",
         "request": {
@@ -198,7 +198,7 @@ def test_request_session_options_reject_containers_and_explicit_null(field: str,
         "columnLimit": 2,
     }
     envelope: dict[str, Any] = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "invalid-session-option",
         "priority": "interactive",
         "request": request,
@@ -232,7 +232,7 @@ def test_request_session_options_preserve_omission_and_supported_values(backend:
         request["backend"] = backend
     if mode is not None:
         request["mode"] = mode
-    envelope = {"protocolVersion": 4, "requestId": "valid-options", "priority": "background", "request": request}
+    envelope = {"protocolVersion": 5, "requestId": "valid-options", "priority": "background", "request": request}
     if backend == "pyspark" and mode == "editing":
         with pytest.raises(ProtocolError, match="only viewing mode"):
             decode_envelope(envelope)
@@ -256,7 +256,7 @@ def _open_session_envelope_with_import_options(
     else:
         source.update(source_location)
     return {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "open-import-options",
         "priority": "interactive",
         "request": {
@@ -357,7 +357,7 @@ def test_duckdb_connection_selection_is_exact_and_copied(source_kind: str, selec
         "source": {"kind": source_kind, "label": "frame", "variableName": "frame", "duckdbConnection": selection},
     }
     decoded = decode_envelope(
-        {"protocolVersion": 4, "requestId": "owner", "priority": "interactive", "request": request}
+        {"protocolVersion": 5, "requestId": "owner", "priority": "interactive", "request": request}
     )[2]
     assert decoded["source"]["duckdbConnection"] == selection
     assert decoded["source"]["duckdbConnection"] is not selection
@@ -392,7 +392,7 @@ def test_duckdb_connection_selection_rejects_malformed_descriptors(selection: An
         },
     }
     with pytest.raises(ProtocolError, match="duckdbConnection"):
-        decode_envelope({"protocolVersion": 4, "requestId": "owner", "priority": "interactive", "request": request})
+        decode_envelope({"protocolVersion": 5, "requestId": "owner", "priority": "interactive", "request": request})
 
 
 @pytest.mark.parametrize(
@@ -409,7 +409,7 @@ def test_duckdb_connection_selection_cannot_be_applied_to_another_source(source_
     if backend is not None:
         request["backend"] = backend
     with pytest.raises(ProtocolError, match="live DuckDB notebook source"):
-        decode_envelope({"protocolVersion": 4, "requestId": "owner", "priority": "interactive", "request": request})
+        decode_envelope({"protocolVersion": 5, "requestId": "owner", "priority": "interactive", "request": request})
 
 
 @pytest.mark.parametrize(
@@ -630,7 +630,7 @@ def test_view_queries_require_non_empty_view_request_ids(kind: str) -> None:
         request.update(query="Rome", matchCase=False, wholeCell=False, direction="next")
 
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "transport-1",
         "priority": "background" if kind != "getPage" else "interactive",
         "request": request,
@@ -671,7 +671,7 @@ def test_view_queries_reject_duplicate_sort_columns(kind: str) -> None:
     with pytest.raises(ProtocolError, match=r"filterModel\.sort contains duplicate columns"):
         decode_envelope(
             {
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "requestId": "transport-1",
                 "priority": "background" if kind != "getPage" else "interactive",
                 "request": request,
@@ -740,7 +740,7 @@ def test_view_queries_reject_malformed_structure(path, replacement, remove: bool
     with pytest.raises(ProtocolError, match="filterModel"):
         decode_envelope(
             {
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "requestId": "invalid-view",
                 "priority": "interactive",
                 "request": {
@@ -807,7 +807,7 @@ def test_view_queries_preserve_valid_structure_and_opaque_values(kind: str) -> N
         request.update(query=" ", matchCase=True, wholeCell=True, direction="previous")
     before = deepcopy(request)
     decoded = decode_envelope(
-        {"protocolVersion": 4, "requestId": "valid-view", "priority": "interactive", "request": request}
+        {"protocolVersion": 5, "requestId": "valid-view", "priority": "interactive", "request": request}
     )[2]
     assert decoded == before
     assert decoded["filterModel"] is model
@@ -827,7 +827,7 @@ def test_column_values_rejects_nontext_query_fields(field: str, value: object) -
         field: value,
     }
     with pytest.raises(ProtocolError, match=field):
-        decode_envelope({"protocolVersion": 4, "requestId": "picker", "priority": "interactive", "request": request})
+        decode_envelope({"protocolVersion": 5, "requestId": "picker", "priority": "interactive", "request": request})
 
 
 def _find_request(**fields: object) -> dict[str, object]:
@@ -855,7 +855,7 @@ def test_find_cells_accepts_a_scope_an_origin_and_the_longest_query() -> None:
         includePosition=True,
     )
     before = deepcopy(request)
-    envelope = {"protocolVersion": 4, "requestId": "find", "priority": "interactive", "request": request}
+    envelope = {"protocolVersion": 5, "requestId": "find", "priority": "interactive", "request": request}
     assert decode_envelope(envelope)[2] == before
 
 
@@ -884,7 +884,7 @@ def test_find_cells_accepts_a_scope_an_origin_and_the_longest_query() -> None:
     ],
 )
 def test_find_cells_rejects_malformed_fields(field: str, value: object, message: str) -> None:
-    envelope = {"protocolVersion": 4, "requestId": "find", "priority": "interactive", "request": _find_request()}
+    envelope = {"protocolVersion": 5, "requestId": "find", "priority": "interactive", "request": _find_request()}
     envelope["request"][field] = value
     with pytest.raises(ProtocolError, match=message):
         decode_envelope(envelope)
@@ -894,7 +894,7 @@ def test_find_cells_requires_every_search_option() -> None:
     request = _find_request()
     del request["wholeCell"]
     with pytest.raises(ProtocolError, match="missing required fields: wholeCell"):
-        decode_envelope({"protocolVersion": 4, "requestId": "find", "priority": "interactive", "request": request})
+        decode_envelope({"protocolVersion": 5, "requestId": "find", "priority": "interactive", "request": request})
 
 
 def _opaque_view_envelope(value: object, placement: str = "value") -> dict:
@@ -910,7 +910,7 @@ def _opaque_view_envelope(value: object, placement: str = "value") -> dict:
     else:
         predicate[placement] = value
     return {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "opaque-operand",
         "priority": "interactive",
         "request": {
@@ -949,7 +949,7 @@ def test_opaque_nonfinite_wire_numbers_are_rejected_after_json_parsing(placement
     import json
 
     wire = json.dumps(_opaque_view_envelope("opaque-wire-value", placement)).replace('"opaque-wire-value"', literal)
-    parsed = decode_request_payload(wire, lf_terminated=False)
+    parsed = decode_request_payload(wire, record_terminated=False)
     assert isinstance(parsed, dict)
     assert parsed["requestId"] == "opaque-operand"
     with pytest.raises(ProtocolError, match="finite"):
@@ -1057,7 +1057,7 @@ def test_protocol_bounds_view_and_transform_filter_text_at_the_shared_limit() ->
 
     def page_envelope(value: str, second_value: str, selected_value: str) -> dict[str, object]:
         return {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": "bounded-page",
             "priority": "interactive",
             "request": {
@@ -1075,7 +1075,7 @@ def test_protocol_bounds_view_and_transform_filter_text_at_the_shared_limit() ->
 
     def preview_envelope(value: str, second_value: str, selected_value: str) -> dict[str, object]:
         return {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": "bounded-preview",
             "priority": "interactive",
             "request": {
@@ -1148,7 +1148,7 @@ def test_page_column_windows_are_bounded_and_reject_booleans(field: str, value: 
     with pytest.raises(ProtocolError, match=message):
         decode_envelope(
             {
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "requestId": "transport-1",
                 "priority": "interactive",
                 "request": request,
@@ -1219,7 +1219,7 @@ def test_protocol_result_windows_accept_10000_and_reject_10001(kind: str) -> Non
             request["stepId"] = "rename-1"
 
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": f"bounded-{kind}",
         "priority": "interactive",
         "request": request,
@@ -1236,10 +1236,10 @@ def test_protocol_result_windows_accept_10000_and_reject_10001(kind: str) -> Non
         decode_envelope(envelope)
 
 
-def test_protocol_v4_validates_transformation_steps() -> None:
+def test_protocol_v5_validates_transformation_steps() -> None:
     _, _, request, _ = decode_envelope(
         {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": "preview-1",
             "priority": "interactive",
             "request": {
@@ -1318,9 +1318,9 @@ def test_protocol_v4_validates_transformation_steps() -> None:
     ],
     ids=lambda step: str(step["id"]),
 )
-def test_protocol_v4_accepts_canonical_column_references(step: dict) -> None:
+def test_protocol_v5_accepts_canonical_column_references(step: dict) -> None:
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": f"preview-{step['id']}",
         "priority": "interactive",
         "request": {
@@ -1423,9 +1423,9 @@ def test_protocol_v4_accepts_canonical_column_references(step: dict) -> None:
         ),
     ],
 )
-def test_protocol_v4_rejects_legacy_or_malformed_column_references(step: dict, message: str) -> None:
+def test_protocol_v5_rejects_legacy_or_malformed_column_references(step: dict, message: str) -> None:
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": f"preview-{step['id']}",
         "priority": "interactive",
         "request": {
@@ -1444,9 +1444,9 @@ def test_protocol_v4_rejects_legacy_or_malformed_column_references(step: dict, m
         decode_envelope(envelope)
 
 
-def test_protocol_v4_validates_applied_step_inspection() -> None:
+def test_protocol_v5_validates_applied_step_inspection() -> None:
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "inspect-1",
         "priority": "interactive",
         "request": {
@@ -1480,11 +1480,11 @@ def test_protocol_v4_validates_applied_step_inspection() -> None:
         decode_envelope(envelope)
 
 
-def test_protocol_v4_rejects_malformed_transformation_steps() -> None:
+def test_protocol_v5_rejects_malformed_transformation_steps() -> None:
     with pytest.raises(ProtocolError, match="missing required"):
         decode_envelope(
             {
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "requestId": "preview-bad",
                 "priority": "interactive",
                 "request": {
@@ -1526,7 +1526,7 @@ def test_protocol_v4_rejects_malformed_transformation_steps() -> None:
     ],
     ids=lambda value: ".".join(map(str, value)) if isinstance(value, tuple) else value,
 )
-def test_protocol_v4_classifies_nonstring_transform_enums_as_invalid_requests(
+def test_protocol_v5_classifies_nonstring_transform_enums_as_invalid_requests(
     kind: str, path: tuple[str | int, ...], malformed: object
 ) -> None:
     column = {"id": "c:source:0", "name": "value"}
@@ -1612,7 +1612,7 @@ def test_protocol_v4_classifies_nonstring_transform_enums_as_invalid_requests(
     assert decode_envelope(envelope)[2]["step"] == step
 
 
-def test_protocol_v4_validates_generate_runnable_script_request() -> None:
+def test_protocol_v5_validates_generate_runnable_script_request() -> None:
     request = {"kind": "generateRunnableScript", "sessionId": "session-1", "revision": 2}
     envelope = {
         "protocolVersion": PROTOCOL_VERSION,
@@ -1633,9 +1633,9 @@ def test_protocol_v4_validates_generate_runnable_script_request() -> None:
             decode_envelope({**envelope, "request": invalid})
 
 
-def test_protocol_v4_validates_export_format() -> None:
+def test_protocol_v5_validates_export_format() -> None:
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "export-1",
         "priority": "interactive",
         "request": {
@@ -1736,9 +1736,9 @@ def test_protocol_v4_validates_export_format() -> None:
         ),
     ],
 )
-def test_protocol_v4_rejects_incomplete_or_cross_format_export_options(options, message) -> None:
+def test_protocol_v5_rejects_incomplete_or_cross_format_export_options(options, message) -> None:
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "export-options-invalid",
         "priority": "interactive",
         "request": {
@@ -1767,9 +1767,9 @@ def test_protocol_v4_rejects_incomplete_or_cross_format_export_options(options, 
         {"device": str(1 << 128), "inode": "11"},
     ],
 )
-def test_protocol_v4_requires_the_host_owned_export_target_identity(identity) -> None:
+def test_protocol_v5_requires_the_host_owned_export_target_identity(identity) -> None:
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "export-target-1",
         "priority": "interactive",
         "request": {
@@ -1796,12 +1796,12 @@ def test_protocol_v4_requires_the_host_owned_export_target_identity(identity) ->
     [
         {"protocolVersion": 2, "requestId": "x", "priority": "interactive", "request": {"kind": "initialize"}},
         {"protocolVersion": 3, "requestId": "x", "priority": "interactive", "request": {"kind": "initialize"}},
-        {"protocolVersion": 4, "requestId": "", "priority": "interactive", "request": {"kind": "initialize"}},
-        {"protocolVersion": 4, "requestId": "x", "priority": "fast", "request": {"kind": "initialize"}},
-        {"protocolVersion": 4, "requestId": "x", "priority": "interactive", "request": {"kind": "getPage"}},
+        {"protocolVersion": 5, "requestId": "", "priority": "interactive", "request": {"kind": "initialize"}},
+        {"protocolVersion": 5, "requestId": "x", "priority": "fast", "request": {"kind": "initialize"}},
+        {"protocolVersion": 5, "requestId": "x", "priority": "interactive", "request": {"kind": "getPage"}},
     ],
 )
-def test_protocol_v4_rejects_malformed_envelopes(envelope: object) -> None:
+def test_protocol_v5_rejects_malformed_envelopes(envelope: object) -> None:
     with pytest.raises(ProtocolError):
         decode_envelope(envelope)
 
@@ -1818,7 +1818,7 @@ def test_redo_requires_a_bounded_attempt_identity(token: object) -> None:
         "columnOffset": 0,
         "columnLimit": 2,
     }
-    envelope = {"protocolVersion": 4, "requestId": "redo", "priority": "interactive", "request": request}
+    envelope = {"protocolVersion": 5, "requestId": "redo", "priority": "interactive", "request": request}
     with pytest.raises(ProtocolError, match="viewRequestId"):
         decode_envelope(envelope)
     del request["viewRequestId"]
