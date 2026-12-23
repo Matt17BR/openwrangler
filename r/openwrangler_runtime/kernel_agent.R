@@ -523,12 +523,8 @@ openwrangler_r_kernel_agent <- local({
         label,
         optional_fields = c("value", "secondValue")
       )
-      operators <- c(
-        "equals", "notEquals", "contains", "startsWith", "endsWith", "gt", "gte", "lt", "lte",
-        "between", "isNull", "isNotNull", "isNaN", "isNotNaN"
-      )
       predicate$operator <- bounded_text(predicate$operator, paste0(label, ".operator"), 16L)
-      if (!identical(predicate$kind, "predicate") || !predicate$operator %in% operators) {
+      if (!identical(predicate$kind, "predicate") || !predicate$operator %in% openwrangler_predicate_operators) {
         abort("invalid_request", sprintf("%s has an unsupported operator", label))
       }
       nullary <- predicate$operator %in% c("isNull", "isNotNull", "isNaN", "isNotNaN")
@@ -2468,6 +2464,9 @@ openwrangler_r_kernel_agent <- local({
     step_id <- bounded_text(step$id, "request.payload.step.id", maximum_step_id_bytes)
     if (identical(step_id, "")) abort("invalid_request", "request.payload.step.id may not be empty")
     kind <- bounded_text(step$kind, "request.payload.step.kind", 64L)
+    if (!kind %in% openwrangler_operation_kinds) {
+      abort("invalid_request", "Unsupported transformation operation")
+    }
     if (identical(kind, "customCode")) {
       recoverable_decode <- function(expression) tryCatch(
         expression,
@@ -2831,10 +2830,10 @@ openwrangler_r_kernel_agent <- local({
       }
       decode_formula_operator <- function(operator_value, label) {
         operator_value <- bounded_text(operator_value, label, 16L)
-        if (!operator_value %in% c("add", "subtract", "multiply", "divide", "modulo", "power")) {
-          abort("invalid_request", paste0(label, " is unsupported"))
-        }
-        operator_value
+        tryCatch(
+          expression_ir_formula_operator(operator_value, label),
+          error = function(error) abort("invalid_request", paste0(label, " is unsupported"))
+        )
       }
       if ("terms" %in% names(step$params)) {
         params <- exact_record(
@@ -3682,7 +3681,7 @@ openwrangler_r_kernel_agent <- local({
           sprintf("request.payload.step.params.aggregations[%d].operation", index),
           16L
         )
-        if (!operation %in% c("sum", "mean", "min", "max", "median", "count", "nUnique", "first", "last")) {
+        if (!operation %in% openwrangler_aggregation_operators) {
           abort("invalid_request", "request.payload.step.params.aggregations contains an unsupported operation")
         }
         alias <- bounded_text(
@@ -6641,6 +6640,8 @@ openwrangler_r_kernel_agent <- local({
     sys.source(file.path(dirname(source_path), filename), envir = sibling_env, keep.source = FALSE)
     get(attach_name, envir = sibling_env, inherits = FALSE)
   }
+  load_sibling_module("openwrangler_r_operation_catalog_attach", "operation_catalog_generated.R")(environment())
+  load_sibling_module("openwrangler_r_expression_ir_attach", "expression_ir.R")(environment())
   load_sibling_module("openwrangler_r_kernel_file_io_attach", "kernel_file_io.R")(environment())
   load_sibling_module("openwrangler_r_kernel_codegen_attach", "kernel_codegen.R")(environment())
 
@@ -8329,5 +8330,22 @@ openwrangler_r_kernel_agent <- local({
     list(dispatch_json = dispatch_json, dispose = dispose)
   }
 
-  list(new_agent = new_agent, load_csv_source = load_csv_source, load_file_source = load_file_source, validate_file_source = validate_file_source, protocol_version = protocol_version)
+  list(
+    new_agent = new_agent,
+    load_csv_source = load_csv_source,
+    load_file_source = load_file_source,
+    validate_file_source = validate_file_source,
+    protocol_version = protocol_version,
+    operation_catalog = openwrangler_operation_catalog,
+    operation_kinds = openwrangler_operation_kinds,
+    expression_ir = list(
+      formula = expression_ir_formula,
+      formula_terms = expression_ir_formula_terms,
+      predicate = expression_ir_predicate,
+      filter = expression_ir_filter,
+      text = expression_ir_text,
+      datetime = expression_ir_datetime,
+      window = expression_ir_window
+    )
+  )
 })

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from decimal import Decimal
 from math import isfinite
 from typing import Any, TypeGuard
@@ -9,9 +9,15 @@ from typing import Any, TypeGuard
 from .by_example import SynthesisError, normalize_by_example
 from .custom_code_scope import CustomCodeScopeError, validate_custom_code_scope
 from .engines.base import EngineError, coerce_typed_view_value, is_internal_row_id_label
+from .expression_ir import formula_terms as formula_terms
 from .limits import MAX_FIND_QUERY_CHARACTERS, MAX_VIEW_VALUE_TEXT_CHARACTERS
 from .lookup import LookupContractError, validate_lookup_params
-from .operation_catalog_generated import OPERATION_DEFINITIONS
+from .operation_catalog_generated import (
+    AGGREGATION_OPERATORS,
+    FORMULA_OPERATORS,
+    OPERATION_DEFINITIONS,
+    PREDICATE_OPERATORS,
+)
 from .pivot_longer import (
     MAX_PIVOT_LONGER_COLUMNS,
     MIN_PIVOT_LONGER_COLUMNS,
@@ -29,27 +35,11 @@ class OperationError(ValueError):
 
 
 OPERATION_BY_KIND = {definition.kind: definition for definition in OPERATION_DEFINITIONS}
-FORMULA_OPERATORS = {"add", "subtract", "multiply", "divide", "modulo", "power"}
 MAX_FORMULA_TERMS = 8
 _FORMULA_INTEGER_TEXT = re.compile(r"(?:0|-?[1-9][0-9]*)")
-AGGREGATIONS = {"sum", "mean", "min", "max", "median", "count", "nUnique", "first", "last"}
+AGGREGATIONS = set(AGGREGATION_OPERATORS)
 CAST_DTYPES = {"string", "integer", "float", "boolean", "date", "datetime"}
-FILTER_OPERATORS = {
-    "equals",
-    "notEquals",
-    "contains",
-    "startsWith",
-    "endsWith",
-    "gt",
-    "gte",
-    "lt",
-    "lte",
-    "between",
-    "isNull",
-    "isNotNull",
-    "isNaN",
-    "isNotNaN",
-}
+FILTER_OPERATORS = set(PREDICATE_OPERATORS)
 COLUMN_TYPES = {
     "string",
     "integer",
@@ -76,43 +66,12 @@ _SLICE_ROW_MAX_COUNT = 9_007_199_254_740_991
 _SLICE_ROW_MAX_SEED = 2_147_483_647
 _COMBINE_NULL_HANDLINGS = {"skipNulls", "propagateNull", "emptyString"}
 _COLUMN_REFERENCE_FIELDS: dict[str, tuple[str, ...]] = {
-    "renameColumn": ("column",),
-    "cloneColumn": ("column",),
-    "castColumn": ("column",),
-    "formula": ("leftColumn", "rightColumn"),
-    "conditionalColumn": ("column",),
-    "textLength": ("column",),
-    "denseRank": ("column",),
-    "multiLabelBinarize": ("column",),
-    "fillMissingValues": ("column",),
-    "findReplace": ("column",),
-    "stripText": ("column",),
-    "splitText": ("column",),
-    "splitTextColumns": ("column",),
-    "extractStructFields": ("column",),
-    "explodeList": ("column",),
-    "extractRegexGroup": ("column",),
-    "capitalizeText": ("column",),
-    "lowerText": ("column",),
-    "upperText": ("column",),
-    "minMaxScale": ("column",),
-    "roundNumber": ("column",),
-    "floorNumber": ("column",),
-    "ceilNumber": ("column",),
-    "formatDatetime": ("column",),
-    "pivotWider": ("namesFrom", "valuesFrom"),
-    "sliceRows": ("stratifyColumn",),
+    definition.kind: definition.reference_fields for definition in OPERATION_DEFINITIONS if definition.reference_fields
 }
 _COLUMN_REFERENCE_LIST_FIELDS: dict[str, tuple[str, ...]] = {
-    "selectColumns": ("columns",),
-    "dropColumns": ("columns",),
-    "oneHotEncode": ("columns",),
-    "markDuplicates": ("columns",),
-    "groupBy": ("keys",),
-    "byExample": ("sourceColumns",),
-    "pivotLonger": ("columns",),
-    "replaceMatches": ("columns",),
-    "combineColumns": ("columns",),
+    definition.kind: definition.reference_list_fields
+    for definition in OPERATION_DEFINITIONS
+    if definition.reference_list_fields
 }
 
 
@@ -121,9 +80,30 @@ def operation_catalog() -> list[dict[str, Any]]:
         {
             "kind": definition.kind,
             "title": definition.title,
+            "description": definition.description,
             "group": definition.group,
+            "icon": definition.icon,
             "required": list(definition.required),
             "optional": list(definition.optional),
+            "referenceFields": list(definition.reference_fields),
+            "referenceListFields": list(definition.reference_list_fields),
+            "columnTypes": list(definition.column_types),
+            "parameterSpecs": [
+                {
+                    "name": spec.name,
+                    "required": spec.required,
+                    "kind": spec.kind,
+                    **({"values": list(spec.values)} if spec.values else {}),
+                    **({"minItems": spec.min_items} if spec.min_items is not None else {}),
+                    **({"maxItems": spec.max_items} if spec.max_items is not None else {}),
+                    **({"uniqueItems": True} if spec.unique_items else {}),
+                    **({"minimum": spec.minimum} if spec.minimum is not None else {}),
+                    **({"maximum": spec.maximum} if spec.maximum is not None else {}),
+                    **({"minLength": spec.min_length} if spec.min_length is not None else {}),
+                    **({"maxLength": spec.max_length} if spec.max_length is not None else {}),
+                }
+                for spec in definition.parameter_specs
+            ],
         }
         for definition in OPERATION_DEFINITIONS
     ]
@@ -152,18 +132,6 @@ def _normalize_formula_term(term: Any, label: str) -> dict[str, Any]:
         normalized["value"] = term["value"]
         formula_scalar_value(normalized["value"])
     return normalized
-
-
-def formula_terms(params: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Expand a legacy single binary formula or a chained formula into ordered terms."""
-    if "terms" in params:
-        return [dict(term) for term in params["terms"]]
-    term: dict[str, Any] = {"operator": params["operator"]}
-    if "rightColumn" in params:
-        term["rightColumn"] = params["rightColumn"]
-    else:
-        term["value"] = params["value"]
-    return [term]
 
 
 def formula_scalar_value(value: Any) -> int | float:
@@ -219,6 +187,8 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
         if key in params:
             params[key] = _normalize_column_reference(params[key], f"{kind}.{key}")
     for key in _COLUMN_REFERENCE_LIST_FIELDS.get(kind, ()):
+        if key == "columns" and kind in {"dropMissingRows", "dropDuplicates"}:
+            continue
         params[key] = _normalize_column_reference_list(params[key], f"{kind}.{key}")
 
     if kind == "dropMissingRows" and "columns" in params:
@@ -1013,7 +983,7 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
             raise OperationError(f"{kind}.{label} uses Open Wrangler's reserved private row-identity prefix.")
 
 
-def _is_string_choice(value: Any, choices: set[str]) -> TypeGuard[str]:
+def _is_string_choice(value: Any, choices: Collection[str]) -> TypeGuard[str]:
     return isinstance(value, str) and value in choices
 
 

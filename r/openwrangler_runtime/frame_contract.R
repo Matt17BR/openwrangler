@@ -2644,6 +2644,8 @@ openwrangler_r_frame_contract <- local({
     sys.source(file.path(dirname(source_path), filename), envir = sibling_env, keep.source = FALSE)
     get(attach_name, envir = sibling_env, inherits = FALSE)
   }
+  load_sibling_module("openwrangler_r_operation_catalog_attach", "operation_catalog_generated.R")(environment())
+  load_sibling_module("openwrangler_r_expression_ir_attach", "expression_ir.R")(environment())
   load_sibling_module("openwrangler_r_frame_profiling_attach", "frame_profiling.R")(environment())
   new_capture_metrics <- function() {
     metrics <- new.env(parent = emptyenv())

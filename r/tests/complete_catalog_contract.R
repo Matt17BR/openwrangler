@@ -21,6 +21,57 @@ assert_true <- function(condition, message) {
   if (!isTRUE(condition)) stop(message, call. = FALSE)
 }
 
+assert_identical(
+  openwrangler_r_kernel_agent$operation_kinds,
+  vapply(openwrangler_r_kernel_agent$operation_catalog, `[[`, character(1L), "kind", USE.NAMES = FALSE),
+  "the canonical R operation catalog kinds are unique and ordered"
+)
+assert_identical(
+  openwrangler_r_kernel_agent$operation_catalog$formula$columnTypes,
+  c("integer", "float", "decimal"),
+  "the canonical R operation catalog publishes generated column types"
+)
+openwrangler_r_formula_ir_fixture <- openwrangler_r_kernel_agent$expression_ir$formula(list(
+  leftColumn = list(id = "c:source:0", name = "amount"),
+  newColumn = "total",
+  terms = list(
+    list(operator = "add", rightColumn = list(id = "c:source:1", name = "tax")),
+    list(operator = "multiply", value = 3)
+  )
+))
+assert_identical(
+  openwrangler_r_formula_ir_fixture,
+  list(
+    kind = "formula",
+    version = 1L,
+    left = list(kind = "column", reference = list(id = "c:source:0", name = "amount")),
+    steps = list(
+      list(
+        kind = "binary",
+        operator = "add",
+        right = list(kind = "column", reference = list(id = "c:source:1", name = "tax"))
+      ),
+      list(kind = "binary", operator = "multiply", right = list(kind = "literal", value = 3))
+    )
+  ),
+  "the R shared expression IR lowers chained formulas"
+)
+assert_identical(
+  openwrangler_r_kernel_agent$expression_ir$predicate(list(kind = "predicate", operator = "between", value = 1, secondValue = 3)),
+  list(kind = "predicate", operator = "between", value = 1, secondValue = 3),
+  "the R shared expression IR normalizes predicates"
+)
+openwrangler_r_window_ir_fixture <- openwrangler_r_kernel_agent$expression_ir$window(list(
+  `function` = "rolling_mean",
+  partitionBy = list(list(id = "c:source:0", name = "amount")),
+  orderBy = list()
+))
+assert_identical(
+  openwrangler_r_window_ir_fixture$kind,
+  "window",
+  "the R shared expression IR builds window clauses"
+)
+
 page_window <- function(
   row_offset = 0L,
   row_limit = 100L,

@@ -1,11 +1,12 @@
-import { REPLACEABLE_COLUMN_TYPES } from "../../shared/find";
+import {
+  aggregationColumnTypes as generatedAggregationColumnTypes,
+  operationColumnTypes as generatedOperationColumnTypes
+} from "../../shared/operationCatalog.generated";
 import type { Aggregation, ColumnSchema, ColumnType, OperationKind } from "../../shared/protocol";
 
 export const numericColumnTypes: ReadonlySet<ColumnType> = new Set(["integer", "float", "decimal"]);
 export const textColumnTypes: ReadonlySet<ColumnType> = new Set(["string"]);
 export const datetimeColumnTypes: ReadonlySet<ColumnType> = new Set(["date", "datetime"]);
-const structColumnTypes: ReadonlySet<ColumnType> = new Set(["struct"]);
-const listColumnTypes: ReadonlySet<ColumnType> = new Set(["list"]);
 export const portableScalarColumnTypes: ReadonlySet<ColumnType> = new Set([
   "string",
   "integer",
@@ -93,48 +94,26 @@ export function compatibleColumns(
   return columns.filter((column) => allowedTypes.has(column.type));
 }
 
+const operationColumnTypeSets = new Map<OperationKind, ReadonlySet<ColumnType>>();
+const aggregationColumnTypeSets = new Map<string, ReadonlySet<ColumnType>>();
+
+function generatedColumnTypes(
+  map: Readonly<Partial<Record<OperationKind, readonly ColumnType[]>>>,
+  cache: Map<OperationKind, ReadonlySet<ColumnType>>,
+  kind: OperationKind
+): ReadonlySet<ColumnType> | undefined {
+  const cached = cache.get(kind);
+  if (cached) return cached;
+  const types = map[kind];
+  if (!types) return undefined;
+  const frozen = new Set(types);
+  cache.set(kind, frozen);
+  return frozen;
+}
+
 export function operationColumnTypes(kind: TypeRestrictedOperationKind): ReadonlySet<ColumnType> {
-  switch (kind) {
-    case "extractStructFields":
-      return structColumnTypes;
-    case "explodeList":
-      return listColumnTypes;
-    case "formula":
-    case "denseRank":
-    case "minMaxScale":
-    case "roundNumber":
-    case "floorNumber":
-    case "ceilNumber":
-      return numericColumnTypes;
-    case "textLength":
-    case "multiLabelBinarize":
-    case "findReplace":
-    case "stripText":
-    case "splitText":
-    case "splitTextColumns":
-    case "extractRegexGroup":
-    case "capitalizeText":
-    case "lowerText":
-    case "upperText":
-      return textColumnTypes;
-    case "formatDatetime":
-      return datetimeColumnTypes;
-    case "replaceMatches":
-      return REPLACEABLE_COLUMN_TYPES;
-    case "pivotLonger":
-    case "pivotWider":
-      return pivotLongerColumnTypes;
-    case "oneHotEncode":
-    case "groupBy":
-    case "byExample":
-      return portableScalarColumnTypes;
-    case "sliceRows":
-      return orderedColumnTypes;
-    case "combineColumns":
-      return textColumnTypes;
-    default:
-      return unsupportedTypeRestrictedOperation(kind);
-  }
+  const types = generatedColumnTypes(generatedOperationColumnTypes, operationColumnTypeSets, kind);
+  return types ?? unsupportedTypeRestrictedOperation(kind);
 }
 
 export function isAggregationOperation(value: string): value is AggregationOperation {
@@ -142,28 +121,19 @@ export function isAggregationOperation(value: string): value is AggregationOpera
 }
 
 export function aggregationColumnTypes(operation: AggregationOperation): ReadonlySet<ColumnType> {
-  switch (operation) {
-    case "sum":
-    case "mean":
-    case "median":
-      return numericColumnTypes;
-    case "min":
-    case "max":
-      return orderedColumnTypes;
-    case "count":
-    case "nUnique":
-    case "first":
-    case "last":
-      return portableScalarColumnTypes;
-    default:
-      return unsupportedAggregationOperation(operation);
-  }
+  const cached = aggregationColumnTypeSets.get(operation);
+  if (cached) return cached;
+  const types = generatedAggregationColumnTypes[operation];
+  if (!types) return unsupportedAggregationOperation(operation);
+  const frozen = new Set(types);
+  aggregationColumnTypeSets.set(operation, frozen);
+  return frozen;
 }
 
-function unsupportedTypeRestrictedOperation(kind: never): never {
+function unsupportedTypeRestrictedOperation(kind: string): never {
   throw new Error(`Unsupported type-restricted operation: ${String(kind)}`);
 }
 
-function unsupportedAggregationOperation(operation: never): never {
+function unsupportedAggregationOperation(operation: string): never {
   throw new Error(`Unsupported aggregation operation: ${String(operation)}`);
 }

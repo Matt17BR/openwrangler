@@ -1520,50 +1520,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
   }
 
   # Readable, type-checked R generated code compiler (docs/architecture.md)
-  r_step_titles <- c(
-    sortRows = "Sort rows",
-    filterRows = "Filter rows",
-    dropMissingRows = "Drop missing rows",
-    fillMissingValues = "Fill missing values",
-    dropDuplicates = "Drop duplicates",
-    markDuplicates = "Mark duplicates",
-    selectColumns = "Select columns",
-    dropColumns = "Drop columns",
-    renameColumn = "Rename column",
-    cloneColumn = "Clone column",
-    extractStructFields = "Extract Struct Fields",
-    explodeList = "Explode List",
-    castColumn = "Convert type",
-    formula = "Formula column",
-    conditionalColumn = "Conditional column",
-    textLength = "Text length",
-    oneHotEncode = "One-hot encode",
-    multiLabelBinarize = "Multi-label binarize",
-    findReplace = "Find and replace",
-    replaceMatches = "Replace matches",
-    stripText = "Strip text",
-    splitText = "Split text",
-    splitTextColumns = "Split text into columns",
-    extractRegexGroup = "Extract regex group",
-    capitalizeText = "Capitalize",
-    lowerText = "Lowercase",
-    upperText = "Uppercase",
-    denseRank = "Dense rank",
-    minMaxScale = "Min-max scale",
-    roundNumber = "Round",
-    floorNumber = "Floor",
-    ceilNumber = "Ceiling",
-    formatDatetime = "Format datetime",
-    pivotLonger = "Pivot longer",
-    pivotWider = "Pivot wider",
-    lookupColumns = "Look up columns",
-    groupBy = "Group and aggregate",
-    byExample = "Transform by example",
-    customCode = "Custom code",
-    sliceRows = "Slice rows",
-    combineColumns = "Combine columns"
-  )
-
   r_strip_two_spaces <- function(lines) {
     split_lines <- unlist(strsplit(lines, "\n", fixed = TRUE), use.names = FALSE)
     sub("^  ", "", split_lines)
@@ -1652,8 +1608,8 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     }
     env$add_step <- function(kind, lines) {
       if (length(lines) == 0L) return(invisible(NULL))
-      title <- unname(r_step_titles[[kind]])
-      if (is.null(title) || is.na(title)) title <- kind
+      definition <- openwrangler_operation_catalog[[kind]]
+      title <- if (is.null(definition)) kind else definition$title
       env$blocks[[length(env$blocks) + 1L]] <- c(paste0("# ", title), lines)
       invisible(NULL)
     }

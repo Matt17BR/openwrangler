@@ -33,7 +33,13 @@ import {
 import { MAX_FORMULA_TERMS, isFormulaLiteral } from "./formulaLiteral";
 import { compareExactNumericExtremumCells, isExactNumericExtremumCell } from "./exactNumericExtrema";
 import { isExactNumericSummaryCell, isExactNumericZeroCell } from "./numericSummary";
-import { operationCatalog, type OperationCatalogItem } from "./operationCatalog.generated";
+import {
+  aggregationOperators,
+  formulaOperators,
+  operationCatalog,
+  predicateOperators,
+  type OperationCatalogItem
+} from "./operationCatalog.generated";
 import { MAX_GENERATED_PYTHON_CODE_UTF8_BYTES, MAX_PYTHON_CUSTOM_CODE_UTF8_BYTES } from "./protocolLimits.generated";
 import {
   MAX_PIVOT_LONGER_COLUMNS,
@@ -80,25 +86,10 @@ const REQUEST_SHAPES_BY_KIND: ReadonlyMap<string, (typeof openWranglerRequestSha
 const RESPONSE_SHAPES_BY_KIND: ReadonlyMap<string, (typeof openWranglerResponseShapes)[number]> = new Map(
   openWranglerResponseShapes.map((definition) => [definition.kind, definition] as const)
 );
-const PREDICATE_OPERATORS = new Set([
-  "equals",
-  "notEquals",
-  "contains",
-  "startsWith",
-  "endsWith",
-  "gt",
-  "gte",
-  "lt",
-  "lte",
-  "between",
-  "isNull",
-  "isNotNull",
-  "isNaN",
-  "isNotNaN"
-]);
+const PREDICATE_OPERATORS = new Set(predicateOperators);
 const CAST_DTYPES = new Set(["string", "integer", "float", "boolean", "date", "datetime"]);
-const FORMULA_OPERATORS = new Set(["add", "subtract", "multiply", "divide", "modulo", "power"]);
-const AGGREGATIONS = new Set(["sum", "mean", "min", "max", "median", "count", "nUnique", "first", "last"]);
+const FORMULA_OPERATORS = new Set(formulaOperators);
+const AGGREGATIONS = new Set(aggregationOperators);
 const MAX_BY_EXAMPLE_SOURCE_COLUMNS = 16;
 const MAX_BY_EXAMPLE_EXAMPLES = 64;
 const MAX_BY_EXAMPLE_PROGRAM_NODES = 256;
