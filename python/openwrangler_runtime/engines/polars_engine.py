@@ -46,6 +46,7 @@ from ..portable_regex import (
     portable_regex_contract,
 )
 from ..progress import active_request_id, check_request_cancelled, report_progress
+from ..sql_query import SqlQueryError, validate_read_only_sql_query
 from ._binning_helpers import bin_column_values as _bin_column_values
 from ._polars_append_helpers import append_rows as _polars_append_rows
 from ._polars_directional_fill_helpers import _ow_polars_fill_missing_directional
@@ -3365,6 +3366,17 @@ class PolarsEngine(DataFrameEngine):
                     scalar_checked_integers=scalar_checked_integers,
                 ).alias(params["newColumn"])
             )
+        if kind == "sqlQuery":
+            try:
+                query = validate_read_only_sql_query(params["query"])
+            except SqlQueryError as error:
+                raise EngineError(str(error)) from error
+            row_id = self._row_id_column(df)
+            visible = df.drop(row_id) if row_id is not None else df
+            try:
+                return visible.sql(query, table_name="df")
+            except Exception as error:
+                raise EngineError(f"Polars SQL query failed: {error}") from error
         if kind == "customCode":
             row_id = self._row_id_column(df)
             custom_frame = df.drop(row_id) if row_id is not None else df

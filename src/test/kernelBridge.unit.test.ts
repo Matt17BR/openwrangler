@@ -235,6 +235,23 @@ it("refuses Redo on an already bootstrapped kernel when workspace trust is lost"
     Object.defineProperty(vscode.workspace, "isTrusted", { configurable: true, writable: true, value: false });
     await expect(
       bridge.request({
+        kind: "previewStep",
+        sessionId: "sql-session",
+        revision: 0,
+        step: { id: "sql", kind: "sqlQuery", params: { query: "SELECT * FROM df" } },
+        offset: 0,
+        limit: 25,
+        columnOffset: 0,
+        columnLimit: 16
+      })
+    ).resolves.toMatchObject({
+      kind: "error",
+      code: "workspace_untrusted",
+      message: "Trust this workspace before running a SQL query.",
+      sessionId: "sql-session"
+    });
+    await expect(
+      bridge.request({
         kind: "redoStep",
         sessionId: "redo-session",
         revision: 0,

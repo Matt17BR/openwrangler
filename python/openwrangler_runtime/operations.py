@@ -32,6 +32,7 @@ from .pivot_longer import (
 from .pivot_wider import PivotWiderContractError, validate_pivot_wider_outputs
 from .portable_regex import PortableRegexError, portable_regex_contract, validate_portable_regex_output_name
 from .protocol_limits_generated import MAX_FORMULA_INTEGER_DIGITS, MAX_PYTHON_CUSTOM_CODE_UTF8_BYTES
+from .sql_query import SqlQueryError, validate_read_only_sql_query
 
 
 class OperationError(ValueError):
@@ -597,6 +598,11 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
         try:
             validate_custom_code_scope(code)
         except CustomCodeScopeError as error:
+            raise OperationError(str(error)) from error
+    elif kind == "sqlQuery":
+        try:
+            params["query"] = validate_read_only_sql_query(params["query"])
+        except SqlQueryError as error:
             raise OperationError(str(error)) from error
     elif kind == "sliceRows":
         _validate_slice_rows_params(params)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gc
 import glob
+import inspect
 import json
 import os
 import subprocess
@@ -2814,6 +2815,7 @@ def test_duckdb_notebook_session_operations_match_generated_code(
             )
         ],
         [step("binColumn", column=value, method="equalWidth", binCount=2, newColumn="value_bin")],
+        [step("sqlQuery", query='SELECT "group", text, value FROM df WHERE value IS NOT NULL ORDER BY value')],
         [
             step("castColumn", column=day, dtype="date"),
             step("cloneColumn", column=day, newName="later_date"),
@@ -2863,7 +2865,11 @@ def test_duckdb_notebook_session_operations_match_generated_code(
                 live = engine._terminal_rows(session.committed, f"SELECT * EXCLUDE ({row_id}) FROM ow")
                 scope: dict[str, Any] = {}
                 exec(code, scope)
-                generated = scope["clean_data"](relation).fetchall()
+                clean_data = scope["clean_data"]
+                if "connection" in inspect.signature(clean_data).parameters:
+                    generated = clean_data(relation, connection=connection).fetchall()
+                else:
+                    generated = clean_data(relation).fetchall()
                 assert len(live) == len(generated)
                 for live_row, generated_row in zip(live, generated, strict=True):
                     assert [None if isinstance(item, float) and isnan(item) else item for item in live_row] == [

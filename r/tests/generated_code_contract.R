@@ -321,7 +321,7 @@ MULTI_STEP_LINE_LIMITS <- c(
 
 cat("=== Testing all one-step plans across 4 R libraries ===\n")
 counts_base <- list()
-for (kind in names(plan_doc$oneStep)) {
+for (kind in setdiff(names(plan_doc$oneStep), "sqlQuery")) {
   spec <- plan_doc$oneStep[[kind]]
   frame <- build_fixture_frame(plan_doc, spec$columns)
   limit <- unname(ONE_STEP_LINE_LIMITS[[kind]])
@@ -332,7 +332,7 @@ for (kind in names(plan_doc$oneStep)) {
     if (identical(lib, "base")) counts_base[[kind]] <- n_lines
   }
 }
-cat(sprintf("All %d one-step plans passed across all 4 R libraries!\n", length(plan_doc$oneStep)))
+cat(sprintf("All %d one-step plans passed across all 4 R libraries!\n", length(setdiff(names(plan_doc$oneStep), "sqlQuery"))))
 for (kind in names(counts_base)) {
   cat(sprintf("  %-22s %3d lines (base)\n", kind, counts_base[[kind]]))
 }

@@ -590,6 +590,22 @@ export class KernelBridge implements OpenWranglerBridge {
           requestObservation = observation;
           try {
             if (hostDetachReason) throw new KernelRequestCancelledError();
+            if (
+              runtimeRequest.kind === "previewStep" &&
+              (runtimeRequest.step.kind === "customCode" || runtimeRequest.step.kind === "sqlQuery") &&
+              !vscode.workspace.isTrusted
+            ) {
+              return {
+                kind: "error",
+                code: "workspace_untrusted",
+                message:
+                  runtimeRequest.step.kind === "sqlQuery"
+                    ? "Trust this workspace before running a SQL query."
+                    : "Trust this workspace before running custom code.",
+                recoverable: true,
+                sessionId: runtimeRequest.sessionId
+              };
+            }
             if (runtimeRequest.kind === "redoStep" && !vscode.workspace.isTrusted) {
               return {
                 kind: "error",

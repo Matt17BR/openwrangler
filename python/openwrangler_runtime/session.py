@@ -1015,7 +1015,9 @@ class SessionManager:
             generated_code = compile_plan_with_limits(
                 session.engine, session.bound_plan[: step_index + 1], source=session.source.metadata
             )
-            retain_boundary = any(step["kind"] == "customCode" for step in session.bound_plan[: step_index + 1])
+            retain_boundary = any(
+                step["kind"] in {"customCode", "sqlQuery"} for step in session.bound_plan[: step_index + 1]
+            )
             boundary = session.inspection_boundary
             if boundary is None or boundary.revision != revision or boundary.step_id != step_id:
                 before, _, before_shape, before_raw_schema = self._replay(session, session.bound_plan[:step_index])
@@ -1852,7 +1854,7 @@ class SessionManager:
         session.engine.validate_transform_preflight(frame, step, input_shape)
         allowed_internal = (
             None
-            if kind in {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList", "joinTables"}
+            if kind in {"groupBy", "customCode", "sqlQuery", "pivotLonger", "pivotWider", "explodeList", "joinTables"}
             else session.engine.internal_row_id_column(frame)
         )
         source = getattr(getattr(session, "source", None), "metadata", None)
@@ -2002,12 +2004,15 @@ class SessionManager:
                                 "after": new,
                             }
                         )
-        replaces_rows = step["kind"] in {"groupBy", "customCode", "explodeList"} and not set(before_rows).intersection(
-            row["id"] for row in after_page["rows"]
-        )
+        replaces_rows = step["kind"] in {
+            "groupBy",
+            "customCode",
+            "explodeList",
+            "sqlQuery",
+        } and not set(before_rows).intersection(row["id"] for row in after_page["rows"])
         before_row_count = self._exact_shape_rows(before_shape)
         after_row_count = self._exact_shape_rows(after_shape)
-        custom_replacement_incomplete = step["kind"] == "customCode" and (
+        replacement_incomplete = step["kind"] in {"customCode", "sqlQuery"} and (
             before_view_has_filters
             or before_page["totalRows"] != before_row_count
             or after_page["totalRows"] != after_row_count
@@ -2023,7 +2028,7 @@ class SessionManager:
             or len(compared_ids) < len(common_ids)
             or before_page["totalRows"] > len(before_page["rows"])
             or after_page["totalRows"] > len(after_page["rows"])
-            or custom_replacement_incomplete,
+            or replacement_incomplete,
         }
 
     @staticmethod
@@ -2086,6 +2091,7 @@ class SessionManager:
                 and (definition.kind != "extractStructFields" or session.backend in {"polars", "duckdb"})
                 and (definition.kind != "customCode" or session.backend != "duckdb" or source_kind == "file")
                 and (definition.kind != "explodeList" or session.backend == "polars")
+                and (definition.kind != "sqlQuery" or session.backend in {"duckdb", "polars"})
             ],
             "lazy": session.engine.is_lazy(session.display_frame, session.source.metadata),
             "cancel": engine_capabilities.supports_request_cancellation,

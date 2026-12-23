@@ -77,6 +77,7 @@ import {
 } from "./lookupColumns";
 import { hasControlCharacter, isRecord } from "./runtimeGuards";
 import { hasAtMostStrictUtf8Bytes, isExtractStructFieldName } from "./extractStructFields";
+import { sqlQueryError } from "./sqlQuery";
 import { expressionParamsError } from "./expressionAst";
 import { hasExclusiveColumnSelection, hasSingleOutputTarget, operationColumnReferences } from "./operationColumnParams";
 export { hasAtMostStrictUtf8Bytes, isExtractStructFieldName };
@@ -1642,6 +1643,8 @@ export function isTransformStep(value: unknown): value is TransformStep {
       return (
         isNonEmptyTrimmedString(params.code) && hasAtMostStrictUtf8Bytes(params.code, MAX_PYTHON_CUSTOM_CODE_UTF8_BYTES)
       );
+    case "sqlQuery":
+      return typeof params.query === "string" && sqlQueryError(params.query) === undefined;
     case "sliceRows": {
       if (!isOneOf(params.mode, ["first", "last", "random"])) return false;
       const hasCount = Object.prototype.hasOwnProperty.call(params, "count");

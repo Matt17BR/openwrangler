@@ -1005,5 +1005,20 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
             OperationParameterDefinition(name="thresholds", required=False, kind="array", min_items=1, max_items=64),
         ),
     ),
+    OperationDefinition(
+        kind="sqlQuery",
+        title="SQL query",
+        description="Query the current dataframe as df, workspace files, or connection tables with read-only DuckDB or Polars SQL.",
+        group="Custom",
+        icon="database",
+        required=("query",),
+        optional=(),
+        reference_fields=(),
+        reference_list_fields=(),
+        column_types=(),
+        parameter_specs=(
+            OperationParameterDefinition(name="query", required=True, kind="string", min_length=1, max_length=65536),
+        ),
+    ),
 )
 # fmt: on

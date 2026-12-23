@@ -418,6 +418,7 @@ export function savedReferencePolicy(step: TransformStep): SavedReferencePolicy 
       ];
     case "appendFile":
     case "customCode":
+    case "sqlQuery":
       return [];
     default:
       return unknownOperationPolicy(step);
@@ -518,6 +519,15 @@ export function translatePlanColumns(
   const renamedDerivations = new Map<string, string>();
   const translated: TransformStep[] = [];
   for (const step of steps) {
+    if (step.kind === "sqlQuery") {
+      const renamed = original.find((column) => {
+        const target = targets.get(column.id);
+        return target !== undefined && target.name !== column.name;
+      });
+      if (renamed) {
+        return `SQL query step “${step.id}” refers to input column names and cannot move onto a file that renames “${renamed.name}”.`;
+      }
+    }
     const copy = structuredClone(step);
     const policy = savedReferencePolicy(copy);
     if (typeof policy === "string") return policy;

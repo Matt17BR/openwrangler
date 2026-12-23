@@ -147,6 +147,23 @@ def _cols_expr(script: GeneratedScript, names: Sequence[str], frame: str = "df")
     return repr(list(names))
 
 
+def _add_polars_sql_query_helper(script: GeneratedScript) -> None:
+    script.add_import("import polars as pl")
+    script.add_helper(
+        "run_sql_query",
+        [
+            "def run_sql_query(frame, query):",
+            '    """Run one read-only SQL query over frame exposed as the table df."""',
+            "    schema = frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema",
+            "    hidden = next((name for name in schema.names() "
+            f"if name.startswith({INTERNAL_ROW_ID_PREFIX!r})), None)",
+            "    if hidden is not None:",
+            "        frame = frame.drop(hidden)",
+            '    return frame.sql(query, table_name="df")',
+        ],
+    )
+
+
 def _add_polars_slice_helper(script: GeneratedScript) -> None:
     script.add_import("import math")
     script.add_import("import polars as pl")
@@ -530,6 +547,10 @@ def _compile_polars_step(
         if validate_datetime_examples is not None:
             validate_datetime_examples(params)
         return _compile_by_example(script, params)
+
+    if kind == "sqlQuery":
+        _add_polars_sql_query_helper(script)
+        return [f"df = run_sql_query(df, {str(params['query'])!r})"]
 
     raise EngineError(f"Polars cannot compile transformation: {kind}")
 

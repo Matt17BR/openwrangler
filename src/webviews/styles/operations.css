@@ -577,6 +577,48 @@ button.byExampleRowPickerChoice:hover {
   line-height: 1.45;
 }
 
+.sqlQueryField {
+  position: relative;
+}
+
+.sqlCompletionList {
+  background: var(--vscode-editorSuggestWidget-background, var(--vscode-input-background));
+  border: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  box-shadow: var(--vscode-widget-shadow, rgba(0, 0, 0, 0.35));
+  display: grid;
+  list-style: none;
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 3px;
+}
+
+.sqlCompletionList li {
+  align-items: center;
+  border-radius: 3px;
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 4px 7px;
+}
+
+.sqlCompletionList li.selected,
+.sqlCompletionList li:hover {
+  background: var(--vscode-editorSuggestWidget-selectedBackground, var(--vscode-list-activeSelectionBackground));
+  color: var(--vscode-editorSuggestWidget-selectedForeground, var(--vscode-list-activeSelectionForeground));
+}
+
+.sqlCompletionList small {
+  color: inherit;
+  font-size: var(--ow-font-size-caption);
+}
+
+.sqlQueryError {
+  color: var(--vscode-errorForeground, var(--vscode-inputValidation-errorForeground));
+}
+
 .operationFormActions {
   background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
   border-top: 1px solid var(--vscode-panel-border);

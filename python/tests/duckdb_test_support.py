@@ -131,7 +131,7 @@ def execute_generated(engine: DuckDBEngine, frame: Any, plan: list[dict[str, Any
     # Private-connection fixtures pass their owner through this helper.
     options = (
         {"connection": connection if connection is not None else duckdb.default_connection()}
-        if any(operation["kind"] == "customCode" for operation in plan)
+        if any(operation["kind"] in {"customCode", "sqlQuery"} for operation in plan)
         else {}
     )
     result = namespace["clean_data"](frame, **options)

@@ -1961,6 +1961,12 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
             newColumn="value_bin",
         )
     ]
+    sql_query_plan = [
+        bound_step(
+            "sqlQuery",
+            query='SELECT "group", text, value FROM df WHERE value IS NOT NULL ORDER BY value',
+        )
+    ]
     datetime_plan = [
         bound_step("castColumn", column=bound_ref("c:source:5", "date", 5), dtype="date"),
         bound_step("cloneColumn", column=bound_ref("c:source:5", "date", 5), newName="later_date"),
@@ -2014,9 +2020,19 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
         join_plan,
         window_plan,
         bin_plan,
+        sql_query_plan,
         datetime_plan,
     ]
-    fresh_row_ids = {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList", "appendFile", "joinTables"}
+    fresh_row_ids = {
+        "groupBy",
+        "customCode",
+        "sqlQuery",
+        "pivotLonger",
+        "pivotWider",
+        "explodeList",
+        "appendFile",
+        "joinTables",
+    }
     covered = {operation["kind"] for plan in plans for operation in plan}
     assert covered == {item["kind"] for item in operation_catalog() if item["kind"] != "explodeList"}
     for plan in plans:

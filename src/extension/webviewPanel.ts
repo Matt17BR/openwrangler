@@ -1791,12 +1791,37 @@ export class OpenWranglerPanel {
     requestOptions?: BridgeRequestOptions,
     openAttemptGeneration?: number
   ): Promise<void> {
-    if (request.kind === "previewStep" && request.step.kind === "customCode" && !vscode.workspace.isTrusted) {
+    if (
+      request.kind === "previewStep" &&
+      (request.step.kind === "customCode" || request.step.kind === "sqlQuery") &&
+      !vscode.workspace.isTrusted
+    ) {
       await this.post({
         kind: "error",
         code: "workspace_untrusted",
-        message: "Trust this workspace before running custom code.",
+        message:
+          request.step.kind === "sqlQuery"
+            ? "Trust this workspace before running a SQL query."
+            : "Trust this workspace before running custom code.",
         recoverable: true
+      });
+      return;
+    }
+    if (
+      request.kind === "applyDraft" &&
+      (this.snapshot?.metadata.draftStep?.kind === "customCode" ||
+        this.snapshot?.metadata.draftStep?.kind === "sqlQuery") &&
+      !vscode.workspace.isTrusted
+    ) {
+      await this.post({
+        kind: "error",
+        code: "workspace_untrusted",
+        message:
+          this.snapshot.metadata.draftStep.kind === "sqlQuery"
+            ? "Trust this workspace before running a SQL query."
+            : "Trust this workspace before running custom code.",
+        recoverable: true,
+        sessionId: request.sessionId
       });
       return;
     }

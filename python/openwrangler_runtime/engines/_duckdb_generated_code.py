@@ -84,9 +84,10 @@ def compile_duckdb_plan(
         validate_by_example(plan)
 
     has_custom_code = any(step["kind"] == "customCode" for step in plan)
+    needs_connection = any(step["kind"] in {"customCode", "sqlQuery"} for step in plan)
     script = GeneratedScript(
         function_name=function_name,
-        parameters="df, *, connection" if has_custom_code else "df",
+        parameters="df, *, connection" if needs_connection else "df",
     )
     custom_code_added = False
 
@@ -536,6 +537,10 @@ def _compile_duckdb_step(
 
     if kind == "groupBy":
         return _compile_group_by(script, params, has_custom_code=has_custom_code)
+
+    if kind == "sqlQuery":
+        _add_sql_query_helper(script)
+        return [f"df = run_sql_query(connection, df, {str(params['query'])!r})"]
 
     if kind == "byExample":
         target = str(params["newColumn"])
@@ -1991,6 +1996,22 @@ def _add_custom_code_capture_helpers(script: GeneratedScript) -> None:
             "            return conn.sql(sql).materialize()",
             "        return conn.sql('SELECT * FROM (' + sql + ') AS captured WHERE ?::BOOLEAN', params=[True])",
             "    return with_registered_relation(conn, relation, run)",
+        ],
+    )
+
+
+def _add_sql_query_helper(script: GeneratedScript) -> None:
+    script.add_helper(
+        "run_sql_query",
+        [
+            "def run_sql_query(conn, frame, query):",
+            '    """Run one read-only SQL query over frame exposed as the table df."""',
+            f"    hidden = next((name for name in frame.columns if name.startswith({INTERNAL_ROW_ID_PREFIX!r})), None)",
+            "    source = frame.sql_query()",
+            "    if hidden is not None:",
+            "        quoted = '\"' + hidden.replace('\"', '\"\"') + '\"'",
+            '        source = f"SELECT * EXCLUDE ({quoted}) FROM ({source}) AS source"',
+            '    return conn.sql(f"WITH df AS (\\n{source}\\n) SELECT * FROM (\\n{query}\\n) AS query_result")',
         ],
     )
 

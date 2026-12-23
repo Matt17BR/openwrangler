@@ -1,6 +1,6 @@
 import type { SessionMetadata } from "../shared/protocol";
 import { engineLabel, formatSessionRowCount, isDuckDBTableSource, sourceDisplayLabel } from "../shared/protocol";
-import { canStartOperation } from "../shared/operations";
+import { canStartOperation, supportsOperation } from "../shared/operations";
 import { cleaningUnavailableReason, sessionModeAction } from "../shared/sessionMode";
 import type { SummaryPanelView } from "./summary/SummaryPanel";
 import { ColumnSearch } from "./ColumnSearch";
@@ -155,6 +155,27 @@ export function AppToolbar({
               onClick={() => onRequestOperationIntent({ action: "open" })}
             >
               <span className="codicon codicon-add" aria-hidden="true" /> Add step
+            </button>
+          )}
+          {metadata.mode === "editing" && supportsOperation(metadata.capabilities, "sqlQuery") && (
+            <button
+              type="button"
+              className="toolbarButton"
+              disabled={
+                loading ||
+                projectionLoading ||
+                importOptionsPending ||
+                copiedPlanPending ||
+                !canStartOperation(metadata, "sqlQuery")
+              }
+              title={
+                metadata.draftStep
+                  ? "Apply or discard the current draft before opening the SQL scratchpad."
+                  : "Open the SQL scratchpad"
+              }
+              onClick={() => onRequestOperationIntent({ action: "open", operationKind: "sqlQuery" })}
+            >
+              <span className="codicon codicon-database" aria-hidden="true" /> SQL
             </button>
           )}
           {metadata.mode === "editing" &&

@@ -47,7 +47,7 @@ const R_BASE_CAPABILITIES = Object.freeze({
   profile: true,
   columnValues: true,
   find: true,
-  supportedOperations: [...operationKinds] as OperationKind[]
+  supportedOperations: operationKinds.filter((kind) => kind !== "sqlQuery") as OperationKind[]
 } satisfies Omit<SourceCapabilities, "notebookInsert" | "documentInsert">);
 
 export const R_BRIDGE_CAPABILITIES: SourceCapabilities = Object.freeze({

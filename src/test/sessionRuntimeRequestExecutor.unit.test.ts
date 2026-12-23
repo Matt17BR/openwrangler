@@ -120,6 +120,46 @@ describe("SessionRuntimeRequestExecutor", () => {
     }
   );
 
+  it.each(["duckdb", "polars"] as const)(
+    "blocks untrusted SQL query preview and draft apply for %s",
+    async (backend) => {
+      const sqlStep: TransformStep = {
+        id: "sql",
+        kind: "sqlQuery",
+        params: { query: "SELECT * FROM df" }
+      };
+      const delegate = bridge(requestMock(async () => stepPreviewResponse(0, sqlStep)));
+      const session = runtimeSession(delegate, {
+        metadata: metadata({ backend, draftStep: sqlStep })
+      });
+      const exec = runtimeExecutor();
+      const trustDescriptor = Object.getOwnPropertyDescriptor(vscode.workspace, "isTrusted");
+      try {
+        Object.defineProperty(vscode.workspace, "isTrusted", { configurable: true, writable: true, value: false });
+        await expect(
+          exec.execute(session, { ...previewRequest(), step: sqlStep }, undefined, hooks())
+        ).resolves.toMatchObject({
+          kind: "error",
+          code: "workspace_untrusted",
+          message: "Trust this workspace before running a SQL query.",
+          sessionId: "public-session"
+        });
+        await expect(
+          exec.execute(session, mutationRequest("applyDraft", 0), undefined, hooks())
+        ).resolves.toMatchObject({
+          kind: "error",
+          code: "workspace_untrusted",
+          message: "Trust this workspace before running a SQL query.",
+          sessionId: "public-session"
+        });
+        expect(delegate.request).not.toHaveBeenCalled();
+      } finally {
+        if (trustDescriptor) Object.defineProperty(vscode.workspace, "isTrusted", trustDescriptor);
+        else Reflect.deleteProperty(vscode.workspace as unknown as { isTrusted?: unknown }, "isTrusted");
+      }
+    }
+  );
+
   it("rejects stale queued work before runtime dispatch", async () => {
     const request = statsRequest(0);
     const executor = runtimeExecutor();

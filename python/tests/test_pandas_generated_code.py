@@ -27,7 +27,7 @@ from openwrangler_runtime.lineage import derive_lineage, source_lineage
 from openwrangler_runtime.operations import validate_step
 
 PLANS = load_generated_code_plans()
-UNSUPPORTED_PANDAS_ONE_STEP = {"extractStructFields", "explodeList"}
+UNSUPPORTED_PANDAS_ONE_STEP = {"extractStructFields", "explodeList", "sqlQuery"}
 
 # Per-operation line limits for fixtures/generated-code-plans.json across Pandas 2 and Pandas 3.
 # Keep these close to current output so accidental generic-helper regressions fail loudly.

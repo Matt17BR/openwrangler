@@ -71,7 +71,21 @@ export class SessionRuntimeRequestExecutor {
         requestViewId(publicRequest)
       );
     const ephemeralPage = publicRequest.kind === "getPage" && options?.ephemeralPage === true;
-    const hasExecutionTrust = (): boolean => publicRequest.kind !== "redoStep" || vscode.workspace.isTrusted;
+    const untrustedExecutionMessage = (): string | undefined => {
+      if (vscode.workspace.isTrusted) return undefined;
+      if (publicRequest.kind === "redoStep") return "Trust this workspace before redoing a cleaning step.";
+      if (publicRequest.kind === "previewStep") {
+        if (publicRequest.step.kind === "sqlQuery") return "Trust this workspace before running a SQL query.";
+        if (publicRequest.step.kind === "customCode") return "Trust this workspace before running custom code.";
+      }
+      if (publicRequest.kind === "applyDraft") {
+        const draftKind = session.metadata.draftStep?.kind;
+        if (draftKind === "sqlQuery") return "Trust this workspace before running a SQL query.";
+        if (draftKind === "customCode") return "Trust this workspace before running custom code.";
+      }
+      return undefined;
+    };
+    const hasExecutionTrust = (): boolean => untrustedExecutionMessage() === undefined;
     const recoveryIsStillCurrent = rendererProfileRead
       ? rendererProfileReadIsCurrent
       : publicRequest.kind === "redoStep"
@@ -80,7 +94,7 @@ export class SessionRuntimeRequestExecutor {
     const untrustedResponse = (): ErrorResponse =>
       protocolError(
         "workspace_untrusted",
-        "Trust this workspace before redoing a cleaning step.",
+        untrustedExecutionMessage() ?? "Trust this workspace before running a cleaning step.",
         true,
         session.publicId,
         requestViewId(publicRequest)

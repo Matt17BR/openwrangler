@@ -107,6 +107,18 @@ describe("plan column translation", () => {
     ]);
   });
 
+  it("refuses to move a SQL query step onto a file that renames an input column", () => {
+    const step: TransformStep = { id: "sql", kind: "sqlQuery", params: { query: "SELECT * FROM df" } };
+    expect(translatePlanColumns([step], original, targets)).toBe(
+      "SQL query step “sql” refers to input column names and cannot move onto a file that renames “value”."
+    );
+    const unchanged = new Map([
+      ["c:value", { id: "t:1", name: "value" }],
+      ["c:label", { id: "t:0", name: "label" }]
+    ]);
+    expect(translatePlanColumns([step], original, unchanged)).toEqual([step]);
+  });
+
   it("refuses a source reference whose name does not match the column at its step", () => {
     const steps: TransformStep[] = [
       { id: "floor", kind: "floorNumber", params: { column: { id: "c:value", name: "amount" } } }

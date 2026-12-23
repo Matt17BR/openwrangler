@@ -153,6 +153,59 @@ describe("OpenWranglerPanel lifecycle and prompts", () => {
     }
   });
 
+  it.each(["duckdb", "polars"] as const)(
+    "blocks %s SQL query previews until the workspace is trusted",
+    async (backend) => {
+      const sqlStep = {
+        id: `${backend}-sql`,
+        kind: "sqlQuery" as const,
+        params: { query: "SELECT * FROM df" }
+      };
+      const backendMetadata: SessionMetadata = {
+        ...metadata,
+        backend,
+        capabilities: { ...metadata.capabilities, supportedOperations: ["sqlQuery"] }
+      };
+      const opened: SessionOpenedResponse = { ...openedResponse, metadata: backendMetadata };
+      const request = vi.fn(async (candidate: OpenWranglerRequest): Promise<OpenWranglerResponse> =>
+        candidate.kind === "previewStep" ? opened : opened
+      );
+      const harness = createPanelHarness({ request }, { openResponse: opened, backend });
+      await harness.open();
+      await harness.receive({ kind: "ready" });
+      request.mockClear();
+      harness.posted.length = 0;
+      const trustDescriptor = Object.getOwnPropertyDescriptor(workspace, "isTrusted");
+      const message = {
+        kind: "runtimeRequest",
+        request: {
+          kind: "previewStep",
+          step: sqlStep,
+          offset: 0,
+          limit: 200,
+          columnOffset: 0,
+          columnLimit: 16
+        }
+      } as const;
+      try {
+        Object.defineProperty(workspace, "isTrusted", { configurable: true, value: false });
+        await harness.send(message);
+        expect(request).not.toHaveBeenCalled();
+        expect(harness.posted).toEqual([
+          {
+            kind: "error",
+            code: "workspace_untrusted",
+            message: "Trust this workspace before running a SQL query.",
+            recoverable: true
+          }
+        ]);
+      } finally {
+        if (trustDescriptor) Object.defineProperty(workspace, "isTrusted", trustDescriptor);
+        else delete (workspace as unknown as { isTrusted?: unknown }).isTrusted;
+      }
+    }
+  );
+
   it("automatically hydrates the live renderer after installing a missing dependency", async () => {
     const missing: OpenWranglerResponse = {
       kind: "error",

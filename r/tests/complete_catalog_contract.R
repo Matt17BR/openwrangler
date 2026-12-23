@@ -1188,6 +1188,11 @@ catalog_cases <- list(
 
 assert_identical(names(catalog_cases), catalog_kinds, "the complete R catalog owner is not in canonical order")
 assert_identical(length(catalog_cases), length(catalog_kinds), "the complete R catalog owner has an incomplete operation count")
+assert_identical(
+  setdiff(openwrangler_r_kernel_agent$operation_kinds, catalog_kinds),
+  "sqlQuery",
+  "the native R runtime should exclude only the shared catalog's SQL query operation"
+)
 
 catalog_generated_code <- setNames(vector("list", length(catalog_cases)), names(catalog_cases))
 
@@ -3860,6 +3865,30 @@ local({
     )
   }
 })
+
+unsupported_sql_session <- session_id(9800L)
+assign("unsupported_sql_frame", data.frame(value = 1L), envir = source_environment)
+unsupported_sql_opened <- dispatch("openSession", list(
+  sessionId = unsupported_sql_session,
+  variableName = "unsupported_sql_frame",
+  page = page_window()
+))
+assert_identical(unsupported_sql_opened$kind, "page", "the R SQL refusal session did not open")
+unsupported_sql_preview <- dispatch("previewStep", list(
+  sessionId = unsupported_sql_session,
+  revision = 0L,
+  step = step_with("unsupported-sql", "sqlQuery", list(query = "SELECT * FROM df")),
+  page = page_window()
+))
+assert_identical(unsupported_sql_preview$kind, "error", "the native R runtime accepted a SQL query step")
+assert_identical(
+  unsupported_sql_preview$code,
+  "unsupported_operation",
+  "the native R runtime did not reject SQL query as unsupported_operation"
+)
+unsupported_sql_closed <- dispatch("closeSession", list(sessionId = unsupported_sql_session))
+assert_identical(unsupported_sql_closed$kind, "closed", "the R SQL refusal session did not close")
+remove("unsupported_sql_frame", envir = source_environment)
 
 agent$dispose()
 cat(paste0(

@@ -24,6 +24,7 @@ import { FormulaFields } from "./FormulaFields";
 import { FillMissingFields } from "./FillMissingFields";
 import { JoinTablesFields } from "./JoinTablesFields";
 import { LookupColumnsFields } from "./LookupColumnsFields";
+import { SqlQueryFields } from "./SqlQueryFields";
 import { WindowFunctionFields } from "./WindowFunctionFields";
 import {
   aggregationOperations,
@@ -1114,6 +1115,15 @@ export function OperationFields({
         initial={initialStep?.kind === kind ? initialStep.params : undefined}
         sampleRows={sampleRows}
         onValidityChange={onValidityChange}
+      />
+    );
+  }
+  if (kind === "sqlQuery") {
+    return (
+      <SqlQueryFields
+        backend={metadata.backend}
+        columns={columns}
+        initial={initialStep?.kind === kind ? initialStep.params : undefined}
       />
     );
   }

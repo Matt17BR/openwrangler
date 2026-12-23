@@ -178,6 +178,7 @@ A `default` editor opens matching files unless a `workbench.editorAssociations` 
 | `convertTimezone`     | Convert timezone        | Numeric / datetime | `column`, `timezone`                                                                                      | `newColumn`                                     |
 | `windowFunction`      | Window function         | Aggregation        | `function`, `partitionBy`, `orderBy`, `newColumn`                                                         | `column`, `offset`, `window`                    |
 | `binColumn`           | Bin values              | Numeric / datetime | `column`, `method`, `newColumn`                                                                           | `binCount`, `quantile`, `thresholds`            |
+| `sqlQuery`            | SQL query               | Custom             | `query`                                                                                                   | None                                            |
 
 ## Runtime protocol v5
 

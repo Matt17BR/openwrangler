@@ -3177,6 +3177,49 @@ describe("App toolbar", () => {
       );
   });
 
+  it("opens the SQL scratchpad from the toolbar and previews validated read-only SQL", async () => {
+    const sqlMetadata: SessionMetadata = {
+      ...metadata,
+      backend: "duckdb",
+      capabilities: { ...metadata.capabilities, supportedOperations: ["sqlQuery"] }
+    };
+    render(<App />);
+    dispatchAppMessage({ kind: "sessionOpened", page, summaries: [], metadata: sqlMetadata });
+    await screen.findByRole("cell", { name: "Milan" });
+    fireEvent.click(screen.getByRole("button", { name: "SQL" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add cleaning step" });
+    expect(within(dialog).getByRole("heading", { name: "SQL query" })).toBeInTheDocument();
+    const query = within(dialog).getByRole("combobox", { name: "SQL query" });
+    expect(query).toHaveValue("SELECT * FROM df");
+
+    fireEvent.change(query, { target: { value: "SELECT * FROM df.c" } });
+    const completions = within(dialog).getByRole("listbox", { name: "SQL completions" });
+    expect(within(completions).getByRole("option", { name: /city/u })).toBeInTheDocument();
+    fireEvent.keyDown(query, { key: "Enter" });
+    expect(query).toHaveValue("SELECT * FROM df.city");
+
+    fireEvent.change(query, { target: { value: "PRAGMA show_tables" } });
+    expect(query).toHaveAttribute("aria-invalid", "true");
+    webviewPostMessage.mockClear();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview changes" }));
+    expect(
+      webviewPostMessage.mock.calls.some(
+        ([message]) => message?.kind === "runtimeRequest" && message.request?.kind === "previewStep"
+      )
+    ).toBe(false);
+
+    fireEvent.change(query, { target: { value: "SELECT city, sales FROM df WHERE sales > 10" } });
+    expect(query).toHaveAttribute("aria-invalid", "false");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Preview changes" }));
+    const previewRequest = webviewPostMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message?.kind === "runtimeRequest" && message.request?.kind === "previewStep")?.request;
+    expect(previewRequest).toMatchObject({
+      kind: "previewStep",
+      step: { kind: "sqlQuery", params: { query: "SELECT city, sales FROM df WHERE sales > 10" } }
+    });
+  });
+
   it("launches Append rows or Join tables when a supported file is dropped onto the grid", async () => {
     render(<App />);
     dispatchAppMessage({ kind: "sessionOpened", page, summaries: [], metadata });

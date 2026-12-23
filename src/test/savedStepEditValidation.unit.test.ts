@@ -233,7 +233,8 @@ const validSteps = {
     ],
     columns: [{ rightColumn: "region", newColumn: "region_name" }]
   }),
-  customCode: step("customCode", { code: "result = df" })
+  customCode: step("customCode", { code: "result = df" }),
+  sqlQuery: step("sqlQuery", { query: "SELECT * FROM df" })
 } satisfies StepByKind;
 
 function step<Kind extends OperationKind>(

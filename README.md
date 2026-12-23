@@ -49,6 +49,10 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
   live cut lines on its histogram.
 - **Inspect nested values:** open a tree drawer for Struct and List cells and click a field or item to start Extract
   Struct Fields or Explode List.
+- **Query with SQL:** open the **SQL** scratchpad in DuckDB or Polars sessions to write one read-only `SELECT` or
+  `WITH` statement over `df`, workspace files, or connection tables, use schema-aware `df.` column completion, preview
+  the result as a paginated grid and cleaning step, and keep native SQL generated code. SQL queries require Workspace
+  Trust, and `PRAGMA`, `COPY`, DDL, DML, and administrative statements are blocked.
 - **Calculate values:** write formulas or typed expressions with arithmetic, math and text functions, and multi-branch `CASE WHEN` logic in **Expression column**; rank with ties, scale and round one or more numeric columns, format dates, extract datetime parts, truncate timestamps, measure date differences, add intervals, and convert timezones; or calculate ordered partition-aware ranking, lag, lead, cumulative, rolling, change, and group-share values in **Window function**.
 - **Create labels and flags:** build Text or Boolean results with **Conditional column**.
 - **Reshape and summarize:** pivot between long and wide tables, or group rows and aggregate values.
@@ -107,15 +111,16 @@ updated plan.
 
 **Open Wrangler: Open Another File with This Plan** repeats the confirmed steps on another file with the same columns,
 in any order. If a column was renamed, Open Wrangler asks which column replaces it. The new tab stays a preview until
-you choose **Keep plan**, and neither file changes. Plans with Custom Code or an unfinished draft can't be copied.
+you choose **Keep plan**, and neither file changes. Plans with Custom Code, SQL queries, or an unfinished draft can't be
+copied.
 
-**Open Wrangler: Save Plan as Recipe** keeps a confirmed built-in file plan in this workspace's storage without its
-source path, import options, or data. **Open Wrangler: Apply Recipe** opens another file or previews the recipe on the
-active file through the same column matching flow, using the active or configured engine when every step supports it
-and offering a choice between compatible Python engines while keeping R libraries intact. **Open Wrangler: Rename
-Recipe** renames a saved recipe, and **Open Wrangler: Delete Recipe** removes one. Saving with an existing recipe name
-offers to update that recipe or choose another name. Up to 50 recipes and 256 KiB total are stored per workspace, and
-applying requires Workspace Trust.
+**Open Wrangler: Save Plan as Recipe** keeps a confirmed built-in file plan in workspace storage without its source
+path, import options, data, Custom Code, or SQL queries. **Open Wrangler: Apply Recipe** opens another file or previews
+the recipe on the active file through the same column matching flow, using the active or configured engine when every
+step supports it and offering a choice between compatible Python engines while keeping R libraries intact. **Open
+Wrangler: Rename Recipe** renames a saved recipe, and **Open Wrangler: Delete Recipe** removes one. Saving with an
+existing recipe name offers to update that recipe or choose another name. Up to 50 recipes and 256 KiB total are stored
+per workspace, and applying requires Workspace Trust.
 
 <a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, Edit and Delete controls, and Code Preview labeled Inspecting step 2 of 2" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/applied-step-inspection-detail.png" width="960"></a>
 
@@ -133,7 +138,7 @@ _A notebook output previews the dataframe inline and opens it in the full workbe
 
 Pandas and Polars dataframes support the same viewing and cleaning workflow as files, and the generated code uses the
 same library. The code defines a cleaning function: load the next input with the same engine and columns, then call
-`result = clean_data(next_frame)`. DuckDB plans with Custom Code also take the input's connection,
+`result = clean_data(next_frame)`. DuckDB plans with Custom Code or SQL query also take the input's connection,
 `clean_data(next_frame, connection=con)`, and their Custom Code must return a result derived from `df`.
 
 - **DuckDB relations** support native cleaning, generated code and export, except Custom Code. Opening one captures
