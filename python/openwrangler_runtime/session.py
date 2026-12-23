@@ -24,6 +24,7 @@ from .operation_catalog_generated import OPERATION_DEFINITIONS
 from .operations import OperationError, validate_step
 from .pivot_longer import PivotLongerContractError, checked_pivot_longer_row_count
 from .pivot_wider import PivotWiderContractError, checked_pivot_wider_column_count
+from .progress import check_request_cancelled
 from .protocol import MAX_COLUMN_LIMIT, PROTOCOL_VERSION
 from .response_framing import MAX_RESPONSE_FRAME_BYTES
 from .session_access import SessionRequestAdmission
@@ -317,6 +318,7 @@ class SessionManager:
         self._sessions_lock = threading.RLock()
         self._sessions_condition = threading.Condition(self._sessions_lock)
         self._opening_engines: dict[str, DataFrameEngine | None] = {}
+        self._request_engines: dict[str, DataFrameEngine] = {}
         self._closed = False
         self._shutdown_in_progress = False
         self._shutdown_complete = False
@@ -359,8 +361,37 @@ class SessionManager:
             yield
             return
         session = self._session(session_id)
-        with session.engine.request_scope(request_id):
+        with self._registered_request_scope(session.engine, request_id):
             yield
+
+    @contextmanager
+    def _registered_request_scope(self, engine: DataFrameEngine, request_id: str | None) -> Iterator[None]:
+        if request_id is None:
+            yield
+            return
+        with self._sessions_lock:
+            previous = self._request_engines.get(request_id)
+            self._request_engines[request_id] = engine
+        try:
+            with engine.request_scope(request_id):
+                yield
+        finally:
+            with self._sessions_lock:
+                if previous is None:
+                    if self._request_engines.get(request_id) is engine:
+                        self._request_engines.pop(request_id, None)
+                else:
+                    self._request_engines[request_id] = previous
+
+    def cancel_request(self, request_id: str) -> bool:
+        with self._sessions_lock:
+            engine = self._request_engines.get(request_id)
+        if engine is None or not engine.capabilities.supports_request_cancellation:
+            return False
+        try:
+            return engine.cancel_request(request_id)
+        except Exception:
+            return False
 
     def open_session(
         self,
@@ -397,10 +428,14 @@ class SessionManager:
                 if is_duckdb_table_source(source) and engine.name != "duckdb":
                     raise EngineError("DuckDB database tables require the DuckDB backend.")
                 engine.validate_runtime()
-                if source_kind not in engine.capabilities.source_kinds:
-                    raise EngineError(f"The {engine.name} backend does not support {source_kind or 'unknown'} sources.")
-                session_source = SessionSource.capture(session_id, source, engine)
-                frame = self._load_source(session_source.resolved_metadata, engine)
+                with self._registered_request_scope(engine, request_id):
+                    if source_kind not in engine.capabilities.source_kinds:
+                        raise EngineError(
+                            f"The {engine.name} backend does not support {source_kind or 'unknown'} sources."
+                        )
+                    session_source = SessionSource.capture(session_id, source, engine)
+                    engine.configure_source(session_source.resolved_metadata)
+                    frame = self._load_source(session_source.resolved_metadata, engine)
                 if source.get("kind") != "file":
                     if engine.name == "duckdb":
                         duckdb_connection = resolve_duckdb_connection(session_source.resolved_metadata)
@@ -432,6 +467,7 @@ class SessionManager:
                     engine = self.registry.create(source_session.backend)
                     self._attach_opening_engine(session_id, engine)
                     engine.validate_runtime()
+                    engine.configure_source(source_session.source.metadata)
                     session_source = source_session.source.clone_for(session_id)
                     frame = engine.clone_session_source(source_session.original)
                     cloned_row_id = engine.internal_row_id_column(frame)
@@ -499,8 +535,7 @@ class SessionManager:
                 ),
                 access=SessionRequestAdmission(),
             )
-            request_context = engine.request_scope(request_id) if request_id is not None else nullcontext()
-            with request_context:
+            with self._registered_request_scope(engine, request_id):
                 initial_page = self._page(session, 0, page_size, column_offset, column_limit)
             response = {
                 "kind": "sessionOpened",
@@ -508,6 +543,7 @@ class SessionManager:
                 "page": initial_page,
                 "summaries": [],
             }
+            check_request_cancelled()
             self._assert_source_unchanged(session)
             with self._sessions_condition:
                 if self._closed:
@@ -587,6 +623,7 @@ class SessionManager:
                         )
             # Source validation and request-scope cleanup must both succeed
             # before this view becomes the input to later page or edit requests.
+            check_request_cancelled()
             session.filtered = candidate.filtered
             session.filter_model = candidate.filter_model
             session.filtered_shape = candidate.filtered_shape
@@ -1341,8 +1378,12 @@ class SessionManager:
 
             if session.source.is_same_path(path):
                 raise EngineError("The host-owned export target cannot be the active source file.")
+            if session.source.contains_dataset_path(path):
+                raise EngineError("The export target cannot be inside the active dataset directory.")
             try:
                 target = ExportTarget.from_request(path, target_identity)
+                if session.source.contains_dataset_path(target.path):
+                    raise EngineError("The export target cannot be inside the active dataset directory.")
                 if session.source.matches_file_identity(target.device, target.inode):
                     raise ExportTargetError("The host-owned export target cannot be the active source file.")
                 with target.pinned_writer_path() as writer_path:

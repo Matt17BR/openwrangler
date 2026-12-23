@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import importlib
+import os
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .datasets import DatasetError, is_dataset_source, resolve_dataset
 from .engines import DataFrameEngine, EngineError
 from .protocol import ProtocolError, validate_duckdb_connection_source
 from .trusted_pickle_to_parquet import _confirmed_source_path_fingerprint
@@ -36,6 +38,13 @@ class _SourceFingerprint:
     changed_ns: int
 
 
+@dataclass(frozen=True, slots=True)
+class _DatasetFingerprint:
+    requested_base: str
+    resolved_base: str
+    signature: tuple[tuple[str, str, int, int, int, int, int], ...]
+
+
 @dataclass(slots=True)
 class SessionSource:
     """Own the exact source version bound to one live runtime session."""
@@ -43,6 +52,7 @@ class SessionSource:
     session_id: str
     metadata: dict[str, Any]
     _fingerprint: _SourceFingerprint | None
+    _dataset: _DatasetFingerprint | None = None
 
     @classmethod
     def capture(
@@ -54,10 +64,12 @@ class SessionSource:
         metadata = dict(source)
         if isinstance(metadata.get("duckdbConnection"), Mapping):
             metadata["duckdbConnection"] = dict(metadata["duckdbConnection"])
-        return cls(session_id, metadata, cls._capture_fingerprint(metadata, engine))
+        if is_dataset_source(metadata):
+            return cls(session_id, metadata, None, cls._capture_dataset(metadata))
+        return cls(session_id, metadata, cls._capture_fingerprint(metadata, engine), None)
 
     def clone_for(self, session_id: str) -> SessionSource:
-        return SessionSource(session_id, dict(self.metadata), self._fingerprint)
+        return SessionSource(session_id, dict(self.metadata), self._fingerprint, self._dataset)
 
     @property
     def kind(self) -> str:
@@ -68,9 +80,23 @@ class SessionSource:
         resolved = dict(self.metadata)
         if self._fingerprint is not None:
             resolved["path"] = self._fingerprint.resolved_path
+        elif self._dataset is not None:
+            resolved["path"] = self._dataset.resolved_base
         return resolved
 
     def validate(self, engine: DataFrameEngine) -> None:
+        expected = self._dataset
+        if expected is not None:
+            options = self.metadata.get("importOptions")
+            if not isinstance(options, Mapping):
+                raise self._changed_error()
+            try:
+                current = resolve_dataset(expected.requested_base, options, emit_progress=False)
+            except (DatasetError, OSError, ValueError) as error:
+                raise self._changed_error() from error
+            if str(current.base_path) != expected.resolved_base or current.signature != expected.signature:
+                raise self._changed_error()
+            return
         expected = self._fingerprint
         if expected is None:
             return
@@ -102,7 +128,21 @@ class SessionSource:
         source_path = self.metadata.get("path")
         return bool(source_path) and Path(path).absolute() == Path(str(source_path)).absolute()
 
+    def contains_dataset_path(self, path: str | os.PathLike[str]) -> bool:
+        expected = self._dataset
+        if expected is None:
+            return False
+        candidate = Path(path).expanduser().resolve(strict=False)
+        try:
+            candidate.relative_to(Path(expected.resolved_base))
+        except ValueError:
+            return False
+        return True
+
     def matches_file_identity(self, device: int, inode: int) -> bool:
+        expected = self._dataset
+        if expected is not None:
+            return any(entry[2] == device and entry[3] == inode for entry in expected.signature)
         fingerprint = self._fingerprint
         return fingerprint is not None and (device, inode) == (fingerprint.device, fingerprint.inode)
 
@@ -110,6 +150,23 @@ class SessionSource:
         label = self.metadata.get("label") or self.metadata.get("path") or "source file"
         return SourceChangedError(
             f"The source file for {label} changed or is no longer available. Reopen the file to refresh this session."
+        )
+
+    @classmethod
+    def _capture_dataset(cls, source: Mapping[str, Any]) -> _DatasetFingerprint:
+        path = source.get("path")
+        options = source.get("importOptions")
+        if not isinstance(path, str) or not path or not isinstance(options, Mapping):
+            raise EngineError("Dataset sources require a directory path and import options.")
+        try:
+            resolution = resolve_dataset(path, options, emit_progress=False)
+        except (DatasetError, OSError, ValueError) as error:
+            label = source.get("label") or path
+            raise EngineError(f"Could not read {label}: {error}") from error
+        return _DatasetFingerprint(
+            requested_base=str(Path(path).expanduser().absolute()),
+            resolved_base=str(resolution.base_path),
+            signature=resolution.signature,
         )
 
     @classmethod

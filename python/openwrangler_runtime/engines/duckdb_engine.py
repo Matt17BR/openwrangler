@@ -20,6 +20,7 @@ from ..custom_code_output import append_custom_code_output, capture_custom_code_
 from ..custom_code_scope import (
     execute_custom_code,
 )
+from ..datasets import DatasetError, hive_partition_names, is_dataset_source, resolve_dataset, resolve_dataset_options
 from ..duckdb_tables import (
     MAX_DATABASE_NAME_CHARACTERS,
     MAX_DATABASE_TABLES,
@@ -61,6 +62,7 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
+from ..progress import active_request_id, check_request_cancelled, report_progress
 from ..trusted_pickle_to_parquet import SourceFingerprint, _confirmed_source_path_fingerprint
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
@@ -460,12 +462,15 @@ class DuckDBEngine(DataFrameEngine):
         lazy_file_extensions=frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson"}),
         export_formats=frozenset({"csv", "parquet", "jsonl", "xlsx", "feather"}),
         supports_shutdown_interrupt=True,
-        supports_request_cancellation=False,
+        supports_request_cancellation=True,
         supports_find=True,
     )
 
     def __init__(self) -> None:
         self._active_connections: set[Any] = set()
+        self._request_connections: dict[str, set[Any]] = {}
+        self._dataset_memory_limit_mb: int | None = None
+        self._dataset_spill_directory: TemporaryDirectory[str] | None = None
         self._lifecycle_lock = RLock()
         self._closed = False
         self._empty_source_frame: DuckDBSqlPlan | None = None
@@ -547,6 +552,36 @@ class DuckDBEngine(DataFrameEngine):
                 # Interrupt is best-effort. The correlated request remains the
                 # authority for whether work completed or was cancelled.
                 continue
+
+    def cancel_request(self, request_id: str) -> bool:
+        accepted = super().cancel_request(request_id)
+        with self._lifecycle_lock:
+            connections = list(self._request_connections.get(request_id, ()))
+        for connection in connections:
+            accepted = True
+            try:
+                connection.interrupt()
+            except Exception:
+                continue
+        return accepted
+
+    def configure_source(self, source: Mapping[str, Any]) -> None:
+        super().configure_source(source)
+        if not is_dataset_source(source):
+            return
+        options = source.get("importOptions")
+        if not isinstance(options, Mapping):
+            return
+        try:
+            resolved = resolve_dataset_options(options)
+        except DatasetError as error:
+            raise EngineError(str(error)) from error
+        with self._lifecycle_lock:
+            if self._closed:
+                raise EngineError("The DuckDB engine is closed.")
+            self._dataset_memory_limit_mb = resolved.memory_limit_mb
+            if self._dataset_spill_directory is None:
+                self._dataset_spill_directory = TemporaryDirectory(prefix="open-wrangler-duckdb-spill-")
 
     def capture_notebook_source(self, frame: Any, connection: Any, *, row_id_token: str) -> DuckDBNotebookPlan:
         source = self.normalize_notebook_relation(frame)
@@ -634,6 +669,7 @@ class DuckDBEngine(DataFrameEngine):
                 if self._closed:
                     return
                 self._closed = True
+                spill_directory, self._dataset_spill_directory = self._dataset_spill_directory, None
                 self._empty_source_frame = None
                 owners = list(self._notebook_relation_owners)
                 self._notebook_relation_owners.clear()
@@ -657,6 +693,8 @@ class DuckDBEngine(DataFrameEngine):
             checkpoint.close()
         if lookup_copies is not None:
             lookup_copies.cleanup()
+        if spill_directory is not None:
+            spill_directory.cleanup()
 
     def _lookup_source(self, path: str, file_format: str, names: tuple[str, ...]) -> str:
         """Copy a lookup file's needed columns once, so every later read of the step sees the same rows."""
@@ -940,6 +978,8 @@ class DuckDBEngine(DataFrameEngine):
 
     def read_file(self, path: str, options: Mapping[str, Any] | None = None) -> Any:
         options = options or {}
+        if "glob" in options:
+            return self._read_dataset(path, options)
         if "duckdbSchema" in options or "duckdbTable" in options:
             return self._read_database_table(path, options)
         self._assert_cleaning_supported()
@@ -1019,6 +1059,60 @@ class DuckDBEngine(DataFrameEngine):
             raise
         except Exception as error:
             raise EngineError(f"DuckDB could not open {path}: {error}") from error
+
+    def _read_dataset(self, path: str, options: Mapping[str, Any]) -> Any:
+        try:
+            resolution = resolve_dataset(path, options)
+        except DatasetError as error:
+            raise EngineError(str(error)) from error
+        self._assert_cleaning_supported()
+        if self._dataset_memory_limit_mb is None:
+            self.configure_source({"kind": "file", "path": path, "importOptions": options})
+        files = list(resolution.files)
+        format_name = resolution.format
+        report_progress(
+            "scan",
+            f"Opening {len(files)} {format_name.upper()} dataset files with DuckDB",
+            completed=0,
+            total=len(files),
+        )
+        try:
+            with self._tracked_connection() as connection:
+                if format_name == "parquet":
+                    partition_columns = (
+                        hive_partition_names(resolution.relative_paths) if resolution.hive_partitioning else ()
+                    )
+
+                    def read_dataset_parquet() -> Any:
+                        relation = connection.read_parquet(files, hive_partitioning=resolution.hive_partitioning)
+                        existing = [str(name) for name in relation.columns]
+                        if partition_columns and all(name in existing for name in partition_columns):
+                            ordered = [name for name in existing if name not in partition_columns]
+                            ordered.extend(partition_columns)
+                            if ordered != existing:
+                                selected = ", ".join(_quote_ident(name) for name in ordered)
+                                relation = connection.sql(
+                                    f"SELECT {selected} FROM ({relation.sql_query()}) AS open_wrangler_dataset"
+                                )
+                        return relation
+
+                    frame = _snapshot_relation_factory(read_dataset_parquet)
+                else:
+                    delimiter = "\t" if format_name == "tsv" else ","
+                    frame = _snapshot_relation_factory(
+                        lambda: connection.read_csv(files, delimiter=delimiter, quotechar='"', header=True)
+                    )
+        except EngineError:
+            raise
+        except Exception as error:
+            raise EngineError(f"DuckDB could not open the dataset {path}: {error}") from error
+        report_progress(
+            "scan",
+            f"Opened {len(files)} {format_name.upper()} dataset files with DuckDB",
+            completed=len(files),
+            total=len(files),
+        )
+        return frame
 
     def shape(self, frame: Any) -> SessionDataShape:
         row_count = int(self._terminal_scalar(_unordered_rows(frame), "SELECT system.main.count(*) FROM ow") or 0)
@@ -2365,12 +2459,14 @@ class DuckDBEngine(DataFrameEngine):
             assemble_python_script,
             default_runnable_csv_options,
             python_literal,
+            runnable_dataset_options,
             runnable_source_format,
             runnable_source_options,
             validate_runnable_script_source,
         )
 
         validate_runnable_script_source(source)
+        dataset_options = runnable_dataset_options(source)
         del row_axis_policy
         plan = list(steps)
         from ..append_file import validate_runnable_append_steps
@@ -2404,7 +2500,77 @@ class DuckDBEngine(DataFrameEngine):
         }
 
         top_level: list[str] = []
-        if format_name in {"csv", "tsv"}:
+        memory_limit_line = ""
+        if dataset_options is not None:
+            dataset_glob = str(dataset_options["glob"])
+            hive = bool(dataset_options["hivePartitioning"])
+            if format_name == "parquet":
+                read_dataset = (
+                    "    relation = connection.read_parquet(files, hive_partitioning=" + python_literal(hive) + ")\n"
+                    "    names = list(relation.columns)\n"
+                    "    if partition_columns and all(name in names for name in partition_columns):\n"
+                    "        ordered = [name for name in names if name not in partition_columns]\n"
+                    "        ordered.extend(name for name in partition_columns if name in names)\n"
+                    "        if ordered != names:\n"
+                    "            quoted = \", \".join('\"' + name.replace('\"', '\"\"') + '\"' for name in ordered)\n"
+                    "            relation = connection.sql(\n"
+                    '                f"SELECT {quoted} FROM ({relation.sql_query()}) AS dataset"\n'
+                    "            )\n"
+                    "    return relation"
+                )
+                format_label_text = "Parquet dataset"
+            else:
+                delimiter = source_options.get("delimiter")
+                if not isinstance(delimiter, str) or not delimiter:
+                    delimiter = "\t" if format_name == "tsv" else ","
+                quote_char = source_options.get("quoteChar")
+                if not isinstance(quote_char, str) or not quote_char:
+                    quote_char = '"'
+                header = "False" if source_options.get("hasHeader") is False else "True"
+                read_dataset = (
+                    "    return connection.read_csv(files, delimiter="
+                    + python_literal(delimiter)
+                    + ", quotechar="
+                    + python_literal(quote_char)
+                    + ", header="
+                    + header
+                    + ")"
+                )
+                format_label_text = "CSV dataset" if format_name == "csv" else "TSV dataset"
+            top_level.append(
+                f'''def dataset_files(path, pattern):
+    """Return sorted regular files inside one dataset directory matching a relative glob."""
+    if not path.is_dir():
+        raise ValueError(f"Expected a dataset directory: {{path}}")
+    base = path.resolve()
+    matched = []
+    for item in base.glob(pattern):
+        resolved = item.resolve()
+        if item.is_file() and resolved.is_relative_to(base):
+            relative = resolved.relative_to(base).as_posix()
+            matched.append((relative, str(resolved)))
+    if not matched:
+        raise ValueError("No files match the dataset glob.")
+    return [path for _, path in sorted(matched)], [relative for relative, _ in sorted(matched)]
+
+
+def read_input(connection, path):
+    """Read the {format_label_text} directory through DuckDB with the session options."""
+    files, relative_paths = dataset_files(path, {python_literal(dataset_glob)})
+    partition_columns = []
+    for relative in relative_paths:
+        for segment in relative.split("/")[:-1]:
+            if "=" in segment:
+                key = segment.split("=", 1)[0]
+                if key and key not in partition_columns:
+                    partition_columns.append(key)
+{read_dataset}'''
+            )
+            memory_limit_line = (
+                f'        connection.execute("SET memory_limit = '
+                f'{python_literal(str(int(dataset_options["memoryLimitMb"])) + "MB")}")\n'
+            )
+        if dataset_options is None and format_name in {"csv", "tsv"}:
             suffix = f".{format_name}"
             delimiter = source_options.get("delimiter")
             if not isinstance(delimiter, str) or not delimiter:
@@ -2423,7 +2589,7 @@ class DuckDBEngine(DataFrameEngine):
         raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
     return connection.read_csv(str(path), {", ".join(read_args)})'''
             )
-        elif format_name == "parquet":
+        elif dataset_options is None and format_name == "parquet":
             if has_interval:
                 top_level.append(
                     '''def read_input(connection, path):
@@ -2442,7 +2608,7 @@ class DuckDBEngine(DataFrameEngine):
         raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
     return connection.read_parquet(str(path))'''
                 )
-        elif format_name == "jsonl":
+        elif dataset_options is None and format_name == "jsonl":
             top_level.append(
                 '''def read_input(connection, path):
     """Read the JSON Lines input through DuckDB."""
@@ -2450,7 +2616,7 @@ class DuckDBEngine(DataFrameEngine):
         raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
     return connection.read_json(str(path), format="newline_delimited")'''
             )
-        else:
+        elif dataset_options is None:
             raise EngineError("DuckDB runnable scripts do not support Excel input.")
 
         quote_and_path_helpers = '''def quote_identifier(name):
@@ -2620,7 +2786,7 @@ def literal_file_path(path):
     """Read the input file, run clean_data, and write the result."""
 {connect_line}
         connection.execute("SET TimeZone = 'UTC'")
-{clean_lines}
+{memory_limit_line}{clean_lines}
         suffix = output_path.suffix.lower()
         if suffix == ".csv":
 {csv_branch}
@@ -2696,30 +2862,60 @@ def literal_file_path(path):
                     raise EngineError(f"DuckDB CSV export {field} must encode as exactly one UTF-8 byte.")
         return normalized
 
+    def _configure_connection(self, connection: Any) -> None:
+        with self._lifecycle_lock:
+            memory_limit_mb = self._dataset_memory_limit_mb
+            spill_directory = self._dataset_spill_directory
+        if memory_limit_mb is not None:
+            connection.execute(f"SET memory_limit = {_sql_literal(f'{memory_limit_mb}MB')}")
+        if spill_directory is not None:
+            connection.execute(f"SET temp_directory = {_sql_literal(spill_directory.name)}")
+
+    def _register_connection(self, connection: Any, request_id: str | None) -> None:
+        with self._lifecycle_lock:
+            self._active_connections.add(connection)
+            if request_id is not None:
+                self._request_connections.setdefault(request_id, set()).add(connection)
+
+    def _unregister_connection(self, connection: Any, request_id: str | None) -> None:
+        with self._lifecycle_lock:
+            self._active_connections.discard(connection)
+            if request_id is not None:
+                connections = self._request_connections.get(request_id)
+                if connections is not None:
+                    connections.discard(connection)
+                    if not connections:
+                        self._request_connections.pop(request_id, None)
+
     @contextmanager
     def _tracked_connection(self) -> Iterator[Any]:
+        request_id = active_request_id()
         if self._database_connection is not None:
             with self._database_query_lock:
                 with self._lifecycle_lock:
                     if self._closed:
                         raise EngineError("The DuckDB engine is closed.")
                     connection = self._database_connection
-                    self._active_connections.add(connection)
+                self._register_connection(connection, request_id)
                 try:
                     yield connection
                 finally:
-                    with self._lifecycle_lock:
-                        self._active_connections.discard(connection)
+                    self._unregister_connection(connection, request_id)
             return
         with self._lifecycle_lock:
             if self._closed:
                 raise EngineError("The DuckDB engine is closed.")
         connection = _connect()
+        try:
+            self._configure_connection(connection)
+        except Exception as error:
+            connection.close()
+            raise EngineError(f"DuckDB could not configure the connection: {error}") from error
         with self._lifecycle_lock:
             if self._closed:
                 connection.close()
                 raise EngineError("The DuckDB engine is closed.")
-            self._active_connections.add(connection)
+        self._register_connection(connection, request_id)
         failed = False
         try:
             yield connection
@@ -2727,8 +2923,7 @@ def literal_file_path(path):
             failed = True
             raise
         finally:
-            with self._lifecycle_lock:
-                self._active_connections.discard(connection)
+            self._unregister_connection(connection, request_id)
             try:
                 connection.close()
             except Exception:
@@ -2784,13 +2979,25 @@ def literal_file_path(path):
         except Exception as error:
             raise EngineError(f"DuckDB query failed: {error}") from error
 
+    def _report_query_progress(self, message: str, *, completed: int | None = None) -> None:
+        if is_dataset_source(self.configured_source):
+            report_progress("execute", message, completed=completed)
+
     def _terminal_rows(self, frame: Any, query: str) -> list[tuple[Any, ...]]:
+        check_request_cancelled()
+        self._report_query_progress("Executing DuckDB query")
         with self._terminal_connection(frame) as (connection, source_sql):
-            return _execute_rows(connection, source_sql, query)
+            rows = _execute_rows(connection, source_sql, query)
+        self._report_query_progress(f"DuckDB returned {len(rows)} rows", completed=len(rows))
+        return rows
 
     def _terminal_scalar(self, frame: Any, query: str) -> Any:
+        check_request_cancelled()
+        self._report_query_progress("Executing DuckDB query")
         with self._terminal_connection(frame) as (connection, source_sql):
-            return _execute_scalar(connection, source_sql, query)
+            result = _execute_scalar(connection, source_sql, query)
+        self._report_query_progress("DuckDB query completed")
+        return result
 
     def _capture_custom_result(self, frame: Any, code: str) -> DuckDBSqlPlan:
         import duckdb

@@ -5,6 +5,8 @@ import { operationByKind } from "../shared/operations";
 import { byExampleStepSummaryTokens } from "../shared/byExampleSummary";
 import { sessionOpenProgressHeading } from "./appState";
 import { draftDiffLabels, fillMissingResultLabel } from "./draftResultPresentation";
+import { requestProgressDetail, type RequestProgressNotice } from "../shared/requestProgress";
+import type { EngineAdvisorNotice, EngineAdvisorTarget } from "../shared/engineAdvisor";
 
 export function CopiedPlanBanner({
   sourceLabel,
@@ -308,5 +310,52 @@ export function SessionActivityOverlay({
         Cancel
       </button>
     </div>
+  );
+}
+
+export function RequestProgressBanner({
+  progress,
+  onCancel
+}: {
+  progress: RequestProgressNotice;
+  onCancel: () => void;
+}) {
+  const detail = requestProgressDetail(progress);
+  return (
+    <div className="requestProgressBanner" role="status" aria-live="polite" aria-atomic="true">
+      <span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />
+      <span>{progress.message}</span>
+      {detail && <span className="requestProgressDetail">{detail}</span>}
+      <button type="button" className="secondaryButton" onClick={onCancel}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+const ADVISOR_ENGINE_LABELS: Record<EngineAdvisorTarget, string> = { polars: "Polars", duckdb: "DuckDB" };
+
+export function EngineAdvisorBanner({
+  advisor,
+  onSwitch,
+  onDismiss
+}: {
+  advisor: EngineAdvisorNotice;
+  onSwitch: (engine: EngineAdvisorTarget) => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <section className="engineAdvisorBanner" aria-label="Engine recommendation">
+      <span className="codicon codicon-lightbulb" aria-hidden="true" />
+      <span>{advisor.reason}</span>
+      {advisor.engines.map((engine) => (
+        <button key={engine} type="button" className="secondaryButton" onClick={() => onSwitch(engine)}>
+          Switch to {ADVISOR_ENGINE_LABELS[engine]}
+        </button>
+      ))}
+      <button type="button" className="secondaryButton" aria-label="Dismiss engine recommendation" onClick={onDismiss}>
+        Dismiss
+      </button>
+    </section>
   );
 }

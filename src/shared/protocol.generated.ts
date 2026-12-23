@@ -602,6 +602,7 @@ export type OpenWranglerResponse =
   | DataExportedResponse
   | RunnableScriptResponse
   | SessionClosedResponse
+  | ProgressResponse
   | CancelledResponse
   | ErrorResponse;
 /**
@@ -822,6 +823,22 @@ export interface SessionSource {
      * Exact base-table name in duckdbSchema. Views are not supported.
      */
     duckdbTable?: string;
+    /**
+     * Relative portable glob pattern selecting dataset files under path, such as recursive Parquet files or Hive-partitioned Parquet paths.
+     */
+    glob?: string;
+    /**
+     * Read key=value path segments as Hive partition columns for Parquet datasets. Defaults to true.
+     */
+    hivePartitioning?: boolean;
+    /**
+     * Request streaming dataset execution in lazy engines. Defaults to true.
+     */
+    streaming?: boolean;
+    /**
+     * Explicit memory cap for dataset execution. DuckDB spills to a temporary directory when needed.
+     */
+    memoryLimitMb?: number;
   };
 }
 export interface SessionCloneSource {
@@ -2247,6 +2264,13 @@ export interface SessionClosedResponse {
   kind: "sessionClosed";
   sessionId: string;
 }
+export interface ProgressResponse {
+  kind: "progress";
+  stage: string;
+  message: string;
+  completed?: number;
+  total?: number;
+}
 export interface CancelledResponse {
   kind: "cancelled";
   targetRequestId: string;
@@ -2955,6 +2979,11 @@ export const openWranglerResponseShapes = Object.freeze([
     kind: "sessionClosed",
     required: Object.freeze(["kind", "sessionId"]),
     optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "progress",
+    required: Object.freeze(["kind", "stage", "message"]),
+    optional: Object.freeze(["completed", "total"])
   }),
   Object.freeze({
     kind: "cancelled",

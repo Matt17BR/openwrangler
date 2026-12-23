@@ -4,6 +4,7 @@ import type {
   ErrorResponse,
   OpenWranglerRequest,
   OpenWranglerResponse,
+  ProgressResponse,
   RuntimeRequestEnvelope,
   RuntimeResponseEnvelope
 } from "../shared/protocol";
@@ -32,6 +33,7 @@ interface PendingRequest<Runtime extends PythonRuntimeTransportSlot> extends Pyt
   cancellationRequestId?: string;
   cancellationRequested: boolean;
   dispatched: boolean;
+  onProgress?: (progress: ProgressResponse) => void;
 }
 
 export interface PythonRuntimeTransportHooks<Runtime extends PythonRuntimeTransportSlot> {
@@ -131,7 +133,8 @@ export class PythonRuntimeTransport<Runtime extends PythonRuntimeTransportSlot> 
         runtime,
         request,
         cancellationRequested: false,
-        dispatched: false
+        dispatched: false,
+        ...(options.onProgress ? { onProgress: options.onProgress } : {})
       };
       this.pending.set(requestId, pending);
       runtime.pendingIds.add(requestId);
@@ -210,6 +213,17 @@ export class PythonRuntimeTransport<Runtime extends PythonRuntimeTransportSlot> 
       this.hooks.reportDiagnostic(
         `Ignored a response from Python scope ${runtime.key} for a request owned by ${owner.runtime.key}.`
       );
+      return;
+    }
+    if (envelope.response.kind === "progress") {
+      if (!owner) return;
+      try {
+        owner.onProgress?.(envelope.response);
+      } catch (error) {
+        this.hooks.reportDiagnostic(
+          `Open Wrangler could not surface request progress: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
       return;
     }
     const pending = this.takePending(envelope.requestId);

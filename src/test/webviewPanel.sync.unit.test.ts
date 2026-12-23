@@ -2266,7 +2266,12 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
     });
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "getSummary", viewRequestId: "selected-summary" }),
-      { priority: "interactive", viewContextId: "priority-view" }
+      expect.objectContaining({
+        priority: "interactive",
+        viewContextId: "priority-view",
+        onProgress: expect.any(Function),
+        cancellation: expect.objectContaining({ isCancellationRequested: false })
+      })
     );
 
     request.mockClear();
@@ -2859,7 +2864,10 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
         columnOffset: 0,
         columnLimit: 16
       },
-      undefined
+      expect.objectContaining({
+        onProgress: expect.any(Function),
+        cancellation: expect.objectContaining({ isCancellationRequested: false })
+      })
     );
     expect(bridge.clearStepInspection).toHaveBeenCalledOnce();
     expect(bridge.clearStepInspection).toHaveBeenCalledWith("session");

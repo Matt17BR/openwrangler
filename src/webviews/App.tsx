@@ -95,6 +95,9 @@ import { useProgressiveProfilingLifecycle } from "./progressiveProfilingLifecycl
 import { useRendererPresentationLifecycle } from "./rendererPresentationLifecycle";
 import { useSessionModeChangeLifecycle } from "./sessionModeChangeLifecycle";
 import { useAppHostMessageHandler } from "./useAppHostMessageHandler";
+import { EngineAdvisorBanner, RequestProgressBanner } from "./AppBanners";
+import type { RequestProgressNotice } from "../shared/requestProgress";
+import type { EngineAdvisorNotice } from "../shared/engineAdvisor";
 
 const webviewConfig = readWebviewConfig();
 const pageSize = webviewConfig.fetchBlockSize;
@@ -132,6 +135,8 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [projectionLoading, setProjectionLoading] = useState(false);
   const [mutationPending, setMutationPending] = useState(false);
+  const [requestProgress, setRequestProgress] = useState<RequestProgressNotice | undefined>();
+  const [engineAdvisor, setEngineAdvisor] = useState<EngineAdvisorNotice | undefined>();
   const [queuedStepSelection, setQueuedStepSelection] = useState<QueuedStepSelection | undefined>();
   const [queuedOperationIntent, setQueuedOperationIntent] = useState<QueuedOperationIntent | undefined>();
   const [runtimeDependencyInstallPending, setRuntimeDependencyInstallPending] = useState(false);
@@ -1012,6 +1017,8 @@ export function App() {
     setMutationPending,
     setPageRequestLifecycle,
     setProjectionLoading,
+    setRequestProgress,
+    setEngineAdvisor,
     setQueuedOperationIntent,
     setQueuedStepSelection,
     setRemainingMissingCells,
@@ -1658,6 +1665,22 @@ export function App() {
           />
         )}
 
+        {metadata && requestProgress && (
+          <RequestProgressBanner
+            progress={requestProgress}
+            onCancel={() => vscode.postMessage({ kind: "cancelActiveRequest" })}
+          />
+        )}
+        {metadata && engineAdvisor && engineAdvisor.sessionId === metadata.sessionId && (
+          <EngineAdvisorBanner
+            advisor={engineAdvisor}
+            onSwitch={(engine) => {
+              setEngineAdvisor(undefined);
+              vscode.postMessage({ kind: "applyEngineAdvisor", engine });
+            }}
+            onDismiss={() => setEngineAdvisor(undefined)}
+          />
+        )}
         {metadata && inspectionMode && (
           <StepInspectionPanel
             key={JSON.stringify([metadata.sessionId, stepInspectionTarget?.stepId])}

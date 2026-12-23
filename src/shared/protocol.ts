@@ -27,6 +27,10 @@ export function isDuckDBTableSource(source: SessionSource): boolean {
   );
 }
 
+export function isFileDatasetSource(source: SessionSource): boolean {
+  return source.kind === "file" && source.importOptions?.glob !== undefined;
+}
+
 export function sourceDisplayLabel(source: SessionSource): string {
   if (!isDuckDBTableSource(source)) return source.label;
   return `${JSON.stringify(source.importOptions?.duckdbSchema)}.${JSON.stringify(source.importOptions?.duckdbTable)} (${source.label})`;

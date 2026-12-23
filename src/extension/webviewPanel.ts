@@ -1,4 +1,5 @@
 import * as path from "path";
+import { statSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
 import type {
@@ -26,6 +27,7 @@ import {
 import { canRequestLiveSessionMode, sessionModeAction } from "../shared/sessionMode";
 import { encodeGridViewState, type GridViewState } from "../shared/viewState";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
+import type { ProgressResponse } from "../shared/protocol";
 import { stepReplaysOnEngine, type FileEngine } from "../shared/operations";
 import type { RecipePlan } from "../shared/recipes";
 import type {
@@ -58,6 +60,9 @@ import {
   chooseEngineSwitchPlan,
   confirmCustomCodeRerun,
   correlateViewError,
+  engineAdvisorTargetsFor,
+  DEFAULT_ENGINE_ADVISOR_MIN_FILE_MB,
+  DEFAULT_ENGINE_ADVISOR_THRESHOLD_MS,
   engineSwitchDescription,
   fetchGridBlockSize,
   fileEngine,
@@ -141,6 +146,8 @@ export class OpenWranglerPanel {
   private unpublishedAuthoritativeSnapshot = false;
   private openAttemptGeneration = 0;
   private activeSessionOpenProgressGeneration: number | undefined;
+  private activeProgressRequest: { token: symbol; cancel: () => void; published: boolean } | undefined;
+  private engineAdvisorOfferedSession: string | undefined;
   private sessionOpenProgress:
     | {
         generation: number;
@@ -547,6 +554,7 @@ export class OpenWranglerPanel {
       this.initialMode ??
       getSetting<"editing" | "viewing">(isFile ? "fileStartMode" : "notebookStartMode", isFile ? "editing" : "viewing");
     const generation = ++this.openAttemptGeneration;
+    this.engineAdvisorOfferedSession = undefined;
     const reportsNotebookOpenProgress = this.source.kind === "notebookVariable";
     if (reportsNotebookOpenProgress) this.activeSessionOpenProgressGeneration = generation;
     const cancellation = new vscode.CancellationTokenSource();
@@ -875,6 +883,27 @@ export class OpenWranglerPanel {
       return;
     }
 
+    if (decoded.kind === "applyEngineAdvisor") {
+      const metadata = this.snapshot?.metadata;
+      if (
+        this.disposed ||
+        !metadata ||
+        metadata.backend !== "pandas" ||
+        metadata.sessionId !== this.sessionId ||
+        this.changingImportOptions ||
+        !automaticBackends(this.source).includes(decoded.engine)
+      ) {
+        return;
+      }
+      await this.enqueueBackendChange(undefined, { backend: decoded.engine });
+      return;
+    }
+
+    if (decoded.kind === "cancelActiveRequest") {
+      this.activeProgressRequest?.cancel();
+      return;
+    }
+
     if (decoded.kind === "installRuntimeDependencies") {
       await this.installRuntimeDependencies();
       return;
@@ -1085,12 +1114,14 @@ export class OpenWranglerPanel {
     return task;
   }
 
-  private enqueueBackendChange(retry?: FailedBackendChange): Promise<void> {
+  private enqueueBackendChange(retry?: FailedBackendChange, preferredEngine?: FileEngine): Promise<void> {
     const generation = retry?.generation ?? ++this.openAttemptGeneration;
     if (!retry) this.failedBackendChange = undefined;
     this.sessionOpenCancellation?.cancel();
     this.importChangeCancellation?.cancel();
-    const task = this.importChangeTail.catch(() => undefined).then(() => this.changeBackend(generation, retry));
+    const task = this.importChangeTail
+      .catch(() => undefined)
+      .then(() => this.changeBackend(generation, retry, preferredEngine));
     this.importChangeTail = task.catch(() => undefined);
     this.currentImportChangeTask = task;
     void task.then(
@@ -1349,7 +1380,11 @@ export class OpenWranglerPanel {
     );
   }
 
-  private async changeBackend(generation: number, retry?: FailedBackendChange): Promise<void> {
+  private async changeBackend(
+    generation: number,
+    retry?: FailedBackendChange,
+    preferredEngine?: FileEngine
+  ): Promise<void> {
     if (
       this.disposed ||
       generation !== this.openAttemptGeneration ||
@@ -1397,8 +1432,11 @@ export class OpenWranglerPanel {
         engines.push(...rLibraries.map((rLibrary) => ({ backend: "r" as const, rLibrary })));
       }
       const switches = engines.map((engine) => this.engineSwitch(metadata, from, engine));
+      const preferred = preferredEngine && switches.find((candidate) => sameEngine(candidate.engine, preferredEngine));
+      if (preferredEngine && !preferred) return;
       const picked =
         retry?.engine ??
+        preferred?.engine ??
         (await vscode.window.showQuickPick(
           switches.map((candidate) => ({
             label: engineLabel(candidate.engine.backend, candidate.engine.rLibrary),
@@ -1460,7 +1498,9 @@ export class OpenWranglerPanel {
         response.kind === "error" && response.code === "missing_dependencies" ? attempt : undefined;
       if (response.kind === "sessionOpened") {
         this.backendPreference = attempt.engine.backend;
+        this.engineAdvisorOfferedSession = undefined;
         await this.adoptReconfiguredSession(response);
+        await this.postRendererMessage({ kind: "engineAdvisor", advisor: null });
       } else {
         await this.postUnpublishedAuthoritativeSnapshot();
       }
@@ -1787,10 +1827,48 @@ export class OpenWranglerPanel {
     const rendererGeneration = this.rendererSync.rendererGeneration;
     const pendingAtStart = this.currentRuntimeReplacement();
     if (pendingAtStart && isRecoveryForegroundRequest(request, requestOptions)) pendingAtStart.offer = undefined;
+    const startedAt = Date.now();
+    const progressToken = Symbol("requestProgress");
+    const datasetSource = this.source.kind === "file" && this.source.importOptions?.glob !== undefined;
+    const cancellableKind =
+      request.kind === "openSession"
+        ? datasetSource
+        : request.kind === "getPage" ||
+          request.kind === "getSummary" ||
+          request.kind === "getDatasetStats" ||
+          request.kind === "getColumnValues" ||
+          request.kind === "findCells" ||
+          request.kind === "inspectStep";
+    const reportsProgress = cancellableKind && requestOptions?.ephemeralPage !== true;
+    const ownCancellation =
+      reportsProgress && requestOptions?.cancellation === undefined && request.kind !== "openSession"
+        ? new vscode.CancellationTokenSource()
+        : undefined;
+    if (reportsProgress) {
+      if (this.activeProgressRequest?.published) {
+        void this.postRendererMessage({ kind: "requestProgress", progress: null });
+      }
+      this.activeProgressRequest = {
+        token: progressToken,
+        published: false,
+        cancel: () => {
+          if (ownCancellation) ownCancellation.cancel();
+          else if (request.kind === "openSession") this.sessionOpenCancellation?.cancel();
+        }
+      };
+    }
     try {
-      const bridgeOptions: BridgeRequestOptions | undefined = viewContextId
-        ? { ...requestOptions, viewContextId }
-        : requestOptions;
+      const bridgeOptions: BridgeRequestOptions | undefined =
+        requestOptions !== undefined || viewContextId !== undefined || reportsProgress || ownCancellation !== undefined
+          ? {
+              ...requestOptions,
+              ...(viewContextId ? { viewContextId } : {}),
+              ...(reportsProgress
+                ? { onProgress: (progress: ProgressResponse) => this.publishRequestProgress(progressToken, progress) }
+                : {}),
+              ...(ownCancellation ? { cancellation: ownCancellation.token } : {})
+            }
+          : undefined;
       const response = correlateViewError(request, await this.bridge.request(request, bridgeOptions));
       if (request.kind === "applyDraft" && response.kind === "error") {
         try {
@@ -1983,6 +2061,7 @@ export class OpenWranglerPanel {
         await this.postImportResponse(response);
         return;
       }
+      this.considerEngineAdvisor(request, response, startedAt);
       const published = await this.postRuntimeResponse(request, response);
       if (
         published &&
@@ -2029,7 +2108,94 @@ export class OpenWranglerPanel {
       if (request.kind === "openSession" && this.rendererSync.rendererReady) {
         this.scheduleRendererSynchronization(false);
       }
+    } finally {
+      if (reportsProgress && this.activeProgressRequest?.token === progressToken) {
+        const published = this.activeProgressRequest.published;
+        this.activeProgressRequest = undefined;
+        if (published && !this.disposed) {
+          void this.postRendererMessage({ kind: "requestProgress", progress: null });
+        }
+      }
+      ownCancellation?.dispose();
     }
+  }
+
+  private publishRequestProgress(token: symbol, progress: ProgressResponse): void {
+    if (this.disposed || this.activeProgressRequest?.token !== token) return;
+    this.activeProgressRequest.published = true;
+    void this.postRendererMessage({
+      kind: "requestProgress",
+      progress: {
+        stage: progress.stage,
+        message: progress.message,
+        ...(progress.completed === undefined ? {} : { completed: progress.completed }),
+        ...(progress.total === undefined ? {} : { total: progress.total })
+      }
+    });
+  }
+
+  private considerEngineAdvisor(request: OpenWranglerRequest, response: OpenWranglerResponse, startedAt: number): void {
+    if (
+      this.disposed ||
+      this.changingImportOptions ||
+      this.sessionModeChangeTask ||
+      response.kind === "error" ||
+      response.kind === "cancelled" ||
+      this.source.kind !== "file"
+    ) {
+      return;
+    }
+    const metadata =
+      response.kind === "sessionOpened"
+        ? response.metadata
+        : this.snapshot?.metadata && this.snapshot.metadata.sessionId === this.sessionId
+          ? this.snapshot.metadata
+          : undefined;
+    if (!metadata || metadata.backend !== "pandas" || this.engineAdvisorOfferedSession === metadata.sessionId) return;
+    const thresholdValue = getSetting<unknown>("engineAdvisorThresholdMs", DEFAULT_ENGINE_ADVISOR_THRESHOLD_MS);
+    const thresholdMs =
+      typeof thresholdValue === "number" && Number.isInteger(thresholdValue) && thresholdValue >= 100
+        ? Math.min(thresholdValue, 60_000)
+        : DEFAULT_ENGINE_ADVISOR_THRESHOLD_MS;
+    const minFileValue = getSetting<unknown>("engineAdvisorMinFileMb", DEFAULT_ENGINE_ADVISOR_MIN_FILE_MB);
+    const minFileMb =
+      typeof minFileValue === "number" && Number.isInteger(minFileValue) && minFileValue >= 1
+        ? Math.min(minFileValue, 1_048_576)
+        : DEFAULT_ENGINE_ADVISOR_MIN_FILE_MB;
+    let fileBytes: number | undefined;
+    if (this.source.path && this.source.importOptions?.glob === undefined) {
+      try {
+        const details = statSync(this.source.path);
+        if (details.isFile()) fileBytes = details.size;
+      } catch {
+        fileBytes = undefined;
+      }
+    }
+    const elapsedMs = Date.now() - startedAt;
+    const engines = engineAdvisorTargetsFor({
+      backend: metadata.backend,
+      requestKind: request.kind,
+      elapsedMs,
+      thresholdMs,
+      fileBytes,
+      minFileMb,
+      dataset: this.source.importOptions?.glob !== undefined,
+      available: automaticBackends(this.source)
+    });
+    if (engines.length === 0) return;
+    this.engineAdvisorOfferedSession = metadata.sessionId;
+    const sizeLabel = fileBytes === undefined ? "" : ` (${Math.max(1, Math.round(fileBytes / (1024 * 1024)))} MB)`;
+    const reason = `Pandas took ${(elapsedMs / 1000).toFixed(1)} s on this file${sizeLabel}. Polars and DuckDB can replay the confirmed plan with faster streaming execution.`;
+    void this.postRendererMessage({
+      kind: "engineAdvisor",
+      advisor: {
+        sessionId: metadata.sessionId,
+        revision: metadata.revision,
+        current: "pandas",
+        engines,
+        reason
+      }
+    });
   }
 
   private recoveryContext(request: OpenWranglerRequest | null): SessionRecoveryContext {

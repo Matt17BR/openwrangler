@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { datasetGlobExtension } from "../../shared/datasets";
 import type { SessionSource } from "../../shared/protocol";
 import { isSessionSource } from "../../shared/protocolValidation";
 import { FileBackendUnavailableError } from "../dataBridge";
@@ -27,51 +28,72 @@ export function createRFileBridge(context: vscode.ExtensionContext, source: Sess
   if (path.resolve(uri.fsPath) !== path.resolve(source.path)) {
     throw new Error("Native R requires a matching local file path and URI.");
   }
-  if (!/\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls)$/iu.test(source.path))
-    throw new FileBackendUnavailableError(
-      "Native R supports CSV, TSV, Parquet, JSONL, NDJSON, XLSX and XLS file sources."
-    );
   const options = source.importOptions ?? {};
   const extension = path.extname(source.path).toLowerCase();
   let fileSource: RProcessFileSource;
-  if (extension === ".csv" || extension === ".tsv") {
-    if (
-      Object.keys(options).some(
-        (key) => !["delimiter", "encoding", "quoteChar", "hasHeader", "lineEnding"].includes(key)
-      )
-    ) {
-      throw new FileBackendUnavailableError("Native R CSV/TSV requires delimited-text import options.");
-    }
-    const encoding = (options.encoding ?? "utf-8").toLowerCase();
-    // lineEnding is accepted without forwarding because native R parses LF, CRLF, and CR records natively.
-    fileSource = Object.freeze({
-      path: source.path,
-      format: "csv",
-      header: options.hasHeader ?? true,
-      delimiter: options.delimiter ?? (extension === ".tsv" ? "\t" : ","),
-      encoding: encoding === "utf8" ? "utf-8" : encoding,
-      quoteChar: options.quoteChar ?? '"'
-    });
-    if (!supportsRCsvImportOptions(fileSource.delimiter, fileSource.quoteChar, fileSource.encoding)) {
+  if (options.glob !== undefined) {
+    if (Object.keys(options).some((key) => !["glob", "hivePartitioning", "streaming", "memoryLimitMb"].includes(key))) {
       throw new FileBackendUnavailableError(
-        "Native R CSV/TSV requires a supported text encoding and different ASCII delimiter and quote characters."
+        "Native R dataset sources require only glob and optional dataset import options."
       );
     }
-  } else if (extension === ".xlsx" || extension === ".xls") {
-    if (Object.keys(options).some((key) => key !== "sheetName" && key !== "sheetIndex")) {
-      throw new FileBackendUnavailableError(
-        "Native R Excel requires only an exact worksheet name or zero-based sheet index."
-      );
+    const datasetFormat = datasetGlobExtension(options.glob);
+    if (!datasetFormat) {
+      throw new FileBackendUnavailableError("Native R dataset globs must select .parquet, .csv or .tsv files.");
     }
     fileSource = Object.freeze({
       path: source.path,
-      format: "excel",
-      ...(options.sheetName !== undefined ? { sheetName: options.sheetName } : { sheetIndex: options.sheetIndex ?? 0 })
+      format: "dataset",
+      datasetFormat,
+      glob: options.glob,
+      hivePartitioning: options.hivePartitioning ?? datasetFormat === "parquet"
     });
   } else {
-    if (Object.keys(options).length > 0)
-      throw new FileBackendUnavailableError("Native R Parquet and JSONL do not accept import options.");
-    fileSource = Object.freeze({ path: source.path, format: extension === ".parquet" ? "parquet" : "jsonl" });
+    if (!/\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls)$/iu.test(source.path))
+      throw new FileBackendUnavailableError(
+        "Native R supports CSV, TSV, Parquet, JSONL, NDJSON, XLSX and XLS file sources."
+      );
+    if (extension === ".csv" || extension === ".tsv") {
+      if (
+        Object.keys(options).some(
+          (key) => !["delimiter", "encoding", "quoteChar", "hasHeader", "lineEnding"].includes(key)
+        )
+      ) {
+        throw new FileBackendUnavailableError("Native R CSV/TSV requires delimited-text import options.");
+      }
+      const encoding = (options.encoding ?? "utf-8").toLowerCase();
+      // lineEnding is accepted without forwarding because native R parses LF, CRLF, and CR records natively.
+      fileSource = Object.freeze({
+        path: source.path,
+        format: "csv",
+        header: options.hasHeader ?? true,
+        delimiter: options.delimiter ?? (extension === ".tsv" ? "\t" : ","),
+        encoding: encoding === "utf8" ? "utf-8" : encoding,
+        quoteChar: options.quoteChar ?? '"'
+      });
+      if (!supportsRCsvImportOptions(fileSource.delimiter, fileSource.quoteChar, fileSource.encoding)) {
+        throw new FileBackendUnavailableError(
+          "Native R CSV/TSV requires a supported text encoding and different ASCII delimiter and quote characters."
+        );
+      }
+    } else if (extension === ".xlsx" || extension === ".xls") {
+      if (Object.keys(options).some((key) => key !== "sheetName" && key !== "sheetIndex")) {
+        throw new FileBackendUnavailableError(
+          "Native R Excel requires only an exact worksheet name or zero-based sheet index."
+        );
+      }
+      fileSource = Object.freeze({
+        path: source.path,
+        format: "excel",
+        ...(options.sheetName !== undefined
+          ? { sheetName: options.sheetName }
+          : { sheetIndex: options.sheetIndex ?? 0 })
+      });
+    } else {
+      if (Object.keys(options).length > 0)
+        throw new FileBackendUnavailableError("Native R Parquet and JSONL do not accept import options.");
+      fileSource = Object.freeze({ path: source.path, format: extension === ".parquet" ? "parquet" : "jsonl" });
+    }
   }
   const pinnedSource: SessionSource = Object.freeze({
     ...source,
@@ -84,7 +106,7 @@ export function createRFileBridge(context: vscode.ExtensionContext, source: Sess
     );
   let environment: NodeJS.ProcessEnv = Object.freeze({ ...process.env });
   const runtimeRoot = context.asAbsolutePath("r/openwrangler_runtime");
-  const workingDirectory = path.dirname(fileSource.path);
+  const workingDirectory = fileSource.format === "dataset" ? fileSource.path : path.dirname(fileSource.path);
   const cwd = vscode.Uri.file(workingDirectory);
   const create = (): RKernelBridge => {
     if (!vscode.workspace.isTrusted) throw new Error("Trust this workspace before opening a file with R.");

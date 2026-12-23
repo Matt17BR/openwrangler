@@ -80,7 +80,7 @@ def test_built_in_capabilities_are_immutable_and_match_current_behavior() -> Non
     assert polars.lazy_file_extensions == frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson"})
     assert polars.export_formats == pandas.export_formats
     assert not polars.supports_shutdown_interrupt
-    assert not polars.supports_request_cancellation
+    assert polars.supports_request_cancellation
 
     duckdb = DuckDBEngine.capabilities
     assert duckdb.source_kinds == frozenset({"file", "notebookVariable", "notebookOutput"})
@@ -88,7 +88,7 @@ def test_built_in_capabilities_are_immutable_and_match_current_behavior() -> Non
     assert duckdb.lazy_file_extensions == frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson"})
     assert duckdb.export_formats == frozenset({"csv", "parquet", "jsonl", "xlsx", "feather"})
     assert duckdb.supports_shutdown_interrupt
-    assert not duckdb.supports_request_cancellation
+    assert duckdb.supports_request_cancellation
 
 
 def test_create_preserves_unsupported_backend_error() -> None:

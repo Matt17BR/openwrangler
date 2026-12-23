@@ -45,6 +45,8 @@ export type WebviewRequest =
     }
   | { kind: "changeImportOptions"; actionId?: string }
   | { kind: "changeBackend" }
+  | { kind: "applyEngineAdvisor"; engine: "polars" | "duckdb" }
+  | { kind: "cancelActiveRequest" }
   | { kind: "installRuntimeDependencies" }
   | { kind: "exportData" }
   | { kind: "lookupFile"; requestId: string; file?: LookupFile }
@@ -181,6 +183,14 @@ export function decodeWebviewMessage(
   }
   if (message.kind === "changeBackend") {
     return hasExactKeys(message, ["kind"]) ? { kind: "changeBackend" } : undefined;
+  }
+  if (message.kind === "applyEngineAdvisor") {
+    return hasExactKeys(message, ["kind", "engine"]) && (message.engine === "polars" || message.engine === "duckdb")
+      ? { kind: "applyEngineAdvisor", engine: message.engine }
+      : undefined;
+  }
+  if (message.kind === "cancelActiveRequest") {
+    return hasExactKeys(message, ["kind"]) ? { kind: "cancelActiveRequest" } : undefined;
   }
   if (message.kind === "installRuntimeDependencies") {
     return hasExactKeys(message, ["kind"]) ? { kind: "installRuntimeDependencies" } : undefined;

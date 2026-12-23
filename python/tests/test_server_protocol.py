@@ -1110,8 +1110,13 @@ def test_stdio_server_reports_ambiguous_view_columns_without_retaining_failed_wo
         executors.append(executor)
         return executor
 
-    def release_pending(pending, live_priorities, live_counts, pending_lock, request_id) -> None:
-        original_release(pending, live_priorities, live_counts, pending_lock, request_id)
+    def release_pending(pending, live_priorities, live_counts, pending_lock, request_id, live_requests=None) -> None:
+        if live_requests is not None:
+            original_release(
+                pending, live_priorities, live_counts, pending_lock, request_id, live_requests=live_requests
+            )
+        else:
+            original_release(pending, live_priorities, live_counts, pending_lock, request_id)
         assert request_id not in pending
         pending_removed.set()
 

@@ -11,6 +11,8 @@ import { isViewFilterRemovalTarget, type FilterModel } from "../shared/filterMod
 import { operationKinds } from "../shared/operationCatalog.generated";
 import { MAX_LOOKUP_FAILURE_MESSAGE_CHARACTERS, type LookupFileState } from "../shared/lookupColumns";
 import { isHostProtocolResponse } from "./hostResponseEnvelope";
+import { decodeRequestProgressNotice } from "../shared/requestProgress";
+import { decodeEngineAdvisorNotice } from "../shared/engineAdvisor";
 import { SESSION_OPEN_PROGRESS_STAGES, type SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import { decodeGridViewState, isBoundedViewId } from "../shared/viewState";
 import {
@@ -210,6 +212,18 @@ export function decodeAppHostMessage(value: unknown) {
             layoutTransitionPending: value.layoutTransitionPending
           }
         : undefined;
+    case "requestProgress": {
+      if (!("progress" in value)) return undefined;
+      if (value.progress === null) return { kind: value.kind, progress: null };
+      const progress = decodeRequestProgressNotice(value.progress);
+      return progress ? { kind: value.kind, progress } : undefined;
+    }
+    case "engineAdvisor": {
+      if (!("advisor" in value)) return undefined;
+      if (value.advisor === null) return { kind: value.kind, advisor: null };
+      const advisor = decodeEngineAdvisorNotice(value.advisor);
+      return advisor ? { kind: value.kind, advisor } : undefined;
+    }
     case "requestImportOptionsChange":
       return typeof value.actionId === "string" ? { kind: value.kind, actionId: value.actionId } : undefined;
     case "importOptionsState": {
