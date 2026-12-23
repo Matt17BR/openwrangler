@@ -51,7 +51,6 @@ export type WebviewRequest =
   | { kind: "keepCopiedPlan" }
   | { kind: "discardCopiedPlan" }
   | { kind: "switchSessionMode"; mode: SessionMode; state: GridViewState }
-  | { kind: "reconnectLiveSource" }
   | {
       kind: "runtimeRequest";
       request: OpenWranglerRequest;
@@ -207,9 +206,6 @@ export function decodeWebviewMessage(
     if (!hasExactKeys(message, ["kind", "mode", "state"]) || !isSessionMode(message.mode)) return undefined;
     const state = decodeGridViewState(message.state);
     return state ? { kind: "switchSessionMode", mode: message.mode, state } : undefined;
-  }
-  if (message.kind === "reconnectLiveSource") {
-    return hasExactKeys(message, ["kind"]) ? { kind: "reconnectLiveSource" } : undefined;
   }
   if (
     message.kind !== "runtimeRequest" ||

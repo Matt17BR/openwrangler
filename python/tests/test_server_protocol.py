@@ -22,12 +22,7 @@ import openwrangler_runtime.protocol as runtime_protocol
 import openwrangler_runtime.server as server
 from openwrangler_runtime.engines import AmbiguousViewColumnError, EngineError
 from openwrangler_runtime.response_framing import RECORD_SEPARATOR
-from openwrangler_runtime.session import (
-    PySparkConnectStateLostError,
-    PySparkConnectUnavailableError,
-    SessionCleanupError,
-)
-from openwrangler_runtime.session_source import LiveSourceInvalidatedError
+from openwrangler_runtime.session import SessionCleanupError
 
 
 class _PassthroughRequestScope:
@@ -1183,107 +1178,10 @@ def test_stdio_server_reports_ambiguous_view_columns_without_retaining_failed_wo
     }
 
 
-@pytest.mark.parametrize(
-    ("request_payload", "error", "expected_response"),
-    [
-        (
-            {
-                "kind": "getPage",
-                "sessionId": "spark-session",
-                "revision": 0,
-                "viewRequestId": "view-live-source",
-                "offset": 0,
-                "limit": 20,
-                "columnOffset": 0,
-                "columnLimit": 64,
-                "filterModel": {"filters": [], "sort": []},
-            },
-            LiveSourceInvalidatedError("spark-session", "The live PySpark dataframe was replaced."),
-            {
-                "kind": "error",
-                "code": "live_source_invalidated",
-                "message": "The live PySpark dataframe was replaced.",
-                "recoverable": True,
-                "sessionId": "spark-session",
-                "viewRequestId": "view-live-source",
-            },
-        ),
-        (
-            {
-                "kind": "getPage",
-                "sessionId": "spark-session",
-                "revision": 0,
-                "viewRequestId": "view-spark-connect-unavailable",
-                "offset": 0,
-                "limit": 20,
-                "columnOffset": 0,
-                "columnLimit": 64,
-                "filterModel": {"filters": [], "sort": []},
-            },
-            PySparkConnectUnavailableError(
-                "spark-session",
-                "Spark Connect is temporarily unavailable.",
-            ),
-            {
-                "kind": "error",
-                "code": "pyspark_connect_unavailable",
-                "message": "Spark Connect is temporarily unavailable.",
-                "recoverable": True,
-                "sessionId": "spark-session",
-                "viewRequestId": "view-spark-connect-unavailable",
-            },
-        ),
-        (
-            {
-                "kind": "getPage",
-                "sessionId": "spark-session",
-                "revision": 0,
-                "viewRequestId": "view-spark-connect-state-lost",
-                "offset": 0,
-                "limit": 20,
-                "columnOffset": 0,
-                "columnLimit": 64,
-                "filterModel": {"filters": [], "sort": []},
-            },
-            PySparkConnectStateLostError(
-                "spark-session",
-                "The Spark Connect dataframe no longer exists.",
-            ),
-            {
-                "kind": "error",
-                "code": "pyspark_connect_state_lost",
-                "message": "The Spark Connect dataframe no longer exists.",
-                "recoverable": True,
-                "sessionId": "spark-session",
-                "viewRequestId": "view-spark-connect-state-lost",
-            },
-        ),
-        (
-            {"kind": "closeSession", "sessionId": "cleanup-session", "revision": 0},
-            SessionCleanupError("cleanup-session", "Could not release the Spark cache."),
-            {
-                "kind": "error",
-                "code": "session_cleanup_failed",
-                "message": "Could not release the Spark cache.",
-                "recoverable": False,
-                "sessionId": "cleanup-session",
-            },
-        ),
-    ],
-    ids=("live-source", "spark-connect-unavailable", "spark-connect-state-lost", "terminal-cleanup"),
-)
-def test_stdio_server_preserves_correlated_live_session_errors(
-    monkeypatch: pytest.MonkeyPatch,
-    request_payload: dict[str, Any],
-    error: Exception,
-    expected_response: dict[str, Any],
-) -> None:
+def test_stdio_server_preserves_correlated_session_cleanup_error(monkeypatch: pytest.MonkeyPatch) -> None:
     class FailingManager(_PassthroughRequestScope):
-        def get_page(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
-            raise error
-
         def close_session(self, *_args: Any) -> dict[str, Any]:
-            raise error
+            raise SessionCleanupError("cleanup-session", "Could not close the session.")
 
         def close_all(self) -> None:
             return None
@@ -1299,9 +1197,9 @@ def test_stdio_server_preserves_correlated_live_session_errors(
 
     envelope = {
         "protocolVersion": 5,
-        "requestId": "correlated-live-session-error",
+        "requestId": "correlated-session-cleanup-error",
         "priority": "interactive",
-        "request": request_payload,
+        "request": {"kind": "closeSession", "sessionId": "cleanup-session", "revision": 0},
     }
 
     def input_lines():
@@ -1317,8 +1215,14 @@ def test_stdio_server_preserves_correlated_live_session_errors(
 
     assert json.loads(output.getvalue().removesuffix(RECORD_SEPARATOR)) == {
         "protocolVersion": 5,
-        "requestId": "correlated-live-session-error",
-        "response": expected_response,
+        "requestId": "correlated-session-cleanup-error",
+        "response": {
+            "kind": "error",
+            "code": "session_cleanup_failed",
+            "message": "Could not close the session.",
+            "recoverable": False,
+            "sessionId": "cleanup-session",
+        },
     }
 
 
@@ -1425,7 +1329,7 @@ def test_dispatch_passes_the_protocol_request_id_into_session_open() -> None:
         {
             "kind": "openSession",
             "source": {"kind": "notebookVariable", "variableName": "orders"},
-            "backend": "pyspark",
+            "backend": "polars",
             "pageSize": 20,
             "columnOffset": 0,
             "columnLimit": 8,

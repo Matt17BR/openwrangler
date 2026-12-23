@@ -68,7 +68,6 @@ import {
   probeJupyterAcceptanceRKernel,
   rAcceptanceInstallTimings,
   rAcceptancePackageRecordMatches,
-  RELEASED_PYSPARK_PRERELEASE_DENIAL_DISTRIBUTION,
   writeJupyterAcceptanceEnvironment,
   writeRemoteJupyterAcceptanceDescriptor,
   writeRemoteJupyterAcceptanceEnvironment
@@ -80,9 +79,7 @@ import {
 } from "./packaged-python-preflight.mjs";
 import {
   PACKAGED_PYTHON_JUPYTER_PROFILE_ENV,
-  PYTHON_NOTEBOOKS_PROFILE,
   packagedPythonJupyterEditorPlan,
-  packagedPythonJupyterPySparkDistribution,
   resolvePackagedPythonJupyterProfile
 } from "./packaged-python-jupyter.mjs";
 import {
@@ -268,10 +265,6 @@ try {
             remoteJupyterEnabled,
             requestedEditors: requested
           });
-          const pysparkDistribution = packagedPythonJupyterPySparkDistribution(
-            pythonJupyterProfile,
-            RELEASED_PYSPARK_PRERELEASE_DENIAL_DISTRIBUTION
-          );
           const rscript = process.env.OPEN_WRANGLER_TEST_RSCRIPT;
           if (acceptanceMode === "r-jupyter") {
             if (!nativeTerminalOnly && !jupyterExtensionInstallTarget) {
@@ -549,11 +542,7 @@ try {
               jupyterKernelPython = await createJupyterAcceptanceKernelPython(
                 resolve(temporaryRoot, "jv"),
                 testPython,
-                {
-                  containedBy: temporaryRoot,
-                  pysparkDistribution,
-                  includePySpark: pythonJupyterProfile !== PYTHON_NOTEBOOKS_PROFILE
-                }
+                { containedBy: temporaryRoot }
               );
             } catch (error) {
               latchPrivateRootIdentityLoss(error, {
@@ -604,7 +593,6 @@ try {
             const pythonEnvironmentUserData = resolve(profile, "py");
             const jupyterAllowUserData = resolve(profile, "ja");
             const jupyterDenyUserData = resolve(profile, "jd");
-            const jupyterPySparkUserData = resolve(profile, "js");
             const jupyterRemoteUserData = resolve(profile, "jr");
             const jupyterRUserData = resolve(profile, "jz");
             const jupyterRemoteRUserData = resolve(profile, "jq");
@@ -613,14 +601,12 @@ try {
             const jupyterExtensions = resolve(profile, "jx");
             let jupyterAllowEnvironment;
             let jupyterDenyEnvironment;
-            let jupyterPySparkEnvironment;
             let jupyterRemoteEnvironment;
             let jupyterREnvironment;
             let jupyterRemoteREnvironment;
             const workspace = resolve(profile, "Open Wrangler Demo");
             const jupyterAllowWorkspace = resolve(profile, "orders-analysis");
             const jupyterDenyWorkspace = resolve(profile, "Open Wrangler Jupyter Deny");
-            const jupyterPySparkWorkspace = resolve(profile, "Open Wrangler Jupyter PySpark");
             const jupyterRemoteWorkspace = resolve(profile, "Open Wrangler Jupyter Remote");
             const jupyterRWorkspace = resolve(profile, "Open Wrangler Jupyter R");
             const jupyterRemoteRWorkspace = resolve(profile, "Open Wrangler Jupyter Remote R");
@@ -728,7 +714,6 @@ try {
               ["jupyter-r-remote-cleanup", jupyterRemoteRUserData],
               ["jupyter-deny", jupyterDenyUserData],
               ["jupyter-allow", jupyterAllowUserData],
-              ["jupyter-pyspark", jupyterPySparkUserData],
               ["jupyter-remote-setup", jupyterRemoteUserData],
               ["jupyter-remote", jupyterRemoteUserData],
               ["jupyter-remote-cleanup", jupyterRemoteUserData],
@@ -777,7 +762,6 @@ try {
                       : [
                           ...(pythonJupyterPhaseSet.has("jupyter-allow") ? [jupyterAllowWorkspace] : []),
                           ...(pythonJupyterPhaseSet.has("jupyter-deny") ? [jupyterDenyWorkspace] : []),
-                          ...(pythonJupyterPhaseSet.has("jupyter-pyspark") ? [jupyterPySparkWorkspace] : []),
                           ...(pythonJupyterPlan.remote ? [jupyterRemoteWorkspace] : [])
                         ];
                   for (const jupyterWorkspace of jupyterWorkspaces) {
@@ -836,19 +820,12 @@ try {
                         jupyterKernelPython
                       );
                     }
-                    if (pythonJupyterPhaseSet.has("jupyter-pyspark")) {
-                      jupyterPySparkEnvironment = writeJupyterAcceptanceEnvironment(
-                        resolve(profile, "ks"),
-                        jupyterKernelPython
-                      );
-                    }
                     if (pythonJupyterPlan.remote) {
                       jupyterRemoteEnvironment = writeRemoteJupyterAcceptanceEnvironment(resolve(profile, "kr"));
                     }
                     jupyterUserData = [
                       ...(pythonJupyterPhaseSet.has("jupyter-allow") ? [jupyterAllowUserData] : []),
                       ...(pythonJupyterPhaseSet.has("jupyter-deny") ? [jupyterDenyUserData] : []),
-                      ...(pythonJupyterPhaseSet.has("jupyter-pyspark") ? [jupyterPySparkUserData] : []),
                       ...(pythonJupyterPlan.remote ? [jupyterRemoteUserData] : [])
                     ];
                   }
@@ -1445,24 +1422,10 @@ try {
                   }
                 } else if (jupyterExtensionInstallTarget) {
                   for (const phase of pythonJupyterPlan.phases) {
-                    const phaseWorkspace =
-                      phase === "jupyter-deny"
-                        ? jupyterDenyWorkspace
-                        : phase === "jupyter-allow"
-                          ? jupyterAllowWorkspace
-                          : jupyterPySparkWorkspace;
-                    const phaseUserData =
-                      phase === "jupyter-deny"
-                        ? jupyterDenyUserData
-                        : phase === "jupyter-allow"
-                          ? jupyterAllowUserData
-                          : jupyterPySparkUserData;
+                    const phaseWorkspace = phase === "jupyter-deny" ? jupyterDenyWorkspace : jupyterAllowWorkspace;
+                    const phaseUserData = phase === "jupyter-deny" ? jupyterDenyUserData : jupyterAllowUserData;
                     const phaseJupyterEnvironment =
-                      phase === "jupyter-deny"
-                        ? jupyterDenyEnvironment
-                        : phase === "jupyter-allow"
-                          ? jupyterAllowEnvironment
-                          : jupyterPySparkEnvironment;
+                      phase === "jupyter-deny" ? jupyterDenyEnvironment : jupyterAllowEnvironment;
                     activePhase = phase;
                     await runEditorAcceptancePhase({
                       editor: identifiedEditor,
@@ -1473,12 +1436,7 @@ try {
                       testModule,
                       python: acceptancePythonForPhase(phase, testPython, jupyterKernelPython),
                       phase,
-                      testSelector:
-                        phase === "jupyter-allow"
-                          ? pythonJupyterPlan.allowSelector
-                          : phase === "jupyter-pyspark"
-                            ? pythonJupyterPlan.pysparkSelector
-                            : undefined,
+                      testSelector: phase === "jupyter-allow" ? pythonJupyterPlan.allowSelector : undefined,
                       resultPath: resultPaths[phase],
                       runId: runIds[phase],
                       progressPath: progressPaths[phase],

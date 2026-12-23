@@ -442,26 +442,6 @@ describe("progressive profiling lifecycle", () => {
     }
   });
 
-  it("leaves lost Spark profile recovery as an App-owned foreground decision", () => {
-    const { result } = renderLifecycle(closedDrawer);
-    act(() => result.current.updateVisibleSummaryColumns(["c:0"]));
-    const request = onlyRuntimeEnvelope("getSummary").request.viewRequestId;
-
-    let settlement: ReturnType<typeof result.current.settleProfileMessage> | undefined;
-    act(() => {
-      settlement = result.current.settleProfileMessage({
-        kind: "error",
-        code: "pyspark_connect_state_lost",
-        message: "Reconnect the live dataframe.",
-        recoverable: true,
-        viewRequestId: request
-      });
-    });
-
-    expect(settlement).toEqual({ handled: true, foregroundError: "Reconnect the live dataframe." });
-    expect(result.current.backgroundDiagnostics.size).toBe(0);
-  });
-
   function renderLifecycle(drawer: ProgressiveProfilingDrawerDemand) {
     return renderHook(
       ({ drawer: currentDrawer }) =>

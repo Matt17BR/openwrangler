@@ -119,11 +119,11 @@ test("ordinary Python edits (including deletions) skip R and unrelated Windows c
 test("Windows-sensitive Python edits enable Windows contracts while skipping R", () => {
   withMergeRepo(
     {
-      "python/openwrangler_runtime/engines/pyspark_engine.py": "a = 1\n",
+      "python/openwrangler_runtime/engines/duckdb_engine.py": "a = 1\n",
       "python/openwrangler_runtime/dependency_guard.py": "b = 1\n"
     },
     (cwd) => {
-      writeRepoFile(cwd, "python/openwrangler_runtime/engines/pyspark_engine.py", "a = 2\n");
+      writeRepoFile(cwd, "python/openwrangler_runtime/engines/duckdb_engine.py", "a = 2\n");
       writeRepoFile(cwd, "python/openwrangler_runtime/dependency_guard.py", "b = 2\n");
     },
     (cwd, env) => {
@@ -310,16 +310,11 @@ test("CLI writes GITHUB_OUTPUT keys and workflows separate PR checks from cross-
 
   assert.equal(ciWorkflow.jobs["r-macos"], undefined);
   assert.equal(ciWorkflow.jobs["r-windows"], undefined);
-  assert.equal(
-    ciWorkflow.jobs["python-runtime"].steps.some((step) => step.uses?.startsWith("actions/setup-java")),
-    false
-  );
   assert.deepEqual(ciWorkflow.jobs.r.needs, ["docs-proof", "r-runtime"]);
   assert.deepEqual(ciWorkflow.jobs.python.needs, ["docs-proof", "python-runtime"]);
   assert.deepEqual(ciWorkflow.jobs.windows.needs, ["docs-proof", "windows-runtime"]);
   assert.equal(ciWorkflow.jobs.javascript.needs, "docs-proof");
   assert.equal(ciWorkflow.jobs["package-editor"].needs, "docs-proof");
-  assert.equal(crossPlatformWorkflow.jobs["pyspark-native"]["runs-on"], "ubuntu-24.04");
   assert.equal(crossPlatformWorkflow.jobs["r-macos"].with.target, "macos-r");
   assert.equal(crossPlatformWorkflow.jobs["r-windows"].with.target, "windows-r");
 });

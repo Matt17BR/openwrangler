@@ -72,8 +72,7 @@ export function useGridHeaderProfiles({
   const headerRef = useRef<HTMLTableSectionElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const fitDescriptionId = useId();
-  const startsWithProfilesOff = backend === "pyspark";
-  const [showProfiles, setShowProfiles] = useState(startsWithProfilesOff || disabled ? false : insightsOnOpen);
+  const [showProfiles, setShowProfiles] = useState(disabled ? false : insightsOnOpen);
   const [headerCategoryLimit, setHeaderCategoryLimit] = useState(MIN_HEADER_CATEGORY_ROWS);
   const [fitState, setFitState] = useState({ compact: false, sessionId });
   const [fitAnnouncement, setFitAnnouncement] = useState({ message: "", sessionId });
@@ -318,11 +317,9 @@ export function useGridHeaderProfiles({
             ? disabledReason
             : compact
               ? compactHeaderProfilesDescription
-              : backend === "pyspark"
-                ? "Runs Spark profiling queries for the visible columns."
-                : backend === "r"
-                  ? "Runs R profiling queries for the visible columns."
-                  : undefined
+              : backend === "r"
+                ? "Runs R profiling queries for the visible columns."
+                : undefined
         }
         onClick={() => {
           if (disabled) return;

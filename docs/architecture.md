@@ -40,7 +40,7 @@ Detailed per-operation semantics, edge cases, and regression coverage live in th
 
 Every backend executes natively in its own engine:
 
-- **No cross-engine detours:** Polars never converts through Pandas; DuckDB never converts through Pandas, Polars, or Arrow; PySpark never calls `toPandas()`, `toArrow()`, or unbounded `collect()`; native R never routes through Python.
+- **No cross-engine detours:** Polars never converts through Pandas; DuckDB never converts through Pandas, Polars, or Arrow; native R never routes through Python.
 - **Cross-engine consistency:** View filter literals, portable regexes, Convert Type rules, duration text (`timedelta` spelling, 9 digits for nanoseconds), One-hot duration names, and CSV duration exports follow shared fixtures under `fixtures/`.
 - **Custom Code:** Runs only in trusted workspaces against an isolated session copy, validates the returned dataframe before committing, and never mutates the caller's original object.
 
@@ -69,11 +69,6 @@ Every backend executes natively in its own engine:
 - Supports read-only database tables, retained notebook relations, and experimental file editing (CSV, TSV, JSONL, Parquet; Excel is not supported in DuckDB).
 - Reads and writes Parquet Duration columns with standard Arrow metadata so durations round-trip across Pandas, Polars, DuckDB, and R.
 
-### PySpark
-
-- Bounded, viewing-only live-notebook backend for local Classic or Connect batch sessions on supported PySpark releases.
-- Never materializes full datasets into the driver or converts through local dataframe engines.
-
 ### Native R
 
 Native R has its own runtime (`r/openwrangler_runtime/`) and execution owners; see [ADR 0001](decisions/0001-native-r-runtime.md) for the boundary rationale.
@@ -84,7 +79,7 @@ Native R has its own runtime (`r/openwrangler_runtime/`) and execution owners; s
 
 #### Local files
 
-- Local R file sessions run in a dedicated managed R process (`process_agent.R`) so cancellation and crashes stay isolated from interactive R terminals or Jupyter kernels.
+- Local R file sessions and `.R`, `.Rmd`, and `.qmd` document runs are Stable across Linux, macOS, and Windows. They run in a dedicated managed R process (`process_agent.R`) so cancellation and crashes stay isolated from interactive R terminals or Jupyter kernels.
 
 #### Viewing and profiling
 

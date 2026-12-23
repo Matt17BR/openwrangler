@@ -19,8 +19,6 @@ import type { DecodedPersistedSessionState, PersistedCleaningState } from "./ses
 import { responseMismatch } from "./sessionResponseValidation";
 import type { SessionSourceProtection } from "./files/safeFileExport";
 
-const PYSPARK_VIEWPORT_RESTORE_PAGE_LIMIT = 16;
-
 export class RuntimeStateRestoreError extends Error {}
 
 function cleaningRestoreError(
@@ -284,8 +282,8 @@ export class SessionRuntimeStateRestorer {
     assertCurrent?: () => void
   ): Promise<PageResponse> {
     const restoredPageSize = Math.max(1, pageSize);
-    let desiredOffset = Math.floor(view.viewport.firstVisibleRow / restoredPageSize) * restoredPageSize;
-    let restoredView = view;
+    const desiredOffset = Math.floor(view.viewport.firstVisibleRow / restoredPageSize) * restoredPageSize;
+    const restoredView = view;
     const requestPage = async (offset: number, suffix: string = label): Promise<PageResponse> => {
       const pageRequest: SessionBoundRequest = {
         kind: "getPage",
@@ -310,39 +308,12 @@ export class SessionRuntimeStateRestorer {
       }
       return response;
     };
-    let page: PageResponse;
-    if (session.metadata.backend === "pyspark" && desiredOffset > 0) {
-      // A recreated Spark plan has no predecessor anchors for a saved nonzero
-      // viewport, so rebuild them through bounded contiguous blocks.
-      page = await requestPage(0, `${label}-progressive-0`);
-      if (desiredOffset / restoredPageSize >= PYSPARK_VIEWPORT_RESTORE_PAGE_LIMIT) {
-        // Presentation-only recovery must not expand into thousands of Spark
-        // jobs. Preserve the view contract and restart a far viewport at row 0.
-        desiredOffset = 0;
-        restoredView = {
-          ...view,
-          viewport: { ...view.viewport, firstVisibleRow: 0 }
-        };
-      } else {
-        while (page.page.totalRows === null && page.page.offset < desiredOffset) {
-          const nextOffset = Math.min(desiredOffset, page.page.offset + restoredPageSize);
-          page = await requestPage(nextOffset, `${label}-progressive-${nextOffset}`);
-        }
-      }
-    } else {
-      page = await requestPage(desiredOffset);
-    }
+    let page: PageResponse = await requestPage(desiredOffset);
     const restoredTotal = page.page.totalRows;
     if (restoredTotal !== null && restoredTotal > 0 && desiredOffset >= restoredTotal) {
       assertCurrent?.();
       const finalOffset = Math.floor((restoredTotal - 1) / restoredPageSize) * restoredPageSize;
       if (finalOffset !== page.page.offset) page = await requestPage(finalOffset, `${label}-bounded`);
-    }
-    if (session.metadata.backend === "pyspark" && page.page.offset !== desiredOffset) {
-      restoredView = {
-        ...restoredView,
-        viewport: { ...restoredView.viewport, firstVisibleRow: page.page.offset }
-      };
     }
     const previousFilterModel = session.metadata.filterModel;
     session.runtimeRevision = page.revision;

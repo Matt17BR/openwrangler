@@ -624,7 +624,7 @@ async function createInlineUpgradePayload(
       binding.kernelBinding,
       { maxColumns: INLINE_UPGRADE_MAX_COLUMNS }
     );
-    if (!(await hasCurrentInlineUpgradeKernel(operation)) || captured.backend === "pyspark") return undefined;
+    if (!(await hasCurrentInlineUpgradeKernel(operation))) return undefined;
     if (!captured.payload || captured.payload.metadata.schema.length > INLINE_UPGRADE_MAX_COLUMNS) return undefined;
     const snapshot = {
       ...captured.payload,

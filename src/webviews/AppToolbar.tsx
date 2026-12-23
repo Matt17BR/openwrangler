@@ -1,6 +1,5 @@
 import type { SessionMetadata } from "../shared/protocol";
 import { engineLabel, formatSessionRowCount, isDuckDBTableSource, sourceDisplayLabel } from "../shared/protocol";
-import type { FilterModel } from "../shared/filterModel";
 import { canStartOperation } from "../shared/operations";
 import { cleaningUnavailableReason, sessionModeAction } from "../shared/sessionMode";
 import type { SummaryPanelView } from "./summary/SummaryPanel";
@@ -11,7 +10,6 @@ import { isSwitchableFileBackend, type OperationIntent } from "./appState";
 export interface AppToolbarProps {
   metadata: SessionMetadata | undefined;
   displayMetadata: SessionMetadata | undefined;
-  filterModel: FilterModel;
   selectedColumnId: string | undefined;
   canChangeImportOptions: boolean;
   loading: boolean;
@@ -50,7 +48,6 @@ export interface AppToolbarProps {
 export function AppToolbar({
   metadata,
   displayMetadata,
-  filterModel,
   selectedColumnId,
   canChangeImportOptions,
   loading,
@@ -280,23 +277,6 @@ export function AppToolbar({
             busy={sessionModeChangePending}
             onSwitch={onRequestSessionModeChange}
           />
-          {metadata.backend === "pyspark" && (
-            <details className="orderingHelp">
-              <summary
-                aria-describedby="pyspark-ordering-help"
-                className="sessionBadge modeBadge orderingBadge"
-                data-session-badge="ordering"
-              >
-                {filterModel.sort.length === 0 ? "Source order" : "Sorted"}
-                <span className="codicon codicon-info" aria-hidden="true" />
-              </summary>
-              <span id="pyspark-ordering-help" className="orderingHelpText" role="note">
-                {filterModel.sort.length === 0
-                  ? "Spark does not guarantee source order. Add a sort with a unique final key when you need repeatable rows."
-                  : "Rows tied across every sort key may move when Spark reruns this dataframe. Add a unique final sort key for repeatable rows."}
-              </span>
-            </details>
-          )}
           {metadata.backend === "r" ||
           (metadata.source.kind === "file" &&
             !isDuckDBTableSource(metadata.source) &&

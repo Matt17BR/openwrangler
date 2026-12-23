@@ -8,7 +8,6 @@ export interface SessionModeAction {
 }
 
 export function isLiveSessionModeSwitchSource(metadata: SessionMetadata): boolean {
-  if (metadata.backend === "pyspark") return false;
   if (metadata.source.kind === "notebookVariable") return metadata.capabilities.notebookInsert;
   return (
     metadata.source.kind === "rInteractiveVariable" &&
@@ -52,9 +51,6 @@ export function sessionModeDescription(metadata: SessionMetadata): string {
     const blockedReason = viewingModeBlockedReason(metadata);
     return [editingDescription, blockedReason ?? "Switch to Viewing to return to read-only exploration."].join(" ");
   }
-  if (metadata.backend === "pyspark") {
-    return "Open Wrangler supports read-only exploration of live PySpark dataframes. Cleaning steps, generated code, and data export are not available. Filters and sorts change only the current view.";
-  }
   if (isDuckDBTableSource(metadata.source)) {
     return "Explore this DuckDB table through a read-only connection. Close all viewers of this database before writing to it. Cleaning steps, generated code, and data export are not available. Computed columns may change between queries.";
   }
@@ -75,9 +71,6 @@ export function cleaningUnavailableReason(metadata: SessionMetadata): string {
   }
   if (isLiveSessionModeSwitchSource(metadata)) {
     return "Switch to Editing in the dataframe toolbar to add cleaning steps.";
-  }
-  if (metadata.backend === "pyspark") {
-    return "Live PySpark dataframes are viewing only in Open Wrangler; cleaning steps are not available.";
   }
   if (isDuckDBTableSource(metadata.source)) {
     return "DuckDB database tables are viewing only in Open Wrangler; cleaning steps are not available.";
@@ -102,7 +95,5 @@ function viewingModeBlockedReason(metadata: SessionMetadata): string | undefined
 }
 
 function isPermanentlyReadOnly(metadata: SessionMetadata): boolean {
-  return (
-    metadata.backend === "pyspark" || isDuckDBTableSource(metadata.source) || metadata.source.kind === "notebookOutput"
-  );
+  return isDuckDBTableSource(metadata.source) || metadata.source.kind === "notebookOutput";
 }

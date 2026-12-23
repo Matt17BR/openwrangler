@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ColumnSummary, GridPage, LiveGridPage, SessionMetadata, TransformStep } from "../shared/protocol";
+import type { ColumnSummary, GridPage, SessionMetadata, TransformStep } from "../shared/protocol";
 import type { SessionRecoveryMessage } from "../shared/sessionRecovery";
 import type { GridViewState } from "../shared/viewState";
 import { DataGrid } from "../webviews/grid/DataGrid";
@@ -836,85 +836,6 @@ describe("DataGrid", () => {
     expect(next).not.toHaveAttribute("aria-disabled");
     fireEvent.click(next);
     expect(onPage).toHaveBeenCalledWith(200);
-  });
-
-  it("keeps progressive PySpark paging honest until the terminal block confirms a total", () => {
-    const onPage = vi.fn();
-    const progressivePage: LiveGridPage = { ...page, totalRows: null, hasMore: true };
-    const sparkMetadata: SessionMetadata = {
-      ...metadata,
-      backend: "pyspark",
-      mode: "viewing",
-      source: { kind: "notebookVariable", label: "spark_df", variableName: "spark_df" },
-      capabilities: {
-        editable: false,
-        lazy: false,
-        cancel: false,
-        exportCsv: false,
-        exportParquet: false,
-        notebookInsert: false
-      },
-      shape: { rows: null, columns: 2 },
-      filteredShape: { rows: null, columns: 2 }
-    };
-    render(
-      <DataGrid
-        metadata={sparkMetadata}
-        page={progressivePage}
-        summaries={[]}
-        pageSize={2}
-        defaultColumnWidth={190}
-        insightsOnOpen={false}
-        onPage={onPage}
-        onSortColumn={() => undefined}
-        onOpenFilter={() => undefined}
-        onVisibleSummaryColumnsChange={() => undefined}
-      />
-    );
-
-    expect(screen.getByRole("grid")).toHaveAttribute("aria-rowcount", "-1");
-    expect(screen.getByRole("status", { name: "Loaded rows" })).toHaveTextContent(
-      "Rows 1 to 2 · total appears after the last page"
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Next block" }));
-    expect(onPage).toHaveBeenCalledWith(2);
-  });
-
-  it("turns an exact-total PySpark Ctrl+End jump into the next contiguous block", () => {
-    const onPage = vi.fn();
-    const totalRows = 10_000;
-    const currentOffset = 400;
-    render(
-      <DataGrid
-        metadata={{
-          ...metadata,
-          backend: "pyspark",
-          mode: "viewing",
-          shape: { rows: totalRows, columns: 2 },
-          filteredShape: { rows: totalRows, columns: 2 }
-        }}
-        page={pageAt(currentOffset, totalRows)}
-        viewState={{ columnWidths: new Map(), viewport: { firstVisibleRow: currentOffset, scrollLeft: 0 } }}
-        viewStateRestoreVersion={1}
-        summaries={[]}
-        pageSize={largeGridPageSize}
-        defaultColumnWidth={190}
-        insightsOnOpen={false}
-        onPage={onPage}
-        onSortColumn={() => undefined}
-        onOpenFilter={() => undefined}
-        onVisibleSummaryColumnsChange={() => undefined}
-      />
-    );
-
-    const firstCell = document.querySelector<HTMLTableCellElement>(
-      `[data-grid-row="${currentOffset}"][data-grid-column="0"]`
-    );
-    expect(firstCell).not.toBeNull();
-    expect(screen.getByRole("status", { name: "Loaded rows" })).toHaveTextContent("Rows 401 to 600 of 10,000");
-    expect(screen.getByRole("status", { name: "Loaded rows" })).not.toHaveTextContent("Spark");
-    fireEvent.keyDown(firstCell!, { key: "End", ctrlKey: true });
-    expect(onPage).toHaveBeenCalledWith(currentOffset + largeGridPageSize);
   });
 
   it("keeps an exact terminal range and both status-bar actions available for very large datasets", () => {
@@ -3030,69 +2951,6 @@ describe("DataGrid", () => {
     expect(onVisibleSummaryColumnsChange).toHaveBeenCalledTimes(3);
   });
 
-  it("keeps expensive PySpark header profiles explicit even when insights-on-open is configured", async () => {
-    const onVisibleSummaryColumnsChange = vi.fn();
-    render(
-      <DataGrid
-        metadata={{ ...metadata, backend: "pyspark" }}
-        page={page}
-        summaries={[]}
-        pageSize={2}
-        defaultColumnWidth={190}
-        insightsOnOpen={true}
-        onPage={() => undefined}
-        onSortColumn={() => undefined}
-        onOpenFilter={() => undefined}
-        onVisibleSummaryColumnsChange={onVisibleSummaryColumnsChange}
-      />
-    );
-    Object.defineProperty(screen.getByTestId("data-grid-scroller"), "clientWidth", { configurable: true, value: 500 });
-    fireEvent(window, new Event("resize"));
-
-    const headerProfiles = screen.getByRole("button", { name: "Header profiles" });
-    expect(headerProfiles).toHaveAttribute("aria-pressed", "false");
-    expect(headerProfiles).toHaveAttribute("title", "Runs Spark profiling queries for the visible columns.");
-    await waitFor(() => expect(onVisibleSummaryColumnsChange).toHaveBeenLastCalledWith([]));
-
-    fireEvent.click(headerProfiles);
-    expect(headerProfiles).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(onVisibleSummaryColumnsChange).toHaveBeenLastCalledWith(["c:0", "c:1"]));
-  });
-
-  it.each([true, false])("honors insights-on-open=%s for R header profiles", async (insightsOnOpen) => {
-    const onVisibleSummaryColumnsChange = vi.fn();
-    render(
-      <DataGrid
-        metadata={{ ...metadata, backend: "r", mode: "viewing", rDataframeFlavor: "r.data.frame" }}
-        page={page}
-        summaries={[]}
-        pageSize={2}
-        defaultColumnWidth={190}
-        insightsOnOpen={insightsOnOpen}
-        onPage={() => undefined}
-        onSortColumn={() => undefined}
-        onOpenFilter={() => undefined}
-        onVisibleSummaryColumnsChange={onVisibleSummaryColumnsChange}
-      />
-    );
-    Object.defineProperty(screen.getByTestId("data-grid-scroller"), "clientWidth", { configurable: true, value: 500 });
-    fireEvent(window, new Event("resize"));
-
-    const headerProfiles = screen.getByRole("button", { name: "Header profiles" });
-    expect(headerProfiles).toBeEnabled();
-    expect(headerProfiles).toHaveAttribute("aria-pressed", String(insightsOnOpen));
-    expect(headerProfiles).toHaveAttribute("title", "Runs R profiling queries for the visible columns.");
-    await waitFor(() =>
-      expect(onVisibleSummaryColumnsChange).toHaveBeenLastCalledWith(insightsOnOpen ? ["c:0", "c:1"] : [])
-    );
-
-    fireEvent.click(headerProfiles);
-    expect(headerProfiles).toHaveAttribute("aria-pressed", String(!insightsOnOpen));
-    await waitFor(() =>
-      expect(onVisibleSummaryColumnsChange).toHaveBeenLastCalledWith(insightsOnOpen ? [] : ["c:0", "c:1"])
-    );
-  });
-
   it("maps a projected page by stable column ID while preserving full-schema grid coordinates", async () => {
     const projectedPage: GridPage = {
       offset: 0,
@@ -3410,7 +3268,7 @@ describe("App file import options", () => {
     webviewPostMessage.mockClear();
   });
 
-  it("announces honest PySpark open stages without offering an unsafe kernel interrupt", async () => {
+  it("announces notebook open stages without offering an unsafe kernel interrupt", async () => {
     render(<App />);
 
     dispatchAppMessage({ kind: "sessionOpenProgress", stage: "acquiringKernel" });
@@ -3422,60 +3280,15 @@ describe("App file import options", () => {
     dispatchAppMessage({ kind: "sessionOpenProgress", stage: "bootstrappingRuntime" });
     expect(status).toHaveTextContent("Preparing Open Wrangler in the kernel");
 
-    dispatchAppMessage({ kind: "sessionOpenProgress", stage: "preparingSparkView" });
-    expect(status).toHaveTextContent("Preparing PySpark 4.2 (viewing only)");
-    expect(status).toHaveTextContent("Loading the first page without counting every row");
-    expect(status).toHaveTextContent("The exact total appears after the last page");
+    dispatchAppMessage({ kind: "sessionOpenProgress", stage: "openingNotebookVariable" });
+    expect(status).toHaveTextContent("Opening the live notebook variable");
     expect(screen.queryByRole("button", { name: /cancel opening/iu })).not.toBeInTheDocument();
 
     dispatchAppMessage({ kind: "sessionOpenProgress", stage: "untrusted-stage" });
-    expect(status).toHaveTextContent("Preparing PySpark 4.2 (viewing only)");
+    expect(status).toHaveTextContent("Opening the live notebook variable");
 
     dispatchAppMessage({ kind: "sessionOpenProgress", stage: null });
     expect(status).toHaveTextContent("Opening session");
-    expect(status).not.toHaveTextContent("PySpark");
-
-    dispatchAppMessage({ kind: "sessionOpenProgress", stage: "openingNotebookVariable" });
-    expect(status).toHaveTextContent("Opening the live notebook variable");
-    expect(status).not.toHaveTextContent("without counting every row");
-    expect(screen.queryByRole("button", { name: /cancel opening/iu })).not.toBeInTheDocument();
-  });
-
-  it("explains PySpark source order through a keyboard-accessible disclosure", async () => {
-    render(<App />);
-    dispatchAppMessage({
-      kind: "sessionOpened",
-      metadata: {
-        ...metadata,
-        backend: "pyspark",
-        mode: "viewing",
-        source: { kind: "notebookVariable", label: "spark_df", variableName: "spark_df" },
-        capabilities: { ...metadata.capabilities, editable: false }
-      },
-      page,
-      summaries: []
-    });
-
-    expect(await screen.findByText("Python · PySpark")).toBeVisible();
-    expect(screen.queryByText("Experimental")).not.toBeInTheDocument();
-    const orderingBadge = screen.getByText("Source order").closest("summary");
-    expect(orderingBadge).toHaveAttribute("data-session-badge", "ordering");
-    expect(orderingBadge).toHaveAttribute("aria-describedby", "pyspark-ordering-help");
-    const help = screen.getByText(
-      "Spark does not guarantee source order. Add a sort with a unique final key when you need repeatable rows."
-    );
-    expect(help).not.toBeVisible();
-    fireEvent.click(orderingBadge!);
-    expect(help).toBeVisible();
-    orderingBadge?.focus();
-    expect(orderingBadge).toHaveFocus();
-    expect(screen.getByText("Viewing only")).toBeVisible();
-    expect(screen.queryByText(/^viewing$/iu)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Switch to Editing" })).not.toBeInTheDocument();
-    const modeBadge = screen.getByText("Viewing only").closest("summary");
-    fireEvent.click(modeBadge!);
-    expect(screen.getByText(/read-only exploration of live PySpark dataframes/u)).toBeVisible();
-    expect(screen.getByText(/Cleaning steps, generated code, and data export are not available/u)).toBeVisible();
   });
 
   it("carries the latest grid state into Editing mode and restores keyboard focus", async () => {
@@ -3842,37 +3655,6 @@ describe("App file import options", () => {
     const drawer = screen.getByRole("complementary", { name: "Column profiles and sorts" });
     expect(drawer).toBeVisible();
     expect(within(drawer).getByRole("tablist", { name: "Column profiles and sorts view" })).toBeVisible();
-  });
-
-  it("warns that rows tied across every PySpark sort key may move on rerun", async () => {
-    render(<App />);
-    dispatchAppMessage({
-      kind: "sessionOpened",
-      metadata: {
-        ...metadata,
-        backend: "pyspark",
-        mode: "viewing",
-        source: { kind: "notebookVariable", label: "spark_df", variableName: "spark_df" },
-        capabilities: { ...metadata.capabilities, editable: false },
-        filterModel: {
-          ...metadata.filterModel,
-          sort: [{ column: "city", direction: "asc", nulls: "last" }]
-        }
-      },
-      page,
-      summaries: []
-    });
-
-    expect(await screen.findByText("Python · PySpark")).toBeVisible();
-    expect(screen.queryByText("Source order")).not.toBeInTheDocument();
-    const orderingBadge = screen.getByText("Sorted").closest("summary");
-    expect(orderingBadge).toHaveAttribute("data-session-badge", "ordering");
-    const help = screen.getByText(
-      "Rows tied across every sort key may move when Spark reruns this dataframe. Add a unique final sort key for repeatable rows."
-    );
-    expect(help).not.toBeVisible();
-    fireEvent.click(orderingBadge!);
-    expect(help).toBeVisible();
   });
 
   it("orders repeated direct-cell filters by their latest typed request", async () => {

@@ -126,7 +126,6 @@ export class OpenWranglerPanel {
   private runtimeDependencyInstallTask: Promise<void> | undefined;
   private failedBackendChange: FailedBackendChange | undefined;
   private sessionModeChangeTask: Promise<void> | undefined;
-  private reconnectingLiveSource = false;
   private importChangeCancellation: vscode.CancellationTokenSource | undefined;
   private sessionOpenCancellation: vscode.CancellationTokenSource | undefined;
   private readonly forwardedRequests = new Map<
@@ -475,7 +474,6 @@ export class OpenWranglerPanel {
       !target.snapshot ||
       target.changingImportOptions ||
       target.sessionModeChangeTask ||
-      target.reconnectingLiveSource ||
       target.currentRuntimeReplacement()
     )
       return undefined;
@@ -546,13 +544,8 @@ export class OpenWranglerPanel {
     const { pageSize, columnLimit } = fetchGridBlockSize(this.backend);
     const isFile = this.source.kind === "file" || this.source.kind === "documentVariable";
     const mode =
-      this.backend === "pyspark"
-        ? "viewing"
-        : (this.initialMode ??
-          getSetting<"editing" | "viewing">(
-            isFile ? "fileStartMode" : "notebookStartMode",
-            isFile ? "editing" : "viewing"
-          ));
+      this.initialMode ??
+      getSetting<"editing" | "viewing">(isFile ? "fileStartMode" : "notebookStartMode", isFile ? "editing" : "viewing");
     const generation = ++this.openAttemptGeneration;
     const reportsNotebookOpenProgress = this.source.kind === "notebookVariable";
     if (reportsNotebookOpenProgress) this.activeSessionOpenProgressGeneration = generation;
@@ -916,11 +909,6 @@ export class OpenWranglerPanel {
       return;
     }
 
-    if (decoded.kind === "reconnectLiveSource") {
-      await this.reconnectLiveSource();
-      return;
-    }
-
     if (this.changingImportOptions || this.sessionModeChangeTask) {
       await this.post({
         kind: "error",
@@ -1076,64 +1064,6 @@ export class OpenWranglerPanel {
       await this.postRendererMessage({ kind: "sessionPresentation", presentation: rendererPresentation });
     }
     if (failure) void vscode.window.showErrorMessage(failure.message);
-  }
-
-  private async reconnectLiveSource(): Promise<void> {
-    const sessionId = this.sessionId;
-    const revision = this.sessionRevision;
-    if (!sessionId || this.disposed || this.reconnectingLiveSource) return;
-    if (!this.bridge.reconnectLiveSession) {
-      await this.post({
-        kind: "error",
-        code: "pyspark_connect_state_lost",
-        message: "This Open Wrangler session cannot reconnect the live PySpark dataframe.",
-        recoverable: true,
-        sessionId
-      });
-      return;
-    }
-
-    this.reconnectingLiveSource = true;
-    try {
-      const response = await this.bridge.reconnectLiveSession(sessionId, revision, { priority: "interactive" });
-      if (this.disposed || this.sessionId !== sessionId || this.sessionRevision !== revision) return;
-      if (response.kind === "sessionOpened") {
-        if (response.metadata.sessionId !== sessionId || response.metadata.revision !== revision) {
-          await this.post({
-            kind: "error",
-            code: "pyspark_connect_state_lost",
-            message: "Open Wrangler rejected a reconnect response for a different dataframe view.",
-            recoverable: true,
-            sessionId
-          });
-          return;
-        }
-        this.invalidateRendererSynchronization();
-        this.openResponse = response;
-        this.snapshot = response;
-        this.snapshotViewContextId = undefined;
-        this.latestPageViewRequestId = undefined;
-        if ((await this.post(response)) && this.rendererSync.rendererReady) {
-          this.rendererSync.schedulePublishedViewSynchronization();
-        }
-        return;
-      }
-      await this.post(response);
-    } catch (error) {
-      if (this.disposed || this.sessionId !== sessionId || this.sessionRevision !== revision) return;
-      await this.post({
-        kind: "error",
-        code: "pyspark_connect_state_lost",
-        message:
-          error instanceof Error
-            ? `Open Wrangler could not reconnect the live PySpark dataframe: ${error.message}`
-            : "Open Wrangler could not reconnect the live PySpark dataframe.",
-        recoverable: true,
-        sessionId
-      });
-    } finally {
-      this.reconnectingLiveSource = false;
-    }
   }
 
   private enqueueImportOptionsChange(): Promise<void> {
@@ -1647,7 +1577,6 @@ export class OpenWranglerPanel {
       this.opening ||
       this.changingImportOptions ||
       this.sessionModeChangeTask ||
-      this.reconnectingLiveSource ||
       this.currentRuntimeReplacement()
     )
       return recipePanelError(

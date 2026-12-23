@@ -56,7 +56,7 @@ export interface BridgeRequestOptions {
   sourceProtection?: ExportSourceProtection;
   /** Host-only original file identity required through initial session establishment. */
   requiredSourceProtection?: SessionSourceProtection;
-  /** Host-confirmed viewing state consumed by an edit or Spark page, captured at runtime dispatch. */
+  /** Host-confirmed viewing state consumed by an edit or page, captured at runtime dispatch. */
   confirmedView?: ConfirmedView;
   /** Original read ownership, checked before a yielded native request dispatches again. */
   isCurrentRead?: () => boolean;
@@ -258,15 +258,6 @@ export interface OpenWranglerBridge {
     stepId: string,
     action: "applyDraft" | "deleteStep",
     page: { offset: number; limit: number; columnOffset: number; columnLimit: number },
-    options?: BridgeRequestOptions
-  ): Promise<OpenWranglerResponse>;
-  /**
-   * Rebinds a live notebook variable after its remote Spark Connect state was
-   * lost. This is a host-only, user-initiated recovery operation.
-   */
-  reconnectLiveSession?(
-    sessionId: string,
-    revision: number,
     options?: BridgeRequestOptions
   ): Promise<OpenWranglerResponse>;
   /** Drops queued profiling/value work for views the webview no longer needs. Active work is left alone. */

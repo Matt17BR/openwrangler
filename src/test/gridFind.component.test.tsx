@@ -212,9 +212,9 @@ describe("grid Find", () => {
   it("explains engines without Find and keeps Escape inside the bar", () => {
     open({
       ...metadata,
-      backend: "pyspark",
+      backend: "polars",
       mode: "viewing",
-      source: { kind: "notebookVariable", label: "spark_df", variableName: "spark_df" },
+      source: { kind: "notebookVariable", label: "wide_df", variableName: "wide_df" },
       capabilities: {
         editable: false,
         lazy: false,
@@ -227,7 +227,7 @@ describe("grid Find", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     expect(screen.getByRole("textbox", { name: "Find" })).toBeDisabled();
-    expect(status()).toBe("Find is unavailable for PySpark dataframes.");
+    expect(status()).toBe("Find is unavailable for Polars dataframes.");
     const close = screen.getByRole("button", { name: "Close Find" });
     expect(close).toHaveFocus();
     fireEvent.keyDown(close, { key: "Escape" });

@@ -232,8 +232,6 @@ export class SessionCoordinator implements vscode.Disposable {
         this.reconfigureLiveSessionMode(delegate, sessionId, revision, mode, viewState, options),
       rewriteCleaningPlan: (sessionId, revision, stepId, action, page, options) =>
         this.rewriteCleaningPlan(delegate, sessionId, revision, stepId, action, page, options),
-      reconnectLiveSession: (sessionId, revision, options) =>
-        this.reconnectLiveSession(delegate, sessionId, revision, options),
       cancelViewRequests: (sessionId, viewRequestIds) => this.cancelViewRequests(sessionId, viewRequestIds),
       prioritizeViewRequest: (sessionId, viewRequestId) => this.prioritizeViewRequest(sessionId, viewRequestId),
       setViewContext: (sessionId, viewContextId) => this.setViewContext(sessionId, viewContextId),
@@ -410,10 +408,8 @@ export class SessionCoordinator implements vscode.Disposable {
     return (
       !session.closing &&
       !session.reconfiguring &&
-      !session.reconnecting &&
       !session.recoveryRequired &&
       !session.runtimeSettlementBarrier &&
-      !session.liveReconnectRequired &&
       !state.activeForegroundOperation &&
       state.interactiveQueueLength === 0 &&
       !state.terminalOperation
@@ -490,30 +486,6 @@ export class SessionCoordinator implements vscode.Disposable {
       session.metadata.backend,
       options
     );
-  }
-
-  private async reconnectLiveSession(
-    delegate: OpenWranglerBridge,
-    sessionId: string,
-    revision: number,
-    options?: BridgeRequestOptions
-  ): Promise<OpenWranglerResponse> {
-    const session = this.sessions.get(sessionId);
-    if (
-      this.disposed ||
-      !session ||
-      this.sessionOwnerDelegates.get(session) !== delegate ||
-      session.metadata.backend !== "pyspark" ||
-      session.openRequest.source.kind !== "notebookVariable"
-    ) {
-      return protocolError(
-        "pyspark_connect_state_lost",
-        "This live PySpark dataframe is no longer available to reconnect.",
-        true,
-        sessionId
-      );
-    }
-    return this.runtimeRecovery.reconnect(session, revision, options, this.runtimeRecoveryHooks(session));
   }
 
   setActive(sessionId: string | undefined): void {
@@ -821,24 +793,6 @@ export class SessionCoordinator implements vscode.Disposable {
       return protocolError(
         "session_reconfiguring",
         `Open Wrangler session ${session.publicId} is changing its runtime configuration.`,
-        true,
-        session.publicId,
-        requestViewId(request)
-      );
-    }
-    if (request.kind !== "closeSession" && session.reconnecting) {
-      return protocolError(
-        "session_reconnecting",
-        `Open Wrangler is reconnecting ${session.openRequest.source.label}.`,
-        true,
-        session.publicId,
-        requestViewId(request)
-      );
-    }
-    if (request.kind !== "closeSession" && session.liveReconnectRequired) {
-      return protocolError(
-        "pyspark_connect_state_lost",
-        `The Spark server no longer has ${session.openRequest.source.label}. Run the cell that creates it, then choose Reconnect.`,
         true,
         session.publicId,
         requestViewId(request)
@@ -1420,7 +1374,7 @@ export class SessionCoordinator implements vscode.Disposable {
       );
     }
     if (session.copiedPlanPending) return copiedPlanPendingError(session.publicId);
-    if (session.closing || session.reconfiguring || session.reconnecting) {
+    if (session.closing || session.reconfiguring) {
       return protocolError(
         session.closing ? "session_closing" : "session_reconfiguring",
         session.closing
@@ -2013,7 +1967,6 @@ export class SessionCoordinator implements vscode.Disposable {
       if (
         !isCurrent() ||
         session.reconfiguring ||
-        session.reconnecting ||
         (expectedPageRequestId !== undefined &&
           (session.latestRequestedPageRequestId ?? null) !== expectedPageRequestId)
       )
@@ -2025,7 +1978,6 @@ export class SessionCoordinator implements vscode.Disposable {
       return () =>
         isCurrent() &&
         !session.reconfiguring &&
-        !session.reconnecting &&
         session.publicRevision === revision &&
         session.latestRequestedPageRequestId === pageRequestId &&
         session.activeViewContextId === viewContextId &&

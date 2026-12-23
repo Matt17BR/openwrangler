@@ -624,8 +624,6 @@ export function sessionOpenProgressHeading(stage: SessionOpenProgressStage): str
       return "Preparing Open Wrangler in the kernel…";
     case "openingNotebookVariable":
       return "Opening the live notebook variable…";
-    case "preparingSparkView":
-      return "Preparing PySpark 4.2 (viewing only)…";
   }
 }
 

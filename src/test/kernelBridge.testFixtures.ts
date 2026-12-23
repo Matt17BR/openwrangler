@@ -60,7 +60,7 @@ function mockKernel(kernel: Kernel): ReturnType<typeof vi.spyOn> {
   } as never);
 }
 
-function resultBinding(kernel: Kernel, backend: "pandas" | "polars" | "duckdb" | "pyspark") {
+function resultBinding(kernel: Kernel, backend: "pandas" | "polars" | "duckdb") {
   let valid = true;
   return {
     backend,
@@ -89,18 +89,11 @@ interface ControlledFakeKernel extends ControllableKernel {
   bootstrapExecutionCount(): number;
 }
 
-interface ControlledPySparkKernel extends ControllableKernel {
-  preflightExecutionCount(): number;
-}
-
 function controlledFakeKernel(
   respond: (request: OpenWranglerRequest, requestId: string) => unknown | Promise<unknown>
 ): ControlledFakeKernel {
   let bootstrapExecutions = 0;
   const controller = controllableKernel((code) => {
-    if (code.includes("__OPEN_WRANGLER_PYSPARK_VERSION_START_")) {
-      return pySparkPreflightExecution(code, true, "4.2.0");
-    }
     if (!code.includes("__ow_payload =")) bootstrapExecutions += 1;
     return kernelExecution(code, respond);
   });
@@ -108,53 +101,6 @@ function controlledFakeKernel(
     ...controller,
     bootstrapExecutionCount: () => bootstrapExecutions
   };
-}
-
-function controlledPySparkKernel(
-  version: string | null,
-  requests: OpenWranglerRequest[],
-  onPreflight: () => void = () => undefined
-): ControlledPySparkKernel {
-  let preflightExecutions = 0;
-  const controller = controllableKernel((code) => {
-    if (code.includes("__OPEN_WRANGLER_PYSPARK_VERSION_START_")) {
-      preflightExecutions += 1;
-      onPreflight();
-      return pySparkPreflightExecution(code, true, version);
-    }
-    return kernelExecution(code, (request) => {
-      requests.push(request);
-      if (request.kind === "openSession") {
-        return openedResponse(request.requestedSessionId!, "pyspark");
-      }
-      if (request.kind === "closeSession") return { kind: "sessionClosed", sessionId: request.sessionId };
-      return initializedResponse;
-    });
-  });
-  return { ...controller, preflightExecutionCount: () => preflightExecutions };
-}
-
-function controlledNonPySparkKernel(
-  backend: Exclude<TestBackend, "pyspark">,
-  requests: OpenWranglerRequest[],
-  onPreflight: () => void = () => undefined
-): ControlledPySparkKernel {
-  let preflightExecutions = 0;
-  const controller = controllableKernel((code) => {
-    if (code.includes("__OPEN_WRANGLER_PYSPARK_VERSION_START_")) {
-      preflightExecutions += 1;
-      onPreflight();
-      return pySparkPreflightExecution(code, false, null);
-    }
-    return kernelExecution(code, (request) => {
-      requests.push(request);
-      if (request.kind === "openSession") {
-        return openedResponse(request.requestedSessionId!, backend);
-      }
-      return initializedResponse;
-    });
-  });
-  return { ...controller, preflightExecutionCount: () => preflightExecutions };
 }
 
 function controllableKernel(
@@ -248,48 +194,6 @@ async function* bootstrapKernelExecution(code: string, status = "ready"): AsyncI
       JSON.stringify({ bundleId, status }),
       `__OPEN_WRANGLER_BOOTSTRAP_END_${nonce}__`
     ].join("\n")
-  };
-}
-
-async function* pySparkPreflightExecution(
-  code: string,
-  isPySpark: boolean,
-  version: string | null
-): AsyncIterable<unknown> {
-  const marker = code.match(/__OPEN_WRANGLER_PYSPARK_VERSION_START_([a-f0-9]{32})__/)?.[1];
-  if (!marker) throw new Error("Kernel test preflight did not contain a response marker.");
-  yield {
-    items: [
-      {
-        mime: "application/vnd.code.notebook.stdout",
-        data: Buffer.from(
-          [
-            `__OPEN_WRANGLER_PYSPARK_VERSION_START_${marker}__`,
-            JSON.stringify({ isPySpark, protocolVersion: 1, version }),
-            `__OPEN_WRANGLER_PYSPARK_VERSION_END_${marker}__`
-          ].join("\n")
-        )
-      }
-    ]
-  };
-}
-
-async function* malformedPySparkPreflightExecution(code: string): AsyncIterable<unknown> {
-  const marker = code.match(/__OPEN_WRANGLER_PYSPARK_VERSION_START_([a-f0-9]{32})__/)?.[1];
-  if (!marker) throw new Error("Kernel test preflight did not contain a response marker.");
-  yield {
-    items: [
-      {
-        mime: "application/vnd.code.notebook.stdout",
-        data: Buffer.from(
-          [
-            `__OPEN_WRANGLER_PYSPARK_VERSION_START_${marker}__`,
-            '{"isPySpark":true,"protocolVersion":1,"version":',
-            `__OPEN_WRANGLER_PYSPARK_VERSION_END_${marker}__`
-          ].join("\n")
-        )
-      }
-    ]
   };
 }
 
@@ -400,8 +304,6 @@ export {
   closeRequest,
   controllableKernel,
   controlledFakeKernel,
-  controlledNonPySparkKernel,
-  controlledPySparkKernel,
   createKernelBridge,
   deferred,
   emptyKernelExecution,
@@ -409,7 +311,6 @@ export {
   initializeRequest,
   initializedResponse,
   kernelExecution,
-  malformedPySparkPreflightExecution,
   mockKernel,
   notebookDocument,
   openedResponse,

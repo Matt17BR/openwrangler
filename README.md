@@ -136,8 +136,6 @@ same library. The code defines a cleaning function: load the next input with the
   transaction before cleaning or exporting.
 - **Polars LazyFrames** and lazy Custom Code results are collected in full to keep row identities stable, so they must
   fit in memory.
-- **PySpark** DataFrames from an existing local batch session support viewing, filters, sorts and profiles. Open
-  Wrangler does not install or configure Spark; streaming dataframes and remote clusters are unsupported.
 
 The [capture requirements](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#sessions-and-generated-code)
 list the memory and storage cost of each capture.
@@ -145,8 +143,8 @@ list the memory and storage cost of each capture.
 ## Work with R
 
 Open Wrangler works in R directly, with no conversion through Python. Base `data.frame`, tibble and `data.table`
-objects in IRkernel notebooks are supported in desktop VS Code on Linux, macOS and Windows. Preview steps, inspect the
-history, and copy, save or insert the generated R.
+objects in IRkernel notebooks, local R files, and `.R`, `.Rmd`, and `.qmd` documents are supported in desktop VS Code
+on Linux, macOS and Windows. Preview steps, inspect the history, and copy, save or insert the generated R.
 
 Choose **R · base**, **R · dplyr**, **R · data.table** or **R · collapse** for cleaning and generated code, either in
 the engine picker or with `openWrangler.defaultRLibrary`. The package must be installed in the R environment that owns the dataframe. Custom
@@ -154,11 +152,12 @@ Code can call any installed package and return a base `data.frame`, tibble or `d
 
 <a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/notebook-r-editing.png"><img alt="An R Group and aggregate draft with regional totals, cleaning history and generated R" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/notebook-r-editing.png" width="960"></a>
 
-_Preview grouped R results alongside the cleaning history and generated R code._
+_Grouped R results alongside the cleaning history and generated R code._
 
-**R files (Preview).** Choose R in the engine picker, or set `openWrangler.defaultBackend` to `r`, to open CSV, TSV,
-Parquet, JSONL/NDJSON or Excel files with Rscript alone. Auto also uses R when no compatible Python engine is
-available. R loads the whole file into memory. Parquet and Feather need `arrow` (Parquet also uses `nanoparquet` for
+**R local files and documents (Stable).** Choose R in the engine picker, or set `openWrangler.defaultBackend` to `r`,
+to open CSV, TSV, Parquet, JSONL/NDJSON or Excel files with Rscript alone. Direct `.R`, `.Rmd`, and `.qmd` document
+runs are Stable on Linux, macOS, and Windows. Auto also uses R when no compatible Python engine is available. R loads
+the whole file into memory. Parquet and Feather need `arrow` (Parquet also uses `nanoparquet` for
 metadata and zero-column exports), exact timestamps need `clock`, Excel input needs `readxl`, Excel export needs
 `writexl`, and JSON Lines export needs `jsonlite`. If a package is missing, the file view offers **Install required packages**.
 
@@ -168,20 +167,18 @@ records. Use **Explode List** or **Extract Struct Fields** to turn nested values
 lists the operations each library supports, including
 [timestamp limits](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#frames-cleaning-and-export-limits).
 
-R terminal sessions on Linux and `.R`, `.Rmd` and `.qmd` documents on Linux and macOS are Preview. Cursor support is
-experimental.
+R terminal dataframe sessions on Linux remain Preview, and Cursor support is experimental.
 
 ## Supported dataframes
 
-| Dataframe or source                               | View    | Cleaning and generated code                                               | Data export                                           |
-| ------------------------------------------------- | ------- | ------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Pandas files and live dataframes                  | Yes     | Pandas Python                                                             | CSV, Parquet, JSON Lines, Excel, Feather              |
-| Polars files and live dataframes                  | Yes     | Polars Python                                                             | CSV, Parquet, JSON Lines, Excel, Feather              |
-| DuckDB CSV / TSV / Parquet / JSONL (experimental) | Yes     | Supported operations, DuckDB Python                                       | CSV, Parquet, JSON Lines, Excel, Feather              |
-| DuckDB database tables and views (experimental)   | Yes     | Unavailable                                                               | Unavailable                                           |
-| DuckDB notebook relations                         | Yes     | Supported operations (except Custom Code and Explode List), DuckDB Python | CSV, Parquet, JSON Lines, Excel, Feather              |
-| Local PySpark Classic / Connect notebooks         | Bounded | Unavailable                                                               | Unavailable                                           |
-| R base data.frame, tibble, data.table             | Yes     | Supported operations, native R                                            | CSV, Parquet, JSON Lines, Excel, Feather, with limits |
+| Dataframe or source                               | View | Cleaning and generated code                                               | Data export                                           |
+| ------------------------------------------------- | ---- | ------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Pandas files and live dataframes                  | Yes  | Pandas Python                                                             | CSV, Parquet, JSON Lines, Excel, Feather              |
+| Polars files and live dataframes                  | Yes  | Polars Python                                                             | CSV, Parquet, JSON Lines, Excel, Feather              |
+| DuckDB CSV / TSV / Parquet / JSONL (experimental) | Yes  | Supported operations, DuckDB Python                                       | CSV, Parquet, JSON Lines, Excel, Feather              |
+| DuckDB database tables and views (experimental)   | Yes  | Unavailable                                                               | Unavailable                                           |
+| DuckDB notebook relations                         | Yes  | Supported operations (except Custom Code and Explode List), DuckDB Python | CSV, Parquet, JSON Lines, Excel, Feather              |
+| R files, documents, and live dataframes           | Yes  | Supported operations, native R                                            | CSV, Parquet, JSON Lines, Excel, Feather, with limits |
 
 **Open Wrangler: Open DuckDB Table** browses the tables and views of a local database. A view runs once when opened,
 and its viewer shows a fixed copy of the rows. Close the viewers before writing to the database.

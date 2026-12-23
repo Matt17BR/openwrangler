@@ -983,10 +983,10 @@ describe("R document command", () => {
     expect(mocks.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining("Trust this workspace"));
   });
 
-  it("keeps plain R execution disabled on Windows until it can own the complete process tree", () => {
+  it("supports plain R execution on Linux, macOS, and Windows", () => {
     expect(supportsRscriptExecution("linux")).toBe(true);
     expect(supportsRscriptExecution("darwin")).toBe(true);
-    expect(supportsRscriptExecution("win32")).toBe(false);
+    expect(supportsRscriptExecution("win32")).toBe(true);
     expect(supportsRFileExecution("linux")).toBe(true);
     expect(supportsRFileExecution("darwin")).toBe(true);
     expect(supportsRFileExecution("win32")).toBe(true);

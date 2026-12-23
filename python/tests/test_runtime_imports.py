@@ -13,7 +13,6 @@ IMPLEMENTATION_MODULES = (
     "openwrangler_runtime.engines.duckdb_engine",
     "openwrangler_runtime.engines.pandas_engine",
     "openwrangler_runtime.engines.polars_engine",
-    "openwrangler_runtime.engines.pyspark_engine",
 )
 PYTHON_ROOT = Path(__file__).parents[1]
 
@@ -51,7 +50,7 @@ def test_fresh_standalone_initialize_imports_no_backend_implementations() -> Non
             "loaded": [name for name in implementations if name in sys.modules],
             "publicClassesVisible": all(
                 name in dir(engines)
-                for name in ("DuckDBEngine", "PandasEngine", "PolarsEngine", "PySparkEngine")
+                for name in ("DuckDBEngine", "PandasEngine", "PolarsEngine")
             ),
         }}))
         """
@@ -60,7 +59,7 @@ def test_fresh_standalone_initialize_imports_no_backend_implementations() -> Non
     assert result == {"kind": "initialized", "loaded": [], "publicClassesVisible": True}
 
 
-@pytest.mark.parametrize("backend", ["polars", "pyspark", "duckdb", "pandas"])
+@pytest.mark.parametrize("backend", ["polars", "duckdb", "pandas"])
 def test_explicit_backend_creation_imports_only_its_implementation(backend: str) -> None:
     result = _run_fresh_runtime(
         f"""
@@ -136,6 +135,6 @@ def test_automatic_notebook_detection_intentionally_imports_candidates_in_order(
     )
 
     assert result == {
-        "backends": ["polars", "pyspark", "duckdb", "pandas"],
+        "backends": ["polars", "duckdb", "pandas"],
         "loaded": list(IMPLEMENTATION_MODULES),
     }

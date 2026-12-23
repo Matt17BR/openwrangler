@@ -17,7 +17,6 @@ import { requestViewId, sessionRequestPriority, type SessionRequestScheduler } f
 export interface RuntimeRequestSession extends SessionResponseState {
   scheduler: SessionRequestScheduler;
   closing: boolean;
-  liveReconnectRequired: boolean;
   recoveryRequired: boolean;
 }
 
@@ -95,15 +94,6 @@ export class SessionRuntimeRequestExecutor {
         requestViewId(publicRequest)
       );
     }
-    if (publicRequest.kind !== "closeSession" && session.liveReconnectRequired) {
-      return protocolError(
-        "pyspark_connect_state_lost",
-        `The Spark server no longer has ${session.openRequest.source.label}. Run the cell that creates it, then choose Reconnect.`,
-        true,
-        session.publicId,
-        requestViewId(publicRequest)
-      );
-    }
     if (!hasExecutionTrust()) return untrustedResponse();
     if (ephemeralPage && !liveSourceRecoveryIsCurrent()) return staleReadResponse();
     if (publicRequest.kind !== "closeSession" && session.recoveryRequired) {
@@ -172,10 +162,7 @@ export class SessionRuntimeRequestExecutor {
             session.publicRevision === publicRequest.revision
         };
       }
-      return isRuntimeStateMutation(publicRequest) ||
-        (publicRequest.kind === "getPage" && session.metadata.backend === "pyspark")
-        ? confirmedViewOptions(session, options)
-        : options;
+      return isRuntimeStateMutation(publicRequest) ? confirmedViewOptions(session, options) : options;
     };
     const runtimeRequest = (): SessionBoundRequest =>
       ({
@@ -359,11 +346,6 @@ export class SessionRuntimeRequestExecutor {
         requestViewId(publicRequest)
       );
     }
-    if (isPySparkConnectStateLost(response, requestRuntimeId)) {
-      session.liveReconnectRequired = true;
-      session.scheduler.cancelBackground();
-    }
-
     return this.responseCommitter.commit(
       session,
       publicRequest,
@@ -474,18 +456,6 @@ function isLiveSourceInvalidated(
   return (
     response.kind === "error" &&
     response.code === "live_source_invalidated" &&
-    response.recoverable &&
-    response.sessionId === expectedSessionId
-  );
-}
-
-function isPySparkConnectStateLost(
-  response: OpenWranglerResponse,
-  expectedSessionId: string
-): response is ErrorResponse & { code: "pyspark_connect_state_lost" } {
-  return (
-    response.kind === "error" &&
-    response.code === "pyspark_connect_state_lost" &&
     response.recoverable &&
     response.sessionId === expectedSessionId
   );

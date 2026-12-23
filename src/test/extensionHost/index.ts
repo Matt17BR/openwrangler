@@ -78,7 +78,6 @@ import { createReleasedRNotebookMedia } from "./releasedRNotebookMedia";
 import { createReleasedREditingModeTransition } from "./releasedREditingModeTransition";
 import { createReleasedREditingCoverage } from "./releasedREditingCoverage";
 import { createReleasedRJupyterExtensionJourney } from "./releasedRJupyterExtensionJourney";
-import { createReleasedPySparkJupyterJourney } from "./releasedPySparkJupyterJourney";
 import { createPackagedExcelDependencyInstallJourney } from "./packagedExcelDependencyInstallJourney";
 import { createPackagedDailyCoreJourney } from "./packagedDailyCoreJourney";
 import { createPackagedFirstUseInteractionJourney } from "./packagedFirstUseInteractionJourney";
@@ -143,8 +142,7 @@ import { customEditorTabDiagnostic, findExactCustomEditorTab } from "./customEdi
 import {
   dispatchExtensionHostPhase,
   dispatchPlatformSmokeJourney,
-  parseExtensionHostPhaseSelection,
-  PYSPARK_PRERELEASE_DENIAL_SELECTOR
+  parseExtensionHostPhaseSelection
 } from "./phaseDispatch";
 import { createFocusedReleasedRAcceptanceHandlers } from "./focusedReleasedRAcceptance";
 import { releasedRAcceptanceCoverageProfile } from "./releasedRAcceptanceCoverage";
@@ -315,7 +313,6 @@ const {
   assertExactVisibleReleasedNotebookEditor,
   assertReleasedJupyterKernelIdentity,
   assertReleasedNotebookCodeInsertion,
-  assertReleasedPySparkPanelAndQueries,
   assertReleasedRNotebookCodeInsertion,
   assertReleasedRemoteRuntimeTransfer,
   assertReleasedSessionPage,
@@ -353,7 +350,6 @@ const {
   visibleReleasedJupyterConsentCount,
   visibleReleasedJupyterQuickInput,
   waitForReleasedJupyterConsent,
-  waitForReleasedJupyterTerminalPanelError,
   waitForReleasedVariableSession,
   waitForStableReleasedJupyterSessionCount,
   withBoundedAcceptancePromise
@@ -391,10 +387,8 @@ const {
   captureReleasedJupyterPandasPreview,
   captureReleasedJupyterVariablePicker,
   assertReleasedNotebookVariablePickerGeometry,
-  captureReleasedJupyterPySparkPicker,
   captureReleasedJupyterPolarsDraft,
-  captureReleasedJupyterDuckDbRelation,
-  captureReleasedJupyterPySparkLive
+  captureReleasedJupyterDuckDbRelation
 } = createReleasedJupyterScreenshots({
   RELEASED_JUPYTER_R_BINDING_CELL,
   RELEASED_JUPYTER_R_KERNEL_CELL,
@@ -753,7 +747,7 @@ export async function run(): Promise<void> {
     "resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls)$/i";
   const activeOpenWranglerEditor = "activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/";
   const rDocumentPredicate =
-    "isWorkspaceTrusted && (resourceScheme == vscode-remote || isLinux || isMac) && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/";
+    "isWorkspaceTrusted && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/";
   const rTitlePredicate =
     "isWorkspaceTrusted && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/";
   const explorerContextItems = contributions.menus?.["explorer/context"] ?? [];
@@ -781,6 +775,11 @@ export async function run(): Promise<void> {
         item.command === "openWrangler.openRDataframe" && item.when === rTitlePredicate && item.group === "navigation@1"
     ),
     "R document editors must expose the Open Wrangler title action."
+  );
+  assert.doesNotMatch(
+    rDocumentPredicate,
+    /isLinux|isMac|editorLangId|resourceLangId/u,
+    "The stable R document action must not depend on platform."
   );
   assert.doesNotMatch(
     rTitlePredicate,
@@ -1038,14 +1037,7 @@ export async function run(): Promise<void> {
     releasedJupyter: async (releasedPhase, releasedSelector) => {
       assert.ok(testPython, "Released Jupyter acceptance requires the runner-selected host Python environment.");
       recordAcceptanceProgress(`${releasedPhase}:start`);
-      if (releasedPhase === "jupyter-pyspark") {
-        await exerciseReleasedPySparkJupyterExtension(
-          testing,
-          extension,
-          testPython,
-          releasedSelector === PYSPARK_PRERELEASE_DENIAL_SELECTOR ? "prerelease-denial" : "stable-qualification"
-        );
-      } else if (releasedPhase === "jupyter-r" || releasedPhase === "jupyter-r-remote") {
+      if (releasedPhase === "jupyter-r" || releasedPhase === "jupyter-r-remote") {
         const coverage = releasedRAcceptanceCoverageProfile({
           editor: phaseSelection.editor,
           phase: releasedPhase,
@@ -1063,13 +1055,11 @@ export async function run(): Promise<void> {
             ? "denial"
             : releasedPhase === "jupyter-remote"
               ? "remote"
-              : releasedPhase === "jupyter-pyspark"
-                ? "PySpark"
-                : releasedPhase === "jupyter-r"
-                  ? "R"
-                  : releasedPhase === "jupyter-r-remote"
-                    ? "remote R"
-                    : "allow"
+              : releasedPhase === "jupyter-r"
+                ? "R"
+                : releasedPhase === "jupyter-r-remote"
+                  ? "remote R"
+                  : "allow"
         } acceptance passed.`
       );
     },
@@ -2008,37 +1998,6 @@ const exerciseReleasedRJupyterExtension = createReleasedRJupyterExtensionJourney
   releasedJupyterKernelTarget,
   releasedNotebookJsonResult,
   selectReleasedJupyterKernel
-});
-
-const exerciseReleasedPySparkJupyterExtension = createReleasedPySparkJupyterJourney({
-  GRID_COLUMN_WINDOW,
-  RELEASED_JUPYTER_EXTENSION_VERSION,
-  SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-  assertExactOpenNotebookDocument,
-  assertReleasedJupyterKernelIdentity,
-  assertReleasedPySparkPanelAndQueries,
-  bestEffortReleasedJupyterCleanup,
-  captureReleasedJupyterPySparkLive,
-  captureReleasedJupyterPySparkPicker,
-  closeReleasedJupyterSessionTabs,
-  connectToEditorWorkbench,
-  dispatchReleasedJupyterVariableAction,
-  disposePackagedSessionPanel,
-  executeReleasedNotebookCell,
-  getLastAcceptanceProgressCheckpoint: () => lastAcceptanceProgressCheckpoint,
-  gridColumnDisplays,
-  recordAcceptanceProgress,
-  releasedJupyterKernelTarget,
-  releasedJupyterSessionTabs,
-  releasedNotebookJsonResult,
-  restartReleasedJupyterKernelAndWait,
-  selectReleasedJupyterKernel,
-  showExactReleasedNotebook,
-  waitForReleasedJupyterConsent,
-  waitForReleasedJupyterTerminalPanelError,
-  waitForReleasedVariableSession,
-  waitForStableReleasedJupyterSessionCount,
-  withBoundedAcceptancePromise
 });
 
 async function exercisePackagedPlatformSmoke(

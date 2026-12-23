@@ -84,38 +84,6 @@ describe("notebook command origin provenance", () => {
     expect(notebookMocks.activeEditorReads).toBe(0);
   });
 
-  it.each([
-    "pyspark.sql.dataframe.DataFrame",
-    "pyspark.sql.classic.dataframe.DataFrame",
-    "pyspark.sql.connect.dataframe.DataFrame"
-  ])("pins the %s Variables-view type to the PySpark backend", async (type) => {
-    const origin = notebook("file:///workspace/spark.ipynb");
-    notebookMocks.notebookDocuments.push(origin);
-    const { context, coordinatedBridge } = register();
-
-    await command("openWrangler.launchDataViewer")({
-      name: "spark_frame",
-      type,
-      fileName: origin.uri
-    });
-
-    expect(notebookMocks.createPanel).toHaveBeenCalledWith(
-      context,
-      coordinatedBridge,
-      {
-        kind: "notebookVariable",
-        label: "spark_frame",
-        variableName: "spark_frame",
-        uri: origin.uri.toString()
-      },
-      "pyspark",
-      "pyspark",
-      undefined,
-      undefined
-    );
-    expect(notebookMocks.executeCode).not.toHaveBeenCalled();
-  });
-
   it.each(["DuckDBPyRelation", "_duckdb.DuckDBPyRelation", "duckdb.duckdb.DuckDBPyRelation"])(
     "pins the %s Variables-view type to the DuckDB backend",
     async (type) => {
@@ -146,14 +114,14 @@ describe("notebook command origin provenance", () => {
     }
   );
 
-  it("does not infer PySpark from an unrecognized or lookalike Variables-view type", async () => {
+  it("does not infer a backend from an unrecognized or lookalike Variables-view type", async () => {
     const origin = notebook("file:///workspace/frame.ipynb");
     notebookMocks.notebookDocuments.push(origin);
     const { context, coordinatedBridge } = register();
 
     await command("openWrangler.launchDataViewer")({
       name: "frame",
-      type: "custom.pyspark.sql.dataframe.DataFrame",
+      type: "custom.duckdb.duckdb.DuckDBPyRelation",
       fileName: origin.uri
     });
 

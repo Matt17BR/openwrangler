@@ -47,15 +47,8 @@ export const PACKAGED_EVIDENCE_SCENES = [
     viewportKey: "notebook",
     themes: ["dark"]
   },
-  {
-    id: "notebook-pyspark-picker",
-    runnerKey: "notebook-workbench",
-    viewportKey: "notebook",
-    themes: ["dark"]
-  },
   { id: "notebook-polars", runnerKey: "notebook-workbench", viewportKey: "notebook", themes: ["dark"] },
   { id: "notebook-duckdb", runnerKey: "notebook-workbench", viewportKey: "notebook", themes: ["dark"] },
-  { id: "notebook-pyspark", runnerKey: "notebook-workbench", viewportKey: "notebook", themes: ["dark"] },
   { id: "notebook-r", runnerKey: "notebook-workbench", viewportKey: "notebook", themes: ["dark"] },
   { id: "notebook-r-editing", runnerKey: "notebook-workbench", viewportKey: "notebook", themes: ["dark"] },
   {

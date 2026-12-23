@@ -74,7 +74,7 @@ type ValueGuard = (value: unknown) => boolean;
 
 const COLUMN_TYPES = new Set(columnTypes);
 const CELL_KINDS = new Set(typedCellKinds);
-const DATA_BACKENDS = ["polars", "duckdb", "pandas", "pyspark", "r"] as const;
+const DATA_BACKENDS = ["polars", "duckdb", "pandas", "r"] as const;
 const R_DATAFRAME_FLAVORS = ["r.data.frame", "r.tibble", "r.data.table"] as const;
 const CANONICAL_SOURCE_URI = /^[a-z][a-z0-9+.-]*:(?:%[0-9A-Fa-f]{2}|[!#$&'()*+,\-./0-9:;=?@A-Z[\]_a-z~])+$/u;
 const OPERATION_DEFINITIONS: ReadonlyMap<string, OperationCatalogItem> = new Map(
@@ -152,10 +152,6 @@ export function isOpenWranglerRequest(value: unknown): value is OpenWranglerRequ
         (candidate.cloneFrom === undefined || candidate.requestedSessionId !== undefined) &&
         optional(candidate, "backend", (backend) => isOneOf(backend, DATA_BACKENDS)) &&
         optional(candidate, "rLibrary", (library) => candidate.backend === "r" && isRLibrary(library)) &&
-        (candidate.backend !== "pyspark" ||
-          (isRecord(candidate.source) &&
-            candidate.source.kind === "notebookVariable" &&
-            (candidate.mode === undefined || candidate.mode === "viewing"))) &&
         (candidate.backend !== "r" ||
           (isRecord(candidate.source) &&
             (candidate.source.kind === "file" ||
@@ -588,8 +584,6 @@ function isSessionMetadata(value: unknown): value is SessionMetadata {
     isString(candidate.sessionId) &&
     isNonNegativeInteger(candidate.revision) &&
     isOneOf(candidate.backend, DATA_BACKENDS) &&
-    (candidate.backend !== "pyspark" ||
-      (isRecord(candidate.source) && candidate.source.kind === "notebookVariable" && candidate.mode === "viewing")) &&
     (candidate.backend !== "r" ||
       (isRecord(candidate.source) &&
         (candidate.source.kind === "file" ||
@@ -628,7 +622,8 @@ function isSessionMetadata(value: unknown): value is SessionMetadata {
         candidate.canRedo !== true)) &&
     isSessionDataShape(candidate.shape) &&
     isSessionDataShape(candidate.filteredShape) &&
-    (candidate.backend === "pyspark" || (candidate.shape.rows !== null && candidate.filteredShape.rows !== null)) &&
+    candidate.shape.rows !== null &&
+    candidate.filteredShape.rows !== null &&
     isColumnSchemaArray(candidate.schema) &&
     (candidate.backend === "pandas"
       ? isRowAxis(candidate.rowAxis)
@@ -1811,37 +1806,9 @@ function isGridPage(value: unknown, schema?: readonly ColumnSchema[]): boolean {
   );
 }
 
-function isUnknownTotalGridPage(value: unknown, schema?: readonly ColumnSchema[]): boolean {
-  const candidate = exactRecord(value, ["offset", "limit", "totalRows", "hasMore", "columnIds", "rows"]);
-  if (candidate === undefined) return false;
-  const columnIds = candidate.columnIds;
-  const rows = candidate.rows;
-  if (
-    !isNonNegativeInteger(candidate.offset) ||
-    !isPositiveInteger(candidate.limit) ||
-    candidate.totalRows !== null ||
-    candidate.hasMore !== true ||
-    !isUniqueNonEmptyStringArray(columnIds) ||
-    !Array.isArray(rows) ||
-    rows.length !== candidate.limit
-  ) {
-    return false;
-  }
-  if (schema !== undefined && !isOrderedSchemaProjection(columnIds, schema)) return false;
-  return rows.every(
-    (row, position) => isDataRow(row, columnIds.length) && row.rowNumber === Number(candidate.offset) + position
-  );
-}
-
 function isLiveGridPageForMetadata(value: unknown, metadata: SessionMetadata): value is LiveGridPage {
-  if (isGridPageForRowAxis(value, metadata.schema, metadata.rowAxis)) {
-    return metadata.filteredShape.rows === (value as { totalRows: number }).totalRows;
-  }
-  return (
-    metadata.backend === "pyspark" &&
-    metadata.filteredShape.rows === null &&
-    isUnknownTotalGridPage(value, metadata.schema)
-  );
+  if (!isGridPageForRowAxis(value, metadata.schema, metadata.rowAxis)) return false;
+  return metadata.filteredShape.rows === (value as { totalRows: number }).totalRows;
 }
 
 function isGridPageForRowAxis(

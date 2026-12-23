@@ -1,9 +1,6 @@
 import type { PackagedEvidenceSceneId } from "./evidenceScenes";
 
-export const PYSPARK_PRERELEASE_DENIAL_SELECTOR = "pyspark-prerelease-denial";
-
 export const EXTENSION_HOST_TEST_SELECTORS = Object.freeze([
-  PYSPARK_PRERELEASE_DENIAL_SELECTOR,
   "core-operations",
   "categorical-operations",
   "value-operations",
@@ -17,7 +14,7 @@ export const EXTENSION_HOST_TEST_SELECTORS = Object.freeze([
 export type ExtensionHostTestSelector = (typeof EXTENSION_HOST_TEST_SELECTORS)[number];
 
 export type ReleasedJupyterDispatchPhase =
-  "jupyter-deny" | "jupyter-allow" | "jupyter-pyspark" | "jupyter-remote" | "jupyter-r" | "jupyter-r-remote";
+  "jupyter-deny" | "jupyter-allow" | "jupyter-remote" | "jupyter-r" | "jupyter-r-remote";
 
 export type ReleasedJupyterRunnerKey = "released-jupyter" | "focused-r-interactive" | "focused-r-literate";
 
@@ -86,27 +83,6 @@ export const RELEASED_JUPYTER_SCENARIOS: readonly ReleasedJupyterScenarioDefinit
       "notebook-polars",
       "notebook-duckdb"
     ]
-  },
-  {
-    phaseId: "jupyter-pyspark",
-    tierRiskOwner: "released-jupyter",
-    editorEligibility: "all",
-    platformEligibility: "all",
-    prerequisites: ["host-python", "released-jupyter"],
-    runnerKey: "released-jupyter",
-    declaredProgressSections: [],
-    evidenceSceneIds: ["notebook-pyspark-picker", "notebook-pyspark"]
-  },
-  {
-    phaseId: "jupyter-pyspark",
-    selector: PYSPARK_PRERELEASE_DENIAL_SELECTOR,
-    tierRiskOwner: "released-jupyter",
-    editorEligibility: ["vscode"],
-    platformEligibility: "all",
-    prerequisites: ["host-python", "released-jupyter"],
-    runnerKey: "released-jupyter",
-    declaredProgressSections: [],
-    evidenceSceneIds: []
   },
   {
     phaseId: "jupyter-remote",

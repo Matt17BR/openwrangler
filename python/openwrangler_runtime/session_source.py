@@ -16,14 +16,6 @@ class SourceChangedError(EngineError):
     """Recoverable source invalidation that must invalidate session caches."""
 
 
-class LiveSourceInvalidatedError(SourceChangedError):
-    """Raised when an exact live notebook source can no longer serve reads."""
-
-    def __init__(self, session_id: str, message: str) -> None:
-        self.session_id = session_id
-        super().__init__(message)
-
-
 def is_duckdb_table_source(source: Mapping[str, Any]) -> bool:
     options = source.get("importOptions")
     return (
@@ -51,7 +43,6 @@ class SessionSource:
     session_id: str
     metadata: dict[str, Any]
     _fingerprint: _SourceFingerprint | None
-    _live_value: Any | None = None
 
     @classmethod
     def capture(
@@ -66,7 +57,7 @@ class SessionSource:
         return cls(session_id, metadata, cls._capture_fingerprint(metadata, engine))
 
     def clone_for(self, session_id: str) -> SessionSource:
-        return SessionSource(session_id, dict(self.metadata), self._fingerprint, self._live_value)
+        return SessionSource(session_id, dict(self.metadata), self._fingerprint)
 
     @property
     def kind(self) -> str:
@@ -79,12 +70,7 @@ class SessionSource:
             resolved["path"] = self._fingerprint.resolved_path
         return resolved
 
-    def bind_loaded_value(self, engine: DataFrameEngine, value: Any) -> None:
-        if engine.name == "pyspark" and self.kind == "notebookVariable":
-            self._live_value = value
-
     def validate(self, engine: DataFrameEngine) -> None:
-        self.validate_live(engine)
         expected = self._fingerprint
         if expected is None:
             return
@@ -109,9 +95,6 @@ class SessionSource:
         else:
             self.validate(engine)
 
-    def release(self) -> None:
-        self._live_value = None
-
     def matches_public_source(self, source: Mapping[str, Any]) -> bool:
         return dict(source) == self.metadata
 
@@ -122,31 +105,6 @@ class SessionSource:
     def matches_file_identity(self, device: int, inode: int) -> bool:
         fingerprint = self._fingerprint
         return fingerprint is not None and (device, inode) == (fingerprint.device, fingerprint.inode)
-
-    def validate_live(self, engine: DataFrameEngine) -> None:
-        expected = self._live_value
-        if engine.name != "pyspark" or expected is None:
-            return
-
-        try:
-            current = resolve_notebook_variable(self.metadata)
-        except EngineError as error:
-            raise self._live_invalidated_error("is no longer available in the notebook kernel") from error
-        if current is not expected:
-            raise self._live_invalidated_error("was replaced in the notebook kernel")
-
-        stopped_probe = getattr(engine, "live_source_is_stopped", None)
-        if callable(stopped_probe) and stopped_probe(expected) is True:
-            raise self._live_invalidated_error("belongs to a Spark session that has stopped")
-
-    def _live_invalidated_error(self, reason: str) -> LiveSourceInvalidatedError:
-        label = self.metadata.get("label") or self.metadata.get("variableName") or "PySpark dataframe"
-        return LiveSourceInvalidatedError(
-            self.session_id,
-            f"The live PySpark dataframe {label!r} {reason}. "
-            "Recreate it or run the cell that defines it, then retry in Open Wrangler. "
-            "If its columns or types changed, reopen the variable instead.",
-        )
 
     def _changed_error(self) -> SourceChangedError:
         label = self.metadata.get("label") or self.metadata.get("path") or "source file"

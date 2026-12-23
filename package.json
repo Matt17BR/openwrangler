@@ -29,7 +29,6 @@
     "tibble",
     "data.table",
     "python",
-    "pyspark",
     "quarto",
     "rmarkdown",
     "tidyverse",
@@ -114,7 +113,6 @@
     "test:accessibility": "node scripts/test-webview-browser.mjs",
     "test:webview-acceptance": "npm run build:webview && node scripts/test-webview-browser.mjs",
     "benchmark:runtime": "node scripts/run-python.mjs python/benchmarks/runtime_performance.py --strict --fixture-dir tmp/performance --json-out tmp/performance/report.json",
-    "benchmark:pyspark-profile": "node scripts/run-python.mjs python/benchmarks/pyspark_profile.py",
     "package": "npm run package:run --",
     "package:dev": "npm run clean && npm run build && node scripts/package-vsix.mjs --out openwrangler-dev.vsix",
     "package:run": "npm run clean && npm run build && node scripts/package-vsix.mjs",
@@ -543,10 +541,7 @@
           "polars.series.series.Series",
           "DuckDBPyRelation",
           "_duckdb.DuckDBPyRelation",
-          "duckdb.duckdb.DuckDBPyRelation",
-          "pyspark.sql.dataframe.DataFrame",
-          "pyspark.sql.classic.dataframe.DataFrame",
-          "pyspark.sql.connect.dataframe.DataFrame"
+          "duckdb.duckdb.DuckDBPyRelation"
         ]
       }
     ],
@@ -611,12 +606,12 @@
       {
         "id": "gettingStarted",
         "title": "Get started with Open Wrangler",
-        "description": "Open files or live dataframe variables, inspect profiles, and preview cleaning steps. Pandas and Polars support cleaning and export. R notebooks and trusted .R, .Rmd, and .qmd documents support the current R cleaning set. DuckDB CSV, TSV, Parquet, JSONL, and retained notebook relation sessions support cleaning and export; database tables are viewing-only. Local stable/final PySpark 4.2.x Classic/Connect batch DataFrames are notebook-only and view-only.",
+        "description": "Open files or live dataframe variables, inspect profiles, and preview cleaning steps. Pandas and Polars support cleaning and export. R notebooks and trusted .R, .Rmd, and .qmd documents support the current R cleaning set. DuckDB CSV, TSV, Parquet, JSONL, and retained notebook relation sessions support cleaning and export; database tables are viewing-only.",
         "steps": [
           {
             "id": "openData",
             "title": "Open files or notebook variables",
-            "description": "Choose [Open File Path](command:openWrangler.openPath) for CSV, TSV, Parquet, JSONL/NDJSON, or Excel. Use [Open DuckDB Table](command:openWrangler.openDuckDBTable) to browse a table or view in a local database. Use the notebook toolbar for live Python or R dataframes. On macOS or Linux, run a trusted .R file or the R cells in an .Rmd/.qmd document from its editor or Explorer menu."
+            "description": "Choose [Open File Path](command:openWrangler.openPath) for CSV, TSV, Parquet, JSONL/NDJSON, or Excel. Use [Open DuckDB Table](command:openWrangler.openDuckDBTable) to browse a table or view in a local database. Use the notebook toolbar for live Python or R dataframes. Run a trusted .R file or the R cells in an .Rmd/.qmd document from its editor or Explorer menu."
           },
           {
             "id": "explore",
@@ -640,7 +635,7 @@
       "explorer/context": [
         {
           "command": "openWrangler.runRDocument",
-          "when": "!explorerResourceIsFolder && isWorkspaceTrusted && (resourceScheme == vscode-remote || isLinux || isMac) && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/",
+          "when": "!explorerResourceIsFolder && isWorkspaceTrusted && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/",
           "group": "navigation@49"
         },
         {
@@ -724,7 +719,7 @@
         },
         {
           "command": "openWrangler.runRDocument",
-          "when": "isWorkspaceTrusted && (resourceScheme == vscode-remote || isLinux || isMac) && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/",
+          "when": "isWorkspaceTrusted && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/",
           "group": "navigation@49"
         },
         {
@@ -959,7 +954,7 @@
         "openWrangler.insightsOnOpen": {
           "type": "boolean",
           "default": true,
-          "description": "Show profiles in visible column headers when a grid opens. PySpark starts with this off; enable it from the grid when needed."
+          "description": "Show profiles in visible column headers when a grid opens."
         },
         "openWrangler.filterMode": {
           "type": "string",
@@ -1014,7 +1009,7 @@
         "openWrangler.rscriptPath": {
           "type": "string",
           "default": "",
-          "description": "Optional Rscript executable used for native R local files on Linux, macOS and Windows, and .R, .Rmd, and .qmd documents on macOS or Linux. When empty, Open Wrangler resolves Rscript from PATH."
+          "description": "Optional Rscript executable used for native R local files and .R, .Rmd, and .qmd documents on Linux, macOS, and Windows. When empty, Open Wrangler resolves Rscript from PATH."
         },
         "openWrangler.sessionOpenTimeoutMs": {
           "type": "number",

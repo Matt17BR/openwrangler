@@ -64,7 +64,7 @@ The [native R support guide](feature-parity.md#native-r-support) records remaini
 
 The [native R file options, plan reuse and Windows execution](https://github.com/Matt17BR/openwrangler/pull/1571)
 and [bounded R List and Struct workflow](https://github.com/Matt17BR/openwrangler/pull/1572) shipped in 2.6.
-Local R file support remains Preview. The [completed milestone](https://github.com/Matt17BR/openwrangler/milestone/16)
+R local files and `.R`, `.Rmd`, and `.qmd` documents graduated from Preview to Stable on Linux, macOS, and Windows; R terminal dataframe sessions remain Preview. The [completed milestone](https://github.com/Matt17BR/openwrangler/milestone/16)
 records the delivered scope.
 
 [R cleaning library selection](https://github.com/Matt17BR/openwrangler/issues/1583) is available in 2.6:
@@ -79,8 +79,8 @@ The [architecture decision](architecture.md#viewing-and-profiling) records the r
 The most recent checked-in [dated report](performance/2026-12-22-release-preparation/review.md) measures the final development
 package prepared for Open Wrangler 2.8 and Microsoft Data Wrangler through public interfaces in an isolated local
 VS Code instance. It records paired CSV routes, native R managed-document observations, and the standalone runtime
-benchmark, with a retained collector-check validation failure and measurement limits. Earlier notebook, DuckDB and
-Spark results retain their original source attribution in the linked prior report. The comparison preceded immutable
+benchmark, with a retained collector-check validation failure and measurement limits. Earlier observations retain
+their original source attribution in the linked prior report. The comparison preceded immutable
 release qualification. For every stable release, rerun the advertised comparison
 on the final integrated product and refresh public screenshots under
 the [stable-release checklist](releasing.md#stable-release-media-and-comparison-checklist). Preserve earlier dated
@@ -107,8 +107,8 @@ The [v2.8 workbench redesign](https://github.com/Matt17BR/openwrangler/issues/18
 These proposals remain unscheduled. Further examples and practical constraints are
 welcome in their issues. Start with useful single-source operations before taking on broader source ownership.
 
-Spark remains a bounded local-notebook viewer. Broader Spark support, additional backends and remote or browser hosts
-need a concrete user job before selection. Historical ideas and their closure reasons remain in the
+Broader backend coverage, additional engines and remote or browser hosts need a concrete user job before selection.
+Historical ideas and their closure reasons remain in the
 [archived product-expansion milestone](https://github.com/Matt17BR/openwrangler/milestone/13); they are not a promised backlog.
 
 ## Keeping plans useful

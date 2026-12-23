@@ -133,7 +133,7 @@ describe("session response validation", () => {
     }
   });
 
-  it("accepts only the exact known-total clamp while keeping unknown continuations exact", () => {
+  it("accepts only the exact known-total clamp while keeping continuation offsets exact", () => {
     const request = { ...pageRequest(), offset: 25 };
     const response = { ...pageResponse(), page: { ...page, offset: 1, rows: [] } };
     expect(responseMismatch(request, response, runtimeSessionId, schema)).toBeUndefined();
@@ -149,53 +149,6 @@ describe("session response validation", () => {
     };
     expect(responseMismatch(request, empty, runtimeSessionId, schema)).toBeUndefined();
     expect(responseMismatch({ ...request, offset: 1 }, response, runtimeSessionId, schema)).toBeUndefined();
-    const continuationRequest = { ...request, limit: 1 };
-    const continuation = {
-      ...response,
-      metadata: {
-        ...metadata,
-        backend: "pyspark" as const,
-        mode: "viewing" as const,
-        source: { kind: "notebookVariable" as const, variableName: "frame", label: "frame" },
-        capabilities: {
-          editable: false,
-          lazy: false,
-          cancel: false,
-          exportCsv: false,
-          exportParquet: false,
-          notebookInsert: false
-        },
-        shape: { rows: null, columns: 2 },
-        filteredShape: { rows: null, columns: 2 }
-      },
-      page: {
-        ...page,
-        offset: 25,
-        limit: 1,
-        totalRows: null,
-        hasMore: true as const,
-        rows: page.rows.map((row) => ({ ...row, id: "row:25", rowNumber: 25 }))
-      }
-    };
-    expect(isOpenWranglerResponse(response)).toBe(true);
-    expect(isOpenWranglerResponse(empty)).toBe(true);
-    expect(isOpenWranglerResponse(continuation)).toBe(true);
-    expect(responseMismatch(continuationRequest, continuation, runtimeSessionId, schema)).toBeUndefined();
-    expect(
-      responseMismatch(
-        continuationRequest,
-        {
-          ...continuation,
-          page: {
-            ...continuation.page,
-            offset: 1,
-            rows: continuation.page.rows.map((row) => ({ ...row, id: "row:1", rowNumber: 1 }))
-          }
-        },
-        runtimeSessionId,
-        schema
-      )
-    ).toBe("page offset 1 did not match 25");
   });
 
   it("clamps differently sized inspection boundaries independently", () => {

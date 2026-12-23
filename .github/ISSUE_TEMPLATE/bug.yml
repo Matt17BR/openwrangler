@@ -80,7 +80,6 @@ body:
         - Pandas
         - Polars
         - DuckDB
-        - PySpark
         - Native R
         - Not sure or not applicable
 

@@ -556,11 +556,7 @@ describe("SessionPersistenceStore", () => {
       { kind: "documentVariable", label: "frame", variableName: "frame", path: "/workspace/source.R" }
     ];
     const snapshotSource: SessionSource = { kind: "notebookOutput", label: "capture" };
-    const ephemeral = [
-      [snapshotSource, "polars"],
-      [source, "pyspark"],
-      ...rLiveSources.map((input) => [input, "r"] as const)
-    ] as const;
+    const ephemeral = [[snapshotSource, "polars"], ...rLiveSources.map((input) => [input, "r"] as const)] as const;
     let stored: Record<string, unknown> = { [persistenceKey(source, "polars")]: serializedState("polars", 7) };
     const memory = memento(
       () => stored,

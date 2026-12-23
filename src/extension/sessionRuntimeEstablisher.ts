@@ -50,8 +50,6 @@ export interface RuntimeEstablishedSession extends SessionResponseState {
   scheduler: SessionRequestScheduler;
   closing: boolean;
   reconfiguring: boolean;
-  reconnecting: boolean;
-  liveReconnectRequired: boolean;
   recoveryRequired: boolean;
   /** Host-detached runtime work that must settle before this session may issue more work. */
   runtimeSettlementBarrier?: Promise<void>;
@@ -230,8 +228,6 @@ export class SessionRuntimeEstablisher {
       viewChangeEpoch: 0,
       closing: false,
       reconfiguring: false,
-      reconnecting: false,
-      liveReconnectRequired: false,
       recoveryRequired: false
     };
     sessionOwner.current = session;

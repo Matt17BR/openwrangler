@@ -494,9 +494,6 @@ export function useProgressiveProfilingLifecycle({
         pendingBackgroundRequests.current.delete(response.viewRequestId);
         releaseBackgroundRequest(response.viewRequestId, pending);
         if (response.kind === "error") {
-          if (response.code === "pyspark_connect_state_lost") {
-            return { handled: true, foregroundError: response.message };
-          }
           if (canProfileConfirmedView(pending.viewContextId)) {
             storeBackgroundDiagnostics((current) => {
               const next = new Map(current);

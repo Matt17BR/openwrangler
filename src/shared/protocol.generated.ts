@@ -34,7 +34,7 @@ export type DuckDBConnectionSource =
   | {
       kind: "default";
     };
-export type DataBackend = "polars" | "duckdb" | "pandas" | "pyspark" | "r";
+export type DataBackend = "polars" | "duckdb" | "pandas" | "r";
 /**
  * Native R cleaning library, independent of frame class. R open requests may omit it to select base; confirmed R metadata must include it. Other backends forbid it.
  */

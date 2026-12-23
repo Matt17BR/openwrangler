@@ -26,13 +26,10 @@ from openwrangler_runtime.response_framing import (
     strict_json_byte_length,
 )
 from openwrangler_runtime.session import (
-    PySparkConnectStateLostError,
-    PySparkConnectUnavailableError,
     ResponsePayloadError,
     SessionCleanupError,
     SessionManager,
 )
-from openwrangler_runtime.session_source import LiveSourceInvalidatedError
 
 EMPTY_FILTER = {"filters": [], "sort": []}
 
@@ -811,108 +808,6 @@ def test_unknown_session_close_preserves_the_exact_candidate_identity(monkeypatc
     }
 
 
-def test_live_source_invalidation_is_a_correlated_recoverable_response(monkeypatch) -> None:
-    def fail(
-        _manager: SessionManager,
-        _request: dict[str, Any],
-        request_id: str,
-        _confirmed_view: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        assert request_id == "live-source-request"
-        raise LiveSourceInvalidatedError("spark-session", "The live PySpark dataframe was replaced.")
-
-    monkeypatch.setattr(kernel_agent, "dispatch", fail)
-    result = json.loads(
-        kernel_agent.dispatch_json(
-            _envelope(
-                {
-                    "kind": "getPage",
-                    "sessionId": "spark-session",
-                    "revision": 0,
-                    "viewRequestId": "view-live-source",
-                    "offset": 0,
-                    "limit": 20,
-                    "columnOffset": 0,
-                    "columnLimit": 64,
-                    "filterModel": EMPTY_FILTER,
-                },
-                request_id="live-source-request",
-            )
-        )
-    )
-
-    assert result == {
-        "protocolVersion": 5,
-        "requestId": "live-source-request",
-        "response": {
-            "kind": "error",
-            "code": "live_source_invalidated",
-            "message": "The live PySpark dataframe was replaced.",
-            "recoverable": True,
-            "sessionId": "spark-session",
-            "viewRequestId": "view-live-source",
-        },
-    }
-
-
-@pytest.mark.parametrize(
-    ("error", "code"),
-    (
-        (
-            PySparkConnectUnavailableError("spark-session", "Spark Connect is temporarily unavailable."),
-            "pyspark_connect_unavailable",
-        ),
-        (
-            PySparkConnectStateLostError("spark-session", "The Spark Connect dataframe no longer exists."),
-            "pyspark_connect_state_lost",
-        ),
-    ),
-    ids=("temporarily-unavailable", "state-lost"),
-)
-def test_spark_connect_failure_is_a_correlated_recoverable_response(
-    monkeypatch: pytest.MonkeyPatch,
-    error: Exception,
-    code: str,
-) -> None:
-    def fail(
-        _manager: SessionManager,
-        _request: dict[str, Any],
-        request_id: str,
-        _confirmed_view: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        assert request_id == "spark-connect-request"
-        raise error
-
-    monkeypatch.setattr(kernel_agent, "dispatch", fail)
-    result = json.loads(
-        kernel_agent.dispatch_json(
-            _envelope(
-                {
-                    "kind": "getPage",
-                    "sessionId": "spark-session",
-                    "revision": 0,
-                    "viewRequestId": "view-spark-connect",
-                    "offset": 0,
-                    "limit": 20,
-                    "columnOffset": 0,
-                    "columnLimit": 64,
-                    "filterModel": EMPTY_FILTER,
-                },
-                request_id="spark-connect-request",
-            )
-        )
-    )
-
-    assert result["response"] == {
-        "kind": "error",
-        "code": code,
-        "message": str(error),
-        "recoverable": True,
-        "sessionId": "spark-session",
-        "viewRequestId": "view-spark-connect",
-    }
-
-
 def test_terminal_cleanup_failure_preserves_the_exact_candidate_identity(monkeypatch) -> None:
     def fail(
         _manager: SessionManager,
@@ -920,7 +815,7 @@ def test_terminal_cleanup_failure_preserves_the_exact_candidate_identity(monkeyp
         _request_id: str,
         _confirmed_view: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        raise SessionCleanupError("cleanup-session", "Could not release the Spark cache.")
+        raise SessionCleanupError("cleanup-session", "Could not close the session.")
 
     monkeypatch.setattr(kernel_agent, "dispatch", fail)
     result = json.loads(
@@ -938,7 +833,7 @@ def test_terminal_cleanup_failure_preserves_the_exact_candidate_identity(monkeyp
         "response": {
             "kind": "error",
             "code": "session_cleanup_failed",
-            "message": "Could not release the Spark cache.",
+            "message": "Could not close the session.",
             "recoverable": False,
             "sessionId": "cleanup-session",
         },

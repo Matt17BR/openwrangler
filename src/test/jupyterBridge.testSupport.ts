@@ -281,33 +281,27 @@ import {
 import {
   bindDiscoveredNotebookVariable,
   disposeNotebookVariableDiscovery,
-  buildNotebookVariableDiscoveryCode,
-  buildPySparkNotebookPreflightCode,
-  parsePySparkNotebookPreflightOutput
+  buildNotebookVariableDiscoveryCode
 } from "../extension/notebooks/notebookVariableDiscovery";
 
 export function jupyterBridgeApi(): {
   readonly bindDiscoveredNotebookVariable: typeof bindDiscoveredNotebookVariable;
   readonly disposeNotebookVariableDiscovery: typeof disposeNotebookVariableDiscovery;
   readonly buildNotebookVariableDiscoveryCode: typeof buildNotebookVariableDiscoveryCode;
-  readonly buildPySparkNotebookPreflightCode: typeof buildPySparkNotebookPreflightCode;
   readonly discoverVariablesForSelectedKernel: typeof discoverVariablesForSelectedKernel;
   readonly isRNotebookVariableDiscovery: typeof isRNotebookVariableDiscovery;
   readonly openDiscoveredRNotebookVariable: typeof openDiscoveredRNotebookVariable;
   readonly openDiscoveredPythonNotebookVariable: typeof openDiscoveredPythonNotebookVariable;
-  readonly parsePySparkNotebookPreflightOutput: typeof parsePySparkNotebookPreflightOutput;
   readonly vscode: typeof vscode;
 } {
   return {
     bindDiscoveredNotebookVariable,
     disposeNotebookVariableDiscovery,
     buildNotebookVariableDiscoveryCode,
-    buildPySparkNotebookPreflightCode,
     discoverVariablesForSelectedKernel,
     isRNotebookVariableDiscovery,
     openDiscoveredRNotebookVariable,
     openDiscoveredPythonNotebookVariable,
-    parsePySparkNotebookPreflightOutput,
     vscode
   };
 }
@@ -472,14 +466,6 @@ export function notebookKernelOutputs(
 ): AsyncIterable<{ items: Array<{ mime: string; data: Uint8Array }> }> {
   if (code.includes("__OPEN_WRANGLER_VARIABLES_START_")) return discoveryOutputs(code);
   throw new Error("Expected notebook discovery code.");
-}
-
-export function preflightText(marker: string, isPySpark: boolean, version: string | null): string {
-  return [
-    `__OPEN_WRANGLER_PYSPARK_VERSION_START_${marker}__`,
-    JSON.stringify({ isPySpark, protocolVersion: 1, version }),
-    `__OPEN_WRANGLER_PYSPARK_VERSION_END_${marker}__`
-  ].join("\n");
 }
 
 export function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void } {

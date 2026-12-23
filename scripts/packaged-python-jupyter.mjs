@@ -1,11 +1,7 @@
 export const PACKAGED_PYTHON_JUPYTER_PROFILE_ENV = "OPEN_WRANGLER_PACKAGED_PYTHON_JUPYTER_PROFILE";
 export const PYTHON_NOTEBOOKS_PROFILE = "python-notebooks";
-export const PYSPARK_PRERELEASE_DENIAL_PROFILE = "pyspark-prerelease-denial";
-export const PYSPARK_PRERELEASE_DENIAL_SELECTOR = "pyspark-prerelease-denial";
 
 const PYTHON_NOTEBOOK_PHASES = Object.freeze(["jupyter-deny", "jupyter-allow"]);
-const COMPLETE_PHASES = Object.freeze([...PYTHON_NOTEBOOK_PHASES, "jupyter-pyspark"]);
-const PYSPARK_PRERELEASE_DENIAL_PHASES = Object.freeze(["jupyter-pyspark"]);
 
 export function resolvePackagedPythonJupyterProfile({
   value,
@@ -15,9 +11,9 @@ export function resolvePackagedPythonJupyterProfile({
   requestedEditors
 }) {
   if (value === undefined) return undefined;
-  if (value !== PYTHON_NOTEBOOKS_PROFILE && value !== PYSPARK_PRERELEASE_DENIAL_PROFILE) {
+  if (value !== PYTHON_NOTEBOOKS_PROFILE) {
     throw new Error(
-      `${PACKAGED_PYTHON_JUPYTER_PROFILE_ENV} must be unset, ${JSON.stringify(PYTHON_NOTEBOOKS_PROFILE)}, or ${JSON.stringify(PYSPARK_PRERELEASE_DENIAL_PROFILE)}.`
+      `${PACKAGED_PYTHON_JUPYTER_PROFILE_ENV} must be unset or ${JSON.stringify(PYTHON_NOTEBOOKS_PROFILE)}.`
     );
   }
   if (
@@ -42,37 +38,24 @@ export function packagedPythonJupyterEditorPlan(profile, editorKey, remoteJupyte
   }
   if (profile === undefined) {
     return Object.freeze({
-      phases: COMPLETE_PHASES,
+      phases: PYTHON_NOTEBOOK_PHASES,
       remote: remoteJupyterEnabled,
       allowSelector: undefined,
-      pysparkSelector: undefined,
       integrationOnly: false
     });
   }
-  if (profile === PYTHON_NOTEBOOKS_PROFILE || profile === PYSPARK_PRERELEASE_DENIAL_PROFILE) {
+  if (profile === PYTHON_NOTEBOOKS_PROFILE) {
     if (editorKey !== "vscode") {
       throw new Error("Focused released-Python Jupyter acceptance requires VS Code.");
     }
     return Object.freeze({
-      phases: profile === PYTHON_NOTEBOOKS_PROFILE ? PYTHON_NOTEBOOK_PHASES : PYSPARK_PRERELEASE_DENIAL_PHASES,
+      phases: PYTHON_NOTEBOOK_PHASES,
       remote: false,
       allowSelector: undefined,
-      pysparkSelector: profile === PYTHON_NOTEBOOKS_PROFILE ? undefined : PYSPARK_PRERELEASE_DENIAL_SELECTOR,
       integrationOnly: true
     });
   }
   throw new Error("Released-Python Jupyter acceptance received an unresolved profile.");
-}
-
-export function packagedPythonJupyterPySparkDistribution(profile, prereleaseDistribution) {
-  if (profile === undefined || profile === PYTHON_NOTEBOOKS_PROFILE) return undefined;
-  if (profile !== PYSPARK_PRERELEASE_DENIAL_PROFILE) {
-    throw new Error("Released-Python Jupyter acceptance received an unresolved PySpark distribution profile.");
-  }
-  if (!Object.isFrozen(prereleaseDistribution) || prereleaseDistribution?.mode !== "prerelease-denial") {
-    throw new Error("The PySpark prerelease-denial journey requires its immutable repository distribution receipt.");
-  }
-  return prereleaseDistribution;
 }
 
 function sameEditors(actual, expected) {

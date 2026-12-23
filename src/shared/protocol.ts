@@ -48,8 +48,6 @@ export function dataBackendLabel(backend: DataBackend): string {
       return "DuckDB";
     case "pandas":
       return "Pandas";
-    case "pyspark":
-      return "PySpark";
     case "r":
       return "R";
   }
@@ -91,7 +89,7 @@ export function isExactGridPage(page: LiveGridPage): page is GridPage {
 
 /**
  * Return the finite virtual-scroll runway for a live page without presenting it
- * as an exact dataset count. Unknown Spark pages expose only one additional
+ * as an exact dataset count. Pages without a total expose only one additional
  * block, so the user can move forward progressively without an unbounded fake
  * scrollbar.
  */

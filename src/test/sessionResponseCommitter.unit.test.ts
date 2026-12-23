@@ -760,42 +760,6 @@ describe("SessionResponseCommitter", () => {
     expect(callbacks.activate).toHaveBeenCalledTimes(5);
   });
 
-  it("commits a terminal Spark shape even without a filter, plan, or revision change", async () => {
-    const sparkMetadata = metadata({
-      backend: "pyspark",
-      mode: "viewing",
-      shape: { rows: null, columns: 1 },
-      filteredShape: { rows: null, columns: 1 }
-    });
-    const session = responseState({
-      metadata: sparkMetadata,
-      latestRequestedPageRequestId: "terminal",
-      latestRequestedViewContextId: "view",
-      activeViewContextId: "view"
-    });
-    const request = pageRequest(session, "terminal", emptyFilter, 100);
-    const terminalMetadata = metadata({
-      backend: "pyspark",
-      mode: "viewing",
-      shape: { rows: 120, columns: 1 },
-      filteredShape: { rows: 120, columns: 1 }
-    });
-    const callbacks = callbackSpies();
-
-    await new SessionResponseCommitter(new SessionPersistenceStore()).commit(
-      session,
-      request,
-      pageResponse(request, terminalMetadata, 120),
-      0,
-      emptyFilter,
-      { viewContextId: "view" },
-      callbacks
-    );
-
-    expect(session.metadata).toMatchObject({ shape: { rows: 120 }, filteredShape: { rows: 120 } });
-    expect(callbacks.activate).toHaveBeenCalledOnce();
-  });
-
   it("publishes runnable-script code under the public revision and drops stale responses", async () => {
     const session = responseState({ publicRevision: 5 });
     const request: SessionBoundRequest = {

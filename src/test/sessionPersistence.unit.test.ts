@@ -228,9 +228,9 @@ describe("session persistence", () => {
     expect(decodePersistedSession({ ...saved, view: { ...saved.view, pinnedColumnIds: "c:0" } })?.view).toBeUndefined();
   });
 
-  it("rejects PySpark state because the viewing-only backend is excluded from persisted sessions", () => {
+  it("rejects an unknown backend state", () => {
     const state = {
-      backend: "pyspark",
+      backend: "sqlite",
       cleaning: { steps: [] },
       view: {
         filterModel: { filters: [], sort: [] },
@@ -507,7 +507,7 @@ describe("session persistence", () => {
     ).toBeUndefined();
     expect(
       decodePersistedSession({
-        backend: "spark",
+        backend: "sqlite",
         cleaning: { steps: [] },
         view: {
           filterModel: { filters: [], sort: [] },

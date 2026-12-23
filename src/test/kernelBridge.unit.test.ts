@@ -1,9 +1,8 @@
 import type { Kernel } from "@vscode/jupyter-extension";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import * as vscode from "vscode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -30,12 +29,9 @@ import type {
 import {
   bootstrapKernelExecution,
   cancellationSource,
-  closeNotebook,
   closeRequest,
   controllableKernel,
   controlledFakeKernel,
-  controlledNonPySparkKernel,
-  controlledPySparkKernel,
   createKernelBridge,
   deferred,
   fakeKernel,
@@ -43,7 +39,6 @@ import {
   initializedResponse,
   kernelExecution,
   kernelPythonSource,
-  malformedPySparkPreflightExecution,
   mockKernel,
   notebookDocument,
   openedResponse,
@@ -372,24 +367,6 @@ describe("discovered Python variable kernel binding", () => {
   });
 });
 
-const PYSPARK_VERSION_CONTRACT = JSON.parse(
-  readFileSync(resolve(process.cwd(), "fixtures", "pyspark-version-contract.json"), "utf8")
-) as {
-  readonly acceptancePrereleaseDenial: string[];
-  readonly acceptedFinal: string[];
-  readonly rejected: Readonly<Record<string, string[]>>;
-};
-const PREVIEW_PYSPARK_VERSIONS = [
-  ...PYSPARK_VERSION_CONTRACT.acceptancePrereleaseDenial,
-  ...["alpha", "beta", "releaseCandidate", "development"].flatMap(
-    (category) => PYSPARK_VERSION_CONTRACT.rejected[category] ?? []
-  )
-];
-const REJECTED_PYSPARK_VERSIONS = [
-  ...PYSPARK_VERSION_CONTRACT.acceptancePrereleaseDenial,
-  ...Object.values(PYSPARK_VERSION_CONTRACT.rejected).flat()
-];
-
 describe("notebook cell-result provider authority", () => {
   it.each([
     ["ask", true],
@@ -404,57 +381,6 @@ describe("notebook cell-result provider authority", () => {
     expect(shouldInspectNotebookAutomatically()).toBe(expected);
   });
 });
-
-function controlledExecutedPySparkPreflightKernel(
-  pythonSetup: string,
-  requests: OpenWranglerRequest[]
-): ReturnType<typeof controllableKernel> & { preflightExecutionCount(): number } {
-  let preflightExecutions = 0;
-  const controller = controllableKernel((code) => {
-    if (code.includes("__OPEN_WRANGLER_PYSPARK_VERSION_START_")) {
-      preflightExecutions += 1;
-      const result = spawnSync(
-        process.env.OPEN_WRANGLER_TEST_PYTHON ?? "python3",
-        ["-I", "-c", `${pythonSetup}\n${code}`],
-        {
-          encoding: "utf8",
-          maxBuffer: 128 * 1024,
-          timeout: 30_000,
-          windowsHide: true
-        }
-      );
-      if (result.error || result.signal !== null || result.status !== 0) {
-        throw new Error(`Executed PySpark preflight failed: ${result.error ?? result.signal ?? result.stderr}`);
-      }
-      return (async function* () {
-        yield { items: [{ mime: "application/vnd.code.notebook.stdout", data: Buffer.from(result.stdout) }] };
-      })();
-    }
-    return kernelExecution(code, (request) => {
-      requests.push(request);
-      if (request.kind === "openSession") return openedResponse(request.requestedSessionId!, "pyspark");
-      return initializedResponse;
-    });
-  });
-  return { ...controller, preflightExecutionCount: () => preflightExecutions };
-}
-
-const SUPPORTED_PYSPARK_TYPE_SETUP = `
-import sys
-import types
-pyspark_module = types.ModuleType("pyspark")
-pyspark_module.__dict__["__version__"] = "4.2.9+vendor.1"
-classic_module = types.ModuleType("pyspark.sql.classic.dataframe")
-class DataFrame:
-    __module__ = "pyspark.sql.classic.dataframe"
-    def __getattribute__(self, name):
-        if name in ("columns", "isStreaming", "schema", "withColumn"):
-            raise AssertionError("preflight inspected PySpark frame capability " + name)
-        return object.__getattribute__(self, name)
-classic_module.__dict__["DataFrame"] = DataFrame
-sys.modules["pyspark"] = pyspark_module
-sys.modules["pyspark.sql.classic.dataframe"] = classic_module
-`;
 
 describe("verified kernel bootstrap acknowledgment", () => {
   const corruptions = [
@@ -667,366 +593,42 @@ describe("verified kernel bootstrap acknowledgment", () => {
   );
 });
 
-describe("notebook preflight output ownership", () => {
-  const fixedError = "Open Wrangler could not verify PySpark in the selected notebook kernel.";
-  const oversizedError = "Open Wrangler rejected an oversized notebook variable discovery response.";
-  const item = (value: string | Uint8Array, mime = "application/vnd.code.notebook.stdout") => ({
-    mime,
-    data: typeof value === "string" ? Buffer.from(value) : value
-  });
-  const preflightText = (code: string, isPySpark = false) => {
-    const marker = code.match(/__OPEN_WRANGLER_PYSPARK_VERSION_START_([a-f0-9]{32})__/)?.[1];
-    if (!marker) throw new Error("Expected the actual preflight marker.");
-    return [
-      `__OPEN_WRANGLER_PYSPARK_VERSION_START_${marker}__`,
-      JSON.stringify({ protocolVersion: 1, isPySpark, version: isPySpark ? "4.2.0" : null }),
-      `__OPEN_WRANGLER_PYSPARK_VERSION_END_${marker}__`
-    ].join("\n");
-  };
-  function preflightKernel(execute: (code: string) => AsyncIterable<unknown>) {
-    const requests: OpenWranglerRequest[] = [];
-    const controller = controllableKernel((code) => {
-      if (code.includes("__OPEN_WRANGLER_PYSPARK_VERSION_START_")) return execute(code);
-      return kernelExecution(code, (request) => {
-        requests.push(request);
-        return request.kind === "openSession"
-          ? openedResponse(request.requestedSessionId!, request.backend ?? "pandas")
-          : initializedResponse;
-      });
-    });
-    mockKernel(controller.kernel);
-    return { ...controller, requests };
-  }
-
-  it.each([false, true])("bounds the complete response for explicit PySpark=%s", async (explicit) => {
-    for (const bytes of [65_535, 65_536, 65_537]) {
-      const controller = preflightKernel(async function* (code) {
-        const text = preflightText(code, explicit);
-        yield { items: [item(text + " ".repeat(bytes - Buffer.byteLength(text)))] };
-      });
-      const bridge = createKernelBridge();
-      try {
-        const request = explicit
-          ? openRequest("bounded-preflight", "pyspark")
-          : unpinnedOpenRequest("bounded-preflight");
-        if (bytes <= 65_536) {
-          await expect(bridge.request(request)).resolves.toMatchObject({ kind: "sessionOpened" });
-          expect(controller.requests.map((request) => request.kind)).toEqual(["openSession"]);
-        } else {
-          await expect(bridge.request(request)).rejects.toThrow(oversizedError);
-          expect(controller.requests).toEqual([]);
-        }
-        expect(controller.executionTokens().every((token) => !token.isCancellationRequested)).toBe(true);
-      } finally {
-        bridge.dispose();
-      }
-    }
-  });
-
-  it.each([
-    [128, 2, true],
-    [129, 1, false],
-    [1, 257, false],
-    [2, 129, false]
-  ] as const)("bounds %i output objects with %i items each", async (outputs, items, accepted) => {
-    const controller = preflightKernel(async function* (code) {
-      for (let index = 0; index < outputs; index += 1) {
-        yield {
-          items: Array.from({ length: items }, (_, position) =>
-            item(index === 0 && position === 0 ? preflightText(code) : "")
-          )
-        };
-      }
-    });
-    const bridge = createKernelBridge();
-    try {
-      const pending = bridge.request(unpinnedOpenRequest("counted-preflight"));
-      if (accepted) {
-        await expect(pending).resolves.toMatchObject({ kind: "sessionOpened" });
-        expect(controller.requests.map((request) => request.kind)).toEqual(["openSession"]);
-      } else {
-        await expect(pending).rejects.toThrow(oversizedError);
-        expect(controller.requests).toEqual([]);
-      }
-    } finally {
-      bridge.dispose();
-    }
-  });
-
-  it.each([65_536, 65_537])("bounds %i decoded UTF-8 bytes after replacement decoding", async (bytes) => {
-    const controller = preflightKernel(async function* (code) {
-      const text = preflightText(code);
-      const padding = bytes - Buffer.byteLength(text);
-      const data = Buffer.concat([
-        Buffer.alloc(Math.floor(padding / 3), 255),
-        Buffer.from(" ".repeat(padding % 3) + text)
-      ]);
-      expect(data.byteLength).toBeLessThan(65_536);
-      expect(Buffer.byteLength(data.toString("utf8"))).toBe(bytes);
-      yield { items: [item(data)] };
-    });
-    const bridge = createKernelBridge();
-    try {
-      const pending = bridge.request(unpinnedOpenRequest("decoded-preflight"));
-      if (bytes === 65_536) {
-        await expect(pending).resolves.toMatchObject({ kind: "sessionOpened" });
-        expect(controller.requests.map((request) => request.kind)).toEqual(["openSession"]);
-      } else {
-        await expect(pending).rejects.toThrow(oversizedError);
-        expect(controller.requests).toEqual([]);
-      }
-    } finally {
-      bridge.dispose();
-    }
-  });
-
-  it("reads the public item byte range and text MIME types while ignoring non-text payloads", async () => {
-    const controller = preflightKernel(async function* (code) {
-      const text = preflightText(code);
-      const backing = Buffer.from(`unused${text}unused`);
-      yield {
-        items: [
-          item(backing.subarray(6, 26), "text/plain"),
-          item(backing.subarray(26, backing.length - 6), "application/x.notebook.stream.stderr"),
-          item(" ", "application/vnd.code.notebook.stderr"),
-          item("ignored".repeat(10_000), "application/json")
-        ]
-      };
-    });
-    const bridge = createKernelBridge();
-    try {
-      await expect(bridge.request(unpinnedOpenRequest("item-preflight"))).resolves.toMatchObject({
-        kind: "sessionOpened"
-      });
-      expect(controller.requests.map((request) => request.kind)).toEqual(["openSession"]);
-    } finally {
-      bridge.dispose();
-    }
-  });
-
-  it.each(["raw byte limit", "decoded byte limit", "structured error", "malformed item"] as const)(
-    "drains after %s without retaining later items or disposing the execution token early",
-    async (kind) => {
-      const ready = deferred<void>();
-      const release = deferred<void>();
-      const inspected = vi.fn(() => {
-        throw new Error("Later output must not be inspected.");
-      });
-      const rawData = new Uint8Array(65_537);
-      const rawBuffer = rawData.buffer;
-      const rawBufferRead = vi.fn(() => rawBuffer);
-      Object.defineProperty(rawData, "buffer", { get: rawBufferRead });
-      let naturalCompletion = false;
-      let returned = vi.fn();
-      const controller = preflightKernel(() => {
-        const failure =
-          kind === "raw byte limit"
-            ? item(rawData)
-            : kind === "decoded byte limit"
-              ? item(Buffer.alloc(21_846, 255))
-              : kind === "structured error"
-                ? item("synthetic-error:".repeat(10_000), "application/vnd.code.notebook.error")
-                : { mime: "text/plain", data: "not Uint8Array" };
-        const stream = (async function* () {
-          yield {
-            items: [
-              failure,
-              {
-                get mime() {
-                  return inspected();
-                }
-              }
-            ]
-          };
-          ready.resolve();
-          await release.promise;
-          yield {
-            get items() {
-              return inspected();
-            }
-          };
-          naturalCompletion = true;
-        })();
-        returned = vi.spyOn(stream, "return");
-        return stream;
-      });
-      const disposed = vi.spyOn(vscode.CancellationTokenSource.prototype, "dispose");
-      const bridge = createKernelBridge();
-      let settled = false;
-      try {
-        const pending = bridge
-          .request(unpinnedOpenRequest("drained-preflight"))
-          .catch((error: unknown) => error)
-          .finally(() => {
-            settled = true;
-          });
-        await ready.promise;
-        const token = controller.executionTokens().at(-1)!;
-        expect(settled).toBe(false);
-        expect(
-          disposed.mock.contexts.some(
-            (source) => source instanceof vscode.CancellationTokenSource && source.token === token
-          )
-        ).toBe(false);
-        expect(returned).not.toHaveBeenCalled();
-        expect(controller.requests).toEqual([]);
-        release.resolve();
-        const error = await pending;
-        const message = kind.endsWith("byte limit")
-          ? oversizedError
-          : kind === "structured error"
-            ? fixedError
-            : "Open Wrangler received a malformed notebook variable discovery response.";
-        expect(error).toBeInstanceOf(Error);
-        expect((error as Error).message).toBe(message);
-        expect(naturalCompletion).toBe(true);
-        expect(inspected).not.toHaveBeenCalled();
-        expect(rawBufferRead).not.toHaveBeenCalled();
-        expect(returned).not.toHaveBeenCalled();
-        expect(
-          disposed.mock.contexts.filter(
-            (source) => source instanceof vscode.CancellationTokenSource && source.token === token
-          )
-        ).toHaveLength(1);
-        expect(controller.executionTokens().every((token) => !token.isCancellationRequested)).toBe(true);
-        expect(controller.requests).toEqual([]);
-      } finally {
-        release.resolve();
-        bridge.dispose();
-      }
-    }
-  );
-
-  it.each([false, true])("normalizes iterator rejection after local failure=%s", async (localFailure) => {
-    const payload = "synthetic-iterator-detail:".repeat(5_000);
-    const controller = preflightKernel(async function* () {
-      if (localFailure) yield { items: [item(new Uint8Array(65_537))] };
-      throw new Error(payload);
-    });
-    const bridge = createKernelBridge();
-    try {
-      const error = await bridge.request(unpinnedOpenRequest("rejected-preflight")).catch((error: unknown) => error);
-      expect(error).toBeInstanceOf(Error);
-      expect((error as Error).message).toBe(localFailure ? oversizedError : fixedError);
-      expect((error as Error).cause).toBeUndefined();
-      expect(controller.requests).toEqual([]);
-      expect(controller.executionTokens().every((token) => !token.isCancellationRequested)).toBe(true);
-    } finally {
-      bridge.dispose();
-    }
-  });
-
-  it.each(["timeout", "cancellation", "document replacement"] as const)(
-    "retains the exact preflight execution until settlement after %s",
-    async (kind) => {
-      vi.useFakeTimers();
-      const ready = deferred<void>();
-      const release = deferred<void>();
-      let naturalCompletion = false;
-      const controller = preflightKernel(async function* (code) {
-        yield { items: [item(preflightText(code))] };
-        ready.resolve();
-        await release.promise;
-        naturalCompletion = true;
-      });
-      const original = notebookDocument();
-      setOpenNotebookDocuments(original);
-      const bridge = createKernelBridge(original);
-      const cancellation = cancellationSource();
-      const disposed = vi.spyOn(vscode.CancellationTokenSource.prototype, "dispose");
-      let settled = false;
-      try {
-        const pending = bridge
-          .request(unpinnedOpenRequest("owned-preflight"), {
-            timeoutMs: kind === "timeout" ? 30 : 60_000,
-            cancellation: cancellation.token
-          })
-          .catch((error: unknown) => error)
-          .finally(() => {
-            settled = true;
-          });
-        await ready.promise;
-        const token = controller.executionTokens().at(-1)!;
-        if (kind === "timeout") await vi.advanceTimersByTimeAsync(30);
-        else if (kind === "cancellation") {
-          cancellation.cancel();
-          await vi.advanceTimersByTimeAsync(0);
-        } else {
-          closeNotebook(original);
-          setOpenNotebookDocuments(notebookDocument());
-        }
-        expect(settled).toBe(kind !== "document replacement");
-        expect(naturalCompletion).toBe(false);
-        expect(
-          disposed.mock.contexts.some(
-            (source) => source instanceof vscode.CancellationTokenSource && source.token === token
-          )
-        ).toBe(false);
-        expect(controller.requests).toEqual([]);
-        release.resolve();
-        const error = await pending;
-        await vi.advanceTimersByTimeAsync(0);
-        if (kind === "document replacement") {
-          expect(error).toBeInstanceOf(Error);
-          expect((error as Error).message).toContain("originating notebook is no longer open");
-        } else {
-          expect(error).toMatchObject({ kind: "cancelled" });
-        }
-        expect(naturalCompletion).toBe(true);
-        expect(
-          disposed.mock.contexts.filter(
-            (source) => source instanceof vscode.CancellationTokenSource && source.token === token
-          )
-        ).toHaveLength(1);
-        expect(controller.executionTokens().every((token) => !token.isCancellationRequested)).toBe(true);
-        expect(controller.requests).toEqual([]);
-      } finally {
-        release.resolve();
-        bridge.dispose();
-      }
-    }
-  );
-});
-
 describe("kernel retry classification", () => {
-  it("reports Spark preparation for pinned and auto-detected PySpark opens", async () => {
+  it("reports notebook open progress for pinned backends", async () => {
     const kernel = fakeKernel((request) => {
-      if (request.kind === "openSession") {
-        return openedResponse(request.requestedSessionId!, request.backend ?? "pyspark");
-      }
+      if (request.kind === "openSession")
+        return openedResponse(request.requestedSessionId!, request.backend ?? "polars");
       return initializedResponse;
     });
     mockKernel(kernel);
     const bridge = createKernelBridge();
-    const sparkStages: string[] = [];
-
-    await expect(
-      bridge.request(openRequest(undefined, "pyspark"), {
-        onOpenProgress: (stage) => sparkStages.push(stage)
-      })
-    ).resolves.toMatchObject({ kind: "sessionOpened", metadata: { backend: "pyspark" } });
-    expect(sparkStages).toEqual(["acquiringKernel", "bootstrappingRuntime", "preparingSparkView"]);
-
     const polarsStages: string[] = [];
+
     await expect(
-      createKernelBridge().request(openRequest(undefined, "polars"), {
+      bridge.request(openRequest(undefined, "polars"), {
         onOpenProgress: (stage) => polarsStages.push(stage)
       })
     ).resolves.toMatchObject({ kind: "sessionOpened", metadata: { backend: "polars" } });
     expect(polarsStages).toEqual(["acquiringKernel", "bootstrappingRuntime", "openingNotebookVariable"]);
 
-    const autoDetectedSparkStages: string[] = [];
+    const unpinnedStages: string[] = [];
     await expect(
       createKernelBridge().request(unpinnedOpenRequest(), {
-        onOpenProgress: (stage) => autoDetectedSparkStages.push(stage)
+        onOpenProgress: (stage) => unpinnedStages.push(stage)
       })
-    ).resolves.toMatchObject({ kind: "sessionOpened", metadata: { backend: "pyspark" } });
-    expect(autoDetectedSparkStages).toEqual(["acquiringKernel", "bootstrappingRuntime", "preparingSparkView"]);
+    ).resolves.toMatchObject({ kind: "sessionOpened", metadata: { backend: "polars" } });
+    expect(unpinnedStages).toEqual(["acquiringKernel", "bootstrappingRuntime", "openingNotebookVariable"]);
   });
 
-  it("keeps an unpinned non-PySpark variable on the generic one-dispatch open path", async () => {
+  it("keeps an unpinned notebook variable on the generic one-dispatch open path", async () => {
     const requests: OpenWranglerRequest[] = [];
-    const controller = controlledNonPySparkKernel("pandas", requests);
+    const controller = controlledFakeKernel((request) => {
+      requests.push(request);
+      if (request.kind === "openSession") {
+        return openedResponse(request.requestedSessionId!, "pandas");
+      }
+      return initializedResponse;
+    });
     mockKernel(controller.kernel);
     const stages: string[] = [];
 
@@ -1036,380 +638,39 @@ describe("kernel retry classification", () => {
       })
     ).resolves.toMatchObject({ kind: "sessionOpened", metadata: { backend: "pandas", sessionId: "auto-pandas" } });
 
-    expect(controller.preflightExecutionCount()).toBe(1);
     expect(requests.map((request) => request.kind)).toEqual(["openSession"]);
     expect(stages).toEqual(["acquiringKernel", "bootstrappingRuntime", "openingNotebookVariable"]);
   });
 
-  it("pins a preflight-qualified automatic PySpark open before runtime namespace resolution", async () => {
-    const requests: OpenWranglerRequest[] = [];
-    const controller = controlledPySparkKernel("4.2.3+vendor.1", requests);
-    mockKernel(controller.kernel);
-
-    await expect(createKernelBridge().request(unpinnedOpenRequest("auto-spark-pinned"))).resolves.toMatchObject({
-      kind: "sessionOpened",
-      metadata: { backend: "pyspark", sessionId: "auto-spark-pinned" }
-    });
-
-    expect(controller.preflightExecutionCount()).toBe(1);
-    expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ kind: "openSession", backend: "pyspark" });
-  });
-
-  it("does not carry automatic PySpark qualification from kernel A into a non-PySpark retry on kernel B", async () => {
-    const requestsA: OpenWranglerRequest[] = [];
-    const requestsB: OpenWranglerRequest[] = [];
-    const stages: string[] = [];
-    let currentKernel: Kernel;
-    const kernelB = controlledNonPySparkKernel("pandas", requestsB);
-    const kernelA = controlledPySparkKernel("4.2.0", requestsA, () => {
-      currentKernel = kernelB.kernel;
-    });
-    currentKernel = kernelA.kernel;
-    vi.spyOn(vscode.extensions, "getExtension").mockReturnValue({
-      activate: async () => ({ kernels: { getKernel: async () => currentKernel } })
-    } as never);
-
-    await expect(
-      createKernelBridge().request(unpinnedOpenRequest("automatic-a-to-b"), {
-        onOpenProgress: (stage) => stages.push(stage)
-      })
-    ).resolves.toMatchObject({
-      kind: "sessionOpened",
-      metadata: { backend: "pandas", sessionId: "automatic-a-to-b" }
-    });
-
-    expect(kernelA.preflightExecutionCount()).toBe(1);
-    expect(kernelB.preflightExecutionCount()).toBe(1);
-    expect(requestsA).toEqual([]);
-    expect(requestsB).toHaveLength(1);
-    expect(requestsB[0]).toMatchObject({ kind: "openSession", requestedSessionId: "automatic-a-to-b" });
-    expect(requestsB[0]).not.toHaveProperty("backend");
-    expect(stages.at(-1)).toBe("openingNotebookVariable");
-  });
-
-  it("rebuilds automatic framing across repeated retry cycles without publishing stale sessions", async () => {
-    const requestsA: OpenWranglerRequest[] = [];
-    const requestsB: OpenWranglerRequest[] = [];
-    const requestsC: OpenWranglerRequest[] = [];
-    const requestsD: OpenWranglerRequest[] = [];
-    const stages: string[] = [];
-    let currentKernel: Kernel;
-    const kernelD = controlledNonPySparkKernel("polars", requestsD);
-    const kernelC = controlledPySparkKernel("4.2.1", requestsC, () => {
-      currentKernel = kernelD.kernel;
-    });
-    const kernelB = controlledNonPySparkKernel("pandas", requestsB);
-    const kernelA = controlledPySparkKernel("4.2.0", requestsA, () => {
-      currentKernel = kernelB.kernel;
-    });
-    currentKernel = kernelA.kernel;
-    vi.spyOn(vscode.extensions, "getExtension").mockReturnValue({
-      activate: async () => ({ kernels: { getKernel: async () => currentKernel } })
-    } as never);
-
-    const bridge = createKernelBridge();
-
-    await expect(
-      bridge.request(unpinnedOpenRequest("automatic-a-to-b-first"), {
-        onOpenProgress: (stage) => stages.push(stage)
-      })
-    ).resolves.toMatchObject({
-      kind: "sessionOpened",
-      metadata: { backend: "pandas", sessionId: "automatic-a-to-b-first" }
-    });
-
-    currentKernel = kernelC.kernel;
-    kernelB.setStatus("restarting");
-    await expect(
-      bridge.request(unpinnedOpenRequest("automatic-c-to-d-second"), {
-        onOpenProgress: (stage) => stages.push(stage)
-      })
-    ).resolves.toMatchObject({
-      kind: "sessionOpened",
-      metadata: { backend: "polars", sessionId: "automatic-c-to-d-second" }
-    });
-
-    expect(kernelA.preflightExecutionCount()).toBe(1);
-    expect(kernelB.preflightExecutionCount()).toBe(1);
-    expect(kernelC.preflightExecutionCount()).toBe(1);
-    expect(kernelD.preflightExecutionCount()).toBe(1);
-    expect(requestsA).toEqual([]);
-    expect(requestsB).toHaveLength(1);
-    expect(requestsB[0]).toMatchObject({ kind: "openSession", requestedSessionId: "automatic-a-to-b-first" });
-    expect(requestsB[0]).not.toHaveProperty("backend");
-    expect(requestsC).toEqual([]);
-    expect(requestsD).toHaveLength(1);
-    expect(requestsD[0]).toMatchObject({ kind: "openSession", requestedSessionId: "automatic-c-to-d-second" });
-    expect(requestsD[0]).not.toHaveProperty("backend");
-    expect(stages.filter((stage) => stage === "preparingSparkView")).toEqual([]);
-    expect(stages.at(-1)).toBe("openingNotebookVariable");
-  });
-
-  it.each([
-    { targetState: "missing", variableName: "df", setup: SUPPORTED_PYSPARK_TYPE_SETUP },
-    { targetState: "scalar", variableName: "df", setup: `${SUPPORTED_PYSPARK_TYPE_SETUP}\ndf = 42` },
-    {
-      targetState: "non-PySpark",
-      variableName: "df",
-      setup: `${SUPPORTED_PYSPARK_TYPE_SETUP}\ndf = type("DataFrame", (), {"__module__": "example"})()`
-    },
-    {
-      targetState: "replaced",
-      variableName: "__openwrangler_live_result_0123456789abcdef0123456789abcdef",
-      setup: `${SUPPORTED_PYSPARK_TYPE_SETUP}
-notebook_module = types.ModuleType("openwrangler_runtime.notebook")
-live_values = [DataFrame(), 42]
-notebook_module.__dict__["is_live_result_handle"] = lambda name: True
-notebook_module.__dict__["resolve_live_result"] = lambda name: live_values.pop(0)
-sys.modules["openwrangler_runtime.notebook"] = notebook_module`
-    }
-  ] as const)("rejects a supported-final pinned PySpark open when the variable is $targetState", async (scenario) => {
-    const requests: OpenWranglerRequest[] = [];
-    const controller = controlledExecutedPySparkPreflightKernel(scenario.setup, requests);
-    mockKernel(controller.kernel);
-    const baseRequest = openRequest(`stale-spark-${scenario.targetState}`, "pyspark");
-    const request = {
-      ...baseRequest,
-      source: { ...baseRequest.source, label: scenario.variableName, variableName: scenario.variableName }
-    };
-
-    await expect(createKernelBridge().request(request)).rejects.toThrow(
-      "The selected variable is no longer a supported PySpark DataFrame. Rerun the defining cell and try again."
-    );
-    expect(controller.preflightExecutionCount()).toBe(1);
-    expect(requests).toEqual([]);
-  });
-
-  it.each([
-    ["pinned 4.1", "4.1.3", openRequest("unsupported-pinned", "pyspark")],
-    ["auto-detected 4.1", "4.1.3", unpinnedOpenRequest("unsupported-auto")],
-    ["pinned 4.20", "4.20.0", openRequest("unsupported-future-minor", "pyspark")],
-    ["auto-detected missing version", null, unpinnedOpenRequest("unsupported-missing")]
-  ] as const)(
-    "rejects an unsupported %s PySpark variable before runtime open dispatch",
-    async (_label, version, request) => {
-      const requests: OpenWranglerRequest[] = [];
-      const controller = controlledPySparkKernel(version, requests);
-      mockKernel(controller.kernel);
-      const bridge = createKernelBridge();
-
-      await expect(bridge.request(request)).rejects.toThrow("Open Wrangler requires a final PySpark 4.2.x release");
-
-      expect(controller.preflightExecutionCount()).toBe(1);
-      expect(requests).toEqual([]);
-    }
-  );
-
-  it.each(PREVIEW_PYSPARK_VERSIONS)("rejects preview PySpark %s before runtime open dispatch", async (version) => {
-    const requests: OpenWranglerRequest[] = [];
-    const controller = controlledPySparkKernel(version, requests);
-    mockKernel(controller.kernel);
-
-    await expect(createKernelBridge().request(openRequest(`preview-${version}`, "pyspark"))).rejects.toThrow(
-      "Open Wrangler requires a final PySpark 4.2.x release"
-    );
-
-    expect(controller.preflightExecutionCount()).toBe(1);
-    expect(requests).toEqual([]);
-  });
-
-  it.each(REJECTED_PYSPARK_VERSIONS.map((version, index) => [index, version] as const))(
-    "fails closed for rejected PySpark contract case %i before runtime dispatch",
-    async (index, version) => {
-      const requests: OpenWranglerRequest[] = [];
-      const controller = controlledPySparkKernel(version, requests);
-      mockKernel(controller.kernel);
-
-      await expect(
-        createKernelBridge().request(openRequest(`rejected-contract-${index}`, "pyspark"))
-      ).rejects.toThrow();
-
-      expect(controller.preflightExecutionCount()).toBe(1);
-      expect(requests).toEqual([]);
-    }
-  );
-
-  it.each(PYSPARK_VERSION_CONTRACT.acceptedFinal)(
-    "dispatches a final PySpark %s release after preflight",
-    async (version) => {
-      const requests: OpenWranglerRequest[] = [];
-      const controller = controlledPySparkKernel(version, requests);
-      mockKernel(controller.kernel);
-
-      await expect(createKernelBridge().request(openRequest(`final-${version}`, "pyspark"))).resolves.toMatchObject({
-        kind: "sessionOpened",
-        metadata: { backend: "pyspark" }
-      });
-
-      expect(controller.preflightExecutionCount()).toBe(1);
-      expect(requests.map((request) => request.kind)).toEqual(["openSession"]);
-    }
-  );
-
-  it("rejects a malformed PySpark probe with recovery guidance and zero runtime dispatch", async () => {
-    const requests: OpenWranglerRequest[] = [];
-    let preflightExecutions = 0;
-    const controller = controllableKernel((code) => {
-      if (code.includes("__OPEN_WRANGLER_PYSPARK_VERSION_START_")) {
-        preflightExecutions += 1;
-        return malformedPySparkPreflightExecution(code);
-      }
-      return kernelExecution(code, (request) => {
-        requests.push(request);
-        return initializedResponse;
-      });
-    });
-    mockKernel(controller.kernel);
-
-    await expect(createKernelBridge().request(openRequest("malformed-spark", "pyspark"))).rejects.toThrow(
-      "Restart or reselect the kernel, rerun the cell that creates the DataFrame, and try again."
-    );
-    expect(preflightExecutions).toBe(1);
-    expect(requests).toEqual([]);
-  });
-
-  it.each([
-    ["supported", "4.2.0", true],
-    ["unsupported", "4.3.0", false]
-  ] as const)("reacquires and reprobes kernel B after a silent A→B switch (%s)", async (_label, versionB, opens) => {
-    const requestsA: OpenWranglerRequest[] = [];
-    const requestsB: OpenWranglerRequest[] = [];
-    let currentKernel: Kernel;
-    const kernelB = controlledPySparkKernel(versionB, requestsB);
-    const kernelA = controlledPySparkKernel("4.2.0", requestsA, () => {
-      currentKernel = kernelB.kernel;
-    });
-    currentKernel = kernelA.kernel;
-    const getExtension = vi.spyOn(vscode.extensions, "getExtension").mockReturnValue({
-      activate: async () => ({ kernels: { getKernel: async () => currentKernel } })
-    } as never);
-    const bridge = createKernelBridge();
-    const operation = bridge.request(openRequest(`switch-${_label}`, "pyspark"));
-
-    if (opens) {
-      await expect(operation).resolves.toMatchObject({
-        kind: "sessionOpened",
-        metadata: { backend: "pyspark", sessionId: "switch-supported" }
-      });
-    } else {
-      await expect(operation).rejects.toThrow("requires a final PySpark 4.2.x release for live viewing");
-    }
-
-    expect(kernelA.preflightExecutionCount()).toBe(1);
-    expect(requestsA).toEqual([]);
-    expect(kernelB.preflightExecutionCount()).toBe(1);
-    expect(requestsB.map((request) => request.kind)).toEqual(opens ? ["openSession"] : []);
-    expect(getExtension).toHaveBeenCalledTimes(2);
-  });
-
-  it("reprobes a replacement kernel after an observed restart", async () => {
-    const requestsA: OpenWranglerRequest[] = [];
-    const requestsB: OpenWranglerRequest[] = [];
-    const kernelA = controlledPySparkKernel("4.2.0", requestsA);
-    const kernelB = controlledPySparkKernel("4.2.1", requestsB);
-    let currentKernel = kernelA.kernel;
-    const getExtension = vi.spyOn(vscode.extensions, "getExtension").mockReturnValue({
-      activate: async () => ({ kernels: { getKernel: async () => currentKernel } })
-    } as never);
-    const bridge = createKernelBridge();
-
-    await expect(bridge.request(openRequest("restart-a", "pyspark"))).resolves.toMatchObject({
-      kind: "sessionOpened",
-      metadata: { sessionId: "restart-a" }
-    });
-    currentKernel = kernelB.kernel;
-    kernelA.setStatus("restarting");
-    await expect(bridge.request(openRequest("restart-b", "pyspark"))).resolves.toMatchObject({
-      kind: "sessionOpened",
-      metadata: { sessionId: "restart-b" }
-    });
-
-    expect(kernelA.preflightExecutionCount()).toBe(1);
-    expect(kernelB.preflightExecutionCount()).toBe(1);
-    expect(requestsA.map((request) => request.kind)).toEqual(["openSession"]);
-    expect(requestsB.map((request) => request.kind)).toEqual(["openSession"]);
-    expect(getExtension).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not cache a rejected prerelease across replacement-kernel recovery and reprobes the final runtime", async () => {
-    const requestsA: OpenWranglerRequest[] = [];
-    const requestsB: OpenWranglerRequest[] = [];
-    const requestsC: OpenWranglerRequest[] = [];
-    const kernelA = controlledPySparkKernel("4.2.0", requestsA);
-    const kernelB = controlledPySparkKernel("4.2.1rc1", requestsB);
-    const kernelC = controlledPySparkKernel("4.2.1+vendor.3", requestsC);
-    let currentKernel = kernelA.kernel;
-    vi.spyOn(vscode.extensions, "getExtension").mockReturnValue({
-      activate: async () => ({ kernels: { getKernel: async () => currentKernel } })
-    } as never);
-    const bridge = createKernelBridge();
-
-    await expect(bridge.request(openRequest("prerelease-reprobe-a", "pyspark"))).resolves.toMatchObject({
-      kind: "sessionOpened",
-      metadata: { sessionId: "prerelease-reprobe-a" }
-    });
-    currentKernel = kernelB.kernel;
-    kernelA.setStatus("restarting");
-    await expect(bridge.request(openRequest("prerelease-reprobe-b", "pyspark"))).rejects.toThrow(
-      "requires a final PySpark 4.2.x release for live viewing"
-    );
-    currentKernel = kernelC.kernel;
-    kernelB.setStatus("restarting");
-    await expect(bridge.request(openRequest("prerelease-reprobe-c", "pyspark"))).resolves.toMatchObject({
-      kind: "sessionOpened",
-      metadata: { sessionId: "prerelease-reprobe-c" }
-    });
-
-    expect(kernelA.preflightExecutionCount()).toBe(1);
-    expect(kernelB.preflightExecutionCount()).toBe(1);
-    expect(kernelC.preflightExecutionCount()).toBe(1);
-    expect(requestsA.map((request) => request.kind)).toEqual(["openSession"]);
-    expect(requestsB).toEqual([]);
-    expect(requestsC.map((request) => request.kind)).toEqual(["openSession"]);
-  });
-
-  it.each(["4.3.0", "4.2.0rc1", "x".repeat(64)])(
-    "keeps rejected PySpark version %s out of user-facing diagnostics",
-    async (version) => {
-      const requests: OpenWranglerRequest[] = [];
-      const controller = controlledPySparkKernel(version, requests);
-      mockKernel(controller.kernel);
-
-      let message = "";
-      try {
-        await createKernelBridge().request(openRequest("sanitized-version", "pyspark"));
-      } catch (error) {
-        message = error instanceof Error ? error.message : String(error);
-      }
-
-      expect(message).toContain("requires a final PySpark 4.2.x release for live viewing");
-      expect(message).not.toContain(version);
-      expect(message.length).toBeLessThan(300);
-      expect(requests).toEqual([]);
-    }
-  );
-
   it("never redirects a live-source recovery open to a newly selected kernel", async () => {
     const requestsA: OpenWranglerRequest[] = [];
     const requestsB: OpenWranglerRequest[] = [];
-    const kernelA = controlledPySparkKernel("4.2.0", requestsA);
-    const kernelB = controlledPySparkKernel("4.2.0", requestsB);
+    const respond =
+      (requests: OpenWranglerRequest[]) =>
+      (request: OpenWranglerRequest): OpenWranglerResponse => {
+        requests.push(request);
+        if (request.kind === "openSession") {
+          return openedResponse(request.requestedSessionId!, "polars");
+        }
+        return initializedResponse;
+      };
+    const kernelA = controlledFakeKernel(respond(requestsA));
+    const kernelB = controlledFakeKernel(respond(requestsB));
     let currentKernel = kernelA.kernel;
     vi.spyOn(vscode.extensions, "getExtension").mockReturnValue({
       activate: async () => ({ kernels: { getKernel: async () => currentKernel } })
     } as never);
     const bridge = createKernelBridge();
 
-    await expect(bridge.request(openRequest("originating-spark-session", "pyspark"))).resolves.toMatchObject({
+    await expect(bridge.request(openRequest("originating-live-session", "polars"))).resolves.toMatchObject({
       kind: "sessionOpened",
-      metadata: { sessionId: "originating-spark-session" }
+      metadata: { sessionId: "originating-live-session" }
     });
     currentKernel = kernelB.kernel;
 
     await expect(
-      bridge.request(openRequest("rebound-spark-session", "pyspark"), {
-        requiredKernelSessionId: "originating-spark-session"
+      bridge.request(openRequest("rebound-live-session", "polars"), {
+        requiredKernelSessionId: "originating-live-session"
       })
     ).rejects.toThrow("recover the live variable on its originating kernel");
 
@@ -2169,13 +1430,10 @@ for outcome in ("success", "refusal", "exception", "absent"):
   it.each([
     ["pandas", "cancellation"],
     ["polars", "cancellation"],
-    ["duckdb", "cancellation"],
-    ["pyspark", "cancellation"],
-    ["pyspark", "timeout"]
+    ["duckdb", "cancellation"]
   ] as const)(
     "detaches a dispatched %s live open on host %s without interrupting Jupyter",
     async (backend, abortKind) => {
-      if (abortKind === "timeout") vi.useFakeTimers();
       const openDispatched = deferred<void>();
       const releaseOpen = deferred<void>();
       const requests: OpenWranglerRequest[] = [];
@@ -2203,8 +1461,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
         timeoutMs: 30
       });
       await openDispatched.promise;
-      if (abortKind === "cancellation") cancellation.cancel();
-      else await vi.advanceTimersByTimeAsync(30);
+      cancellation.cancel();
 
       await expect(pending).resolves.toMatchObject({
         kind: "error",
@@ -2214,16 +1471,15 @@ for outcome in ("success", "refusal", "exception", "absent"):
       // The cleanup must not even be dispatched until the exact open has
       // settled; an early unknown_session response is not authoritative.
       expect(requests.map((request) => request.kind)).toEqual(["openSession"]);
-      expect(controller.executionTokens()).toHaveLength(backend === "pyspark" ? 3 : 2);
+      expect(controller.executionTokens()).toHaveLength(2);
       expect(controller.executionTokens().every((token) => !token.isCancellationRequested)).toBe(true);
       bridge.onIdle();
       expect(controller.statusListenerCount()).toBe(1);
 
-      if (abortKind === "timeout") vi.useRealTimers();
       releaseOpen.resolve();
       await vi.waitFor(() => expect(requests.map((request) => request.kind)).toEqual(["openSession", "closeSession"]));
       expect(requests.map((request) => request.kind)).toEqual(["openSession", "closeSession"]);
-      expect(controller.executionTokens()).toHaveLength(backend === "pyspark" ? 4 : 3);
+      expect(controller.executionTokens()).toHaveLength(3);
       expect(controller.executionTokens().every((token) => !token.isCancellationRequested)).toBe(true);
       await vi.waitFor(() => expect(controller.statusListenerCount()).toBe(0));
       expect(getExtension).toHaveBeenCalledOnce();
@@ -2237,7 +1493,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
     const requests: OpenWranglerRequest[] = [];
     const controller = controlledFakeKernel(async (request) => {
       requests.push(request);
-      if (request.kind === "openSession") return openedResponse(request.requestedSessionId!, "pyspark");
+      if (request.kind === "openSession") return openedResponse(request.requestedSessionId!);
       if (request.kind === "closeSession") {
         closeDispatched.resolve();
         await releaseClose.promise;
@@ -2247,7 +1503,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
     });
     mockKernel(controller.kernel);
     const bridge = createKernelBridge();
-    await expect(bridge.request(openRequest("late-close", "pyspark"))).resolves.toMatchObject({
+    await expect(bridge.request(openRequest("late-close"))).resolves.toMatchObject({
       kind: "sessionOpened"
     });
 
@@ -2264,7 +1520,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
     await rejection;
 
     expect(requests.map((request) => request.kind)).toEqual(["openSession", "closeSession"]);
-    expect(controller.executionTokens()).toHaveLength(4);
+    expect(controller.executionTokens()).toHaveLength(3);
     expect(controller.executionTokens().every((token) => !token.isCancellationRequested)).toBe(true);
     const detached = await pending.catch((error: unknown) => error);
     if (!(detached instanceof DetachedBridgeRequestError)) throw new Error("Expected a detached exact close.");
@@ -2279,7 +1535,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
     vi.useRealTimers();
     await settlement;
 
-    await expect(bridge.request(openRequest("late-close", "pyspark"))).rejects.toThrow(
+    await expect(bridge.request(openRequest("late-close"))).rejects.toThrow(
       "already retired kernel session late-close"
     );
     expect(requests.map((request) => request.kind)).toEqual(["openSession", "closeSession"]);
@@ -2290,10 +1546,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
     vi.useFakeTimers();
     const pageDispatched = deferred<void>();
     const releasePage = deferred<void>();
-    const opened = openedResponse("safe-page-session", "pyspark") as Extract<
-      OpenWranglerResponse,
-      { kind: "sessionOpened" }
-    >;
+    const opened = openedResponse("safe-page-session") as Extract<OpenWranglerResponse, { kind: "sessionOpened" }>;
     const requests: OpenWranglerRequest[] = [];
     const controller = controlledFakeKernel(async (request) => {
       requests.push(request);
@@ -2314,7 +1567,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
     });
     mockKernel(controller.kernel);
     const bridge = createKernelBridge();
-    await expect(bridge.request(openRequest("safe-page-session", "pyspark"))).resolves.toMatchObject({
+    await expect(bridge.request(openRequest("safe-page-session"))).resolves.toMatchObject({
       kind: "sessionOpened"
     });
 
@@ -2341,7 +1594,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
     await vi.advanceTimersByTimeAsync(30);
     await rejection;
 
-    expect(controller.executionTokens()).toHaveLength(4);
+    expect(controller.executionTokens()).toHaveLength(3);
     expect(controller.executionTokens().every((token) => !token.isCancellationRequested)).toBe(true);
 
     releasePage.resolve();
@@ -2351,7 +1604,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
       sessionId: "safe-page-session"
     });
     expect(requests.map((request) => request.kind)).toEqual(["openSession", "getPage", "closeSession"]);
-    expect(controller.executionTokens()).toHaveLength(5);
+    expect(controller.executionTokens()).toHaveLength(4);
     expect(controller.executionTokens().every((token) => !token.isCancellationRequested)).toBe(true);
   });
 
@@ -2744,7 +1997,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
         return {
           kind: "error",
           code: "session_cleanup_failed",
-          message: "The stopped Spark session could not release its owned Open Wrangler frame.",
+          message: "The stopped session could not release its owned Open Wrangler frame.",
           recoverable: false,
           sessionId: request.sessionId
         };

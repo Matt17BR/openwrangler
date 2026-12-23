@@ -298,7 +298,7 @@ export interface RendererImportRequest {
 
 export interface SessionOpenProgressMessage {
   kind: "sessionOpenProgress";
-  stage: "acquiringKernel" | "bootstrappingRuntime" | "openingNotebookVariable" | "preparingSparkView" | null;
+  stage: "acquiringKernel" | "bootstrappingRuntime" | "openingNotebookVariable" | null;
 }
 
 export function latestRendererSynchronization(messages: unknown[]): RendererSynchronizationMessage {

@@ -136,7 +136,6 @@ export function App() {
   const [queuedOperationIntent, setQueuedOperationIntent] = useState<QueuedOperationIntent | undefined>();
   const [runtimeDependencyInstallPending, setRuntimeDependencyInstallPending] = useState(false);
   const [importActivity, setImportActivity] = useState<{ activity: string; pendingEngine: string | undefined }>();
-  const [liveSessionReconnectPending, setLiveSessionReconnectPending] = useState(false);
   const [sessionOpenProgress, setSessionOpenProgress] = useState<SessionOpenProgressStage | undefined>();
   const [goToColumnRequest, storeGoToColumnRequest, goToColumnRequestRef] = useRefState<
     ColumnRevealRequest | undefined
@@ -160,7 +159,6 @@ export function App() {
     gridViewStateRef,
     publishGridViewState,
     resetGridViewState,
-    restoreGridViewport,
     restoreHostGridViewState,
     takeGridViewStateForSessionModeChange,
     viewStateRestoreVersion
@@ -376,7 +374,6 @@ export function App() {
   const {
     backgroundDiagnostics,
     datasetStatsPending,
-    cancelPendingProfiling,
     captureProfileState,
     columnValues,
     releaseDrawerProfiling,
@@ -727,45 +724,13 @@ export function App() {
   );
 
   const restoreViewAfterPageFailure = useCallback(
-    (pendingPage: PendingPageRequest, restoreConfirmedViewport = false) => {
+    (pendingPage: PendingPageRequest) => {
       const previous = pendingPage.previousConfirmedState;
       if (pendingPage.changesView && previous) {
         restoreConfirmedViewState(previous);
-        return;
-      }
-      if (!restoreConfirmedViewport) return;
-      const confirmedPage = pageRef.current;
-      if (!confirmedPage) return;
-      const focusedElement = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-      const focusedRow = focusedElement?.getAttribute("data-grid-row");
-      const focusedColumn = focusedElement?.getAttribute("data-grid-column");
-      const focusedViewContextId = confirmedView.current?.viewContextId;
-      const focusedCell =
-        focusedRow !== null &&
-        focusedRow !== undefined &&
-        focusedColumn !== null &&
-        focusedColumn !== undefined &&
-        /^\d+$/u.test(focusedRow) &&
-        /^\d+$/u.test(focusedColumn)
-          ? { row: focusedRow, column: focusedColumn }
-          : undefined;
-      const restoreGridFocus = focusedCell !== undefined || focusedElement === document.body;
-      restoreGridViewport(confirmedPage.offset);
-      if (restoreGridFocus) {
-        scheduleWebviewFocusRestoration(() => {
-          scheduleWebviewFocusRestoration(() => {
-            if (confirmedView.current?.viewContextId !== focusedViewContextId) return;
-            const target = focusedCell
-              ? document.querySelector<HTMLElement>(
-                  `[data-grid-row="${focusedCell.row}"][data-grid-column="${focusedCell.column}"]`
-                )
-              : document.querySelector<HTMLElement>('[data-testid="data-grid-scroller"] [data-grid-row][tabindex="0"]');
-            target?.focus({ preventScroll: true });
-          });
-        });
       }
     },
-    [pageRef, restoreConfirmedViewState, restoreGridViewport]
+    [restoreConfirmedViewState]
   );
 
   const previewStep = useCallback(
@@ -1006,7 +971,6 @@ export function App() {
     setImportActivity,
     setImportOptionsRequestPending,
     setKeepingCopiedPlan,
-    setLiveSessionReconnectPending,
     setLoading,
     setMutationPending,
     setPageRequestLifecycle,
@@ -1504,13 +1468,6 @@ export function App() {
     });
   };
 
-  const reconnectLiveSession = () => {
-    if (liveSessionReconnectPending) return;
-    cancelPendingProfiling();
-    setLiveSessionReconnectPending(true);
-    vscode.postMessage({ kind: "reconnectLiveSource" });
-  };
-
   const backgroundDiagnosticMessages = [...backgroundDiagnostics.values()].map((diagnostic) => diagnostic.message);
   const projectionStatusId = projectionLoading ? "column-projection-status" : undefined;
   const projectionActionTitle = projectionLoading ? "Wait for the visible columns to finish loading." : undefined;
@@ -1614,7 +1571,6 @@ export function App() {
         <AppToolbar
           metadata={metadata}
           displayMetadata={displayMetadata}
-          filterModel={filterModel}
           selectedColumnId={gridViewState.selectedColumnId}
           canChangeImportOptions={webviewConfig.canChangeImportOptions}
           loading={loading}
@@ -1718,17 +1674,9 @@ export function App() {
             {foregroundError && !foregroundError.form && (
               <ForegroundErrorBanner
                 message={foregroundError.message}
-                code={foregroundError.code}
                 installDependencyAction={installDependencyAction}
                 runtimeDependencyInstallPending={runtimeDependencyInstallPending}
-                canReconnectLiveSession={Boolean(
-                  foregroundError.code === "pyspark_connect_state_lost" &&
-                  metadata?.backend === "pyspark" &&
-                  metadata.source.kind === "notebookVariable"
-                )}
-                liveSessionReconnectPending={liveSessionReconnectPending}
                 canRetryFailedPage={Boolean(failedPageRequest)}
-                onReconnectLiveSession={reconnectLiveSession}
                 onRetryFailedPage={retryFailedPage}
               />
             )}

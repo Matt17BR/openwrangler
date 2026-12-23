@@ -13,7 +13,6 @@
     "pandas",
     "parquet",
     "polars",
-    "pyspark",
     "python",
     "quarto",
     "r",

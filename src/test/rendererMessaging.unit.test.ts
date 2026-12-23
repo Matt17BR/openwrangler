@@ -2010,7 +2010,7 @@ function indexedInlineCandidate(index: number): ReturnType<typeof inlineCandidat
 function inlineBinding(
   document: NotebookDocument,
   exactEditor: NotebookEditor,
-  backend: "pandas" | "polars" | "duckdb" | "pyspark" = "polars"
+  backend: "pandas" | "polars" | "duckdb" = "polars"
 ) {
   let current = true;
   const invalidationListeners = new Set<() => void>();

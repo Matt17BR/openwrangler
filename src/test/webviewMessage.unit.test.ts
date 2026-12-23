@@ -39,8 +39,7 @@ describe("webview message decoding", () => {
     [{ kind: "installRuntimeDependencies" }, { kind: "installRuntimeDependencies" }],
     [{ kind: "exportData" }, { kind: "exportData" }],
     [{ kind: "keepCopiedPlan" }, { kind: "keepCopiedPlan" }],
-    [{ kind: "discardCopiedPlan" }, { kind: "discardCopiedPlan" }],
-    [{ kind: "reconnectLiveSource" }, { kind: "reconnectLiveSource" }]
+    [{ kind: "discardCopiedPlan" }, { kind: "discardCopiedPlan" }]
   ])("accepts the exact control shape %#", (message, expected) => {
     expect(decodeWebviewMessage(message, context())).toEqual(expected);
     expect(decodeWebviewMessage({ ...message, unexpected: true }, context())).toBeUndefined();

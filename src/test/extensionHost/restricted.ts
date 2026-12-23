@@ -69,7 +69,7 @@ export async function run(): Promise<void> {
     undefined,
     "The blocked or unavailable file entry point must not create a coordinator, session, or Python runtime."
   );
-  recordAcceptanceProgress("restricted:pyspark-entry-point");
+  recordAcceptanceProgress("restricted:variable-viewer-entry-point");
   const variableCommandIsAvailable = (await vscode.commands.getCommands(true)).includes(
     "openWrangler.launchDataViewer"
   );
@@ -78,8 +78,8 @@ export async function run(): Promise<void> {
     await Promise.race([
       vscode.commands
         .executeCommand("openWrangler.launchDataViewer", {
-          name: "spark_frame",
-          type: "pyspark.sql.classic.dataframe.DataFrame",
+          name: "orders_frame",
+          type: "pandas.DataFrame",
           fileName: vscode.Uri.joinPath(workspace.uri, "fixtures", "example.ipynb")
         })
         .then(
@@ -95,19 +95,19 @@ export async function run(): Promise<void> {
     assert.equal(
       variableCommandSettled,
       true,
-      "The blocked PySpark variable entry point must settle without waiting for a hidden trust prompt."
+      "The blocked notebook variable entry point must settle without waiting for a hidden trust prompt."
     );
   }
   const extensionAfterVariableEntryPoint = vscode.extensions.getExtension("matt17br.openwrangler");
   assert.equal(
     extensionAfterVariableEntryPoint?.isActive ?? false,
     false,
-    "Invoking the PySpark Variables action must not activate Open Wrangler in Restricted Mode."
+    "Invoking the notebook Variables action must not activate Open Wrangler in Restricted Mode."
   );
   assert.equal(
     extensionAfterVariableEntryPoint?.exports,
     undefined,
-    "The blocked PySpark Variables action must not create a coordinator, session, or runtime."
+    "The blocked notebook Variables action must not create a coordinator, session, or runtime."
   );
   recordAcceptanceProgress("restricted:default-editor");
   const parquet = vscode.Uri.joinPath(workspace.uri, "fixtures", "r-file-int32-sentinel.parquet");

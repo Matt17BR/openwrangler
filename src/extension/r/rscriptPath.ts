@@ -4,11 +4,11 @@ import { getSetting } from "../configuration";
 import { resolveExecutableCommand } from "../pythonPath";
 
 export function supportsRscriptExecution(platform: NodeJS.Platform = process.platform): boolean {
-  return platform === "linux" || platform === "darwin";
+  return platform === "linux" || platform === "darwin" || platform === "win32";
 }
 
 export function supportsRFileExecution(platform: NodeJS.Platform = process.platform): boolean {
-  return supportsRscriptExecution(platform) || platform === "win32";
+  return supportsRscriptExecution(platform);
 }
 
 export function configuredRscriptPath(resource: vscode.Uri): string | undefined {

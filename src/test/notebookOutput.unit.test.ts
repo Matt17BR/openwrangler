@@ -137,7 +137,7 @@ describe("notebook output", () => {
     expect(
       normalizeNotebookOutputPayload({
         mimeVersion: 2,
-        metadata: { ...metadata, backend: "pyspark" },
+        metadata: { ...metadata, backend: "sqlite" },
         page,
         summaries: []
       })

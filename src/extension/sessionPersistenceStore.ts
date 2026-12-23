@@ -751,7 +751,7 @@ function isPersistenceRoot(value: unknown): value is Record<string, unknown> {
 
 function isPersistentSession(source: SessionSource, backend: DataBackend): boolean {
   // Saved notebook outputs are bounded value snapshots, not reopenable source
-  // data. Distributed Spark and live native R frames belong to one exact
-  // execution owner. Only native R files can be reacquired for workspace replay.
-  return backend === "r" ? source.kind === "file" : source.kind !== "notebookOutput" && backend !== "pyspark";
+  // data. Live native R frames belong to one exact execution owner. Only
+  // native R files can be reacquired for workspace replay.
+  return backend === "r" ? source.kind === "file" : source.kind !== "notebookOutput";
 }

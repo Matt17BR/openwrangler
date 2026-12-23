@@ -20,7 +20,6 @@ import {
   invokeAcceptanceActionOnceWithAuthoritativeReceipt,
   isRetiredRendererTarget
 } from "./playwrightLifecycle";
-import { consumeLayoutCommittedRendererValue } from "./acknowledgedRenderer";
 import {
   RELEASED_JUPYTER_RESTART_RESULT,
   RELEASED_JUPYTER_RUNTIME_RESULT,
@@ -91,7 +90,7 @@ export const RELEASED_JUPYTER_REMOTE_R_KERNEL_NAME = "openwrangler-r-remote-acce
 export const RELEASED_JUPYTER_REMOTE_DESCRIPTOR_PROTOCOL = "openwrangler-remote-jupyter-v1";
 
 export type ReleasedJupyterPhase =
-  "jupyter-deny" | "jupyter-allow" | "jupyter-pyspark" | "jupyter-remote" | "jupyter-r" | "jupyter-r-remote";
+  "jupyter-deny" | "jupyter-allow" | "jupyter-remote" | "jupyter-r" | "jupyter-r-remote";
 
 export interface ReleasedJupyterKernelTarget {
   readonly label: string;
@@ -108,7 +107,7 @@ export interface ReleasedJupyterKernelTarget {
 export interface ReleasedVariableExpectation {
   readonly name: string;
   readonly type: string;
-  readonly backend: "pandas" | "polars" | "duckdb" | "pyspark" | "r";
+  readonly backend: "pandas" | "polars" | "duckdb" | "r";
   readonly firstValue: string;
   readonly notebookInsert?: boolean;
   readonly rDataframeFlavor?: "r.data.frame" | "r.tibble" | "r.data.table";
@@ -415,120 +414,6 @@ export function createReleasedJupyterHelpers(deps: ReleasedJupyterHelpersDepende
     );
     if (failure !== undefined) throw failure;
     recordAcceptanceProgress(`${checkpoint}:receipt`);
-  }
-
-  async function assertReleasedPySparkPanelAndQueries(
-    testing: TestApi,
-    active: NonNullable<ReturnType<TestApi["activeSession"]>>,
-    variant: "classic" | "connect"
-  ): Promise<Extract<OpenWranglerResponse, { kind: "page" }>> {
-    await waitFor(
-      () => testing.panelHydrated(active.sessionId),
-      SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-      `the released-Jupyter PySpark ${variant} panel to hydrate`,
-      () => JSON.stringify(testing.diagnostics())
-    );
-    await consumeLayoutCommittedRendererValue(
-      testing,
-      active.sessionId,
-      active.metadata.revision,
-      (predicate, _timeoutMs, description) =>
-        waitFor(predicate, OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS, description),
-      async () => undefined
-    );
-
-    const filterModel: FilterModel = {
-      logic: "and",
-      filters: [
-        {
-          column: "category",
-          type: "string",
-          logic: "and",
-          predicates: [{ kind: "predicate", operator: "equals", value: "alpha" }]
-        }
-      ],
-      sort: [{ column: "amount", direction: "desc", nulls: "last" }]
-    };
-    const first = await withBoundedAcceptancePromise(
-      testing.request({
-        kind: "getPage",
-        ...GRID_COLUMN_WINDOW,
-        viewRequestId: `released-jupyter-pyspark-${variant}-page-0`,
-        sessionId: active.sessionId,
-        revision: active.metadata.revision,
-        offset: 0,
-        limit: 1,
-        filterModel
-      }),
-      SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-      `the released-Jupyter PySpark ${variant} filtered page`
-    );
-    assert.equal(first.kind, "page");
-    if (first.kind !== "page") throw new Error(`The PySpark ${variant} filtered page did not resolve.`);
-    assert.equal(first.page.totalRows, null);
-    assert.equal("hasMore" in first.page && first.page.hasMore, true);
-    assert.deepEqual(first.metadata.filterModel, filterModel);
-    const recordId = first.metadata.schema.find((column) => column.name === "record_id");
-    const amount = first.metadata.schema.find((column) => column.name === "amount");
-    assert.ok(recordId);
-    assert.ok(amount);
-    assert.deepEqual(gridColumnDisplays(first.page, recordId.id), ["2"]);
-
-    const second = await withBoundedAcceptancePromise(
-      testing.request({
-        kind: "getPage",
-        ...GRID_COLUMN_WINDOW,
-        viewRequestId: `released-jupyter-pyspark-${variant}-page-1`,
-        sessionId: active.sessionId,
-        revision: first.revision,
-        offset: 1,
-        limit: 1,
-        filterModel
-      }),
-      SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-      `the released-Jupyter PySpark ${variant} second page`
-    );
-    assert.equal(second.kind, "page");
-    if (second.kind !== "page") throw new Error(`The PySpark ${variant} second page did not resolve.`);
-    assert.equal(second.page.totalRows, 2);
-    assert.deepEqual(gridColumnDisplays(second.page, recordId.id), ["3"]);
-
-    const summaryColumnIds = second.metadata.schema.map((column) => column.id);
-    assert.ok(summaryColumnIds[0], `The PySpark ${variant} tiny fixture must retain at least one column.`);
-    const summary = await withBoundedAcceptancePromise(
-      testing.request({
-        kind: "getSummary",
-        viewRequestId: `released-jupyter-pyspark-${variant}-summary`,
-        sessionId: active.sessionId,
-        revision: second.revision,
-        filterModel,
-        columnIds: [summaryColumnIds[0], ...summaryColumnIds.slice(1)]
-      }),
-      SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-      `the released-Jupyter PySpark ${variant} complete tiny-fixture summaries`
-    );
-    assert.equal(summary.kind, "summary");
-    if (summary.kind !== "summary") throw new Error(`The PySpark ${variant} summaries did not resolve.`);
-    assert.deepEqual(
-      summary.summaries.map((item) => item.columnId),
-      summaryColumnIds,
-      `The PySpark ${variant} complete projection must retain schema order.`
-    );
-    assert.deepEqual(
-      summary.summaries.map((item) => item.totalCount),
-      [2, 2, 2]
-    );
-    const recordIdSummary = summary.summaries.find((item) => item.columnId === recordId.id);
-    const category = second.metadata.schema.find((column) => column.name === "category");
-    assert.ok(category);
-    const categorySummary = summary.summaries.find((item) => item.columnId === category.id);
-    const amountSummary = summary.summaries.find((item) => item.columnId === amount.id);
-    assert.equal(recordIdSummary?.numeric?.min, 2);
-    assert.equal(recordIdSummary?.numeric?.max, 3);
-    assert.deepEqual(categorySummary?.topValues, [{ value: "alpha", count: 2 }]);
-    assert.equal(amountSummary?.numeric?.min, 20);
-    assert.equal(amountSummary?.numeric?.max, 30);
-    return second;
   }
 
   function readReleasedRemoteJupyterDescriptor(runId: string): {
@@ -3293,7 +3178,6 @@ export function createReleasedJupyterHelpers(deps: ReleasedJupyterHelpersDepende
     assertExactVisibleReleasedNotebookEditor,
     assertReleasedJupyterKernelIdentity,
     assertReleasedNotebookCodeInsertion,
-    assertReleasedPySparkPanelAndQueries,
     assertReleasedRNotebookCodeInsertion,
     assertReleasedRemoteRuntimeTransfer,
     assertReleasedSessionPage,

@@ -46,7 +46,7 @@ The Pandas and Polars rows below are required for stable releases.
 ## Supported environments
 
 - Desktop VS Code (qualified on Linux, macOS, and Windows); Cursor receives bounded Linux smoke coverage and remains experimental.
-- Python 3.10 to 3.14 with Pandas 2.x/3.x, Polars 1.x, DuckDB 1.5.4+/2.0.x, and PySpark 4.2.x (viewing-only).
+- Python 3.10 to 3.14 with Pandas 2.x/3.x, Polars 1.x, and DuckDB 1.5.4+/2.0.x. Polars and DuckDB provide local large-data and SQL execution without a JVM.
 - R 4.4 and 4.5 with native `base`, `dplyr`, `data.table`, and `collapse` cleaning libraries.
 - Workspace Trust is required for all runtime execution, package installation, custom code, and exports.
 
@@ -85,10 +85,10 @@ The Pandas and Polars rows below are required for stable releases.
 
 Native R executes directly in R without routing through Python; see [Architecture](architecture.md#native-r) and [Testing](testing.md#native-r-editor-dependencies).
 
-### First stable R notebook scope
+### Stable R scope
 
-- **Stable:** Live IRkernel notebook dataframes (ordinary `data.frame`, `tibble`, `data.table`, and `data.frame` subclasses) on Linux, macOS, and Windows in VS Code, covering viewing, exact profiling, cleaning, history, generated R code copy/save/insertion, CSV/Parquet export, and restart recovery.
-- **Preview:** R terminal dataframe sessions, local managed R files (CSV, TSV, Parquet, JSONL, Excel), and direct `.R`/`.Rmd`/`.qmd` document runs (macOS and Linux).
+- **Stable:** Live IRkernel notebook dataframes (ordinary `data.frame`, `tibble`, `data.table`, and `data.frame` subclasses), local managed R files (CSV, TSV, Parquet, JSONL/NDJSON, Excel), and direct `.R`, `.Rmd`, and `.qmd` document runs on Linux, macOS, and Windows in VS Code. Live notebook coverage includes viewing, exact profiling, cleaning, history, generated R code copy/save/insertion, CSV/Parquet export, and restart recovery.
+- **Preview:** R terminal dataframe sessions.
 
 ### R cleaning libraries
 

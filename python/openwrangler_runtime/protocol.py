@@ -351,14 +351,8 @@ def decode_request(value: Any) -> dict[str, Any]:
             decoded_source["duckdbConnection"] = validate_duckdb_connection_source(source["duckdbConnection"])
         if "duckdbSchema" in decoded_source.get("importOptions", {}) and backend != "duckdb":
             raise ProtocolError("DuckDB database tables require the duckdb backend.")
-        if "backend" in request and (
-            not isinstance(backend, str) or backend not in {"pandas", "polars", "duckdb", "pyspark"}
-        ):
-            raise ProtocolError("backend must be pandas, polars, duckdb, or pyspark.")
-        if backend == "pyspark" and source.get("kind") != "notebookVariable":
-            raise ProtocolError("The pyspark backend supports only live notebookVariable sources.")
-        if backend == "pyspark" and "mode" in request and request["mode"] != "viewing":
-            raise ProtocolError("The pyspark backend supports only viewing mode.")
+        if "backend" in request and (not isinstance(backend, str) or backend not in {"pandas", "polars", "duckdb"}):
+            raise ProtocolError("backend must be pandas, polars, or duckdb.")
         if "mode" in request and (
             not isinstance(request["mode"], str) or request["mode"] not in {"viewing", "editing"}
         ):
@@ -531,14 +525,11 @@ def response_for_error(
     # defines these operation-specific error types.
     from .engines import AmbiguousViewColumnError, EngineError
     from .session import (
-        PySparkConnectStateLostError,
-        PySparkConnectUnavailableError,
         RedoUnavailableError,
         ResponsePayloadError,
         SessionCleanupError,
         UnknownSessionError,
     )
-    from .session_source import LiveSourceInvalidatedError
 
     message_formatted = True
     try:
@@ -552,12 +543,6 @@ def response_for_error(
         return error_response(message, code="unknown_session", session_id=error.session_id)
     if isinstance(error, RedoUnavailableError):
         return error_response(message, code="redo_unavailable", session_id=error.session_id)
-    if isinstance(error, LiveSourceInvalidatedError):
-        return error_response(message, code="live_source_invalidated", session_id=error.session_id)
-    if isinstance(error, PySparkConnectUnavailableError):
-        return error_response(message, code="pyspark_connect_unavailable", session_id=error.session_id)
-    if isinstance(error, PySparkConnectStateLostError):
-        return error_response(message, code="pyspark_connect_state_lost", session_id=error.session_id)
     if isinstance(error, SessionCleanupError):
         return error_response(
             message,

@@ -120,26 +120,8 @@ describe("SessionModeControl", () => {
     }
   });
 
-  it("explains read-only PySpark sessions and offers Editing for DuckDB relations", () => {
+  it("offers Editing for DuckDB relations and explains viewing mode", () => {
     const onSwitch = vi.fn();
-    const pyspark = render(
-      <SessionModeControl
-        metadata={{
-          ...metadata,
-          backend: "pyspark",
-          capabilities: { ...metadata.capabilities, notebookInsert: false, supportedOperations: [] }
-        }}
-        busy={false}
-        onSwitch={onSwitch}
-      />
-    );
-
-    expect(screen.queryByRole("button", { name: /Switch to/iu })).toBeNull();
-    expect(screen.getByText("Viewing only")).toBeVisible();
-    fireEvent.click(screen.getByText("Viewing only").closest("summary")!);
-    expect(screen.getByText(/Cleaning steps, generated code, and data export are not available/u)).toBeVisible();
-    pyspark.unmount();
-
     render(<SessionModeControl metadata={{ ...metadata, backend: "duckdb" }} busy={false} onSwitch={onSwitch} />);
     const action = screen.getByRole("button", { name: "Switch to Editing" });
     fireEvent.click(action);

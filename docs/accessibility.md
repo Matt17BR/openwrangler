@@ -19,17 +19,17 @@ copied values, or filter selections.
 
 Only one rendered body cell is in the Tab order at a time. Put focus on that cell, then use:
 
-| Key                         | Result                                                               |
-| --------------------------- | -------------------------------------------------------------------- |
-| Arrow keys                  | Move one data cell in that direction.                                |
-| `Home` / `End`              | Move to the first or last data column in the current row.            |
-| `Page Up` / `Page Down`     | Move by the number of rows that fit in the current grid viewport.    |
-| `Ctrl/Cmd+Home`             | Move to the first data cell.                                         |
-| `Ctrl/Cmd+End`              | Move to the final row and column in an exact-total non-PySpark view. |
-| Context Menu or `Shift+F10` | Open the filter-by-cell actions for the focused cell.                |
-| `Ctrl+G`                    | Open **Go to row** on every platform, then type a row number.        |
-| `Ctrl/Cmd+F`                | Open **Find**, or return focus to its text box.                      |
-| `F3` / `Shift+F3`           | Move to the next or previous Find match.                             |
+| Key                         | Result                                                            |
+| --------------------------- | ----------------------------------------------------------------- |
+| Arrow keys                  | Move one data cell in that direction.                             |
+| `Home` / `End`              | Move to the first or last data column in the current row.         |
+| `Page Up` / `Page Down`     | Move by the number of rows that fit in the current grid viewport. |
+| `Ctrl/Cmd+Home`             | Move to the first data cell.                                      |
+| `Ctrl/Cmd+End`              | Move to the final row and column in an exact-total view.          |
+| Context Menu or `Shift+F10` | Open the filter-by-cell actions for the focused cell.             |
+| `Ctrl+G`                    | Open **Go to row** on every platform, then type a row number.     |
+| `Ctrl/Cmd+F`                | Open **Find**, or return focus to its text box.                   |
+| `F3` / `Shift+F3`           | Move to the next or previous Find match.                          |
 
 You can also open **Go to row** with its button beside the row count, or by clicking the row count. It
 accepts a number with any locale's grouping separators, focuses that row in the current column, and fetches its
@@ -43,9 +43,9 @@ out of the text box. `Escape` closes Find and returns focus to the grid cell, wh
 found. `Ctrl/Cmd+F` in any other text box keeps its own behavior.
 
 Navigation can cross a fetched row or column block. Open Wrangler requests the required block, keeps the absolute
-cell position, and restores focus after it arrives if the webview still owns focus. For a PySpark view whose total is
-not known yet, the grid exposes an unknown ARIA row count and only a bounded next block. **Next block** continues the
-traversal until a terminal page establishes the total.
+cell position, and restores focus after it arrives if the webview still owns focus. If a session cannot determine its
+exact total yet, the grid exposes an unknown ARIA row count and only a bounded next block. **Next block** continues
+the traversal until a terminal page establishes the total.
 
 Click a cell to start a selection. Drag across rendered cells with a mouse or pen, or use `Shift+click` or
 `Shift+Arrow`, to extend the anchor into one rectangular range. Pointer dragging suppresses native text selection and
@@ -79,8 +79,8 @@ shows a visible truncation notice and announces the copied and selected counts. 
 items: `Arrow Up` and `Arrow Down` move through formats, `Home` and `End` jump to the first and last format, and
 `Escape` closes the menu and returns focus to **Copy as**.
 
-PySpark traversal remains contiguous even after the total becomes exact. In that backend, `Ctrl/Cmd+End` advances
-only to the next permitted block instead of skipping directly to the final row.
+When a session's total is unknown, `Ctrl/Cmd+End` advances only to the next permitted block instead of skipping
+directly to the final row.
 
 The cell filter menu focuses its first enabled action, or the menu itself when no action is available. `Arrow Up` and
 `Arrow Down` move through enabled actions and wrap at the ends. `Home` and `End` move to the first and last action.
@@ -227,8 +227,8 @@ The layout change is announced. If focus was inside a chart that disappears, foc
   the rendered window are not present in the document at the same time.
 - Pointer range selection advances only through rendered cells. Use Shift-modified keyboard navigation to extend a
   range farther than bounded edge scrolling can reveal during a drag.
-- PySpark does not expose an exact grid row count until traversal reaches its terminal page. Before then, the row-count
-  status says that the total appears after the last page.
+- A backend that cannot determine an exact grid row count until traversal reaches its terminal page reports the total
+  only after the last page.
 - Some distributions are intentionally non-interactive when the backend or current state does not permit filtering.
   The **Other** category cannot be filtered directly; use **More values…** or the Filters value search when available.
 - Automated coverage runs tagged WCAG 2.0, 2.1, and 2.2 axe rules in production-bundle Chromium fixtures and rejects

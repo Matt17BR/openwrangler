@@ -3,7 +3,6 @@ import type { ColumnSchema, GridPage } from "../shared/protocol";
 import {
   createGridVirtualWindow,
   gridColumnWidths,
-  requestedGridPageOffset,
   terminalPageOverlapsViewport
 } from "../webviews/grid/gridVirtualWindow";
 
@@ -197,12 +196,6 @@ describe("grid virtual window", () => {
     expect(terminalPageOverlapsViewport(1_200, 5, 1_205, 1_190, 580)).toBe(true);
     expect(terminalPageOverlapsViewport(1_200, 5, 1_205, 1_179, 580)).toBe(false);
     expect(terminalPageOverlapsViewport(1_200, 5, 1_206, 1_190, 580)).toBe(false);
-  });
-
-  it("keeps exact PySpark page demand contiguous without constraining eager backends", () => {
-    expect(requestedGridPageOffset(8_000, 400, 200, true)).toBe(600);
-    expect(requestedGridPageOffset(0, 400, 200, true)).toBe(200);
-    expect(requestedGridPageOffset(8_000, 400, 200, false)).toBe(8_000);
   });
 });
 

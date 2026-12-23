@@ -1,7 +1,6 @@
 import { isAbsolute } from "node:path";
 import {
   EXTENSION_HOST_TEST_SELECTORS as RELEASED_JUPYTER_TEST_SELECTORS,
-  PYSPARK_PRERELEASE_DENIAL_SELECTOR,
   releasedJupyterScenario
 } from "./releasedJupyterScenarios";
 import type { ExtensionHostTestSelector, ReleasedJupyterDispatchPhase } from "./releasedJupyterScenarios";
@@ -14,7 +13,6 @@ export const EXTENSION_HOST_TEST_SELECTORS = Object.freeze([
   PUBLIC_MEDIA_SELECTOR
 ] as const);
 type ExtensionHostPhaseSelector = ExtensionHostTestSelector | typeof DAILY_CORE_SELECTOR | typeof PUBLIC_MEDIA_SELECTOR;
-export { PYSPARK_PRERELEASE_DENIAL_SELECTOR };
 export type { ExtensionHostTestSelector, ReleasedJupyterDispatchPhase };
 
 export interface ExtensionHostPhaseEnvironment {
@@ -52,10 +50,10 @@ export interface PlatformSmokeJourneyHandlers {
 }
 
 export const EXTENSION_HOST_TEST_SELECTOR_ERROR =
-  'OPEN_WRANGLER_TEST_SELECTOR must be unset, "pyspark-prerelease-denial", "core-operations", "categorical-operations", "value-operations", "pivot-wider", "kernel-restart", "native-frames", "interactive-terminal", "literate-documents", "daily-core", or "public-media".';
+  'OPEN_WRANGLER_TEST_SELECTOR must be unset, "core-operations", "categorical-operations", "value-operations", "pivot-wider", "kernel-restart", "native-frames", "interactive-terminal", "literate-documents", "daily-core", or "public-media".';
 
 export const EXTENSION_HOST_TEST_SELECTOR_ELIGIBILITY_ERROR =
-  "pyspark-prerelease-denial requires jupyter-pyspark in VS Code; every R selector requires jupyter-r; daily-core and public-media require platform-smoke.";
+  "Every R selector requires jupyter-r; daily-core and public-media require platform-smoke.";
 
 const extensionHostTestSelectors = new Set<string>(EXTENSION_HOST_TEST_SELECTORS);
 

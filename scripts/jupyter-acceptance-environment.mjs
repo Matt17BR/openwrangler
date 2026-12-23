@@ -7,10 +7,9 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync
 } from "node:fs";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import {
   createEditorAcceptanceEnvironment,
   EDITOR_COMMAND_OUTPUT_MAX_BYTES,
@@ -31,54 +30,16 @@ import { acquireExactArtifact } from "./r-editor-acceptance-tooling.mjs";
 
 const CORE_DEPENDENCIES = Object.freeze(["ipykernel", "jupyter-client", "pandas"]);
 const NOTEBOOK_DEPENDENCIES = Object.freeze([...CORE_DEPENDENCIES, "polars", "duckdb", "pytz"]);
-const DEPENDENCIES = Object.freeze(["ipykernel", "pandas", "polars", "duckdb", "pyspark"]);
-const BINARY_DEPENDENCIES = Object.freeze([
-  "ipykernel",
-  "pandas",
-  "polars",
-  "duckdb",
-  "py4j",
-  "pyarrow",
-  "grpcio",
-  "grpcio-status",
-  "googleapis-common-protos",
-  "protobuf",
-  "zstandard"
-]);
 const RELEASED_JUPYTER_COMPATIBILITY_VERSIONS = Object.freeze({
   ipykernel: "6.30.1",
   "jupyter-client": "8.9.1",
   pandas: "2.3.3",
   polars: "1.35.2",
   duckdb: "1.5.4",
-  pytz: "2026.3.post1",
-  pyspark: "4.2.0",
-  py4j: "0.10.9.9",
-  pyarrow: "25.0.0",
-  grpcio: "1.83.0",
-  "grpcio-status": "1.83.0",
-  "googleapis-common-protos": "1.75.0",
-  protobuf: "7.35.1",
-  zstandard: "0.25.0"
+  pytz: "2026.3.post1"
 });
-const RELEASED_PYSPARK_STABLE_DISTRIBUTION = validatePySparkArtifactReceipt({
-  filename: "pyspark-4.2.0.tar.gz",
-  mode: "stable-qualification",
-  package: "pyspark",
-  schemaVersion: 1,
-  sha256: "5ad689d53570ee1674193fd4f9bda065f0db3be9363a27d2a3406cc457b70b61",
-  size: 450129423,
-  url: "https://files.pythonhosted.org/packages/c3/33/c987434f5d50aa802779a004ca0fd45ee4350caab50554ad7283d5a22b50/pyspark-4.2.0.tar.gz",
-  version: RELEASED_JUPYTER_COMPATIBILITY_VERSIONS.pyspark
-});
-export const RELEASED_PYSPARK_PRERELEASE_DENIAL_DISTRIBUTION = validatePySparkArtifactReceipt(
-  JSON.parse(readFileSync(new URL("../fixtures/pyspark-prerelease-distribution.json", import.meta.url), "utf8"))
-);
-export const RELEASED_PYSPARK_PRERELEASE_DENIAL_VERSION = RELEASED_PYSPARK_PRERELEASE_DENIAL_DISTRIBUTION.version;
 const BOUNDED_PYTHON_VERSION =
   /^(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:(?:\.post|\.dev)[0-9]+)*(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/iu;
-const BOUNDED_JAVA_VERSION = /^[0-9][0-9A-Za-z._+-]{0,127}$/u;
-const MINIMUM_PYSPARK_JAVA_MAJOR = 17;
 const REMOTE_JUPYTER_DESCRIPTOR_PROTOCOL = "openwrangler-remote-jupyter-v1";
 const REMOTE_JUPYTER_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const REMOTE_JUPYTER_TOKEN = /^owr_[A-Za-z0-9_-]{39}$/u;
@@ -495,7 +456,7 @@ export function createRemoteJupyterAcceptanceToken(randomBytesImpl = randomBytes
 }
 
 export function acceptancePythonForPhase(phase, testPython, jupyterKernelPython) {
-  if (phase === "jupyter-deny" || phase === "jupyter-allow" || phase === "jupyter-pyspark") {
+  if (phase === "jupyter-deny" || phase === "jupyter-allow") {
     if (
       typeof jupyterKernelPython !== "string" ||
       !isAbsolute(jupyterKernelPython) ||
@@ -515,39 +476,19 @@ export async function createJupyterAcceptanceKernelPython(
     containedBy,
     environment = createEditorAcceptanceEnvironment(),
     platform = process.platform,
-    includePySpark = true,
-    pysparkDistribution = RELEASED_PYSPARK_STABLE_DISTRIBUTION,
-    acquirePySparkArtifact = acquireVerifiedPySparkArtifact,
     runCommand = runBoundedEditorCommand
   } = {}
 ) {
-  validateJupyterAcceptanceKernelPythonInput(directory, basePython, containedBy, runCommand, acquirePySparkArtifact);
-  if (typeof includePySpark !== "boolean") {
-    throw new Error("Released-Jupyter acceptance requires an explicit PySpark provisioning decision.");
-  }
-  let exactPySparkDistribution;
-  if (includePySpark) {
-    if (platform !== process.platform || platform !== "linux") {
-      throw new Error("Released-Jupyter PySpark acceptance requires Linux descriptor isolation before setup.");
-    }
-    exactPySparkDistribution = validateReleasedPySparkDistribution(pysparkDistribution);
-    const java = await probeJupyterAcceptanceJava({ environment, runCommand });
-    console.log(`Released-Jupyter PySpark Java preflight passed: Java ${java.version} (major ${java.major}).`);
-  }
+  validateJupyterAcceptanceKernelPythonInput(directory, basePython, containedBy, runCommand);
   return createJupyterAcceptanceKernelPythonEnvironment(directory, basePython, {
     containedBy,
     environment,
     platform,
-    acquirePySparkArtifact,
-    pysparkDistribution: exactPySparkDistribution,
     runCommand,
-    includePySpark,
-    binaryDependencies: includePySpark ? BINARY_DEPENDENCIES : NOTEBOOK_DEPENDENCIES,
-    dependencies: includePySpark ? DEPENDENCIES : NOTEBOOK_DEPENDENCIES,
+    dependencies: NOTEBOOK_DEPENDENCIES,
     labels: Object.freeze({
       create: "Released-Jupyter private kernel environment creation",
       install: "Released-Jupyter private kernel binary dependency installation",
-      pysparkInstall: "Released-Jupyter private kernel PySpark installation",
       finalProbe: "Released-Jupyter private kernel dependency probe",
       compatibility: "Released-Jupyter private kernel"
     })
@@ -570,8 +511,6 @@ export async function createJupyterAcceptanceCoreKernelPython(
     environment,
     platform,
     runCommand,
-    includePySpark: false,
-    binaryDependencies: CORE_DEPENDENCIES,
     dependencies: CORE_DEPENDENCIES,
     labels: Object.freeze({
       create: "Core Jupyter private kernel environment creation",
@@ -582,13 +521,7 @@ export async function createJupyterAcceptanceCoreKernelPython(
   });
 }
 
-function validateJupyterAcceptanceKernelPythonInput(
-  directory,
-  basePython,
-  containedBy,
-  runCommand,
-  acquirePySparkArtifact
-) {
+function validateJupyterAcceptanceKernelPythonInput(directory, basePython, containedBy, runCommand) {
   if (
     typeof directory !== "string" ||
     !isAbsolute(directory) ||
@@ -601,8 +534,7 @@ function validateJupyterAcceptanceKernelPythonInput(
     !isAbsolute(basePython) ||
     /[\0\r\n]/u.test(basePython) ||
     !existsSync(basePython) ||
-    typeof runCommand !== "function" ||
-    (acquirePySparkArtifact !== undefined && typeof acquirePySparkArtifact !== "function")
+    typeof runCommand !== "function"
   ) {
     throw new Error(
       "Released-Jupyter acceptance requires a new contained private environment and an existing absolute base interpreter."
@@ -613,18 +545,7 @@ function validateJupyterAcceptanceKernelPythonInput(
 async function createJupyterAcceptanceKernelPythonEnvironment(
   directory,
   basePython,
-  {
-    containedBy,
-    environment,
-    platform,
-    runCommand,
-    includePySpark,
-    binaryDependencies,
-    dependencies,
-    labels,
-    pysparkDistribution,
-    acquirePySparkArtifact
-  }
+  { containedBy, environment, platform, runCommand, dependencies, labels }
 ) {
   mkdirSync(directory, { recursive: false, mode: 0o700 });
   const directoryReceipt = createEditorAcceptancePrivateRootReceipt(directory, { containedBy });
@@ -658,9 +579,7 @@ async function createJupyterAcceptanceKernelPythonEnvironment(
         "--no-warn-script-location",
         "--no-cache-dir",
         "--only-binary=:all:",
-        ...binaryDependencies.map(
-          (dependency) => `${dependency}==${RELEASED_JUPYTER_COMPATIBILITY_VERSIONS[dependency]}`
-        )
+        ...dependencies.map((dependency) => `${dependency}==${RELEASED_JUPYTER_COMPATIBILITY_VERSIONS[dependency]}`)
       ],
       environment,
       label: labels.install
@@ -668,56 +587,6 @@ async function createJupyterAcceptanceKernelPythonEnvironment(
     { timeoutMs: 240_000 }
   );
   assertEditorAcceptancePrivateRootReceipt(directoryReceipt);
-  if (includePySpark) {
-    let acquiredArtifact;
-    let installFailure;
-    try {
-      acquiredArtifact = await acquirePySparkArtifact(directory, pysparkDistribution);
-      const artifact = validateAcquiredPySparkArtifact(directory, acquiredArtifact, pysparkDistribution);
-      assertEditorAcceptancePrivateRootReceipt(directoryReceipt);
-      await runCommand(
-        {
-          executable: kernelPython,
-          args: [
-            "-I",
-            "-m",
-            "pip",
-            "--isolated",
-            "install",
-            "--disable-pip-version-check",
-            "--no-input",
-            "--no-warn-script-location",
-            "--no-cache-dir",
-            "--no-deps",
-            artifact.path
-          ],
-          environment,
-          label: labels.pysparkInstall
-        },
-        { timeoutMs: 240_000 }
-      );
-      assertEditorAcceptancePrivateRootReceipt(directoryReceipt);
-    } catch (error) {
-      installFailure = error;
-    } finally {
-      if (acquiredArtifact !== undefined) {
-        try {
-          await disposeAcquiredPySparkArtifact(acquiredArtifact);
-        } catch (cleanupError) {
-          if (installFailure !== undefined) {
-            installFailure = new AggregateError(
-              [installFailure, cleanupError],
-              "Released-Jupyter PySpark installation and artifact cleanup both failed."
-            );
-          } else {
-            installFailure = cleanupError;
-          }
-        }
-      }
-    }
-    if (installFailure !== undefined) throw installFailure;
-    assertEditorAcceptancePrivateRootReceipt(directoryReceipt);
-  }
   const installedVersions = await probeJupyterAcceptancePythonDependencies(kernelPython, dependencies, {
     environment,
     label: labels.finalProbe,
@@ -725,213 +594,20 @@ async function createJupyterAcceptanceKernelPythonEnvironment(
     runCommand
   });
   for (const dependency of dependencies) {
-    const expectedVersion =
-      dependency === "pyspark" ? pysparkDistribution.version : RELEASED_JUPYTER_COMPATIBILITY_VERSIONS[dependency];
+    const expectedVersion = RELEASED_JUPYTER_COMPATIBILITY_VERSIONS[dependency];
     if (installedVersions[dependency] !== expectedVersion) {
       throw new Error(`${labels.compatibility} did not retain the ${dependency} compatibility version.`);
     }
   }
   assertEditorAcceptancePrivateRootReceipt(directoryReceipt);
-  if (!includePySpark) {
-    jupyterAcceptanceKernelPythonReceipts.set(
-      kernelPython,
-      Object.freeze({
-        directoryReceipt,
-        identity: captureKernelPythonIdentity(kernelPython, directoryReceipt)
-      })
-    );
-  }
-  return kernelPython;
-}
-
-async function disposeAcquiredPySparkArtifact(artifact) {
-  if (typeof artifact?.dispose !== "function") {
-    throw new Error("Released-Jupyter PySpark acquisition did not expose exact artifact disposal.");
-  }
-  await artifact.dispose();
-}
-
-function validateReleasedPySparkDistribution(value) {
-  const receipt = validatePySparkArtifactReceipt(value);
-  const expected =
-    receipt.mode === "stable-qualification"
-      ? RELEASED_PYSPARK_STABLE_DISTRIBUTION
-      : receipt.mode === "prerelease-denial"
-        ? RELEASED_PYSPARK_PRERELEASE_DENIAL_DISTRIBUTION
-        : undefined;
-  if (expected === undefined || Object.keys(expected).some((key) => receipt[key] !== expected[key])) {
-    throw new Error("Released-Jupyter PySpark provisioning requires one exact bounded distribution receipt.");
-  }
-  return receipt;
-}
-
-function validatePySparkArtifactReceipt(value) {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    Array.isArray(value) ||
-    Object.keys(value).sort().join("\0") !== "filename\0mode\0package\0schemaVersion\0sha256\0size\0url\0version" ||
-    value.schemaVersion !== 1 ||
-    !["stable-qualification", "prerelease-denial"].includes(value.mode) ||
-    value.package !== "pyspark" ||
-    typeof value.version !== "string" ||
-    !/^[0-9A-Za-z.+-]{1,64}$/u.test(value.version) ||
-    value.filename !== `pyspark-${value.version}.tar.gz` ||
-    typeof value.url !== "string" ||
-    value.url.length > 2_048 ||
-    typeof value.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/u.test(value.sha256) ||
-    !Number.isSafeInteger(value.size) ||
-    value.size <= 0 ||
-    value.size > 512 * 1024 * 1024
-  ) {
-    throw new Error("Released-Jupyter PySpark provisioning requires one exact bounded distribution receipt.");
-  }
-  let distributionUrl;
-  try {
-    distributionUrl = new URL(value.url);
-  } catch {
-    throw new Error("Released-Jupyter PySpark provisioning requires one valid source-distribution URL.");
-  }
-  if (
-    distributionUrl.protocol !== "https:" ||
-    distributionUrl.hostname !== "files.pythonhosted.org" ||
-    distributionUrl.port !== "" ||
-    distributionUrl.username !== "" ||
-    distributionUrl.password !== "" ||
-    distributionUrl.search !== "" ||
-    distributionUrl.hash !== "" ||
-    !distributionUrl.pathname.startsWith("/packages/") ||
-    !distributionUrl.pathname.endsWith(`/${value.filename}`)
-  ) {
-    throw new Error("Released-Jupyter PySpark provisioning requires one exact PyPI source distribution.");
-  }
-  return Object.freeze({
-    filename: value.filename,
-    mode: value.mode,
-    package: value.package,
-    schemaVersion: value.schemaVersion,
-    sha256: value.sha256,
-    size: value.size,
-    url: value.url,
-    version: value.version
-  });
-}
-
-export async function acquireVerifiedPySparkArtifact(
-  directory,
-  distribution,
-  { fetchImpl = globalThis.fetch, timeoutMs = 300_000 } = {}
-) {
-  const receipt = validatePySparkArtifactReceipt(distribution);
-  const path = await acquireExactArtifact(
-    directory,
-    "pyspark",
-    {
-      fileName: receipt.filename,
-      url: receipt.url,
-      bytes: receipt.size,
-      sha256: receipt.sha256
-    },
-    { fetchImpl, timeoutMs }
+  jupyterAcceptanceKernelPythonReceipts.set(
+    kernelPython,
+    Object.freeze({
+      directoryReceipt,
+      identity: captureKernelPythonIdentity(kernelPython, directoryReceipt)
+    })
   );
-  let disposed = false;
-  return Object.freeze({
-    path,
-    sha256: receipt.sha256,
-    size: receipt.size,
-    async dispose() {
-      if (disposed) return;
-      disposed = true;
-      rmSync(path, { force: true });
-    }
-  });
-}
-
-function validateAcquiredPySparkArtifact(directory, value, distribution) {
-  const relativePath = typeof value?.path === "string" ? relative(resolve(directory), value.path) : undefined;
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    Array.isArray(value) ||
-    typeof value.path !== "string" ||
-    !isAbsolute(value.path) ||
-    /[\0\r\n]/u.test(value.path) ||
-    relativePath === undefined ||
-    relativePath === "" ||
-    relativePath === ".." ||
-    relativePath.startsWith(`..${sep}`) ||
-    typeof value.dispose !== "function" ||
-    typeof value.sha256 !== "string" ||
-    value.sha256 !== distribution.sha256 ||
-    !Number.isSafeInteger(value.size) ||
-    value.size !== distribution.size ||
-    (basename(value.path) !== distribution.filename && !value.path.endsWith(`-${distribution.filename}`))
-  ) {
-    throw new Error("Released-Jupyter PySpark acquisition did not return one bounded local artifact.");
-  }
-  return value;
-}
-
-export async function probeJupyterAcceptanceJava({
-  environment = createEditorAcceptanceEnvironment(),
-  runCommand = runBoundedEditorCommand
-} = {}) {
-  let result;
-  try {
-    result = await runCommand(
-      {
-        executable: "java",
-        args: ["-XshowSettings:properties", "-version"],
-        environment,
-        label: "Released-Jupyter PySpark Java compatibility probe"
-      },
-      { timeoutMs: 30_000 }
-    );
-  } catch {
-    throw new Error(
-      "Released-Jupyter PySpark acceptance requires Java 17 or newer, but the Java compatibility probe failed."
-    );
-  }
-  const output = `${result?.stdout ?? ""}\n${result?.stderr ?? ""}`;
-  const specificationVersion = singleJavaProperty(output, "java.specification.version");
-  const version = singleJavaProperty(output, "java.version");
-  if (!BOUNDED_JAVA_VERSION.test(version)) {
-    throw new Error("Released-Jupyter PySpark Java compatibility probe returned an unsafe Java version.");
-  }
-  const major = javaSpecificationMajor(specificationVersion);
-  if (major < MINIMUM_PYSPARK_JAVA_MAJOR) {
-    throw new Error(
-      `Released-Jupyter PySpark acceptance requires Java ${MINIMUM_PYSPARK_JAVA_MAJOR} or newer; ` +
-        `detected Java ${version} (major ${major}).`
-    );
-  }
-  return { major, version };
-}
-
-function singleJavaProperty(output, property) {
-  const escapedProperty = property.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const matches = [
-    ...output.matchAll(
-      new RegExp(`^[^\\S\\r\\n]*${escapedProperty}[^\\S\\r\\n]*=[^\\S\\r\\n]*(\\S+)[^\\S\\r\\n]*$`, "gmu")
-    )
-  ];
-  if (matches.length !== 1 || typeof matches[0]?.[1] !== "string") {
-    throw new Error(`Released-Jupyter PySpark Java compatibility probe did not report one ${property} property.`);
-  }
-  return matches[0][1];
-}
-
-function javaSpecificationMajor(specificationVersion) {
-  if (!/^[0-9]+(?:\.[0-9]+)?$/u.test(specificationVersion)) {
-    throw new Error("Released-Jupyter PySpark Java compatibility probe returned an unsafe specification version.");
-  }
-  const parts = specificationVersion.split(".").map(Number);
-  const major = parts[0] === 1 && parts.length === 2 ? parts[1] : parts[0];
-  if (!Number.isSafeInteger(major) || major <= 0) {
-    throw new Error("Released-Jupyter PySpark Java compatibility probe returned an invalid specification version.");
-  }
-  return major;
+  return kernelPython;
 }
 
 export function rAcceptancePackageRecordMatches(stdout, packageRecord) {

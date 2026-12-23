@@ -165,24 +165,18 @@ notebook that opened the dataframe.
   </tr>
   <tr>
     <td width="50%"><a href="images/readme/gallery/notebook-duckdb.png"><img alt="A native DuckDB relation with filtering, paging, profiles, and ordered sorts" src="images/readme/gallery/notebook-duckdb-detail.png" width="872"></a></td>
-    <td width="50%"><a href="images/readme/gallery/notebook-pyspark.png"><img alt="PySpark dataframe grid beside the revenue profile, with Source Order, Viewing Only, and PySpark badges" src="images/readme/gallery/notebook-pyspark-detail.png" width="820"></a></td>
   </tr>
   <tr>
     <td>Experimental DuckDB relations stay native and never convert to another dataframe library.</td>
-    <td>Local PySpark 4.2.x Classic and Connect batch DataFrames support viewing, filtering, sorting, paging, and profiles.</td>
   </tr>
 </table>
 
-PySpark support is notebook-only and view-only. It uses an existing local 4.2 Classic or Connect session. The first
-page loads without counting or caching the entire DataFrame, and the exact row total appears after the last page. The
-ordering badge distinguishes Spark source order from an explicit sort and explains why repeatable rows need a unique
-final sort key.
+## R notebooks, files, and documents
 
-## R notebooks and documents
-
-R notebook support is stable for ordinary base `data.frame`, tibble and `data.table` objects in IRkernel notebooks
-in desktop VS Code on Linux, macOS and Windows. Terminal and managed-document support remain Preview;
-Cursor remains experimental. [Support by entry path](feature-parity.md#native-r-support) defines the qualified scope.
+R support is stable for ordinary base `data.frame`, tibble and `data.table` objects in IRkernel notebooks, local R
+files, and direct `.R`, `.Rmd`, and `.qmd` document runs in desktop VS Code on Linux, macOS and Windows. R terminal
+dataframe sessions remain Preview; Cursor remains experimental. [Support by entry path](feature-parity.md#native-r-support)
+defines the qualified scope.
 
 <a href="images/editor-acceptance/vscode-notebook-r-operations-dark.png"><img alt="Open Wrangler Data sources listing base data.frame, tibble, data.table, and collapse dataframes from IRkernel" src="images/editor-acceptance/vscode-notebook-r-operations-detail-dark.png" width="960"></a>
 
@@ -213,8 +207,7 @@ Generated R can be copied, saved as a script, or inserted into the notebook or R
 See the [operation and command reference](reference.md) for the current R operation and export support.
 
 Every R dataframe opens, including grouped and indexed dplyr and collapse frames, which open without their grouping or
-index. R notebooks work on Windows; direct document
-runs currently require macOS or Linux.
+index. R notebooks, local files, and direct document runs work on Linux, macOS, and Windows.
 
 ## DuckDB nested and temporal values
 

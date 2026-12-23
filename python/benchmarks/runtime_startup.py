@@ -14,9 +14,8 @@ IMPLEMENTATION_MODULES = (
     "openwrangler_runtime.engines.duckdb_engine",
     "openwrangler_runtime.engines.pandas_engine",
     "openwrangler_runtime.engines.polars_engine",
-    "openwrangler_runtime.engines.pyspark_engine",
 )
-BACKENDS = ("polars", "pyspark", "duckdb", "pandas")
+BACKENDS = ("polars", "duckdb", "pandas")
 DEFAULT_SAMPLES = 9
 DEFAULT_WARMUPS = 1
 DEFAULT_TIMEOUT_SECONDS = 20.0
@@ -34,7 +33,6 @@ IMPLEMENTATION_MODULES = (
     "openwrangler_runtime.engines.duckdb_engine",
     "openwrangler_runtime.engines.pandas_engine",
     "openwrangler_runtime.engines.polars_engine",
-    "openwrangler_runtime.engines.pyspark_engine",
 )
 
 

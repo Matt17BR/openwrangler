@@ -3,7 +3,6 @@ import type { SessionSource } from "../shared/protocol";
 import {
   automaticBackends,
   backendImportCapabilityFailure,
-  isFileDataBackend,
   isSupportedPythonVersion,
   requiredDependencies,
   trustedPickleConversionDependencies
@@ -163,8 +162,6 @@ describe("Python environment requirements", () => {
     expect(requiredDependencies(automaticBackends(lossyUtf8)[0], lossyUtf8).map((item) => item.installSpec)).toEqual([
       "pandas>=2.3.3,<4"
     ]);
-    expect(isFileDataBackend("pyspark")).toBe(false);
-    expect(automaticBackends(parquet)).not.toContain("pyspark");
   });
 
   it("routes multibyte CSV controls only through engines that accept them", () => {
