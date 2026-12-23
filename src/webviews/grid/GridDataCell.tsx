@@ -1,4 +1,4 @@
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { CellValue, ColumnFilter, ColumnSchema } from "../../shared/protocol";
 import {
   supportsTypedViewComparison,
@@ -98,7 +98,7 @@ export function GridDataCell({
   onSetFocusedCell
 }: GridDataCellProps) {
   const cellFilterMenuTarget = cellActionMenu.target;
-  const displayCell = gridCellPresentation(cell);
+  const displayCell = cachedGridCellPresentation(cell);
   const renderedCell = boundedGridText(displayCell.text);
   const accessibleLabel =
     diffAccessibilityLabel ?? (cellUnavailable ? `Loading ${column.name}, row ${rowNumber + 1}` : undefined);
@@ -161,6 +161,13 @@ export function GridDataCell({
   const isNumericColumn = column.type === "integer" || column.type === "float" || column.type === "decimal";
   const showInlineValueBar =
     inlineBarRatio !== undefined && isNumericColumn && !cellUnavailable && !cell?.isNull && !cell?.isNaN;
+  const cellStyle: CSSProperties = {};
+  if (pinnedLeft !== undefined) {
+    (cellStyle as Record<string, string>)["--ow-pinned-left"] = `${pinnedLeft}px`;
+  }
+  if (showInlineValueBar) {
+    (cellStyle as Record<string, string>)["--ow-inline-bar"] = `${Math.round(inlineBarRatio * 100)}`;
+  }
 
   return (
     <td
@@ -175,7 +182,7 @@ export function GridDataCell({
       data-clipboard-selected={clipboardSelected ? "true" : undefined}
       data-find-match={findCurrent ? "current" : findMatch ? "match" : undefined}
       tabIndex={rovingTabIndex ? 0 : -1}
-      style={pinnedLeft === undefined ? undefined : { left: pinnedLeft }}
+      style={Object.keys(cellStyle).length === 0 ? undefined : cellStyle}
       className={[
         "gridCell",
         isNumericColumn ? "numericCell" : "",
@@ -227,13 +234,7 @@ export function GridDataCell({
         onCellKeyDown(event, rowNumber, columnIndex);
       }}
     >
-      {showInlineValueBar && (
-        <span
-          className="gridCellValueBar"
-          aria-hidden="true"
-          style={{ width: `${Math.round(inlineBarRatio * 100)}%` }}
-        />
-      )}
+      {showInlineValueBar && <span className="gridCellValueBar" aria-hidden="true" />}
       <span className="gridCellText" title={displayCell.title ?? renderedCell}>
         {renderedCell}
       </span>
@@ -364,6 +365,17 @@ function boundedGridText(value: string | undefined): string | undefined {
   const finalCodeUnit = value.charCodeAt(end - 1);
   if (finalCodeUnit >= 0xd800 && finalCodeUnit <= 0xdbff) end -= 1;
   return `${value.slice(0, end)}…`;
+}
+
+const gridCellPresentationCache = new WeakMap<object, ReturnType<typeof gridCellPresentation>>();
+
+function cachedGridCellPresentation(cell: CellValue | undefined): ReturnType<typeof gridCellPresentation> {
+  if (cell === undefined) return gridCellPresentation(cell);
+  const cached = gridCellPresentationCache.get(cell);
+  if (cached !== undefined) return cached;
+  const presentation = gridCellPresentation(cell);
+  gridCellPresentationCache.set(cell, presentation);
+  return presentation;
 }
 
 function gridCellPresentation(cell: CellValue | undefined): {

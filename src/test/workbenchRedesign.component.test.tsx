@@ -305,8 +305,8 @@ describe("v2.8 Workbench Redesign (Schema Rail, Floating Dock, Precision Grid, A
 
     const inlineBars = container.querySelectorAll("td.selectedColumn.numericCell .gridCellValueBar");
     expect(inlineBars).toHaveLength(2);
-    expect(inlineBars[0]).toHaveStyle({ width: "100%" });
-    expect(inlineBars[1]).toHaveStyle({ width: "50%" });
+    expect(inlineBars[0]?.parentElement).toHaveStyle({ "--ow-inline-bar": "100" });
+    expect(inlineBars[1]?.parentElement).toHaveStyle({ "--ow-inline-bar": "50" });
 
     const slider = screen.getByRole("slider", { name: "Resize column header profiles" });
     expect(slider).toHaveAttribute("aria-valuenow", "2");

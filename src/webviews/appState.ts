@@ -21,6 +21,7 @@ import {
   type SessionRecoveryMessage
 } from "../shared/sessionRecovery";
 import type { ConfirmedFilterState } from "./filters/filterHistory";
+import type { OperationDialogPayload } from "./operationDialogLifecycle";
 import type { VisibleColumnRange } from "./grid/DataGrid";
 import { isRecord } from "../shared/runtimeGuards";
 
@@ -69,6 +70,23 @@ type OtherEditorActionMessage = {
   stepId?: string;
   column?: string;
 };
+
+export interface OperationPreviewContext {
+  dialog: OperationDialogPayload;
+  kind: OperationKind;
+}
+
+export interface ForegroundError {
+  message: string;
+  code?: string;
+  form?: OperationPreviewContext;
+}
+
+export interface MutationSnapshot {
+  view: ConfirmedViewState;
+  form?: OperationPreviewContext;
+  redoViewRequestId?: string;
+}
 
 export interface ViewSortActionTarget {
   column: string;

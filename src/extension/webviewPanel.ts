@@ -8,7 +8,6 @@ import type {
   LookupFile,
   OpenWranglerRequest,
   OpenWranglerResponse,
-  OperationKind,
   RLibrary,
   SessionMetadata,
   SessionMode,
@@ -25,18 +24,10 @@ import {
   type SessionRecoveryMessage
 } from "../shared/sessionRecovery";
 import { canRequestLiveSessionMode, sessionModeAction } from "../shared/sessionMode";
-import type { ViewFilterRemovalTarget } from "../shared/filterModel";
 import { encodeGridViewState, type GridViewState } from "../shared/viewState";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import { stepReplaysOnEngine, type FileEngine } from "../shared/operations";
 import type { RecipePlan } from "../shared/recipes";
-import {
-  isLookupFilePath,
-  LOOKUP_FILE_EXTENSIONS,
-  lookupFileFormat,
-  MAX_LOOKUP_FAILURE_MESSAGE_CHARACTERS,
-  type LookupFileState
-} from "../shared/lookupColumns";
 import type {
   BridgeRequestOptions,
   FilePlanColumnMappingChooser,
@@ -44,7 +35,7 @@ import type {
   OpenWranglerBridge,
   SessionRuntimeReplacement
 } from "./dataBridge";
-import { configuredRLibrary, getSetting, readWebviewBootstrapSettings } from "./configuration";
+import { configuredRLibrary, getSetting } from "./configuration";
 import { rememberConfirmedFileConfiguration } from "./files/confirmedFileConfigurations";
 import { ImportCancelledError, promptImportOptions } from "./files/importOptions";
 import { dependencyGuardRecoveryGuidance } from "./pythonDependencyState";
@@ -59,6 +50,9 @@ import {
 import { createSecureNonce } from "./secureNonce";
 import { revealSideBar } from "./sideBarReveal";
 import { decodeWebviewMessage } from "./webviewMessage";
+import { describeLookupFile } from "./webviewPanelLookup";
+import { recipePanelError, type EditorActionMessage } from "./webviewPanelActions";
+import { renderOpenWranglerWebviewHtml } from "./webviewPanelHtml";
 import {
   canChangeImportOptions,
   chooseEngineSwitchPlan,
@@ -73,7 +67,6 @@ import {
   panelRuntimeCleanupOptions,
   reconfigurationCancelledResponse,
   sameEngine,
-  serializeBootstrapAttributes,
   viewRequestIdProperty,
   withoutDatasetStats,
   type EngineSwitch
@@ -960,78 +953,18 @@ export class OpenWranglerPanel {
     await this.forward(request, decoded.viewContextId, requestOptions);
   }
 
-  private async describeLookupFile(requestId: string, requested: LookupFile | undefined): Promise<void> {
-    const reply = (state: LookupFileState) =>
-      this.postRendererMessage({ kind: "lookupFileState", requestId, ...state });
-    const fail = (message: string) =>
-      reply({
-        status: "failed",
-        message: Array.from(message).slice(0, MAX_LOOKUP_FAILURE_MESSAGE_CHARACTERS).join("")
-      });
-    if (!vscode.workspace.isTrusted) {
-      await fail("Trust this workspace before looking up columns from another file.");
-      return;
-    }
-    let file = requested;
-    if (!file) {
-      const sourceUri = fileSourceUri(this.source);
-      const picked = await vscode.window.showOpenDialog({
-        canSelectFiles: true,
-        canSelectFolders: false,
-        canSelectMany: false,
-        title: "Choose a Lookup File",
-        openLabel: "Use Lookup File",
-        filters: {
-          "Lookup files": Object.values(LOOKUP_FILE_EXTENSIONS).flatMap((extensions) =>
-            extensions.map((extension) => extension.slice(1))
-          )
-        },
-        ...(sourceUri ? { defaultUri: vscode.Uri.joinPath(sourceUri, "..") } : {})
-      });
-      if (this.disposed) return;
-      const uri = picked?.[0];
-      if (!uri) {
-        await reply({ status: "cancelled" });
-        return;
-      }
-      const format = lookupFileFormat(uri.fsPath);
-      if (
-        (uri.scheme !== "file" && uri.scheme !== "vscode-remote") ||
-        !format ||
-        !isLookupFilePath(uri.fsPath, format)
-      ) {
-        await fail("Choose a saved CSV, TSV, Parquet or JSON Lines file.");
-        return;
-      }
-      file = { path: uri.fsPath, format };
-    }
-    const sessionId = this.sessionId;
-    if (!sessionId) {
-      await fail("Wait for the data to open before choosing a lookup file.");
-      return;
-    }
-    let response: OpenWranglerResponse;
-    try {
-      response = await this.bridge.request({
-        kind: "describeLookupFile",
-        sessionId,
-        revision: this.sessionRevision,
-        file
-      });
-    } catch (error) {
-      if (!this.disposed) await fail(error instanceof Error ? error.message : String(error));
-      return;
-    }
-    if (this.disposed) return;
-    if (response.kind === "lookupFileDescribed") {
-      await reply({ status: "described", file, columns: response.columns, rowCount: response.rowCount });
-    } else {
-      await fail(
-        response.kind === "error"
-          ? response.message
-          : "Open Wrangler stopped reading the lookup file before it finished."
-      );
-    }
+  private describeLookupFile(requestId: string, requested: LookupFile | undefined): Promise<void> {
+    return describeLookupFile(
+      {
+        bridge: this.bridge,
+        source: () => this.source,
+        session: () => (this.sessionId ? { sessionId: this.sessionId, revision: this.sessionRevision } : undefined),
+        isDisposed: () => this.disposed,
+        postRendererMessage: (message) => this.postRendererMessage(message)
+      },
+      requestId,
+      requested
+    );
   }
 
   private switchSessionMode(mode: SessionMode, viewState: GridViewState): Promise<void> {
@@ -2613,86 +2546,14 @@ export class OpenWranglerPanel {
 
   private renderHtml(): string {
     const webview = this.panel.webview;
-    const scriptUri = webview.asWebviewUri(
-      vscode.Uri.file(path.join(this.context.extensionPath, "media", "webview.js"))
-    );
-    const styleUri = webview.asWebviewUri(
-      vscode.Uri.file(path.join(this.context.extensionPath, "media", "webview.css"))
-    );
-    const nonce = createSecureNonce();
-    const bootstrapSettings = readWebviewBootstrapSettings();
-    const { pageSize: fetchBlockSize, columnLimit: columnBlockSize } = fetchGridBlockSize(
-      this.backend,
-      bootstrapSettings
-    );
-    const bootstrapAttributes = serializeBootstrapAttributes({
-      ...bootstrapSettings,
-      fetchBlockSize,
-      fetchColumnBlockSize: columnBlockSize,
-      canChangeImportOptions: canChangeImportOptions(this.source)
+    return renderOpenWranglerWebviewHtml({
+      extensionPath: this.context.extensionPath,
+      backend: this.backend,
+      source: this.source,
+      webview,
+      asWebviewUri: (uri) => webview.asWebviewUri(uri)
     });
-
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource}; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource}; script-src ${webview.cspSource} 'nonce-${nonce}';">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="stylesheet" href="${styleUri}">
-  <title>Open Wrangler</title>
-</head>
-<body ${bootstrapAttributes}>
-  <div id="root"></div>
-  <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
-</body>
-</html>`;
   }
 }
 
-function recipePanelError(code: string, message: string, sessionId?: string): ErrorResponse {
-  return {
-    kind: "error",
-    code,
-    message,
-    recoverable: true,
-    ...(sessionId ? { sessionId } : {})
-  };
-}
-
-type NonSortEditorAction =
-  | "openOperation"
-  | "editLatest"
-  | "editStep"
-  | "deleteStep"
-  | "selectStep"
-  | "clearFilterColumn"
-  | "openFilters"
-  | "promoteViewFilters"
-  | "promoteViewSort"
-  | "applyDraft"
-  | "discardDraft"
-  | "undoStep"
-  | "redoStep"
-  | "goToRow"
-  | "find"
-  | "replace";
-
-export type EditorActionMessage =
-  | ({ action: "clearFilterColumn" } & ViewFilterRemovalTarget)
-  | { action: "openDatasetSummary"; expectedSessionId: string; expectedRevision: number }
-  | {
-      action: "changeViewSort";
-      column: string;
-      sortAction: "moveUp" | "moveDown" | "remove";
-      expectedSessionId: string;
-      expectedSortModelSignature: string;
-      expectedSortIndex: number;
-    }
-  | {
-      action: Exclude<NonSortEditorAction, "clearFilterColumn">;
-      expectedSessionId?: string;
-      expectedRevision?: number;
-      operationKind?: OperationKind;
-      stepId?: string;
-      column?: string;
-    };
+export type { EditorActionMessage };

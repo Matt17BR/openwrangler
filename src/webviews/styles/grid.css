@@ -609,6 +609,10 @@ tbody tr:hover td.findCurrentMatch {
   position: relative;
 }
 
+.gridCell[data-pinned="true"] {
+  left: var(--ow-pinned-left, auto);
+}
+
 .gridCell.numericCell {
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -620,6 +624,7 @@ tbody tr:hover td.findCurrentMatch {
 }
 
 .gridCellValueBar {
+  width: calc(var(--ow-inline-bar, 0) * 1%);
   background: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 18%, transparent);
   border-left: 2px solid color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 55%, transparent);
   border-radius: 2px;

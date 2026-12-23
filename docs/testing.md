@@ -30,6 +30,8 @@ npm run test:r-contract
 npm run test:webview-acceptance
 ```
 
+The standalone Playwright harness (`scripts/test-webview-browser.mjs`) covers pure-webview accessibility, grid layout, pinned-column scrolling, clipboard formats, filter panels, viewing-query promotion, and operation forms. Real VS Code host journeys stay in `src/test/extensionHost/` and focus on activation, packaged editor launch, notebook and R terminal flows, trust enforcement, export, and runtime integration.
+
 ## Focused Python notebook checks
 
 Notebook integration and Jupyter acceptance contracts live under `src/test/notebook*.test.ts`, `src/test/kernel*.test.ts`, and `python/tests/test_notebook.py`. Full released-Jupyter journeys run in `.github/workflows/released-jupyter.yml` using the pinned environments in `scripts/remote-jupyter/`.
