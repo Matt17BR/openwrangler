@@ -55,6 +55,7 @@ from ._polars_interpolation_helpers import (
 from ._polars_join_helpers import join_rows as _polars_join_rows
 from ._polars_min_max_helpers import _ow_polars_min_max_scale as _polars_min_max_scale
 from ._polars_round_helpers import _open_wrangler_round_exact as _polars_round_exact
+from ._polars_window_helpers import window_function as _polars_window_function
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
     INTERNAL_ROW_ID_PREFIX,
@@ -2724,6 +2725,27 @@ class PolarsEngine(DataFrameEngine):
                     )
                 ]
             return result
+        if kind == "windowFunction":
+            try:
+                return _polars_window_function(
+                    df,
+                    str(params["function"]),
+                    str(params["newColumn"]),
+                    [bound_column_name(reference, kind) for reference in params["partitionBy"]],
+                    [
+                        (
+                            bound_column_name(rule["column"], kind),
+                            str(rule["direction"]),
+                            str(rule["nulls"]),
+                        )
+                        for rule in params["orderBy"]
+                    ],
+                    column=bound_column_name(params["column"], kind) if "column" in params else None,
+                    offset=int(params.get("offset", 1)),
+                    window=int(params["window"]) if "window" in params else None,
+                )
+            except ValueError as error:
+                raise EngineError(str(error)) from error
         if kind == "appendFile":
             from ..append_file import resolve_append_variable
 

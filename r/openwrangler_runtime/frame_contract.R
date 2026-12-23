@@ -2900,6 +2900,7 @@ openwrangler_r_frame_contract <- local({
     numeric_transform_positions = NULL,
     min_max_scale_positions = NULL,
     dense_rank_positions = NULL,
+    window_output = NULL,
     mark_duplicate_positions = NULL,
     conditional_output = NULL,
     expression_output = NULL,
@@ -2953,6 +2954,7 @@ openwrangler_r_frame_contract <- local({
             !is.null(numeric_transform_positions) ||
             !is.null(min_max_scale_positions) ||
             !is.null(dense_rank_positions) ||
+            !is.null(window_output) ||
             !is.null(mark_duplicate_positions) ||
             !is.null(conditional_output) ||
             !is.null(expression_output) ||
@@ -3008,6 +3010,9 @@ openwrangler_r_frame_contract <- local({
     }
     if (!is.null(dense_rank_positions) && (is.null(source_positions) || is.null(output_ids))) {
       abort("internal-error", "R dense-rank outputs require explicit source mappings and identities")
+    }
+    if (!is.null(window_output) && (is.null(source_positions) || is.null(output_ids))) {
+      abort("internal-error", "R window outputs require explicit source mappings and identities")
     }
     if (!is.null(mark_duplicate_positions) && (is.null(source_positions) || is.null(output_ids))) {
       abort("internal-error", "R mark-duplicate outputs require explicit source mappings and identities")
@@ -3332,6 +3337,18 @@ openwrangler_r_frame_contract <- local({
           abort("internal-error", "a derived R frame has invalid dense-rank output positions")
         }
         dense_rank_positions <- as.integer(dense_rank_positions)
+      }
+      window_position <- integer()
+      if (!is.null(window_output)) {
+        window_output <- exact_named_list(window_output, c("position", "mode"), "window output")
+        window_position <- whole_number(window_output$position, "window output position", length(output_schema))
+        window_output$mode <- scalar_choice(
+          window_output$mode,
+          c("integer", "double", "source"),
+          "window output mode"
+        )
+        if (window_position < 1L) abort("internal-error", "a derived R frame has an invalid window output position")
+        window_position <- as.integer(window_position)
       }
       if (is.null(mark_duplicate_positions)) {
         mark_duplicate_positions <- integer()
@@ -3674,6 +3691,7 @@ openwrangler_r_frame_contract <- local({
         numeric_transform_positions,
         min_max_scale_positions,
         dense_rank_positions,
+        window_position,
         mark_duplicate_positions,
         conditional_position,
         datetime_format_positions,
@@ -3895,6 +3913,20 @@ openwrangler_r_frame_contract <- local({
           ) {
             abort("internal-error", "a derived R frame has an invalid dense-rank output")
           }
+        } else if (index %in% window_position) {
+          if (
+            identical(output_ids[[index]], mapped_source_ids[[index]]) ||
+              nested_kind(output_column$semantics) ||
+              (identical(window_output$mode, "integer") && !identical(output_column$semantics$kind, "integer")) ||
+              (identical(window_output$mode, "double") && !identical(output_column$semantics$kind, "double")) ||
+              (identical(window_output$mode, "source") && (
+                !identical(output_column$rawType, source_column$rawType) ||
+                  !identical(output_column$type, source_column$type) ||
+                  !identical(output_column$semantics, source_column$semantics)
+              ))
+          ) {
+            abort("internal-error", "a derived R frame has an invalid window output")
+          }
         } else if (index %in% text_length_positions) {
           if (
             !source_column$semantics$kind %in% c("character", "factor") ||
@@ -4107,6 +4139,8 @@ openwrangler_r_frame_contract <- local({
             nullable <- nullable || isTRUE(source_schema[[spec$sourcePosition2]]$nullable)
           }
           nullable || column_has_missing(snapshot[[index]], output_column$semantics)
+        } else if (index %in% window_position) {
+          column_has_missing(snapshot[[index]], output_column$semantics)
         } else if (index %in% append_positions) {
           column_has_missing(snapshot[[index]], output_column$semantics)
         } else {
@@ -8138,6 +8172,8 @@ openwrangler_r_frame_contract <- local({
     duplicate_row_mask = duplicate_row_mask,
     mark_duplicate_rows_at = mark_duplicate_rows_at,
     dense_rank_column_at = dense_rank_column_at,
+    window_function_values = window_function_values,
+    window_function_column_at = window_function_column_at,
     slice_row_positions = slice_row_positions,
     slice_rows_at = slice_rows_at,
     combine_text_values = combine_text_values,

@@ -25,7 +25,9 @@ import {
 import {
   aggregationColumnTypes,
   isAggregationOperation,
+  numericColumnTypes,
   operationColumnTypes,
+  orderedColumnTypes,
   pivotLongerColumnTypes,
   textColumnTypes
 } from "./operationFieldCompatibility";
@@ -270,6 +272,48 @@ function savedOperationTypeError(
         operationColumnTypes(step.kind),
         "one-hot encoding requires portable scalar columns"
       );
+    case "windowFunction": {
+      const partitionError = incompatibleReferenceType(
+        step.params.partitionBy.map((reference, index) => ({
+          label: `window partition ${index + 1}`,
+          reference
+        })),
+        columnsById,
+        orderedColumnTypes,
+        "window partition columns must be orderable scalar columns"
+      );
+      if (partitionError) return partitionError;
+      const orderError = incompatibleReferenceType(
+        step.params.orderBy.map((rule, index) => ({ label: `window order ${index + 1}`, reference: rule.column })),
+        columnsById,
+        orderedColumnTypes,
+        "window ordering requires orderable scalar columns"
+      );
+      if (orderError) return orderError;
+      const numericFunctions = new Set([
+        "cumsum",
+        "cummean",
+        "cummin",
+        "cummax",
+        "rolling_mean",
+        "rolling_sum",
+        "pct_change",
+        "percent_of_group"
+      ]);
+      const rankingFunctions = new Set(["row_number", "rank", "dense_rank"]);
+      if (rankingFunctions.has(step.params.function)) {
+        return step.params.column ? "The saved ranking window function does not accept a value column." : undefined;
+      }
+      if (!step.params.column) return "The saved window function requires a value column.";
+      return incompatibleReferenceType(
+        [{ label: "window value column", reference: step.params.column }],
+        columnsById,
+        numericFunctions.has(step.params.function) ? numericColumnTypes : orderedColumnTypes,
+        numericFunctions.has(step.params.function)
+          ? "this window function requires a numeric column"
+          : "lag and lead require an orderable scalar column"
+      );
+    }
     case "groupBy": {
       const keyError = incompatibleReferenceType(
         step.params.keys.map((reference, index) => ({ label: `group key ${index + 1}`, reference })),

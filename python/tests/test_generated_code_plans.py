@@ -54,7 +54,7 @@ def run_plan(engine_name: str, plan: dict[str, Any], lazy: bool, tmp_path: Path)
 def test_the_fixture_has_one_plan_per_operation_in_catalog_order() -> None:
     assert list(PLANS["oneStep"]) == [definition.kind for definition in OPERATION_DEFINITIONS]
     assert all(len(plan["steps"]) == 1 for plan in PLANS["oneStep"].values())
-    assert 4 <= len(PLANS["multiStep"]) <= 5
+    assert 4 <= len(PLANS["multiStep"]) <= 6
     assert all(4 <= len(plan["steps"]) <= 8 for plan in PLANS["multiStep"])
 
 

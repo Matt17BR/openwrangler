@@ -648,6 +648,454 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result
     }
 
+    window_function_values <- function(
+      function_name,
+      row_count,
+      partition_columns,
+      order_columns,
+      order_directions,
+      order_nulls,
+      value = NULL,
+      offset = 1,
+      window = NULL
+    ) {
+      allowed <- c(
+        "row_number", "rank", "dense_rank", "lag", "lead", "cumsum", "cummean",
+        "cummin", "cummax", "rolling_mean", "rolling_sum", "pct_change", "percent_of_group"
+      )
+      if (!is.character(function_name) || length(function_name) != 1L || !function_name %in% allowed) {
+        stop("Unsupported R window function", call. = FALSE)
+      }
+      n <- as.integer(row_count)
+      ranking <- function_name %in% c("row_number", "rank", "dense_rank")
+      numeric_function <- function_name %in% c(
+        "cumsum", "cummean", "cummin", "cummax", "rolling_mean", "rolling_sum",
+        "pct_change", "percent_of_group"
+      )
+      if (n == 0L) {
+        if (ranking) return(integer())
+        if (!numeric_function) {
+          if (inherits(value, "integer64") && !requireNamespace("bit64", quietly = TRUE)) {
+            stop("bit64 is required for window integer64 columns", call. = FALSE)
+          }
+          return(value[integer()])
+        }
+        return(numeric())
+      }
+      if (!is.list(partition_columns) || !is.list(order_columns) ||
+          length(order_columns) != length(order_directions) ||
+          length(order_columns) != length(order_nulls)) {
+        stop("Window function ordering metadata is inconsistent", call. = FALSE)
+      }
+      column_missing <- function(column) {
+        if (inherits(column, "clock_time_point")) {
+          if (!requireNamespace("vctrs", quietly = TRUE)) {
+            stop("vctrs is required for window clock timestamps", call. = FALSE)
+          }
+          return(vctrs::vec_detect_missing(column))
+        }
+        if (inherits(column, "integer64")) {
+          if (!requireNamespace("bit64", quietly = TRUE)) {
+            stop("bit64 is required for window integer64 columns", call. = FALSE)
+          }
+          return(bit64::is.na.integer64(column))
+        }
+        is.na(column)
+      }
+      ascending_ranks <- function(column) {
+        missing <- column_missing(column)
+        ranks <- rep.int(NA_integer_, n)
+        present <- which(!missing)
+        if (length(present) == 0L) return(ranks)
+        if (inherits(column, "clock_time_point")) {
+          subset_values <- vctrs::vec_slice(column, present)
+          ordered_values <- vctrs::vec_slice(subset_values, vctrs::vec_order(subset_values, direction = "asc"))
+          unique_values <- vctrs::vec_unique(ordered_values)
+          ranks[present] <- as.integer(vctrs::vec_match(subset_values, unique_values))
+          return(ranks)
+        }
+        if (inherits(column, "integer64")) {
+          if (!requireNamespace("bit64", quietly = TRUE)) {
+            stop("bit64 is required for window integer64 columns", call. = FALSE)
+          }
+          text <- bit64::as.character.integer64(column)
+          present_text <- text[present]
+          negative <- startsWith(present_text, "-")
+          digits <- ifelse(negative, substring(present_text, 2L), present_text)
+          negative_positions <- which(negative)
+          positive_positions <- which(!negative)
+          order_group <- function(positions, decreasing) {
+            if (length(positions) == 0L) return(integer())
+            positions[order(
+              nchar(digits[positions], type = "bytes"),
+              digits[positions],
+              decreasing = decreasing,
+              method = "radix"
+            )]
+          }
+          ord <- c(order_group(negative_positions, TRUE), order_group(positive_positions, FALSE))
+          sorted_unique <- unique(present_text[ord])
+          ranks[present] <- match(present_text, sorted_unique)
+          return(ranks)
+        }
+        if (is.factor(column)) {
+          values <- unname(as.integer(column)[present])
+        } else if (inherits(column, "Date") || inherits(column, "POSIXct") || inherits(column, "difftime")) {
+          values <- unclass(column)
+          attributes(values) <- NULL
+          values <- as.double(values[present])
+        } else if (is.logical(column)) {
+          values <- unname(as.integer(column)[present])
+        } else {
+          values <- unname(column[present])
+        }
+        ord <- order(values, method = "radix")
+        sorted_unique <- unique(values[ord])
+        ranks[present] <- match(values, sorted_unique)
+        ranks
+      }
+      partition_code <- function(column) {
+        missing <- column_missing(column)
+        ranks <- ascending_ranks(column)
+        ranks[missing] <- 0L
+        ranks
+      }
+      order_code <- function(column, direction, nulls) {
+        missing <- column_missing(column)
+        ranks <- ascending_ranks(column)
+        present <- !missing
+        size <- if (any(present)) max(ranks[present]) else 0L
+        if (identical(direction, "desc") && any(present)) ranks[present] <- size - ranks[present] + 1L
+        ranks[missing] <- if (identical(nulls, "first")) 0L else size + 1L
+        ranks
+      }
+      if (length(partition_columns) == 0L) {
+        groups <- list(seq_len(n))
+      } else {
+        partition_codes <- lapply(partition_columns, partition_code)
+        partition_keys <- do.call(paste, c(partition_codes, sep = "\r"))
+        groups <- unname(split(seq_len(n), match(partition_keys, unique(partition_keys))))
+      }
+      order_codes <- lapply(seq_along(order_columns), function(index) {
+        order_code(order_columns[[index]], order_directions[[index]], order_nulls[[index]])
+      })
+      order_keys <- if (length(order_codes) == 0L) NULL else do.call(paste, c(order_codes, sep = "\r"))
+      order_group_rows <- function(rows) {
+        if (length(rows) <= 1L) return(rows)
+        keys <- c(lapply(order_codes, function(code) code[rows]), list(rows))
+        rows[do.call(order, c(keys, list(method = "radix")))]
+      }
+      if (ranking) {
+        result <- integer(n)
+        for (rows in groups) {
+          ordered <- order_group_rows(rows)
+          count <- length(ordered)
+          if (identical(function_name, "row_number")) {
+            result[ordered] <- seq_len(count)
+          } else if (length(order_codes) == 0L || count == 1L) {
+            result[ordered] <- 1L
+          } else {
+            keys <- order_keys[ordered]
+            changed <- c(TRUE, keys[-1L] != keys[-count])
+            if (identical(function_name, "rank")) {
+              starts <- seq_len(count)[changed]
+              result[ordered] <- starts[cumsum(changed)]
+            } else {
+              result[ordered] <- cumsum(changed)
+            }
+          }
+        }
+        return(result)
+      }
+      if (!numeric_function) {
+        if (is.null(value)) stop("Window lag and lead require a value column", call. = FALSE)
+        if (inherits(value, "integer64") && !requireNamespace("bit64", quietly = TRUE)) {
+          stop("bit64 is required for window integer64 columns", call. = FALSE)
+        }
+        if (inherits(value, "clock_time_point") && !requireNamespace("vctrs", quietly = TRUE)) {
+          stop("vctrs is required for window clock timestamps", call. = FALSE)
+        }
+        result <- value[rep.int(NA_integer_, n)]
+        step_offset <- as.integer(offset)
+        for (rows in groups) {
+          ordered <- order_group_rows(rows)
+          count <- length(ordered)
+          positions <- seq_len(count)
+          source_positions <- if (identical(function_name, "lag")) {
+            positions - step_offset
+          } else {
+            positions + step_offset
+          }
+          keep <- source_positions >= 1L & source_positions <= count
+          if (any(keep)) result[ordered[keep]] <- value[ordered[source_positions[keep]]]
+        }
+        if (!inherits(result, "clock_time_point") && !is.null(attr(result, "names", exact = TRUE))) {
+          attr(result, "names") <- NULL
+        }
+        return(result)
+      }
+      if (is.null(value)) stop("Window calculation requires a value column", call. = FALSE)
+      if (inherits(value, "integer64")) {
+        if (!requireNamespace("bit64", quietly = TRUE)) {
+          stop("bit64 is required for window integer64 columns", call. = FALSE)
+        }
+        values <- suppressWarnings(as.double(value))
+      } else {
+        values <- as.double(value)
+      }
+      values[is.nan(values)] <- NA_real_
+      result <- rep.int(NA_real_, n)
+      if (identical(function_name, "cumsum")) {
+        for (rows in groups) {
+          ordered <- order_group_rows(rows)
+          chunk <- values[ordered]
+          present <- !is.na(chunk)
+          if (!any(present)) next
+          totals <- cumsum(ifelse(present, chunk, 0))
+          result[ordered[present]] <- totals[present]
+        }
+      } else if (identical(function_name, "cummean")) {
+        for (rows in groups) {
+          ordered <- order_group_rows(rows)
+          chunk <- values[ordered]
+          present <- !is.na(chunk)
+          if (!any(present)) next
+          totals <- cumsum(ifelse(present, chunk, 0))
+          counts <- cumsum(present)
+          result[ordered[present]] <- totals[present] / counts[present]
+        }
+      } else if (function_name %in% c("cummin", "cummax")) {
+        for (rows in groups) {
+          ordered <- order_group_rows(rows)
+          chunk <- values[ordered]
+          present <- !is.na(chunk)
+          if (!any(present)) next
+          fill <- if (identical(function_name, "cummin")) Inf else -Inf
+          running <- if (identical(function_name, "cummin")) cummin(ifelse(present, chunk, fill)) else cummax(ifelse(present, chunk, fill))
+          result[ordered[present]] <- running[present]
+        }
+      } else if (function_name %in% c("rolling_mean", "rolling_sum")) {
+        step_window <- if (is.null(window)) 1L else as.integer(window)
+        for (rows in groups) {
+          ordered <- order_group_rows(rows)
+          chunk <- values[ordered]
+          running <- 0
+          count <- 0L
+          for (position in seq_along(chunk)) {
+            current <- chunk[[position]]
+            if (!is.na(current)) {
+              running <- running + current
+              count <- count + 1L
+            }
+            expired_position <- position - step_window
+            if (expired_position >= 1L) {
+              expired <- chunk[[expired_position]]
+              if (!is.na(expired)) {
+                running <- running - expired
+                count <- count - 1L
+              }
+            }
+            if (count > 0L) {
+              result[ordered[[position]]] <- if (identical(function_name, "rolling_sum")) running else running / count
+            }
+          }
+        }
+      } else if (identical(function_name, "pct_change")) {
+        for (rows in groups) {
+          ordered <- order_group_rows(rows)
+          previous <- NA_real_
+          for (position in seq_along(ordered)) {
+            current <- values[ordered[[position]]]
+            if (position > 1L && !is.na(previous) && !is.na(current) && previous != 0) {
+              result[ordered[[position]]] <- (current - previous) / previous
+            }
+            previous <- current
+          }
+        }
+      } else if (identical(function_name, "percent_of_group")) {
+        for (rows in groups) {
+          ordered <- order_group_rows(rows)
+          chunk <- values[ordered]
+          present <- !is.na(chunk)
+          if (!any(present)) next
+          total <- sum(chunk[present])
+          if (is.na(total) || total == 0) next
+          result[ordered[present]] <- chunk[present] * 100 / total
+        }
+      } else {
+        stop("Unsupported R window function", call. = FALSE)
+      }
+      result
+    }
+
+    window_function_column_at <- function(
+      value,
+      function_name,
+      partition_positions,
+      partition_names,
+      order_positions,
+      order_names,
+      order_directions,
+      order_nulls,
+      column_position = NULL,
+      column_name = NULL,
+      offset = 1,
+      window = NULL,
+      new_name,
+      library = "base"
+    ) {
+      inspected <- inspect_frame(
+        value,
+        conservative_nullable = TRUE,
+        validate_values = FALSE,
+        metrics = new_capture_metrics()
+      )
+      column_count <- inspected$descriptor$shape$columns
+      row_count <- inspected$descriptor$shape$rows
+      function_name <- bounded_utf8(function_name, "function_name", 32L)
+      allowed <- c(
+        "row_number", "rank", "dense_rank", "lag", "lead", "cumsum", "cummean",
+        "cummin", "cummax", "rolling_mean", "rolling_sum", "pct_change", "percent_of_group"
+      )
+      if (!function_name %in% allowed) abort("invalid-view-query", "Unsupported R window function")
+      supported_kinds <- c(
+        "character", "factor", "integer", "integer64", "double", "logical",
+        "date", "datetime", "clock_datetime", "difftime"
+      )
+      validate_window_references <- function(positions, names, label, maximum) {
+        if (
+          !is.numeric(positions) ||
+            anyNA(positions) ||
+            any(!is.finite(positions)) ||
+            any(positions != floor(positions)) ||
+            length(positions) > maximum ||
+            any(positions < 1L) ||
+            any(positions > column_count) ||
+            anyDuplicated(positions)
+        ) {
+          abort("stale-column", sprintf("the window %s positions no longer match the R dataframe", label))
+        }
+        positions <- as.integer(positions)
+        if (!is.character(names) || anyNA(names) || length(names) != length(positions)) {
+          abort("stale-column", sprintf("the window %s names no longer match the R dataframe", label))
+        }
+        names <- vapply(seq_along(names), function(index) {
+          name <- bounded_utf8(names[[index]], sprintf("%s_names[[%d]]", label, index), maximum_name_bytes)
+          if (!identical(inspected$descriptor$schema[[positions[[index]]]]$name, name)) {
+            abort("stale-column", sprintf("the window %s names no longer match the R dataframe", label))
+          }
+          if (is_private_column_name(name)) {
+            abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+          }
+          name
+        }, character(1L), USE.NAMES = FALSE)
+        if (length(positions) > 0L) {
+          compatible <- vapply(positions, function(position) {
+            inspected$descriptor$schema[[position]]$semantics$kind %in% supported_kinds
+          }, logical(1L))
+          if (!all(compatible)) abort("invalid-view-query", sprintf("Window %s requires orderable scalar R columns", label))
+        }
+        list(positions = positions, names = names)
+      }
+      partition <- validate_window_references(partition_positions, partition_names, "partition", 8L)
+      order <- validate_window_references(order_positions, order_names, "order", 8L)
+      if (
+        !is.character(order_directions) ||
+          anyNA(order_directions) ||
+          length(order_directions) != length(order$positions) ||
+          any(!order_directions %in% c("asc", "desc")) ||
+          !is.character(order_nulls) ||
+          anyNA(order_nulls) ||
+          length(order_nulls) != length(order$positions) ||
+          any(!order_nulls %in% c("first", "last"))
+      ) {
+        abort("invalid-view-query", "the window ordering rules are invalid")
+      }
+      ranking <- function_name %in% c("row_number", "rank", "dense_rank")
+      numeric_function <- function_name %in% c(
+        "cumsum", "cummean", "cummin", "cummax", "rolling_mean", "rolling_sum",
+        "pct_change", "percent_of_group"
+      )
+      value_position <- NULL
+      if (ranking) {
+        if (!is.null(column_position) || !is.null(column_name)) {
+          abort("invalid-view-query", sprintf("%s does not accept a value column", function_name))
+        }
+      } else {
+        if (is.null(column_position) || is.null(column_name)) {
+          abort("invalid-view-query", sprintf("%s requires a value column", function_name))
+        }
+        value_position <- whole_number(column_position, "column position", column_count)
+        if (value_position < 1L) abort("stale-column", "the window value column position no longer matches the R dataframe")
+        value_position <- as.integer(value_position)
+        column_name <- bounded_utf8(column_name, "column_name", maximum_name_bytes)
+        if (!identical(inspected$descriptor$schema[[value_position]]$name, column_name)) {
+          abort("stale-column", "the window value column name no longer matches the R dataframe")
+        }
+        if (is_private_column_name(column_name)) {
+          abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+        }
+        kind <- inspected$descriptor$schema[[value_position]]$semantics$kind
+        if (!kind %in% supported_kinds) {
+          abort("invalid-view-query", "Window value columns must be orderable scalar R columns")
+        }
+        if (numeric_function && !kind %in% c("integer", "integer64", "double")) {
+          abort("invalid-view-query", sprintf("%s requires a numeric R column", function_name))
+        }
+      }
+      offset <- whole_number(offset, "offset", 1000000)
+      if (offset < 1L) abort("invalid-view-query", "Window offset must be positive")
+      offset <- as.integer(offset)
+      if (is.null(window)) {
+        if (function_name %in% c("rolling_mean", "rolling_sum")) {
+          abort("invalid-view-query", sprintf("%s requires a window size", function_name))
+        }
+      } else {
+        if (!function_name %in% c("rolling_mean", "rolling_sum")) {
+          abort("invalid-view-query", "A window size is only valid for rolling window functions")
+        }
+        window <- whole_number(window, "window", 1000000)
+        if (window < 1L) abort("invalid-view-query", "Window size must be positive")
+        window <- as.integer(window)
+      }
+      new_name <- bounded_utf8(new_name, "new_name", maximum_name_bytes)
+      if (identical(new_name, "")) abort("invalid-column-name", "new_name must not be empty")
+      if (is_private_column_name(new_name)) {
+        abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+      }
+      if (any(names(value) == new_name)) {
+        abort("column-name-collision", sprintf("new_name collides with an existing column: %s", new_name))
+      }
+      if (column_count >= maximum_columns) {
+        abort("invalid-view-query", "Window function exceeds the supported R column limit")
+      }
+      result <- structural_snapshot(value, inspected$flavor, library)
+      partition_columns <- lapply(partition$positions, function(position) .subset2(result, position))
+      order_columns <- lapply(order$positions, function(position) .subset2(result, position))
+      value_column <- if (is.null(value_position)) NULL else .subset2(result, value_position)
+      values <- window_function_values(
+        function_name,
+        row_count,
+        partition_columns,
+        order_columns,
+        order_directions,
+        order_nulls,
+        value_column,
+        offset,
+        window
+      )
+      if (!identical(library, "base")) {
+        result <- library_assign(result, column_count + 1L, list(values), c(names(result), new_name), library)
+      } else if (identical(inspected$flavor, "r.data.table")) {
+        data.table::set(result, j = new_name, value = values)
+      } else {
+        original_names <- names(result)
+        result[[length(result) + 1L]] <- values
+        names(result) <- c(original_names, new_name)
+      }
+      result
+    }
+
     slice_row_positions <- function(row_count, mode, count = NULL, percentage = NULL, seed = NULL, strata = NULL) {
       row_count <- as.integer(row_count)
       if (identical(mode, "first")) {

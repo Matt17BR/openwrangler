@@ -1941,6 +1941,17 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
             columns=[{"rightColumn": "label", "newColumn": "group_label"}],
         )
     ]
+    window_plan = [
+        bound_step(
+            "windowFunction",
+            **{"function": "rolling_sum"},
+            partitionBy=[bound_ref("c:source:0", "group", 0)],
+            orderBy=[{"column": bound_ref("c:source:3", "value", 3), "direction": "asc", "nulls": "last"}],
+            column=bound_ref("c:source:3", "value", 3),
+            window=2,
+            newColumn="rolling_value",
+        )
+    ]
     datetime_plan = [
         bound_step("castColumn", column=bound_ref("c:source:5", "date", 5), dtype="date"),
         bound_step("cloneColumn", column=bound_ref("c:source:5", "date", 5), newName="later_date"),
@@ -1992,6 +2003,7 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
         slice_combine_plan,
         append_plan,
         join_plan,
+        window_plan,
         datetime_plan,
     ]
     fresh_row_ids = {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList", "appendFile", "joinTables"}

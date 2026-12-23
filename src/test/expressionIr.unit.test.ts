@@ -113,17 +113,23 @@ describe("shared expression IR", () => {
       windowClause({
         function: "rolling_mean",
         partitionBy: [reference],
-        orderBy: [{ column: rightReference, direction: "asc" }]
+        orderBy: [{ column: rightReference, direction: "asc" }],
+        column: reference,
+        window: 3,
+        newColumn: "rolling"
       })
     ).toMatchObject({
       kind: "window",
       function: "rolling_mean",
-      partitionBy: [{ kind: "column", reference }]
+      partitionBy: [{ kind: "column", reference }],
+      column: reference,
+      window: 3,
+      output: "rolling"
     });
   });
 
   it("publishes parameter and column type metadata from the canonical operation catalog", () => {
-    expect(operationCatalog).toHaveLength(49);
+    expect(operationCatalog).toHaveLength(50);
     const formula = operationCatalog.find(({ kind }) => kind === "formula");
     expect(formula).toMatchObject({
       kind: "formula",

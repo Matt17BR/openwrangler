@@ -457,6 +457,27 @@ const validCases: ParamsCases = {
     ],
     expected: { column: when, timezone: "Asia/Tokyo", newColumn: "tokyo" }
   },
+  windowFunction: {
+    kind: "windowFunction",
+    fields: [
+      ["function", "rolling_mean"],
+      ["column", "c:sales"],
+      ["window", "3"],
+      ["partitionBy", "c:city"],
+      ["windowOrderColumn", "c:when"],
+      ["windowOrderDirection", "asc"],
+      ["windowOrderNulls", "last"],
+      ["newColumn", "rolling_sales"]
+    ],
+    expected: {
+      function: "rolling_mean",
+      partitionBy: [city],
+      orderBy: [{ column: when, direction: "asc", nulls: "last" }],
+      column: sales,
+      window: 3,
+      newColumn: "rolling_sales"
+    }
+  },
   lookupColumns: {
     kind: "lookupColumns",
     fields: [
@@ -1732,6 +1753,66 @@ describe("buildParams", () => {
         ["newColumn", "x"]
       ])
     ).toThrow("no longer available");
+  });
+
+  it("validates window function form function combinations, bounds, types, and outputs", () => {
+    const build = (fields: FieldEntries) => buildParams("windowFunction", form(fields), emptyFilterModel, schema);
+    expect(
+      build([
+        ["function", "row_number"],
+        ["newColumn", "rn"]
+      ])
+    ).toEqual({ function: "row_number", partitionBy: [], orderBy: [], newColumn: "rn" });
+    expect(
+      build([
+        ["function", "lead"],
+        ["column", "c:city"],
+        ["offset", "2"],
+        ["newColumn", "next_city"]
+      ])
+    ).toEqual({
+      function: "lead",
+      partitionBy: [],
+      orderBy: [],
+      column: city,
+      offset: 2,
+      newColumn: "next_city"
+    });
+    expect(() =>
+      build([
+        ["function", "median"],
+        ["newColumn", "x"]
+      ])
+    ).toThrow("supported window function");
+    expect(() =>
+      build([
+        ["function", "rolling_mean"],
+        ["column", "c:sales"],
+        ["window", "0"],
+        ["newColumn", "rolling"]
+      ])
+    ).toThrow("rolling window");
+    expect(() =>
+      build([
+        ["function", "lag"],
+        ["column", "c:sales"],
+        ["offset", "1000001"],
+        ["newColumn", "previous"]
+      ])
+    ).toThrow("window offset");
+    expect(() =>
+      build([
+        ["function", "cumsum"],
+        ["column", "c:city"],
+        ["newColumn", "total"]
+      ])
+    ).toThrow("requires a numeric column");
+    expect(() =>
+      build([
+        ["function", "row_number"],
+        ["newColumn", ""]
+      ])
+    ).toThrow("require a new column name");
   });
 
   it("extracts saved reference IDs and fails closed for a future operation kind", () => {

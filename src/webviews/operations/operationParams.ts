@@ -641,6 +641,88 @@ export function buildParams(
       optional(params, "newColumn");
       return params;
     }
+    case "windowFunction": {
+      const functionName = value("function");
+      const functions = [
+        "row_number",
+        "rank",
+        "dense_rank",
+        "lag",
+        "lead",
+        "cumsum",
+        "cummean",
+        "cummin",
+        "cummax",
+        "rolling_mean",
+        "rolling_sum",
+        "pct_change",
+        "percent_of_group"
+      ];
+      if (!functions.includes(functionName)) throw new Error("Choose a supported window function.");
+      const partitionBy = columnReferences("partitionBy");
+      if (partitionBy.length > 8) throw new Error("Window functions support at most 8 partition columns.");
+      const orderColumns = form.getAll("windowOrderColumn").map(String);
+      const orderDirections = form.getAll("windowOrderDirection").map(String);
+      const orderNulls = form.getAll("windowOrderNulls").map(String);
+      if (orderColumns.length > 8) throw new Error("Window functions support at most 8 order columns.");
+      if (orderColumns.length !== orderDirections.length || orderColumns.length !== orderNulls.length) {
+        throw new Error("Window ordering rules are incomplete.");
+      }
+      const orderBy = orderColumns.map((id, index) => ({
+        column: referenceForId(id, availableColumns),
+        direction: orderDirections[index],
+        nulls: orderNulls[index]
+      }));
+      const ranking = functionName === "row_number" || functionName === "rank" || functionName === "dense_rank";
+      const params: Record<string, unknown> = {
+        function: functionName,
+        partitionBy,
+        orderBy
+      };
+      if (!ranking) {
+        const column = columnReference("column");
+        const columnType = availableColumns.find((candidate) => candidate.id === column.id)?.type;
+        const numericFunctions = [
+          "cumsum",
+          "cummean",
+          "cummin",
+          "cummax",
+          "rolling_mean",
+          "rolling_sum",
+          "pct_change",
+          "percent_of_group"
+        ];
+        if (numericFunctions.includes(functionName) && !columnType) {
+          throw new Error("The selected window value column is no longer available.");
+        }
+        if (
+          numericFunctions.includes(functionName) &&
+          columnType !== undefined &&
+          !["integer", "float", "decimal"].includes(columnType)
+        ) {
+          throw new Error("This window function requires a numeric column.");
+        }
+        params.column = column;
+      }
+      if (functionName === "lag" || functionName === "lead") {
+        const offset = Number(value("offset"));
+        if (!Number.isInteger(offset) || offset < 1 || offset > 1_000_000) {
+          throw new Error("Enter a whole-number window offset from 1 to 1,000,000.");
+        }
+        params.offset = offset;
+      }
+      if (functionName === "rolling_mean" || functionName === "rolling_sum") {
+        const window = Number(value("window"));
+        if (!Number.isInteger(window) || window < 1 || window > 1_000_000) {
+          throw new Error("Enter a whole-number rolling window from 1 to 1,000,000.");
+        }
+        params.window = window;
+      }
+      const newColumn = value("newColumn");
+      if (newColumn.length === 0) throw new Error("Window functions require a new column name.");
+      params.newColumn = newColumn;
+      return params;
+    }
     case "groupBy": {
       const columns = form.getAll("aggregationColumn").map(String);
       const operations = form.getAll("aggregationOperation").map(String);

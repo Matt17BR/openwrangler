@@ -469,6 +469,38 @@ def _compile_duckdb_step(
     }:
         return _compile_datetime_operation(kind, params)
 
+    if kind == "windowFunction":
+        _add_run_query_helper(script, has_custom_code=has_custom_code)
+        _add_window_function_helper(script)
+        function = str(params["function"])
+        partition_by = [bound_column_name(reference, kind) for reference in params["partitionBy"]]
+        order_by = [
+            (
+                bound_column_name(rule["column"], kind),
+                str(rule["direction"]),
+                str(rule["nulls"]),
+            )
+            for rule in params["orderBy"]
+        ]
+        arguments = [
+            "list(df.columns)",
+            "[str(item) for item in df.types]",
+            repr(function),
+            repr(str(params["newColumn"])),
+            repr(partition_by),
+            repr(order_by),
+        ]
+        if "column" in params:
+            arguments.append(f"column={bound_column_name(params['column'], kind)!r}")
+        if function in {"lag", "lead"} and "offset" in params:
+            arguments.append(f"offset={int(params['offset'])!r}")
+        if function in {"rolling_mean", "rolling_sum"} and "window" in params:
+            arguments.append(f"window={int(params['window'])!r}")
+        return [
+            f"query = window_function_query({', '.join(arguments)})",
+            "df = run_query(df, query)",
+        ]
+
     if kind == "pivotLonger":
         columns = [bound_column_name(col, kind) for col in params["columns"]]
         _add_run_query_helper(script, has_custom_code=has_custom_code)
@@ -3410,6 +3442,18 @@ def _add_pivot_wider_helper(script: GeneratedScript) -> None:
             ),
         ],
     )
+
+
+def _add_window_function_helper(script: GeneratedScript) -> None:
+    if "window_function_query" in script.helpers:
+        return
+    import inspect
+    import textwrap
+
+    from . import _duckdb_window_helpers
+
+    source = inspect.getsource(_duckdb_window_helpers.window_function_query)
+    script.add_helper("window_function_query", textwrap.dedent(source).splitlines())
 
 
 def _add_join_helpers(script: GeneratedScript, *, has_custom_code: bool) -> None:

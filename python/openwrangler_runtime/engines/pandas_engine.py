@@ -65,6 +65,7 @@ from ._pandas_object_type_helpers import _open_wrangler_object_semantic_type as 
 from ._pandas_pivot_helpers import _open_wrangler_pivot_wider_names_valid as _pandas_pivot_wider_names_valid
 from ._pandas_pivot_helpers import _open_wrangler_pivot_wider_result as _pandas_pivot_wider_result
 from ._pandas_replace_matches_helpers import _open_wrangler_replace_matches as _pandas_replace_matches
+from ._pandas_window_helpers import _open_wrangler_window_function as _pandas_window_function
 from .base import (
     _NUMPY_DURATION_SECONDS,
     DEFAULT_STRIP_CHARACTERS,
@@ -2400,6 +2401,32 @@ class PandasEngine(DataFrameEngine):
                     )
                 ]
             return result
+        if kind == "windowFunction":
+            try:
+                position = self._bound_frame_position(df, params["column"], kind) if "column" in params else None
+                result = _pandas_window_function(
+                    df.index,
+                    str(params["function"]),
+                    df.iloc[:, position] if position is not None else None,
+                    [
+                        df.iloc[:, self._bound_frame_position(df, reference, kind)]
+                        for reference in params["partitionBy"]
+                    ],
+                    [
+                        (
+                            df.iloc[:, self._bound_frame_position(df, rule["column"], kind)],
+                            str(rule["direction"]),
+                            str(rule["nulls"]),
+                        )
+                        for rule in params["orderBy"]
+                    ],
+                    offset=int(params.get("offset", 1)),
+                    window=int(params["window"]) if "window" in params else None,
+                )
+            except ValueError as error:
+                raise EngineError(str(error)) from error
+            target = str(params["newColumn"])
+            return _pandas_concat_columns([df, result.rename(target)])
         if kind == "appendFile":
             import pandas as pd
 

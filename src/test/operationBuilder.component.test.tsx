@@ -4015,4 +4015,95 @@ describe("OperationBuilder", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledExactlyOnceWith(saved, saved.id);
   });
+
+  it("builds ordered window function steps with compatible references and round-trips saved parameters", () => {
+    const onPreview = vi.fn();
+    const columns = [
+      metadata.schema[0]!,
+      metadata.schema[1]!,
+      {
+        id: "c:2",
+        name: "when",
+        position: 2,
+        rawType: "Datetime",
+        type: "datetime" as const,
+        nullable: false
+      },
+      {
+        id: "c:3",
+        name: "items",
+        position: 3,
+        rawType: "List(String)",
+        type: "list" as const,
+        nullable: true
+      }
+    ];
+    const props = {
+      metadata: { ...metadata, schema: columns, shape: { rows: 2, columns: columns.length } },
+      filterModel: metadata.filterModel,
+      onClose: () => undefined,
+      onPreview
+    };
+    const view = render(<OperationBuilder {...props} initialKind="windowFunction" />);
+
+    expect(screen.getByRole("combobox", { name: "Window function" })).toHaveValue("row_number");
+    expect(screen.queryByRole("combobox", { name: "Value column" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Row offset")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Rolling window rows")).not.toBeInTheDocument();
+    const partitions = screen.getByRole("group", { name: "Partition by (optional)" });
+    expect(within(partitions).getByRole("checkbox", { name: "city" })).toBeInTheDocument();
+    expect(within(partitions).getByRole("checkbox", { name: "sales" })).toBeInTheDocument();
+    expect(within(partitions).getByRole("checkbox", { name: "when" })).toBeInTheDocument();
+    expect(within(partitions).queryByRole("checkbox", { name: "items" })).not.toBeInTheDocument();
+    fireEvent.click(within(partitions).getByRole("checkbox", { name: "city" }));
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Window function" }), { target: { value: "lag" } });
+    expect(screen.getByLabelText("Row offset")).toHaveValue(1);
+    const lagValues = screen.getByRole("combobox", { name: "Value column" }) as HTMLSelectElement;
+    expect(Array.from(lagValues.options, (option) => option.value)).toEqual(["c:0", "c:1", "c:2"]);
+    fireEvent.change(lagValues, { target: { value: "c:0" } });
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Window function" }), {
+      target: { value: "rolling_mean" }
+    });
+    expect(screen.queryByLabelText("Row offset")).not.toBeInTheDocument();
+    const rollingValues = screen.getByRole("combobox", { name: "Value column" }) as HTMLSelectElement;
+    expect(Array.from(rollingValues.options, (option) => option.value)).toEqual(["c:1"]);
+    expect(rollingValues).toHaveValue("c:1");
+    fireEvent.change(screen.getByLabelText("Rolling window rows"), { target: { value: "2" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add order column" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Order column 1" }), { target: { value: "c:2" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Direction 1" }), { target: { value: "desc" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Missing 1" }), { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add order column" }));
+    expect(screen.getByRole("combobox", { name: "Order column 2" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove order column 2" }));
+    expect(screen.queryByRole("combobox", { name: "Order column 2" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "New column" }), { target: { value: "rolling_sales" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    const expected = {
+      function: "rolling_mean",
+      partitionBy: [{ id: "c:0", name: "city" }],
+      orderBy: [{ column: { id: "c:2", name: "when" }, direction: "desc", nulls: "first" }],
+      column: { id: "c:1", name: "sales" },
+      window: 2,
+      newColumn: "rolling_sales"
+    };
+    expect(onPreview).toHaveBeenCalledExactlyOnceWith(
+      { id: expect.any(String), kind: "windowFunction", params: expected },
+      undefined
+    );
+    const saved = onPreview.mock.calls[0]?.[0] as TransformStep;
+    view.unmount();
+    onPreview.mockClear();
+    render(<OperationBuilder {...props} initialStep={saved} editInputSchema={columns} />);
+    expect(screen.getByRole("combobox", { name: "Window function" })).toHaveValue("rolling_mean");
+    expect(screen.getByRole("combobox", { name: "Order column 1" })).toHaveValue("c:2");
+    expect(screen.getByRole("combobox", { name: "Direction 1" })).toHaveValue("desc");
+    expect(screen.getByRole("combobox", { name: "Missing 1" })).toHaveValue("first");
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledExactlyOnceWith(saved, saved.id);
+  });
 });

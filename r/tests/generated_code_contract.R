@@ -85,7 +85,8 @@ STEP_TITLES <- c(
   sliceRows = "Slice rows",
   combineColumns = "Combine columns",
   appendFile = "Append rows",
-  joinTables = "Join tables"
+  joinTables = "Join tables",
+  windowFunction = "Window function"
 )
 
 assert_readable_r <- function(code, step_kinds, label, max_lines = NULL) {
@@ -303,7 +304,8 @@ ONE_STEP_LINE_LIMITS <- c(
   sliceRows = 202L,
   combineColumns = 192L,
   appendFile = 300L,
-  joinTables = 470L
+  joinTables = 470L,
+  windowFunction = 443L
 )
 
 MULTI_STEP_LINE_LIMITS <- c(
@@ -311,7 +313,8 @@ MULTI_STEP_LINE_LIMITS <- c(
   `active-region-summary` = 263L,
   `tag-features` = 245L,
   `reshape-prices` = 314L,
-  `chained-formula` = 270L
+  `chained-formula` = 270L,
+  `window-analytics` = 475L
 )
 
 cat("=== Testing all one-step plans across 4 R libraries ===\n")

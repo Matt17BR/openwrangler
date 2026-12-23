@@ -42,6 +42,17 @@ _ORDERED_AGGREGATION_TYPES = {
     "duration",
 }
 _DISTINCT_AGGREGATION_TYPES = _GROUP_KEY_TYPES
+_WINDOW_RANKING_FUNCTIONS = {"row_number", "rank", "dense_rank"}
+_WINDOW_NUMERIC_FUNCTIONS = {
+    "cumsum",
+    "cummean",
+    "cummin",
+    "cummax",
+    "rolling_mean",
+    "rolling_sum",
+    "pct_change",
+    "percent_of_group",
+}
 # Each adapter formats floats, booleans, datetimes, decimals, durations, and
 # binary values differently when coercing them to text. Strings, base-10
 # integers, and ISO dates are the deliberately small portable intersection.
@@ -375,6 +386,14 @@ class _BindingContext:
         if column.semantic_type not in _NUMERIC_AGGREGATION_TYPES:
             raise ColumnBindingError(f"{label} requires a numeric column; {column.name!r} is {column.semantic_type!r}.")
 
+    def require_ordered_source(self, reference: Mapping[str, Any], label: str, operation: str) -> None:
+        column = self._column_for(reference, label)
+        if column.semantic_type not in VIEW_COMPARABLE_TYPES:
+            raise ColumnBindingError(
+                f"{label} has unsupported {column.semantic_type!r} type; "
+                f"{operation} requires an orderable scalar column."
+            )
+
     def by_example_type(self, reference: Mapping[str, Any], label: str) -> str:
         return self._column_for(reference, label).semantic_type
 
@@ -606,6 +625,7 @@ def step_output_collision_checks(
         "markDuplicates",
         "combineColumns",
         "dateDiff",
+        "windowFunction",
     }:
         yield params.get("newColumn"), f"{kind}.newColumn", None
     elif kind == "splitTextColumns":
@@ -695,6 +715,7 @@ def bind_step(
         "dateDiff",
         "dateAdd",
         "convertTimezone",
+        "windowFunction",
         "groupBy",
         "byExample",
         "pivotLonger",
@@ -933,6 +954,37 @@ def _bind_step_body(
             and "dictionary" not in values_col.raw_type
         ):
             bound["_owCompactPivot"] = True
+        return bound
+
+    if kind == "windowFunction":
+        params["partitionBy"] = context.bind_many(params.get("partitionBy"), "windowFunction.partitionBy")
+        for index, reference in enumerate(params["partitionBy"]):
+            context.require_ordered_source(reference, f"windowFunction.partitionBy[{index}]", "Window partitioning")
+        order_by = params.get("orderBy")
+        if not isinstance(order_by, list):
+            raise ColumnBindingError("windowFunction.orderBy must be an array.")
+        order_references = context.bind_many(
+            _member_references(order_by, "windowFunction.orderBy"),
+            "windowFunction.orderBy",
+        )
+        for index, reference in enumerate(order_references):
+            context.require_ordered_source(reference, f"windowFunction.orderBy[{index}].column", "Window ordering")
+        params["orderBy"] = [
+            {**rule, "column": reference} for rule, reference in zip(order_by, order_references, strict=True)
+        ]
+        function = params.get("function")
+        if "column" in params:
+            params["column"] = context.bind(params.get("column"), "windowFunction.column")
+            if function in _WINDOW_NUMERIC_FUNCTIONS:
+                context.require_numeric_source(params["column"], "windowFunction.column")
+            elif function in _WINDOW_RANKING_FUNCTIONS:
+                raise ColumnBindingError(f"windowFunction.column is not used by {function}.")
+            else:
+                context.require_ordered_source(params["column"], "windowFunction.column", "Lag and lead")
+        elif function not in _WINDOW_RANKING_FUNCTIONS:
+            raise ColumnBindingError(f"windowFunction.column is required for {function}.")
+        for output_name, label, replacing in step_output_collision_checks(bound):
+            context.reject_output_collision(output_name, label, replacing=replacing)
         return bound
 
     if kind == "groupBy":

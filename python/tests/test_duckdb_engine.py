@@ -2803,6 +2803,17 @@ def test_duckdb_notebook_session_operations_match_generated_code(
             )
         ],
         [
+            step(
+                "windowFunction",
+                **{"function": "rolling_sum"},
+                partitionBy=[group],
+                orderBy=[{"column": value, "direction": "asc", "nulls": "last"}],
+                column=value,
+                window=2,
+                newColumn="rolling_value",
+            )
+        ],
+        [
             step("castColumn", column=day, dtype="date"),
             step("cloneColumn", column=day, newName="later_date"),
             step("extractDatetimePart", column=day, part="weekday", newColumn="weekday"),
