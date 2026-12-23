@@ -1,0 +1,3008 @@
+{
+  "collectionDate": "2026-12-24",
+  "collectionTimezone": "Europe/Berlin",
+  "status": "complete",
+  "openWrangler": {
+    "releaseCycle": "2.9.0",
+    "manifestVersion": "2.8.0",
+    "source": "e177be3eccba8a970b68a75a9a6282df7b6fde11",
+    "vsixSha256": "6ccd191a92b479346446c454bfddf85f4d5c57dcf2be7a3ac1afb84bdde02df5",
+    "artifactKind": "development VSIX; not a qualified release candidate"
+  },
+  "dataWrangler": {
+    "version": "1.24.3"
+  },
+  "host": {
+    "editor": {
+      "name": "Visual Studio Code",
+      "version": "1.151.1",
+      "commit": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d"
+    },
+    "operatingSystem": "Ubuntu 26.04.1 LTS",
+    "architecture": "x86_64",
+    "kernel": "7.0.0-48-generic",
+    "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+    "memoryTotal": "63963884 kB",
+    "display": {
+      "width": 1280,
+      "height": 900,
+      "rendering": "private Xvfb software rendering"
+    }
+  },
+  "runtime": {
+    "Python": "3.12.13",
+    "packages": {
+      "pandas": "3.1.2",
+      "polars": "1.44.2",
+      "pyarrow": "25.0.1"
+    }
+  },
+  "method": {
+    "previousMethod": "../2026-12-22-release-preparation/review.md",
+    "observationBudgetMs": 60000,
+    "pollMs": 100,
+    "originalPlannedObservations": 24,
+    "fixedReplacements": 0,
+    "order": [
+      "validation-01",
+      "validation-02",
+      "validation-03",
+      "validation-04",
+      "validation-05",
+      "validation-06",
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18"
+    ],
+    "clockStart": "Immediately before clicking the Open button in the native file dialog after entering the selected file path. Installation, Workspace Trust, interpreter/runtime selection, profile layout and file-dialog preparation are untimed.",
+    "gridReadyMs": "Correct active product tab, expected full row and column counts, unfiltered view, expected engine, and located ID 0 and ID 1 cells.",
+    "interactiveMs": "After grid readiness, a new click on ID 1 produces the expected selected cell.",
+    "threeHeadersReadyMs": "Fully visible id, amount and category header profiles have expected missing/distinct counts and completed distributions, with numeric ranges and 20 bins for the numeric headers.",
+    "completeAmountStatsMs": "Expected statistics are available in the rendered selected-column summary; includes selecting amount and opening the native column profile drawer. Data Wrangler lower statistics below the 1280 by 900 fold are excluded without scrolling.",
+    "otherTimingFields": "First amount statistics and selection-relative intervals are separately retained.",
+    "startupAndCacheLimit": "Fresh editor per observation with the prepared profile; source-hash checks warm file caches. This does not establish that runtime preparation starts after the Open clock or that storage is cold.",
+    "workDifference": "Data Wrangler additionally displays quartiles, kurtosis and skew. Matching periodic-fixture statistics do not establish identical scan scope or work.",
+    "preparedLayout": "Both prepared profiles keep their primary product view available, with the secondary sidebar and bottom panel closed before launch. A fresh private Xvfb display and fresh editor process are used per observation.",
+    "validationAttempts": 6,
+    "successfulActiveValidations": 6,
+    "fixedObservations": 18,
+    "fixedFailures": 0
+  },
+  "preparation": {
+    "installedOpenWranglerMatchesVsix": true,
+    "syntheticInputsOnly": true,
+    "inputs": [
+      {
+        "file": "six-columns-100000.csv",
+        "rows": 100000,
+        "bytes": 5294554,
+        "sha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3"
+      },
+      {
+        "file": "six-columns-1000000.csv",
+        "rows": 1000000,
+        "bytes": 53945240,
+        "sha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f"
+      }
+    ],
+    "untimedDataWranglerRuntimeSetup": {
+      "connection": "local Python interpreter selected through public VS Code UI",
+      "pythonVersion": "3.12.13",
+      "publicPandasVersion": "3.1.2",
+      "defaultCsvAssociationChanged": false
+    }
+  },
+  "power": {
+    "before": {
+      "utc": "2026-12-23T23:31:17.451Z",
+      "acOnline": true,
+      "batteryStatus": "Not charging",
+      "batteryPercent": 89,
+      "cpu": {
+        "scaling_governor": "powersave",
+        "energy_performance_preference": "performance"
+      }
+    },
+    "current": {
+      "utc": "2026-12-23T23:34:41.695Z",
+      "acOnline": true,
+      "batteryStatus": "Not charging",
+      "batteryPercent": 89,
+      "cpu": {
+        "scaling_governor": "powersave",
+        "energy_performance_preference": "performance"
+      }
+    }
+  },
+  "summary": [
+    {
+      "route": "ow-pandas",
+      "rows": 100000,
+      "fixedObservations": 3,
+      "plannedFixedObservations": 3,
+      "seconds": {
+        "gridReadyMs": {
+          "median": 0.9811650130000052,
+          "min": 0.9350152610000078,
+          "max": 0.9814373870000054
+        },
+        "interactiveMs": {
+          "median": 1.1630197630000039,
+          "min": 1.1317544290000079,
+          "max": 1.1639874270000001
+        },
+        "threeHeadersReadyMs": {
+          "median": 1.1368417920000065,
+          "min": 1.1091027350000078,
+          "max": 1.141265403000005
+        },
+        "completeAmountStatsMs": {
+          "median": 1.3371229089999979,
+          "min": 1.3032687430000078,
+          "max": 1.3389816540000028
+        }
+      }
+    },
+    {
+      "route": "ow-polars",
+      "rows": 100000,
+      "fixedObservations": 3,
+      "plannedFixedObservations": 3,
+      "seconds": {
+        "gridReadyMs": {
+          "median": 0.5943931729999895,
+          "min": 0.5893884570000082,
+          "max": 0.630464227000004
+        },
+        "interactiveMs": {
+          "median": 0.8348830300000117,
+          "min": 0.7993044359999912,
+          "max": 0.8435461500000092
+        },
+        "threeHeadersReadyMs": {
+          "median": 0.8103577540000115,
+          "min": 0.7773837519999943,
+          "max": 0.8153373250000004
+        },
+        "completeAmountStatsMs": {
+          "median": 0.9982333080000099,
+          "min": 0.972777522999997,
+          "max": 1.0038053440000076
+        }
+      }
+    },
+    {
+      "route": "dw",
+      "rows": 100000,
+      "fixedObservations": 3,
+      "plannedFixedObservations": 3,
+      "seconds": {
+        "gridReadyMs": {
+          "median": 1.1053258869999991,
+          "min": 1.1050219159999979,
+          "max": 1.304785828
+        },
+        "interactiveMs": {
+          "median": 1.2898734220000043,
+          "min": 1.2425612370000017,
+          "max": 1.4582645189999968
+        },
+        "threeHeadersReadyMs": {
+          "median": 1.1075581780000066,
+          "min": 1.1065462560000014,
+          "max": 1.3072369340000005
+        },
+        "completeAmountStatsMs": {
+          "median": 1.6997952709999955,
+          "min": 1.640802456999998,
+          "max": 1.8264846449999967
+        }
+      }
+    },
+    {
+      "route": "ow-pandas",
+      "rows": 1000000,
+      "fixedObservations": 3,
+      "plannedFixedObservations": 3,
+      "seconds": {
+        "gridReadyMs": {
+          "median": 1.013165382999985,
+          "min": 0.9477618870000005,
+          "max": 1.0485602639999998
+        },
+        "interactiveMs": {
+          "median": 1.2293526849999907,
+          "min": 1.1357823099999804,
+          "max": 1.3129285089999903
+        },
+        "threeHeadersReadyMs": {
+          "median": 1.2906825139999856,
+          "min": 1.2228078429999878,
+          "max": 1.2913953879999753
+        },
+        "completeAmountStatsMs": {
+          "median": 1.3964156599999988,
+          "min": 1.3418140539999877,
+          "max": 1.4712163459999719
+        }
+      }
+    },
+    {
+      "route": "ow-polars",
+      "rows": 1000000,
+      "fixedObservations": 3,
+      "plannedFixedObservations": 3,
+      "seconds": {
+        "gridReadyMs": {
+          "median": 0.6722988279999991,
+          "min": 0.6611350380000076,
+          "max": 0.7236777299999958
+        },
+        "interactiveMs": {
+          "median": 0.8920012950000237,
+          "min": 0.8323187200000102,
+          "max": 0.9250250639999867
+        },
+        "threeHeadersReadyMs": {
+          "median": 1.4030849330000055,
+          "min": 1.4029381350000039,
+          "max": 1.5033746840000095
+        },
+        "completeAmountStatsMs": {
+          "median": 1.3407653720000234,
+          "min": 1.3093908240000018,
+          "max": 1.406110109000001
+        }
+      }
+    },
+    {
+      "route": "dw",
+      "rows": 1000000,
+      "fixedObservations": 3,
+      "plannedFixedObservations": 3,
+      "seconds": {
+        "gridReadyMs": {
+          "median": 1.7051106609999842,
+          "min": 1.4047098410000034,
+          "max": 1.706673526999977
+        },
+        "interactiveMs": {
+          "median": 1.8454083319999919,
+          "min": 1.5534930009999952,
+          "max": 1.8502349899999972
+        },
+        "threeHeadersReadyMs": {
+          "median": 1.707401555999997,
+          "min": 1.406867889999994,
+          "max": 1.7085801599999833
+        },
+        "completeAmountStatsMs": {
+          "median": 2.224185066999984,
+          "min": 1.9197363970000005,
+          "max": 2.239273897999985
+        }
+      }
+    }
+  ],
+  "observations": [
+    {
+      "id": "validation-01",
+      "route": "ow-pandas",
+      "rows": 100000,
+      "sample": "validation",
+      "startedUtc": "2026-12-23T23:31:22.174Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 937.9137169999995,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Pandas"],
+        "expected": "Python · Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-100000.csv (Python · Pandas) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1144.9890589999995,
+      "selectionStartMs": 1144.9951819999997,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 1208.4981049999997
+        }
+      ],
+      "threeHeadersReadyMs": 1118.587619,
+      "headerReady": {
+        "id": 1118.587619,
+        "amount": 1118.587619,
+        "category": 1118.587619
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1305.3463199999997,
+      "completeAmountStatsMs": 1305.3469850000001,
+      "selectionToFirstStatsMs": 160.351138,
+      "selectionToCompleteStatsMs": 160.35180300000047,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 100,000 (100%)", "Minimum 0", "Maximum 99999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 99999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 10,000 (10%)", "Distinct: 900 (0.9%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 5,883 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 31,373 (33.3%), Beta: 31,372 (33.3%), Other: 31,372 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "validation-02",
+      "route": "dw",
+      "rows": 100000,
+      "sample": "validation",
+      "startedUtc": "2026-12-23T23:31:29.877Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1119.4183440000015,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Pandas 3.1.2", "duckdb2 runtime"],
+        "expected": "Pandas 3.1.2 via duckdb2 runtime",
+        "title": "six-columns-100000.csv [DW] - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 923,
+          "height": 291
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1286.7145930000006,
+      "selectionStartMs": 1286.716456,
+      "layoutActions": [
+        {
+          "action": "Hide bottom panel",
+          "ms": 1337.6996590000017
+        }
+      ],
+      "threeHeadersReadyMs": 1124.5160910000013,
+      "headerReady": {
+        "id": 1124.5160910000013,
+        "amount": 1124.5160910000013,
+        "category": 1124.5160910000013
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1672.548245,
+      "completeAmountStatsMs": 1672.548662000001,
+      "selectionToFirstStatsMs": 385.83178899999984,
+      "selectionToCompleteStatsMs": 385.83220600000095,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " id Missing: 0 (0%) Distinct: 100000 (100%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 4999 to 5001. End of interactive chart. Min 0 Max 99999",
+          "binImages": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " amount  Missing: 10000 (10%) Distinct: 900 (<1%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 4500 to 4500. End of interactive chart. Min 1.0 Max 999.0",
+          "binImages": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " category Missing: 5883 (6%) Distinct: 3 (<1%) Alpha 31% Beta 31% Gamma 31%"
+        }
+      },
+      "amountSummaryCheck": {
+        "fieldChecks": {
+          "Data type": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Data type float64"
+          },
+          "Rows": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Rows 100,000"
+          },
+          "Distinct values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Distinct values 900"
+          },
+          "Missing values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Missing values 10,000"
+          },
+          "Mean": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Mean 500.0"
+          },
+          "Standard deviation": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Standard deviation 288.67385157710777"
+          },
+          "Minimum": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Minimum 1.0"
+          }
+        }
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "validation-03",
+      "route": "ow-polars",
+      "rows": 100000,
+      "sample": "validation",
+      "startedUtc": "2026-12-23T23:31:40.294Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 604.9364430000023,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Polars"],
+        "expected": "Python · Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-100000.csv (Python · Polars) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 826.0370760000005,
+      "selectionStartMs": 826.0392740000025,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 886.1193610000009
+        }
+      ],
+      "threeHeadersReadyMs": 804.0648810000021,
+      "headerReady": {
+        "id": 804.0648810000021,
+        "amount": 804.0648810000021,
+        "category": 804.0648810000021
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 984.0477820000015,
+      "completeAmountStatsMs": 984.0483350000031,
+      "selectionToFirstStatsMs": 158.00850799999898,
+      "selectionToCompleteStatsMs": 158.00906100000066,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 100,000 (100%)", "Minimum 0", "Maximum 99999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 99999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 10,000 (10%)", "Distinct: 900 (0.9%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 5,883 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 31,373 (33.3%), Beta: 31,372 (33.3%), Other: 31,372 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount Float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "validation-04",
+      "route": "ow-pandas",
+      "rows": 1000000,
+      "sample": "validation",
+      "startedUtc": "2026-12-23T23:31:47.183Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1008.029384999998,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Pandas"],
+        "expected": "Python · Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-1000000.csv (Python · Pandas) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1174.2696560000004,
+      "selectionStartMs": 1174.2716660000006,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 1266.6946229999994
+        }
+      ],
+      "threeHeadersReadyMs": 1265.0606969999972,
+      "headerReady": {
+        "id": 1141.7788949999995,
+        "amount": 1265.0606969999972,
+        "category": 1265.0606969999972
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1358.8303469999992,
+      "completeAmountStatsMs": 1358.8307759999989,
+      "selectionToFirstStatsMs": 184.55868099999861,
+      "selectionToCompleteStatsMs": 184.55910999999833,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 1,000,000 (100%)", "Minimum 0", "Maximum 999999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 999999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 100,000 (10%)", "Distinct: 900 (0.1%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 58,824 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 313,726 (33.3%), Beta: 313,725 (33.3%), Other: 313,725 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "validation-05",
+      "route": "dw",
+      "rows": 1000000,
+      "sample": "validation",
+      "startedUtc": "2026-12-23T23:31:55.118Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1508.9989569999962,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Pandas 3.1.2", "duckdb2 runtime"],
+        "expected": "Pandas 3.1.2 via duckdb2 runtime",
+        "title": "six-columns-1000000.csv [DW] - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 923,
+          "height": 291
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1647.7643099999987,
+      "selectionStartMs": 1647.767031999996,
+      "layoutActions": [
+        {
+          "action": "Hide bottom panel",
+          "ms": 1686.305797000001
+        }
+      ],
+      "threeHeadersReadyMs": 1511.2787129999997,
+      "headerReady": {
+        "id": 1511.2787129999997,
+        "amount": 1511.2787129999997,
+        "category": 1511.2787129999997
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 2015.8856119999982,
+      "completeAmountStatsMs": 2015.8861550000001,
+      "selectionToFirstStatsMs": 368.1185800000021,
+      "selectionToCompleteStatsMs": 368.11912300000404,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " id Missing: 0 (0%) Distinct: 1000000 (100%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 49999 to 50001. End of interactive chart. Min 0 Max 999999",
+          "binImages": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " amount  Missing: 100000 (10%) Distinct: 900 (<1%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 45000 to 45000. End of interactive chart. Min 1.0 Max 999.0",
+          "binImages": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " category Missing: 58824 (6%) Distinct: 3 (<1%) Alpha 31% Beta 31% Gamma 31%"
+        }
+      },
+      "amountSummaryCheck": {
+        "fieldChecks": {
+          "Data type": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Data type float64"
+          },
+          "Rows": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Rows 1,000,000"
+          },
+          "Distinct values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Distinct values 900"
+          },
+          "Missing values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Missing values 100,000"
+          },
+          "Mean": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Mean 500.0"
+          },
+          "Standard deviation": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Standard deviation 288.6724082026377"
+          },
+          "Minimum": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Minimum 1.0"
+          }
+        }
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "validation-06",
+      "route": "ow-polars",
+      "rows": 1000000,
+      "sample": "validation",
+      "startedUtc": "2026-12-23T23:32:05.732Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 663.2642549999946,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Polars"],
+        "expected": "Python · Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-1000000.csv (Python · Polars) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 861.8453219999938,
+      "selectionStartMs": 861.8494329999958,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 953.0558489999967
+        }
+      ],
+      "threeHeadersReadyMs": 1402.7215660000002,
+      "headerReady": {
+        "id": 1305.195974999995,
+        "amount": 1305.195974999995,
+        "category": 1402.7215660000002
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1307.057703999999,
+      "completeAmountStatsMs": 1307.0587559999985,
+      "selectionToFirstStatsMs": 445.20827100000315,
+      "selectionToCompleteStatsMs": 445.20932300000277,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 1,000,000 (100%)", "Minimum 0", "Maximum 999999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 999999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 100,000 (10%)", "Distinct: 900 (0.1%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 58,824 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 313,726 (33.3%), Beta: 313,725 (33.3%), Other: 313,725 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount Float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "01",
+      "route": "ow-pandas",
+      "rows": 100000,
+      "sample": 1,
+      "startedUtc": "2026-12-23T23:32:13.128Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 981.4373870000054,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Pandas"],
+        "expected": "Python · Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-100000.csv (Python · Pandas) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1163.0197630000039,
+      "selectionStartMs": 1163.0223289999994,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 1230.8039300000019
+        }
+      ],
+      "threeHeadersReadyMs": 1141.2654030000049,
+      "headerReady": {
+        "id": 1141.2654030000049,
+        "amount": 1141.2654030000049,
+        "category": 1141.2654030000049
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1338.980614,
+      "completeAmountStatsMs": 1338.981654000003,
+      "selectionToFirstStatsMs": 175.95828500000061,
+      "selectionToCompleteStatsMs": 175.95932500000345,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 100,000 (100%)", "Minimum 0", "Maximum 99999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 99999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 10,000 (10%)", "Distinct: 900 (0.9%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 5,883 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 31,373 (33.3%), Beta: 31,372 (33.3%), Other: 31,372 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "02",
+      "route": "dw",
+      "rows": 100000,
+      "sample": 1,
+      "startedUtc": "2026-12-23T23:32:20.919Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1304.785828,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Pandas 3.1.2", "duckdb2 runtime"],
+        "expected": "Pandas 3.1.2 via duckdb2 runtime",
+        "title": "six-columns-100000.csv [DW] - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 923,
+          "height": 291
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1458.2645189999967,
+      "selectionStartMs": 1458.267240000001,
+      "layoutActions": [
+        {
+          "action": "Hide bottom panel",
+          "ms": 1501.8333960000018
+        }
+      ],
+      "threeHeadersReadyMs": 1307.2369340000005,
+      "headerReady": {
+        "id": 1307.2369340000005,
+        "amount": 1307.2369340000005,
+        "category": 1307.2369340000005
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1826.483908000002,
+      "completeAmountStatsMs": 1826.4846449999968,
+      "selectionToFirstStatsMs": 368.21666800000094,
+      "selectionToCompleteStatsMs": 368.2174049999958,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " id Missing: 0 (0%) Distinct: 100000 (100%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 4999 to 5001. End of interactive chart. Min 0 Max 99999",
+          "binImages": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " amount  Missing: 10000 (10%) Distinct: 900 (<1%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 4500 to 4500. End of interactive chart. Min 1.0 Max 999.0",
+          "binImages": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " category Missing: 5883 (6%) Distinct: 3 (<1%) Alpha 31% Beta 31% Gamma 31%"
+        }
+      },
+      "amountSummaryCheck": {
+        "fieldChecks": {
+          "Data type": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Data type float64"
+          },
+          "Rows": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Rows 100,000"
+          },
+          "Distinct values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Distinct values 900"
+          },
+          "Missing values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Missing values 10,000"
+          },
+          "Mean": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Mean 500.0"
+          },
+          "Standard deviation": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Standard deviation 288.67385157710777"
+          },
+          "Minimum": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Minimum 1.0"
+          }
+        }
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "03",
+      "route": "ow-polars",
+      "rows": 100000,
+      "sample": 1,
+      "startedUtc": "2026-12-23T23:32:31.404Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 594.3931729999895,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Polars"],
+        "expected": "Python · Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-100000.csv (Python · Polars) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 799.3044359999913,
+      "selectionStartMs": 799.3067599999922,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 872.2101079999993
+        }
+      ],
+      "threeHeadersReadyMs": 777.3837519999943,
+      "headerReady": {
+        "id": 777.3837519999943,
+        "amount": 777.3837519999943,
+        "category": 777.3837519999943
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 972.7764549999993,
+      "completeAmountStatsMs": 972.777522999997,
+      "selectionToFirstStatsMs": 173.46969500000705,
+      "selectionToCompleteStatsMs": 173.4707630000048,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 100,000 (100%)", "Minimum 0", "Maximum 99999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 99999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 10,000 (10%)", "Distinct: 900 (0.9%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 5,883 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 31,373 (33.3%), Beta: 31,372 (33.3%), Other: 31,372 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount Float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "04",
+      "route": "dw",
+      "rows": 100000,
+      "sample": 2,
+      "startedUtc": "2026-12-23T23:32:38.777Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1105.0219159999979,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Pandas 3.1.2", "duckdb2 runtime"],
+        "expected": "Pandas 3.1.2 via duckdb2 runtime",
+        "title": "six-columns-100000.csv [DW] - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 923,
+          "height": 291
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1242.5612370000017,
+      "selectionStartMs": 1242.5633360000065,
+      "layoutActions": [
+        {
+          "action": "Hide bottom panel",
+          "ms": 1310.6924160000053
+        }
+      ],
+      "threeHeadersReadyMs": 1106.5462560000014,
+      "headerReady": {
+        "id": 1106.5462560000014,
+        "amount": 1106.5462560000014,
+        "category": 1106.5462560000014
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1640.8011419999966,
+      "completeAmountStatsMs": 1640.802456999998,
+      "selectionToFirstStatsMs": 398.2378059999901,
+      "selectionToCompleteStatsMs": 398.2391209999914,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " id Missing: 0 (0%) Distinct: 100000 (100%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 4999 to 5001. End of interactive chart. Min 0 Max 99999",
+          "binImages": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " amount  Missing: 10000 (10%) Distinct: 900 (<1%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 4500 to 4500. End of interactive chart. Min 1.0 Max 999.0",
+          "binImages": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " category Missing: 5883 (6%) Distinct: 3 (<1%) Alpha 31% Beta 31% Gamma 31%"
+        }
+      },
+      "amountSummaryCheck": {
+        "fieldChecks": {
+          "Data type": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Data type float64"
+          },
+          "Rows": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Rows 100,000"
+          },
+          "Distinct values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Distinct values 900"
+          },
+          "Missing values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Missing values 10,000"
+          },
+          "Mean": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Mean 500.0"
+          },
+          "Standard deviation": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Standard deviation 288.67385157710777"
+          },
+          "Minimum": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Minimum 1.0"
+          }
+        }
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "05",
+      "route": "ow-polars",
+      "rows": 100000,
+      "sample": 2,
+      "startedUtc": "2026-12-23T23:32:49.157Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 589.3884570000082,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Polars"],
+        "expected": "Python · Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-100000.csv (Python · Polars) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 834.8830300000118,
+      "selectionStartMs": 834.8863500000007,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 902.6589860000095
+        }
+      ],
+      "threeHeadersReadyMs": 810.3577540000115,
+      "headerReady": {
+        "id": 810.3577540000115,
+        "amount": 810.3577540000115,
+        "category": 810.3577540000115
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 998.2328780000098,
+      "completeAmountStatsMs": 998.2333080000099,
+      "selectionToFirstStatsMs": 163.34652800000913,
+      "selectionToCompleteStatsMs": 163.34695800000918,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 100,000 (100%)", "Minimum 0", "Maximum 99999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 99999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 10,000 (10%)", "Distinct: 900 (0.9%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 5,883 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 31,373 (33.3%), Beta: 31,372 (33.3%), Other: 31,372 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount Float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "06",
+      "route": "ow-pandas",
+      "rows": 100000,
+      "sample": 2,
+      "startedUtc": "2026-12-23T23:32:56.010Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 981.1650130000053,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Pandas"],
+        "expected": "Python · Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-100000.csv (Python · Pandas) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1163.987427,
+      "selectionStartMs": 1163.990822000007,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 1231.5511070000066
+        }
+      ],
+      "threeHeadersReadyMs": 1136.8417920000065,
+      "headerReady": {
+        "id": 995.3342149999953,
+        "amount": 1136.8417920000065,
+        "category": 1136.8417920000065
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1337.1216069999937,
+      "completeAmountStatsMs": 1337.122908999998,
+      "selectionToFirstStatsMs": 173.13078499998664,
+      "selectionToCompleteStatsMs": 173.13208699999086,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 100,000 (100%)", "Minimum 0", "Maximum 99999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 99999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 10,000 (10%)", "Distinct: 900 (0.9%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 5,883 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 31,373 (33.3%), Beta: 31,372 (33.3%), Other: 31,372 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "07",
+      "route": "ow-polars",
+      "rows": 100000,
+      "sample": 3,
+      "startedUtc": "2026-12-23T23:33:03.239Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 630.464227000004,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Polars"],
+        "expected": "Python · Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-100000.csv (Python · Polars) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 843.5461500000092,
+      "selectionStartMs": 843.5518220000085,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 896.6613710000092
+        }
+      ],
+      "threeHeadersReadyMs": 815.3373250000004,
+      "headerReady": {
+        "id": 815.3373250000004,
+        "amount": 815.3373250000004,
+        "category": 815.3373250000004
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1003.8048010000057,
+      "completeAmountStatsMs": 1003.8053440000076,
+      "selectionToFirstStatsMs": 160.25297899999714,
+      "selectionToCompleteStatsMs": 160.25352199999907,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 100,000 (100%)", "Minimum 0", "Maximum 99999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 99999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 10,000 (10%)", "Distinct: 900 (0.9%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 5,883 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 31,373 (33.3%), Beta: 31,372 (33.3%), Other: 31,372 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount Float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "08",
+      "route": "ow-pandas",
+      "rows": 100000,
+      "sample": 3,
+      "startedUtc": "2026-12-23T23:33:10.109Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 935.0152610000077,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Pandas"],
+        "expected": "Python · Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-100000.csv (Python · Pandas) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1131.7544290000078,
+      "selectionStartMs": 1131.7581550000032,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 1198.5645890000014
+        }
+      ],
+      "threeHeadersReadyMs": 1109.1027350000077,
+      "headerReady": {
+        "id": 945.9244860000035,
+        "amount": 1109.1027350000077,
+        "category": 1109.1027350000077
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1303.2675620000082,
+      "completeAmountStatsMs": 1303.2687430000078,
+      "selectionToFirstStatsMs": 171.509407000005,
+      "selectionToCompleteStatsMs": 171.51058800000465,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 100,000 (100%)", "Minimum 0", "Maximum 99999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 99999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 10,000 (10%)", "Distinct: 900 (0.9%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 5,883 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 31,373 (33.3%), Beta: 31,372 (33.3%), Other: 31,372 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "09",
+      "route": "dw",
+      "rows": 100000,
+      "sample": 3,
+      "startedUtc": "2026-12-23T23:33:17.832Z",
+      "pollMs": 100,
+      "inputSha256": "8399ccbd3959d4611be41f9942370ce82389c6febc42b528f390879fd3665fb3",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1105.325886999999,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Pandas 3.1.2", "duckdb2 runtime"],
+        "expected": "Pandas 3.1.2 via duckdb2 runtime",
+        "title": "six-columns-100000.csv [DW] - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 923,
+          "height": 291
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1289.8734220000042,
+      "selectionStartMs": 1289.8760670000047,
+      "layoutActions": [
+        {
+          "action": "Hide bottom panel",
+          "ms": 1362.317658
+        }
+      ],
+      "threeHeadersReadyMs": 1107.5581780000066,
+      "headerReady": {
+        "id": 1107.5581780000066,
+        "amount": 1107.5581780000066,
+        "category": 1107.5581780000066
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1699.7940660000022,
+      "completeAmountStatsMs": 1699.7952709999954,
+      "selectionToFirstStatsMs": 409.9179989999975,
+      "selectionToCompleteStatsMs": 409.9192039999907,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " id Missing: 0 (0%) Distinct: 100000 (100%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 4999 to 5001. End of interactive chart. Min 0 Max 99999",
+          "binImages": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " amount  Missing: 10000 (10%) Distinct: 900 (<1%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 4500 to 4500. End of interactive chart. Min 1.0 Max 999.0",
+          "binImages": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " category Missing: 5883 (6%) Distinct: 3 (<1%) Alpha 31% Beta 31% Gamma 31%"
+        }
+      },
+      "amountSummaryCheck": {
+        "fieldChecks": {
+          "Data type": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Data type float64"
+          },
+          "Rows": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Rows 100,000"
+          },
+          "Distinct values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Distinct values 900"
+          },
+          "Missing values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Missing values 10,000"
+          },
+          "Mean": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Mean 500.0"
+          },
+          "Standard deviation": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Standard deviation 288.67385157710777"
+          },
+          "Minimum": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Minimum 1.0"
+          }
+        }
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "10",
+      "route": "ow-pandas",
+      "rows": 1000000,
+      "sample": 1,
+      "startedUtc": "2026-12-23T23:33:28.377Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1048.5602639999997,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Pandas"],
+        "expected": "Python · Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-1000000.csv (Python · Pandas) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1229.3526849999907,
+      "selectionStartMs": 1229.3541699999769,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 1292.496239
+        }
+      ],
+      "threeHeadersReadyMs": 1291.3953879999754,
+      "headerReady": {
+        "id": 1291.3953879999754,
+        "amount": 1291.3953879999754,
+        "category": 1291.3953879999754
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1396.4145330000028,
+      "completeAmountStatsMs": 1396.4156599999988,
+      "selectionToFirstStatsMs": 167.06036300002597,
+      "selectionToCompleteStatsMs": 167.06149000002188,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 1,000,000 (100%)", "Minimum 0", "Maximum 999999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 999999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 100,000 (10%)", "Distinct: 900 (0.1%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 58,824 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 313,726 (33.3%), Beta: 313,725 (33.3%), Other: 313,725 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "11",
+      "route": "dw",
+      "rows": 1000000,
+      "sample": 1,
+      "startedUtc": "2026-12-23T23:33:36.321Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1706.6735269999772,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Pandas 3.1.2", "duckdb2 runtime"],
+        "expected": "Pandas 3.1.2 via duckdb2 runtime",
+        "title": "six-columns-1000000.csv [DW] - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 923,
+          "height": 291
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1845.4083319999918,
+      "selectionStartMs": 1845.4122769999958,
+      "layoutActions": [
+        {
+          "action": "Hide bottom panel",
+          "ms": 1896.7647759999963
+        }
+      ],
+      "threeHeadersReadyMs": 1708.5801599999832,
+      "headerReady": {
+        "id": 1708.5801599999832,
+        "amount": 1708.5801599999832,
+        "category": 1708.5801599999832
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 2224.1838249999855,
+      "completeAmountStatsMs": 2224.185066999984,
+      "selectionToFirstStatsMs": 378.7715479999897,
+      "selectionToCompleteStatsMs": 378.77278999998816,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " id Missing: 0 (0%) Distinct: 1000000 (100%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 49999 to 50001. End of interactive chart. Min 0 Max 999999",
+          "binImages": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " amount  Missing: 100000 (10%) Distinct: 900 (<1%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 45000 to 45000. End of interactive chart. Min 1.0 Max 999.0",
+          "binImages": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " category Missing: 58824 (6%) Distinct: 3 (<1%) Alpha 31% Beta 31% Gamma 31%"
+        }
+      },
+      "amountSummaryCheck": {
+        "fieldChecks": {
+          "Data type": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Data type float64"
+          },
+          "Rows": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Rows 1,000,000"
+          },
+          "Distinct values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Distinct values 900"
+          },
+          "Missing values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Missing values 100,000"
+          },
+          "Mean": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Mean 500.0"
+          },
+          "Standard deviation": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Standard deviation 288.6724082026377"
+          },
+          "Minimum": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Minimum 1.0"
+          }
+        }
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "12",
+      "route": "ow-polars",
+      "rows": 1000000,
+      "sample": 1,
+      "startedUtc": "2026-12-23T23:33:46.870Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 672.298827999999,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Polars"],
+        "expected": "Python · Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-1000000.csv (Python · Polars) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 832.3187200000102,
+      "selectionStartMs": 832.3210280000058,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 931.1284810000216
+        }
+      ],
+      "threeHeadersReadyMs": 1402.938135000004,
+      "headerReady": {
+        "id": 1306.013025000022,
+        "amount": 1306.013025000022,
+        "category": 1402.938135000004
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1309.390395000024,
+      "completeAmountStatsMs": 1309.3908240000019,
+      "selectionToFirstStatsMs": 477.06936700001825,
+      "selectionToCompleteStatsMs": 477.06979599999613,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 1,000,000 (100%)", "Minimum 0", "Maximum 999999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 999999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 100,000 (10%)", "Distinct: 900 (0.1%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 58,824 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 313,726 (33.3%), Beta: 313,725 (33.3%), Other: 313,725 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount Float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "13",
+      "route": "dw",
+      "rows": 1000000,
+      "sample": 2,
+      "startedUtc": "2026-12-23T23:33:54.858Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1705.1106609999842,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Pandas 3.1.2", "duckdb2 runtime"],
+        "expected": "Pandas 3.1.2 via duckdb2 runtime",
+        "title": "six-columns-1000000.csv [DW] - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 923,
+          "height": 291
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1850.2349899999972,
+      "selectionStartMs": 1850.2376789999835,
+      "layoutActions": [
+        {
+          "action": "Hide bottom panel",
+          "ms": 1910.8706050000037
+        }
+      ],
+      "threeHeadersReadyMs": 1707.401555999997,
+      "headerReady": {
+        "id": 1707.401555999997,
+        "amount": 1707.401555999997,
+        "category": 1707.401555999997
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 2239.2733420000004,
+      "completeAmountStatsMs": 2239.273897999985,
+      "selectionToFirstStatsMs": 389.03566300001694,
+      "selectionToCompleteStatsMs": 389.03621900000144,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " id Missing: 0 (0%) Distinct: 1000000 (100%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 49999 to 50001. End of interactive chart. Min 0 Max 999999",
+          "binImages": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " amount  Missing: 100000 (10%) Distinct: 900 (<1%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 45000 to 45000. End of interactive chart. Min 1.0 Max 999.0",
+          "binImages": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " category Missing: 58824 (6%) Distinct: 3 (<1%) Alpha 31% Beta 31% Gamma 31%"
+        }
+      },
+      "amountSummaryCheck": {
+        "fieldChecks": {
+          "Data type": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Data type float64"
+          },
+          "Rows": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Rows 1,000,000"
+          },
+          "Distinct values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Distinct values 900"
+          },
+          "Missing values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Missing values 100,000"
+          },
+          "Mean": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Mean 500.0"
+          },
+          "Standard deviation": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Standard deviation 288.6724082026377"
+          },
+          "Minimum": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Minimum 1.0"
+          }
+        }
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "14",
+      "route": "ow-polars",
+      "rows": 1000000,
+      "sample": 2,
+      "startedUtc": "2026-12-23T23:34:05.467Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 723.6777299999958,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Polars"],
+        "expected": "Python · Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-1000000.csv (Python · Polars) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 925.0250639999867,
+      "selectionStartMs": 925.0276059999887,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 1007.6597410000104
+        }
+      ],
+      "threeHeadersReadyMs": 1503.3746840000094,
+      "headerReady": {
+        "id": 1403.1520169999858,
+        "amount": 1403.1520169999858,
+        "category": 1503.3746840000094
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1406.1096890000044,
+      "completeAmountStatsMs": 1406.110109000001,
+      "selectionToFirstStatsMs": 481.0820830000157,
+      "selectionToCompleteStatsMs": 481.08250300001237,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 1,000,000 (100%)", "Minimum 0", "Maximum 999999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 999999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 100,000 (10%)", "Distinct: 900 (0.1%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 58,824 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 313,726 (33.3%), Beta: 313,725 (33.3%), Other: 313,725 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount Float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "15",
+      "route": "ow-pandas",
+      "rows": 1000000,
+      "sample": 2,
+      "startedUtc": "2026-12-23T23:34:13.019Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1013.165382999985,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Pandas"],
+        "expected": "Python · Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-1000000.csv (Python · Pandas) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1312.9285089999903,
+      "selectionStartMs": 1312.929153999983,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 1370.5132869999798
+        }
+      ],
+      "threeHeadersReadyMs": 1290.6825139999855,
+      "headerReady": {
+        "id": 1290.6825139999855,
+        "amount": 1290.6825139999855,
+        "category": 1290.6825139999855
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1471.21521699999,
+      "completeAmountStatsMs": 1471.216345999972,
+      "selectionToFirstStatsMs": 158.28606300000683,
+      "selectionToCompleteStatsMs": 158.28719199998886,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 1,000,000 (100%)", "Minimum 0", "Maximum 999999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 999999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 100,000 (10%)", "Distinct: 900 (0.1%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 58,824 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 313,726 (33.3%), Beta: 313,725 (33.3%), Other: 313,725 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "16",
+      "route": "ow-polars",
+      "rows": 1000000,
+      "sample": 3,
+      "startedUtc": "2026-12-23T23:34:20.531Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 661.1350380000076,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Polars"],
+        "expected": "Python · Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-1000000.csv (Python · Polars) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 892.0012950000237,
+      "selectionStartMs": 892.0035980000102,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 965.4771120000223
+        }
+      ],
+      "threeHeadersReadyMs": 1403.0849330000055,
+      "headerReady": {
+        "id": 1322.0969110000005,
+        "amount": 1322.0969110000005,
+        "category": 1403.0849330000055
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1340.7644020000007,
+      "completeAmountStatsMs": 1340.7653720000235,
+      "selectionToFirstStatsMs": 448.76080399999046,
+      "selectionToCompleteStatsMs": 448.76177400001325,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 1,000,000 (100%)", "Minimum 0", "Maximum 999999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 999999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 100,000 (10%)", "Distinct: 900 (0.1%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 58,824 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 313,726 (33.3%), Beta: 313,725 (33.3%), Other: 313,725 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount Float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "17",
+      "route": "ow-pandas",
+      "rows": 1000000,
+      "sample": 3,
+      "startedUtc": "2026-12-23T23:34:27.958Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 947.7618870000006,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Python · Pandas"],
+        "expected": "Python · Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: six-columns-1000000.csv (Python · Pandas) - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1135.7823099999805,
+      "selectionStartMs": 1135.7849019999849,
+      "layoutActions": [
+        {
+          "action": "Open Column profiles",
+          "ms": 1224.5234659999842
+        }
+      ],
+      "threeHeadersReadyMs": 1222.8078429999878,
+      "headerReady": {
+        "id": 1107.387120999978,
+        "amount": 1222.8078429999878,
+        "category": 1222.8078429999878
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1341.8128309999884,
+      "completeAmountStatsMs": 1341.8140539999877,
+      "selectionToFirstStatsMs": 206.0279290000035,
+      "selectionToCompleteStatsMs": 206.0291520000028,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 0 (0%)", "Distinct: 1,000,000 (100%)", "Minimum 0", "Maximum 999999"],
+          "histogramAria": "numeric distribution with 20 bins; range 0 to 999999.",
+          "bars": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 100,000 (10%)", "Distinct: 900 (0.1%)", "Minimum 1", "Maximum 999"],
+          "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+          "bars": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "labels": ["Missing: 58,824 (5.9%)", "Distinct: 3 (0%)"],
+          "categoryAria": "categorical distribution: Alpha: 313,726 (33.3%), Beta: 313,725 (33.3%), Other: 313,725 (33.3%)."
+        }
+      },
+      "amountSummaryCheck": {
+        "header": "SELECTED COLUMN amount float64",
+        "histogramAria": "numeric distribution with 20 bins; range 1 to 999.",
+        "bars": 20,
+        "distributionHeading": "Distribution"
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "id": "18",
+      "route": "dw",
+      "rows": 1000000,
+      "sample": 3,
+      "startedUtc": "2026-12-23T23:34:35.916Z",
+      "pollMs": 100,
+      "inputSha256": "f886e2fdbe3f9faa6e5189e81b8ab1633fec86ae0fb2c1f8d23787265e59bb9f",
+      "profileKind": "display availability from final Open; automatic work during opening included",
+      "gridReadyMs": 1404.7098410000035,
+      "identity": {
+        "column": 2,
+        "firstRow": 2,
+        "nextRow": 3,
+        "firstValue": 0,
+        "nextValue": 1
+      },
+      "publicBackendIndications": {
+        "labels": ["Pandas 3.1.2", "duckdb2 runtime"],
+        "expected": "Pandas 3.1.2 via duckdb2 runtime",
+        "title": "six-columns-1000000.csv [DW] - inputs - Visual Studio Code"
+      },
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 923,
+          "height": 291
+        }
+      },
+      "profileBeforeSelection": {
+        "first": false,
+        "full": false
+      },
+      "interactiveMs": 1553.4930009999953,
+      "selectionStartMs": 1553.4952969999867,
+      "layoutActions": [
+        {
+          "action": "Hide bottom panel",
+          "ms": 1593.9114929999923
+        }
+      ],
+      "threeHeadersReadyMs": 1406.867889999994,
+      "headerReady": {
+        "id": 1406.867889999994,
+        "amount": 1406.867889999994,
+        "category": 1406.867889999994
+      },
+      "headerColumns": ["id", "amount", "category"],
+      "firstAmountStatsMs": 1919.7359859999851,
+      "completeAmountStatsMs": 1919.7363970000006,
+      "selectionToFirstStatsMs": 366.2406889999984,
+      "selectionToCompleteStatsMs": 366.24110000001383,
+      "headerChecks": {
+        "id": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " id Missing: 0 (0%) Distinct: 1000000 (100%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 49999 to 50001. End of interactive chart. Min 0 Max 999999",
+          "binImages": 20
+        },
+        "amount": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " amount  Missing: 100000 (10%) Distinct: 900 (<1%) Value histogram Bar chart with 20 bars. The chart has 1 X axis displaying Bin ranges. Data ranges from -0.19 to 19. The chart has 1 Y axis displaying Bin frequencies. Data ranges from 45000 to 45000. End of interactive chart. Min 1.0 Max 999.0",
+          "binImages": 20
+        },
+        "category": {
+          "ready": true,
+          "fullyVisible": true,
+          "text": " category Missing: 58824 (6%) Distinct: 3 (<1%) Alpha 31% Beta 31% Gamma 31%"
+        }
+      },
+      "amountSummaryCheck": {
+        "fieldChecks": {
+          "Data type": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Data type float64"
+          },
+          "Rows": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Rows 1,000,000"
+          },
+          "Distinct values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Distinct values 900"
+          },
+          "Missing values": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Missing values 100,000"
+          },
+          "Mean": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Mean 500.0"
+          },
+          "Standard deviation": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Standard deviation 288.6724082026377"
+          },
+          "Minimum": {
+            "ok": true,
+            "visible": true,
+            "parentText": "Minimum 1.0"
+          }
+        }
+      },
+      "ok": true,
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measuredSourcesUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      },
+      "sourceUnchanged": true
+    }
+  ]
+}

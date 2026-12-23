@@ -218,10 +218,12 @@ folders such as `year=*/month=*/*.parquet` add their partition columns automatic
 can be cancelled, and a slow Pandas read on a large file offers a one-click switch to Polars or DuckDB that keeps the
 confirmed plan.
 
-In the latest checked-in [release-preparation performance comparison](https://github.com/Matt17BR/openwrangler/blob/main/docs/performance/2026-12-22-release-preparation/review.md),
-Polars had the shortest median times for opening the tested CSV files, and both Open Wrangler routes had lower
-medians than Data Wrangler at the reported endpoints. The report covers native R, the standalone runtime benchmark,
-and the limits of its six-column synthetic fixtures.
+In the latest checked-in [release-preparation performance comparison](https://github.com/Matt17BR/openwrangler/blob/main/docs/performance/2026-12-24-release-preparation/review.md),
+Open Wrangler Polars had the shortest median at every reported CSV endpoint. Open Wrangler Pandas had lower medians
+than Data Wrangler for grid readiness, row-click response, and the amount profile at both sizes; its 100,000-row
+three-header median was slightly higher. The report also covers native R, an 11,674,495-row Parquet heavy-load check
+across Polars, DuckDB, Pandas, and native R including bounded Compare and Data Health paths, the standalone runtime
+benchmark, and the limits of its fixtures.
 
 ## Compatibility and limits
 
