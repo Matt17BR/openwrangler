@@ -19,8 +19,8 @@ const KIB = 1024;
 export const VSIX_SIZE_BUDGETS = Object.freeze({
   archiveBytes: 2.5 * MIB,
   extensionHostBytes: 2_516_582,
-  webviewBytes: 850 * KIB,
-  notebookRendererBytes: 136 * KIB
+  webviewBytes: 800 * KIB,
+  notebookRendererBytes: 90 * KIB
 });
 
 export function inspectVsixSizeBudgets(payload, archiveBytes) {

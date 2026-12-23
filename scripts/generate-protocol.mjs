@@ -8,6 +8,7 @@ const root = resolve(import.meta.dirname, "..");
 const schemaPath = resolve(root, "protocol", "openwrangler.v5.schema.json");
 const protocolOutputPath = resolve(root, "src", "shared", "protocol.generated.ts");
 const catalogOutputPath = resolve(root, "src", "shared", "operationCatalog.generated.ts");
+const parameterSpecsOutputPath = resolve(root, "src", "shared", "operationParameterSpecs.generated.ts");
 const pythonCatalogOutputPath = resolve(root, "python", "openwrangler_runtime", "operation_catalog_generated.py");
 const rCatalogOutputPath = resolve(root, "r", "openwrangler_runtime", "operation_catalog_generated.R");
 const protocolLimitsOutputPath = resolve(root, "src", "shared", "protocolLimits.generated.ts");
@@ -93,6 +94,10 @@ const catalogOutput = await prettier.format(renderTypeScriptCatalog(operationCat
   ...prettierConfig,
   parser: "typescript"
 });
+const parameterSpecsOutput = await prettier.format(renderTypeScriptParameterSpecs(operationCatalog), {
+  ...prettierConfig,
+  parser: "typescript"
+});
 const pythonCatalogOutput = renderPythonCatalog(operationCatalog, operationEnums);
 const rCatalogOutput = renderRCatalog(operationCatalog, operationEnums);
 const protocolLimitsOutput = renderTypeScriptProtocolLimits(protocolLimits);
@@ -101,6 +106,7 @@ const pythonProtocolLimitsOutput = renderPythonProtocolLimits(protocolLimits);
 const outputs = [
   [protocolOutputPath, protocolOutput, "protocol types"],
   [catalogOutputPath, catalogOutput, "operation catalog types"],
+  [parameterSpecsOutputPath, parameterSpecsOutput, "operation parameter specs"],
   [pythonCatalogOutputPath, pythonCatalogOutput, "Python operation catalog"],
   [rCatalogOutputPath, rCatalogOutput, "R operation catalog"],
   [protocolLimitsOutputPath, protocolLimitsOutput, "protocol limits"],
@@ -134,8 +140,7 @@ function renderTypeScriptCatalog(catalog, enums) {
   optional: Object.freeze(${JSON.stringify(entry.optional)}),
   referenceFields: Object.freeze(${JSON.stringify(entry.referenceFields)}),
   referenceListFields: Object.freeze(${JSON.stringify(entry.referenceListFields)}),
-  columnTypes: Object.freeze(${JSON.stringify(entry.columnTypes)}) as readonly ColumnType[],
-  parameterSpecs: Object.freeze([${entry.parameterSpecs.map(renderTypeScriptParameterSpec).join(",")}])
+  columnTypes: Object.freeze(${JSON.stringify(entry.columnTypes)}) as readonly ColumnType[]
 })`
     )
     .join(",");
@@ -146,6 +151,47 @@ function renderTypeScriptCatalog(catalog, enums) {
 import type { ColumnType, OperationKind } from "./protocol.generated";
 
 export type OperationGroup = ${groups.map(JSON.stringify).join(" | ")};
+
+export interface OperationCatalogItem {
+  readonly kind: OperationKind;
+  readonly title: string;
+  readonly description: string;
+  readonly group: OperationGroup;
+  readonly icon: string;
+  readonly required: readonly string[];
+  readonly optional: readonly string[];
+  readonly referenceFields: readonly string[];
+  readonly referenceListFields: readonly string[];
+  readonly columnTypes: readonly ColumnType[];
+}
+
+export const operationGroups = Object.freeze(${JSON.stringify(groups)}) satisfies readonly OperationGroup[];
+
+export const formulaOperators = Object.freeze(${JSON.stringify(enums.formulaOperators)}) as readonly string[];
+export const predicateOperators = Object.freeze(${JSON.stringify(enums.predicateOperators)}) as readonly string[];
+export const aggregationOperators = Object.freeze(${JSON.stringify(enums.aggregationOperators)}) as readonly string[];
+
+export const operationColumnTypes: Readonly<Partial<Record<OperationKind, readonly ColumnType[]>>> = Object.freeze({
+${operationColumnTypes
+  .map(([kind, types]) => `  ${JSON.stringify(kind)}: Object.freeze(${JSON.stringify(types)}) as readonly ColumnType[]`)
+  .join(",\n")}
+});
+
+export const aggregationColumnTypes: Readonly<Record<string, readonly ColumnType[]>> = Object.freeze({
+${Object.entries(enums.aggregationColumnTypes)
+  .map(([kind, types]) => `  ${JSON.stringify(kind)}: Object.freeze(${JSON.stringify(types)}) as readonly ColumnType[]`)
+  .join(",\n")}
+});
+
+export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([${definitions}]);
+
+export const operationKinds = Object.freeze(operationCatalog.map(({ kind }) => kind)) as readonly OperationKind[];
+`;
+}
+
+function renderTypeScriptParameterSpecs(catalog) {
+  return `/* Generated from protocol/openwrangler.v5.schema.json. Do not edit. */
+import type { OperationKind } from "./protocol.generated";
 
 export type OperationParameterKind =
   | "columnReference"
@@ -172,41 +218,18 @@ export interface OperationParameterSpec {
   readonly maxLength?: number;
 }
 
-export interface OperationCatalogItem {
-  readonly kind: OperationKind;
-  readonly title: string;
-  readonly description: string;
-  readonly group: OperationGroup;
-  readonly icon: string;
-  readonly required: readonly string[];
-  readonly optional: readonly string[];
-  readonly referenceFields: readonly string[];
-  readonly referenceListFields: readonly string[];
-  readonly columnTypes: readonly ColumnType[];
-  readonly parameterSpecs: readonly OperationParameterSpec[];
-}
-
-export const operationGroups = Object.freeze(${JSON.stringify(groups)}) satisfies readonly OperationGroup[];
-
-export const formulaOperators = Object.freeze(${JSON.stringify(enums.formulaOperators)}) as readonly string[];
-export const predicateOperators = Object.freeze(${JSON.stringify(enums.predicateOperators)}) as readonly string[];
-export const aggregationOperators = Object.freeze(${JSON.stringify(enums.aggregationOperators)}) as readonly string[];
-
-export const operationColumnTypes: Readonly<Partial<Record<OperationKind, readonly ColumnType[]>>> = Object.freeze({
-${operationColumnTypes
-  .map(([kind, types]) => `  ${JSON.stringify(kind)}: Object.freeze(${JSON.stringify(types)}) as readonly ColumnType[]`)
+export const operationParameterSpecs: Readonly<
+  Record<OperationKind, readonly OperationParameterSpec[]>
+> = Object.freeze({
+${catalog
+  .map(
+    (entry) =>
+      `  ${JSON.stringify(entry.kind)}: Object.freeze([${entry.parameterSpecs
+        .map(renderTypeScriptParameterSpec)
+        .join(",")}])`
+  )
   .join(",\n")}
 });
-
-export const aggregationColumnTypes: Readonly<Record<string, readonly ColumnType[]>> = Object.freeze({
-${Object.entries(enums.aggregationColumnTypes)
-  .map(([kind, types]) => `  ${JSON.stringify(kind)}: Object.freeze(${JSON.stringify(types)}) as readonly ColumnType[]`)
-  .join(",\n")}
-});
-
-export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([${definitions}]);
-
-export const operationKinds = Object.freeze(operationCatalog.map(({ kind }) => kind)) as readonly OperationKind[];
 `;
 }
 
