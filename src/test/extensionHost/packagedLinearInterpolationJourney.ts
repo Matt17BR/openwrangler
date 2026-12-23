@@ -127,7 +127,12 @@ export function createPackagedLinearInterpolationJourney(
     await dialog.waitFor({ state: "visible", timeout: 10_000 });
     await dialog.getByPlaceholder("Search operations").fill("fill missing");
     await dialog.getByRole("button", { name: /^Fill missing values/u }).click();
-    await dialog.getByLabel("Column", { exact: true }).selectOption(measurement.id);
+    const fillColumns = dialog.getByRole("group", { name: "Columns", exact: true });
+    const selectedFillColumns = fillColumns.getByRole("checkbox", { checked: true });
+    for (let index = (await selectedFillColumns.count()) - 1; index >= 0; index -= 1) {
+      await selectedFillColumns.nth(index).uncheck();
+    }
+    await fillColumns.getByRole("checkbox", { name: measurement.name, exact: true }).check();
     const method = dialog.getByLabel("Method", { exact: true });
     await method.locator('option[value="linearInterpolation"]').waitFor({ state: "attached", timeout: 10_000 });
     await method.selectOption("linearInterpolation");
@@ -139,7 +144,7 @@ export function createPackagedLinearInterpolationJourney(
         const draft = testing.activeSession()?.metadata.draftStep;
         return (
           draft?.kind === "fillMissingValues" &&
-          draft.params.column.id === measurement.id &&
+          draft.params.columns?.[0]?.id === measurement.id &&
           isDeepStrictEqual(draft.params.replacement, {
             kind: "linearInterpolation",
             coordinate,

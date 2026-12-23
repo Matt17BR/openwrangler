@@ -2900,6 +2900,7 @@ openwrangler_r_frame_contract <- local({
     numeric_transform_positions = NULL,
     min_max_scale_positions = NULL,
     dense_rank_positions = NULL,
+    bin_positions = NULL,
     window_output = NULL,
     mark_duplicate_positions = NULL,
     conditional_output = NULL,
@@ -2954,6 +2955,7 @@ openwrangler_r_frame_contract <- local({
             !is.null(numeric_transform_positions) ||
             !is.null(min_max_scale_positions) ||
             !is.null(dense_rank_positions) ||
+            !is.null(bin_positions) ||
             !is.null(window_output) ||
             !is.null(mark_duplicate_positions) ||
             !is.null(conditional_output) ||
@@ -3010,6 +3012,9 @@ openwrangler_r_frame_contract <- local({
     }
     if (!is.null(dense_rank_positions) && (is.null(source_positions) || is.null(output_ids))) {
       abort("internal-error", "R dense-rank outputs require explicit source mappings and identities")
+    }
+    if (!is.null(bin_positions) && (is.null(source_positions) || is.null(output_ids))) {
+      abort("internal-error", "R bin outputs require explicit source mappings and identities")
     }
     if (!is.null(window_output) && (is.null(source_positions) || is.null(output_ids))) {
       abort("internal-error", "R window outputs require explicit source mappings and identities")
@@ -3337,6 +3342,22 @@ openwrangler_r_frame_contract <- local({
           abort("internal-error", "a derived R frame has invalid dense-rank output positions")
         }
         dense_rank_positions <- as.integer(dense_rank_positions)
+      }
+      if (is.null(bin_positions)) {
+        bin_positions <- integer()
+      } else {
+        if (
+          !is.numeric(bin_positions) ||
+            anyNA(bin_positions) ||
+            any(!is.finite(bin_positions)) ||
+            any(bin_positions != floor(bin_positions)) ||
+            any(bin_positions < 1L) ||
+            any(bin_positions > length(output_schema)) ||
+            anyDuplicated(bin_positions)
+        ) {
+          abort("internal-error", "a derived R frame has invalid bin output positions")
+        }
+        bin_positions <- as.integer(bin_positions)
       }
       window_position <- integer()
       if (!is.null(window_output)) {
@@ -3691,6 +3712,7 @@ openwrangler_r_frame_contract <- local({
         numeric_transform_positions,
         min_max_scale_positions,
         dense_rank_positions,
+        bin_positions,
         window_position,
         mark_duplicate_positions,
         conditional_position,
@@ -3895,6 +3917,14 @@ openwrangler_r_frame_contract <- local({
               identical(output_ids[[index]], mapped_source_ids[[index]])
           ) {
             abort("internal-error", "a derived R frame has an invalid mark-duplicate output")
+          }
+        } else if (index %in% bin_positions) {
+          if (
+            !source_column$semantics$kind %in% c("integer", "double", "integer64") ||
+              !identical(output_column$semantics$kind, "integer") ||
+              identical(output_ids[[index]], mapped_source_ids[[index]])
+          ) {
+            abort("internal-error", "a derived R frame has an invalid bin output")
           }
         } else if (index %in% dense_rank_positions) {
           input_values <- read_capture_frame(nullability_source, validated = TRUE)[[source_positions[[index]]]]
@@ -4139,6 +4169,8 @@ openwrangler_r_frame_contract <- local({
             nullable <- nullable || isTRUE(source_schema[[spec$sourcePosition2]]$nullable)
           }
           nullable || column_has_missing(snapshot[[index]], output_column$semantics)
+        } else if (index %in% bin_positions) {
+          column_has_missing(snapshot[[index]], output_column$semantics)
         } else if (index %in% window_position) {
           column_has_missing(snapshot[[index]], output_column$semantics)
         } else if (index %in% append_positions) {
@@ -8169,6 +8201,8 @@ openwrangler_r_frame_contract <- local({
     expression_column_at = expression_column_at,
     resolve_expression_condition = resolve_expression_condition,
     dense_rank_values = dense_rank_values,
+    bin_column_values = bin_column_values,
+    bin_column_at = bin_column_at,
     duplicate_row_mask = duplicate_row_mask,
     mark_duplicate_rows_at = mark_duplicate_rows_at,
     dense_rank_column_at = dense_rank_column_at,

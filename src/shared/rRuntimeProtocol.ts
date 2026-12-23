@@ -43,6 +43,7 @@ import {
 } from "./protocolValidation";
 import { MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "./lookupColumns";
 import { hasUnpairedSurrogate, isRecord } from "./runtimeGuards";
+import { operationColumnReferences } from "./operationColumnParams";
 
 import type { RRuntimeRequestEnvelope, RRuntimeRequest, RDiagnosticCode, RExportFormat } from "./protocol.generated";
 import { PROTOCOL_VERSION } from "./protocol";
@@ -1202,6 +1203,21 @@ function validateTransformStep(value: unknown): void {
   if ("column" in params && params.column !== undefined) {
     validateColumnReference(params.column, "request.payload.step.params.column");
   }
+  if (
+    "columns" in params &&
+    params.columns !== undefined &&
+    new Set([
+      "fillMissingValues",
+      "castColumn",
+      "stripText",
+      "capitalizeText",
+      "lowerText",
+      "upperText",
+      "roundNumber"
+    ]).has(String(value.kind))
+  ) {
+    validateRowReductionColumnReferences(params.columns, "multi-column transform");
+  }
   if ("newName" in params && params.newName !== undefined) {
     boundedText(params.newName, "request.payload.step.params.newName", maximumVariableNameBytes, false);
   }
@@ -1276,8 +1292,44 @@ function validateTransformStep(value: unknown): void {
       }
       return;
     case "fillMissingValues":
-      validateFillMissingReplacement(value.params.replacement, value.params.column.id);
+      validateFillMissingReplacement(
+        value.params.replacement,
+        new Set(operationColumnReferences(value.params).map((column) => column.id))
+      );
       return;
+    case "binColumn": {
+      if (
+        value.params.method !== "equalWidth" &&
+        value.params.method !== "quantile" &&
+        value.params.method !== "custom"
+      ) {
+        fail("R kernel bin parameters contain an unsupported method.");
+      }
+      if (value.params.method === "equalWidth") {
+        const count = boundedInteger(value.params.binCount, "request.payload.step.params.binCount", 64);
+        if (count < 2) fail("request.payload.step.params.binCount must be from 2 to 64.");
+      } else if (value.params.method === "quantile") {
+        if (value.params.quantile !== "quartiles" && value.params.quantile !== "deciles") {
+          fail("R kernel quantile bin parameters must be quartiles or deciles.");
+        }
+      } else {
+        if (
+          !Array.isArray(value.params.thresholds) ||
+          value.params.thresholds.length < 1 ||
+          value.params.thresholds.length > 64
+        ) {
+          fail("R kernel custom bin thresholds must be a bounded non-empty array.");
+        }
+        let previous = Number.NEGATIVE_INFINITY;
+        value.params.thresholds.forEach((threshold, index) => {
+          if (typeof threshold !== "number" || !Number.isFinite(threshold) || !(threshold > previous)) {
+            fail(`request.payload.step.params.thresholds[${index}] must be finite and strictly ascending.`);
+          }
+          previous = threshold;
+        });
+      }
+      return;
+    }
     case "roundNumber":
       if (value.params.decimals !== undefined) {
         boundedSignedInteger(value.params.decimals, "request.payload.step.params.decimals", 2_147_483_647);
@@ -1588,7 +1640,10 @@ function validateRExpressionNode(node: ExpressionNode, label: string): void {
   }
 }
 
-function validateFillMissingReplacement(replacement: FillMissingReplacement, targetColumnId: string): void {
+function validateFillMissingReplacement(
+  replacement: FillMissingReplacement,
+  targetColumnIds: ReadonlySet<string>
+): void {
   if (
     replacement.kind === "mean" ||
     replacement.kind === "median" ||
@@ -1604,7 +1659,7 @@ function validateFillMissingReplacement(replacement: FillMissingReplacement, tar
     const seen = new Set<string>();
     for (const [index, candidate] of replacement.columns.entries()) {
       const reference = validateColumnReference(candidate, `request.payload.step.params.replacement.columns[${index}]`);
-      if (reference.id === targetColumnId) fail("The fill target cannot also be a fallback column.");
+      if (targetColumnIds.has(reference.id)) fail("The fill target cannot also be a fallback column.");
       if (seen.has(reference.id)) fail("R kernel fallback columns contain a repeated identity.");
       seen.add(reference.id);
     }
@@ -1613,7 +1668,7 @@ function validateFillMissingReplacement(replacement: FillMissingReplacement, tar
   if (replacement.kind === "directional") {
     validateSorts(replacement.orderBy, "request.payload.step.params.replacement.orderBy", false);
     for (const rule of replacement.orderBy) {
-      if (rule.column.id === targetColumnId) fail("The fill target cannot also be a directional ordering column.");
+      if (targetColumnIds.has(rule.column.id)) fail("The fill target cannot also be a directional ordering column.");
     }
     if (replacement.maxGap !== undefined) {
       if (
@@ -1635,7 +1690,7 @@ function validateFillMissingReplacement(replacement: FillMissingReplacement, tar
     const seen = new Set<string>();
     for (const [index, candidate] of replacement.keys.entries()) {
       const reference = validateColumnReference(candidate, `request.payload.step.params.replacement.keys[${index}]`);
-      if (reference.id === targetColumnId) fail("The fill target cannot also be a grouping column.");
+      if (targetColumnIds.has(reference.id)) fail("The fill target cannot also be a grouping column.");
       if (seen.has(reference.id)) fail("R kernel grouping columns contain a repeated identity.");
       seen.add(reference.id);
     }
@@ -1646,7 +1701,7 @@ function validateFillMissingReplacement(replacement: FillMissingReplacement, tar
       replacement.coordinate,
       "request.payload.step.params.replacement.coordinate"
     );
-    if (coordinate.id === targetColumnId) fail("The fill target cannot also be the interpolation coordinate.");
+    if (targetColumnIds.has(coordinate.id)) fail("The fill target cannot also be the interpolation coordinate.");
     if (replacement.maxGap !== undefined) {
       if (
         boundedInteger(

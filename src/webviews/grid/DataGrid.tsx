@@ -8,6 +8,7 @@ import type {
 import type {
   ColumnFilter,
   ColumnSchema,
+  CellValue,
   ColumnSummary,
   DataDiff,
   GridCell,
@@ -39,6 +40,8 @@ import {
 import { useGridClipboard } from "./GridClipboardControls";
 import { FindBar } from "./FindBar";
 import { GridDataCell, gridCellControlTarget } from "./GridDataCell";
+import { NestedCellDrawer } from "./NestedCellDrawer";
+import type { OperationIntent } from "../appState";
 import { GridColumnChangesBanner, GridStatusBar } from "./GridStatusBar";
 import {
   isFindableColumn,
@@ -115,6 +118,7 @@ interface DataGridProps {
   onSortColumn(column: string, direction: SortDirection): void;
   onClearSortColumn?(column: string): void;
   onApplyCellFilter?(filter: ColumnFilter): void;
+  onRequestOperationIntent?(intent: OperationIntent): void;
   onApplyProfileFilter?(filter: ColumnFilter): void;
   onOpenFilter(column: string): void;
   onGoToColumnHandled?(requestId: number, outcome?: "revealed" | "interrupted"): void;
@@ -201,6 +205,7 @@ export function DataGrid({
   onSortColumn,
   onClearSortColumn = () => undefined,
   onApplyCellFilter,
+  onRequestOperationIntent,
   onApplyProfileFilter,
   onOpenFilter,
   onGoToColumnHandled = () => undefined,
@@ -210,6 +215,9 @@ export function DataGrid({
   onLookupFilesDropped
 }: DataGridProps) {
   const [fileDropActive, setFileDropActive] = useState(false);
+  const [nestedExplorer, setNestedExplorer] = useState<
+    { sessionId: string; column: ColumnSchema; cell: CellValue; rowNumber: number } | undefined
+  >();
   const handleFileDragOver = useCallback(
     (event: ReactDragEvent<HTMLDivElement>) => {
       if (!onLookupFilesDropped || !hasFileDragPayload(event.dataTransfer)) return;
@@ -1471,6 +1479,9 @@ export function DataGrid({
         gridClipboard={gridClipboard}
         cellActionMenu={cellActionMenu}
         onApplyCellFilter={onApplyCellFilter}
+        onExploreNestedCell={(column, cell, rowNumber) =>
+          setNestedExplorer({ sessionId: metadata.sessionId, column, cell, rowNumber })
+        }
         onCellFocus={handleCellFocus}
         onCellPointerDown={handleCellPointerDown}
         onCellKeyDown={handleCellKeyDown}
@@ -1503,6 +1514,22 @@ export function DataGrid({
         <div className="fileDropOverlay" role="status" aria-live="polite">
           Drop to append or join rows
         </div>
+      )}
+      {nestedExplorer && nestedExplorer.sessionId === metadata.sessionId && (
+        <NestedCellDrawer
+          column={nestedExplorer.column}
+          cell={nestedExplorer.cell}
+          rowNumber={nestedExplorer.rowNumber}
+          onClose={() => setNestedExplorer(undefined)}
+          onRequestOperationIntent={
+            onRequestOperationIntent === undefined
+              ? undefined
+              : (intent) => {
+                  setNestedExplorer(undefined);
+                  onRequestOperationIntent(intent);
+                }
+          }
+        />
       )}
 
       <div className="dataGridViewport">

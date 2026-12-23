@@ -451,7 +451,11 @@ describe("App column projection", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Edit cleaning step" });
     expect(within(dialog).getByText("Lowercase", { selector: "strong" })).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Text column")).toHaveValue("c:20");
+    expect(
+      within(within(dialog).getByRole("group", { name: "Text columns" })).getByRole("checkbox", {
+        name: "column-20"
+      })
+    ).toBeChecked();
     expect(within(dialog).getByLabelText("Output column (blank replaces in place)")).toHaveValue("normalized");
   });
 

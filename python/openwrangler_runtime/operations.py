@@ -94,6 +94,19 @@ _WINDOW_OFFSET_FUNCTIONS = {"lag", "lead"}
 _WINDOW_ROLLING_FUNCTIONS = {"rolling_mean", "rolling_sum"}
 _MAX_WINDOW_COLUMNS = 8
 _MAX_WINDOW_PARAMETER = 1_000_000
+_BULK_COLUMN_KINDS = frozenset(
+    {
+        "fillMissingValues",
+        "castColumn",
+        "stripText",
+        "capitalizeText",
+        "lowerText",
+        "upperText",
+        "roundNumber",
+    }
+)
+_MAX_BULK_COLUMNS = 64
+_BINNING_METHODS = {"equalWidth", "quantile", "custom"}
 _TIMEZONE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_+./-]*$")
 _COLUMN_REFERENCE_FIELDS: dict[str, tuple[str, ...]] = {
     definition.kind: definition.reference_fields for definition in OPERATION_DEFINITIONS if definition.reference_fields
@@ -221,6 +234,8 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
             continue
         if kind == "windowFunction" and key == "partitionBy":
             continue
+        if kind in _BULK_COLUMN_KINDS:
+            continue
         params[key] = _normalize_column_reference_list(params[key], f"{kind}.{key}")
 
     if kind == "dropMissingRows" and "columns" in params:
@@ -229,6 +244,8 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
         )
     elif kind == "dropDuplicates" and "columns" in params:
         params["columns"] = _normalize_column_reference_list(params["columns"], "dropDuplicates.columns")
+    if kind in _BULK_COLUMN_KINDS:
+        _normalize_bulk_column_selection(kind, params)
 
     for key in ("column", "newColumn", "newName", "leftColumn", "rightColumn"):
         if key in reference_fields:
@@ -284,21 +301,19 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
     elif kind == "fillMissingValues":
         params["replacement"] = _normalize_fill_missing_replacement(params["replacement"])
         replacement_kind = params["replacement"].get("kind")
+        target_ids = {reference["id"] for reference in _selected_column_references(params)}
         if replacement_kind == "fallbackColumns":
-            if any(reference["id"] == params["column"]["id"] for reference in params["replacement"]["columns"]):
+            if any(reference["id"] in target_ids for reference in params["replacement"]["columns"]):
                 raise OperationError("A fill target cannot also be one of its fallback columns.")
         elif replacement_kind == "directional" and any(
-            rule["column"]["id"] == params["column"]["id"] for rule in params["replacement"]["orderBy"]
+            rule["column"]["id"] in target_ids for rule in params["replacement"]["orderBy"]
         ):
             raise OperationError("A directional fill target cannot also be one of its ordering columns.")
         elif replacement_kind == "groupedStatistic" and any(
-            key["id"] == params["column"]["id"] for key in params["replacement"]["keys"]
+            key["id"] in target_ids for key in params["replacement"]["keys"]
         ):
             raise OperationError("A grouped fill target cannot also be one of its group keys.")
-        elif (
-            replacement_kind == "linearInterpolation"
-            and params["replacement"]["coordinate"]["id"] == params["column"]["id"]
-        ):
+        elif replacement_kind == "linearInterpolation" and params["replacement"]["coordinate"]["id"] in target_ids:
             raise OperationError("A linear interpolation target cannot also be its coordinate column.")
     elif kind == "dropDuplicates" and not _is_string_choice(params.get("keep", "first"), {"first", "last", "none"}):
         raise OperationError("dropDuplicates.keep must be first, last, or none.")
@@ -502,6 +517,34 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
                 raise OperationError(f"windowFunction.window must be an integer from 1 to {_MAX_WINDOW_PARAMETER:,}.")
         elif function in _WINDOW_ROLLING_FUNCTIONS:
             raise OperationError(f"windowFunction.window is required for {function}.")
+    elif kind == "binColumn":
+        method = params.get("method")
+        if not _is_string_choice(method, _BINNING_METHODS):
+            raise OperationError("binColumn.method must be equalWidth, quantile, or custom.")
+        if method == "equalWidth":
+            if "binCount" not in params or "quantile" in params or "thresholds" in params:
+                raise OperationError("Equal-width binning requires binCount and no quantile or thresholds.")
+            bin_count = params["binCount"]
+            if isinstance(bin_count, bool) or not isinstance(bin_count, int) or not 2 <= bin_count <= 64:
+                raise OperationError("binColumn.binCount must be an integer from 2 to 64.")
+        elif method == "quantile":
+            if "quantile" not in params or "binCount" in params or "thresholds" in params:
+                raise OperationError("Quantile binning requires quantile and no binCount or thresholds.")
+            if not _is_string_choice(params["quantile"], {"quartiles", "deciles"}):
+                raise OperationError("binColumn.quantile must be quartiles or deciles.")
+        else:
+            if "thresholds" not in params or "binCount" in params or "quantile" in params:
+                raise OperationError("Custom binning requires thresholds and no binCount or quantile.")
+            thresholds = params["thresholds"]
+            if not isinstance(thresholds, list) or not 1 <= len(thresholds) <= 64:
+                raise OperationError("binColumn.thresholds must contain between 1 and 64 values.")
+            if any(
+                isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not isfinite(threshold)
+                for threshold in thresholds
+            ):
+                raise OperationError("binColumn.thresholds must contain finite numeric values.")
+            if any(not (thresholds[index - 1] < thresholds[index]) for index in range(1, len(thresholds))):
+                raise OperationError("binColumn.thresholds must be strictly ascending.")
     elif kind == "groupBy":
         aggregations = params["aggregations"]
         if not isinstance(aggregations, list) or not aggregations:
@@ -632,6 +675,34 @@ def _validate_slice_count(value: Any) -> None:
 def _validate_slice_seed(value: Any) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= _SLICE_ROW_MAX_SEED:
         raise OperationError("sliceRows.seed must be an integer from 0 to 2147483647.")
+
+
+def _normalize_bulk_column_selection(kind: str, params: dict[str, Any]) -> None:
+    has_column = "column" in params
+    has_columns = "columns" in params
+    if has_column == has_columns:
+        raise OperationError(f"{kind} requires exactly one of column or columns.")
+    if has_column:
+        params["column"] = _normalize_column_reference(params["column"], f"{kind}.column")
+    if has_columns:
+        params["columns"] = _normalize_column_reference_list(params["columns"], f"{kind}.columns")
+    references = _selected_column_references(params)
+    if len(references) > _MAX_BULK_COLUMNS:
+        raise OperationError(f"{kind}.columns may contain at most {_MAX_BULK_COLUMNS} columns.")
+    if (
+        kind in {"stripText", "capitalizeText", "lowerText", "upperText", "roundNumber"}
+        and "newColumn" in params
+        and len(references) != 1
+    ):
+        raise OperationError(f"{kind}.newColumn is only allowed when one column is selected.")
+
+
+def _selected_column_references(params: Mapping[str, Any]) -> list[dict[str, Any]]:
+    columns = params.get("columns")
+    if isinstance(columns, list):
+        return [reference for reference in columns if isinstance(reference, dict)]
+    column = params.get("column")
+    return [dict(column)] if isinstance(column, Mapping) else []
 
 
 def _normalize_fill_missing_replacement(value: Any) -> dict[str, Any]:
@@ -1050,6 +1121,7 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
         "truncateDatetime",
         "dateAdd",
         "convertTimezone",
+        "binColumn",
         "pivotWider",
     }:
         if kind == "pivotWider":
@@ -1058,6 +1130,10 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
                     ("namesFrom.name", params["namesFrom"].get("name")),
                     ("valuesFrom.name", params["valuesFrom"].get("name")),
                 )
+            )
+        elif kind in _BULK_COLUMN_KINDS:
+            references.extend(
+                ("column.name", reference.get("name")) for reference in _selected_column_references(params)
             )
         else:
             references.append(("column.name", params["column"].get("name")))

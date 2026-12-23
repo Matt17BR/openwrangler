@@ -822,7 +822,46 @@ openwrangler_r_kernel_agent <- local({
     as.integer(session$revision + 1L)
   }
 
-  decode_fill_missing_replacement <- function(value, limits, target_column) {
+  decode_bulk_column_references <- function(params, kind, limits) {
+    has_column <- "column" %in% names(params)
+    has_columns <- "columns" %in% names(params)
+    if (has_column == has_columns) {
+      abort("invalid_request", sprintf("request.payload.step.params must contain exactly one of column or columns for %s", kind))
+    }
+    if (has_column) {
+      return(list(decode_column_reference(
+        params$column,
+        "request.payload.step.params.column",
+        limits$columnIdBytes
+      )))
+    }
+    columns <- params$columns
+    maximum <- min(as.integer(limits$columns), 64L)
+    if (
+      !is.list(columns) ||
+        is.object(columns) ||
+        !is.null(names(columns)) ||
+        length(columns) < 1L ||
+        length(columns) > maximum
+    ) {
+      abort("invalid_request", sprintf("request.payload.step.params.columns must contain between 1 and %d columns", maximum))
+    }
+    columns <- lapply(seq_along(columns), function(index) {
+      decode_column_reference(
+        columns[[index]],
+        sprintf("request.payload.step.params.columns[%d]", index),
+        limits$columnIdBytes
+      )
+    })
+    ids <- vapply(columns, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    if (anyDuplicated(ids)) {
+      abort("invalid_request", "request.payload.step.params.columns contains a repeated column identity")
+    }
+    columns
+  }
+
+  decode_fill_missing_replacement <- function(value, limits, target_columns) {
+    target_ids <- vapply(target_columns, `[[`, character(1L), "id", USE.NAMES = FALSE)
     replacement <- exact_record(
       value,
       "kind",
@@ -882,7 +921,7 @@ openwrangler_r_kernel_agent <- local({
       })
       ids <- vapply(columns, `[[`, character(1L), "id", USE.NAMES = FALSE)
       if (anyDuplicated(ids)) abort("invalid_request", "fallback columns contain a repeated column identity")
-      if (target_column$id %in% ids) abort("invalid_request", "the fill target cannot also be a fallback column")
+      if (any(target_ids %in% ids)) abort("invalid_request", "a fill target cannot also be a fallback column")
       return(list(kind = kind, columns = columns))
     }
     if (identical(kind, "directional")) {
@@ -904,8 +943,8 @@ openwrangler_r_kernel_agent <- local({
         abort("invalid_request", "a directional replacement requires at least one ordering column")
       }
       order_ids <- vapply(order_by, function(rule) rule$column$id, character(1L), USE.NAMES = FALSE)
-      if (target_column$id %in% order_ids) {
-        abort("invalid_request", "the fill target cannot also be a directional ordering column")
+      if (any(target_ids %in% order_ids)) {
+        abort("invalid_request", "a fill target cannot also be a directional ordering column")
       }
       max_gap <- NULL
       if ("maxGap" %in% names(replacement)) {
@@ -954,7 +993,7 @@ openwrangler_r_kernel_agent <- local({
       })
       ids <- vapply(keys, `[[`, character(1L), "id", USE.NAMES = FALSE)
       if (anyDuplicated(ids)) abort("invalid_request", "grouping columns contain a repeated column identity")
-      if (target_column$id %in% ids) abort("invalid_request", "the fill target cannot also be a grouping column")
+      if (any(target_ids %in% ids)) abort("invalid_request", "a fill target cannot also be a grouping column")
       return(list(kind = kind, statistic = statistic, keys = keys))
     }
     if (identical(kind, "linearInterpolation")) {
@@ -968,8 +1007,8 @@ openwrangler_r_kernel_agent <- local({
         "request.payload.step.params.replacement.coordinate",
         limits$columnIdBytes
       )
-      if (identical(coordinate$id, target_column$id)) {
-        abort("invalid_request", "the fill target cannot also be the interpolation coordinate")
+      if (coordinate$id %in% target_ids) {
+        abort("invalid_request", "a fill target cannot also be the interpolation coordinate")
       }
       max_gap <- NULL
       if ("maxGap" %in% names(replacement)) {
@@ -2710,20 +2749,17 @@ openwrangler_r_kernel_agent <- local({
     if (identical(kind, "fillMissingValues")) {
       params <- exact_record(
         step$params,
-        c("column", "replacement"),
-        "request.payload.step.params"
+        "replacement",
+        "request.payload.step.params",
+        optional_fields = c("column", "columns")
       )
-      column <- decode_column_reference(
-        params$column,
-        "request.payload.step.params.column",
-        limits$columnIdBytes
-      )
+      columns <- decode_bulk_column_references(params, kind, limits)
       return(list(
         id = step_id,
         kind = kind,
         params = list(
-          column = column,
-          replacement = decode_fill_missing_replacement(params$replacement, limits, column)
+          columns = columns,
+          replacement = decode_fill_missing_replacement(params$replacement, limits, columns)
         )
       ))
     }
@@ -3050,17 +3086,16 @@ openwrangler_r_kernel_agent <- local({
     if (kind %in% c("lowerText", "upperText", "capitalizeText")) {
       params <- exact_record(
         step$params,
-        "column",
+        character(),
         "request.payload.step.params",
-        optional_fields = "newColumn"
+        optional_fields = c("column", "columns", "newColumn")
       )
-      column <- decode_column_reference(
-        params$column,
-        "request.payload.step.params.column",
-        limits$columnIdBytes
-      )
+      columns <- decode_bulk_column_references(params, kind, limits)
       new_column <- NULL
       if ("newColumn" %in% names(params)) {
+        if (length(columns) != 1L) {
+          abort("invalid_request", "request.payload.step.params.newColumn is only allowed when one column is selected")
+        }
         new_column <- bounded_text(
           params$newColumn,
           "request.payload.step.params.newColumn",
@@ -3070,13 +3105,13 @@ openwrangler_r_kernel_agent <- local({
           abort("invalid_request", "request.payload.step.params.newColumn may not be empty")
         }
       }
-      in_place <- is.null(new_column) || identical(new_column, column$name)
+      in_place <- length(columns) != 1L || is.null(new_column) || identical(new_column, columns[[1L]]$name)
       return(list(
         id = step_id,
         kind = kind,
-        params = list(column = column, newColumn = new_column),
+        params = list(columns = columns, newColumn = new_column),
         outputId = if (in_place) {
-          column$id
+          if (length(columns) == 1L) columns[[1L]]$id else NULL
         } else {
           bounded_text(
             paste0("c:step:", step_id, ":0"),
@@ -3092,15 +3127,11 @@ openwrangler_r_kernel_agent <- local({
     if (identical(kind, "stripText")) {
       params <- exact_record(
         step$params,
-        "column",
+        character(),
         "request.payload.step.params",
-        optional_fields = c("characters", "newColumn")
+        optional_fields = c("column", "columns", "characters", "newColumn")
       )
-      column <- decode_column_reference(
-        params$column,
-        "request.payload.step.params.column",
-        limits$columnIdBytes
-      )
+      columns <- decode_bulk_column_references(params, kind, limits)
       characters <- NULL
       if ("characters" %in% names(params) && !is.null(params$characters)) {
         characters <- bounded_text(params$characters, "request.payload.step.params.characters", 8192L)
@@ -3110,6 +3141,9 @@ openwrangler_r_kernel_agent <- local({
       }
       new_column <- NULL
       if ("newColumn" %in% names(params)) {
+        if (length(columns) != 1L) {
+          abort("invalid_request", "request.payload.step.params.newColumn is only allowed when one column is selected")
+        }
         new_column <- bounded_text(
           params$newColumn,
           "request.payload.step.params.newColumn",
@@ -3119,13 +3153,13 @@ openwrangler_r_kernel_agent <- local({
           abort("invalid_request", "request.payload.step.params.newColumn may not be empty")
         }
       }
-      in_place <- is.null(new_column) || identical(new_column, column$name)
+      in_place <- length(columns) != 1L || is.null(new_column) || identical(new_column, columns[[1L]]$name)
       return(list(
         id = step_id,
         kind = kind,
-        params = list(column = column, characters = characters, newColumn = new_column),
+        params = list(columns = columns, characters = characters, newColumn = new_column),
         outputId = if (in_place) {
-          column$id
+          if (length(columns) == 1L) columns[[1L]]$id else NULL
         } else {
           bounded_text(
             paste0("c:step:", step_id, ":0"),
@@ -3788,22 +3822,27 @@ openwrangler_r_kernel_agent <- local({
       ))
     }
     if (kind %in% c("minMaxScale", "roundNumber", "floorNumber", "ceilNumber")) {
-      optional_fields <- if (identical(kind, "roundNumber")) {
-        c("decimals", "newColumn")
+      if (identical(kind, "roundNumber")) {
+        params <- exact_record(
+          step$params,
+          character(),
+          "request.payload.step.params",
+          optional_fields = c("column", "columns", "decimals", "newColumn")
+        )
+        columns <- decode_bulk_column_references(params, kind, limits)
       } else {
-        "newColumn"
+        params <- exact_record(
+          step$params,
+          "column",
+          "request.payload.step.params",
+          optional_fields = "newColumn"
+        )
+        columns <- list(decode_column_reference(
+          params$column,
+          "request.payload.step.params.column",
+          limits$columnIdBytes
+        ))
       }
-      params <- exact_record(
-        step$params,
-        "column",
-        "request.payload.step.params",
-        optional_fields = optional_fields
-      )
-      column <- decode_column_reference(
-        params$column,
-        "request.payload.step.params.column",
-        limits$columnIdBytes
-      )
       decimals <- if (identical(kind, "roundNumber") && "decimals" %in% names(params)) {
         signed_whole_number(
           params$decimals,
@@ -3815,6 +3854,9 @@ openwrangler_r_kernel_agent <- local({
       }
       new_column <- NULL
       if ("newColumn" %in% names(params)) {
+        if (length(columns) != 1L) {
+          abort("invalid_request", "request.payload.step.params.newColumn is only allowed when one column is selected")
+        }
         new_column <- bounded_text(
           params$newColumn,
           "request.payload.step.params.newColumn",
@@ -3824,7 +3866,24 @@ openwrangler_r_kernel_agent <- local({
           abort("invalid_request", "request.payload.step.params.newColumn may not be empty")
         }
       }
-      in_place <- is.null(new_column) || identical(new_column, column$name)
+      in_place <- length(columns) != 1L || is.null(new_column) || identical(new_column, columns[[1L]]$name)
+      if (identical(kind, "roundNumber")) {
+        return(list(
+          id = step_id,
+          kind = kind,
+          params = list(columns = columns, decimals = decimals, newColumn = new_column),
+          outputId = if (in_place) {
+            if (length(columns) == 1L) columns[[1L]]$id else NULL
+          } else {
+            bounded_text(
+              paste0("c:step:", step_id, ":0"),
+              sprintf("the derived R %s column identity", kind),
+              limits$columnIdBytes
+            )
+          }
+        ))
+      }
+      column <- columns[[1L]]
       return(list(
         id = step_id,
         kind = kind,
@@ -4026,17 +4085,18 @@ openwrangler_r_kernel_agent <- local({
       ))
     }
     if (identical(kind, "castColumn")) {
-      params <- exact_record(step$params, c("column", "dtype"), "request.payload.step.params", optional_fields = "inputFormat")
-      column <- decode_column_reference(
-        params$column,
-        "request.payload.step.params.column",
-        limits$columnIdBytes
+      params <- exact_record(
+        step$params,
+        "dtype",
+        "request.payload.step.params",
+        optional_fields = c("column", "columns", "inputFormat")
       )
+      columns <- decode_bulk_column_references(params, kind, limits)
       dtype <- bounded_text(params$dtype, "request.payload.step.params.dtype", 32L)
       if (!dtype %in% c("string", "integer", "float", "boolean", "date", "datetime")) {
         abort("invalid_request", "request.payload.step.params.dtype is unsupported")
       }
-      retained <- list(column = column, dtype = dtype)
+      retained <- list(columns = columns, dtype = dtype)
       if ("inputFormat" %in% names(params)) {
         input_format <- bounded_text(params$inputFormat, "request.payload.step.params.inputFormat", 10L)
         if (!identical(dtype, "datetime") || !input_format %in% c("DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD")) {
@@ -4048,6 +4108,88 @@ openwrangler_r_kernel_agent <- local({
         id = step_id,
         kind = kind,
         params = retained
+      ))
+    }
+    if (identical(kind, "binColumn")) {
+      params <- exact_record(
+        step$params,
+        c("column", "method", "newColumn"),
+        "request.payload.step.params",
+        optional_fields = c("binCount", "quantile", "thresholds")
+      )
+      column <- decode_column_reference(
+        params$column,
+        "request.payload.step.params.column",
+        limits$columnIdBytes
+      )
+      method <- bounded_text(params$method, "request.payload.step.params.method", 16L)
+      if (!method %in% c("equalWidth", "quantile", "custom")) {
+        abort("invalid_request", "request.payload.step.params.method is unsupported")
+      }
+      new_column <- bounded_text(params$newColumn, "request.payload.step.params.newColumn", maximum_variable_name_bytes)
+      if (identical(new_column, "")) {
+        abort("invalid_request", "request.payload.step.params.newColumn may not be empty")
+      }
+      retained <- list(column = column, method = method, newColumn = new_column)
+      field_names <- names(params)
+      if (identical(method, "equalWidth")) {
+        if (!setequal(field_names, c("column", "method", "newColumn", "binCount"))) {
+          abort("invalid_request", "equal-width binning requires exactly column, method, binCount, and newColumn")
+        }
+        bin_count <- whole_number(params$binCount, "request.payload.step.params.binCount", 64)
+        if (bin_count < 2) {
+          abort("invalid_request", "request.payload.step.params.binCount must be between 2 and 64")
+        }
+        retained$binCount <- as.integer(bin_count)
+      } else if (identical(method, "quantile")) {
+        if (!setequal(field_names, c("column", "method", "newColumn", "quantile"))) {
+          abort("invalid_request", "quantile binning requires exactly column, method, quantile, and newColumn")
+        }
+        quantile <- bounded_text(params$quantile, "request.payload.step.params.quantile", 16L)
+        if (!quantile %in% c("quartiles", "deciles")) {
+          abort("invalid_request", "request.payload.step.params.quantile must be quartiles or deciles")
+        }
+        retained$quantile <- quantile
+      } else {
+        if (!setequal(field_names, c("column", "method", "newColumn", "thresholds"))) {
+          abort("invalid_request", "custom binning requires exactly column, method, thresholds, and newColumn")
+        }
+        thresholds <- params$thresholds
+        if (
+          !is.list(thresholds) ||
+            is.object(thresholds) ||
+            !is.null(names(thresholds)) ||
+            length(thresholds) < 1L ||
+            length(thresholds) > 64L
+        ) {
+          abort("invalid_request", "request.payload.step.params.thresholds must contain between 1 and 64 numbers")
+        }
+        values <- vapply(seq_along(thresholds), function(index) {
+          value <- thresholds[[index]]
+          if (
+            !is.numeric(value) ||
+              length(value) != 1L ||
+              is.na(value) ||
+              !is.finite(value)
+          ) {
+            abort("invalid_request", "request.payload.step.params.thresholds must contain finite numbers")
+          }
+          as.double(value)
+        }, double(1L), USE.NAMES = FALSE)
+        if (length(values) > 1L && any(diff(values) <= 0)) {
+          abort("invalid_request", "request.payload.step.params.thresholds must be strictly ascending")
+        }
+        retained$thresholds <- I(as.list(values))
+      }
+      return(list(
+        id = step_id,
+        kind = kind,
+        params = retained,
+        outputId = bounded_text(
+          paste0("c:step:", step_id, ":0"),
+          "the derived R bin column identity",
+          limits$columnIdBytes
+        )
       ))
     }
     if (kind %in% c("dropColumns", "selectColumns")) {
@@ -4739,23 +4881,50 @@ openwrangler_r_kernel_agent <- local({
 
   bind_text_transform_step <- function(capture, step) {
     schema <- capture$descriptor$schema
-    matches <- which(vapply(schema, function(column) identical(column$id, step$params$column$id), logical(1L)))
-    if (
-      length(matches) != 1L ||
-        !identical(schema[[matches[[1L]]]]$name, step$params$column$name)
-    ) {
-      abort("stale_column", "The text-transform column reference no longer matches the active R dataframe", TRUE)
-    }
-    in_place <- is.null(step$params$newColumn) || identical(step$params$newColumn, step$params$column$name)
+    schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    references <- if ("columns" %in% names(step$params)) step$params$columns else list(step$params$column)
+    targets <- lapply(seq_along(references), function(index) {
+      reference <- references[[index]]
+      matches <- which(schema_ids == reference$id)
+      if (length(matches) != 1L || !identical(schema[[matches[[1L]]]]$name, reference$name)) {
+        abort("stale_column", "The text-transform column reference no longer matches the active R dataframe", TRUE)
+      }
+      position <- as.integer(matches[[1L]])
+      in_place_target <- is.null(step$params$newColumn) || identical(step$params$newColumn, reference$name)
+      output_id <- if (in_place_target) reference$id else step$outputId
+      list(
+        position = position,
+        oldName = reference$name,
+        newName = if (in_place_target) reference$name else step$params$newColumn,
+        inPlace = in_place_target,
+        outputId = output_id
+      )
+    })
+    in_place <- all(vapply(targets, `[[`, logical(1L), "inPlace", USE.NAMES = FALSE))
+    positions <- vapply(targets, `[[`, integer(1L), "position", USE.NAMES = FALSE)
+    old_names <- vapply(targets, `[[`, character(1L), "oldName", USE.NAMES = FALSE)
+    new_names <- vapply(targets, `[[`, character(1L), "newName", USE.NAMES = FALSE)
+    output_ids <- vapply(targets, `[[`, character(1L), "outputId", USE.NAMES = FALSE)
     bound <- list(
       id = step$id,
       kind = step$kind,
-      position = as.integer(matches[[1L]]),
-      oldName = step$params$column$name,
-      newName = if (in_place) step$params$column$name else step$params$newColumn,
-      inPlace = in_place,
-      outputId = step$outputId
+      targets = targets,
+      positions = positions,
+      names = old_names,
+      newNames = new_names,
+      outputIds = output_ids,
+      inPlace = in_place
     )
+    if (length(targets) == 1L) {
+      bound$position <- targets[[1L]]$position
+      bound$oldName <- targets[[1L]]$oldName
+      bound$newName <- targets[[1L]]$newName
+      bound$outputId <- targets[[1L]]$outputId
+      if (!in_place) {
+        bound$outputIds <- NULL
+        bound$names <- NULL
+      }
+    }
     if (identical(step$kind, "findReplace")) {
       bound$find <- step$params$find
       bound$replacement <- step$params$replacement
@@ -4943,151 +5112,104 @@ openwrangler_r_kernel_agent <- local({
 
   bind_numeric_transform_step <- function(capture, step) {
     schema <- capture$descriptor$schema
-    matches <- which(vapply(schema, function(column) identical(column$id, step$params$column$id), logical(1L)))
-    if (
-      length(matches) != 1L ||
-        !identical(schema[[matches[[1L]]]]$name, step$params$column$name)
-    ) {
-      abort("stale_column", "The numeric column reference no longer matches the active R dataframe", TRUE)
-    }
-    position <- as.integer(matches[[1L]])
-    column <- schema[[position]]
-    if (!column$semantics$kind %in% c("integer", "double", "integer64")) {
-      abort("invalid_request", "The selected R column is not numeric", TRUE)
-    }
-    in_place <- !identical(step$kind, "denseRank") &&
-      (is.null(step$params$newColumn) || identical(step$params$newColumn, step$params$column$name))
-    list(
+    schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    references <- if ("columns" %in% names(step$params)) step$params$columns else list(step$params$column)
+    targets <- lapply(seq_along(references), function(index) {
+      reference <- references[[index]]
+      matches <- which(schema_ids == reference$id)
+      if (length(matches) != 1L || !identical(schema[[matches[[1L]]]]$name, reference$name)) {
+        abort("stale_column", "The numeric column reference no longer matches the active R dataframe", TRUE)
+      }
+      position <- as.integer(matches[[1L]])
+      column <- schema[[position]]
+      if (!column$semantics$kind %in% c("integer", "double", "integer64")) {
+        abort("invalid_request", "The selected R column is not numeric", TRUE)
+      }
+      in_place_target <- !identical(step$kind, "denseRank") &&
+        (is.null(step$params$newColumn) || identical(step$params$newColumn, reference$name))
+      list(
+        position = position,
+        oldName = reference$name,
+        newName = if (in_place_target) reference$name else step$params$newColumn,
+        inPlace = in_place_target,
+        outputId = if (in_place_target) reference$id else step$outputId,
+        semanticKind = column$semantics$kind
+      )
+    })
+    in_place <- all(vapply(targets, `[[`, logical(1L), "inPlace", USE.NAMES = FALSE))
+    positions <- vapply(targets, `[[`, integer(1L), "position", USE.NAMES = FALSE)
+    old_names <- vapply(targets, `[[`, character(1L), "oldName", USE.NAMES = FALSE)
+    new_names <- vapply(targets, `[[`, character(1L), "newName", USE.NAMES = FALSE)
+    output_ids <- vapply(targets, `[[`, character(1L), "outputId", USE.NAMES = FALSE)
+    bound <- list(
       id = step$id,
       kind = step$kind,
-      position = position,
-      oldName = step$params$column$name,
-      newName = if (in_place) step$params$column$name else step$params$newColumn,
+      targets = targets,
+      positions = positions,
+      names = old_names,
+      newNames = new_names,
+      outputIds = output_ids,
       inPlace = in_place,
-      outputId = step$outputId,
-      semanticKind = column$semantics$kind,
+      semanticKind = targets[[1L]]$semanticKind,
       decimals = step$params$decimals,
       direction = step$params$direction
     )
+    if (length(targets) == 1L) {
+      bound$position <- targets[[1L]]$position
+      bound$oldName <- targets[[1L]]$oldName
+      bound$newName <- targets[[1L]]$newName
+      bound$outputId <- targets[[1L]]$outputId
+      if (!in_place) {
+        bound$outputIds <- NULL
+        bound$names <- NULL
+      }
+    }
+    bound
   }
 
   bind_fill_missing_step <- function(frame_contract, capture, step) {
     schema <- capture$descriptor$schema
-    matches <- which(vapply(schema, function(column) identical(column$id, step$params$column$id), logical(1L)))
-    if (
-      length(matches) != 1L ||
-        !identical(schema[[matches[[1L]]]]$name, step$params$column$name)
-    ) {
-      abort("stale_column", "The fill-missing column reference no longer matches the active R dataframe", TRUE)
-    }
-    position <- as.integer(matches[[1L]])
-    column <- schema[[position]]
-    semantic_kind <- column$semantics$kind
+    schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    target_columns <- lapply(seq_along(step$params$columns), function(index) {
+      reference <- step$params$columns[[index]]
+      matches <- which(schema_ids == reference$id)
+      if (length(matches) != 1L || !identical(schema[[matches[[1L]]]]$name, reference$name)) {
+        abort("stale_column", "The fill-missing column reference no longer matches the active R dataframe", TRUE)
+      }
+      list(
+        reference = reference,
+        position = as.integer(matches[[1L]]),
+        column = schema[[matches[[1L]]]]
+      )
+    })
+    target_ids <- vapply(target_columns, function(entry) entry$reference$id, character(1L), USE.NAMES = FALSE)
     replacement_kind <- step$params$replacement$kind
-    compatible <- if (identical(replacement_kind, "linearInterpolation")) {
-      identical(semantic_kind, "double")
-    } else if (identical(replacement_kind, "groupedStatistic")) {
-      switch(
-        step$params$replacement$statistic,
-        mean = identical(semantic_kind, "double"),
-        median = semantic_kind %in% c("integer", "integer64", "double"),
-        mostFrequent = semantic_kind %in% c("character", "factor", "logical"),
-        FALSE
+    resolve_order <- function(index) {
+      rule <- step$params$replacement$orderBy[[index]]
+      reference <- rule$column
+      order_matches <- which(schema_ids == reference$id)
+      if (length(order_matches) != 1L || !identical(schema[[order_matches[[1L]]]]$name, reference$name)) {
+        abort("stale_column", "A directional ordering column no longer matches the active R dataframe", TRUE)
+      }
+      order_position <- as.integer(order_matches[[1L]])
+      order_column <- schema[[order_position]]
+      if (order_column$id %in% target_ids) {
+        abort("invalid_request", "A fill target cannot also be a directional ordering column", TRUE)
+      }
+      list(
+        id = order_column$id,
+        position = order_position,
+        name = order_column$name,
+        semanticsKind = order_column$semantics$kind,
+        units = order_column$semantics$units,
+        direction = rule$direction,
+        nulls = rule$nulls
       )
-    } else if (identical(replacement_kind, "directional")) {
-      semantic_kind %in% c(
-        "character", "factor", "integer", "integer64", "double", "logical", "date", "datetime", "clock_datetime", "difftime"
-      )
-    } else if (identical(replacement_kind, "fallbackColumns")) {
-      semantic_kind %in% c("character", "factor", "integer", "integer64", "double", "logical", "date", "datetime", "clock_datetime")
+    }
+    order_by <- if (identical(replacement_kind, "directional")) {
+      lapply(seq_along(step$params$replacement$orderBy), resolve_order)
     } else {
-      switch(
-        semantic_kind,
-        character = replacement_kind %in% c("mostFrequent", "string"),
-        factor = replacement_kind %in% c("mostFrequent", "string"),
-        integer = replacement_kind %in% c("median", "integer"),
-        integer64 = replacement_kind %in% c("median", "integer"),
-        double = replacement_kind %in% c("mean", "median", "integer", "float"),
-        logical = replacement_kind %in% c("mostFrequent", "boolean"),
-        date = identical(replacement_kind, "date"),
-        datetime = identical(replacement_kind, "datetime"),
-        clock_datetime = identical(replacement_kind, "datetime"),
-        FALSE
-      )
-    }
-    if (!compatible) {
-      abort("invalid_request", "The replacement is incompatible with the selected R column", TRUE)
-    }
-    fallback_columns <- list()
-    if (identical(replacement_kind, "fallbackColumns")) {
-      compatible_fallback_kind <- function(fallback_kind) {
-        if (semantic_kind %in% c("character", "factor")) return(fallback_kind %in% c("character", "factor"))
-        if (semantic_kind %in% c("integer", "integer64")) return(fallback_kind %in% c("integer", "integer64"))
-        identical(fallback_kind, semantic_kind)
-      }
-      compatible_fallback_clock <- function(fallback) {
-        !identical(semantic_kind, "clock_datetime") ||
-          (identical(fallback$semantics$clock, column$semantics$clock) && identical(fallback$semantics$precision, column$semantics$precision))
-      }
-      fallback_columns <- lapply(seq_along(step$params$replacement$columns), function(index) {
-        reference <- step$params$replacement$columns[[index]]
-        fallback_matches <- which(vapply(schema, function(candidate) identical(candidate$id, reference$id), logical(1L)))
-        if (
-          length(fallback_matches) != 1L ||
-            !identical(schema[[fallback_matches[[1L]]]]$name, reference$name)
-        ) {
-          abort("stale_column", "A fallback column reference no longer matches the active R dataframe", TRUE)
-        }
-        fallback_position <- as.integer(fallback_matches[[1L]])
-        fallback <- schema[[fallback_position]]
-        if (identical(fallback$id, column$id)) {
-          abort("invalid_request", "The fill target cannot also be a fallback column", TRUE)
-        }
-        if (!compatible_fallback_kind(fallback$semantics$kind) || !compatible_fallback_clock(fallback)) {
-          abort(
-            "invalid_request",
-            sprintf("Fallback column %s is incompatible with the selected R column", fallback$name),
-            TRUE
-          )
-        }
-        list(
-          id = fallback$id,
-          position = fallback_position,
-          oldName = fallback$name,
-          semanticKind = fallback$semantics$kind,
-          timezone = fallback$semantics$timezone,
-          clock = fallback$semantics$clock,
-          precision = fallback$semantics$precision
-        )
-      })
-    }
-    order_by <- list()
-    if (identical(replacement_kind, "directional")) {
-      order_by <- lapply(seq_along(step$params$replacement$orderBy), function(index) {
-        rule <- step$params$replacement$orderBy[[index]]
-        reference <- rule$column
-        order_matches <- which(vapply(schema, function(candidate) identical(candidate$id, reference$id), logical(1L)))
-        if (
-          length(order_matches) != 1L ||
-            !identical(schema[[order_matches[[1L]]]]$name, reference$name)
-        ) {
-          abort("stale_column", "A directional ordering column no longer matches the active R dataframe", TRUE)
-        }
-        order_position <- as.integer(order_matches[[1L]])
-        order_column <- schema[[order_position]]
-        if (identical(order_column$id, column$id)) {
-          abort("invalid_request", "The fill target cannot also be a directional ordering column", TRUE)
-        }
-        list(
-          id = order_column$id,
-          position = order_position,
-          name = order_column$name,
-          semanticsKind = order_column$semantics$kind,
-          units = order_column$semantics$units,
-          direction = rule$direction,
-          nulls = rule$nulls
-        )
-      })
+      list()
     }
     group_keys <- list()
     if (identical(replacement_kind, "groupedStatistic")) {
@@ -5096,17 +5218,14 @@ openwrangler_r_kernel_agent <- local({
       )
       group_keys <- lapply(seq_along(step$params$replacement$keys), function(index) {
         reference <- step$params$replacement$keys[[index]]
-        key_matches <- which(vapply(schema, function(candidate) identical(candidate$id, reference$id), logical(1L)))
-        if (
-          length(key_matches) != 1L ||
-            !identical(schema[[key_matches[[1L]]]]$name, reference$name)
-        ) {
+        key_matches <- which(schema_ids == reference$id)
+        if (length(key_matches) != 1L || !identical(schema[[key_matches[[1L]]]]$name, reference$name)) {
           abort("stale_column", "A grouping column no longer matches the active R dataframe", TRUE)
         }
         key_position <- as.integer(key_matches[[1L]])
         key_column <- schema[[key_position]]
-        if (identical(key_column$id, column$id)) {
-          abort("invalid_request", "The fill target cannot also be a grouping column", TRUE)
+        if (key_column$id %in% target_ids) {
+          abort("invalid_request", "A fill target cannot also be a grouping column", TRUE)
         }
         if (!key_column$semantics$kind %in% supported_key_kinds) {
           abort(
@@ -5133,17 +5252,14 @@ openwrangler_r_kernel_agent <- local({
     interpolation_coordinate <- NULL
     if (identical(replacement_kind, "linearInterpolation")) {
       reference <- step$params$replacement$coordinate
-      coordinate_matches <- which(vapply(schema, function(candidate) identical(candidate$id, reference$id), logical(1L)))
-      if (
-        length(coordinate_matches) != 1L ||
-          !identical(schema[[coordinate_matches[[1L]]]]$name, reference$name)
-      ) {
+      coordinate_matches <- which(schema_ids == reference$id)
+      if (length(coordinate_matches) != 1L || !identical(schema[[coordinate_matches[[1L]]]]$name, reference$name)) {
         abort("stale_column", "The interpolation coordinate no longer matches the active R dataframe", TRUE)
       }
       coordinate_position <- as.integer(coordinate_matches[[1L]])
       coordinate_column <- schema[[coordinate_position]]
-      if (identical(coordinate_column$id, column$id)) {
-        abort("invalid_request", "The fill target cannot also be the interpolation coordinate", TRUE)
+      if (coordinate_column$id %in% target_ids) {
+        abort("invalid_request", "A fill target cannot also be the interpolation coordinate", TRUE)
       }
       if (!coordinate_column$semantics$kind %in% c("integer", "double", "date", "datetime", "clock_datetime")) {
         abort(
@@ -5159,55 +5275,226 @@ openwrangler_r_kernel_agent <- local({
         semanticsKind = coordinate_column$semantics$kind
       )
     }
-    replacement <- step$params$replacement
-    if (identical(semantic_kind, "double") && replacement_kind %in% c("integer", "float")) {
-      replacement$value <- frame_contract$parse_finite_number(replacement$value, "replacement$value")
-    }
+    targets <- lapply(target_columns, function(entry) {
+      position <- entry$position
+      column <- entry$column
+      semantic_kind <- column$semantics$kind
+      compatible <- if (identical(replacement_kind, "linearInterpolation")) {
+        identical(semantic_kind, "double")
+      } else if (identical(replacement_kind, "groupedStatistic")) {
+        switch(
+          step$params$replacement$statistic,
+          mean = identical(semantic_kind, "double"),
+          median = semantic_kind %in% c("integer", "integer64", "double"),
+          mostFrequent = semantic_kind %in% c("character", "factor", "logical"),
+          FALSE
+        )
+      } else if (identical(replacement_kind, "directional")) {
+        semantic_kind %in% c(
+          "character", "factor", "integer", "integer64", "double", "logical", "date", "datetime", "clock_datetime", "difftime"
+        )
+      } else if (identical(replacement_kind, "fallbackColumns")) {
+        semantic_kind %in% c("character", "factor", "integer", "integer64", "double", "logical", "date", "datetime", "clock_datetime")
+      } else {
+        switch(
+          semantic_kind,
+          character = replacement_kind %in% c("mostFrequent", "string"),
+          factor = replacement_kind %in% c("mostFrequent", "string"),
+          integer = replacement_kind %in% c("median", "integer"),
+          integer64 = replacement_kind %in% c("median", "integer"),
+          double = replacement_kind %in% c("mean", "median", "integer", "float"),
+          logical = replacement_kind %in% c("mostFrequent", "boolean"),
+          date = identical(replacement_kind, "date"),
+          datetime = identical(replacement_kind, "datetime"),
+          clock_datetime = identical(replacement_kind, "datetime"),
+          FALSE
+        )
+      }
+      if (!compatible) {
+        abort("invalid_request", "The replacement is incompatible with the selected R column", TRUE)
+      }
+      fallback_columns <- list()
+      if (identical(replacement_kind, "fallbackColumns")) {
+        compatible_fallback_kind <- function(fallback_kind) {
+          if (semantic_kind %in% c("character", "factor")) return(fallback_kind %in% c("character", "factor"))
+          if (semantic_kind %in% c("integer", "integer64")) return(fallback_kind %in% c("integer", "integer64"))
+          identical(fallback_kind, semantic_kind)
+        }
+        compatible_fallback_clock <- function(fallback) {
+          !identical(semantic_kind, "clock_datetime") ||
+            (identical(fallback$semantics$clock, column$semantics$clock) &&
+              identical(fallback$semantics$precision, column$semantics$precision))
+        }
+        fallback_columns <- lapply(seq_along(step$params$replacement$columns), function(index) {
+          reference <- step$params$replacement$columns[[index]]
+          fallback_matches <- which(schema_ids == reference$id)
+          if (length(fallback_matches) != 1L || !identical(schema[[fallback_matches[[1L]]]]$name, reference$name)) {
+            abort("stale_column", "A fallback column reference no longer matches the active R dataframe", TRUE)
+          }
+          fallback_position <- as.integer(fallback_matches[[1L]])
+          fallback <- schema[[fallback_position]]
+          if (fallback$id %in% target_ids) {
+            abort("invalid_request", "A fill target cannot also be a fallback column", TRUE)
+          }
+          if (!compatible_fallback_kind(fallback$semantics$kind) || !compatible_fallback_clock(fallback)) {
+            abort(
+              "invalid_request",
+              sprintf("Fallback column %s is incompatible with the selected R column", fallback$name),
+              TRUE
+            )
+          }
+          list(
+            id = fallback$id,
+            position = fallback_position,
+            oldName = fallback$name,
+            semanticKind = fallback$semantics$kind,
+            timezone = fallback$semantics$timezone,
+            clock = fallback$semantics$clock,
+            precision = fallback$semantics$precision
+          )
+        })
+      }
+      replacement <- step$params$replacement
+      if (identical(semantic_kind, "double") && replacement_kind %in% c("integer", "float")) {
+        replacement$value <- frame_contract$parse_finite_number(replacement$value, "replacement$value")
+      }
+      list(
+        position = position,
+        oldName = column$name,
+        newName = column$name,
+        inPlace = TRUE,
+        outputId = column$id,
+        columnType = column$type,
+        semanticKind = semantic_kind,
+        timezone = column$semantics$timezone,
+        clock = column$semantics$clock,
+        precision = column$semantics$precision,
+        ordered = isTRUE(column$semantics$ordered),
+        levels = if (is.null(column$semantics$levels)) character() else column$semantics$levels,
+        replacement = replacement,
+        fallbackColumns = fallback_columns,
+        orderBy = order_by,
+        groupKeys = group_keys,
+        interpolationCoordinate = interpolation_coordinate
+      )
+    })
+    positions <- vapply(targets, `[[`, integer(1L), "position", USE.NAMES = FALSE)
+    old_names <- vapply(targets, `[[`, character(1L), "oldName", USE.NAMES = FALSE)
+    output_ids <- vapply(targets, `[[`, character(1L), "outputId", USE.NAMES = FALSE)
+    first <- targets[[1L]]
     list(
       id = step$id,
       kind = step$kind,
-      position = position,
-      oldName = step$params$column$name,
-      newName = step$params$column$name,
+      targets = targets,
       inPlace = TRUE,
-      outputId = step$params$column$id,
-      columnType = column$type,
-      semanticKind = semantic_kind,
-      timezone = column$semantics$timezone,
-      clock = column$semantics$clock,
-      precision = column$semantics$precision,
-      ordered = isTRUE(column$semantics$ordered),
-      levels = if (is.null(column$semantics$levels)) character() else column$semantics$levels,
-      replacement = replacement,
-      fallbackColumns = fallback_columns,
-      orderBy = order_by,
-      groupKeys = group_keys,
-      interpolationCoordinate = interpolation_coordinate
+      positions = positions,
+      names = old_names,
+      outputIds = output_ids,
+      position = first$position,
+      oldName = first$oldName,
+      newName = first$newName,
+      outputId = first$outputId,
+      columnType = first$columnType,
+      semanticKind = first$semanticKind,
+      timezone = first$timezone,
+      clock = first$clock,
+      precision = first$precision,
+      ordered = first$ordered,
+      levels = first$levels,
+      replacement = first$replacement,
+      fallbackColumns = first$fallbackColumns,
+      orderBy = first$orderBy,
+      groupKeys = first$groupKeys,
+      interpolationCoordinate = first$interpolationCoordinate
     )
   }
 
   bind_cast_step <- function(capture, step) {
     schema <- capture$descriptor$schema
-    matches <- which(vapply(schema, function(column) identical(column$id, step$params$column$id), logical(1L)))
-    if (
-      length(matches) != 1L ||
-        !identical(schema[[matches[[1L]]]]$name, step$params$column$name)
-    ) {
-      abort("stale_column", "The cast column reference no longer matches the active R dataframe", TRUE)
-    }
+    schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    targets <- lapply(seq_along(step$params$columns), function(index) {
+      reference <- step$params$columns[[index]]
+      matches <- which(schema_ids == reference$id)
+      if (length(matches) != 1L || !identical(schema[[matches[[1L]]]]$name, reference$name)) {
+        abort("stale_column", "The cast column reference no longer matches the active R dataframe", TRUE)
+      }
+      position <- as.integer(matches[[1L]])
+      column <- schema[[position]]
+      if ("inputFormat" %in% names(step$params) && !identical(column$semantics$kind, "character")) {
+        abort("invalid_request", "castColumn inputFormat requires a character source column", TRUE)
+      }
+      list(
+        position = position,
+        oldName = reference$name,
+        newName = reference$name,
+        inPlace = TRUE,
+        outputId = reference$id,
+        semanticKind = column$semantics$kind
+      )
+    })
+    positions <- vapply(targets, `[[`, integer(1L), "position", USE.NAMES = FALSE)
+    old_names <- vapply(targets, `[[`, character(1L), "oldName", USE.NAMES = FALSE)
+    output_ids <- vapply(targets, `[[`, character(1L), "outputId", USE.NAMES = FALSE)
+    first <- targets[[1L]]
     bound <- list(
       id = step$id,
       kind = step$kind,
-      position = as.integer(matches[[1L]]),
-      oldName = step$params$column$name,
-      newName = step$params$column$name,
+      targets = targets,
       inPlace = TRUE,
-      outputId = step$params$column$id,
+      positions = positions,
+      names = old_names,
+      outputIds = output_ids,
+      position = first$position,
+      oldName = first$oldName,
+      newName = first$newName,
+      outputId = first$outputId,
       dtype = step$params$dtype,
-      semanticKind = schema[[matches[[1L]]]]$semantics$kind
+      semanticKind = first$semanticKind
     )
     if ("inputFormat" %in% names(step$params)) bound$inputFormat <- step$params$inputFormat
     bound
+  }
+
+  bind_bin_column_step <- function(capture, step) {
+    schema <- capture$descriptor$schema
+    schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    schema_names <- vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    reference <- step$params$column
+    matches <- which(schema_ids == reference$id)
+    if (length(matches) != 1L || !identical(schema[[matches[[1L]]]]$name, reference$name)) {
+      abort("stale_column", "The bin column reference no longer matches the active R dataframe", TRUE)
+    }
+    position <- as.integer(matches[[1L]])
+    column <- schema[[position]]
+    if (!column$semantics$kind %in% c("integer", "double", "integer64")) {
+      abort("invalid_request", "Bin values requires a numeric R column", TRUE)
+    }
+    if (
+      step$params$newColumn %in% schema_names ||
+        step$outputId %in% schema_ids ||
+        startsWith(tolower(step$params$newColumn), "__open_wrangler_internal_row_id_")
+    ) {
+      abort("invalid_request", "The bin output column already exists", TRUE)
+    }
+    thresholds <- if (identical(step$params$method, "custom")) {
+      as.double(vapply(step$params$thresholds, as.double, double(1L), USE.NAMES = FALSE))
+    } else {
+      NULL
+    }
+    list(
+      id = step$id,
+      kind = step$kind,
+      position = position,
+      oldName = reference$name,
+      newName = step$params$newColumn,
+      inPlace = FALSE,
+      outputId = step$outputId,
+      semanticKind = column$semantics$kind,
+      method = step$params$method,
+      binCount = step$params$binCount,
+      quantile = step$params$quantile,
+      thresholds = thresholds
+    )
   }
 
   # Python and R spell only float infinities, booleans and datetimes differently, which these searches never reach.
@@ -7127,51 +7414,55 @@ openwrangler_r_kernel_agent <- local({
     }
     if (step$kind %in% c("lowerText", "upperText", "capitalizeText", "stripText", "splitText", "findReplace")) {
       bound <- bind_text_transform_step(capture, step)
-      new_name <- if (isTRUE(bound$inPlace)) NULL else bound$newName
-      result <- switch(
-        step$kind,
-        lowerText = frame_contract$lower_text_column_at(source, bound$position, bound$oldName, new_name, library = library),
-        upperText = frame_contract$upper_text_column_at(source, bound$position, bound$oldName, new_name, library = library),
-        capitalizeText = frame_contract$capitalize_text_column_at(source, bound$position, bound$oldName, new_name, library = library),
-        stripText = frame_contract$strip_text_column_at(
-          source,
-          bound$position,
-          bound$oldName,
-          bound$characters,
-          new_name,
-          library = library
-        ),
-        splitText = frame_contract$split_text_column_at(
-          source,
-          bound$position,
-          bound$oldName,
-          bound$delimiter,
-          bound$index,
-          new_name,
-          library = library
-        ),
-        findReplace = frame_contract$find_replace_column_at(
-          source,
-          bound$position,
-          bound$oldName,
-          bound$find,
-          bound$replacement,
-          bound$regex,
-          new_name,
-          library = library
+      current <- source
+      for (target in bound$targets) {
+        new_name <- if (isTRUE(target$inPlace)) NULL else target$newName
+        current <- switch(
+          step$kind,
+          lowerText = frame_contract$lower_text_column_at(current, target$position, target$oldName, new_name, library = library),
+          upperText = frame_contract$upper_text_column_at(current, target$position, target$oldName, new_name, library = library),
+          capitalizeText = frame_contract$capitalize_text_column_at(current, target$position, target$oldName, new_name, library = library),
+          stripText = frame_contract$strip_text_column_at(
+            current,
+            target$position,
+            target$oldName,
+            bound$characters,
+            new_name,
+            library = library
+          ),
+          splitText = frame_contract$split_text_column_at(
+            current,
+            target$position,
+            target$oldName,
+            bound$delimiter,
+            bound$index,
+            new_name,
+            library = library
+          ),
+          findReplace = frame_contract$find_replace_column_at(
+            current,
+            target$position,
+            target$oldName,
+            bound$find,
+            bound$replacement,
+            bound$regex,
+            new_name,
+            library = library
+          )
         )
-      )
+      }
+      result <- current
       if (isTRUE(bound$inPlace)) {
         source_positions <- seq_along(capture$descriptor$schema)
         output_ids <- vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
-        transform_position <- bound$position
+        transform_positions <- bound$positions
       } else {
         source_positions <- c(seq_along(capture$descriptor$schema), bound$position)
         output_ids <- c(
           vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE),
           bound$outputId
         )
-        transform_position <- length(output_ids)
+        transform_positions <- length(output_ids)
       }
       return(list(
         capture = capture_result(
@@ -7179,7 +7470,7 @@ openwrangler_r_kernel_agent <- local({
           nullability_source = capture,
           source_positions = source_positions,
           output_ids = output_ids,
-          text_transform_positions = transform_position
+          text_transform_positions = transform_positions
         ),
         bound = bound
       ))
@@ -7288,6 +7579,31 @@ openwrangler_r_kernel_agent <- local({
       ), bound = bound))
     }
 
+    if (identical(step$kind, "binColumn")) {
+      bound <- bind_bin_column_step(capture, step)
+      result <- frame_contract$bin_column_at(
+        source,
+        bound$position,
+        bound$oldName,
+        bound$method,
+        bound$newName,
+        bin_count = bound$binCount,
+        quantile = bound$quantile,
+        thresholds = bound$thresholds,
+        library = library
+      )
+      schema_ids <- vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+      return(list(
+        capture = capture_result(
+          result,
+          nullability_source = capture,
+          source_positions = c(seq_along(schema_ids), bound$position),
+          output_ids = c(schema_ids, bound$outputId),
+          bin_positions = length(schema_ids) + 1L
+        ),
+        bound = bound
+      ))
+    }
     if (identical(step$kind, "windowFunction")) {
       bound <- bind_window_function_step(capture, step)
       partition_positions <- vapply(bound$partitionBy, `[[`, integer(1L), "position", USE.NAMES = FALSE)
@@ -7352,50 +7668,54 @@ openwrangler_r_kernel_agent <- local({
     }
     if (step$kind %in% c("minMaxScale", "roundNumber", "floorNumber", "ceilNumber")) {
       bound <- bind_numeric_transform_step(capture, step)
-      new_name <- if (isTRUE(bound$inPlace)) NULL else bound$newName
-      result <- switch(
-        step$kind,
-        minMaxScale = frame_contract$min_max_scale_column_at(
-          source,
-          bound$position,
-          bound$oldName,
-          new_name,
-          library = library
-        ),
-        roundNumber = frame_contract$round_number_column_at(
-          source,
-          bound$position,
-          bound$oldName,
-          bound$decimals,
-          new_name,
-          library = library
-        ),
-        floorNumber = frame_contract$floor_number_column_at(
-          source,
-          bound$position,
-          bound$oldName,
-          new_name,
-          library = library
-        ),
-        ceilNumber = frame_contract$ceil_number_column_at(
-          source,
-          bound$position,
-          bound$oldName,
-          new_name,
-          library = library
+      current <- source
+      for (target in bound$targets) {
+        new_name <- if (isTRUE(target$inPlace)) NULL else target$newName
+        current <- switch(
+          step$kind,
+          minMaxScale = frame_contract$min_max_scale_column_at(
+            current,
+            target$position,
+            target$oldName,
+            new_name,
+            library = library
+          ),
+          roundNumber = frame_contract$round_number_column_at(
+            current,
+            target$position,
+            target$oldName,
+            bound$decimals,
+            new_name,
+            library = library
+          ),
+          floorNumber = frame_contract$floor_number_column_at(
+            current,
+            target$position,
+            target$oldName,
+            new_name,
+            library = library
+          ),
+          ceilNumber = frame_contract$ceil_number_column_at(
+            current,
+            target$position,
+            target$oldName,
+            new_name,
+            library = library
+          )
         )
-      )
+      }
+      result <- current
       if (isTRUE(bound$inPlace)) {
         source_positions <- seq_along(capture$descriptor$schema)
         output_ids <- vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
-        transform_position <- bound$position
+        transform_positions <- bound$positions
       } else {
         source_positions <- c(seq_along(capture$descriptor$schema), bound$position)
         output_ids <- c(
           vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE),
           bound$outputId
         )
-        transform_position <- length(output_ids)
+        transform_positions <- length(output_ids)
       }
       return(list(
         capture = capture_result(
@@ -7403,8 +7723,8 @@ openwrangler_r_kernel_agent <- local({
           nullability_source = capture,
           source_positions = source_positions,
           output_ids = output_ids,
-          numeric_transform_positions = if (identical(step$kind, "minMaxScale")) NULL else transform_position,
-          min_max_scale_positions = if (identical(step$kind, "minMaxScale")) transform_position else NULL
+          numeric_transform_positions = if (identical(step$kind, "minMaxScale")) NULL else transform_positions,
+          min_max_scale_positions = if (identical(step$kind, "minMaxScale")) transform_positions else NULL
         ),
         bound = bound
       ))
@@ -7556,68 +7876,73 @@ openwrangler_r_kernel_agent <- local({
     }
     if (identical(step$kind, "fillMissingValues")) {
       bound <- bind_fill_missing_step(frame_contract, capture, step)
-      fallback_fill <- identical(bound$replacement$kind, "fallbackColumns")
-      directional_fill <- identical(bound$replacement$kind, "directional")
-      grouped_fill <- identical(bound$replacement$kind, "groupedStatistic")
-      interpolation_fill <- identical(bound$replacement$kind, "linearInterpolation")
-      result <- if (fallback_fill) {
-        frame_contract$fill_missing_from_fallback_columns_at(
-          source,
-          bound$position,
-          bound$oldName,
-          vapply(bound$fallbackColumns, `[[`, integer(1L), "position", USE.NAMES = FALSE),
-          vapply(bound$fallbackColumns, `[[`, character(1L), "oldName", USE.NAMES = FALSE),
-          library = library
-        )
-      } else if (directional_fill) {
-        frame_contract$fill_missing_directional_at(
-          source,
-          bound$position,
-          bound$oldName,
-          vapply(bound$orderBy, `[[`, integer(1L), "position", USE.NAMES = FALSE),
-          vapply(bound$orderBy, `[[`, character(1L), "name", USE.NAMES = FALSE),
-          vapply(bound$orderBy, `[[`, character(1L), "direction", USE.NAMES = FALSE),
-          vapply(bound$orderBy, `[[`, character(1L), "nulls", USE.NAMES = FALSE),
-          bound$replacement$direction,
-          bound$replacement$maxGap,
-          library = library
-        )
-      } else if (grouped_fill) {
-        frame_contract$fill_missing_grouped_statistic_at(
-          source,
-          bound$position,
-          bound$oldName,
-          vapply(bound$groupKeys, `[[`, integer(1L), "position", USE.NAMES = FALSE),
-          vapply(bound$groupKeys, `[[`, character(1L), "name", USE.NAMES = FALSE),
-          bound$replacement$statistic,
-          library = library
-        )
-      } else if (interpolation_fill) {
-        frame_contract$fill_missing_linear_interpolation_at(
-          source,
-          bound$position,
-          bound$oldName,
-          bound$interpolationCoordinate$position,
-          bound$interpolationCoordinate$name,
-          bound$replacement$maxGap,
-          library = library
-        )
-      } else {
-        frame_contract$fill_missing_column_at(
-          source,
-          bound$position,
-          bound$oldName,
-          bound$replacement,
-          library = library
-        )
+      replacement_kind <- bound$replacement$kind
+      fallback_fill <- identical(replacement_kind, "fallbackColumns")
+      directional_fill <- identical(replacement_kind, "directional")
+      grouped_fill <- identical(replacement_kind, "groupedStatistic")
+      interpolation_fill <- identical(replacement_kind, "linearInterpolation")
+      current <- source
+      for (target in bound$targets) {
+        current <- if (fallback_fill) {
+          frame_contract$fill_missing_from_fallback_columns_at(
+            current,
+            target$position,
+            target$oldName,
+            vapply(target$fallbackColumns, `[[`, integer(1L), "position", USE.NAMES = FALSE),
+            vapply(target$fallbackColumns, `[[`, character(1L), "oldName", USE.NAMES = FALSE),
+            library = library
+          )
+        } else if (directional_fill) {
+          frame_contract$fill_missing_directional_at(
+            current,
+            target$position,
+            target$oldName,
+            vapply(target$orderBy, `[[`, integer(1L), "position", USE.NAMES = FALSE),
+            vapply(target$orderBy, `[[`, character(1L), "name", USE.NAMES = FALSE),
+            vapply(target$orderBy, `[[`, character(1L), "direction", USE.NAMES = FALSE),
+            vapply(target$orderBy, `[[`, character(1L), "nulls", USE.NAMES = FALSE),
+            target$replacement$direction,
+            target$replacement$maxGap,
+            library = library
+          )
+        } else if (grouped_fill) {
+          frame_contract$fill_missing_grouped_statistic_at(
+            current,
+            target$position,
+            target$oldName,
+            vapply(target$groupKeys, `[[`, integer(1L), "position", USE.NAMES = FALSE),
+            vapply(target$groupKeys, `[[`, character(1L), "name", USE.NAMES = FALSE),
+            target$replacement$statistic,
+            library = library
+          )
+        } else if (interpolation_fill) {
+          frame_contract$fill_missing_linear_interpolation_at(
+            current,
+            target$position,
+            target$oldName,
+            target$interpolationCoordinate$position,
+            target$interpolationCoordinate$name,
+            target$replacement$maxGap,
+            library = library
+          )
+        } else {
+          frame_contract$fill_missing_column_at(
+            current,
+            target$position,
+            target$oldName,
+            target$replacement,
+            library = library
+          )
+        }
       }
+      result <- current
       return(list(
         capture = capture_result(
           result,
           nullability_source = capture,
           source_positions = seq_along(capture$descriptor$schema),
-          fill_missing_positions = if (fallback_fill || directional_fill || grouped_fill || interpolation_fill) NULL else bound$position,
-          fallback_fill_positions = if (fallback_fill) bound$position else NULL
+          fill_missing_positions = if (fallback_fill || directional_fill || grouped_fill || interpolation_fill) NULL else bound$positions,
+          fallback_fill_positions = if (fallback_fill) bound$positions else NULL
         ),
         bound = bound
       ))
@@ -7672,14 +7997,25 @@ openwrangler_r_kernel_agent <- local({
     }
     if (identical(step$kind, "castColumn")) {
       bound <- bind_cast_step(capture, step)
-      result <- frame_contract$cast_column_at(source, bound$position, bound$oldName, bound$dtype, bound$inputFormat, library = library)
+      current <- source
+      for (target in bound$targets) {
+        current <- frame_contract$cast_column_at(
+          current,
+          target$position,
+          target$oldName,
+          bound$dtype,
+          bound$inputFormat,
+          library = library
+        )
+      }
+      result <- current
       return(list(
         capture = capture_result(
           result,
           nullability_source = capture,
           source_positions = seq_along(capture$descriptor$schema),
-          cast_positions = bound$position,
-          cast_dtypes = bound$dtype
+          cast_positions = bound$positions,
+          cast_dtypes = rep.int(bound$dtype, length(bound$positions))
         ),
         bound = bound
       ))
@@ -7926,7 +8262,7 @@ openwrangler_r_kernel_agent <- local({
     } else if (
       bound$kind %in% c(
         "cloneColumn", "conditionalColumn", "expression", "denseRank", "windowFunction", "markDuplicates", "combineColumns",
-        "formula", "textLength", "byExample", "extractRegexGroup", "dateDiff"
+        "formula", "textLength", "byExample", "extractRegexGroup", "dateDiff", "binColumn"
       ) ||
         (
           bound$kind %in% c(
@@ -9088,11 +9424,13 @@ openwrangler_r_kernel_agent <- local({
         )
         if (is_custom_code) response$effectiveView <- effective_view
         if (identical(applied$bound$kind, "fillMissingValues")) {
-          response$remainingMissingCells <- frame_contract$count_missing_at(
-            candidate$draft,
-            applied$bound$position,
-            applied$bound$oldName
-          )
+          response$remainingMissingCells <- max(vapply(applied$bound$targets, function(target) {
+            frame_contract$count_missing_at(
+              candidate$draft,
+              target$position,
+              target$oldName
+            )
+          }, integer(1L), USE.NAMES = FALSE))
         }
         if (identical(applied$bound$kind, "byExample")) {
           retained_step <- list(id = step$id, kind = step$kind, params = step$params)

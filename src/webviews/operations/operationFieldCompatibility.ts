@@ -71,6 +71,7 @@ export type TypeRestrictedOperationKind = Extract<
   | "dateAdd"
   | "convertTimezone"
   | "windowFunction"
+  | "binColumn"
   | "groupBy"
   | "byExample"
   | "sliceRows"

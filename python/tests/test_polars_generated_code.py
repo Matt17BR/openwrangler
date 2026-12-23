@@ -79,6 +79,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "joinTables": 338,
     "combineColumns": 9,
     "windowFunction": 157,
+    "binColumn": 123,
 }
 
 MULTI_STEP_LINE_LIMITS: dict[str, int] = {

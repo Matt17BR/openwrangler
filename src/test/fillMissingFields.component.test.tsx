@@ -28,6 +28,18 @@ const metadata: SessionMetadata = {
   ]
 };
 
+const fillTargetGroup = () => screen.getByRole("group", { name: "Columns" });
+const fillTargetCheckbox = (name: string) =>
+  within(fillTargetGroup()).getByRole("checkbox", { name }) as HTMLInputElement;
+const selectFillTargets = (...names: string[]) => {
+  let checked = within(fillTargetGroup()).queryAllByRole("checkbox", { checked: true }) as HTMLInputElement[];
+  while (checked.length > 0) {
+    fireEvent.click(checked[0]!);
+    checked = within(fillTargetGroup()).queryAllByRole("checkbox", { checked: true }) as HTMLInputElement[];
+  }
+  for (const name of names) fireEvent.click(fillTargetCheckbox(name));
+};
+
 describe("Fill Missing operation fields", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -44,7 +56,7 @@ describe("Fill Missing operation fields", () => {
     );
 
     expect(screen.getByLabelText("Method")).toHaveValue("median");
-    expect(screen.getByLabelText("Column")).toHaveValue("c:1");
+    expect(fillTargetCheckbox("sales")).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
 
     expect(onPreview).toHaveBeenCalledOnce();
@@ -60,15 +72,15 @@ describe("Fill Missing operation fields", () => {
       onPreview
     };
     const view = render(<OperationBuilder {...props} />);
-    const picker = screen.getByRole("combobox", { name: "Column" });
-    expect(picker).toHaveValue("c:1");
+    expect(fillTargetCheckbox("sales")).toBeChecked();
     expect(screen.getByLabelText("Method")).toHaveValue("median");
     view.rerender(<OperationBuilder {...props} metadata={{ ...metadata, schema: [metadata.schema[0]] }} />);
-    expect(picker).toHaveValue("");
-    expect(picker).toHaveDisplayValue("Selected column is no longer available");
+    expect(fillTargetCheckbox("city")).not.toBeChecked();
+    expect(screen.getByText(/Some selected columns are no longer available/u)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).not.toHaveBeenCalled();
-    fireEvent.change(picker, { target: { value: "c:0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear unavailable selections" }));
+    fireEvent.click(fillTargetCheckbox("city"));
     expect(screen.getByLabelText("Method")).toHaveValue("mostFrequent");
     fireEvent.change(screen.getByLabelText("Method"), { target: { value: "value" } });
     expect(screen.getByLabelText("Method")).toHaveValue("value");
@@ -78,7 +90,7 @@ describe("Fill Missing operation fields", () => {
       {
         id: expect.any(String),
         kind: "fillMissingValues",
-        params: { column: { id: "c:0", name: "city" }, replacement: { kind: "string", value: "Unknown" } }
+        params: { columns: [{ id: "c:0", name: "city" }], replacement: { kind: "string", value: "Unknown" } }
       },
       undefined
     );
@@ -106,8 +118,8 @@ describe("Fill Missing operation fields", () => {
       />
     );
 
-    const column = screen.getByLabelText("Column");
     const method = screen.getByLabelText("Method");
+    expect(fillTargetCheckbox("sales")).toBeChecked();
     expect(method).toHaveValue("median");
     expect(within(method).getByRole("option", { name: "Mean" })).toBeInTheDocument();
 
@@ -115,11 +127,11 @@ describe("Fill Missing operation fields", () => {
     expect(screen.getByText(/Uses the mean of all non-missing values/u)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview.mock.calls[0][0].params).toEqual({
-      column: { id: "c:1", name: "sales" },
+      columns: [{ id: "c:1", name: "sales" }],
       replacement: { kind: "mean" }
     });
 
-    fireEvent.change(column, { target: { value: "c:2" } });
+    selectFillTargets("units");
     expect(method).toHaveValue("median");
     expect(within(method).queryByRole("option", { name: "Mean" })).toBeNull();
   });
@@ -130,7 +142,7 @@ describe("Fill Missing operation fields", () => {
       id: "fill-sales",
       kind: "fillMissingValues",
       params: {
-        column: { id: "c:1", name: "sales" },
+        columns: [{ id: "c:1", name: "sales" }],
         replacement: { kind: "mean" }
       }
     };
@@ -144,7 +156,7 @@ describe("Fill Missing operation fields", () => {
       />
     );
 
-    expect(screen.getByLabelText("Column")).toHaveValue("c:1");
+    expect(fillTargetCheckbox("sales")).toBeChecked();
     expect(screen.getByLabelText("Method")).toHaveValue("mean");
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledWith(initialStep, initialStep.id);
@@ -203,7 +215,7 @@ describe("Fill Missing operation fields", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview.mock.calls[0][0].params).toEqual({
-      column: { id: "c:0", name: "amount" },
+      columns: [{ id: "c:0", name: "amount" }],
       replacement: {
         kind: "linearInterpolation",
         coordinate: { id: "c:2", name: "sequence" },
@@ -221,7 +233,7 @@ describe("Fill Missing operation fields", () => {
       id: "interpolate-amount",
       kind: "fillMissingValues",
       params: {
-        column: { id: "c:0", name: "amount" },
+        columns: [{ id: "c:0", name: "amount" }],
         replacement: {
           kind: "linearInterpolation",
           coordinate: { id: "c:1", name: "event_time" },
@@ -315,7 +327,7 @@ describe("Fill Missing operation fields", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview.mock.calls[0][0].params).toEqual({
-      column: { id: "c:0", name: "amount" },
+      columns: [{ id: "c:0", name: "amount" }],
       replacement: {
         kind: "groupedStatistic",
         statistic: "mean",
@@ -356,8 +368,8 @@ describe("Fill Missing operation fields", () => {
       />
     );
 
-    const column = screen.getByLabelText("Column");
     const method = screen.getByLabelText("Method");
+    expect(fillTargetCheckbox("units")).toBeChecked();
     expect(method).toHaveAccessibleDescription("Available methods are based on the selected integer column.");
     expect(Array.from(method.querySelectorAll("optgroup"), (group) => group.label)).toEqual([
       "Column statistics",
@@ -369,16 +381,16 @@ describe("Fill Missing operation fields", () => {
     expect(screen.getByText(/Preview fails if a group median cannot fit the column type/u)).toBeInTheDocument();
     expect(within(method).queryByRole("option", { name: "Mean within groups" })).toBeNull();
 
-    fireEvent.change(column, { target: { value: "c:1" } });
+    selectFillTargets("ratio");
     expect(method).toHaveAccessibleDescription("Available methods are based on the selected number column.");
     expect(within(method).getByRole("option", { name: "Mean within groups" })).toBeInTheDocument();
-    fireEvent.change(column, { target: { value: "c:2" } });
+    selectFillTargets("label");
     expect(method).toHaveAccessibleDescription("Available methods are based on the selected category column.");
     expect(within(method).getByRole("option", { name: "Most common value within groups" })).toBeInTheDocument();
     expect(within(method).queryByRole("option", { name: "Median within groups" })).toBeNull();
     fireEvent.change(method, { target: { value: "groupedMostFrequent" } });
     expect(screen.getByText(/no non-missing value or a tie stays missing/u)).toBeInTheDocument();
-    fireEvent.change(column, { target: { value: "c:3" } });
+    selectFillTargets("active");
     expect(within(method).getByRole("option", { name: "Most common value within groups" })).toBeInTheDocument();
   });
 
@@ -394,9 +406,11 @@ describe("Fill Missing operation fields", () => {
     };
     const view = render(<OperationBuilder {...props} />);
     fireEvent.change(screen.getByLabelText("Method"), { target: { value: "groupedMean" } });
-    expect(screen.getByRole("checkbox", { name: "city" })).toBeChecked();
+    let groupBy = screen.getByRole("group", { name: "Group by" });
+    expect(within(groupBy).getByRole("checkbox", { name: "city" })).toBeChecked();
     view.rerender(<OperationBuilder {...props} metadata={{ ...metadata, schema: [metadata.schema[1], region] }} />);
-    fireEvent.click(screen.getByRole("checkbox", { name: "region" }));
+    groupBy = screen.getByRole("group", { name: "Group by" });
+    fireEvent.click(within(groupBy).getByRole("checkbox", { name: "region" }));
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("no longer available");
@@ -406,7 +420,7 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         params: {
-          column: { id: "c:1", name: "sales" },
+          columns: [{ id: "c:1", name: "sales" }],
           replacement: { kind: "groupedStatistic", statistic: "mean", keys: [{ id: "c:2", name: "region" }] }
         }
       }),
@@ -424,7 +438,7 @@ describe("Fill Missing operation fields", () => {
       id: "fill-amount-by-group",
       kind: "fillMissingValues",
       params: {
-        column: { id: "c:0", name: "amount" },
+        columns: [{ id: "c:0", name: "amount" }],
         replacement: {
           kind: "groupedStatistic",
           statistic: "median",
@@ -460,7 +474,7 @@ describe("Fill Missing operation fields", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledWith(initialStep, initialStep.id);
 
-    fireEvent.change(screen.getByLabelText("Column"), { target: { value: "c:2" } });
+    selectFillTargets("segment");
     fireEvent.change(screen.getByLabelText("Method"), { target: { value: "groupedMostFrequent" } });
     groupBy = screen.getByRole("group", { name: "Group by" });
     expect(within(groupBy).queryByRole("checkbox", { name: "segment" })).toBeNull();
@@ -480,7 +494,7 @@ describe("Fill Missing operation fields", () => {
       />
     );
 
-    fireEvent.change(screen.getByLabelText("Column"), { target: { value: "c:0" } });
+    selectFillTargets("city");
     expect(screen.getByLabelText("Method")).toHaveAccessibleName("Method");
     expect(screen.getByLabelText("Method")).toHaveValue("mostFrequent");
     expect(screen.getByRole("option", { name: "Most common value" })).toBeInTheDocument();
@@ -489,7 +503,7 @@ describe("Fill Missing operation fields", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview.mock.calls[0][0].params).toEqual({
-      column: { id: "c:0", name: "city" },
+      columns: [{ id: "c:0", name: "city" }],
       replacement: { kind: "mostFrequent" }
     });
   });
@@ -500,7 +514,7 @@ describe("Fill Missing operation fields", () => {
       id: "fill-city",
       kind: "fillMissingValues",
       params: {
-        column: { id: "c:0", name: "city" },
+        columns: [{ id: "c:0", name: "city" }],
         replacement: { kind: "mostFrequent" }
       }
     };
@@ -514,7 +528,7 @@ describe("Fill Missing operation fields", () => {
       />
     );
 
-    expect(screen.getByLabelText("Column")).toHaveValue("c:0");
+    expect(fillTargetCheckbox("city")).toBeChecked();
     expect(screen.getByLabelText("Method")).toHaveValue("mostFrequent");
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledWith(initialStep, initialStep.id);
@@ -573,7 +587,7 @@ describe("Fill Missing operation fields", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview.mock.calls[0][0].params).toEqual({
-      column: { id: "c:0", name: "amount" },
+      columns: [{ id: "c:0", name: "amount" }],
       replacement: {
         kind: "directional",
         direction: "forward",
@@ -627,7 +641,7 @@ describe("Fill Missing operation fields", () => {
       id: "fill-amount",
       kind: "fillMissingValues",
       params: {
-        column: { id: "c:0", name: "amount" },
+        columns: [{ id: "c:0", name: "amount" }],
         replacement: {
           kind: "directional",
           direction: "backward",
@@ -714,7 +728,7 @@ describe("Fill Missing operation fields", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
 
     expect(onPreview.mock.calls[0][0].params).toEqual({
-      column: { id: "c:0", name: "value" },
+      columns: [{ id: "c:0", name: "value" }],
       replacement: {
         kind: "fallbackColumns",
         columns: [
@@ -737,7 +751,7 @@ describe("Fill Missing operation fields", () => {
       id: "fill-value",
       kind: "fillMissingValues",
       params: {
-        column: { id: "c:0", name: "value" },
+        columns: [{ id: "c:0", name: "value" }],
         replacement: {
           kind: "fallbackColumns",
           columns: [
@@ -771,7 +785,7 @@ describe("Fill Missing operation fields", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledWith(initialStep, initialStep.id);
 
-    fireEvent.change(screen.getByLabelText("Column"), { target: { value: "c:3" } });
+    selectFillTargets("amount");
     expect(screen.getByLabelText("Method")).toHaveValue("fallbackColumns");
     expect(screen.getByLabelText("Fallback 1")).toHaveValue("c:4");
     expect(screen.queryByLabelText("Fallback 2")).toBeNull();
@@ -802,20 +816,20 @@ describe("Fill Missing operation fields", () => {
       />
     );
 
-    const column = screen.getByLabelText("Column");
+    const targets = fillTargetGroup();
     const method = screen.getByLabelText("Method");
-    expect(column.compareDocumentPosition(method) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(column).toHaveValue("c:0");
+    expect(targets.compareDocumentPosition(method) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fillTargetCheckbox("active")).toBeChecked();
     expect(method).toHaveValue("mostFrequent");
     expect(
-      within(column)
-        .getAllByRole("option")
-        .map((option) => option.textContent)
+      within(targets)
+        .getAllByRole("checkbox")
+        .map((checkbox) => checkbox.closest("label")?.querySelector("span")?.textContent)
     ).toEqual(["active", "joined", "mystery", "payload", "elapsed"]);
 
     fireEvent.change(method, { target: { value: "value" } });
-    expect(column).toHaveValue("c:0");
-    fireEvent.change(column, { target: { value: "c:1" } });
+    expect(fillTargetCheckbox("active")).toBeChecked();
+    selectFillTargets("joined");
     expect(method).toHaveValue("value");
     expect(
       within(method)
@@ -823,13 +837,13 @@ describe("Fill Missing operation fields", () => {
         .map((option) => option.textContent)
     ).toEqual(["Previous value", "Next value", "Specific value"]);
 
-    fireEvent.change(column, { target: { value: "c:2" } });
+    selectFillTargets("mystery");
     expect(screen.getByLabelText("Value type")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-    expect(onPreview.mock.calls[0][0].params.column).toEqual({ id: "c:2", name: "mystery" });
+    expect(onPreview.mock.calls[0][0].params.columns[0]).toEqual({ id: "c:2", name: "mystery" });
 
-    for (const id of ["c:3", "c:5"]) {
-      fireEvent.change(column, { target: { value: id } });
+    for (const name of ["payload", "elapsed"]) {
+      selectFillTargets(name);
       expect(method).toHaveValue("directionalForward");
       expect(
         within(method)
@@ -845,7 +859,7 @@ describe("Fill Missing operation fields", () => {
       id: "fill-city",
       kind: "fillMissingValues",
       params: {
-        column: { id: "c:0", name: "city" },
+        columns: [{ id: "c:0", name: "city" }],
         replacement: { kind: "string", value: "" }
       }
     };
@@ -860,7 +874,7 @@ describe("Fill Missing operation fields", () => {
     );
 
     expect(screen.getByLabelText("Method")).toHaveValue("value");
-    expect(screen.getByLabelText("Column")).toHaveValue("c:0");
+    expect(fillTargetCheckbox("city")).toBeChecked();
     expect(screen.getByLabelText("Replacement value")).toHaveValue("");
     expect(screen.getByText(/specific value may convert the column to text/u)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
@@ -874,7 +888,7 @@ describe("Fill Missing operation fields", () => {
       id: "fill-city",
       kind: "fillMissingValues",
       params: {
-        column: { id: "c:0", name: "city" },
+        columns: [{ id: "c:0", name: "city" }],
         replacement: { kind: "string", value: "missing" }
       }
     };
@@ -916,6 +930,46 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledOnce();
   });
 
+  it("fills multiple compatible target columns in one step", () => {
+    const onPreview = vi.fn();
+    const numericMetadata: SessionMetadata = {
+      ...metadata,
+      shape: { rows: 2, columns: 3 },
+      filteredShape: { rows: 2, columns: 3 },
+      schema: [
+        ...metadata.schema,
+        { id: "c:2", name: "margin", position: 2, rawType: "Float64", type: "float", nullable: true }
+      ]
+    };
+    render(
+      <OperationBuilder
+        metadata={numericMetadata}
+        filterModel={{ filters: [], sort: [] }}
+        initialKind="fillMissingValues"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    fireEvent.click(fillTargetCheckbox("margin"));
+    expect(screen.getByLabelText("Method")).toHaveValue("median");
+    fireEvent.change(screen.getByLabelText("Method"), { target: { value: "mean" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledWith(
+      {
+        id: expect.any(String),
+        kind: "fillMissingValues",
+        params: {
+          columns: [
+            { id: "c:1", name: "sales" },
+            { id: "c:2", name: "margin" }
+          ],
+          replacement: { kind: "mean" }
+        }
+      },
+      undefined
+    );
+  });
+
   it("normalizes common numeric fill values before preview", () => {
     const onPreview = vi.fn();
     render(
@@ -940,7 +994,7 @@ describe("Fill Missing operation fields", () => {
       expect(input).toHaveValue(normalized);
       fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
       expect(onPreview.mock.calls.at(-1)?.[0].params).toEqual({
-        column: { id: "c:1", name: "sales" },
+        columns: [{ id: "c:1", name: "sales" }],
         replacement: { kind: "float", value: normalized }
       });
     }

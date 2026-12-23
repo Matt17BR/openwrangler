@@ -11,6 +11,8 @@ interface NumericHistogramProps {
   valueMode?: ProfileValueMode;
   percentDenominator?: number;
   selectionDisabledReason?: string;
+  cutLines?: readonly number[];
+  ariaDescribedBy?: string;
   onSelectBin?(bin: NumericVisualization["bins"][number], index: number): void;
 }
 
@@ -34,6 +36,8 @@ function NumericHistogramComponent({
   valueMode = "count",
   percentDenominator,
   selectionDisabledReason,
+  cutLines = [],
+  ariaDescribedBy,
   onSelectBin
 }: NumericHistogramProps) {
   const view = useMemo(
@@ -56,7 +60,24 @@ function NumericHistogramComponent({
     rangeStart === undefined || rangeEnd === undefined
       ? "No finite values"
       : `${formatEdge(rangeStart)} to ${formatEdge(rangeEnd)}`;
-  const chartLabel = `numeric distribution with ${visualization.bins.length} bins; range ${rangeLabel}.`;
+  const clippedCutLines = useMemo(() => {
+    if (compact || rangeStart === undefined || rangeEnd === undefined || rangeEnd <= rangeStart) return [];
+    const seen = new Set<number>();
+    const markers: Array<{ key: string; value: number; x: number }> = [];
+    for (const value of cutLines) {
+      if (!Number.isFinite(value) || value < rangeStart || value > rangeEnd || seen.has(value)) continue;
+      seen.add(value);
+      markers.push({
+        key: `cut-${markers.length}`,
+        value,
+        x: ((value - rangeStart) / (rangeEnd - rangeStart)) * width
+      });
+    }
+    return markers;
+  }, [compact, cutLines, rangeEnd, rangeStart, width]);
+  const chartLabel = `numeric distribution with ${visualization.bins.length} bins; range ${rangeLabel}.${
+    clippedCutLines.length > 0 ? ` ${clippedCutLines.length} cut lines.` : ""
+  }`;
   const denominator = Math.max(
     0,
     percentDenominator ?? visualization.bins.reduce((total, bin) => total + bin.count, 0)
@@ -176,6 +197,7 @@ function NumericHistogramComponent({
           role={interactive ? undefined : "img"}
           aria-hidden={interactive ? "true" : undefined}
           aria-label={interactive ? undefined : chartLabel}
+          aria-describedby={interactive ? undefined : ariaDescribedBy}
           onPointerMove={
             interactive
               ? undefined
@@ -210,6 +232,18 @@ function NumericHistogramComponent({
             <line
               key={marker.key}
               className={`numericHistogramReferenceLine tone-${marker.tone}`}
+              x1={marker.x}
+              x2={marker.x}
+              y1={0}
+              y2={height}
+              aria-hidden="true"
+            />
+          ))}
+          {clippedCutLines.map((marker) => (
+            <line
+              key={marker.key}
+              className="numericHistogramCutLine"
+              data-cut-value={marker.value}
               x1={marker.x}
               x2={marker.x}
               y1={0}

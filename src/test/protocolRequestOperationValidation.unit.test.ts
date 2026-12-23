@@ -1256,6 +1256,111 @@ describe("protocol-v5 operation request validation", () => {
     ).toBe(false);
   });
 
+  it("admits exclusive legacy or multi-column bulk shapes and strict binning methods", () => {
+    const admission = (step: unknown) => {
+      const request = {
+        kind: "previewStep",
+        sessionId: "session",
+        revision: 0,
+        offset: 0,
+        limit: 1,
+        columnOffset: 0,
+        columnLimit: 1,
+        step
+      };
+      return [
+        isTransformStep(step),
+        isOpenWranglerRequest(request),
+        validateTransportSchema({
+          protocolVersion: 5,
+          requestId: "bulk",
+          priority: "interactive",
+          request
+        })
+      ];
+    };
+    const step = (kind: string, params: unknown) => ({ id: "bulk-step", kind, params });
+    const columns = [valueReference, otherReference];
+    for (const params of [{ column: valueReference }, { columns }, { columns: [valueReference] }]) {
+      expect(admission(step("stripText", params))).toEqual([true, true, true]);
+      expect(admission(step("roundNumber", { ...params, decimals: 2 }))).toEqual([true, true, true]);
+      expect(admission(step("castColumn", { ...params, dtype: "float" }))).toEqual([true, true, true]);
+      expect(admission(step("fillMissingValues", { ...params, replacement: { kind: "median" } }))).toEqual([
+        true,
+        true,
+        true
+      ]);
+    }
+    for (const kind of ["stripText", "capitalizeText", "lowerText", "upperText", "roundNumber"]) {
+      const base = kind === "roundNumber" ? { decimals: 1 } : {};
+      expect(admission(step(kind, { ...base, columns: [valueReference], newColumn: "out" }))).toEqual([
+        true,
+        true,
+        true
+      ]);
+      expect(admission(step(kind, { ...base, columns, newColumn: "out" }))).toEqual([false, false, false]);
+    }
+    for (const params of [
+      {},
+      { column: valueReference, columns },
+      { columns: [] },
+      { columns: [valueReference, valueReference] },
+      { columns: Array.from({ length: 65 }, (_, index) => ({ id: `column:${index}`, name: `c${index}` })) },
+      { column: { id: "", name: "value" } }
+    ]) {
+      expect(admission(step("castColumn", { ...params, dtype: "float" }))).toEqual([false, false, false]);
+      expect(admission(step("fillMissingValues", { ...params, replacement: { kind: "median" } }))).toEqual([
+        false,
+        false,
+        false
+      ]);
+    }
+    const bin = (params: unknown) => step("binColumn", params);
+    expect(admission(bin({ column: valueReference, method: "equalWidth", binCount: 4, newColumn: "bucket" }))).toEqual([
+      true,
+      true,
+      true
+    ]);
+    expect(
+      admission(bin({ column: valueReference, method: "quantile", quantile: "deciles", newColumn: "bucket" }))
+    ).toEqual([true, true, true]);
+    expect(
+      admission(bin({ column: valueReference, method: "custom", thresholds: [-2, 0.5, 4], newColumn: "bucket" }))
+    ).toEqual([true, true, true]);
+    for (const params of [
+      { column: valueReference, method: "equalWidth", newColumn: "bucket" },
+      { column: valueReference, method: "equalWidth", binCount: 1, newColumn: "bucket" },
+      { column: valueReference, method: "equalWidth", binCount: 65, newColumn: "bucket" },
+      { column: valueReference, method: "equalWidth", binCount: 2.5, newColumn: "bucket" },
+      { column: valueReference, method: "equalWidth", binCount: 2, quantile: "quartiles", newColumn: "bucket" },
+      { column: valueReference, method: "quantile", quantile: "terciles", newColumn: "bucket" },
+      { column: valueReference, method: "quantile", newColumn: "bucket" },
+      { column: valueReference, method: "custom", thresholds: [], newColumn: "bucket" },
+      { column: valueReference, method: "custom", thresholds: [1], binCount: 2, newColumn: "bucket" },
+      { column: valueReference, method: "unknown", newColumn: "bucket" },
+      { column: valueReference, method: "equalWidth", binCount: 2, newColumn: "" },
+      { columns, method: "equalWidth", binCount: 2, newColumn: "bucket" }
+    ]) {
+      expect(admission(bin(params)), JSON.stringify(params)).toEqual([false, false, false]);
+    }
+    for (const thresholds of [[1, 1], [2, 1], [Number.NaN]]) {
+      const params = { column: valueReference, method: "custom", thresholds, newColumn: "bucket" };
+      expect(isTransformStep(bin(params))).toBe(false);
+      expect(
+        isOpenWranglerRequest({
+          kind: "previewStep",
+          sessionId: "session",
+          revision: 0,
+          offset: 0,
+          limit: 1,
+          columnOffset: 0,
+          columnLimit: 1,
+          step: bin(params)
+        })
+      ).toBe(false);
+    }
+  });
+
   it("uses generated operation shapes to reject missing and unknown top-level parameters", () => {
     const steps = [
       { id: "rename", kind: "renameColumn", params: { column: valueReference, newName: "amount" } },

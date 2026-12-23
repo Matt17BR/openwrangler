@@ -2803,7 +2803,12 @@ async function previewApplyAndUndoGroupedRevenue(
   await dialog.waitFor({ state: "visible", timeout: 10_000 });
   await dialog.getByPlaceholder("Search operations").fill("fill missing");
   await dialog.getByRole("button", { name: /^Fill missing values/u }).click();
-  await dialog.getByLabel("Column", { exact: true }).selectOption(revenue.id);
+  const fillColumns = dialog.getByRole("group", { name: "Columns", exact: true });
+  const selectedFillColumns = fillColumns.getByRole("checkbox", { checked: true });
+  for (let index = (await selectedFillColumns.count()) - 1; index >= 0; index -= 1) {
+    await selectedFillColumns.nth(index).uncheck();
+  }
+  await fillColumns.getByRole("checkbox", { name: revenue.name, exact: true }).check();
   await dialog.getByLabel("Method", { exact: true }).selectOption("groupedMedian");
   const groupBy = dialog.getByRole("group", { name: "Group by", exact: true });
   const selectedKeys = groupBy.getByRole("checkbox", { checked: true });
@@ -2821,7 +2826,7 @@ async function previewApplyAndUndoGroupedRevenue(
       const draft = testing.activeSession()?.metadata.draftStep;
       return (
         draft?.kind === "fillMissingValues" &&
-        draft.params.column.id === revenue.id &&
+        draft.params.columns?.[0]?.id === revenue.id &&
         isDeepStrictEqual(draft.params.replacement, {
           kind: "groupedStatistic",
           statistic: "median",
@@ -2988,11 +2993,12 @@ async function previewUppercaseMarket(app: Locator, testing: TestApi, newColumn:
   await dialog.waitFor({ state: "visible", timeout: 10_000 });
   await dialog.getByPlaceholder("Search operations").fill("uppercase");
   await dialog.getByRole("button", { name: /^Uppercase/u }).click();
-  const textColumn = dialog.getByLabel("Text column", { exact: true });
-  await textColumn.waitFor({ state: "visible", timeout: 10_000 });
-  assert.match(
-    (await textColumn.locator("option:checked").innerText()).trim(),
-    /^market$/u,
+  const textColumns = dialog.getByRole("group", { name: "Text columns", exact: true });
+  const marketColumn = textColumns.getByRole("checkbox", { name: "market", exact: true });
+  await marketColumn.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await marketColumn.isChecked(),
+    true,
     "The Uppercase form should show the unique source name without positional noise."
   );
   await dialog.getByLabel("Output column (blank replaces in place)", { exact: true }).fill(newColumn);

@@ -86,7 +86,8 @@ STEP_TITLES <- c(
   combineColumns = "Combine columns",
   appendFile = "Append rows",
   joinTables = "Join tables",
-  windowFunction = "Window function"
+  windowFunction = "Window function",
+  binColumn = "Bin values"
 )
 
 assert_readable_r <- function(code, step_kinds, label, max_lines = NULL) {
@@ -305,7 +306,8 @@ ONE_STEP_LINE_LIMITS <- c(
   combineColumns = 192L,
   appendFile = 300L,
   joinTables = 470L,
-  windowFunction = 443L
+  windowFunction = 443L,
+  binColumn = 215L
 )
 
 MULTI_STEP_LINE_LIMITS <- c(

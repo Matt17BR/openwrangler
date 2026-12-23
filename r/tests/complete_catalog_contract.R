@@ -509,7 +509,8 @@ catalog_kinds <- c(
   "ceilNumber", "formatDatetime", "pivotLonger", "pivotWider", "lookupColumns", "groupBy", "byExample", "customCode",
   "sliceRows", "combineColumns", "appendFile", "joinTables",
   "extractDatetimePart", "truncateDatetime", "dateDiff", "dateAdd", "convertTimezone",
-  "windowFunction"
+  "windowFunction",
+  "binColumn"
 )
 
 catalog_cases <- list(
@@ -1161,6 +1162,26 @@ catalog_cases <- list(
           all(is.finite(actual)) && max(abs(actual - expected)) < 1e-12,
         "Window function changed partitioned rolling means or missing handling"
       )
+    }
+  ),
+  binColumn = list(
+    source = function() data.frame(
+      amount = c(1.5, 2.5, 3.5, NA_real_, 5.5, 10.5),
+      row.names = paste0("bin-row-", 1:6)
+    ),
+    step = function(frame, id) step_with(id, "binColumn", list(
+      column = column_reference(frame, "amount"),
+      method = "custom",
+      thresholds = I(list(2.5, 5.5)),
+      newColumn = "amount_bin"
+    )),
+    verify = function(output, input) {
+      assert_identical(
+        output$amount_bin,
+        c(1L, 1L, 2L, NA_integer_, 2L, 3L),
+        "Bin values changed custom threshold boundaries or missing handling"
+      )
+      assert_identical(output$amount, input$amount, "Bin values changed its input column")
     }
   )
 )
@@ -3778,6 +3799,66 @@ local({
     "clock lead changed exact timestamps"
   )
   assert_true(inherits(clock_output$precise_lag, "clock_time_point"), "clock lag lost its clock class")
+})
+
+# Multi-column bulk transformations and equal-width, quantile, and custom binning.
+local({
+  bulk_input <- data.frame(
+    low = c(1, 2, NA_real_, 4),
+    high = c(10, NA_real_, 30, 40),
+    first = c(" a ", "B ", NA_character_, "d"),
+    second = c(" X", "y ", "Z", NA_character_),
+    stringsAsFactors = FALSE,
+    row.names = paste0("bulk-row-", 1:4)
+  )
+  low <- column_reference(bulk_input, "low")
+  high <- column_reference(bulk_input, "high")
+  first <- column_reference(bulk_input, "first")
+  second <- column_reference(bulk_input, "second")
+  steps <- list(
+    step_with("bulk-bin-equal", "binColumn", list(
+      column = low, method = "equalWidth", binCount = 2L, newColumn = "low_equal"
+    )),
+    step_with("bulk-bin-quantile", "binColumn", list(
+      column = high, method = "quantile", quantile = "quartiles", newColumn = "high_quartile"
+    )),
+    step_with("bulk-bin-custom", "binColumn", list(
+      column = low, method = "custom", thresholds = I(list(1.5, 3)), newColumn = "low_custom"
+    )),
+    step_with("bulk-strip", "stripText", list(columns = I(list(first, second)))),
+    step_with("bulk-capitalize", "capitalizeText", list(columns = I(list(first, second)))),
+    step_with("bulk-single-upper", "upperText", list(
+      columns = I(list(first)), newColumn = "first_upper"
+    )),
+    step_with("bulk-fill", "fillMissingValues", list(
+      columns = I(list(low, high)),
+      replacement = list(kind = "float", value = "0")
+    )),
+    step_with("bulk-round", "roundNumber", list(
+      columns = I(list(low, high)), decimals = 0L
+    )),
+    step_with("bulk-cast", "castColumn", list(
+      columns = I(list(low, high)), dtype = "integer"
+    ))
+  )
+  index <- 0L
+  for (library in c("base", "dplyr", "data.table", "collapse")) {
+    index <- index + 1L
+    label <- paste("bulk transformations", library)
+    output <- run_metadata_plan(bulk_input, steps, label, 8200L + index, library = library)
+    assert_identical(unname(output$low_equal), c(1L, 1L, NA_integer_, 2L), paste(label, "equal-width bins"))
+    assert_identical(unname(output$high_quartile), c(1L, NA_integer_, 2L, 4L), paste(label, "quantile bins"))
+    assert_identical(unname(output$low_custom), c(1L, 2L, NA_integer_, 3L), paste(label, "custom bins"))
+    assert_identical(output$first, c("A", "B", NA_character_, "D"), paste(label, "first text column"))
+    assert_identical(output$second, c("X", "Y", "Z", NA_character_), paste(label, "second text column"))
+    assert_identical(output$first_upper, c("A", "B", NA_character_, "D"), paste(label, "single-column output"))
+    assert_identical(unname(output$low), c(1L, 2L, 0L, 4L), paste(label, "first numeric column"))
+    assert_identical(unname(output$high), c(10L, 0L, 30L, 40L), paste(label, "second numeric column"))
+    assert_identical(
+      unname(output$low), as.integer(c(1, 2, 0, 4)),
+      paste(label, "did not convert the rounded fill values to integer")
+    )
+  }
 })
 
 agent$dispose()

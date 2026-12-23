@@ -83,7 +83,8 @@ const THEME_PALETTES = {
 
 function buildFixture(scenario) {
   const wide = scenario === "wide";
-  const columnCount = wide ? 36 : 4;
+  const nested = scenario === "nested";
+  const columnCount = wide ? 36 : nested ? 6 : 4;
   const rowCount = wide ? 40 : 6;
   const schema = wide
     ? Array.from({ length: columnCount }, (_, index) => ({
@@ -98,7 +99,27 @@ function buildFixture(scenario) {
         { id: "c:0", name: "city", position: 0, rawType: "String", type: "string", nullable: false },
         { id: "c:1", name: "sales", position: 1, rawType: "Float64", type: "float", nullable: true },
         { id: "c:2", name: "region", position: 2, rawType: "String", type: "string", nullable: false },
-        { id: "c:3", name: "active", position: 3, rawType: "Boolean", type: "boolean", nullable: false }
+        { id: "c:3", name: "active", position: 3, rawType: "Boolean", type: "boolean", nullable: false },
+        ...(nested
+          ? [
+              {
+                id: "c:4",
+                name: "profile",
+                position: 4,
+                rawType: "Struct",
+                type: "struct",
+                nullable: true
+              },
+              {
+                id: "c:5",
+                name: "tags",
+                position: 5,
+                rawType: "List(String)",
+                type: "list",
+                nullable: true
+              }
+            ]
+          : [])
       ];
 
   const cities = ["Milan", "Berlin", "Paris", "Tokyo", "Madrid", "Oslo"];
@@ -118,6 +139,21 @@ function buildFixture(scenario) {
       if (!wide && colIndex === 3) {
         const value = rowIndex % 2 === 0;
         return { kind: "boolean", raw: value, display: String(value), isNull: false, isNaN: false };
+      }
+      if (nested && colIndex === 4) {
+        const raw = {
+          city: cities[rowIndex % cities.length],
+          metadata: {
+            region: regions[rowIndex % regions.length],
+            score: Number(((rowIndex + 1) * 12.5).toFixed(1))
+          },
+          active: rowIndex % 2 === 0
+        };
+        return { kind: "struct", raw, display: "{3 fields}", isNull: false, isNaN: false };
+      }
+      if (nested && colIndex === 5) {
+        const raw = [cities[rowIndex % cities.length], `tier-${rowIndex + 1}`];
+        return { kind: "list", raw, display: "2 items", isNull: false, isNaN: false };
       }
       if (rowIndex === 2 && colIndex === 1) {
         return { kind: "null", raw: null, display: "", isNull: true, isNaN: false };
@@ -157,11 +193,13 @@ function buildFixture(scenario) {
                   { value: "true", count: Math.ceil(rowCount / 2) },
                   { value: "false", count: Math.floor(rowCount / 2) }
                 ]
-              : [
-                  { value: "Milan", count: 2 },
-                  { value: "Berlin", count: 2 },
-                  { value: "Paris", count: 1 }
-                ]
+              : column.type === "string"
+                ? [
+                    { value: "Milan", count: 2 },
+                    { value: "Berlin", count: 2 },
+                    { value: "Paris", count: 1 }
+                  ]
+                : []
         }
   );
 
@@ -178,7 +216,8 @@ function buildFixture(scenario) {
       cancel: true,
       exportCsv: true,
       exportParquet: true,
-      notebookInsert: false
+      notebookInsert: false,
+      ...(nested ? { supportedOperations: ["extractStructFields", "explodeList"] } : {})
     },
     shape: { rows: rowCount, columns: columnCount },
     filteredShape: { rows: rowCount, columns: columnCount },
@@ -341,6 +380,25 @@ function renderHarnessHtml(themeName, scenario) {
           "    return df"
         ].join(newline);
       }
+      if (step.kind === "extractStructFields") {
+        const fields = step.params.fields.map((field) => JSON.stringify(field.field)).join(", ");
+        return [
+          "def clean_data(df):",
+          "    # Extract Struct Fields",
+          "    df = df.with_columns([" + fields + "])",
+          "",
+          "    return df"
+        ].join(newline);
+      }
+      if (step.kind === "explodeList") {
+        return [
+          "def clean_data(df):",
+          "    # Explode List",
+          "    df = df.explode(" + JSON.stringify(step.params.column.name) + ")",
+          "",
+          "    return df"
+        ].join(newline);
+      }
       if (step.kind === "selectColumns") {
         const names = step.params.columns.map((column) => JSON.stringify(column.name)).join(", ");
         return [
@@ -460,7 +518,9 @@ function renderHarnessHtml(themeName, scenario) {
             req.step.kind === "sortRows" ||
             req.step.kind === "selectColumns" ||
             req.step.kind === "formula" ||
-            req.step.kind === "expression")
+            req.step.kind === "expression" ||
+            req.step.kind === "extractStructFields" ||
+            req.step.kind === "explodeList")
         ) {
           pendingPromotionStep = req.step;
           pendingPromotionCode = generatedPromotionCode(req.step);
@@ -678,6 +738,62 @@ try {
     assert.equal(await rule.locator("code").textContent(), "city");
     assert.equal((await rule.textContent()).includes(String.fromCharCode(96)), false);
     await page.close();
+  }
+
+  // 1c. Nested struct/list explorer tree keyboard, accessibility, and operation intents
+  {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => {
+      throw new Error(`Uncaught page error in nested explorer: ${error.message}`);
+    });
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.goto(`${baseUrl}/harness?theme=dark&scenario=nested`, { waitUntil: "networkidle" });
+    await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+
+    const structTrigger = page.getByRole("button", { name: "Explore struct fields in profile at row 1" });
+    await structTrigger.click();
+    const structDrawer = page.getByRole("dialog", { name: "Explore struct fields in profile" });
+    await structDrawer.waitFor();
+    const structTree = structDrawer.getByRole("tree", { name: "profile nested values" });
+    await structTree.waitFor();
+    assert.equal(await structTree.locator('[role="treeitem"]').count(), 5);
+    await runAxeAudit(page, "nested struct explorer open (dark, 1280x760)");
+
+    const cityField = structTree.getByRole("treeitem", { name: 'city "Milan" Extract field' });
+    await cityField.focus();
+    await page.keyboard.press("ArrowDown");
+    assert.equal(
+      await structTree
+        .getByRole("treeitem", { name: /^metadata / })
+        .evaluate((element) => element === document.activeElement),
+      true
+    );
+    await page.keyboard.press("Home");
+    assert.equal(await cityField.evaluate((element) => element === document.activeElement), true);
+    await page.keyboard.press("Enter");
+    const extractDialog = page.getByRole("dialog", { name: "Add cleaning step" });
+    await extractDialog.waitFor();
+    assert.equal(await extractDialog.getByRole("heading", { name: "Extract Struct Fields" }).isVisible(), true);
+    await extractDialog.getByRole("button", { name: "Close operation picker" }).click();
+    await extractDialog.waitFor({ state: "detached" });
+
+    const listTrigger = page.getByRole("button", { name: "Explore list items in tags at row 1" });
+    await listTrigger.click();
+    const listDrawer = page.getByRole("dialog", { name: "Explore list items in tags" });
+    await listDrawer.waitFor();
+    const listTree = listDrawer.getByRole("tree", { name: "tags nested values" });
+    const firstItem = listTree.getByRole("treeitem", { name: '[0] "Milan" Explode list' });
+    await firstItem.focus();
+    await page.keyboard.press("Space");
+    const explodeDialog = page.getByRole("dialog", { name: "Add cleaning step" });
+    await explodeDialog.waitFor();
+    assert.equal(await explodeDialog.getByRole("heading", { name: "Explode List" }).isVisible(), true);
+    await runAxeAudit(page, "nested explorer explode intent dialog (dark, 1280x760)");
+    await explodeDialog.getByRole("button", { name: "Close operation picker" }).click();
+    await explodeDialog.waitFor({ state: "detached" });
+    await page.close();
+    console.log("PASS browser nested explorer: keyboard tree, accessibility, and struct/list intents");
   }
 
   // 2. Interactive filter panel, find bar, keyboard navigation, and clipboard copy

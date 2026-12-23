@@ -40,6 +40,7 @@ export function emptyRViewQuery(): RKernelViewQuery {
 }
 
 export function gridPageFromRContract(contract: RFramePageContract): GridPage {
+  const schemaById = new Map(contract.schema.map((column) => [column.id, column]));
   return {
     offset: contract.page.offset,
     limit: contract.page.limit,
@@ -49,7 +50,9 @@ export function gridPageFromRContract(contract: RFramePageContract): GridPage {
       id: row.id,
       rowNumber: row.rowNumber,
       ...(row.rowLabel === undefined ? {} : { rowLabel: row.rowLabel }),
-      values: row.values.map(cellValueFromR)
+      values: row.values.map((cell, index) =>
+        cellValueFromR(cell, schemaById.get(contract.page.columnIds[index] ?? ""))
+      )
     }))
   };
 }
@@ -91,10 +94,25 @@ export function copyRSchema(schema: readonly ColumnSchema[]): ColumnSchema[] {
   return schema.map((column) => ({ ...column }));
 }
 
-export function cellValueFromR(cell: RFrameCell): CellValue {
+export function cellValueFromR(cell: RFrameCell, column?: RFramePageContract["schema"][number]): CellValue {
   if (cell.kind === "list" || cell.kind === "struct") {
     const { names, ...value } = cell;
-    return { ...value, raw: names === undefined ? cell.raw : { names, values: cell.raw } };
+    const converted = cell.raw.map(rScalarCellRaw);
+    if (cell.kind === "struct") {
+      const fields = column?.semantics.kind === "struct" ? column.semantics.fields.map((field) => field.name) : names;
+      const raw: Record<string, unknown> = {};
+      converted.forEach((entry, index) => {
+        const fieldName = fields?.[index];
+        Object.defineProperty(raw, fieldName ?? String(index), {
+          value: entry,
+          enumerable: true,
+          configurable: true,
+          writable: true
+        });
+      });
+      return { ...value, raw };
+    }
+    return { ...value, raw: names === undefined ? converted : { names, values: converted } };
   }
   if (cell.kind === "number") {
     const raw = Number(cell.raw);
@@ -102,4 +120,20 @@ export function cellValueFromR(cell: RFrameCell): CellValue {
     return { ...cell, raw };
   }
   return { ...cell };
+}
+
+function rScalarCellRaw(cell: RFrameCell): unknown {
+  if (cell.isNull) return null;
+  if (cell.isNaN) return "NaN";
+  if (cell.kind === "infinity") return cell.sign === -1 ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+  if (cell.kind === "boolean") return cell.raw;
+  if (cell.kind === "number") {
+    const number = Number(cell.raw);
+    return Number.isFinite(number) ? number : cell.raw;
+  }
+  if (cell.kind === "integer") {
+    const number = Number(cell.raw);
+    return Number.isSafeInteger(number) ? number : cell.raw;
+  }
+  return cell.raw;
 }

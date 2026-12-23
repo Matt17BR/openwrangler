@@ -11,12 +11,13 @@ import { createPredicate } from "../../shared/filterModel";
 import { isExtractStructFieldMappings } from "../../shared/extractStructFields";
 import { LOOKUP_KEY_TYPES } from "../../shared/lookupColumns";
 import { CONVERT_TYPE_LABELS, CONVERT_TYPE_SOURCES } from "../../shared/convertType";
+import { operationColumnReferences } from "../../shared/operationColumnParams";
 import {
   directionalOrderColumnsForTarget,
   explicitFillValueKind,
   fallbackColumnsForTarget,
   fillModeForReplacement,
-  fillModesForColumn,
+  fillModesForTargets,
   fillTargetColumns,
   fillValueKindForColumn,
   groupedKeyColumnsForTarget,
@@ -57,29 +58,42 @@ function fillCompatibilityError(
   inputSchema: readonly ColumnSchema[],
   columnsById: ReadonlyMap<string, ColumnSchema>
 ): string | undefined {
-  const target = columnsById.get(step.params.column.id);
-  if (!target) return "The saved fill target is absent from the recorded input schema.";
-  if (!fillTargetColumns(inputSchema).some((column) => column.id === target.id)) {
-    return `The saved fill target uses a recorded ${target.type} column that does not support filling.`;
+  const references = operationColumnReferences(step.params);
+  const targets: ColumnSchema[] = [];
+  for (const reference of references) {
+    const target = columnsById.get(reference.id);
+    if (!target) return "The saved fill target is absent from the recorded input schema.";
+    if (!fillTargetColumns(inputSchema).some((column) => column.id === target.id)) {
+      return `The saved fill target uses a recorded ${target.type} column that does not support filling.`;
+    }
+    targets.push(target);
   }
+  const target = targets[0];
+  if (!target) return "The saved fill target is absent from the recorded input schema.";
+  const targetIds = new Set(targets.map((column) => column.id));
 
   const replacement = step.params.replacement;
-  if (replacement.kind === "linearInterpolation" && target.type !== "float") {
+  if (replacement.kind === "linearInterpolation" && targets.some((column) => column.type !== "float")) {
     return "The saved interpolation target is not a floating-point column.";
   }
   const mode = fillModeForReplacement(replacement);
-  if (!mode || !fillModesForColumn(target, inputSchema).includes(mode)) {
+  if (!mode || !fillModesForTargets(targets, inputSchema).includes(mode)) {
     return `The saved ${replacement.kind} fill method is not compatible with the recorded ${target.type} target.`;
   }
   if (replacement.kind === "fallbackColumns") {
-    const compatibleIds = new Set(fallbackColumnsForTarget(target, inputSchema).map((column) => column.id));
+    if (targets.some((column) => column.type !== target.type)) {
+      return "The saved fallback columns require targets with one matching type.";
+    }
+    const compatibleIds = new Set(fallbackColumnsForTarget(target, inputSchema, targetIds).map((column) => column.id));
     const incompatible = replacement.columns.find((reference) => !compatibleIds.has(reference.id));
     if (incompatible) {
       return `The saved fallback column “${incompatible.name}” is not compatible with the recorded ${target.type} target.`;
     }
   }
   if (replacement.kind === "directional") {
-    const compatibleIds = new Set(directionalOrderColumnsForTarget(target, inputSchema).map((column) => column.id));
+    const compatibleIds = new Set(
+      directionalOrderColumnsForTarget(target, inputSchema, targetIds).map((column) => column.id)
+    );
     const incompatible = replacement.orderBy.find((rule) => !compatibleIds.has(rule.column.id));
     if (incompatible) {
       return `The saved calculation-order column “${incompatible.column.name}” cannot be ordered safely.`;
@@ -87,14 +101,16 @@ function fillCompatibilityError(
   }
   if (replacement.kind === "linearInterpolation") {
     const compatibleIds = new Set(
-      interpolationCoordinateColumnsForTarget(target, inputSchema).map((column) => column.id)
+      interpolationCoordinateColumnsForTarget(target, inputSchema, targetIds).map((column) => column.id)
     );
     if (!compatibleIds.has(replacement.coordinate.id)) {
       return "The saved interpolation coordinate cannot be used safely.";
     }
   }
   if (replacement.kind === "groupedStatistic") {
-    const compatibleIds = new Set(groupedKeyColumnsForTarget(target, inputSchema).map((column) => column.id));
+    const compatibleIds = new Set(
+      groupedKeyColumnsForTarget(target, inputSchema, targetIds).map((column) => column.id)
+    );
     const incompatible = replacement.keys.find((reference) => !compatibleIds.has(reference.id));
     if (incompatible) {
       return `The saved group key “${incompatible.name}” cannot be used for grouped filling.`;
@@ -102,7 +118,10 @@ function fillCompatibilityError(
   }
 
   const explicitKind = explicitFillValueKind(replacement);
-  if (explicitKind && target.type !== "unknown" && explicitKind !== fillValueKindForColumn(target.type)) {
+  if (
+    explicitKind &&
+    targets.some((column) => column.type !== "unknown" && explicitKind !== fillValueKindForColumn(column.type))
+  ) {
     return `The saved ${explicitKind} replacement value is not compatible with the recorded ${target.type} target.`;
   }
   return undefined;
@@ -181,22 +200,32 @@ function savedOperationTypeError(
     case "textLength":
     case "multiLabelBinarize":
     case "findReplace":
-    case "stripText":
     case "splitText":
     case "splitTextColumns":
     case "extractRegexGroup":
-    case "capitalizeText":
-    case "lowerText":
-    case "upperText":
       return incompatibleReferenceType(
         [{ label: "input column", reference: step.params.column }],
         columnsById,
         operationColumnTypes(step.kind),
         "this text operation requires a string column"
       );
+    case "stripText":
+    case "capitalizeText":
+    case "lowerText":
+    case "upperText": {
+      const references = operationColumnReferences(step.params);
+      return incompatibleReferenceType(
+        references.map((reference, index) => ({
+          label: references.length === 1 ? "input column" : `input column ${index + 1}`,
+          reference
+        })),
+        columnsById,
+        operationColumnTypes(step.kind),
+        "this text operation requires a string column"
+      );
+    }
     case "denseRank":
     case "minMaxScale":
-    case "roundNumber":
     case "floorNumber":
     case "ceilNumber":
       return incompatibleReferenceType(
@@ -204,6 +233,25 @@ function savedOperationTypeError(
         columnsById,
         operationColumnTypes(step.kind),
         "this numeric operation requires an integer, float, or decimal column"
+      );
+    case "roundNumber": {
+      const references = operationColumnReferences(step.params);
+      return incompatibleReferenceType(
+        references.map((reference, index) => ({
+          label: references.length === 1 ? "input column" : `input column ${index + 1}`,
+          reference
+        })),
+        columnsById,
+        operationColumnTypes(step.kind),
+        "this numeric operation requires an integer, float, or decimal column"
+      );
+    }
+    case "binColumn":
+      return incompatibleReferenceType(
+        [{ label: "input column", reference: step.params.column }],
+        columnsById,
+        operationColumnTypes(step.kind),
+        "binning requires an integer, float, or decimal column"
       );
     case "formatDatetime":
       return incompatibleReferenceType(
@@ -355,10 +403,15 @@ function savedOperationTypeError(
       );
     case "fillMissingValues":
       return fillCompatibilityError(step, inputSchema, columnsById);
-    case "castColumn":
+    case "castColumn": {
+      const references = operationColumnReferences(step.params);
+      const labels = references.map((reference, index) => ({
+        label: references.length === 1 ? "converted column" : `converted column ${index + 1}`,
+        reference
+      }));
       return (
         incompatibleReferenceType(
-          [{ label: "converted column", reference: step.params.column }],
+          labels,
           columnsById,
           CONVERT_TYPE_SOURCES.get(step.params.dtype) ?? new Set(),
           `Convert type cannot turn it into ${CONVERT_TYPE_LABELS.get(step.params.dtype) ?? step.params.dtype}`
@@ -366,12 +419,16 @@ function savedOperationTypeError(
         (step.params.inputFormat === undefined
           ? undefined
           : incompatibleReferenceType(
-              [{ label: "input date column", reference: step.params.column }],
+              labels.map(({ reference }, index) => ({
+                label: references.length === 1 ? "input date column" : `input date column ${index + 1}`,
+                reference
+              })),
               columnsById,
               textColumnTypes,
               "an input date format requires a Text column"
             ))
       );
+    }
     case "sliceRows":
       return step.params.stratifyColumn
         ? incompatibleReferenceType(

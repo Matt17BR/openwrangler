@@ -114,7 +114,8 @@ export type TransformStep =
   | DateDiffTransformStep
   | DateAddTransformStep
   | ConvertTimezoneTransformStep
-  | WindowFunctionTransformStep;
+  | WindowFunctionTransformStep
+  | BinColumnTransformStep;
 export type SortRowsTransformStep = TransformStepTemplate & {
   kind: "sortRows";
   params: SortRowsParams;
@@ -170,7 +171,8 @@ export type OperationKind =
   | "dateDiff"
   | "dateAdd"
   | "convertTimezone"
-  | "windowFunction";
+  | "windowFunction"
+  | "binColumn";
 export type FilterRowsTransformStep = TransformStepTemplate & {
   kind: "filterRows";
   params: FilterRowsParams;
@@ -186,6 +188,16 @@ export type FillMissingValuesTransformStep = TransformStepTemplate & {
   params: FillMissingParams;
   [k: string]: unknown;
 };
+export type FillMissingParams = {
+  column?: ColumnReference1;
+  columns?: BulkColumnReferenceArray;
+  replacement: FillMissingReplacement;
+} & FillMissingParams1;
+/**
+ * @minItems 1
+ * @maxItems 64
+ */
+export type BulkColumnReferenceArray = [ColumnReference, ...ColumnReference[]];
 export type FillMissingReplacement =
   | {
       kind: "median";
@@ -258,6 +270,9 @@ export type FillMissingFallbackColumnReferenceArray = [ColumnReference, ...Colum
  * @minItems 1
  */
 export type NonEmptyColumnReferenceArray = [ColumnReference, ...ColumnReference[]];
+export type FillMissingParams1 = {
+  [k: string]: unknown;
+};
 export type DropDuplicatesTransformStep = TransformStepTemplate & {
   kind: "dropDuplicates";
   params: DropDuplicatesParams;
@@ -305,6 +320,18 @@ export type ExplodeListTransformStep = TransformStepTemplate & {
 export type CastColumnTransformStep = TransformStepTemplate & {
   kind: "castColumn";
   params: CastColumnParams;
+  [k: string]: unknown;
+};
+export type CastColumnParams = {
+  column?: ColumnReference2;
+  columns?: BulkColumnReferenceArray;
+  dtype: "string" | "integer" | "float" | "boolean" | "date" | "datetime";
+  /**
+   * Exact text date layout for a datetime target. Invalid or unrepresentable dates become missing; valid dates become midnight.
+   */
+  inputFormat?: "DD/MM/YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD";
+} & CastColumnParams1;
+export type CastColumnParams1 = {
   [k: string]: unknown;
 };
 export type FormulaTransformStep = TransformStepTemplate & {
@@ -408,6 +435,17 @@ export type StripTextTransformStep = TransformStepTemplate & {
   params: StripTextParams;
   [k: string]: unknown;
 };
+export type StripTextParams = {
+  [k: string]: unknown;
+} & {
+  column?: ColumnReference3;
+  columns?: BulkColumnReferenceArray;
+  characters?: string | null;
+  newColumn?: string;
+} & StripTextParams1;
+export type StripTextParams1 = {
+  [k: string]: unknown;
+};
 export type SplitTextTransformStep = TransformStepTemplate & {
   kind: "splitText";
   params: SplitTextParams;
@@ -425,17 +463,27 @@ export type ExtractRegexGroupTransformStep = TransformStepTemplate & {
 };
 export type CapitalizeTextTransformStep = TransformStepTemplate & {
   kind: "capitalizeText";
-  params: ColumnOptionalOutputParams;
+  params: ColumnListOptionalOutputParams;
+  [k: string]: unknown;
+};
+export type ColumnListOptionalOutputParams = {
+  [k: string]: unknown;
+} & {
+  column?: ColumnReference4;
+  columns?: BulkColumnReferenceArray;
+  newColumn?: string;
+} & ColumnListOptionalOutputParams1;
+export type ColumnListOptionalOutputParams1 = {
   [k: string]: unknown;
 };
 export type LowerTextTransformStep = TransformStepTemplate & {
   kind: "lowerText";
-  params: ColumnOptionalOutputParams;
+  params: ColumnListOptionalOutputParams;
   [k: string]: unknown;
 };
 export type UpperTextTransformStep = TransformStepTemplate & {
   kind: "upperText";
-  params: ColumnOptionalOutputParams;
+  params: ColumnListOptionalOutputParams;
   [k: string]: unknown;
 };
 export type DenseRankTransformStep = TransformStepTemplate & {
@@ -451,6 +499,17 @@ export type MinMaxScaleTransformStep = TransformStepTemplate & {
 export type RoundNumberTransformStep = TransformStepTemplate & {
   kind: "roundNumber";
   params: RoundNumberParams;
+  [k: string]: unknown;
+};
+export type RoundNumberParams = {
+  [k: string]: unknown;
+} & {
+  column?: ColumnReference5;
+  columns?: BulkColumnReferenceArray;
+  decimals?: number;
+  newColumn?: string;
+} & RoundNumberParams1;
+export type RoundNumberParams1 = {
   [k: string]: unknown;
 };
 export type FloorNumberTransformStep = TransformStepTemplate & {
@@ -714,6 +773,30 @@ export type WindowFunctionParams = {
   offset?: number;
   window?: number;
   newColumn: string;
+};
+export type BinColumnTransformStep = TransformStepTemplate & {
+  kind: "binColumn";
+  params: BinColumnParams;
+  [k: string]: unknown;
+};
+export type BinColumnParams = {
+  [k: string]: unknown;
+} & {
+  column: ColumnReference;
+  /**
+   * equalWidth uses the finite minimum and maximum, quantile uses linear interpolation, and custom uses the provided ascending thresholds.
+   */
+  method: "equalWidth" | "quantile" | "custom";
+  newColumn: string;
+  binCount?: number;
+  quantile?: "quartiles" | "deciles";
+  /**
+   * Strictly ascending cut values. A value equal to a threshold stays in the lower bin.
+   *
+   * @minItems 1
+   * @maxItems 64
+   */
+  thresholds?: [number, ...number[]];
 };
 /**
  * One format-discriminated export serialization contract.
@@ -1188,9 +1271,12 @@ export interface DropMissingRowsParams {
   columns?: ColumnReference[];
   how?: "any" | "all";
 }
-export interface FillMissingParams {
-  column: ColumnReference;
-  replacement: FillMissingReplacement;
+/**
+ * Legacy single column target. Use columns for new steps.
+ */
+export interface ColumnReference1 {
+  id: string;
+  name: string;
 }
 export interface DropDuplicatesParams {
   columns?: NonEmptyColumnReferenceArray;
@@ -1224,13 +1310,12 @@ export interface ExtractStructField {
 export interface ExplodeListParams {
   column: ColumnReference;
 }
-export interface CastColumnParams {
-  column: ColumnReference;
-  dtype: "string" | "integer" | "float" | "boolean" | "date" | "datetime";
-  /**
-   * Exact text date layout for a datetime target. Invalid or unrepresentable dates become missing; valid dates become midnight.
-   */
-  inputFormat?: "DD/MM/YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD";
+/**
+ * Legacy single column target. Use columns for new steps.
+ */
+export interface ColumnReference2 {
+  id: string;
+  name: string;
 }
 export interface ExpressionParams {
   newColumn: string;
@@ -1508,10 +1593,12 @@ export interface ReplaceMatchesParams {
    */
   row?: number;
 }
-export interface StripTextParams {
-  column: ColumnReference;
-  characters?: string | null;
-  newColumn?: string;
+/**
+ * Legacy single column target. Use columns for new steps.
+ */
+export interface ColumnReference3 {
+  id: string;
+  name: string;
 }
 export interface SplitTextParams {
   column: ColumnReference;
@@ -1548,19 +1635,28 @@ export interface ExtractRegexGroupParams {
    */
   newColumn: string;
 }
-export interface ColumnOptionalOutputParams {
-  column: ColumnReference;
-  newColumn?: string;
+/**
+ * Legacy single column target. Use columns for new steps.
+ */
+export interface ColumnReference4 {
+  id: string;
+  name: string;
 }
 export interface DenseRankParams {
   column: ColumnReference;
   direction: "asc" | "desc";
   newColumn: string;
 }
-export interface RoundNumberParams {
+export interface ColumnOptionalOutputParams {
   column: ColumnReference;
-  decimals?: number;
   newColumn?: string;
+}
+/**
+ * Legacy single column target. Use columns for new steps.
+ */
+export interface ColumnReference5 {
+  id: string;
+  name: string;
 }
 export interface FormatDatetimeParams {
   column: ColumnReference;
@@ -1585,8 +1681,8 @@ export interface PivotLongerParams {
   valueColumn: string;
 }
 export interface PivotWiderParams {
-  namesFrom: ColumnReference1;
-  valuesFrom: ColumnReference2;
+  namesFrom: ColumnReference6;
+  valuesFrom: ColumnReference7;
   /**
    * Ordered fixed outputs. Duplicate identifier-and-key rows are errors; missing declared combinations become typed nulls.
    *
@@ -1598,14 +1694,14 @@ export interface PivotWiderParams {
 /**
  * A portable text or factor scalar whose complete non-null domain must be declared by outputs.
  */
-export interface ColumnReference1 {
+export interface ColumnReference6 {
   id: string;
   name: string;
 }
 /**
  * A distinct compatible scalar column copied without aggregation or common-type coercion.
  */
-export interface ColumnReference2 {
+export interface ColumnReference7 {
   id: string;
   name: string;
 }
@@ -1659,7 +1755,7 @@ export interface LookupColumnsParams {
   columns: [LookupOutput, ...LookupOutput[]];
 }
 export interface LookupKey {
-  column: ColumnReference3;
+  column: ColumnReference8;
   /**
    * The lookup-file column of the same type whose values must equal this column's.
    */
@@ -1668,7 +1764,7 @@ export interface LookupKey {
 /**
  * A text, integer, Boolean or date column of the current data.
  */
-export interface ColumnReference3 {
+export interface ColumnReference8 {
   id: string;
   name: string;
 }
@@ -1990,12 +2086,12 @@ export interface SliceRowsParams {
    * Deterministic random seed. Required for random mode.
    */
   seed?: number;
-  stratifyColumn?: ColumnReference4;
+  stratifyColumn?: ColumnReference9;
 }
 /**
  * Optional column used to allocate a random sample proportionally across its distinct values.
  */
-export interface ColumnReference4 {
+export interface ColumnReference9 {
   id: string;
   name: string;
 }
@@ -2221,7 +2317,7 @@ export interface LookupFile2 {
   format: "csv" | "tsv" | "parquet" | "jsonl";
 }
 export interface JoinKey {
-  column: ColumnReference5;
+  column: ColumnReference10;
   /**
    * An exact column name of at most 1024 UTF-8 bytes, without NUL, CR or LF.
    */
@@ -2230,7 +2326,7 @@ export interface JoinKey {
 /**
  * A text, integer, Boolean or date column of the current data.
  */
-export interface ColumnReference5 {
+export interface ColumnReference10 {
   id: string;
   name: string;
 }

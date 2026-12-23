@@ -10,3 +10,142 @@
 @import "./styles/summary.css";
 @import "./styles/operations.css";
 @import "./styles/responsive.css";
+
+.nestedCellExploreButton {
+  position: absolute;
+  right: 27px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 3px;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+  background: var(--vscode-editorWidget-background);
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.nestedCellExploreButton:hover,
+.nestedCellExploreButton:focus-visible {
+  opacity: 1;
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.nestedExplorerBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.nestedExplorerDrawer {
+  width: min(480px, 92vw);
+  max-width: 100%;
+  height: 100%;
+  overflow: auto;
+  padding: 16px;
+  box-sizing: border-box;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  color: var(--vscode-foreground);
+  border-left: 1px solid var(--vscode-panel-border, transparent);
+  box-shadow: var(--vscode-widget-shadow);
+}
+
+.nestedExplorerHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.nestedExplorerHeader h2 {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+}
+
+.nestedExplorerTree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  outline: none;
+}
+
+.nestedExplorerItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding-right: 8px;
+  border-radius: 3px;
+  outline: none;
+}
+
+.nestedExplorerItem.active,
+.nestedExplorerItem:focus-within {
+  background: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-list-activeSelectionForeground);
+}
+
+.nestedExplorerItem:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.nestedExplorerToggle {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.nestedExplorerToggleSpacer {
+  flex: 0 0 24px;
+  width: 24px;
+}
+
+.nestedExplorerPath {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-weight: 600;
+}
+
+.nestedExplorerValue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.82;
+}
+
+.nestedExplorerAction {
+  margin-left: auto;
+  flex: 0 0 auto;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 3px;
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  background: var(--vscode-button-secondaryBackground, transparent);
+  cursor: pointer;
+}
+
+.nestedExplorerAction:hover,
+.nestedExplorerAction:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.nestedExplorerActionHint {
+  margin-left: auto;
+  font-size: 0.85em;
+  opacity: 0.7;
+}

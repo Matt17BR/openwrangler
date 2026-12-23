@@ -53,13 +53,20 @@ const interpolationCoordinateColumnTypes: ReadonlySet<ColumnType> = new Set([
   "date",
   "datetime"
 ]);
-export function fillModesForColumn(column: ColumnSchema | undefined, columns: readonly ColumnSchema[]): FillMode[] {
-  const fallback = fallbackColumnsForTarget(column, columns).length > 0 ? (["fallbackColumns"] as const) : [];
-  const grouped = groupedKeyColumnsForTarget(column, columns).length > 0;
+export function fillModesForColumn(
+  column: ColumnSchema | undefined,
+  columns: readonly ColumnSchema[],
+  excludedTargetIds: ReadonlySet<string> = new Set(column ? [column.id] : [])
+): FillMode[] {
+  const fallback =
+    fallbackColumnsForTarget(column, columns, excludedTargetIds).length > 0 ? (["fallbackColumns"] as const) : [];
+  const grouped = groupedKeyColumnsForTarget(column, columns, excludedTargetIds).length > 0;
   const interpolation =
-    interpolationCoordinateColumnsForTarget(column, columns).length > 0 ? (["linearInterpolation"] as const) : [];
+    interpolationCoordinateColumnsForTarget(column, columns, excludedTargetIds).length > 0
+      ? (["linearInterpolation"] as const)
+      : [];
   const directional =
-    directionalOrderColumnsForTarget(column, columns).length > 0
+    directionalOrderColumnsForTarget(column, columns, excludedTargetIds).length > 0
       ? (["directionalForward", "directionalBackward"] as const)
       : [];
   if (column?.type === "float") {
@@ -90,6 +97,23 @@ export function fillModesForColumn(column: ColumnSchema | undefined, columns: re
   return ["value"];
 }
 
+export function fillModesForTargets(targets: readonly ColumnSchema[], columns: readonly ColumnSchema[]): FillMode[] {
+  if (targets.length === 0) return [];
+  const excludedTargetIds = new Set(targets.map((column) => column.id));
+  const lists = targets.map((target) => fillModesForColumn(target, columns, excludedTargetIds));
+  let modes = lists[0]!.filter((mode) => lists.every((list) => list.includes(mode)));
+  if (modes.includes("fallbackColumns") && targets.some((target) => target.type !== targets[0]!.type)) {
+    modes = modes.filter((mode) => mode !== "fallbackColumns");
+  }
+  if (
+    modes.includes("value") &&
+    targets.some((target) => fillValueKindForColumn(target.type) !== fillValueKindForColumn(targets[0]!.type))
+  ) {
+    modes = modes.filter((mode) => mode !== "value");
+  }
+  return modes;
+}
+
 export function isInterpolationCoordinateColumn(column: ColumnSchema): boolean {
   if (!interpolationCoordinateColumnTypes.has(column.type)) return false;
   const rawType = column.rawType.toLowerCase();
@@ -98,22 +122,31 @@ export function isInterpolationCoordinateColumn(column: ColumnSchema): boolean {
 
 export function interpolationCoordinateColumnsForTarget(
   target: ColumnSchema | undefined,
-  columns: readonly ColumnSchema[]
+  columns: readonly ColumnSchema[],
+  excludedTargetIds: ReadonlySet<string> = new Set(target ? [target.id] : [])
 ): ColumnSchema[] {
   if (target?.type !== "float") return [];
-  return columns.filter((column) => column.id !== target.id && isInterpolationCoordinateColumn(column));
+  return columns.filter((column) => !excludedTargetIds.has(column.id) && isInterpolationCoordinateColumn(column));
 }
 
 export function defaultFillModeForColumn(column: ColumnSchema | undefined, columns: readonly ColumnSchema[]): FillMode {
-  return fillModesForColumn(column, columns)[0];
+  return fillModesForColumn(column, columns)[0]!;
+}
+
+export function defaultFillModeForTargets(
+  targets: readonly ColumnSchema[],
+  columns: readonly ColumnSchema[]
+): FillMode | undefined {
+  return fillModesForTargets(targets, columns)[0];
 }
 
 export function fallbackColumnsForTarget(
   target: ColumnSchema | undefined,
-  columns: readonly ColumnSchema[]
+  columns: readonly ColumnSchema[],
+  excludedTargetIds: ReadonlySet<string> = new Set(target ? [target.id] : [])
 ): ColumnSchema[] {
   if (!target || target.type === "unknown") return [];
-  return columns.filter((column) => column.id !== target.id && column.type === target.type);
+  return columns.filter((column) => !excludedTargetIds.has(column.id) && column.type === target.type);
 }
 
 export function isDirectionalOrderColumn(column: ColumnSchema): boolean {
@@ -122,10 +155,11 @@ export function isDirectionalOrderColumn(column: ColumnSchema): boolean {
 
 export function directionalOrderColumnsForTarget(
   target: ColumnSchema | undefined,
-  columns: readonly ColumnSchema[]
+  columns: readonly ColumnSchema[],
+  excludedTargetIds: ReadonlySet<string> = new Set(target ? [target.id] : [])
 ): ColumnSchema[] {
   if (!target || !portableScalarColumnTypes.has(target.type)) return [];
-  return columns.filter((column) => column.id !== target.id && isDirectionalOrderColumn(column));
+  return columns.filter((column) => !excludedTargetIds.has(column.id) && isDirectionalOrderColumn(column));
 }
 
 export function isGroupedKeyColumn(column: ColumnSchema): boolean {
@@ -134,10 +168,11 @@ export function isGroupedKeyColumn(column: ColumnSchema): boolean {
 
 export function groupedKeyColumnsForTarget(
   target: ColumnSchema | undefined,
-  columns: readonly ColumnSchema[]
+  columns: readonly ColumnSchema[],
+  excludedTargetIds: ReadonlySet<string> = new Set(target ? [target.id] : [])
 ): ColumnSchema[] {
   if (!target) return [];
-  return columns.filter((column) => column.id !== target.id && isGroupedKeyColumn(column));
+  return columns.filter((column) => !excludedTargetIds.has(column.id) && isGroupedKeyColumn(column));
 }
 
 export function fillTargetColumns(columns: readonly ColumnSchema[]): ColumnSchema[] {
@@ -245,23 +280,28 @@ export function buildFillMissingParams(form: FormData, availableColumns: readonl
       .map(String)
       .map((id) => referenceForId(id, availableColumns));
     if (references.length === 0) throw new Error(`${label} requires at least one compatible column.`);
+    if (references.length > 64) throw new Error(`${label} supports at most 64 columns.`);
+    if (new Set(references.map((reference) => reference.id)).size !== references.length) {
+      throw new Error(`${label} requires distinct columns.`);
+    }
     return references as [ColumnReference, ...ColumnReference[]];
   };
 
+  const columns = requiredColumnReferences("columns", "Fill missing values");
+  const targetIds = new Set(columns.map((column) => column.id));
   const fillMode = value("fillMode");
   if (fillMode === "median" || fillMode === "mean" || fillMode === "mostFrequent") {
-    return { column: columnReference("column"), replacement: { kind: fillMode } };
+    return { columns, replacement: { kind: fillMode } };
   }
   if (fillMode === "linearInterpolation") {
-    const column = columnReference("column");
     const coordinate = columnReference("fillInterpolationCoordinate");
-    if (coordinate.id === column.id) {
+    if (targetIds.has(coordinate.id)) {
       throw new Error("The fill target and interpolation coordinate must be different columns.");
     }
     const maxGap = value("fillInterpolationMaxGap").trim();
     validateGap(maxGap, "Maximum missing cells in a run");
     return {
-      column,
+      columns,
       replacement: {
         kind: "linearInterpolation",
         coordinate,
@@ -270,9 +310,8 @@ export function buildFillMissingParams(form: FormData, availableColumns: readonl
     };
   }
   if (fillMode === "directionalForward" || fillMode === "directionalBackward") {
-    const column = columnReference("column");
     const orderColumns = requiredColumnReferences("fillOrderColumn", "Directional fill order");
-    if (orderColumns.some((orderColumn) => orderColumn.id === column.id)) {
+    if (orderColumns.some((orderColumn) => targetIds.has(orderColumn.id))) {
       throw new Error("A fill target cannot also be one of its calculation-order columns.");
     }
     const directions = form.getAll("fillOrderDirection").map(String);
@@ -285,7 +324,7 @@ export function buildFillMissingParams(form: FormData, availableColumns: readonl
       nulls: nulls[index] as TransformSortRule["nulls"]
     })) as [TransformSortRule, ...TransformSortRule[]];
     return {
-      column,
+      columns,
       replacement: {
         kind: "directional",
         direction: fillMode === "directionalForward" ? "forward" : "backward",
@@ -295,13 +334,12 @@ export function buildFillMissingParams(form: FormData, availableColumns: readonl
     };
   }
   if (fillMode === "groupedMedian" || fillMode === "groupedMean" || fillMode === "groupedMostFrequent") {
-    const column = columnReference("column");
     const keys = requiredColumnReferences("fillGroupKeys", "Grouped fill");
-    if (keys.some((key) => key.id === column.id)) {
+    if (keys.some((key) => targetIds.has(key.id))) {
       throw new Error("A fill target cannot also be one of its group keys.");
     }
     return {
-      column,
+      columns,
       replacement: {
         kind: "groupedStatistic",
         statistic: fillMode === "groupedMedian" ? "median" : fillMode === "groupedMean" ? "mean" : "mostFrequent",
@@ -310,18 +348,20 @@ export function buildFillMissingParams(form: FormData, availableColumns: readonl
     };
   }
   if (fillMode === "fallbackColumns") {
-    const column = columnReference("column");
-    const columns = requiredColumnReferences("fallbackColumns", "Fallback-column fill");
-    if (columns.some((fallback) => fallback.id === column.id)) {
+    const fallbackColumns = requiredColumnReferences("fallbackColumns", "Fallback-column fill");
+    if (fallbackColumns.some((fallback) => targetIds.has(fallback.id))) {
       throw new Error("A fill target cannot also be one of its fallback columns.");
     }
-    return { column, replacement: { kind: "fallbackColumns", columns } };
+    return { columns, replacement: { kind: "fallbackColumns", columns: fallbackColumns } };
   }
 
-  const replacementKind = value("fillValueKind") as FillValueKind;
+  const replacementKind = value("fillValueKind") as FillValueKind | "";
+  if (replacementKind === "") {
+    throw new Error("Choose a supported replacement type.");
+  }
   const rawValue = value("fillValue");
   return {
-    column: columnReference("column"),
+    columns,
     replacement: {
       kind: replacementKind,
       value: replacementKind === "boolean" ? rawValue === "true" : normalizeFillNumericValue(replacementKind, rawValue)

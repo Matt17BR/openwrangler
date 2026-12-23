@@ -23,6 +23,7 @@ import type {
   UpperTextTransformStep
 } from "../../shared/protocol";
 import type { RFrameCell, RFramePageContract } from "./rFrameContract";
+import { operationColumnReferences } from "../../shared/operationColumnParams";
 import { cellValueFromR } from "./rKernelFrameMapping";
 import { isRNumericRoundingStep, type RPreviewTransformStep, type RTransformStep } from "./rKernelTransformBinding";
 
@@ -33,6 +34,16 @@ type RTextTransformStep =
   | CapitalizeTextTransformStep
   | LowerTextTransformStep
   | UpperTextTransformStep;
+
+function isSingleTargetInPlace(params: {
+  readonly column?: { readonly id: string; readonly name: string };
+  readonly columns?: readonly { readonly id: string; readonly name: string }[];
+  readonly newColumn?: string;
+}): boolean {
+  if (params.newColumn === undefined) return true;
+  const targets = operationColumnReferences(params);
+  return targets.length === 1 && params.newColumn === targets[0]!.name;
+}
 
 export function isRMinMaxScaleInPlace(step: MinMaxScaleTransformStep): boolean {
   return step.params.newColumn === undefined || step.params.newColumn === step.params.column.name;
@@ -55,7 +66,10 @@ export function isRDatetimeTransformInPlace(
 export function isRNumericRoundingInPlace(
   step: RoundNumberTransformStep | FloorNumberTransformStep | CeilNumberTransformStep
 ): boolean {
-  return step.params.newColumn === undefined || step.params.newColumn === step.params.column.name;
+  if (step.kind === "floorNumber" || step.kind === "ceilNumber") {
+    return step.params.newColumn === undefined || step.params.newColumn === step.params.column.name;
+  }
+  return isSingleTargetInPlace(step.params);
 }
 
 export function isRRowReductionStep(
@@ -82,8 +96,10 @@ function isRTextTransformStep(step: RTransformStep): step is RTextTransformStep 
 }
 
 function isRTextTransformInPlace(step: RTextTransformStep): boolean {
-  if (step.kind === "splitText") return false;
-  return step.params.newColumn === undefined || step.params.newColumn === step.params.column.name;
+  if (step.kind === "splitText" || step.kind === "findReplace") {
+    return step.params.newColumn === undefined || step.params.newColumn === step.params.column.name;
+  }
+  return isSingleTargetInPlace(step.params);
 }
 
 export function copyDiff(diff: DataDiff): DataDiff {
@@ -184,7 +200,15 @@ export function inspectionDiff(
     };
   }
 
-  const targets = (step.kind === "replaceMatches" ? step.params.columns : [step.params.column]).map((column) => ({
+  const targetColumns =
+    step.kind === "replaceMatches"
+      ? step.params.columns
+      : "columns" in step.params
+        ? operationColumnReferences(step.params)
+        : "column" in step.params && step.params.column
+          ? operationColumnReferences(step.params)
+          : [];
+  const targets = targetColumns.map((column) => ({
     column,
     inputPosition: inputPage.page.columnIds.indexOf(column.id),
     outputPosition: outputPage.page.columnIds.indexOf(column.id)

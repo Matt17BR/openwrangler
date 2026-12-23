@@ -1288,7 +1288,13 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       await dialog.getByRole("heading", { name: "Fill missing values", exact: true }).waitFor({ state: "visible" });
       const active = testing.activeSession();
       assert.ok(active, "The missing-value configuration capture requires one active session.");
-      await dialog.getByLabel("Column", { exact: true }).selectOption(columnReference(active.metadata, "revenue").id);
+      const revenue = columnReference(active.metadata, "revenue");
+      const fillColumns = dialog.getByRole("group", { name: "Columns", exact: true });
+      const selectedFillColumns = fillColumns.getByRole("checkbox", { checked: true });
+      for (let index = (await selectedFillColumns.count()) - 1; index >= 0; index -= 1) {
+        await selectedFillColumns.nth(index).uncheck();
+      }
+      await fillColumns.getByRole("checkbox", { name: revenue.name, exact: true }).check();
       await dialog.getByLabel("Method", { exact: true }).selectOption("groupedMean");
       const groupBy = dialog.getByRole("group", { name: "Group by", exact: true });
       const selectedKeys = groupBy.getByRole("checkbox", { checked: true });
@@ -1314,9 +1320,10 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       await dialog
         .getByRole("navigation", { name: "Operation catalog", includeHidden: true })
         .waitFor({ state: "hidden" });
+      const configurationColumns = dialog.getByRole("group", { name: "Columns", exact: true });
       assert.equal(
-        await dialog.getByLabel("Column", { exact: true }).inputValue(),
-        columnReference(active.metadata, "revenue").id
+        await configurationColumns.getByRole("checkbox", { name: "revenue", exact: true }).isChecked(),
+        true
       );
       assert.equal(await dialog.getByLabel("Method", { exact: true }).inputValue(), "groupedMean");
       assert.equal(await dialog.getByLabel("Search group columns", { exact: true }).inputValue(), "market");

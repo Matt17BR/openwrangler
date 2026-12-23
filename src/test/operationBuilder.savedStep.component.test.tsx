@@ -67,22 +67,22 @@ const compatibleSavedSteps = [
     kind: "findReplace",
     params: { column: { id: "c:1", name: "value" }, find: "a", replacement: "b", regex: false }
   },
-  { id: "saved-strip", kind: "stripText", params: { column: { id: "c:1", name: "value" } } },
+  { id: "saved-strip", kind: "stripText", params: { columns: [{ id: "c:1", name: "value" }] } },
   {
     id: "saved-split",
     kind: "splitText",
     params: { column: { id: "c:1", name: "value" }, delimiter: ",", index: 1, newColumn: "part" }
   },
-  { id: "saved-capitalize", kind: "capitalizeText", params: { column: { id: "c:1", name: "value" } } },
-  { id: "saved-lower", kind: "lowerText", params: { column: { id: "c:1", name: "value" } } },
-  { id: "saved-upper", kind: "upperText", params: { column: { id: "c:1", name: "value" } } },
+  { id: "saved-capitalize", kind: "capitalizeText", params: { columns: [{ id: "c:1", name: "value" }] } },
+  { id: "saved-lower", kind: "lowerText", params: { columns: [{ id: "c:1", name: "value" }] } },
+  { id: "saved-upper", kind: "upperText", params: { columns: [{ id: "c:1", name: "value" }] } },
   {
     id: "saved-rank",
     kind: "denseRank",
     params: { column: { id: "c:2", name: "7" }, direction: "desc", newColumn: "value_rank" }
   },
   { id: "saved-scale", kind: "minMaxScale", params: { column: { id: "c:2", name: "7" } } },
-  { id: "saved-round", kind: "roundNumber", params: { column: { id: "c:2", name: "7" }, decimals: 2 } },
+  { id: "saved-round", kind: "roundNumber", params: { columns: [{ id: "c:2", name: "7" }], decimals: 2 } },
   { id: "saved-floor", kind: "floorNumber", params: { column: { id: "c:2", name: "7" } } },
   { id: "saved-ceil", kind: "ceilNumber", params: { column: { id: "c:2", name: "7" } } },
   {
@@ -98,7 +98,7 @@ const compatibleSavedSteps = [
   {
     id: "saved-fill",
     kind: "fillMissingValues",
-    params: { column: { id: "c:2", name: "7" }, replacement: { kind: "median" } }
+    params: { columns: [{ id: "c:2", name: "7" }], replacement: { kind: "median" } }
   },
   {
     id: "saved-group-preserved",

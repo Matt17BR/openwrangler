@@ -89,10 +89,10 @@ const validCases: ParamsCases = {
   fillMissingValues: {
     kind: "fillMissingValues",
     fields: [
-      ["column", "c:sales"],
+      ["columns", "c:sales"],
       ["fillMode", "median"]
     ],
-    expected: { column: sales, replacement: { kind: "median" } }
+    expected: { columns: [sales], replacement: { kind: "median" } }
   },
   dropDuplicates: {
     kind: "dropDuplicates",
@@ -161,10 +161,10 @@ const validCases: ParamsCases = {
   castColumn: {
     kind: "castColumn",
     fields: [
-      ["column", "c:city"],
+      ["columns", "c:city"],
       ["dtype", "integer"]
     ],
-    expected: { column: city, dtype: "integer" }
+    expected: { columns: [city], dtype: "integer" }
   },
   formula: {
     kind: "formula",
@@ -295,11 +295,11 @@ const validCases: ParamsCases = {
   stripText: {
     kind: "stripText",
     fields: [
-      ["column", "c:city"],
+      ["columns", "c:city"],
       ["characters", ""],
       ["newColumn", "trimmed"]
     ],
-    expected: { column: city, newColumn: "trimmed" }
+    expected: { columns: [city], newColumn: "trimmed" }
   },
   splitText: {
     kind: "splitText",
@@ -393,11 +393,21 @@ const validCases: ParamsCases = {
   roundNumber: {
     kind: "roundNumber",
     fields: [
-      ["column", "c:sales"],
+      ["columns", "c:sales"],
       ["decimals", "3"],
       ["newColumn", "rounded"]
     ],
-    expected: { column: sales, decimals: 3, newColumn: "rounded" }
+    expected: { columns: [sales], decimals: 3, newColumn: "rounded" }
+  },
+  binColumn: {
+    kind: "binColumn",
+    fields: [
+      ["column", "c:sales"],
+      ["method", "equalWidth"],
+      ["binCount", "5"],
+      ["newColumn", "sales_bin"]
+    ],
+    expected: { column: sales, method: "equalWidth", binCount: 5, newColumn: "sales_bin" }
   },
   floorNumber: optionalOutputCase("floorNumber", "c:sales", "floored", sales),
   ceilNumber: optionalOutputCase("ceilNumber", "c:sales", "ceiled", sales),
@@ -625,13 +635,16 @@ function optionalOutputCase<
   newColumn: string,
   reference: { readonly id: string; readonly name: string }
 ): ParamsCase<Kind> {
+  const text = kind === "capitalizeText" || kind === "lowerText" || kind === "upperText";
   return {
     kind,
     fields: [
-      ["column", columnId],
+      [text ? "columns" : "column", columnId],
       ["newColumn", newColumn]
     ],
-    expected: { column: reference, newColumn } as OperationParamsFor<Kind>
+    expected: (text
+      ? { columns: [reference], newColumn }
+      : { column: reference, newColumn }) as OperationParamsFor<Kind>
   };
 }
 
@@ -688,20 +701,22 @@ describe("buildParams", () => {
 
   it("retains a selected input date format and refuses a non-text source", () => {
     const fields = form([
-      ["column", city.id],
+      ["columns", city.id],
       ["dtype", "datetime"]
     ]);
-    expect(buildParams("castColumn", fields, emptyFilterModel, schema)).toEqual({ column: city, dtype: "datetime" });
+    expect(buildParams("castColumn", fields, emptyFilterModel, schema)).toEqual({ columns: [city], dtype: "datetime" });
     fields.set("inputFormat", "DD/MM/YYYY");
     expect(buildParams("castColumn", fields, emptyFilterModel, schema)).toEqual({
-      column: city,
+      columns: [city],
       dtype: "datetime",
       inputFormat: "DD/MM/YYYY"
     });
-    fields.set("column", sales.id);
+    fields.set("columns", sales.id);
     expect(() => buildParams("castColumn", fields, emptyFilterModel, schema)).toThrow("requires a Text column");
     fields.set("inputFormat", "");
-    expect(buildParams("castColumn", fields, emptyFilterModel, schema)).toEqual({ column: sales, dtype: "datetime" });
+    expect(() => buildParams("castColumn", fields, emptyFilterModel, schema)).toThrow(
+      "Convert type cannot turn sales into datetime."
+    );
   });
 
   it.each(Object.values(validCases))("builds exact generated parameters for $kind", (testCase) => {
@@ -1199,14 +1214,14 @@ describe("buildParams", () => {
       buildParams(
         "stripText",
         form([
-          ["column", "c:city"],
+          ["columns", "c:city"],
           ["characters", ""],
           ["newColumn", ""]
         ]),
         emptyFilterModel,
         schema
       )
-    ).toEqual({ column: city });
+    ).toEqual({ columns: [city] });
     expect(
       buildParams(
         "formula",

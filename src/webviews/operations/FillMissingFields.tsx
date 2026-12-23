@@ -1,14 +1,14 @@
 import { useId, useRef, useState } from "react";
 import type { ColumnSchema, SessionMetadata, TransformSortRule, TransformStep } from "../../shared/protocol";
+import { operationColumnReferences } from "../../shared/operationColumnParams";
 import { columnTypePresentation } from "../columnTypes";
 import {
-  defaultFillModeForColumn,
   directionalOrderColumnsForTarget,
   explicitFillValue,
   explicitFillValueKind,
   fallbackColumnsForTarget,
   fillModeForReplacement,
-  fillModesForColumn,
+  fillModesForTargets,
   fillTargetColumns,
   fillValueKindForColumn,
   groupedKeyColumnsForTarget,
@@ -63,16 +63,29 @@ export function FillMissingFields({
   const initialParams = initialStep?.kind === "fillMissingValues" ? initialStep.params : undefined;
   const initialReplacement = initialParams?.replacement;
   const availableColumns = fillTargetColumns(columns);
-  const savedColumnId = initialParams?.column.id;
-  const [selectedColumnId, setSelectedColumnId] = useState(() =>
-    savedColumnId && availableColumns.some((column) => column.id === savedColumnId)
-      ? savedColumnId
-      : (availableColumns.find((column) => column.nullable)?.id ?? availableColumns[0]?.id ?? "")
+  const savedColumnIds = initialParams ? operationColumnReferences(initialParams).map((reference) => reference.id) : [];
+  const availableIds = new Set(availableColumns.map((column) => column.id));
+  const restoredColumnIds = savedColumnIds.filter(
+    (id, index) => availableIds.has(id) && savedColumnIds.indexOf(id) === index
   );
-  const selectedColumn = availableColumns.find((column) => column.id === selectedColumnId);
+  const [selectedColumnIds, setSelectedColumnIds] = useState<string[]>(() => {
+    if (restoredColumnIds.length > 0) return restoredColumnIds.slice(0, 64);
+    const initial = availableColumns.find((column) => column.nullable)?.id ?? availableColumns[0]?.id;
+    return initial === undefined ? [] : [initial];
+  });
+  const selectedColumns = selectedColumnIds
+    .map((id) => availableColumns.find((column) => column.id === id))
+    .filter((column): column is ColumnSchema => column !== undefined);
+  const selectedColumn = selectedColumns.length === 1 ? selectedColumns[0] : undefined;
+  const primarySelectedColumn = selectedColumns[0];
+  const excludedTargetIds = new Set(selectedColumnIds);
   const savedInterpolationCoordinateId =
     initialReplacement?.kind === "linearInterpolation" ? initialReplacement.coordinate.id : undefined;
-  const initialInterpolationCoordinates = interpolationCoordinateColumnsForTarget(selectedColumn, columns);
+  const initialInterpolationCoordinates = interpolationCoordinateColumnsForTarget(
+    primarySelectedColumn,
+    columns,
+    excludedTargetIds
+  );
   const [interpolationCoordinateId, setInterpolationCoordinateId] = useState(() =>
     savedInterpolationCoordinateId &&
     initialInterpolationCoordinates.some((column) => column.id === savedInterpolationCoordinateId)
@@ -81,7 +94,7 @@ export function FillMissingFields({
   );
   const savedFallbackColumnIds =
     initialReplacement?.kind === "fallbackColumns" ? initialReplacement.columns.map((column) => column.id) : [];
-  const initialFallbackColumns = fallbackColumnsForTarget(selectedColumn, columns);
+  const initialFallbackColumns = fallbackColumnsForTarget(primarySelectedColumn, columns, excludedTargetIds);
   const restoredFallbackIds = retainDistinctAvailableIds(
     savedFallbackColumnIds,
     initialFallbackColumns,
@@ -99,7 +112,7 @@ export function FillMissingFields({
   );
   const savedGroupedKeyIds =
     initialReplacement?.kind === "groupedStatistic" ? initialReplacement.keys.map((column) => column.id) : [];
-  const initialGroupedKeyColumns = groupedKeyColumnsForTarget(selectedColumn, columns);
+  const initialGroupedKeyColumns = groupedKeyColumnsForTarget(primarySelectedColumn, columns, excludedTargetIds);
   const restoredGroupedKeyIds = retainDistinctAvailableIds(savedGroupedKeyIds, initialGroupedKeyColumns);
   const initialGroupedKeyIds =
     restoredGroupedKeyIds.length > 0
@@ -109,12 +122,12 @@ export function FillMissingFields({
         : [];
   const [groupedKeyIds, setGroupedKeyIds] = useState<string[]>(initialGroupedKeyIds);
   const savedDirectionalRules = initialReplacement?.kind === "directional" ? initialReplacement.orderBy : ([] as const);
-  const initialOrderColumns = directionalOrderColumnsForTarget(selectedColumn, columns);
+  const initialOrderColumns = directionalOrderColumnsForTarget(primarySelectedColumn, columns, excludedTargetIds);
   const initialOrderRows = (() => {
-    const availableIds = new Set(initialOrderColumns.map((column) => column.id));
+    const availableOrderIds = new Set(initialOrderColumns.map((column) => column.id));
     const seen = new Set<string>();
     const restored = savedDirectionalRules.flatMap((rule, index): FillOrderRow[] => {
-      if (!availableIds.has(rule.column.id) || seen.has(rule.column.id)) return [];
+      if (!availableOrderIds.has(rule.column.id) || seen.has(rule.column.id)) return [];
       seen.add(rule.column.id);
       return [
         {
@@ -134,20 +147,23 @@ export function FillMissingFields({
   const nextOrderRowId = useRef(Math.max(1, initialOrderRows.length));
   const [orderRows, setOrderRows] = useState<FillOrderRow[]>(initialOrderRows);
   const savedMode = fillModeForReplacement(initialReplacement);
-  const fallbackColumns = fallbackColumnsForTarget(selectedColumn, columns);
-  const [mode, setMode] = useState<FillMode>(() =>
-    savedMode && fillModesForColumn(selectedColumn, columns).includes(savedMode)
-      ? savedMode
-      : defaultFillModeForColumn(selectedColumn, columns)
+  const initialFillModes = fillModesForTargets(selectedColumns, columns);
+  const [mode, setMode] = useState<FillMode | "">(() =>
+    savedMode && initialFillModes.includes(savedMode) ? savedMode : (initialFillModes[0] ?? "")
   );
   const [unknownValueKind, setUnknownValueKind] = useState<FillValueKind>(
     explicitFillValueKind(initialReplacement) ?? "string"
   );
 
-  const changeColumn = (id: string) => {
-    setSelectedColumnId(id);
-    const column = availableColumns.find((candidate) => candidate.id === id);
-    const nextFallbackColumns = fallbackColumnsForTarget(column, columns);
+  const changeColumns = (nextIds: string[]) => {
+    const limited = nextIds.filter((id, index) => nextIds.indexOf(id) === index).slice(0, 64);
+    setSelectedColumnIds(limited);
+    const nextExcluded = new Set(limited);
+    const nextColumns = limited
+      .map((id) => availableColumns.find((candidate) => candidate.id === id))
+      .filter((column): column is ColumnSchema => column !== undefined);
+    const primary = nextColumns[0];
+    const nextFallbackColumns = fallbackColumnsForTarget(primary, columns, nextExcluded);
     setFallbackRows((current) => {
       const retainedIds = new Set(
         retainDistinctAvailableIds(
@@ -161,19 +177,20 @@ export function FillMissingFields({
       const first = nextFallbackColumns[0];
       return first ? [{ key: `fill-fallback-${nextFallbackRowId.current++}`, columnId: first.id }] : [];
     });
-    const nextGroupedKeyColumns = groupedKeyColumnsForTarget(column, columns);
+    const nextGroupedKeyColumns = groupedKeyColumnsForTarget(primary, columns, nextExcluded);
     setGroupedKeyIds((current) => {
+      if (nextColumns.length === 0) return current;
       const retained = retainDistinctAvailableIds(current, nextGroupedKeyColumns);
       if (retained.length > 0) return retained;
       return nextGroupedKeyColumns[0] ? [nextGroupedKeyColumns[0].id] : [];
     });
-    const nextInterpolationCoordinates = interpolationCoordinateColumnsForTarget(column, columns);
+    const nextInterpolationCoordinates = interpolationCoordinateColumnsForTarget(primary, columns, nextExcluded);
     setInterpolationCoordinateId((current) =>
       nextInterpolationCoordinates.some((candidate) => candidate.id === current)
         ? current
         : (nextInterpolationCoordinates[0]?.id ?? "")
     );
-    const nextOrderColumns = directionalOrderColumnsForTarget(column, columns);
+    const nextOrderColumns = directionalOrderColumnsForTarget(primary, columns, nextExcluded);
     setOrderRows((current) => {
       const retainedIds = new Set(
         retainDistinctAvailableIds(
@@ -195,39 +212,52 @@ export function FillMissingFields({
           ]
         : [];
     });
-    setUnknownValueKind(column?.type === "unknown" ? "string" : fillValueKindForColumn(column?.type));
-    setMode((current) =>
-      fillModesForColumn(column, columns).includes(current) ? current : defaultFillModeForColumn(column, columns)
-    );
+    setUnknownValueKind(primary?.type === "unknown" ? "string" : fillValueKindForColumn(primary?.type));
+    const nextModes = fillModesForTargets(nextColumns, columns);
+    setMode((current) => {
+      if (nextModes.length === 0) return current;
+      return current !== "" && nextModes.includes(current) ? current : (nextModes[0] ?? "");
+    });
   };
   const valueKind =
-    selectedColumn?.type === "unknown" ? unknownValueKind : fillValueKindForColumn(selectedColumn?.type);
-  const fillModes = fillModesForColumn(selectedColumn, columns);
-  const interpolationCoordinates = interpolationCoordinateColumnsForTarget(selectedColumn, columns);
-  const groupedKeyColumns = groupedKeyColumnsForTarget(selectedColumn, columns);
-  const orderColumns = directionalOrderColumnsForTarget(selectedColumn, columns);
+    primarySelectedColumn?.type === "unknown" ? unknownValueKind : fillValueKindForColumn(primarySelectedColumn?.type);
+  const fillModes = fillModesForTargets(selectedColumns, columns);
+  const interpolationCoordinates = interpolationCoordinateColumnsForTarget(
+    primarySelectedColumn,
+    columns,
+    excludedTargetIds
+  );
+  const groupedKeyColumns = groupedKeyColumnsForTarget(primarySelectedColumn, columns, excludedTargetIds);
+  const orderColumns = directionalOrderColumnsForTarget(primarySelectedColumn, columns, excludedTargetIds);
+  const fallbackColumns = fallbackColumnsForTarget(primarySelectedColumn, columns, excludedTargetIds);
   const selectedOrderIds = new Set(orderRows.map((row) => row.columnId));
   const nextUnusedOrder = orderColumns.find((column) => !selectedOrderIds.has(column.id));
   const selectedFallbackIds = new Set(fallbackRows.map((row) => row.columnId));
   const nextUnusedFallback = fallbackColumns.find((column) => !selectedFallbackIds.has(column.id));
-  const incompatibleFallbackCount = selectedColumn
-    ? columns.filter((column) => column.id !== selectedColumn.id && column.type !== selectedColumn.type).length
+  const incompatibleFallbackCount = primarySelectedColumn
+    ? columns.filter((column) => !excludedTargetIds.has(column.id) && column.type !== primarySelectedColumn.type).length
     : 0;
   const methodHelpId = useId();
   const methodDescription = selectedColumn
     ? `Available methods are based on the selected ${columnTypePresentation(selectedColumn).label.toLowerCase()} column.`
-    : "Choose a supported column to see its available methods.";
+    : selectedColumns.length > 1
+      ? `Available methods are based on all ${selectedColumns.length} selected columns.`
+      : "Choose a supported column to see its available methods.";
 
   return (
     <>
-      <ColumnReferenceSelect
-        name="column"
-        label="Column"
+      <ColumnReferencesSelect
+        name="columns"
+        label="Columns"
         columns={availableColumns}
-        value={selectedColumnId}
-        onChange={changeColumn}
-        emptyMessage="No supported columns are available."
+        defaultValue={selectedColumnIds}
+        value={selectedColumnIds}
+        onChange={changeColumns}
+        searchLabel="Search fill columns"
       />
+      {selectedColumns.length > 1 && (
+        <p className="panelNote">The same replacement applies to each selected column in place.</p>
+      )}
       <label className="formField">
         <span>Method</span>
         <select
@@ -235,8 +265,10 @@ export function FillMissingFields({
           aria-label="Method"
           aria-describedby={methodHelpId}
           value={mode}
+          disabled={fillModes.length === 0}
           onChange={(event) => setMode(event.target.value as FillMode)}
         >
+          {fillModes.length === 0 && <option value="">No compatible method</option>}
           {fillModes.some((candidate) => ["median", "mean", "mostFrequent"].includes(candidate)) && (
             <optgroup label="Column statistics">
               {fillModes.includes("median") && <option value="median">Median</option>}
@@ -344,7 +376,7 @@ export function FillMissingFields({
               ? " A group with no non-missing value or a tie stays missing."
               : " If every target value in a group is missing, those cells stay missing."}
             {mode === "groupedMedian" &&
-              (selectedColumn?.type === "integer" || selectedColumn?.type === "decimal") &&
+              (primarySelectedColumn?.type === "integer" || primarySelectedColumn?.type === "decimal") &&
               " Preview fails if a group median cannot fit the column type."}
           </p>
         </>
@@ -535,7 +567,7 @@ export function FillMissingFields({
         </>
       ) : (
         <>
-          {selectedColumn?.type === "unknown" ? (
+          {primarySelectedColumn?.type === "unknown" ? (
             <label className="formField">
               <span>Value type</span>
               <select
@@ -558,7 +590,7 @@ export function FillMissingFields({
             kind={valueKind}
             defaultValue={explicitFillValue(initialReplacement)}
           />
-          {selectedColumn?.type === "string" && (
+          {selectedColumns.some((column) => column.type === "string") && (
             <p className="panelNote">
               {backend === "r"
                 ? "Character columns stay character. For factor columns, a new value is added as a level and the factor type is kept."

@@ -73,6 +73,7 @@ from ..portable_regex import (
 )
 from ..progress import active_request_id, check_request_cancelled, report_progress
 from ..trusted_pickle_to_parquet import SourceFingerprint, _confirmed_source_path_fingerprint
+from ._duckdb_binning_helpers import bin_column_expression as _duckdb_bin_column_expression
 from ._duckdb_datetime_helpers import (
     _duckdb_convert_timezone_expression,
     _duckdb_date_add_expression,
@@ -115,6 +116,7 @@ from .base import (
     numeric_histogram_edges,
     numeric_visualization_from_bin_counts,
     require_datetime_fill_awareness,
+    selected_bound_columns,
     typed_cell_selection_value,
     validate_view_predicate_operator,
 )
@@ -2122,11 +2124,13 @@ class DuckDBEngine(DataFrameEngine):
             )
             return self._drop_missing(frame, columns, params.get("how", "any"))
         if kind == "fillMissingValues":
-            return self._fill_missing(
-                frame,
-                bound_column_name(params["column"], kind),
-                params["replacement"],
-            )
+            for reference in selected_bound_columns(params, kind):
+                frame = self._fill_missing(
+                    frame,
+                    bound_column_name(reference, kind),
+                    params["replacement"],
+                )
+            return frame
         if kind == "markDuplicates":
             columns = [bound_column_name(column, kind) for column in params["columns"]]
             return self._mark_duplicates(frame, columns, params["newColumn"])
@@ -2162,27 +2166,31 @@ class DuckDBEngine(DataFrameEngine):
             return self._relation(frame, f"SELECT {projection} FROM ow")
         if kind == "castColumn":
             target_type = _duckdb_cast_target(params["dtype"])
-            column = bound_column_name(params["column"], kind)
-            if params["dtype"] in {"date", "datetime"}:
+            for reference in selected_bound_columns(params, kind):
+                column = bound_column_name(reference, kind)
                 raw_type = str(frame.types[self._columns(frame).index(column)])
-                return self._assign(
-                    frame,
-                    column,
-                    _duckdb_temporal_cast_expression(
-                        _quote_ident(column), raw_type, target_type, params.get("inputFormat")
-                    ),
-                )
-            if params["dtype"] == "string":
-                raw_type = str(frame.types[self._columns(frame).index(column)])
-                if raw_type == "INTERVAL":
-                    return self._assign(frame, column, _duckdb_interval_text(_quote_ident(column)))
-                return self._assign(frame, column, f"try_cast({_quote_ident(column)} AS {target_type})")
-            raw_type = str(frame.types[self._columns(frame).index(column)])
-            try:
-                expression = _duckdb_scalar_cast_expression(_quote_ident(column), raw_type, params["dtype"])
-            except ValueError as error:
-                raise EngineError(str(error)) from error
-            return self._assign(frame, column, expression)
+                if params["dtype"] in {"date", "datetime"}:
+                    frame = self._assign(
+                        frame,
+                        column,
+                        _duckdb_temporal_cast_expression(
+                            _quote_ident(column), raw_type, target_type, params.get("inputFormat")
+                        ),
+                    )
+                elif params["dtype"] == "string":
+                    expression = (
+                        _duckdb_interval_text(_quote_ident(column))
+                        if raw_type == "INTERVAL"
+                        else f"try_cast({_quote_ident(column)} AS {target_type})"
+                    )
+                    frame = self._assign(frame, column, expression)
+                else:
+                    try:
+                        expression = _duckdb_scalar_cast_expression(_quote_ident(column), raw_type, params["dtype"])
+                    except ValueError as error:
+                        raise EngineError(str(error)) from error
+                    frame = self._assign(frame, column, expression)
+            return frame
         if kind == "formula":
             left = bound_column_name(params["leftColumn"], kind)
             if "terms" in params:
@@ -2465,43 +2473,53 @@ class DuckDBEngine(DataFrameEngine):
                     raise EngineError(str(error)) from error
             return frame
         if kind in {"findReplace", "stripText", "splitText", "capitalizeText", "lowerText", "upperText"}:
-            native_params = {**params, "column": bound_column_name(params["column"], kind)}
-            if kind == "stripText" and native_params.get("characters") is None:
-                native_params["characters"] = DEFAULT_STRIP_CHARACTERS
-            return self._text_transform(frame, kind, native_params)
+            references = (
+                selected_bound_columns(params, kind)
+                if kind in {"stripText", "capitalizeText", "lowerText", "upperText"}
+                else [params["column"]]
+            )
+            for reference in references:
+                native_params = {**params, "column": bound_column_name(reference, kind)}
+                if kind == "stripText" and native_params.get("characters") is None:
+                    native_params["characters"] = DEFAULT_STRIP_CHARACTERS
+                frame = self._text_transform(frame, kind, native_params)
+            return frame
         if kind == "minMaxScale":
             column = bound_column_name(params["column"], kind)
             return self._min_max(frame, column, params.get("newColumn", column))
         if kind in {"roundNumber", "floorNumber", "ceilNumber"}:
-            column = bound_column_name(params["column"], kind)
-            target = params.get("newColumn", column)
-            value = _quote_ident(column)
-            if kind == "roundNumber":
-                decimals = int(params.get("decimals", 0))
-                raw_type = str(frame.types[self._columns(frame).index(column)])
-                expression = _duckdb_round_exact_expression(value, raw_type, decimals)
-                if expression is None:
-                    expression = _duckdb_round_expression(f"try_cast({value} AS DOUBLE)", decimals)
-            else:
-                raw_type = str(frame.types[self._columns(frame).index(column)]).upper()
-                if raw_type in {
-                    "TINYINT",
-                    "SMALLINT",
-                    "INTEGER",
-                    "BIGINT",
-                    "HUGEINT",
-                    "UTINYINT",
-                    "USMALLINT",
-                    "UINTEGER",
-                    "UBIGINT",
-                    "UHUGEINT",
-                }:
-                    expression = value
+            references = selected_bound_columns(params, kind) if kind == "roundNumber" else [params["column"]]
+            for reference in references:
+                column = bound_column_name(reference, kind)
+                target = params.get("newColumn", column)
+                value = _quote_ident(column)
+                if kind == "roundNumber":
+                    decimals = int(params.get("decimals", 0))
+                    raw_type = str(frame.types[self._columns(frame).index(column)])
+                    expression = _duckdb_round_exact_expression(value, raw_type, decimals)
+                    if expression is None:
+                        expression = _duckdb_round_expression(f"try_cast({value} AS DOUBLE)", decimals)
                 else:
-                    if re.fullmatch(r"DECIMAL\(\d+,\s*\d+\)", raw_type) is None:
-                        value = f"try_cast({value} AS DOUBLE)"
-                    expression = f"{'floor' if kind == 'floorNumber' else 'ceil'}({value})"
-            return self._assign(frame, target, expression)
+                    raw_type = str(frame.types[self._columns(frame).index(column)]).upper()
+                    if raw_type in {
+                        "TINYINT",
+                        "SMALLINT",
+                        "INTEGER",
+                        "BIGINT",
+                        "HUGEINT",
+                        "UTINYINT",
+                        "USMALLINT",
+                        "UINTEGER",
+                        "UBIGINT",
+                        "UHUGEINT",
+                    }:
+                        expression = value
+                    else:
+                        if re.fullmatch(r"DECIMAL\(\d+,\s*\d+\)", raw_type) is None:
+                            value = f"try_cast({value} AS DOUBLE)"
+                        expression = f"{'floor' if kind == 'floorNumber' else 'ceil'}({value})"
+                frame = self._assign(frame, target, expression)
+            return frame
         if kind == "formatDatetime":
             column = bound_column_name(params["column"], kind)
             raw_type = str(frame.types[self._columns(frame).index(column)])
@@ -2567,6 +2585,23 @@ class DuckDBEngine(DataFrameEngine):
             except ValueError as error:
                 raise EngineError(str(error)) from error
             return self._relation(frame, query)
+        if kind == "binColumn":
+            column = bound_column_name(params["column"], kind)
+            target = str(params["newColumn"])
+            if target in self._columns(frame):
+                raise EngineError("Bin values output collides with an existing column.")
+            try:
+                expression = _duckdb_bin_column_expression(
+                    self._columns(frame),
+                    [str(item) for item in frame.types],
+                    column,
+                    str(params["method"]),
+                    params,
+                    lambda query: self._terminal_rows(frame, query),
+                )
+            except ValueError as error:
+                raise EngineError(str(error)) from error
+            return self._assign(frame, target, expression)
         if kind == "groupBy":
             return self._group_by(frame, _bound_duckdb_group_params(params))
         if kind == "byExample":

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   CellValue,
@@ -263,7 +263,9 @@ describe("App applied-step inspection", () => {
     dispatch(inspectionResult(step.id, 0, inspection()));
     await screen.findByRole("dialog", { name: "Edit cleaning step" });
     expect(runtimeRequests("inspectStep")).toHaveLength(1);
-    expect(screen.getByRole("combobox", { name: "Numeric column" })).toHaveValue("c:sales");
+    expect(
+      within(screen.getByRole("group", { name: "Numeric columns" })).getByRole("checkbox", { name: "sales" })
+    ).toBeChecked();
   });
 
   it.each(["error", "cancelled", "clear", "escape"] as const)(
@@ -341,7 +343,9 @@ describe("App applied-step inspection", () => {
         expect(onlyRuntimeRequest("inspectStep")).toMatchObject({ stepId: other.id });
         dispatch(inspectionResult(other.id, 0, { ...inspection(), stepId: other.id, stepIndex: 1 }));
         await screen.findByRole("dialog", { name: "Edit cleaning step" });
-        expect(screen.getByRole("combobox", { name: "Text column" })).toHaveValue("c:city");
+        expect(
+          within(screen.getByRole("group", { name: "Text columns" })).getByRole("checkbox", { name: "city" })
+        ).toBeChecked();
       } else {
         expect(runtimeRequests("inspectStep")).toHaveLength(0);
         expect(screen.queryByRole("dialog")).toBeNull();

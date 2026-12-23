@@ -1548,6 +1548,20 @@ def bound_column_position(value: Any, operation: str) -> int:
     return value["position"]
 
 
+def selected_bound_columns(params: Mapping[str, Any], operation: str) -> list[Any]:
+    """Return bound target references from the legacy column or multi-column shape."""
+    if "columns" in params:
+        columns = params["columns"]
+        if not isinstance(columns, list) or not 1 <= len(columns) <= 64:
+            raise EngineError(f"{operation}.columns must contain between 1 and 64 column references.")
+        for reference in columns:
+            _validate_bound_column_reference(reference, operation)
+        return columns
+    reference = params.get("column")
+    _validate_bound_column_reference(reference, operation)
+    return [reference]
+
+
 _BOUND_COLUMN_REFERENCE_FIELDS = ({"id", "name", "position"}, {"id", "name", "position", "rawType", "type"})
 
 

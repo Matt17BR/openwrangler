@@ -86,9 +86,13 @@ export function createReleasedRFillMissingJourney({
     const dialog = fillPicker.dialog;
     await dialog.getByPlaceholder("Search operations").fill("fill missing");
     await dialog.getByRole("button", { name: /^Fill missing values/u }).click();
-    const fillColumn = dialog.getByLabel("Column", { exact: true });
-    await fillColumn.waitFor({ state: "visible", timeout: 10_000 });
-    await fillColumn.selectOption(target.id);
+    const fillColumns = dialog.getByRole("group", { name: "Columns", exact: true });
+    await fillColumns.waitFor({ state: "visible", timeout: 10_000 });
+    const selectedFillColumns = fillColumns.getByRole("checkbox", { checked: true });
+    for (let index = (await selectedFillColumns.count()) - 1; index >= 0; index -= 1) {
+      await selectedFillColumns.nth(index).uncheck();
+    }
+    await fillColumns.getByRole("checkbox", { name: target.name, exact: true }).check();
     const fillMode = dialog.getByLabel("Method", { exact: true });
     await fillMode.waitFor({ state: "visible", timeout: 10_000 });
     await fillMode.locator('option[value="mean"]').waitFor({ state: "attached", timeout: 10_000 });
@@ -113,8 +117,8 @@ export function createReleasedRFillMissingJourney({
         return (
           active?.sessionId === sessionId &&
           draft?.kind === "fillMissingValues" &&
-          draft.params.column.id === target.id &&
-          draft.params.column.name === target.name &&
+          draft.params.columns?.[0]?.id === target.id &&
+          draft.params.columns?.[0]?.name === target.name &&
           isDeepStrictEqual(draft.params.replacement, { kind: "mean" }) &&
           active.metadata.schema.find((column) => column.id === target.id)?.nullable === false
         );

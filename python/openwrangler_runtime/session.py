@@ -969,9 +969,13 @@ class SessionManager:
                 ),
                 **(
                     {
-                        "remainingMissingCells": session.engine.missing_count(
-                            draft,
-                            int(bound_step["params"]["column"]["position"]),
+                        "remainingMissingCells": max(
+                            session.engine.missing_count(draft, int(reference["position"]))
+                            for reference in (
+                                bound_step["params"]["columns"]
+                                if "columns" in bound_step["params"]
+                                else [bound_step["params"]["column"]]
+                            )
                         )
                     }
                     if normalized["kind"] == "fillMissingValues"
@@ -1872,13 +1876,22 @@ class SessionManager:
             return result
 
         params = step.get("params")
-        reference = params.get("column") if isinstance(params, Mapping) else None
-        position = reference.get("position") if isinstance(reference, Mapping) else None
-        name = reference.get("name") if isinstance(reference, Mapping) else None
-        if type(position) is not int or position < 0 or position >= len(result) or not isinstance(name, str):
+        references = (
+            params.get("columns")
+            if isinstance(params, Mapping) and "columns" in params
+            else ([params.get("column")] if isinstance(params, Mapping) else None)
+        )
+        if not isinstance(references, list) or not references:
             raise EngineError("The bound fill-missing step has an invalid target column.")
-        if result[position].get("name") != name:
-            raise EngineError("The fill-missing result does not match its target column.")
+        positions: list[int] = []
+        for reference in references:
+            position = reference.get("position") if isinstance(reference, Mapping) else None
+            name = reference.get("name") if isinstance(reference, Mapping) else None
+            if type(position) is not int or position < 0 or position >= len(result) or not isinstance(name, str):
+                raise EngineError("The bound fill-missing step has an invalid target column.")
+            if result[position].get("name") != name:
+                raise EngineError("The fill-missing result does not match its target column.")
+            positions.append(position)
 
         replacement = params.get("replacement") if isinstance(params, Mapping) else None
         if isinstance(replacement, Mapping) and replacement.get("kind") in {
@@ -1896,7 +1909,8 @@ class SessionManager:
         # data scan. A fill operation that returns successfully has replaced
         # every null (and every float NaN) with a non-null value, so this one
         # stronger fact can be recorded without profiling the source.
-        result[position]["nullable"] = False
+        for position in positions:
+            result[position]["nullable"] = False
         return result
 
     def _clear_draft(self, session: Session) -> None:

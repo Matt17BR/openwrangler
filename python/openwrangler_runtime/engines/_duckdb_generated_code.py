@@ -42,6 +42,7 @@ from .base import (
     bound_column_name,
     coerce_typed_view_value,
     generated_fill_replacement_expression,
+    selected_bound_columns,
     validate_view_predicate_operator,
 )
 
@@ -469,6 +470,9 @@ def _compile_duckdb_step(
     }:
         return _compile_datetime_operation(kind, params)
 
+    if kind == "binColumn":
+        return _compile_bin_column(script, params, has_custom_code=has_custom_code)
+
     if kind == "windowFunction":
         _add_run_query_helper(script, has_custom_code=has_custom_code)
         _add_window_function_helper(script)
@@ -873,7 +877,74 @@ def _compile_expression(params: Mapping[str, Any]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def _add_duckdb_binning_helpers(script: GeneratedScript) -> None:
+    if "bin_column_expression" in script.helpers:
+        return
+    import inspect
+    import textwrap
+
+    from . import _binning_helpers, _duckdb_binning_helpers
+
+    for module, name in (
+        (_binning_helpers, "bin_number"),
+        (_binning_helpers, "bin_cut_values"),
+        (_duckdb_binning_helpers, "bin_column_expression"),
+    ):
+        source = inspect.getsource(getattr(module, name))
+        script.add_helper(name, textwrap.dedent(source).splitlines())
+
+
+def _compile_bin_column(
+    script: GeneratedScript,
+    params: Mapping[str, Any],
+    *,
+    has_custom_code: bool,
+) -> list[str]:
+    column = bound_column_name(params["column"], "binColumn")
+    target = str(params["newColumn"])
+    method = str(params["method"])
+    if method == "equalWidth":
+        options = {"binCount": int(params["binCount"])}
+    elif method == "quantile":
+        options = {"quantile": str(params["quantile"])}
+    else:
+        options = {"thresholds": list(params["thresholds"])}
+    _add_run_query_helper(script, has_custom_code=has_custom_code)
+    _add_duckdb_binning_helpers(script)
+    lines = [
+        "expression = bin_column_expression("
+        f"list(df.columns), [str(item) for item in df.types], {column!r}, {method!r}, {options!r}, "
+        "lambda query: run_query(df, query).fetchall())"
+    ]
+    if len(target) <= 256:
+        quoted = _quote_ident(target)
+        lines.append(f"df = df.set_alias('ow').project('*, ' + expression + ' AS {quoted}')")
+        return lines
+    lines.extend(
+        [
+            f"output_name = {target!r}",
+            "if output_name.casefold() in {name.casefold() for name in df.columns}:",
+            "    raise ValueError('Output column collides with an existing column.')",
+            "quoted_output = '\"' + output_name.replace('\"', '\"\"') + '\"'",
+            "df = df.set_alias('ow').project('*, ' + expression + ' AS ' + quoted_output)",
+        ]
+    )
+    return lines
+
+
 def _compile_text_step(kind: str, params: Mapping[str, Any]) -> list[str]:
+    if kind not in {"stripText", "capitalizeText", "lowerText", "upperText"}:
+        return _compile_text_step_one(kind, params)
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, kind):
+        single = dict(params)
+        single.pop("columns", None)
+        single["column"] = reference
+        lines.extend(_compile_text_step_one(kind, single))
+    return lines
+
+
+def _compile_text_step_one(kind: str, params: Mapping[str, Any]) -> list[str]:
     column = bound_column_name(params["column"], kind)
     target = str(params.get("newColumn") or column)
     in_place = target == column
@@ -978,6 +1049,16 @@ def _compile_extract_regex_group(params: Mapping[str, Any], *, regex_extract_exp
 
 
 def _compile_cast_column(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, "castColumn"):
+        single = dict(params)
+        single.pop("columns", None)
+        single["column"] = reference
+        lines.extend(_compile_cast_column_one(script, single))
+    return lines
+
+
+def _compile_cast_column_one(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
     column = bound_column_name(params["column"], "castColumn")
     target = str(params["dtype"])
     ident = _quote_ident(column)
@@ -1238,6 +1319,26 @@ def _compile_floor_or_ceil(kind: str, params: Mapping[str, Any]) -> list[str]:
 
 
 def _compile_round_number(
+    script: GeneratedScript,
+    params: Mapping[str, Any],
+    *,
+    round_expression: Any,
+    has_custom_code: bool,
+) -> list[str]:
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, "roundNumber"):
+        single = dict(params)
+        single.pop("columns", None)
+        single["column"] = reference
+        lines.extend(
+            _compile_round_number_one(
+                script, single, round_expression=round_expression, has_custom_code=has_custom_code
+            )
+        )
+    return lines
+
+
+def _compile_round_number_one(
     script: GeneratedScript,
     params: Mapping[str, Any],
     *,
@@ -1621,6 +1722,21 @@ def _compile_group_by(
 
 
 def _compile_fill_missing(
+    script: GeneratedScript,
+    params: Mapping[str, Any],
+    *,
+    has_custom_code: bool,
+) -> list[str]:
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, "fillMissingValues"):
+        single = dict(params)
+        single.pop("columns", None)
+        single["column"] = reference
+        lines.extend(_compile_fill_missing_one(script, single, has_custom_code=has_custom_code))
+    return lines
+
+
+def _compile_fill_missing_one(
     script: GeneratedScript,
     params: Mapping[str, Any],
     *,

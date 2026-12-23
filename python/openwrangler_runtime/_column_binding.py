@@ -56,6 +56,18 @@ _WINDOW_NUMERIC_FUNCTIONS = {
 # Each adapter formats floats, booleans, datetimes, decimals, durations, and
 # binary values differently when coercing them to text. Strings, base-10
 # integers, and ISO dates are the deliberately small portable intersection.
+_BULK_COLUMN_KINDS = frozenset(
+    {
+        "fillMissingValues",
+        "castColumn",
+        "stripText",
+        "capitalizeText",
+        "lowerText",
+        "upperText",
+        "roundNumber",
+    }
+)
+_MAX_BULK_COLUMNS = 64
 _BY_EXAMPLE_TEXT_INPUT_TYPES = {"string", "integer", "date", "null"}
 # Decimal mixed arithmetic is not portable: Pandas object Decimal values reject
 # float operands while Polars and DuckDB may promote them. Keep direct Decimal
@@ -337,8 +349,8 @@ class _BindingContext:
                 "by-example sources must be portable scalar columns."
             )
 
-    def require_cast_source(self, reference: Mapping[str, Any], dtype: Any) -> None:
-        refusal = cast_refusal(self._column_for(reference, "castColumn.column").semantic_type, str(dtype))
+    def require_cast_source(self, reference: Mapping[str, Any], dtype: Any, label: str = "castColumn.column") -> None:
+        refusal = cast_refusal(self._column_for(reference, label).semantic_type, str(dtype))
         if refusal is not None:
             raise ColumnBindingError(refusal)
 
@@ -626,6 +638,7 @@ def step_output_collision_checks(
         "combineColumns",
         "dateDiff",
         "windowFunction",
+        "binColumn",
     }:
         yield params.get("newColumn"), f"{kind}.newColumn", None
     elif kind == "splitTextColumns":
@@ -659,7 +672,12 @@ def step_output_collision_checks(
         }
         and "newColumn" in params
     ):
-        yield params["newColumn"], f"{kind}.newColumn", params["column"]
+        if kind in _BULK_COLUMN_KINDS and "columns" in params:
+            columns = params.get("columns")
+            replacing = columns[0] if isinstance(columns, list) and len(columns) == 1 else None
+        else:
+            replacing = params.get("column")
+        yield params["newColumn"], f"{kind}.newColumn", replacing
 
 
 def bind_step(
@@ -716,6 +734,7 @@ def bind_step(
         "dateAdd",
         "convertTimezone",
         "windowFunction",
+        "binColumn",
         "groupBy",
         "byExample",
         "pivotLonger",
@@ -1021,27 +1040,30 @@ def _bind_step_body(
             context.reject_output_collision(output_name, label, replacing=replacing)
         return bound
 
-    if kind in {
+    if kind in _BULK_COLUMN_KINDS:
+        if "columns" in params:
+            columns = params.get("columns")
+            if not isinstance(columns, list) or not 1 <= len(columns) <= _MAX_BULK_COLUMNS:
+                raise ColumnBindingError(
+                    f"{kind}.columns must contain between 1 and {_MAX_BULK_COLUMNS} column references."
+                )
+            params["columns"] = context.bind_many(columns, f"{kind}.columns")
+        else:
+            params["column"] = context.bind(params.get("column"), f"{kind}.column")
+    elif kind in {
         "renameColumn",
         "cloneColumn",
-        "castColumn",
         "conditionalColumn",
-        "fillMissingValues",
         "textLength",
         "denseRank",
         "multiLabelBinarize",
         "findReplace",
-        "stripText",
         "splitText",
         "splitTextColumns",
         "extractStructFields",
         "explodeList",
         "extractRegexGroup",
-        "capitalizeText",
-        "lowerText",
-        "upperText",
         "minMaxScale",
-        "roundNumber",
         "floorNumber",
         "ceilNumber",
         "formatDatetime",
@@ -1049,6 +1071,7 @@ def _bind_step_body(
         "truncateDatetime",
         "dateAdd",
         "convertTimezone",
+        "binColumn",
     }:
         params["column"] = context.bind(params.get("column"), f"{kind}.column")
     if kind == "dateDiff":
@@ -1070,9 +1093,20 @@ def _bind_step_body(
         )
 
     if kind == "castColumn":
-        context.require_cast_source(params["column"], params.get("dtype"))
+        target_references = params["columns"] if "columns" in params else [params["column"]]
+        for index, reference in enumerate(target_references):
+            label = "castColumn.column" if "column" in params else f"castColumn.columns[{index}]"
+            context.require_cast_source(reference, params.get("dtype"), label)
+
+    if kind == "binColumn":
+        context.require_numeric_source(params["column"], "binColumn.column")
+        for output_name, label, replacing in step_output_collision_checks(bound):
+            context.reject_output_collision(output_name, label, replacing=replacing)
+        return bound
 
     if kind == "fillMissingValues":
+        target_references = params["columns"] if "columns" in params else [params["column"]]
+        target_ids = {str(reference["id"]) for reference in target_references}
         replacement = params.get("replacement")
         if isinstance(replacement, Mapping) and replacement.get("kind") == "fallbackColumns":
             replacement = dict(replacement)
@@ -1080,6 +1114,8 @@ def _bind_step_body(
                 replacement.get("columns"),
                 "fillMissingValues.replacement.columns",
             )
+            if any(str(reference["id"]) in target_ids for reference in replacement["columns"]):
+                raise ColumnBindingError("A fill target cannot also be one of its fallback columns.")
             params["replacement"] = replacement
         elif isinstance(replacement, Mapping) and replacement.get("kind") == "directional":
             replacement_fields = set(replacement)
@@ -1095,6 +1131,8 @@ def _bind_step_body(
                 _member_references(order_by, "fillMissingValues.replacement.orderBy"),
                 "fillMissingValues.replacement.orderBy",
             )
+            if any(str(reference["id"]) in target_ids for reference in bound_order_columns):
+                raise ColumnBindingError("A directional fill target cannot also be one of its ordering columns.")
             replacement = dict(replacement)
             replacement["orderBy"] = [
                 {**rule, "column": reference} for rule, reference in zip(order_by, bound_order_columns, strict=True)
@@ -1110,6 +1148,8 @@ def _bind_step_body(
                 replacement.get("keys"),
                 "fillMissingValues.replacement.keys",
             )
+            if any(str(reference["id"]) in target_ids for reference in replacement["keys"]):
+                raise ColumnBindingError("A grouped fill target cannot also be one of its group keys.")
             params["replacement"] = replacement
         elif isinstance(replacement, Mapping) and replacement.get("kind") == "linearInterpolation":
             fields = set(replacement)
@@ -1123,12 +1163,16 @@ def _bind_step_body(
                 replacement.get("coordinate"),
                 "fillMissingValues.replacement.coordinate",
             )
+            if str(replacement["coordinate"]["id"]) in target_ids:
+                raise ColumnBindingError("A linear interpolation target cannot also be its coordinate column.")
             params["replacement"] = replacement
-        context.require_fill_replacement(
-            params["column"],
-            params.get("replacement"),
-            "fillMissingValues.column",
-        )
+        for index, reference in enumerate(target_references):
+            label = "fillMissingValues.column" if "column" in params else f"fillMissingValues.columns[{index}]"
+            context.require_fill_replacement(
+                reference,
+                params.get("replacement"),
+                label,
+            )
         return bound
 
     if kind == "formula":

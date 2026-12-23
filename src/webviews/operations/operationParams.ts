@@ -7,6 +7,7 @@ import {
 import { isFormulaOperator } from "../../shared/formulaTerms";
 import { replaceMatchesIsPortable } from "../../shared/find";
 import { isExtractStructFieldMappings } from "../../shared/extractStructFields";
+import { convertTypeTargets } from "../../shared/convertType";
 import { transformViewFilterModel, type FilterModel } from "../../shared/filterModel";
 import {
   createPredicate,
@@ -70,6 +71,22 @@ export function buildParams(
     const references = columnReferences(name);
     if (references.length === 0) throw new Error(`${label} requires at least one compatible column.`);
     return references;
+  };
+  const bulkColumnReferences = (name: string, label: string) => {
+    const references = requiredColumnReferences(name, label);
+    if (references.length > 64) throw new Error(`${label} supports at most 64 columns.`);
+    if (new Set(references.map((reference) => reference.id)).size !== references.length) {
+      throw new Error(`${label} requires distinct columns.`);
+    }
+    return references;
+  };
+  const optionalSingleOutput = (target: Record<string, unknown>, columns: readonly ColumnReference[]) => {
+    const output = value("newColumn");
+    if (output === "") return;
+    if (columns.length !== 1) {
+      throw new Error("An output column name is only allowed when one column is selected.");
+    }
+    target.newColumn = output;
   };
 
   switch (kind) {
@@ -141,13 +158,22 @@ export function buildParams(
       return params;
     }
     case "castColumn": {
-      const column = columnReference("column");
+      const columns = bulkColumnReferences("columns", "Cast column");
       const dtype = value("dtype");
       const inputFormat = value("inputFormat");
-      if (inputFormat && availableColumns.find((candidate) => candidate.id === column.id)?.type !== "string") {
+      if (
+        inputFormat &&
+        columns.some((column) => availableColumns.find((candidate) => candidate.id === column.id)?.type !== "string")
+      ) {
         throw new Error("An input date format requires a Text column. Convert the column to Text first.");
       }
-      return { column, dtype, ...(inputFormat ? { inputFormat } : {}) };
+      for (const column of columns) {
+        const source = availableColumns.find((candidate) => candidate.id === column.id);
+        if (!source || !convertTypeTargets(source.type).includes(dtype as never)) {
+          throw new Error(`Convert type cannot turn ${source?.name ?? "the selected column"} into ${dtype}.`);
+        }
+      }
+      return { columns, dtype, ...(inputFormat ? { inputFormat } : {}) };
     }
     case "formula": {
       const leftColumn = columnReference("leftColumn");
@@ -293,9 +319,10 @@ export function buildParams(
       return params;
     }
     case "stripText": {
-      const params: Record<string, unknown> = { column: columnReference("column") };
+      const columns = bulkColumnReferences("columns", "Strip text");
+      const params: Record<string, unknown> = { columns };
       optional(params, "characters");
-      optional(params, "newColumn");
+      optionalSingleOutput(params, columns);
       return params;
     }
     case "splitText":
@@ -571,7 +598,12 @@ export function buildParams(
     }
     case "capitalizeText":
     case "lowerText":
-    case "upperText":
+    case "upperText": {
+      const columns = bulkColumnReferences("columns", "Text transform");
+      const params: Record<string, unknown> = { columns };
+      optionalSingleOutput(params, columns);
+      return params;
+    }
     case "minMaxScale":
     case "floorNumber":
     case "ceilNumber": {
@@ -580,11 +612,11 @@ export function buildParams(
       return params;
     }
     case "roundNumber": {
-      const params: Record<string, unknown> = {
-        column: columnReference("column"),
-        decimals: Number(value("decimals"))
-      };
-      optional(params, "newColumn");
+      const columns = bulkColumnReferences("columns", "Round numbers");
+      const decimals = Number(value("decimals"));
+      if (!Number.isInteger(decimals)) throw new Error("Round number requires whole decimal places.");
+      const params: Record<string, unknown> = { columns, decimals };
+      optionalSingleOutput(params, columns);
       return params;
     }
     case "formatDatetime": {
@@ -845,6 +877,55 @@ export function buildParams(
       const newColumn = value("newColumn");
       if (newColumn.length === 0) throw new TypeError("Combine columns requires a new column name.");
       return { columns, delimiter, nullHandling, newColumn };
+    }
+    case "binColumn": {
+      const column = columnReference("column");
+      const input = availableColumns.find((candidate) => candidate.id === column.id);
+      if (!input || !["integer", "float", "decimal"].includes(input.type)) {
+        throw new TypeError("Bin values requires a numeric column.");
+      }
+      const method = value("method");
+      const newColumn = value("newColumn");
+      if (newColumn === "") throw new TypeError("Bin values requires a new column name.");
+      if (availableColumns.some((candidate) => candidate.name.toLowerCase() === newColumn.toLowerCase())) {
+        throw new TypeError("Bin values output name collides with an existing column.");
+      }
+      const params: Record<string, unknown> = { column, method, newColumn };
+      if (method === "equalWidth") {
+        const raw = value("binCount");
+        const binCount = Number(raw);
+        if (raw === "" || !Number.isInteger(binCount) || binCount < 2 || binCount > 64) {
+          throw new TypeError("Equal-width bins require a whole count from 2 to 64.");
+        }
+        params.binCount = binCount;
+      } else if (method === "quantile") {
+        const quantile = value("quantile");
+        if (quantile !== "quartiles" && quantile !== "deciles") {
+          throw new TypeError("Choose quartiles or deciles for quantile bins.");
+        }
+        params.quantile = quantile;
+      } else if (method === "custom") {
+        const raw = value("thresholds").trim();
+        if (raw === "") throw new TypeError("Custom bins require at least one threshold.");
+        const thresholds = raw
+          .split(/[,\s]+/u)
+          .filter(Boolean)
+          .map(Number);
+        if (
+          thresholds.length < 1 ||
+          thresholds.length > 64 ||
+          thresholds.some((threshold) => !Number.isFinite(threshold))
+        ) {
+          throw new TypeError("Custom bins require 1 to 64 finite numeric thresholds.");
+        }
+        if (thresholds.some((threshold, index) => index > 0 && !(thresholds[index - 1]! < threshold))) {
+          throw new TypeError("Custom thresholds must be strictly ascending.");
+        }
+        params.thresholds = thresholds;
+      } else {
+        throw new TypeError("Choose an equal-width, quantile, or custom binning method.");
+      }
+      return params;
     }
     case "customCode":
       return { code: value("code") };
