@@ -164,6 +164,33 @@ describe("PythonBridge remote source gating", () => {
       setWorkspaceTrust(true);
     }
   });
+
+  it("requires Workspace Trust before previewing SQL queries", async () => {
+    const harness = createHarness();
+    setWorkspaceTrust(false);
+    try {
+      await expect(
+        harness.bridge.request({
+          kind: "previewStep",
+          sessionId: "session",
+          revision: 0,
+          step: { id: "sql", kind: "sqlQuery", params: { query: "SELECT * FROM df" } },
+          offset: 0,
+          limit: 25,
+          columnOffset: 0,
+          columnLimit: 16
+        })
+      ).resolves.toMatchObject({
+        kind: "error",
+        code: "workspace_untrusted",
+        message: "Trust this workspace before running a SQL query."
+      });
+      expect(harness.ensureProcess).not.toHaveBeenCalled();
+      expect(harness.writes()).toEqual([]);
+    } finally {
+      setWorkspaceTrust(true);
+    }
+  });
 });
 
 describe("PythonBridge cancellation", () => {

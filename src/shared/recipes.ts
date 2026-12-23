@@ -155,7 +155,9 @@ function validateRecipePlan(
   const priorStepIds: string[] = [];
   const steps: TransformStep[] = [];
   for (const candidate of stepsValue) {
-    if (!isRetainedTransformStep(candidate) || candidate.kind === "customCode") return undefined;
+    if (!isRetainedTransformStep(candidate) || candidate.kind === "customCode" || candidate.kind === "sqlQuery") {
+      return undefined;
+    }
     const step = structuredClone(candidate);
     const policy = savedReferencePolicy(step);
     if (typeof policy === "string") return undefined;

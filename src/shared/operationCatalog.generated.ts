@@ -1413,6 +1413,22 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
       }),
       Object.freeze({ name: "thresholds", required: false, kind: "array", minItems: 1, maxItems: 64 })
     ])
+  }),
+  Object.freeze({
+    kind: "sqlQuery",
+    title: "SQL query",
+    description:
+      "Query the current dataframe as df, workspace files, or connection tables with read-only DuckDB or Polars SQL.",
+    group: "Custom",
+    icon: "database",
+    required: Object.freeze(["query"]),
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "query", required: true, kind: "string", minLength: 1, maxLength: 65536 })
+    ])
   })
 ]);
 

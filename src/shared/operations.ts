@@ -23,7 +23,8 @@ export function operationByKind(kind: OperationKind): OperationCatalogItem {
 
 export function supportsOperation(capabilities: SourceCapabilities | undefined, kind: OperationKind): boolean {
   return (
-    capabilities?.supportedOperations?.includes(kind) ?? (kind !== "extractStructFields" && kind !== "explodeList")
+    capabilities?.supportedOperations?.includes(kind) ??
+    (kind !== "extractStructFields" && kind !== "explodeList" && kind !== "sqlQuery")
   );
 }
 
@@ -68,6 +69,8 @@ export function stepReplaysOnEngine(step: TransformStep, from: FileEngine, to: F
   switch (step.kind) {
     case "customCode":
       return from.backend === "r" && to.backend === "r";
+    case "sqlQuery":
+      return from.backend === to.backend && (to.backend === "duckdb" || to.backend === "polars");
     case "replaceMatches":
       return step.params.spelling === "portable" || (step.params.spelling === "r") === (to.backend === "r");
     case "extractStructFields":

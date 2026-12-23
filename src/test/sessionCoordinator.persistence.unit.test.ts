@@ -2609,7 +2609,7 @@ describe("SessionCoordinator file-plan reuse", () => {
     const fixture = await filePlanFixture();
     try {
       const unavailable =
-        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code and notebook plans are not supported.";
+        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code, SQL queries, and notebook plans are not supported.";
       const target = await fixture.bridge.request(fixture.targetRequest);
       if (target.kind !== "sessionOpened") throw new Error(JSON.stringify(target));
       expect(fixture.bridge.captureActiveRecipe!()).toMatchObject({

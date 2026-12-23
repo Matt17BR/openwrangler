@@ -35,6 +35,7 @@ import {
 import { portableRegexContract, validatePortableRegexOutputName } from "../../shared/portableRegex";
 import { portablePivotLongerNameKey, validatePivotLongerOutputName } from "../../shared/pivotLonger";
 import { pivotWiderKeyValue, portablePivotWiderNameKey, validatePivotWiderOutputName } from "../../shared/pivotWider";
+import { sqlQueryError } from "../../shared/sqlQuery";
 
 const recovery = "Cancel editing, then reload the session or undo and recreate this step.";
 
@@ -452,6 +453,8 @@ function savedOperationTypeError(
         LOOKUP_KEY_TYPES,
         "join keys must be text, integer, Boolean, or date columns"
       );
+    case "sqlQuery":
+      return sqlQueryError(step.params.query);
     case "sortRows":
     case "filterRows":
     case "dropMissingRows":

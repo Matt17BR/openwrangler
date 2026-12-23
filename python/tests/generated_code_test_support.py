@@ -35,6 +35,7 @@ UNSUPPORTED_OPERATIONS = frozenset(
     {
         ("pandas", "explodeList"),
         ("pandas", "extractStructFields"),
+        ("pandas", "sqlQuery"),
         ("duckdb", "explodeList"),
     }
 )

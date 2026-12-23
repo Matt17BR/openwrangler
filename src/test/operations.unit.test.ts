@@ -72,11 +72,14 @@ describe("operation entry-point predicates", () => {
 
   it("narrows operation entry points only when the backend advertises a list", () => {
     expect(supportedOperationCatalog(undefined)).toEqual(
-      operationCatalog.filter(({ kind }) => kind !== "extractStructFields" && kind !== "explodeList")
+      operationCatalog.filter(
+        ({ kind }) => kind !== "extractStructFields" && kind !== "explodeList" && kind !== "sqlQuery"
+      )
     );
     expect(supportsOperation(undefined, "cloneColumn")).toBe(true);
     expect(supportsOperation(undefined, "extractStructFields")).toBe(false);
     expect(supportsOperation(undefined, "explodeList")).toBe(false);
+    expect(supportsOperation(undefined, "sqlQuery")).toBe(false);
     expect(supportsOperation({ ...renameOnlyCapabilities, supportedOperations: undefined }, "explodeList")).toBe(false);
     expect(supportsOperation(renameOnlyCapabilities, "explodeList")).toBe(false);
     expect(
@@ -114,6 +117,7 @@ describe("stepReplaysOnEngine", () => {
   const dplyr: FileEngine = { backend: "r", rLibrary: "dplyr" };
   const column = { id: "c:0", name: "items" };
   const custom: TransformStep = { id: "custom", kind: "customCode", params: { code: "result <- df" } };
+  const sql: TransformStep = { id: "sql", kind: "sqlQuery", params: { query: "SELECT * FROM df" } };
   const struct: TransformStep = {
     id: "struct",
     kind: "extractStructFields",
@@ -131,6 +135,12 @@ describe("stepReplaysOnEngine", () => {
     [custom, polars, pandas, false],
     [custom, base, polars, false],
     [custom, polars, base, false],
+    [sql, duckdb, duckdb, true],
+    [sql, polars, polars, true],
+    [sql, duckdb, polars, false],
+    [sql, polars, pandas, false],
+    [sql, duckdb, base, false],
+    [sql, base, base, false],
     [struct, polars, duckdb, true],
     [struct, duckdb, base, true],
     [struct, polars, pandas, false],

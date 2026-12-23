@@ -132,6 +132,13 @@ describe("saved recipes model", () => {
       }
     ],
     [
+      "SQL query step",
+      {
+        ...recipe,
+        steps: [{ id: "sql", kind: "sqlQuery", params: { query: "SELECT * FROM df" } }]
+      }
+    ],
+    [
       "unknown source column",
       {
         ...recipe,

@@ -367,6 +367,13 @@
       "description": "Group numeric values into equal-width, quartile, decile, or custom threshold bins.",
       "group": "Numeric / datetime",
       "icon": "list-ordered"
+    },
+    {
+      "kind": "sqlQuery",
+      "title": "SQL query",
+      "description": "Query the current dataframe as df, workspace files, or connection tables with read-only DuckDB or Polars SQL.",
+      "group": "Custom",
+      "icon": "database"
     }
   ],
   "x-openwrangler-operationColumnTypes": {
@@ -1507,7 +1514,8 @@
         "dateAdd",
         "convertTimezone",
         "windowFunction",
-        "binColumn"
+        "binColumn",
+        "sqlQuery"
       ]
     },
     "JsonScalar": {
@@ -2868,6 +2876,20 @@
         }
       }
     },
+    "SqlQueryParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query"],
+      "properties": {
+        "query": {
+          "description": "One read-only SELECT or WITH query. The current dataframe is available as the table df.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "x-openwrangler-utf8MaxBytes": 65536
+        }
+      }
+    },
     "SliceRowsParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2981,7 +3003,8 @@
         { "$ref": "#/definitions/DateAddTransformStep" },
         { "$ref": "#/definitions/ConvertTimezoneTransformStep" },
         { "$ref": "#/definitions/WindowFunctionTransformStep" },
-        { "$ref": "#/definitions/BinColumnTransformStep" }
+        { "$ref": "#/definitions/BinColumnTransformStep" },
+        { "$ref": "#/definitions/SqlQueryTransformStep" }
       ]
     },
     "RetainedTransformStep": {
@@ -3442,6 +3465,18 @@
           "properties": {
             "kind": { "const": "binColumn" },
             "params": { "$ref": "#/definitions/BinColumnParams" }
+          }
+        }
+      ]
+    },
+    "SqlQueryTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "sqlQuery" },
+            "params": { "$ref": "#/definitions/SqlQueryParams" }
           }
         }
       ]

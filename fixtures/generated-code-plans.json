@@ -1228,6 +1228,23 @@
           }
         }
       ]
+    },
+    "sqlQuery": {
+      "steps": [
+        {
+          "kind": "sqlQuery",
+          "params": {
+            "query": {
+              "$engine": {
+                "duckdb": "SELECT order_id, customer, CAST(units AS DOUBLE) * price AS estimated_value FROM df WHERE units > 10 ORDER BY order_id;",
+                "polars": "SELECT order_id, customer, units * price AS estimated_value FROM df WHERE units > 10 ORDER BY order_id",
+                "pandas": "SELECT * FROM df",
+                "r": "SELECT * FROM df"
+              }
+            }
+          }
+        }
+      ]
     }
   },
   "multiStep": [

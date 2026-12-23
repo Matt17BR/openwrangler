@@ -249,9 +249,10 @@ describe("canonical R kernel bridge", () => {
       const response = await bridge.request({ kind: "initialize" });
       if (response.kind !== "initialized") throw new Error("Native R bridge did not initialize.");
       const operations = response.capabilities.supportedOperations ?? [];
-      const rOperations = operationKinds;
+      const rOperations = operationKinds.filter((kind) => kind !== "sqlQuery");
       expect(operations).toEqual(rOperations);
       expect(operationCatalog.map(({ kind }) => kind)).toEqual(operationKinds);
+      expect(operations).not.toContain("sqlQuery");
       await expect(catalogKindsFromDirectRContract()).resolves.toEqual(rOperations);
       expect(new Set(operations).size).toBe(rOperations.length);
     } finally {

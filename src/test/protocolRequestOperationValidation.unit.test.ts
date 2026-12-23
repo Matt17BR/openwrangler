@@ -562,6 +562,42 @@ describe("protocol-v5 operation request validation", () => {
     }
   });
 
+  it("admits one read-only SQL query and rejects write statements at the transport boundary", () => {
+    const preview = requests.find((candidate) => candidate.kind === "previewStep");
+    expect(preview?.kind).toBe("previewStep");
+    if (preview?.kind !== "previewStep") return;
+    const envelope = (query: unknown) => ({
+      protocolVersion: 5,
+      requestId: "sql-query",
+      priority: "interactive",
+      request: {
+        ...preview,
+        step: { id: "sql-query", kind: "sqlQuery", params: { query } }
+      }
+    });
+    for (const query of [
+      "SELECT city, sales FROM df ORDER BY sales DESC",
+      "WITH totals AS (SELECT city, sum(sales) AS total FROM df GROUP BY city) SELECT * FROM totals;",
+      "-- PRAGMA in a comment\nSELECT 'DELETE FROM df' AS note FROM df"
+    ]) {
+      expect(validateTransportSchema(envelope(query))).toBe(true);
+      expect(isRuntimeRequestEnvelope(envelope(query))).toBe(true);
+    }
+    for (const query of [
+      "PRAGMA show_tables",
+      "COPY df TO 'result.csv'",
+      "DELETE FROM df",
+      "SELECT 1; SELECT 2",
+      "SELECT 'unterminated"
+    ]) {
+      expect(isRuntimeRequestEnvelope(envelope(query))).toBe(false);
+    }
+    for (const query of ["", "x".repeat(65_537), "é".repeat(40_000), 42]) {
+      expect(validateTransportSchema(envelope(query))).toBe(false);
+      expect(isRuntimeRequestEnvelope(envelope(query))).toBe(false);
+    }
+  });
+
   it("accepts every generated column type at viewing and transform filter boundaries", () => {
     const getPage = requests.find((candidate) => candidate.kind === "getPage");
     expect(getPage?.kind).toBe("getPage");

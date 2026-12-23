@@ -72,6 +72,7 @@ from ..portable_regex import (
     portable_regex_contract,
 )
 from ..progress import active_request_id, check_request_cancelled, report_progress
+from ..sql_query import SqlQueryError, compose_duckdb_query, validate_read_only_sql_query
 from ..trusted_pickle_to_parquet import SourceFingerprint, _confirmed_source_path_fingerprint
 from ._duckdb_binning_helpers import bin_column_expression as _duckdb_bin_column_expression
 from ._duckdb_datetime_helpers import (
@@ -2610,6 +2611,12 @@ class DuckDBEngine(DataFrameEngine):
             return self._assign(frame, params["newColumn"], _by_example_expression(params["program"]))
         if kind == "customCode":
             return self._capture_custom_result(frame, str(params["code"]))
+        if kind == "sqlQuery":
+            try:
+                query = validate_read_only_sql_query(params["query"])
+            except SqlQueryError as error:
+                raise EngineError(str(error)) from error
+            return self._sql_query_relation(frame, query)
         raise EngineError(f"DuckDB does not implement transformation: {kind}")
 
     def _validate_by_example_date_examples(self, steps: Iterable[Mapping[str, Any]]) -> None:
@@ -2808,7 +2815,7 @@ class DuckDBEngine(DataFrameEngine):
         raw_types = [str(column.get("rawType", "")).upper() for column in columns]
         if any("TIME WITH TIME ZONE" in raw or raw.endswith(" TIME ZONE") for raw in raw_types):
             special_parquet = True
-        has_custom_code = any(step.get("kind") == "customCode" for step in plan)
+        needs_connection = any(step.get("kind") in {"customCode", "sqlQuery"} for step in plan)
         if format_name == "arrow":
             raise EngineError("DuckDB runnable scripts do not support Arrow IPC input; use Polars or Pandas.")
         format_labels = {
@@ -3088,7 +3095,7 @@ def literal_file_path(path):
         clean_lines = (
             "        frame = read_input(connection, input_path)\n"
             "        result = clean_data(frame, connection=connection)"
-            if has_custom_code
+            if needs_connection
             else "        result = clean_data(read_input(connection, input_path))"
         )
         connect_line = (
@@ -3416,6 +3423,25 @@ def literal_file_path(path):
         if row_id is None:
             return frame
         return self._relation(frame, f"SELECT * EXCLUDE ({_quote_ident(row_id)}) FROM ow")
+
+    def _sql_query_relation(self, frame: Any, query: str) -> Any:
+        visible = self._visible_relation(frame)
+        source_sql = visible.sql_query()
+        composed = compose_duckdb_query(source_sql, query)
+        if isinstance(visible, DuckDBNotebookPlan):
+            try:
+                column_names, type_names = visible.owner.describe(composed)
+            except EngineError:
+                raise
+            except Exception as error:
+                raise EngineError(self._redact(f"DuckDB SQL query failed: {error}")) from error
+            return DuckDBNotebookPlan(visible.owner, composed, column_names, type_names)
+        assert isinstance(visible, DuckDBSqlPlan)
+        try:
+            return self._relation_from_sql(composed, checkpoint=visible.checkpoint)
+        except EngineError as error:
+            message = str(error).removeprefix("DuckDB query failed: ")
+            raise EngineError(self._redact(f"DuckDB SQL query failed: {message}")) from error
 
     def _slice_rows(self, frame: Any, params: Mapping[str, Any]) -> Any:
         mode = str(params["mode"])

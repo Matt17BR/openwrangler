@@ -515,6 +515,21 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
 
   async request(request: OpenWranglerRequest, options: BridgeRequestOptions = {}): Promise<OpenWranglerResponse> {
     if (request.kind === "exportData") return this.exportData(request, options);
+    if (
+      request.kind === "previewStep" &&
+      (request.step.kind === "customCode" || request.step.kind === "sqlQuery") &&
+      !vscode.workspace.isTrusted
+    ) {
+      return {
+        kind: "error",
+        code: "workspace_untrusted",
+        message:
+          request.step.kind === "sqlQuery"
+            ? "Trust this workspace before running a SQL query."
+            : "Trust this workspace before running custom code.",
+        recoverable: true
+      };
+    }
     if (request.kind === "openSession" && isRemoteSource(request.source)) {
       if (!vscode.workspace.isTrusted) {
         return {

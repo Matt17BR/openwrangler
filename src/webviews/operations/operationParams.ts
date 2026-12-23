@@ -7,6 +7,7 @@ import {
 import { isFormulaOperator } from "../../shared/formulaTerms";
 import { replaceMatchesIsPortable } from "../../shared/find";
 import { isExtractStructFieldMappings } from "../../shared/extractStructFields";
+import { sqlQueryError } from "../../shared/sqlQuery";
 import { convertTypeTargets } from "../../shared/convertType";
 import { transformViewFilterModel, type FilterModel } from "../../shared/filterModel";
 import {
@@ -929,6 +930,12 @@ export function buildParams(
     }
     case "customCode":
       return { code: value("code") };
+    case "sqlQuery": {
+      const query = value("query");
+      const error = sqlQueryError(query);
+      if (error) throw new Error(error);
+      return { query };
+    }
     default:
       return unsupportedOperationKind(kind);
   }

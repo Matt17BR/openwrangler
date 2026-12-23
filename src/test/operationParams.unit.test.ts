@@ -615,6 +615,11 @@ const validCases: ParamsCases = {
     kind: "customCode",
     fields: [["code", "result = df"]],
     expected: { code: "result = df" }
+  },
+  sqlQuery: {
+    kind: "sqlQuery",
+    fields: [["query", "SELECT * FROM df WHERE sales > 0"]],
+    expected: { query: "SELECT * FROM df WHERE sales > 0" }
   }
 };
 

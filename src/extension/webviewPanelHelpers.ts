@@ -108,6 +108,8 @@ function blockedReason(step: TransformStep, from: FileEngine): string {
   switch (step.kind) {
     case "customCode":
       return `${title} is written for ${from.backend === "r" ? "R" : engineLabel(from.backend)} dataframes.`;
+    case "sqlQuery":
+      return `${title} is written for ${from.backend === "duckdb" ? "DuckDB" : "Polars"} SQL.`;
     case "extractStructFields":
       return `${title} needs Python · Polars, Python · DuckDB or R.`;
     case "explodeList":

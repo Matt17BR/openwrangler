@@ -880,6 +880,21 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
         "quantile" = list(name = "quantile", required = FALSE, kind = "enum", values = c("quartiles", "deciles"), uniqueItems = FALSE),
         "thresholds" = list(name = "thresholds", required = FALSE, kind = "array", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = FALSE)
       )
+    ),
+    "sqlQuery" = list(
+      kind = "sqlQuery",
+      title = "SQL query",
+      description = "Query the current dataframe as df, workspace files, or connection tables with read-only DuckDB or Polars SQL.",
+      group = "Custom",
+      icon = "database",
+      required = c("query"),
+      optional = character(),
+      referenceFields = character(),
+      referenceListFields = character(),
+      columnTypes = character(),
+      parameterSpecs = list(
+        "query" = list(name = "query", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 65536L)
+      )
     )
   )
   envir$openwrangler_operation_catalog <- catalog

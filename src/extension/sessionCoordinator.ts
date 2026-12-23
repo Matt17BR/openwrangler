@@ -270,12 +270,12 @@ export class SessionCoordinator implements vscode.Disposable {
       !session.metadata.capabilities.editable ||
       session.metadata.steps.length === 0 ||
       session.metadata.draftStep ||
-      session.metadata.steps.some((step) => step.kind === "customCode") ||
+      session.metadata.steps.some((step) => step.kind === "customCode" || step.kind === "sqlQuery") ||
       !session.sourceSchema
     )
       return protocolError(
         "file_plan_unavailable",
-        "Open a file with confirmed built-in cleaning steps and no draft before reusing its plan. Custom Code and notebook plans are not supported.",
+        "Open a file with confirmed built-in cleaning steps and no draft before reusing its plan. Custom Code, SQL queries, and notebook plans are not supported.",
         true
       );
     if (session.copiedPlanPending)
@@ -356,7 +356,7 @@ export class SessionCoordinator implements vscode.Disposable {
     if (!session || !this.isLiveSession(session))
       return protocolError(
         "recipe_unavailable",
-        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code and notebook plans are not supported.",
+        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code, SQL queries, and notebook plans are not supported.",
         true
       );
     const backend = session.metadata.backend;
@@ -369,12 +369,12 @@ export class SessionCoordinator implements vscode.Disposable {
       !session.metadata.capabilities.editable ||
       session.metadata.steps.length === 0 ||
       session.metadata.draftStep ||
-      session.metadata.steps.some((step) => step.kind === "customCode") ||
+      session.metadata.steps.some((step) => step.kind === "customCode" || step.kind === "sqlQuery") ||
       !sourceSchema
     )
       return protocolError(
         "recipe_unavailable",
-        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code and notebook plans are not supported.",
+        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code, SQL queries, and notebook plans are not supported.",
         true
       );
     if (session.copiedPlanPending)

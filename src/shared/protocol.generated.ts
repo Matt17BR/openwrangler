@@ -115,7 +115,8 @@ export type TransformStep =
   | DateAddTransformStep
   | ConvertTimezoneTransformStep
   | WindowFunctionTransformStep
-  | BinColumnTransformStep;
+  | BinColumnTransformStep
+  | SqlQueryTransformStep;
 export type SortRowsTransformStep = TransformStepTemplate & {
   kind: "sortRows";
   params: SortRowsParams;
@@ -172,7 +173,8 @@ export type OperationKind =
   | "dateAdd"
   | "convertTimezone"
   | "windowFunction"
-  | "binColumn";
+  | "binColumn"
+  | "sqlQuery";
 export type FilterRowsTransformStep = TransformStepTemplate & {
   kind: "filterRows";
   params: FilterRowsParams;
@@ -797,6 +799,11 @@ export type BinColumnParams = {
    * @maxItems 64
    */
   thresholds?: [number, ...number[]];
+};
+export type SqlQueryTransformStep = TransformStepTemplate & {
+  kind: "sqlQuery";
+  params: SqlQueryParams;
+  [k: string]: unknown;
 };
 /**
  * One format-discriminated export serialization contract.
@@ -2360,6 +2367,12 @@ export interface ConvertTimezoneParams {
   column: ColumnReference;
   timezone: string;
   newColumn?: string;
+}
+export interface SqlQueryParams {
+  /**
+   * One read-only SELECT or WITH query. The current dataframe is available as the table df.
+   */
+  query: string;
 }
 export interface InspectStepRequest {
   kind: "inspectStep";
