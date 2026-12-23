@@ -97,10 +97,17 @@ def bind_plan(
     return bound_steps, current
 
 
-def execute_generated(engine: Any, frame: Any, code: str, spill_directory: Path) -> Any:
+def execute_generated(
+    engine: Any,
+    frame: Any,
+    code: str,
+    spill_directory: Path,
+    *,
+    live_variables: Mapping[str, Any] | None = None,
+) -> Any:
     """Run generated code the way a user would, on the engine's native source."""
 
-    namespace: dict[str, Any] = {}
+    namespace: dict[str, Any] = dict(live_variables or {})
     exec(compile(code, "<generated-code-plan>", "exec"), namespace, namespace)
     clean_data = namespace["clean_data"]
     if not isinstance(engine, DuckDBEngine):

@@ -328,6 +328,7 @@ export function savedReferencePolicy(step: TransformStep): SavedReferencePolicy 
           rejectRepeatedIds: true
         }
       ];
+    case "appendFile":
     case "customCode":
       return [];
     default:

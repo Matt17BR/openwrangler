@@ -40,6 +40,7 @@ from ..portable_regex import (
     portable_regex_contract,
 )
 from ..trusted_pickle_to_parquet import _source_fingerprint
+from ._pandas_append_helpers import _open_wrangler_append_rows as _pandas_append_rows
 from ._pandas_arrow_formula_helpers import _open_wrangler_arrow_formula_repair as _pandas_arrow_formula_repair
 from ._pandas_cast_helpers import _open_wrangler_cast_values as _pandas_cast_values
 from ._pandas_directional_fill_helpers import _open_wrangler_fill_directional_gaps
@@ -2316,6 +2317,24 @@ class PandasEngine(DataFrameEngine):
             ]
             df[params["newColumn"]] = _pandas_combine_text(parts, params["delimiter"], params["nullHandling"])
             return df
+        if kind == "appendFile":
+            import pandas as pd
+
+            from ..append_file import resolve_append_variable
+
+            if "file" in params:
+                right = self._lookup_frame(params["file"]["path"], params["file"]["format"])
+            else:
+                resolved = resolve_append_variable(self.active_session_source, str(params["variable"]))
+                right = self.normalize(resolved)
+                if not isinstance(right, pd.DataFrame):
+                    raise EngineError(
+                        "Appending another live dataframe to a Pandas session requires a Pandas DataFrame variable."
+                    )
+            try:
+                return _pandas_append_rows(df, right)
+            except ValueError as error:
+                raise EngineError(str(error)) from error
         if kind == "filterRows":
             return self._apply_bound_filter_model(df, params["filterModel"])
         if kind == "conditionalColumn":
@@ -2974,7 +2993,11 @@ class PandasEngine(DataFrameEngine):
         )
 
         validate_runnable_script_source(source)
-        clean_code = self.compile_plan(steps)
+        plan = list(steps)
+        from ..append_file import validate_runnable_append_steps
+
+        validate_runnable_append_steps(plan)
+        clean_code = self.compile_plan(plan)
         format_name = runnable_source_format(source)
         source_options = runnable_source_options(source)
         csv_options = default_runnable_csv_options("pandas", source)

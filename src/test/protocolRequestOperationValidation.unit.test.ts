@@ -1247,6 +1247,28 @@ describe("protocol-v5 operation request validation", () => {
     }
   });
 
+  it("admits exactly one append source with a supported lookup file or variable name", () => {
+    const append = (params: unknown) => ({ id: "append", kind: "appendFile", params });
+    const file = { path: "/data/extra rows.parquet", format: "parquet" };
+    expect(isTransformStep(append({ file }))).toBe(true);
+    expect(isTransformStep(append({ variable: "other_df" }))).toBe(true);
+    expect(isTransformStep(append({ variable: "  city 城市 " }))).toBe(true);
+    for (const params of [
+      {},
+      { file, variable: "other_df" },
+      { file: { path: "relative.csv", format: "csv" } },
+      { file: { path: "/data/extra.csv", format: "parquet" } },
+      { file: { path: "/data/extra.csv", format: "csv", delimiter: "," } },
+      { variable: "" },
+      { variable: "line\nbreak" },
+      { variable: "x".repeat(1025) },
+      { variable: "é".repeat(513) },
+      { variable: "other_df", extra: true }
+    ]) {
+      expect(isTransformStep(append(params)), JSON.stringify(params)).toBe(false);
+    }
+  });
+
   it.each([
     {
       id: "sort-rows",

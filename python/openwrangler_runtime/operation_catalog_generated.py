@@ -797,5 +797,21 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
             OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
         ),
     ),
+    OperationDefinition(
+        kind="appendFile",
+        title="Append rows",
+        description="Stack rows from a CSV, TSV, Parquet, or JSON Lines file, or another live dataframe, matching exact column names and widening compatible types.",
+        group="Rows / order",
+        icon="layers",
+        required=(),
+        optional=("file", "variable"),
+        reference_fields=(),
+        reference_list_fields=(),
+        column_types=(),
+        parameter_specs=(
+            OperationParameterDefinition(name="file", required=False, kind="object"),
+            OperationParameterDefinition(name="variable", required=False, kind="string", min_length=1, max_length=1024),
+        ),
+    ),
 )
 # fmt: on

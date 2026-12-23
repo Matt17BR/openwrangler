@@ -6,6 +6,7 @@ from decimal import Decimal
 from math import isfinite
 from typing import Any, TypeGuard
 
+from .append_file import validate_append_source_params
 from .by_example import SynthesisError, normalize_by_example
 from .custom_code_scope import CustomCodeScopeError, validate_custom_code_scope
 from .engines.base import EngineError, coerce_typed_view_value, is_internal_row_id_label
@@ -450,6 +451,13 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
             raise OperationError("combineColumns.delimiter must be a non-empty string.")
         if not _is_string_choice(params.get("nullHandling"), _COMBINE_NULL_HANDLINGS):
             raise OperationError("combineColumns.nullHandling must be skipNulls, propagateNull, or emptyString.")
+    elif kind == "appendFile":
+        try:
+            normalized_source = validate_append_source_params(params)
+        except ValueError as error:
+            raise OperationError(str(error)) from error
+        params.clear()
+        params.update(normalized_source)
 
 
 def _validate_slice_rows_params(params: Mapping[str, Any]) -> None:
@@ -977,6 +985,8 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
         references.extend(("outputs.name", output["name"]) for output in params["outputs"])
     if kind == "multiLabelBinarize" and "prefix" in params:
         references.append(("prefix", params["prefix"]))
+    if kind == "appendFile" and "variable" in params:
+        references.append(("variable", params["variable"]))
 
     for label, name in references:
         if is_internal_row_id_label(name):

@@ -21,7 +21,7 @@ import { buildFillMissingParams } from "./fillMissingModel";
 import { portableRegexContract, validatePortableRegexOutputName } from "../../shared/portableRegex";
 import { portablePivotLongerNameKey, validatePivotLongerOutputName } from "../../shared/pivotLonger";
 import { orderedColumnTypes, textColumnTypes } from "./operationFieldCompatibility";
-import { LOOKUP_FILE_FORMATS, MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "../../shared/lookupColumns";
+import { isLookupFilePath, LOOKUP_FILE_FORMATS, MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "../../shared/lookupColumns";
 import {
   MAX_PIVOT_WIDER_COLUMNS,
   pivotWiderKeyValue,
@@ -368,6 +368,23 @@ export function buildParams(
         keys: keyColumns.map((column, index) => ({ column, lookupColumn: keyLookupColumns[index]! })),
         columns: lookupColumns.map((lookupColumn, index) => ({ lookupColumn, newColumn: newColumns[index]! }))
       };
+    }
+    case "appendFile": {
+      const source = value("appendSource");
+      if (source === "variable") {
+        const variable = value("appendVariable");
+        if (!variable) throw new TypeError("Enter the name of a live dataframe to append.");
+        validatePivotLongerOutputName(variable, "Live dataframe variable name");
+        return { variable };
+      }
+      if (source !== "file") throw new TypeError("Choose a file or live dataframe to append.");
+      const path = value("appendFilePath");
+      const format = LOOKUP_FILE_FORMATS.find((candidate) => candidate === value("appendFileFormat"));
+      if (!path || !format) throw new TypeError("Choose a file to append first.");
+      if (!isLookupFilePath(path, format)) {
+        throw new TypeError("Append rows requires a CSV, TSV, Parquet, or JSON Lines file with a matching extension.");
+      }
+      return { file: { path, format } };
     }
     case "pivotWider": {
       const namesFrom = columnReference("namesFrom");

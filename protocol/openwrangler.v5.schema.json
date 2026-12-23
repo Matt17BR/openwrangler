@@ -297,6 +297,13 @@
       "description": "Join 2 to 16 text columns into a new text column with explicit missing-value handling.",
       "group": "Categorical / text",
       "icon": "list-selection"
+    },
+    {
+      "kind": "appendFile",
+      "title": "Append rows",
+      "description": "Stack rows from a CSV, TSV, Parquet, or JSON Lines file, or another live dataframe, matching exact column names and widening compatible types.",
+      "group": "Rows / order",
+      "icon": "layers"
     }
   ],
   "x-openwrangler-operationColumnTypes": {
@@ -1140,7 +1147,8 @@
         "byExample",
         "customCode",
         "sliceRows",
-        "combineColumns"
+        "combineColumns",
+        "appendFile"
       ]
     },
     "JsonScalar": {
@@ -1835,6 +1843,21 @@
         }
       }
     },
+    "AppendFileParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Provide exactly one of file or variable. Output columns follow left-side order then right-only column order, with typed missing values for absent columns and strict compatible-type widening for shared columns.",
+      "properties": {
+        "file": {
+          "$ref": "#/definitions/LookupFile",
+          "description": "A CSV, TSV, Parquet, or JSON Lines file to append after the current rows."
+        },
+        "variable": {
+          "$ref": "#/definitions/LookupColumnName",
+          "description": "The name of another live dataframe in the same notebook, R, or DuckDB session."
+        }
+      }
+    },
     "PivotWiderParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2148,7 +2171,8 @@
         { "$ref": "#/definitions/ByExampleTransformStep" },
         { "$ref": "#/definitions/CustomCodeTransformStep" },
         { "$ref": "#/definitions/SliceRowsTransformStep" },
-        { "$ref": "#/definitions/CombineColumnsTransformStep" }
+        { "$ref": "#/definitions/CombineColumnsTransformStep" },
+        { "$ref": "#/definitions/AppendFileTransformStep" }
       ]
     },
     "RetainedTransformStep": {
@@ -2597,6 +2621,18 @@
           "properties": {
             "kind": { "const": "combineColumns" },
             "params": { "$ref": "#/definitions/CombineColumnsParams" }
+          }
+        }
+      ]
+    },
+    "AppendFileTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "appendFile" },
+            "params": { "$ref": "#/definitions/AppendFileParams" }
           }
         }
       ]

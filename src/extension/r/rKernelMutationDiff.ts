@@ -90,7 +90,8 @@ export function inspectionDiff(
     step.kind === "customCode" ||
     step.kind === "explodeList" ||
     step.kind === "pivotLonger" ||
-    step.kind === "pivotWider"
+    step.kind === "pivotWider" ||
+    step.kind === "appendFile"
   ) {
     const inputIds = new Set(inputSchema.map((column) => column.id));
     const outputIds = new Set(outputSchema.map((column) => column.id));

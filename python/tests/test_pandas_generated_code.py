@@ -70,6 +70,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "byExample": 16,
     "customCode": 52,
     "sliceRows": 128,
+    "appendFile": 248,
     "combineColumns": 38,
 }
 

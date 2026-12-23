@@ -35,6 +35,7 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
+from ._polars_append_helpers import append_rows as _polars_append_rows
 from ._polars_directional_fill_helpers import _ow_polars_fill_missing_directional
 from ._polars_exact_columns import _ow_polars_col, _ow_polars_columns
 from ._polars_interpolation_helpers import (
@@ -2388,6 +2389,23 @@ class PolarsEngine(DataFrameEngine):
                     ignore_nulls=False,
                 )
             return df.with_columns(expression.alias(target))
+        if kind == "appendFile":
+            from ..append_file import resolve_append_variable
+
+            if "file" in params:
+                right = self._lookup_frame(params["file"]["path"], params["file"]["format"])
+            else:
+                resolved = resolve_append_variable(self.active_session_source, str(params["variable"]))
+                right = self.normalize(resolved)
+                if not isinstance(right, (pl.DataFrame, pl.LazyFrame)):
+                    raise EngineError(
+                        "Appending another live dataframe to a Polars session requires a Polars DataFrame or "
+                        "LazyFrame variable."
+                    )
+            try:
+                return _polars_append_rows(df, right)
+            except ValueError as error:
+                raise EngineError(str(error)) from error
         if kind == "filterRows":
             return self.apply_filter_model(df, _bound_polars_filter_model(params["filterModel"]))
         if kind == "conditionalColumn":
@@ -2986,7 +3004,11 @@ class PolarsEngine(DataFrameEngine):
 
         validate_runnable_script_source(source)
         del row_axis_policy
-        clean_code = self.compile_plan(steps)
+        plan = list(steps)
+        from ..append_file import validate_runnable_append_steps
+
+        validate_runnable_append_steps(plan)
+        clean_code = self.compile_plan(plan)
         format_name = runnable_source_format(source)
         source_options = runnable_source_options(source)
         csv_options = default_runnable_csv_options("polars", source)

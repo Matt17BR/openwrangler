@@ -921,6 +921,18 @@
           }
         }
       ]
+    },
+    "appendFile": {
+      "steps": [
+        {
+          "kind": "appendFile",
+          "params": {
+            "file": {
+              "$fixtureLookup": "append.csv"
+            }
+          }
+        }
+      ]
     }
   },
   "multiStep": [

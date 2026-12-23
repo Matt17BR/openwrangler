@@ -297,6 +297,22 @@ def _compile_duckdb_step(
             f"df = df.set_alias('ow').project({projection!r})",
         ]
 
+    if kind == "appendFile":
+        _add_append_helpers(script, has_custom_code=has_custom_code)
+        if "file" in params:
+            file_info = params["file"]
+            path = str(file_info["path"])
+            reader = lookup_reader(path, str(file_info["format"]))
+            return [
+                f"right_query = {('SELECT * FROM ' + reader)!r}",
+                "df = append_rows(df, right_query, run_query)",
+            ]
+        _add_live_dataframe_helper(script)
+        return [
+            f"right = live_dataframe({str(params['variable'])!r})",
+            "df = append_rows(df, right.sql_query(), run_query)",
+        ]
+
     if kind == "filterRows":
         return _compile_filter_rows(params["filterModel"])
 
@@ -3128,6 +3144,49 @@ def _add_pivot_wider_helper(script: GeneratedScript) -> None:
                 "    return run_query(frame, f'WITH pivot_source AS (SELECT {src_proj} FROM ow), pivot_rows AS "
                 "(SELECT ' + ', '.join(projs) + f' FROM pivot_source GROUP BY {gcols}) SELECT * EXCLUDE ({sord}) "
                 "FROM pivot_rows ORDER BY {sord}')"
+            ),
+        ],
+    )
+
+
+def _add_append_helpers(script: GeneratedScript, *, has_custom_code: bool) -> None:
+    if "append_rows" in script.helpers:
+        return
+    import inspect
+    import textwrap
+
+    from . import _duckdb_append_helpers
+
+    _add_run_query_helper(script, has_custom_code=has_custom_code)
+    for name in (
+        "append_type_family",
+        "append_type_label",
+        "append_sql_quote",
+        "append_integer_type",
+        "append_columns_plan",
+        "append_query",
+        "append_rows",
+    ):
+        source = inspect.getsource(getattr(_duckdb_append_helpers, name))
+        script.add_helper(name, textwrap.dedent(source).splitlines())
+
+
+def _add_live_dataframe_helper(script: GeneratedScript) -> None:
+    script.add_helper(
+        "live_dataframe",
+        [
+            "def live_dataframe(name):",
+            '    """Resolve one live notebook dataframe variable by name."""',
+            "    namespace = globals()",
+            "    if name in namespace:",
+            "        return namespace[name]",
+            "    import sys",
+            "    main = sys.modules.get('__main__')",
+            "    if main is not None and hasattr(main, name):",
+            "        return getattr(main, name)",
+            (
+                "    raise ValueError(f'Live dataframe {name!r} is not available. "
+                "Run the cell that defines it, then try again.')"
             ),
         ],
     )

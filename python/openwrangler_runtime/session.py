@@ -1789,7 +1789,9 @@ class SessionManager:
             if kind in {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList"}
             else session.engine.internal_row_id_column(frame)
         )
-        transformed = session.engine.apply_transform(frame, step)
+        source = getattr(getattr(session, "source", None), "metadata", None)
+        with session.engine.session_source(source):
+            transformed = session.engine.apply_transform(frame, step)
         session.engine.validate_internal_row_id_namespace(transformed, allowed_internal)
         session.engine.validate_column_addressability(transformed)
         session.engine.validate_transformation_result(transformed, operation_kind=kind)

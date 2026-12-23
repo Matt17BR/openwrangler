@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import type { DataDiff, LiveGridPage, SessionMetadata, TransformStep } from "../shared/protocol";
+import type { DataDiff, LiveGridPage, LookupFile, SessionMetadata, TransformStep } from "../shared/protocol";
 import { dataBackendLabel, supportsViewingCapability } from "../shared/protocol";
 import {
   compactFilterModel,
@@ -582,7 +582,10 @@ export function App() {
       openOperationDialog({
         ...(kind === undefined ? {} : { kind }),
         ...(selectedStep === undefined ? {} : { editingStep: selectedStep }),
-        ...(selectedInputSchema === undefined ? {} : { editingStepInputSchema: selectedInputSchema })
+        ...(selectedInputSchema === undefined ? {} : { editingStepInputSchema: selectedInputSchema }),
+        ...(intent.action === "open" && intent.initialParams !== undefined
+          ? { initialParams: intent.initialParams }
+          : {})
       });
     },
     [
@@ -595,6 +598,36 @@ export function App() {
       stepInspectionRef,
       stepInspectionTargetRef
     ]
+  );
+
+  const handleLookupFilesDropped = useCallback(
+    (files: LookupFile[]) => {
+      const currentMetadata = metadataRef.current;
+      if (!currentMetadata) return;
+      if (files.length !== 1) {
+        setForegroundError({
+          message:
+            files.length === 0
+              ? "Drop a CSV, TSV, Parquet, or JSON Lines file onto the grid to append rows."
+              : "Drop one file at a time to append rows."
+        });
+        return;
+      }
+      if (currentMetadata.mode !== "editing") {
+        setForegroundError({ message: "Switch to Editing before dropping a file to append rows." });
+        return;
+      }
+      if (!supportsOperation(currentMetadata.capabilities, "appendFile")) {
+        setForegroundError({ message: "This data source cannot append rows." });
+        return;
+      }
+      requestOperationIntent({
+        action: "open",
+        operationKind: "appendFile",
+        initialParams: { file: files[0] }
+      });
+    },
+    [metadataRef, requestOperationIntent]
   );
 
   const beginMutation = useCallback(
@@ -1827,6 +1860,7 @@ export function App() {
                   inspectionMode || !profileSupported ? () => undefined : updateVisibleSummaryColumns
                 }
                 onVisibleColumnRangeChange={handleVisibleColumnRange}
+                onLookupFilesDropped={handleLookupFilesDropped}
                 onViewStateChange={inspectionMode || importOptionsPending ? () => undefined : publishGridViewState}
               />
             ) : (
@@ -1891,11 +1925,14 @@ export function App() {
       />
       {metadata && operationDialog && (
         <OperationBuilder
-          key={`${operationDialog.kind ?? "none"}:${operationDialog.editingStep?.id ?? "new"}`}
+          key={`${operationDialog.kind ?? "none"}:${operationDialog.editingStep?.id ?? "new"}:${
+            operationDialog.initialParams === undefined ? "" : JSON.stringify(operationDialog.initialParams)
+          }`}
           metadata={metadata}
           filterModel={filterModel}
           initialKind={operationDialog.kind}
           initialStep={operationDialog.editingStep}
+          initialParams={operationDialog.initialParams}
           editInputSchema={operationDialog.editingStepInputSchema}
           sampleRows={operationDialog.editingStep === undefined ? byExampleSampleRows : undefined}
           busy={loading || mutationPending || projectionLoading || importOptionsPending}

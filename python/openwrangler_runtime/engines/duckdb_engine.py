@@ -665,6 +665,50 @@ class DuckDBEngine(DataFrameEngine):
             path, (path, file_format, names), lambda: self._copy_lookup(path, reader, names)
         )
 
+    def _append_file(self, frame: Any, params: Mapping[str, Any]) -> Any:
+        """Append a lookup-style file or live DuckDB relation after the current rows."""
+        from ..append_file import resolve_append_variable
+
+        if "file" in params:
+            path = str(params["file"]["path"])
+            file_format = str(params["file"]["format"])
+            right_query = f"SELECT * FROM {_duckdb_lookup_reader(path, file_format)}"
+            label = f"file {path!r}"
+        else:
+            resolved = resolve_append_variable(self.active_session_source, str(params["variable"]))
+            if isinstance(resolved, (DuckDBSqlPlan, DuckDBNotebookPlan)):
+                right_query = resolved.sql_query()
+            else:
+                try:
+                    right_query = self.normalize(resolved).sql
+                except EngineError as error:
+                    raise EngineError(
+                        "Appending another live dataframe to a DuckDB session requires a DuckDB relation variable."
+                    ) from error
+            label = "appended live dataframe"
+        try:
+            described = self._relation(frame, f"SELECT * FROM ({right_query}) AS ow_right LIMIT 0")
+        except EngineError as error:
+            raise EngineError(f"Couldn't read the {label}: {error}") from error
+        private_prefix = INTERNAL_ROW_ID_PREFIX.casefold()
+        left_names: list[str] = []
+        left_types: list[str] = []
+        for name, kind in zip(self._columns(frame), self.normalize(frame).types, strict=True):
+            if not name.casefold().startswith(private_prefix):
+                left_names.append(name)
+                left_types.append(str(kind))
+        right_names = [str(name) for name in described.columns]
+        right_types = [str(kind) for kind in described.types]
+        probe = self._relation(frame, f"SELECT * FROM ({right_query}) AS ow_right LIMIT 1")
+        right_empty = not self._terminal_rows(probe, "SELECT * FROM ow")
+        from ._duckdb_append_helpers import append_query
+
+        try:
+            query = append_query(left_names, left_types, right_names, right_types, right_query, right_empty)
+        except ValueError as error:
+            raise EngineError(str(error)) from error
+        return self._relation(frame, query)
+
     def _copy_lookup(self, path: str, reader: str, names: tuple[str, ...]) -> str:
         with self._lifecycle_lock:
             if self._closed:
@@ -1648,6 +1692,8 @@ class DuckDBEngine(DataFrameEngine):
             return self._slice_rows(frame, params)
         if kind == "combineColumns":
             return self._combine_columns(frame, params)
+        if kind == "appendFile":
+            return self._append_file(frame, params)
         if kind == "filterRows":
             return self.apply_filter_model(frame, _bound_duckdb_filter_model(params["filterModel"]))
         if kind == "conditionalColumn":
@@ -2242,6 +2288,9 @@ class DuckDBEngine(DataFrameEngine):
         validate_runnable_script_source(source)
         del row_axis_policy
         plan = list(steps)
+        from ..append_file import validate_runnable_append_steps
+
+        validate_runnable_append_steps(plan)
         clean_code = self.compile_plan(plan)
         self._assert_cleaning_supported()
         format_name = runnable_source_format(source)

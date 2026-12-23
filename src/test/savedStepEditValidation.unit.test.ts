@@ -172,6 +172,7 @@ const validSteps = {
     nullHandling: "skipNulls",
     newColumn: "combined"
   }),
+  appendFile: step("appendFile", { file: { path: "/data/extra.parquet", format: "parquet" } }),
   customCode: step("customCode", { code: "result = df" })
 } satisfies StepByKind;
 
@@ -322,6 +323,11 @@ describe("savedStepEditError", () => {
       );
       expect(savedStepEditError(combine, nonText)).toContain("combining columns requires text columns");
     }
+  });
+
+  it("accepts saved append steps with file or live variable sources", () => {
+    expect(savedStepEditError(validSteps.appendFile, schema)).toBeUndefined();
+    expect(savedStepEditError(step("appendFile", { variable: "other_df" }), schema)).toBeUndefined();
   });
 
   it("requires the recorded schema and rejects duplicate schema identities", () => {

@@ -278,7 +278,7 @@ catalog_kinds <- c(
   "textLength", "oneHotEncode", "multiLabelBinarize", "findReplace", "replaceMatches", "stripText", "splitText", "splitTextColumns",
   "extractRegexGroup", "capitalizeText", "lowerText", "upperText", "denseRank", "minMaxScale", "roundNumber", "floorNumber",
   "ceilNumber", "formatDatetime", "pivotLonger", "pivotWider", "lookupColumns", "groupBy", "byExample", "customCode",
-  "sliceRows", "combineColumns"
+  "sliceRows", "combineColumns", "appendFile"
 )
 
 catalog_cases <- list(
@@ -727,6 +727,18 @@ catalog_cases <- list(
         c(" Alpha-1  / aLPHA", "BETA-2 / bETA", "gamma-3 / gAMMA", "", " Delta-4  / dELTA", "beta-2 / ePSILON"),
         "Combine columns joined the wrong values"
       )
+    }
+  ),
+  appendFile = list(
+    step = function(frame, id) step_with(id, "appendFile", list(
+      file = list(path = catalog_lookup_file, format = "csv")
+    )),
+    verify = function(output, input) {
+      assert_identical(names(output), c(names(input), "label", "rank"), "Append rows returned the wrong schema")
+      assert_identical(nrow(output), 8L, "Append rows returned the wrong row count")
+      assert_identical(output$group, c(input$group, "a", "b"), "Append rows changed the left rows or row order")
+      assert_identical(output$label, c(rep.int(NA_character_, 6L), "Alpha", "Beta"), "Append rows filled or matched the wrong labels")
+      assert_identical(output$rank, c(rep.int(NA_integer_, 6L), 1L, 2L), "Append rows filled or matched the wrong ranks")
     }
   )
 )
@@ -2687,6 +2699,141 @@ assert_identical(
 )
 assert_identical(dispatch("closeSession", list(sessionId = precise_fill_session))$kind, "closed", "precise Fill did not close")
 remove("precise_fill_frame", envir = source_environment)
+
+# Append rows matches live and generated execution for live variables, empty typed files and type refusals.
+local({
+  directory <- tempfile("openwrangler-append-")
+  dir.create(directory)
+  on.exit(unlink(directory, recursive = TRUE), add = TRUE)
+  source_environment$append_left <- catalog_source()
+  source_environment$append_right <- data.frame(
+    extra = c(TRUE, NA),
+    group = c("zeta", "alpha"),
+    whole = c(7L, 8L),
+    number = c(1L, 2L),
+    stringsAsFactors = FALSE
+  )
+  on.exit(remove(list = intersect(c("append_left", "append_right"), ls(source_environment, all.names = TRUE)), envir = source_environment), add = TRUE)
+  for (library in c("base", "dplyr", "data.table", "collapse")) {
+    current <- session_id(6500L + match(library, c("base", "dplyr", "data.table", "collapse")))
+    opened <- dispatch("openSession", list(
+      sessionId = current, variableName = "append_left", library = library, page = page_window()
+    ))
+    assert_identical(opened$kind, "page", sprintf("the %s append source did not open", library))
+    step <- step_with("append-live-variable", "appendFile", list(variable = "append_right"))
+    preview <- dispatch("previewStep", list(sessionId = current, revision = 0L, step = step, page = page_window()))
+    assert_identical(preview$kind, "stepPreview", sprintf("%s variable append did not preview: %s", library, preview$message))
+    live <- snapshot_from_latest_capture(paste(library, "variable append"))
+    assert_identical(nrow(live), 8L, sprintf("%s variable append returned the wrong row count", library))
+    assert_identical(names(live), c(names(catalog_source()), "extra"), sprintf("%s variable append returned the wrong columns", library))
+    assert_identical(tail(live$group, 2L), c("zeta", "alpha"), sprintf("%s variable append changed the right row order", library))
+    assert_identical(tail(live$extra, 2L), c(TRUE, NA), sprintf("%s variable append lost an appended value", library))
+    generated <- new.env(parent = baseenv())
+    generated$append_left <- catalog_source()
+    generated$append_right <- source_environment$append_right
+    eval(parse(text = preview$code, keep.source = FALSE), envir = generated)
+    assert_frame_identical(generated$open_wrangler_result, live, sprintf("%s generated variable append diverged", library))
+    assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed", "variable append session did not close")
+  }
+
+  parquet <- file.path(directory, "empty-append.parquet")
+  arrow::write_parquet(data.frame(
+    group = character(0), whole = integer(0), number = numeric(0), stringsAsFactors = FALSE
+  ), parquet)
+  for (library in c("base", "dplyr", "data.table", "collapse")) {
+    current <- session_id(6520L + match(library, c("base", "dplyr", "data.table", "collapse")))
+    opened <- dispatch("openSession", list(
+      sessionId = current, variableName = "append_left", library = library, page = page_window()
+    ))
+    assert_identical(opened$kind, "page", sprintf("the %s empty-append source did not open", library))
+    step <- step_with("append-empty-file", "appendFile", list(file = list(path = parquet, format = "parquet")))
+    preview <- dispatch("previewStep", list(sessionId = current, revision = 0L, step = step, page = page_window()))
+    assert_identical(preview$kind, "stepPreview", sprintf("%s empty append did not preview: %s", library, preview$message))
+    live <- snapshot_from_latest_capture(paste(library, "empty append"))
+    assert_frame_identical(live, catalog_source(), sprintf("%s empty append changed the left rows", library))
+    generated <- new.env(parent = baseenv())
+    generated$append_left <- catalog_source()
+    eval(parse(text = preview$code, keep.source = FALSE), envir = generated)
+    assert_frame_identical(generated$open_wrangler_result, live, sprintf("%s generated empty append diverged", library))
+    assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed", "empty append session did not close")
+  }
+
+  extra_parquet <- file.path(directory, "empty-extra.parquet")
+  arrow::write_parquet(data.frame(
+    extra = integer(0), group = character(0), whole = numeric(0), number = integer(0), stringsAsFactors = FALSE
+  ), extra_parquet)
+  for (library in c("base", "dplyr", "data.table", "collapse")) {
+    current <- session_id(6560L + match(library, c("base", "dplyr", "data.table", "collapse")))
+    opened <- dispatch("openSession", list(
+      sessionId = current, variableName = "append_left", library = library, page = page_window()
+    ))
+    assert_identical(opened$kind, "page", sprintf("the %s empty-extra source did not open", library))
+    step <- step_with("append-empty-extra", "appendFile", list(file = list(path = extra_parquet, format = "parquet")))
+    preview <- dispatch("previewStep", list(sessionId = current, revision = 0L, step = step, page = page_window()))
+    assert_identical(preview$kind, "stepPreview", sprintf("%s empty-extra append did not preview: %s", library, preview$message))
+    live <- snapshot_from_latest_capture(paste(library, "empty extra append"))
+    assert_identical(names(live), c(names(catalog_source()), "extra"),
+      sprintf("%s empty-extra append returned the wrong schema", library))
+    assert_identical(nrow(live), nrow(catalog_source()), sprintf("%s empty-extra append changed the row count", library))
+    assert_true(all(is.na(live$extra)), sprintf("%s empty-extra append lost a missing right-only value", library))
+    assert_true(is.integer(live$whole), sprintf("%s empty-extra append changed the left whole type", library))
+    assert_identical(unname(live$whole), unname(catalog_source()$whole),
+      sprintf("%s empty-extra append changed the left whole values", library))
+    assert_identical(attr(live, "row.names", exact = TRUE), attr(catalog_source(), "row.names", exact = TRUE),
+      sprintf("%s empty-extra append changed the left row names", library))
+    generated <- new.env(parent = baseenv())
+    generated$append_left <- catalog_source()
+    eval(parse(text = preview$code, keep.source = FALSE), envir = generated)
+    assert_frame_identical(generated$open_wrangler_result, live,
+      sprintf("%s generated empty-extra append diverged", library))
+    assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed",
+      "empty-extra append session did not close")
+  }
+
+  header_only <- file.path(directory, "empty-extra.csv")
+  writeLines("group,extra,whole", header_only, useBytes = TRUE)
+  for (library in c("base", "dplyr", "data.table", "collapse")) {
+    current <- session_id(6580L + match(library, c("base", "dplyr", "data.table", "collapse")))
+    opened <- dispatch("openSession", list(
+      sessionId = current, variableName = "append_left", library = library, page = page_window()
+    ))
+    assert_identical(opened$kind, "page", sprintf("the %s header-only source did not open", library))
+    step <- step_with("append-header-only", "appendFile", list(file = list(path = header_only, format = "csv")))
+    preview <- dispatch("previewStep", list(sessionId = current, revision = 0L, step = step, page = page_window()))
+    assert_identical(preview$kind, "stepPreview",
+      sprintf("%s header-only append did not preview: %s", library, preview$message))
+    live <- snapshot_from_latest_capture(paste(library, "header-only append"))
+    assert_identical(names(live), c(names(catalog_source()), "extra"),
+      sprintf("%s header-only append returned the wrong schema", library))
+    assert_identical(nrow(live), nrow(catalog_source()), sprintf("%s header-only append changed the row count", library))
+    assert_true(all(is.na(live$extra)), sprintf("%s header-only append lost a missing right-only value", library))
+    assert_true(is.integer(live$whole), sprintf("%s header-only append changed the left whole type", library))
+    assert_identical(attr(live, "row.names", exact = TRUE), attr(catalog_source(), "row.names", exact = TRUE),
+      sprintf("%s header-only append changed the left row names", library))
+    generated <- new.env(parent = baseenv())
+    generated$append_left <- catalog_source()
+    eval(parse(text = preview$code, keep.source = FALSE), envir = generated)
+    assert_frame_identical(generated$open_wrangler_result, live,
+      sprintf("%s generated header-only append diverged", library))
+    assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed",
+      "header-only append session did not close")
+  }
+
+  incompatible <- file.path(directory, "incompatible.csv")
+  writeLines(c("group,whole", "a,not-an-integer"), incompatible, useBytes = TRUE)
+  current <- session_id(6540L)
+  opened <- dispatch("openSession", list(sessionId = current, variableName = "append_left", page = page_window()))
+  assert_identical(opened$kind, "page", "the append refusal source did not open")
+  refused <- dispatch("previewStep", list(
+    sessionId = current, revision = 0L,
+    step = step_with("append-refuse", "appendFile", list(file = list(path = incompatible, format = "csv"))),
+    page = page_window()
+  ))
+  assert_identical(refused$kind, "error", "append accepted incompatible column types")
+  assert_true(grepl("incompatible types", refused$message, fixed = TRUE),
+    sprintf("append type refusal did not explain the mismatch: %s", refused$message))
+  assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed", "append refusal session did not close")
+})
 
 agent$dispose()
 cat(paste0(

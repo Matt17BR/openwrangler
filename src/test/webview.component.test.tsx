@@ -3082,6 +3082,60 @@ describe("DataGrid", () => {
     expect(screen.getByText("This source contains 0 rows × 0 columns.")).toBeInTheDocument();
     expect(screen.getByRole("grid")).toHaveAttribute("aria-colcount", "1");
   });
+
+  it("accepts a dropped local file and reports its supported lookup format", () => {
+    const onLookupFilesDropped = vi.fn();
+    render(
+      <DataGrid
+        metadata={metadata}
+        page={page}
+        summaries={[]}
+        pageSize={2}
+        defaultColumnWidth={190}
+        insightsOnOpen={false}
+        onPage={() => undefined}
+        onSortColumn={() => undefined}
+        onOpenFilter={() => undefined}
+        onVisibleSummaryColumnsChange={() => undefined}
+        onLookupFilesDropped={onLookupFilesDropped}
+      />
+    );
+    const root = screen.getByTestId("data-grid-scroller").closest(".dataGrid")!;
+    const dataTransfer = {
+      types: ["text/uri-list"],
+      files: [],
+      getData: (type: string) => (type === "text/uri-list" ? "file:///tmp/extra%20rows.csv\r\n# comment\r\n" : "")
+    };
+    fireEvent.dragOver(root, { dataTransfer });
+    expect(screen.getByText("Drop to append rows")).toBeInTheDocument();
+    fireEvent.drop(root, { dataTransfer });
+    expect(onLookupFilesDropped).toHaveBeenCalledWith([{ path: "/tmp/extra rows.csv", format: "csv" }]);
+    expect(screen.queryByText("Drop to append rows")).not.toBeInTheDocument();
+  });
+
+  it("ignores unsupported dropped files without launching an operation", () => {
+    const onLookupFilesDropped = vi.fn();
+    render(
+      <DataGrid
+        metadata={metadata}
+        page={page}
+        summaries={[]}
+        pageSize={2}
+        defaultColumnWidth={190}
+        insightsOnOpen={false}
+        onPage={() => undefined}
+        onSortColumn={() => undefined}
+        onOpenFilter={() => undefined}
+        onVisibleSummaryColumnsChange={() => undefined}
+        onLookupFilesDropped={onLookupFilesDropped}
+      />
+    );
+    const root = screen.getByTestId("data-grid-scroller").closest(".dataGrid")!;
+    fireEvent.drop(root, {
+      dataTransfer: { types: ["Files"], files: [], getData: () => "" }
+    });
+    expect(onLookupFilesDropped).toHaveBeenCalledWith([]);
+  });
 });
 
 describe("App toolbar", () => {
@@ -3121,6 +3175,47 @@ describe("App toolbar", () => {
         "title",
         "Change file import options"
       );
+  });
+
+  it("launches Append rows when a supported file is dropped onto the grid", async () => {
+    render(<App />);
+    dispatchAppMessage({ kind: "sessionOpened", page, summaries: [], metadata });
+    await screen.findByRole("cell", { name: "Milan" });
+    const root = screen.getByTestId("data-grid-scroller").closest(".dataGrid")!;
+    const file = { path: "/tmp/extra rows.csv", format: "csv" as const };
+    webviewPostMessage.mockClear();
+    fireEvent.drop(root, {
+      dataTransfer: {
+        types: ["text/uri-list"],
+        files: [],
+        getData: (type: string) => (type === "text/uri-list" ? "file:///tmp/extra%20rows.csv" : "")
+      }
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Add cleaning step" });
+    expect(within(dialog).getByRole("heading", { name: "Append rows" })).toBeInTheDocument();
+    const lookupRequest = webviewPostMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message?.kind === "lookupFile");
+    expect(lookupRequest).toEqual({ kind: "lookupFile", requestId: expect.any(String), file });
+    dispatchAppMessage({
+      kind: "lookupFileState",
+      requestId: lookupRequest.requestId,
+      status: "described",
+      file,
+      columns: [{ name: "city", rawType: "large_string", type: "string" }],
+      rowCount: 1
+    });
+    const preview = within(dialog).getByRole("button", { name: "Preview changes" });
+    await waitFor(() => expect(preview).toBeEnabled());
+    webviewPostMessage.mockClear();
+    fireEvent.click(preview);
+    const previewRequest = webviewPostMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message?.kind === "runtimeRequest" && message.request?.kind === "previewStep")?.request;
+    expect(previewRequest).toMatchObject({
+      kind: "previewStep",
+      step: { kind: "appendFile", params: { file } }
+    });
   });
 
   it("shows what an engine switch or import change is doing and lets the user cancel it", () => {

@@ -19,6 +19,7 @@ interface OperationBuilderProps {
   filterModel: FilterModel;
   initialKind?: OperationKind;
   initialStep?: TransformStep;
+  initialParams?: Record<string, unknown>;
   editInputSchema?: readonly ColumnSchema[];
   sampleRows?: readonly ByExampleSampleRow[];
   busy?: boolean;
@@ -72,6 +73,7 @@ export function OperationBuilder({
   filterModel,
   initialKind,
   initialStep,
+  initialParams,
   editInputSchema,
   sampleRows,
   busy = false,
@@ -114,6 +116,7 @@ export function OperationBuilder({
       : availableCatalog;
   }, [availableCatalog, search]);
   const activeInitial = initialStep?.kind === selectedKind ? initialStep : undefined;
+  const activeInitialParams = initialStep === undefined && selectedKind === initialKind ? initialParams : undefined;
   const availableColumns = useMemo(
     () => (initialStep ? [...(editInputSchema ?? metadata.latestStepInputSchema ?? [])] : metadata.schema),
     [editInputSchema, initialStep, metadata.latestStepInputSchema, metadata.schema]
@@ -341,6 +344,7 @@ export function OperationBuilder({
                           columns={availableColumns}
                           filterModel={filterModel}
                           initialStep={activeInitial}
+                          initialParams={activeInitialParams}
                           sampleRows={initialStep === undefined ? sampleRows : undefined}
                           onValidityChange={handleFieldsValidityChange}
                         />

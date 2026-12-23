@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode
+} from "react";
 import type {
   ColumnFilter,
   ColumnSchema,
@@ -8,6 +13,7 @@ import type {
   GridCell,
   GridPage,
   LiveGridPage,
+  LookupFile,
   SessionMetadata
 } from "../../shared/protocol";
 import { cellMatchesFind } from "../../shared/find";
@@ -63,6 +69,7 @@ import {
   type VisibleColumnRange
 } from "./gridVirtualWindow";
 import { createGridDiffPresentation } from "./gridDiffPresentation";
+import { droppedLookupFiles } from "./gridFileDrop";
 
 export type { VisibleColumnRange } from "./gridVirtualWindow";
 
@@ -114,6 +121,7 @@ interface DataGridProps {
   onVisibleColumnRangeChange?(range: VisibleColumnRange): void;
   onVisibleSummaryColumnsChange(columnIds: string[]): void;
   onViewStateChange?(state: GridViewState): void;
+  onLookupFilesDropped?(files: LookupFile[]): void;
 }
 
 interface ProgrammaticViewportTarget {
@@ -143,6 +151,14 @@ const ignoreVisibleColumnRangeChange = (): void => undefined;
 const findUnavailable = (): Promise<GridFindSettlement> =>
   Promise.resolve({ kind: "cancelled", targetRequestId: "find" });
 const replaceUnavailable = (): void => undefined;
+
+function hasFileDragPayload(dataTransfer: DataTransfer | null): boolean {
+  if (!dataTransfer) return false;
+  return Array.from(dataTransfer.types ?? []).some((type) => {
+    const lower = type.toLowerCase();
+    return lower === "files" || lower === "text/uri-list" || lower === "application/vnd.code.uri-list";
+  });
+}
 
 export function DataGrid({
   metadata,
@@ -190,8 +206,33 @@ export function DataGrid({
   onGoToColumnHandled = () => undefined,
   onVisibleColumnRangeChange = ignoreVisibleColumnRangeChange,
   onVisibleSummaryColumnsChange,
-  onViewStateChange = ignoreViewStateChange
+  onViewStateChange = ignoreViewStateChange,
+  onLookupFilesDropped
 }: DataGridProps) {
+  const [fileDropActive, setFileDropActive] = useState(false);
+  const handleFileDragOver = useCallback(
+    (event: ReactDragEvent<HTMLDivElement>) => {
+      if (!onLookupFilesDropped || !hasFileDragPayload(event.dataTransfer)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      setFileDropActive(true);
+    },
+    [onLookupFilesDropped]
+  );
+  const handleFileDragLeave = useCallback((event: ReactDragEvent<HTMLDivElement>) => {
+    const related = event.relatedTarget;
+    if (related instanceof Node && event.currentTarget.contains(related)) return;
+    setFileDropActive(false);
+  }, []);
+  const handleFileDrop = useCallback(
+    (event: ReactDragEvent<HTMLDivElement>) => {
+      if (!onLookupFilesDropped || !hasFileDragPayload(event.dataTransfer)) return;
+      event.preventDefault();
+      setFileDropActive(false);
+      onLookupFilesDropped(droppedLookupFiles(event.dataTransfer));
+    },
+    [onLookupFilesDropped]
+  );
   const logicalRowExtent = liveGridLogicalRowExtent(page);
   const addressableRowCount = page.totalRows ?? page.offset + page.rows.length;
   const hasMoreRows = liveGridPageHasMore(page);
@@ -1440,7 +1481,14 @@ export function DataGrid({
   };
 
   return (
-    <div className={`dataGrid${hasFloatingDraftDock ? " hasFloatingDraftDock" : ""}`}>
+    <div
+      className={`dataGrid${hasFloatingDraftDock ? " hasFloatingDraftDock" : ""}${
+        fileDropActive ? " fileDropActive" : ""
+      }`}
+      onDragOver={handleFileDragOver}
+      onDragLeave={handleFileDragLeave}
+      onDrop={handleFileDrop}
+    >
       {find.open && <FindBar controller={find} schema={metadata.schema} {...(replace ? { replace } : {})} />}
       {page.totalRows === 0 && metadata.schema.length === 0 && (
         <div className="emptyState" role="status">
@@ -1451,6 +1499,11 @@ export function DataGrid({
       )}
 
       {!suppressColumnChangesBanner && <GridColumnChangesBanner diffPresentation={diffPresentation} />}
+      {fileDropActive && (
+        <div className="fileDropOverlay" role="status" aria-live="polite">
+          Drop to append rows
+        </div>
+      )}
 
       <div className="dataGridViewport">
         <div className="tableScroller" ref={scrollerRef} data-testid="data-grid-scroller">

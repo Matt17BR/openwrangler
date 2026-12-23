@@ -66,6 +66,12 @@ function rowCountAfterStep(step: RPreviewTransformStep, inputRows: number, diff:
     }
     return diff.addedRows;
   }
+  if (step.kind === "appendFile") {
+    if (diff.removedRows !== 0 || diff.addedRows < 0 || inputRows + diff.addedRows > R_FRAME_CONTRACT_LIMITS.rows) {
+      throw new Error("The R kernel returned invalid row counts for appendFile.");
+    }
+    return inputRows + diff.addedRows;
+  }
   if (isRRowReductionStep(step)) {
     if (diff.addedRows !== 0 || diff.removedRows > inputRows) {
       throw new Error(`The R kernel returned invalid row counts for ${step.kind}.`);

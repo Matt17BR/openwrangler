@@ -3534,6 +3534,75 @@ describe("OperationBuilder", () => {
     expect(onPreview).toHaveBeenLastCalledWith(combineStep, "saved-combine");
   });
 
+  it("appends rows from a chosen file, a dragged-in initial file, or a live dataframe variable", () => {
+    const post = vi.spyOn(vscode, "postMessage").mockImplementation(() => undefined);
+    const onPreview = vi.fn();
+    const file = { path: "/data/extra rows.parquet", format: "parquet" } as const;
+    const described: LookupFileState = {
+      status: "described",
+      file,
+      columns: [{ name: "city", rawType: "large_string", type: "string" }],
+      rowCount: 2
+    };
+    const first = render(
+      <OperationBuilder
+        metadata={metadata}
+        filterModel={metadata.filterModel}
+        initialKind="appendFile"
+        initialParams={{ file }}
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    const request = post.mock.lastCall?.[0] as { kind: string; requestId: string; file?: unknown };
+    expect(request).toEqual({ kind: "lookupFile", requestId: expect.any(String), file });
+    expect(screen.getByText("Reading the file to append...")).toBeInTheDocument();
+    act(() => publishLookupFileState(request.requestId, described));
+    expect(screen.getByText("2 rows in /data/extra rows.parquet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(
+      { id: expect.any(String), kind: "appendFile", params: { file } },
+      undefined
+    );
+
+    first.unmount();
+    post.mockClear();
+    const view = render(
+      <OperationBuilder
+        metadata={metadata}
+        filterModel={metadata.filterModel}
+        initialKind="appendFile"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Live dataframe" }));
+    const variable = screen.getByRole("textbox", { name: "Live dataframe variable" });
+    fireEvent.change(variable, { target: { value: "other_df" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(
+      { id: expect.any(String), kind: "appendFile", params: { variable: "other_df" } },
+      undefined
+    );
+
+    view.unmount();
+    render(
+      <OperationBuilder
+        metadata={metadata}
+        filterModel={metadata.filterModel}
+        initialKind="appendFile"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
+    const chosen = post.mock.lastCall?.[0] as { requestId: string };
+    expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
+    act(() => publishLookupFileState(chosen.requestId, described));
+    expect(screen.getByText("2 rows in /data/extra rows.parquet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview changes" })).toBeEnabled();
+  });
+
   it("rereads a saved lookup step's file and restores its rows only from the matching reply", () => {
     const post = vi.spyOn(vscode, "postMessage").mockImplementation(() => undefined);
     const file = { path: "/data/cities.parquet", format: "parquet" } as const;

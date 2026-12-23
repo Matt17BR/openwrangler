@@ -153,6 +153,7 @@ A `default` editor opens matching files unless a `workbench.editorAssociations` 
 | `customCode`          | Custom code             | Custom             | `code`                                                                                                    | None                                            |
 | `sliceRows`           | Slice rows              | Rows / order       | `mode`                                                                                                    | `count`, `percentage`, `seed`, `stratifyColumn` |
 | `combineColumns`      | Combine columns         | Categorical / text | `columns`, `delimiter`, `nullHandling`, `newColumn`                                                       | None                                            |
+| `appendFile`          | Append rows             | Rows / order       | None                                                                                                      | `file`, `variable`                              |
 
 ## Runtime protocol v5
 

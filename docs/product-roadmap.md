@@ -37,9 +37,9 @@ The next work focuses on authoring and multi-file workflows:
 - Export a complete runnable Python or R script for file sessions, in addition to the reusable cleaning function.
 - Save confirmed cleaning plans as workspace recipes and apply them to new or active files, with recipe renaming and duplicate-name handling.
 - Extend formula authoring to chained arithmetic while keeping generated code readable across every engine.
-- Add vertical append and keyed inner or left joins against a second CSV, TSV, Parquet, or JSON Lines file. The
+- Add keyed inner or left joins against a second CSV, TSV, Parquet, or JSON Lines file. The
   closed [issue #1388](https://github.com/Matt17BR/openwrangler/issues/1388) selected Lookup Columns as the first
-  two-input workflow; append and join extend that surface with explicit schema, row-growth, and safety rules.
+  two-input workflow; joins build on Append rows and Lookup Columns with explicit schema, row-growth, and safety rules.
 
 Deferred work includes unifying the remaining R transport wire version, further trimming packaged end-to-end test
 surfaces, and support for right or full joins. Each deferred item needs a concrete workflow and evidence before it

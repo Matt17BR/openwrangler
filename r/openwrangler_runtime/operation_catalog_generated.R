@@ -693,6 +693,22 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
         "nullHandling" = list(name = "nullHandling", required = TRUE, kind = "enum", values = c("skipNulls", "propagateNull", "emptyString"), uniqueItems = FALSE),
         "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
       )
+    ),
+    "appendFile" = list(
+      kind = "appendFile",
+      title = "Append rows",
+      description = "Stack rows from a CSV, TSV, Parquet, or JSON Lines file, or another live dataframe, matching exact column names and widening compatible types.",
+      group = "Rows / order",
+      icon = "layers",
+      required = character(),
+      optional = c("file", "variable"),
+      referenceFields = character(),
+      referenceListFields = character(),
+      columnTypes = character(),
+      parameterSpecs = list(
+        "file" = list(name = "file", required = FALSE, kind = "object", values = character(), uniqueItems = FALSE),
+        "variable" = list(name = "variable", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 1024L)
+      )
     )
   )
   envir$openwrangler_operation_catalog <- catalog
