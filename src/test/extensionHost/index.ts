@@ -662,6 +662,7 @@ export async function run(): Promise<void> {
     contributions.views?.openWrangler?.map((view) => view.id),
     [
       "openWrangler.dataSources",
+      "openWrangler.databaseExplorer",
       "openWrangler.operations",
       "openWrangler.summary",
       "openWrangler.filters",
