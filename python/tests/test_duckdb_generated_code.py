@@ -72,11 +72,11 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "byExample": 9,
     "customCode": 110,
     "sliceRows": 100,
-    "appendFile": 298,
+    "appendFile": 281,
     "combineColumns": 8,
-    "joinTables": 415,
-    "windowFunction": 216,
-    "binColumn": 290,
+    "joinTables": 366,
+    "windowFunction": 200,
+    "binColumn": 64,
     "sqlQuery": 14,
 }
 
@@ -86,7 +86,7 @@ MULTI_STEP_LINE_LIMITS: dict[str, int] = {
     "tag-features": 136,
     "reshape-prices": 126,
     "chained-formula": 116,
-    "window-analytics": 244,
+    "window-analytics": 228,
 }
 
 

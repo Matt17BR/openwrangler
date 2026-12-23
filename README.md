@@ -89,8 +89,9 @@ _Search or browse cleaning operations, then configure the selected step._
 3. **Keep the result and code.** Copy the code, save it with **Open Wrangler: Export Generated Script**, or insert it
    into the notebook or R document that opened the data. For a file session, **Open Wrangler: Export Runnable Script**
    saves a standalone Python or R script that takes input and output paths and chooses CSV, Parquet, JSON Lines,
-   Excel, or Feather from the output extension; supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel. Cleaned
-   data and scripts export to a new destination, so the source is never overwritten.
+   Excel, or Feather from the output extension; supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel. A simple
+   one-step CSV or Parquet script stays compact, with extra helpers only when the schema needs them. Cleaned data and
+   scripts export to a new destination, so the source is never overwritten.
 
 For repeatable pipelines, **Open Wrangler: Export Recipe File (.owplan.json)** writes a committable versioned plan, and
 **Open Wrangler: Open Recipe File (.owplan.json)** validates a shared recipe and prompts for its typed parameters such

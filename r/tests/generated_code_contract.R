@@ -291,10 +291,10 @@ ONE_STEP_LINE_LIMITS <- c(
   floorNumber = 144L,
   ceilNumber = 144L,
   formatDatetime = 154L,
-  extractDatetimePart = 250L,
-  truncateDatetime = 350L,
+  extractDatetimePart = 228L,
+  truncateDatetime = 288L,
   dateDiff = 200L,
-  dateAdd = 370L,
+  dateAdd = 296L,
   convertTimezone = 170L,
   pivotLonger = 218L,
   pivotWider = 211L,
@@ -304,19 +304,19 @@ ONE_STEP_LINE_LIMITS <- c(
   customCode = 86L,
   sliceRows = 202L,
   combineColumns = 192L,
-  appendFile = 300L,
-  joinTables = 470L,
-  windowFunction = 443L,
+  appendFile = 272L,
+  joinTables = 420L,
+  windowFunction = 405L,
   binColumn = 215L
 )
 
 MULTI_STEP_LINE_LIMITS <- c(
-  `tidy-customer-order` = 291L,
-  `active-region-summary` = 263L,
-  `tag-features` = 245L,
-  `reshape-prices` = 314L,
+  `tidy-customer-order` = 290L,
+  `active-region-summary` = 262L,
+  `tag-features` = 244L,
+  `reshape-prices` = 313L,
   `chained-formula` = 270L,
-  `window-analytics` = 475L
+  `window-analytics` = 440L
 )
 
 cat("=== Testing all one-step plans across 4 R libraries ===\n")

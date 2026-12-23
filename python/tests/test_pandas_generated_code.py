@@ -45,7 +45,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "castColumn": 12,
     "formula": 12,
     "conditionalColumn": 18,
-    "expression": 285,
+    "expression": 96,
     "textLength": 12,
     "oneHotEncode": 46,
     "multiLabelBinarize": 44,
@@ -64,11 +64,11 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "floorNumber": 13,
     "ceilNumber": 13,
     "formatDatetime": 13,
-    "extractDatetimePart": 115,
-    "truncateDatetime": 220,
-    "dateDiff": 115,
-    "dateAdd": 255,
-    "convertTimezone": 185,
+    "extractDatetimePart": 12,
+    "truncateDatetime": 14,
+    "dateDiff": 12,
+    "dateAdd": 14,
+    "convertTimezone": 12,
     "pivotLonger": 44,
     "pivotWider": 66,
     "lookupColumns": 152,
@@ -76,11 +76,11 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "byExample": 16,
     "customCode": 52,
     "sliceRows": 128,
-    "appendFile": 248,
+    "appendFile": 178,
     "combineColumns": 38,
-    "joinTables": 355,
-    "windowFunction": 197,
-    "binColumn": 115,
+    "joinTables": 260,
+    "windowFunction": 182,
+    "binColumn": 103,
 }
 
 MULTI_STEP_LINE_LIMITS: dict[str, int] = {
@@ -89,7 +89,7 @@ MULTI_STEP_LINE_LIMITS: dict[str, int] = {
     "tag-features": 66,
     "reshape-prices": 60,
     "chained-formula": 342,
-    "window-analytics": 218,
+    "window-analytics": 203,
 }
 
 

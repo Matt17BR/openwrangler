@@ -3,21 +3,11 @@
 from __future__ import annotations
 
 
-def window_function(
-    frame,
-    function,
-    new_column,
-    partition_by=(),
-    order_by=(),
-    column=None,
-    offset=1,
-    window=None,
-):
+def window_function(frame, function, new_column, partition_by=(), order_by=(), column=None, offset=1, window=None):
     """Append one partition-aware window calculation column using Polars expressions."""
     import polars as pl
 
-    ranking = function in ("row_number", "rank", "dense_rank")
-    if function not in (
+    allowed = (
         "row_number",
         "rank",
         "dense_rank",
@@ -31,13 +21,14 @@ def window_function(
         "rolling_sum",
         "pct_change",
         "percent_of_group",
-    ):
+    )
+    ranking = function in ("row_number", "rank", "dense_rank")
+    if function not in allowed:
         raise ValueError(f"Unsupported window function: {function}")
     if not ranking and column is None:
         raise ValueError(f"Window function {function} requires a value column.")
     if function in ("rolling_mean", "rolling_sum") and window is None:
         raise ValueError(f"Window function {function} requires a window size.")
-
     schema = frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema
     names = list(schema.names())
     if new_column in names:
@@ -61,24 +52,15 @@ def window_function(
 
     def normalized_expr(name):
         """Return a column value expression that treats floating NaN as missing."""
-        expr = column_expr(name)
-        return expr.fill_nan(None) if schema[name].is_float() else expr
+        return column_expr(name).fill_nan(None) if schema[name].is_float() else column_expr(name)
 
     position_name = temporary("window_position")
-    partition_names = []
-    partition_exprs = []
-    for index, name in enumerate(partition_by):
-        temp = temporary(f"window_partition_{index + 1}")
-        partition_names.append(temp)
-        partition_exprs.append(normalized_expr(name).alias(temp))
-
-    order_names = []
-    order_exprs = []
-    for index, rule in enumerate(order_by):
-        name = rule[0]
-        temp = temporary(f"window_order_{index + 1}")
-        order_names.append(temp)
-        order_exprs.append(normalized_expr(name).alias(temp))
+    partition_names = [temporary(f"window_partition_{index + 1}") for index in range(len(partition_by))]
+    partition_exprs = [
+        normalized_expr(name).alias(temp) for name, temp in zip(partition_by, partition_names, strict=True)
+    ]
+    order_names = [temporary(f"window_order_{index + 1}") for index in range(len(order_by))]
+    order_exprs = [normalized_expr(rule[0]).alias(temp) for rule, temp in zip(order_by, order_names, strict=True)]
 
     def partitioned(expr):
         """Apply one expression within each partition, or globally when unpartitioned."""
@@ -92,17 +74,14 @@ def window_function(
         ]
     )
     if order_by:
-        descending = [str(rule[1]) == "desc" for rule in order_by]
-        nulls_last = [str(rule[2]) == "last" for rule in order_by]
         ordered = prepared.sort(
             [*order_names, position_name],
-            descending=[*descending, False],
-            nulls_last=[*nulls_last, False],
+            descending=[*[str(rule[1]) == "desc" for rule in order_by], False],
+            nulls_last=[*[str(rule[2]) == "last" for rule in order_by], False],
             maintain_order=True,
         )
     else:
         ordered = prepared
-
     if function == "row_number":
         calculation = partitioned(pl.col(position_name).cum_count()).cast(pl.Int64)
     elif function in ("rank", "dense_rank"):
@@ -120,26 +99,22 @@ def window_function(
                     pl.Int64
                 )
     elif function in ("lag", "lead"):
-        direction = offset if function == "lag" else -offset
-        calculation = partitioned(column_expr(column).shift(direction))
+        calculation = partitioned(column_expr(column).shift(offset if function == "lag" else -offset))
     else:
         value = column_expr(column)
         if schema[str(column)].is_float():
             value = value.fill_nan(None)
         numeric = value.cast(pl.Float64)
-        if function == "cumsum":
-            calculation = partitioned(numeric.cum_sum()).cast(pl.Float64)
+        if function in ("cumsum", "cummin", "cummax"):
+            method = {"cumsum": "cum_sum", "cummin": "cum_min", "cummax": "cum_max"}[function]
+            calculation = partitioned(getattr(numeric, method)()).cast(pl.Float64)
         elif function == "cummean":
-            total = partitioned(numeric.cum_sum())
-            count = partitioned(numeric.cum_count()).cast(pl.Float64)
+            total, count = partitioned(numeric.cum_sum()), partitioned(numeric.cum_count()).cast(pl.Float64)
             calculation = pl.when(numeric.is_null()).then(None).otherwise(total / count).cast(pl.Float64)
-        elif function == "cummin":
-            calculation = partitioned(numeric.cum_min()).cast(pl.Float64)
-        elif function == "cummax":
-            calculation = partitioned(numeric.cum_max()).cast(pl.Float64)
         elif function in ("rolling_sum", "rolling_mean"):
-            method = "rolling_sum" if function == "rolling_sum" else "rolling_mean"
-            rolling = getattr(numeric, method)(int(window or 1), min_samples=1)
+            rolling = getattr(numeric, "rolling_sum" if function == "rolling_sum" else "rolling_mean")(
+                int(window or 1), min_samples=1
+            )
             calculation = partitioned(rolling).cast(pl.Float64)
         elif function == "pct_change":
             previous = partitioned(numeric.shift(1))
@@ -149,7 +124,6 @@ def window_function(
             total = partitioned(numeric.sum())
             missing = numeric.is_null() | total.is_null() | (total == 0).fill_null(False)
             calculation = pl.when(missing).then(None).otherwise(numeric * 100.0 / total).cast(pl.Float64)
-
     result = ordered.with_columns(calculation.alias(new_column))
     if order_by:
         result = result.sort(position_name, maintain_order=True)

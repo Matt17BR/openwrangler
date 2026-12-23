@@ -7284,16 +7284,41 @@ def _pandas_parquet_read_needs_helpers(path: str) -> bool:
         import pyarrow.parquet as pq
 
         schema = pq.read_schema(path)
+        metadata = pq.read_metadata(path)
     except Exception:
         return True
     scalar_types = (pa.Bool8Type, pa.UuidType)
+    pandas_metadata = schema.pandas_metadata or {}
+    pandas_types = {
+        str(column.get("field_name", column.get("name"))): str(column.get("numpy_type"))
+        for column in pandas_metadata.get("columns", [])
+        if isinstance(column, dict)
+    }
+    null_counts: dict[str, int | None] = {}
+    for group_index in range(metadata.num_row_groups):
+        group = metadata.row_group(group_index)
+        for column_index in range(group.num_columns):
+            column = group.column(column_index)
+            if "." in column.path_in_schema:
+                continue
+            statistics = column.statistics
+            count = int(statistics.null_count) if statistics is not None and statistics.has_null_count else None
+            previous = null_counts.get(column.path_in_schema, 0)
+            null_counts[column.path_in_schema] = None if count is None or previous is None else previous + count
+    nullable_pandas_integers = {"Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64"}
     for field in schema:
         dtype = field.type
         if isinstance(dtype, scalar_types):
             return True
-        if _pandas_arrow_contains_integer(dtype):
-            return True
         if pa.types.is_struct(dtype) and _pandas_arrow_contains_ns_temporal(dtype, for_import=True):
+            return True
+        if pa.types.is_integer(dtype):
+            if pandas_types.get(field.name) in nullable_pandas_integers:
+                continue
+            if null_counts.get(field.name) == 0:
+                continue
+            return True
+        if _pandas_arrow_contains_integer(dtype):
             return True
     return False
 

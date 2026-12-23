@@ -632,6 +632,44 @@ def test_one_step_csv_runnable_script_stays_compact(engine: str, tmp_path: Path)
 
 
 @pytest.mark.parametrize("engine", ENGINES)
+def test_one_step_parquet_runnable_script_stays_compact(engine: str, tmp_path: Path) -> None:
+    input_path = tmp_path / "compact input.parquet"
+    pl.DataFrame(
+        {
+            "id": [2, 1, 3],
+            "label": ["beta", "alpha", "gamma"],
+            "value": [10.5, 5.0, 7.25],
+            "flag": [True, False, True],
+        }
+    ).write_parquet(input_path)
+    manager = SessionManager()
+    try:
+        opened = _open_file_session(manager, input_path, engine)
+        session_id = str(opened["metadata"]["sessionId"])
+        revision = _apply_steps(
+            manager,
+            session_id,
+            int(opened["metadata"]["revision"]),
+            list(opened["metadata"]["schema"]),
+            [
+                {
+                    "kind": "sortRows",
+                    "params": {
+                        "rules": [{"column": {"$column": "id"}, "direction": "asc", "nulls": "last"}],
+                    },
+                }
+            ],
+            engine,
+        )
+        code = manager.generate_runnable_script(session_id, revision)["code"]
+    finally:
+        manager.close_all()
+    lines = code.splitlines()
+    assert len(lines) < 75, f"{engine} one-step Parquet runnable script has {len(lines)} lines"
+    _assert_readable_runnable_python(code, input_path)
+
+
+@pytest.mark.parametrize("engine", ENGINES)
 @pytest.mark.parametrize("format_name", ["csv", "tsv", "jsonl"])
 def test_supported_input_formats_match_live_export(
     engine: str,

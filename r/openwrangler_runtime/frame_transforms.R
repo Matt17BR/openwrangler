@@ -788,12 +788,13 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         "cumsum", "cummean", "cummin", "cummax", "rolling_mean", "rolling_sum",
         "pct_change", "percent_of_group"
       )
+      require_pkg <- function(pkg, message) {
+        if (!requireNamespace(pkg, quietly = TRUE)) stop(message, call. = FALSE)
+      }
       if (n == 0L) {
         if (ranking) return(integer())
         if (!numeric_function) {
-          if (inherits(value, "integer64") && !requireNamespace("bit64", quietly = TRUE)) {
-            stop("bit64 is required for window integer64 columns", call. = FALSE)
-          }
+          if (inherits(value, "integer64")) require_pkg("bit64", "bit64 is required for window integer64 columns")
           return(value[integer()])
         }
         return(numeric())
@@ -805,15 +806,11 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       column_missing <- function(column) {
         if (inherits(column, "clock_time_point")) {
-          if (!requireNamespace("vctrs", quietly = TRUE)) {
-            stop("vctrs is required for window clock timestamps", call. = FALSE)
-          }
+          require_pkg("vctrs", "vctrs is required for window clock timestamps")
           return(vctrs::vec_detect_missing(column))
         }
         if (inherits(column, "integer64")) {
-          if (!requireNamespace("bit64", quietly = TRUE)) {
-            stop("bit64 is required for window integer64 columns", call. = FALSE)
-          }
+          require_pkg("bit64", "bit64 is required for window integer64 columns")
           return(bit64::is.na.integer64(column))
         }
         is.na(column)
@@ -826,54 +823,35 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         if (inherits(column, "clock_time_point")) {
           subset_values <- vctrs::vec_slice(column, present)
           ordered_values <- vctrs::vec_slice(subset_values, vctrs::vec_order(subset_values, direction = "asc"))
-          unique_values <- vctrs::vec_unique(ordered_values)
-          ranks[present] <- as.integer(vctrs::vec_match(subset_values, unique_values))
+          ranks[present] <- as.integer(vctrs::vec_match(subset_values, vctrs::vec_unique(ordered_values)))
           return(ranks)
         }
         if (inherits(column, "integer64")) {
-          if (!requireNamespace("bit64", quietly = TRUE)) {
-            stop("bit64 is required for window integer64 columns", call. = FALSE)
-          }
-          text <- bit64::as.character.integer64(column)
-          present_text <- text[present]
+          require_pkg("bit64", "bit64 is required for window integer64 columns")
+          present_text <- bit64::as.character.integer64(column)[present]
           negative <- startsWith(present_text, "-")
           digits <- ifelse(negative, substring(present_text, 2L), present_text)
-          negative_positions <- which(negative)
-          positive_positions <- which(!negative)
           order_group <- function(positions, decreasing) {
             if (length(positions) == 0L) return(integer())
-            positions[order(
-              nchar(digits[positions], type = "bytes"),
-              digits[positions],
-              decreasing = decreasing,
-              method = "radix"
-            )]
+            positions[order(nchar(digits[positions], type = "bytes"), digits[positions], decreasing = decreasing, method = "radix")]
           }
-          ord <- c(order_group(negative_positions, TRUE), order_group(positive_positions, FALSE))
-          sorted_unique <- unique(present_text[ord])
-          ranks[present] <- match(present_text, sorted_unique)
+          ord <- c(order_group(which(negative), TRUE), order_group(which(!negative), FALSE))
+          ranks[present] <- match(present_text, unique(present_text[ord]))
           return(ranks)
         }
-        if (is.factor(column)) {
-          values <- unname(as.integer(column)[present])
+        values <- if (is.factor(column) || is.logical(column)) {
+          unname(as.integer(column)[present])
         } else if (inherits(column, "Date") || inherits(column, "POSIXct") || inherits(column, "difftime")) {
-          values <- unclass(column)
-          attributes(values) <- NULL
-          values <- as.double(values[present])
-        } else if (is.logical(column)) {
-          values <- unname(as.integer(column)[present])
+          unname(as.double(unclass(column)[present]))
         } else {
-          values <- unname(column[present])
+          unname(column[present])
         }
-        ord <- order(values, method = "radix")
-        sorted_unique <- unique(values[ord])
-        ranks[present] <- match(values, sorted_unique)
+        ranks[present] <- match(values, unique(values[order(values, method = "radix")]))
         ranks
       }
       partition_code <- function(column) {
-        missing <- column_missing(column)
         ranks <- ascending_ranks(column)
-        ranks[missing] <- 0L
+        ranks[column_missing(column)] <- 0L
         ranks
       }
       order_code <- function(column, direction, nulls) {
@@ -885,12 +863,12 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         ranks[missing] <- if (identical(nulls, "first")) 0L else size + 1L
         ranks
       }
-      if (length(partition_columns) == 0L) {
-        groups <- list(seq_len(n))
+      groups <- if (length(partition_columns) == 0L) {
+        list(seq_len(n))
       } else {
-        partition_codes <- lapply(partition_columns, partition_code)
-        partition_keys <- do.call(paste, c(partition_codes, sep = "\r"))
-        groups <- unname(split(seq_len(n), match(partition_keys, unique(partition_keys))))
+        codes <- lapply(partition_columns, partition_code)
+        keys <- do.call(paste, c(codes, sep = "\r"))
+        unname(split(seq_len(n), match(keys, unique(keys))))
       }
       order_codes <- lapply(seq_along(order_columns), function(index) {
         order_code(order_columns[[index]], order_directions[[index]], order_nulls[[index]])
@@ -914,8 +892,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
             keys <- order_keys[ordered]
             changed <- c(TRUE, keys[-1L] != keys[-count])
             if (identical(function_name, "rank")) {
-              starts <- seq_len(count)[changed]
-              result[ordered] <- starts[cumsum(changed)]
+              result[ordered] <- seq_len(count)[changed][cumsum(changed)]
             } else {
               result[ordered] <- cumsum(changed)
             }
@@ -925,24 +902,15 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       if (!numeric_function) {
         if (is.null(value)) stop("Window lag and lead require a value column", call. = FALSE)
-        if (inherits(value, "integer64") && !requireNamespace("bit64", quietly = TRUE)) {
-          stop("bit64 is required for window integer64 columns", call. = FALSE)
-        }
-        if (inherits(value, "clock_time_point") && !requireNamespace("vctrs", quietly = TRUE)) {
-          stop("vctrs is required for window clock timestamps", call. = FALSE)
-        }
+        if (inherits(value, "integer64")) require_pkg("bit64", "bit64 is required for window integer64 columns")
+        if (inherits(value, "clock_time_point")) require_pkg("vctrs", "vctrs is required for window clock timestamps")
         result <- value[rep.int(NA_integer_, n)]
         step_offset <- as.integer(offset)
         for (rows in groups) {
           ordered <- order_group_rows(rows)
-          count <- length(ordered)
-          positions <- seq_len(count)
-          source_positions <- if (identical(function_name, "lag")) {
-            positions - step_offset
-          } else {
-            positions + step_offset
-          }
-          keep <- source_positions >= 1L & source_positions <= count
+          positions <- seq_along(ordered)
+          source_positions <- if (identical(function_name, "lag")) positions - step_offset else positions + step_offset
+          keep <- source_positions >= 1L & source_positions <= length(ordered)
           if (any(keep)) result[ordered[keep]] <- value[ordered[source_positions[keep]]]
         }
         if (!inherits(result, "clock_time_point") && !is.null(attr(result, "names", exact = TRUE))) {
@@ -951,47 +919,36 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         return(result)
       }
       if (is.null(value)) stop("Window calculation requires a value column", call. = FALSE)
-      if (inherits(value, "integer64")) {
-        if (!requireNamespace("bit64", quietly = TRUE)) {
-          stop("bit64 is required for window integer64 columns", call. = FALSE)
-        }
-        values <- suppressWarnings(as.double(value))
-      } else {
-        values <- as.double(value)
-      }
+      if (inherits(value, "integer64")) require_pkg("bit64", "bit64 is required for window integer64 columns")
+      values <- if (inherits(value, "integer64")) suppressWarnings(as.double(value)) else as.double(value)
       values[is.nan(values)] <- NA_real_
       result <- rep.int(NA_real_, n)
-      if (identical(function_name, "cumsum")) {
+      for_each_group <- function(fn) {
         for (rows in groups) {
           ordered <- order_group_rows(rows)
-          chunk <- values[ordered]
-          present <- !is.na(chunk)
-          if (!any(present)) next
-          totals <- cumsum(ifelse(present, chunk, 0))
-          result[ordered[present]] <- totals[present]
+          fn(values[ordered], ordered)
         }
-      } else if (identical(function_name, "cummean")) {
-        for (rows in groups) {
-          ordered <- order_group_rows(rows)
-          chunk <- values[ordered]
+      }
+      if (identical(function_name, "cumsum") || identical(function_name, "cummean")) {
+        is_mean <- identical(function_name, "cummean")
+        for_each_group(function(chunk, ordered) {
           present <- !is.na(chunk)
-          if (!any(present)) next
+          if (!any(present)) return(invisible(NULL))
           totals <- cumsum(ifelse(present, chunk, 0))
-          counts <- cumsum(present)
-          result[ordered[present]] <- totals[present] / counts[present]
-        }
+          result[ordered[present]] <<- if (is_mean) totals[present] / cumsum(present)[present] else totals[present]
+        })
       } else if (function_name %in% c("cummin", "cummax")) {
-        for (rows in groups) {
-          ordered <- order_group_rows(rows)
-          chunk <- values[ordered]
+        is_min <- identical(function_name, "cummin")
+        for_each_group(function(chunk, ordered) {
           present <- !is.na(chunk)
-          if (!any(present)) next
-          fill <- if (identical(function_name, "cummin")) Inf else -Inf
-          running <- if (identical(function_name, "cummin")) cummin(ifelse(present, chunk, fill)) else cummax(ifelse(present, chunk, fill))
-          result[ordered[present]] <- running[present]
-        }
+          if (!any(present)) return(invisible(NULL))
+          fill <- if (is_min) Inf else -Inf
+          running <- if (is_min) cummin(ifelse(present, chunk, fill)) else cummax(ifelse(present, chunk, fill))
+          result[ordered[present]] <<- running[present]
+        })
       } else if (function_name %in% c("rolling_mean", "rolling_sum")) {
         step_window <- if (is.null(window)) 1L else as.integer(window)
+        is_sum <- identical(function_name, "rolling_sum")
         for (rows in groups) {
           ordered <- order_group_rows(rows)
           chunk <- values[ordered]
@@ -1011,9 +968,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
                 count <- count - 1L
               }
             }
-            if (count > 0L) {
-              result[ordered[[position]]] <- if (identical(function_name, "rolling_sum")) running else running / count
-            }
+            if (count > 0L) result[ordered[[position]]] <- if (is_sum) running else running / count
           }
         }
       } else if (identical(function_name, "pct_change")) {
@@ -1029,17 +984,12 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           }
         }
       } else if (identical(function_name, "percent_of_group")) {
-        for (rows in groups) {
-          ordered <- order_group_rows(rows)
-          chunk <- values[ordered]
+        for_each_group(function(chunk, ordered) {
           present <- !is.na(chunk)
-          if (!any(present)) next
+          if (!any(present)) return(invisible(NULL))
           total <- sum(chunk[present])
-          if (is.na(total) || total == 0) next
-          result[ordered[present]] <- chunk[present] * 100 / total
-        }
-      } else {
-        stop("Unsupported R window function", call. = FALSE)
+          if (!is.na(total) && total != 0) result[ordered[present]] <<- chunk[present] * 100 / total
+        })
       }
       result
     }

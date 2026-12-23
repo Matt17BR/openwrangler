@@ -4266,18 +4266,28 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       datetime_clock_subsecond = character(),
       datetime_clock_parse = character(),
       datetime_fields = c("datetime_days_from_civil", "datetime_civil_from_days"),
-      datetime_part_values = c(
+      datetime_part_clock_values = character(),
+      datetime_part_standard_values = c(
         "datetime_fields", "datetime_zone_offset", "datetime_days_from_civil", "datetime_civil_from_days"
       ),
-      truncate_datetime_values = c(
-        "datetime_clock_precision", "datetime_clock_parse", "datetime_civil_from_days",
-        "datetime_days_from_civil", "datetime_fields", "datetime_zone_offset", "datetime_localize_wall"
-      ),
-      datetime_add_values = c(
-        "datetime_clock_precision", "datetime_clock_subsecond", "datetime_clock_parse",
+      datetime_part_values = c("datetime_part_clock_values", "datetime_part_standard_values"),
+      truncate_datetime_standard_values = c(
         "datetime_days_from_civil", "datetime_civil_from_days", "datetime_fields",
         "datetime_zone_offset", "datetime_localize_wall"
       ),
+      truncate_datetime_clock_values = c(
+        "datetime_clock_precision", "datetime_clock_parse", "datetime_civil_from_days", "datetime_days_from_civil"
+      ),
+      truncate_datetime_values = c("truncate_datetime_standard_values", "truncate_datetime_clock_values"),
+      datetime_add_standard_values = c(
+        "datetime_days_from_civil", "datetime_civil_from_days", "datetime_fields",
+        "datetime_zone_offset", "datetime_localize_wall"
+      ),
+      datetime_add_clock_values = c(
+        "datetime_clock_precision", "datetime_clock_subsecond", "datetime_clock_parse",
+        "datetime_days_from_civil", "datetime_civil_from_days"
+      ),
+      datetime_add_values = c("datetime_add_standard_values", "datetime_add_clock_values"),
       datetime_diff_values = "datetime_clock_scale",
       convert_timezone_values = "datetime_clock_scale"
     )
@@ -4802,15 +4812,31 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           convertTimezone = "Convert timezone"
         )
         if (identical(kind, "extractDatetimePart")) {
-          add_datetime_helpers("datetime_part_values")
-          value_expression <- sprintf("datetime_part_values(%s, %s)", src_expr, r_string(step$part))
+          helper <- if (identical(step$semanticKind, "clock_datetime")) {
+            "datetime_part_clock_values"
+          } else {
+            "datetime_part_standard_values"
+          }
+          add_datetime_helpers(helper)
+          value_expression <- sprintf("%s(%s, %s)", helper, src_expr, r_string(step$part))
         } else if (identical(kind, "truncateDatetime")) {
-          add_datetime_helpers("truncate_datetime_values")
-          value_expression <- sprintf("truncate_datetime_values(%s, %s)", src_expr, r_string(step$part))
+          helper <- if (identical(step$semanticKind, "clock_datetime")) {
+            "truncate_datetime_clock_values"
+          } else {
+            "truncate_datetime_standard_values"
+          }
+          add_datetime_helpers(helper)
+          value_expression <- sprintf("%s(%s, %s)", helper, src_expr, r_string(step$part))
         } else if (identical(kind, "dateAdd")) {
-          add_datetime_helpers("datetime_add_values")
+          helper <- if (identical(step$semanticKind, "clock_datetime")) {
+            "datetime_add_clock_values"
+          } else {
+            "datetime_add_standard_values"
+          }
+          add_datetime_helpers(helper)
           value_expression <- sprintf(
-            "datetime_add_values(%s, %.0f, %s)",
+            "%s(%s, %.0f, %s)",
+            helper,
             src_expr,
             as.double(step$amount),
             r_string(step$unit)
