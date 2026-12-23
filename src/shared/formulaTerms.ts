@@ -1,27 +1,36 @@
 import { MAX_FORMULA_TERMS } from "./formulaLiteral";
-import type { ColumnReference, FormulaOperator, FormulaParams, FormulaTerm } from "./protocol.generated";
+import { formulaExpression } from "./expressionIr";
+import type { ColumnReference, FormulaParams, FormulaTerm } from "./protocol.generated";
+import { formulaOperators } from "./operationCatalog.generated";
 
-export const formulaOperators = ["add", "subtract", "multiply", "divide", "modulo", "power"] as const;
+export { formulaOperators };
 
-export const formulaOperatorSymbols: Record<FormulaOperator, string> = {
+export const formulaOperatorSymbols = {
   add: "+",
   subtract: "-",
   multiply: "*",
   divide: "/",
   modulo: "%",
   power: "^"
-};
+} as const satisfies Record<(typeof formulaOperators)[number], string>;
 
-export function isFormulaOperator(value: unknown): value is FormulaOperator {
-  return typeof value === "string" && formulaOperators.includes(value as FormulaOperator);
+export function isFormulaOperator(value: unknown): value is (typeof formulaOperators)[number] {
+  return typeof value === "string" && (formulaOperators as readonly string[]).includes(value);
 }
 
 export function formulaParamsTerms(params: FormulaParams): FormulaTerm[] {
   if ("terms" in params && params.terms !== undefined) return [...params.terms];
   if (params.operator === undefined) return [];
-  if (params.rightColumn !== undefined) return [{ operator: params.operator, rightColumn: params.rightColumn }];
-  if (params.value !== undefined) return [{ operator: params.operator, value: params.value }];
-  return [];
+  const expression = formulaExpression(params);
+  const terms: FormulaTerm[] = [];
+  for (const step of expression.steps) {
+    if (step.right.kind === "column") {
+      terms.push({ operator: step.operator, rightColumn: step.right.reference } as FormulaTerm);
+    } else {
+      terms.push({ operator: step.operator, value: step.right.value } as FormulaTerm);
+    }
+  }
+  return terms;
 }
 
 export function formulaOperandReferences(params: FormulaParams): { label: string; reference: ColumnReference }[] {

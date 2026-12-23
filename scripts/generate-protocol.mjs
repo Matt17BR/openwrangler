@@ -2,17 +2,19 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { compileFromFile } from "json-schema-to-typescript";
 import prettier from "prettier";
-import { canonicalOperationCatalog } from "./operation-catalog.mjs";
+import { canonicalOperationCatalog, canonicalOperationEnums } from "./operation-catalog.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const schemaPath = resolve(root, "protocol", "openwrangler.v5.schema.json");
 const protocolOutputPath = resolve(root, "src", "shared", "protocol.generated.ts");
 const catalogOutputPath = resolve(root, "src", "shared", "operationCatalog.generated.ts");
 const pythonCatalogOutputPath = resolve(root, "python", "openwrangler_runtime", "operation_catalog_generated.py");
+const rCatalogOutputPath = resolve(root, "r", "openwrangler_runtime", "operation_catalog_generated.R");
 const protocolLimitsOutputPath = resolve(root, "src", "shared", "protocolLimits.generated.ts");
 const pythonProtocolLimitsOutputPath = resolve(root, "python", "openwrangler_runtime", "protocol_limits_generated.py");
 const schema = JSON.parse(await readFile(schemaPath, "utf8"));
 const operationCatalog = canonicalOperationCatalog(schema);
+const operationEnums = canonicalOperationEnums(schema);
 const protocolLimits = canonicalProtocolLimits(schema);
 const columnTypes = canonicalStringEnum(schema, "ColumnType");
 const typedCellKinds = canonicalStringEnum(schema, "TypedCellKind");
@@ -87,11 +89,12 @@ const rResponseShapesOutput = await prettier.format(
   }
 );
 const protocolOutput = `${protocolTypesOutput.trimEnd()}\n\n${primitiveValueDomainsOutput.trimEnd()}\n\n${requestShapesOutput.trimEnd()}\n\n${responseShapesOutput.trimEnd()}\n\n${rRequestShapesOutput.trimEnd()}\n\n${rResponseShapesOutput}`;
-const catalogOutput = await prettier.format(renderTypeScriptCatalog(operationCatalog), {
+const catalogOutput = await prettier.format(renderTypeScriptCatalog(operationCatalog, operationEnums), {
   ...prettierConfig,
   parser: "typescript"
 });
-const pythonCatalogOutput = renderPythonCatalog(operationCatalog);
+const pythonCatalogOutput = renderPythonCatalog(operationCatalog, operationEnums);
+const rCatalogOutput = renderRCatalog(operationCatalog, operationEnums);
 const protocolLimitsOutput = renderTypeScriptProtocolLimits(protocolLimits);
 const pythonProtocolLimitsOutput = renderPythonProtocolLimits(protocolLimits);
 
@@ -99,6 +102,7 @@ const outputs = [
   [protocolOutputPath, protocolOutput, "protocol types"],
   [catalogOutputPath, catalogOutput, "operation catalog types"],
   [pythonCatalogOutputPath, pythonCatalogOutput, "Python operation catalog"],
+  [rCatalogOutputPath, rCatalogOutput, "R operation catalog"],
   [protocolLimitsOutputPath, protocolLimitsOutput, "protocol limits"],
   [pythonProtocolLimitsOutputPath, pythonProtocolLimitsOutput, "Python protocol limits"]
 ];
@@ -116,7 +120,7 @@ if (process.argv.includes("--check")) {
   await Promise.all(outputs.map(([outputPath, output]) => writeFile(outputPath, output, "utf8")));
 }
 
-function renderTypeScriptCatalog(catalog) {
+function renderTypeScriptCatalog(catalog, enums) {
   const groups = [...new Set(catalog.map((entry) => entry.group))];
   const definitions = catalog
     .map(
@@ -127,14 +131,46 @@ function renderTypeScriptCatalog(catalog) {
   group: ${JSON.stringify(entry.group)},
   icon: ${JSON.stringify(entry.icon)},
   required: Object.freeze(${JSON.stringify(entry.required)}),
-  optional: Object.freeze(${JSON.stringify(entry.optional)})
+  optional: Object.freeze(${JSON.stringify(entry.optional)}),
+  referenceFields: Object.freeze(${JSON.stringify(entry.referenceFields)}),
+  referenceListFields: Object.freeze(${JSON.stringify(entry.referenceListFields)}),
+  columnTypes: Object.freeze(${JSON.stringify(entry.columnTypes)}) as readonly ColumnType[],
+  parameterSpecs: Object.freeze([${entry.parameterSpecs.map(renderTypeScriptParameterSpec).join(",")}])
 })`
     )
     .join(",");
+  const operationColumnTypes = Object.entries(
+    Object.fromEntries(catalog.map((entry) => [entry.kind, entry.columnTypes]))
+  ).filter(([, types]) => types.length > 0);
   return `/* Generated from protocol/openwrangler.v5.schema.json. Do not edit. */
-import type { OperationKind } from "./protocol.generated";
+import type { ColumnType, OperationKind } from "./protocol.generated";
 
 export type OperationGroup = ${groups.map(JSON.stringify).join(" | ")};
+
+export type OperationParameterKind =
+  | "columnReference"
+  | "columnReferenceList"
+  | "array"
+  | "enum"
+  | "string"
+  | "integer"
+  | "number"
+  | "boolean"
+  | "object";
+
+export interface OperationParameterSpec {
+  readonly name: string;
+  readonly required: boolean;
+  readonly kind: OperationParameterKind;
+  readonly values?: readonly string[];
+  readonly minItems?: number;
+  readonly maxItems?: number;
+  readonly uniqueItems?: boolean;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly minLength?: number;
+  readonly maxLength?: number;
+}
 
 export interface OperationCatalogItem {
   readonly kind: OperationKind;
@@ -144,14 +180,229 @@ export interface OperationCatalogItem {
   readonly icon: string;
   readonly required: readonly string[];
   readonly optional: readonly string[];
+  readonly referenceFields: readonly string[];
+  readonly referenceListFields: readonly string[];
+  readonly columnTypes: readonly ColumnType[];
+  readonly parameterSpecs: readonly OperationParameterSpec[];
 }
 
 export const operationGroups = Object.freeze(${JSON.stringify(groups)}) satisfies readonly OperationGroup[];
+
+export const formulaOperators = Object.freeze(${JSON.stringify(enums.formulaOperators)}) as readonly string[];
+export const predicateOperators = Object.freeze(${JSON.stringify(enums.predicateOperators)}) as readonly string[];
+export const aggregationOperators = Object.freeze(${JSON.stringify(enums.aggregationOperators)}) as readonly string[];
+
+export const operationColumnTypes: Readonly<Partial<Record<OperationKind, readonly ColumnType[]>>> = Object.freeze({
+${operationColumnTypes
+  .map(([kind, types]) => `  ${JSON.stringify(kind)}: Object.freeze(${JSON.stringify(types)}) as readonly ColumnType[]`)
+  .join(",\n")}
+});
+
+export const aggregationColumnTypes: Readonly<Record<string, readonly ColumnType[]>> = Object.freeze({
+${Object.entries(enums.aggregationColumnTypes)
+  .map(([kind, types]) => `  ${JSON.stringify(kind)}: Object.freeze(${JSON.stringify(types)}) as readonly ColumnType[]`)
+  .join(",\n")}
+});
 
 export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([${definitions}]);
 
 export const operationKinds = Object.freeze(operationCatalog.map(({ kind }) => kind)) as readonly OperationKind[];
 `;
+}
+
+function renderTypeScriptParameterSpec(spec) {
+  const fields = [
+    `name: ${JSON.stringify(spec.name)}`,
+    `required: ${spec.required ? "true" : "false"}`,
+    `kind: ${JSON.stringify(spec.kind)}`
+  ];
+  if (spec.enum !== undefined) fields.push(`values: Object.freeze(${JSON.stringify(spec.enum)})`);
+  for (const key of ["minItems", "maxItems"]) {
+    if (spec[key] !== undefined) fields.push(`${key}: ${spec[key]}`);
+  }
+  if (spec.uniqueItems === true) fields.push("uniqueItems: true");
+  for (const key of ["minimum", "maximum", "minLength", "maxLength"]) {
+    if (spec[key] !== undefined) fields.push(`${key}: ${spec[key]}`);
+  }
+  return `Object.freeze({${fields.join(", ")}})`;
+}
+
+function renderPythonCatalog(catalog, enums) {
+  const definitions = catalog
+    .map((entry) => {
+      const specs = entry.parameterSpecs.map((spec) => renderPythonParameterSpec(spec)).join("\n");
+      return `    OperationDefinition(
+        kind=${pythonString(entry.kind)},
+        title=${pythonString(entry.title)},
+        description=${pythonString(entry.description)},
+        group=${pythonString(entry.group)},
+        icon=${pythonString(entry.icon)},
+        required=${pythonTuple(entry.required)},
+        optional=${pythonTuple(entry.optional)},
+        reference_fields=${pythonTuple(entry.referenceFields)},
+        reference_list_fields=${pythonTuple(entry.referenceListFields)},
+        column_types=${pythonTuple(entry.columnTypes)},
+        parameter_specs=(
+${specs}
+        ),
+    ),`;
+    })
+    .join("\n");
+  return `# Generated from protocol/openwrangler.v5.schema.json. Do not edit.
+# ruff: noqa: E501
+# fmt: off
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class OperationParameterDefinition:
+    name: str
+    required: bool
+    kind: str
+    values: tuple[str, ...] = ()
+    min_items: int | None = None
+    max_items: int | None = None
+    unique_items: bool = False
+    minimum: float | None = None
+    maximum: float | None = None
+    min_length: int | None = None
+    max_length: int | None = None
+
+
+@dataclass(frozen=True)
+class OperationDefinition:
+    kind: str
+    title: str
+    description: str
+    group: str
+    icon: str
+    required: tuple[str, ...]
+    optional: tuple[str, ...] = ()
+    reference_fields: tuple[str, ...] = ()
+    reference_list_fields: tuple[str, ...] = ()
+    column_types: tuple[str, ...] = ()
+    parameter_specs: tuple[OperationParameterDefinition, ...] = ()
+
+
+FORMULA_OPERATORS: frozenset[str] = frozenset(${pythonStringList(enums.formulaOperators)})
+PREDICATE_OPERATORS: frozenset[str] = frozenset(${pythonStringList(enums.predicateOperators)})
+AGGREGATION_OPERATORS: frozenset[str] = frozenset(${pythonStringList(enums.aggregationOperators)})
+OPERATION_COLUMN_TYPES: dict[str, tuple[str, ...]] = {
+${catalog
+  .filter((entry) => entry.columnTypes.length > 0)
+  .map((entry) => `    ${pythonString(entry.kind)}: ${pythonTuple(entry.columnTypes)},`)
+  .join("\n")}
+}
+AGGREGATION_COLUMN_TYPES: dict[str, tuple[str, ...]] = {
+${Object.entries(enums.aggregationColumnTypes)
+  .map(([kind, types]) => `    ${pythonString(kind)}: ${pythonTuple(types)},`)
+  .join("\n")}
+}
+
+
+OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
+${definitions}
+)
+# fmt: on
+`;
+}
+
+function renderPythonParameterSpec(spec) {
+  const fields = [
+    `name=${pythonString(spec.name)}`,
+    `required=${spec.required ? "True" : "False"}`,
+    `kind=${pythonString(spec.kind)}`
+  ];
+  if (spec.enum !== undefined) fields.push(`values=${pythonTuple(spec.enum)}`);
+  if (spec.minItems !== undefined) fields.push(`min_items=${spec.minItems}`);
+  if (spec.maxItems !== undefined) fields.push(`max_items=${spec.maxItems}`);
+  if (spec.uniqueItems === true) fields.push("unique_items=True");
+  if (spec.minimum !== undefined) fields.push(`minimum=${spec.minimum}`);
+  if (spec.maximum !== undefined) fields.push(`maximum=${spec.maximum}`);
+  if (spec.minLength !== undefined) fields.push(`min_length=${spec.minLength}`);
+  if (spec.maxLength !== undefined) fields.push(`max_length=${spec.maxLength}`);
+  return `            OperationParameterDefinition(${fields.join(", ")}),`;
+}
+
+function pythonStringList(values) {
+  if (values.length === 0) return "()";
+  return `(${values.map(pythonString).join(", ")}${values.length === 1 ? "," : ""})`;
+}
+
+function renderRCatalog(catalog, enums) {
+  const definitions = catalog
+    .map(
+      (entry) => `    ${rString(entry.kind)} = list(
+      kind = ${rString(entry.kind)},
+      title = ${rString(entry.title)},
+      description = ${rString(entry.description)},
+      group = ${rString(entry.group)},
+      icon = ${rString(entry.icon)},
+      required = ${rCharacterVector(entry.required)},
+      optional = ${rCharacterVector(entry.optional)},
+      referenceFields = ${rCharacterVector(entry.referenceFields)},
+      referenceListFields = ${rCharacterVector(entry.referenceListFields)},
+      columnTypes = ${rCharacterVector(entry.columnTypes)},
+      parameterSpecs = list(
+${entry.parameterSpecs.map((spec) => `        ${rString(spec.name)} = ${rParameterSpec(spec)}`).join(",\n")}
+      )
+    )`
+    )
+    .join(",\n");
+  const columnTypeEntries = catalog
+    .filter((entry) => entry.columnTypes.length > 0)
+    .map((entry) => `    ${rString(entry.kind)} = ${rCharacterVector(entry.columnTypes)}`)
+    .join(",\n");
+  const aggregationTypeEntries = Object.entries(enums.aggregationColumnTypes)
+    .map(([kind, types]) => `    ${rString(kind)} = ${rCharacterVector(types)}`)
+    .join(",\n");
+  return `# Generated from protocol/openwrangler.v5.schema.json. Do not edit.
+openwrangler_r_operation_catalog_attach <- function(envir) {
+  catalog <- list(
+${definitions}
+  )
+  envir$openwrangler_operation_catalog <- catalog
+  envir$openwrangler_operation_kinds <- names(catalog)
+  envir$openwrangler_formula_operators <- ${rCharacterVector(enums.formulaOperators)}
+  envir$openwrangler_predicate_operators <- ${rCharacterVector(enums.predicateOperators)}
+  envir$openwrangler_aggregation_operators <- ${rCharacterVector(enums.aggregationOperators)}
+  envir$openwrangler_operation_column_types <- list(
+${columnTypeEntries}
+  )
+  envir$openwrangler_aggregation_column_types <- list(
+${aggregationTypeEntries}
+  )
+  invisible(catalog)
+}
+`;
+}
+
+function rParameterSpec(spec) {
+  const fields = [
+    `name = ${rString(spec.name)}`,
+    `required = ${spec.required ? "TRUE" : "FALSE"}`,
+    `kind = ${rString(spec.kind)}`
+  ];
+  fields.push(`values = ${rCharacterVector(spec.enum ?? [])}`);
+  if (spec.minItems !== undefined) fields.push(`minItems = ${spec.minItems}L`);
+  if (spec.maxItems !== undefined) fields.push(`maxItems = ${spec.maxItems}L`);
+  fields.push(`uniqueItems = ${spec.uniqueItems === true ? "TRUE" : "FALSE"}`);
+  if (spec.minimum !== undefined) fields.push(`minimum = ${spec.minimum}`);
+  if (spec.maximum !== undefined) fields.push(`maximum = ${spec.maximum}`);
+  if (spec.minLength !== undefined) fields.push(`minLength = ${spec.minLength}L`);
+  if (spec.maxLength !== undefined) fields.push(`maxLength = ${spec.maxLength}L`);
+  return `list(${fields.join(", ")})`;
+}
+
+function rString(value) {
+  return JSON.stringify(value);
+}
+
+function rCharacterVector(values) {
+  if (values.length === 0) return "character()";
+  return `c(${values.map(rString).join(", ")})`;
 }
 
 function canonicalStringEnum(value, definitionName) {
@@ -347,39 +598,6 @@ function renderTypeScriptTaggedUnionShapes(typeName, valueName, shapes) {
 }
 
 export const ${valueName} = Object.freeze([${definitions}]) satisfies readonly ${typeName}Shape[];
-`;
-}
-
-function renderPythonCatalog(catalog) {
-  const definitions = catalog
-    .map(
-      (entry) => `    OperationDefinition(
-        kind=${pythonString(entry.kind)},
-        title=${pythonString(entry.title)},
-        group=${pythonString(entry.group)},
-        required=${pythonTuple(entry.required)},
-        optional=${pythonTuple(entry.optional)},
-    ),`
-    )
-    .join("\n");
-  return `# Generated from protocol/openwrangler.v5.schema.json. Do not edit.
-from __future__ import annotations
-
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class OperationDefinition:
-    kind: str
-    title: str
-    group: str
-    required: tuple[str, ...]
-    optional: tuple[str, ...] = ()
-
-
-OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
-${definitions}
-)
 `;
 }
 

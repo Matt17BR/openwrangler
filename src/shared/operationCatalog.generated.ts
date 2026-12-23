@@ -1,5 +1,5 @@
 /* Generated from protocol/openwrangler.v5.schema.json. Do not edit. */
-import type { OperationKind } from "./protocol.generated";
+import type { ColumnType, OperationKind } from "./protocol.generated";
 
 export type OperationGroup =
   | "Rows / order"
@@ -11,6 +11,23 @@ export type OperationGroup =
   | "By example"
   | "Custom";
 
+export type OperationParameterKind =
+  "columnReference" | "columnReferenceList" | "array" | "enum" | "string" | "integer" | "number" | "boolean" | "object";
+
+export interface OperationParameterSpec {
+  readonly name: string;
+  readonly required: boolean;
+  readonly kind: OperationParameterKind;
+  readonly values?: readonly string[];
+  readonly minItems?: number;
+  readonly maxItems?: number;
+  readonly uniqueItems?: boolean;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly minLength?: number;
+  readonly maxLength?: number;
+}
+
 export interface OperationCatalogItem {
   readonly kind: OperationKind;
   readonly title: string;
@@ -19,6 +36,10 @@ export interface OperationCatalogItem {
   readonly icon: string;
   readonly required: readonly string[];
   readonly optional: readonly string[];
+  readonly referenceFields: readonly string[];
+  readonly referenceListFields: readonly string[];
+  readonly columnTypes: readonly ColumnType[];
+  readonly parameterSpecs: readonly OperationParameterSpec[];
 }
 
 export const operationGroups = Object.freeze([
@@ -32,6 +53,207 @@ export const operationGroups = Object.freeze([
   "Custom"
 ]) satisfies readonly OperationGroup[];
 
+export const formulaOperators = Object.freeze([
+  "add",
+  "subtract",
+  "multiply",
+  "divide",
+  "modulo",
+  "power"
+]) as readonly string[];
+export const predicateOperators = Object.freeze([
+  "equals",
+  "notEquals",
+  "contains",
+  "startsWith",
+  "endsWith",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "between",
+  "isNull",
+  "isNotNull",
+  "isNaN",
+  "isNotNaN"
+]) as readonly string[];
+export const aggregationOperators = Object.freeze([
+  "sum",
+  "mean",
+  "min",
+  "max",
+  "median",
+  "count",
+  "nUnique",
+  "first",
+  "last"
+]) as readonly string[];
+
+export const operationColumnTypes: Readonly<Partial<Record<OperationKind, readonly ColumnType[]>>> = Object.freeze({
+  extractStructFields: Object.freeze(["struct"]) as readonly ColumnType[],
+  explodeList: Object.freeze(["list"]) as readonly ColumnType[],
+  formula: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+  textLength: Object.freeze(["string"]) as readonly ColumnType[],
+  oneHotEncode: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration",
+    "binary"
+  ]) as readonly ColumnType[],
+  multiLabelBinarize: Object.freeze(["string"]) as readonly ColumnType[],
+  findReplace: Object.freeze(["string"]) as readonly ColumnType[],
+  replaceMatches: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "boolean",
+    "decimal",
+    "date",
+    "datetime"
+  ]) as readonly ColumnType[],
+  stripText: Object.freeze(["string"]) as readonly ColumnType[],
+  splitText: Object.freeze(["string"]) as readonly ColumnType[],
+  splitTextColumns: Object.freeze(["string"]) as readonly ColumnType[],
+  extractRegexGroup: Object.freeze(["string"]) as readonly ColumnType[],
+  capitalizeText: Object.freeze(["string"]) as readonly ColumnType[],
+  lowerText: Object.freeze(["string"]) as readonly ColumnType[],
+  upperText: Object.freeze(["string"]) as readonly ColumnType[],
+  denseRank: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+  minMaxScale: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+  roundNumber: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+  floorNumber: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+  ceilNumber: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+  formatDatetime: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
+  pivotLonger: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration"
+  ]) as readonly ColumnType[],
+  pivotWider: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration"
+  ]) as readonly ColumnType[],
+  groupBy: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration",
+    "binary"
+  ]) as readonly ColumnType[],
+  byExample: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration",
+    "binary"
+  ]) as readonly ColumnType[],
+  sliceRows: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration"
+  ]) as readonly ColumnType[],
+  combineColumns: Object.freeze(["string"]) as readonly ColumnType[]
+});
+
+export const aggregationColumnTypes: Readonly<Record<string, readonly ColumnType[]>> = Object.freeze({
+  sum: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+  mean: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+  median: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+  min: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration"
+  ]) as readonly ColumnType[],
+  max: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration"
+  ]) as readonly ColumnType[],
+  count: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration",
+    "binary"
+  ]) as readonly ColumnType[],
+  nUnique: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration",
+    "binary"
+  ]) as readonly ColumnType[],
+  first: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration",
+    "binary"
+  ]) as readonly ColumnType[],
+  last: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration",
+    "binary"
+  ]) as readonly ColumnType[]
+});
+
 export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
   Object.freeze({
     kind: "sortRows",
@@ -40,7 +262,13 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Rows / order",
     icon: "list-ordered",
     required: Object.freeze(["rules"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "rules", required: true, kind: "array", minItems: 1, uniqueItems: true })
+    ])
   }),
   Object.freeze({
     kind: "filterRows",
@@ -49,7 +277,11 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Rows / order",
     icon: "filter",
     required: Object.freeze(["filterModel"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([Object.freeze({ name: "filterModel", required: true, kind: "object" })])
   }),
   Object.freeze({
     kind: "dropMissingRows",
@@ -58,7 +290,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Rows / order",
     icon: "clear-all",
     required: Object.freeze([]),
-    optional: Object.freeze(["columns", "how"])
+    optional: Object.freeze(["columns", "how"]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "columns", required: false, kind: "columnReferenceList", uniqueItems: true }),
+      Object.freeze({ name: "how", required: false, kind: "enum", values: Object.freeze(["any", "all"]) })
+    ])
   }),
   Object.freeze({
     kind: "fillMissingValues",
@@ -67,7 +306,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Rows / order",
     icon: "symbol-null",
     required: Object.freeze(["column", "replacement"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "replacement", required: true, kind: "object" })
+    ])
   }),
   Object.freeze({
     kind: "dropDuplicates",
@@ -76,7 +322,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Rows / order",
     icon: "copy",
     required: Object.freeze([]),
-    optional: Object.freeze(["columns", "keep"])
+    optional: Object.freeze(["columns", "keep"]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "columns", required: false, kind: "columnReferenceList", minItems: 1, uniqueItems: true }),
+      Object.freeze({ name: "keep", required: false, kind: "enum", values: Object.freeze(["first", "last", "none"]) })
+    ])
   }),
   Object.freeze({
     kind: "markDuplicates",
@@ -85,7 +338,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Rows / order",
     icon: "checklist",
     required: Object.freeze(["columns", "newColumn"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "columns", required: true, kind: "columnReferenceList", minItems: 1, uniqueItems: true }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "selectColumns",
@@ -94,7 +354,13 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Columns / types",
     icon: "checklist",
     required: Object.freeze(["columns"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "columns", required: true, kind: "columnReferenceList", minItems: 1, uniqueItems: true })
+    ])
   }),
   Object.freeze({
     kind: "dropColumns",
@@ -103,7 +369,13 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Columns / types",
     icon: "trash",
     required: Object.freeze(["columns"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "columns", required: true, kind: "columnReferenceList", minItems: 1, uniqueItems: true })
+    ])
   }),
   Object.freeze({
     kind: "renameColumn",
@@ -112,7 +384,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Columns / types",
     icon: "edit",
     required: Object.freeze(["column", "newName"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "newName", required: true, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "cloneColumn",
@@ -121,7 +400,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Columns / types",
     icon: "files",
     required: Object.freeze(["column", "newName"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "newName", required: true, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "extractStructFields",
@@ -131,7 +417,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Columns / types",
     icon: "symbol-field",
     required: Object.freeze(["column", "fields"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["struct"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "fields", required: true, kind: "array", minItems: 1, maxItems: 64 })
+    ])
   }),
   Object.freeze({
     kind: "explodeList",
@@ -141,7 +434,11 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Rows / order",
     icon: "table",
     required: Object.freeze(["column"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["list"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([Object.freeze({ name: "column", required: true, kind: "columnReference" })])
   }),
   Object.freeze({
     kind: "castColumn",
@@ -150,7 +447,25 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Columns / types",
     icon: "symbol-field",
     required: Object.freeze(["column", "dtype"]),
-    optional: Object.freeze(["inputFormat"])
+    optional: Object.freeze(["inputFormat"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({
+        name: "dtype",
+        required: true,
+        kind: "enum",
+        values: Object.freeze(["string", "integer", "float", "boolean", "date", "datetime"])
+      }),
+      Object.freeze({
+        name: "inputFormat",
+        required: false,
+        kind: "enum",
+        values: Object.freeze(["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"])
+      })
+    ])
   }),
   Object.freeze({
     kind: "formula",
@@ -159,7 +474,23 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Columns / types",
     icon: "symbol-operator",
     required: Object.freeze(["leftColumn", "newColumn"]),
-    optional: Object.freeze(["operator", "rightColumn", "value", "terms"])
+    optional: Object.freeze(["operator", "rightColumn", "value", "terms"]),
+    referenceFields: Object.freeze(["leftColumn", "rightColumn"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "leftColumn", required: true, kind: "columnReference" }),
+      Object.freeze({
+        name: "operator",
+        required: false,
+        kind: "enum",
+        values: Object.freeze(["add", "subtract", "multiply", "divide", "modulo", "power"])
+      }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 }),
+      Object.freeze({ name: "rightColumn", required: false, kind: "columnReference" }),
+      Object.freeze({ name: "value", required: false, kind: "object" }),
+      Object.freeze({ name: "terms", required: false, kind: "array", minItems: 1, maxItems: 8 })
+    ])
   }),
   Object.freeze({
     kind: "conditionalColumn",
@@ -177,7 +508,38 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
       "falseValue",
       "missingValue"
     ]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({
+        name: "columnType",
+        required: true,
+        kind: "enum",
+        values: Object.freeze([
+          "string",
+          "integer",
+          "float",
+          "decimal",
+          "boolean",
+          "datetime",
+          "date",
+          "duration",
+          "binary",
+          "list",
+          "struct",
+          "unknown"
+        ])
+      }),
+      Object.freeze({ name: "predicate", required: true, kind: "object" }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 }),
+      Object.freeze({ name: "resultType", required: true, kind: "enum", values: Object.freeze(["string", "boolean"]) }),
+      Object.freeze({ name: "trueValue", required: true, kind: "object" }),
+      Object.freeze({ name: "falseValue", required: true, kind: "object" }),
+      Object.freeze({ name: "missingValue", required: true, kind: "object" })
+    ])
   }),
   Object.freeze({
     kind: "textLength",
@@ -186,7 +548,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Columns / types",
     icon: "symbol-numeric",
     required: Object.freeze(["column", "newColumn"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "oneHotEncode",
@@ -195,7 +564,25 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "symbol-enum",
     required: Object.freeze(["columns"]),
-    optional: Object.freeze(["prefixSeparator", "dropOriginal"])
+    optional: Object.freeze(["prefixSeparator", "dropOriginal"]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
+    columnTypes: Object.freeze([
+      "string",
+      "integer",
+      "float",
+      "decimal",
+      "boolean",
+      "datetime",
+      "date",
+      "duration",
+      "binary"
+    ]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "columns", required: true, kind: "columnReferenceList", minItems: 1, uniqueItems: true }),
+      Object.freeze({ name: "prefixSeparator", required: false, kind: "string" }),
+      Object.freeze({ name: "dropOriginal", required: false, kind: "boolean" })
+    ])
   }),
   Object.freeze({
     kind: "multiLabelBinarize",
@@ -204,7 +591,16 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "list-selection",
     required: Object.freeze(["column", "delimiter"]),
-    optional: Object.freeze(["prefix", "dropOriginal"])
+    optional: Object.freeze(["prefix", "dropOriginal"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "delimiter", required: true, kind: "string", minLength: 1 }),
+      Object.freeze({ name: "prefix", required: false, kind: "string" }),
+      Object.freeze({ name: "dropOriginal", required: false, kind: "boolean" })
+    ])
   }),
   Object.freeze({
     kind: "findReplace",
@@ -213,7 +609,17 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "replace-all",
     required: Object.freeze(["column", "find", "replacement"]),
-    optional: Object.freeze(["regex", "newColumn"])
+    optional: Object.freeze(["regex", "newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "find", required: true, kind: "string" }),
+      Object.freeze({ name: "replacement", required: true, kind: "string" }),
+      Object.freeze({ name: "regex", required: false, kind: "boolean" }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "replaceMatches",
@@ -222,7 +628,32 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "replace",
     required: Object.freeze(["columns", "find", "replacement", "matchCase", "wholeCell", "spelling"]),
-    optional: Object.freeze(["row"])
+    optional: Object.freeze(["row"]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
+    columnTypes: Object.freeze([
+      "string",
+      "integer",
+      "float",
+      "boolean",
+      "decimal",
+      "date",
+      "datetime"
+    ]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "columns", required: true, kind: "columnReferenceList", minItems: 1, uniqueItems: true }),
+      Object.freeze({ name: "find", required: true, kind: "string", minLength: 1, maxLength: 1024 }),
+      Object.freeze({ name: "replacement", required: true, kind: "string", maxLength: 1024 }),
+      Object.freeze({ name: "matchCase", required: true, kind: "boolean" }),
+      Object.freeze({ name: "wholeCell", required: true, kind: "boolean" }),
+      Object.freeze({
+        name: "spelling",
+        required: true,
+        kind: "enum",
+        values: Object.freeze(["portable", "python", "r"])
+      }),
+      Object.freeze({ name: "row", required: false, kind: "integer", minimum: 0 })
+    ])
   }),
   Object.freeze({
     kind: "stripText",
@@ -231,7 +662,15 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "whitespace",
     required: Object.freeze(["column"]),
-    optional: Object.freeze(["characters", "newColumn"])
+    optional: Object.freeze(["characters", "newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "characters", required: false, kind: "object" }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "splitText",
@@ -240,7 +679,16 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "split-horizontal",
     required: Object.freeze(["column", "delimiter", "index", "newColumn"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "delimiter", required: true, kind: "string", minLength: 1 }),
+      Object.freeze({ name: "index", required: true, kind: "integer", minimum: 0 }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "splitTextColumns",
@@ -250,7 +698,15 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "split-horizontal",
     required: Object.freeze(["column", "delimiter", "newColumns"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "delimiter", required: true, kind: "string", minLength: 1 }),
+      Object.freeze({ name: "newColumns", required: true, kind: "array", minItems: 2, maxItems: 64, uniqueItems: true })
+    ])
   }),
   Object.freeze({
     kind: "extractRegexGroup",
@@ -260,7 +716,16 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "regex",
     required: Object.freeze(["column", "pattern", "group", "newColumn"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "pattern", required: true, kind: "string", minLength: 1, maxLength: 4096 }),
+      Object.freeze({ name: "group", required: true, kind: "integer", minimum: 0, maximum: 9 }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1, maxLength: 1024 })
+    ])
   }),
   Object.freeze({
     kind: "capitalizeText",
@@ -269,7 +734,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "case-sensitive",
     required: Object.freeze(["column"]),
-    optional: Object.freeze(["newColumn"])
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "lowerText",
@@ -278,7 +750,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "case-sensitive",
     required: Object.freeze(["column"]),
-    optional: Object.freeze(["newColumn"])
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "upperText",
@@ -287,7 +766,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "case-sensitive",
     required: Object.freeze(["column"]),
-    optional: Object.freeze(["newColumn"])
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "denseRank",
@@ -296,7 +782,15 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Numeric / datetime",
     icon: "symbol-numeric",
     required: Object.freeze(["column", "direction", "newColumn"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "direction", required: true, kind: "enum", values: Object.freeze(["asc", "desc"]) }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "minMaxScale",
@@ -305,7 +799,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Numeric / datetime",
     icon: "graph",
     required: Object.freeze(["column"]),
-    optional: Object.freeze(["newColumn"])
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "roundNumber",
@@ -314,7 +815,15 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Numeric / datetime",
     icon: "symbol-numeric",
     required: Object.freeze(["column"]),
-    optional: Object.freeze(["decimals", "newColumn"])
+    optional: Object.freeze(["decimals", "newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "decimals", required: false, kind: "integer" }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "floorNumber",
@@ -323,7 +832,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Numeric / datetime",
     icon: "arrow-down",
     required: Object.freeze(["column"]),
-    optional: Object.freeze(["newColumn"])
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "ceilNumber",
@@ -332,7 +848,14 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Numeric / datetime",
     icon: "arrow-up",
     required: Object.freeze(["column"]),
-    optional: Object.freeze(["newColumn"])
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "formatDatetime",
@@ -341,7 +864,15 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Numeric / datetime",
     icon: "calendar",
     required: Object.freeze(["column", "format"]),
-    optional: Object.freeze(["newColumn"])
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "format", required: true, kind: "string", minLength: 1 }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
   }),
   Object.freeze({
     kind: "pivotLonger",
@@ -350,7 +881,31 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Reshape",
     icon: "table",
     required: Object.freeze(["columns", "labelColumn", "valueColumn"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
+    columnTypes: Object.freeze([
+      "string",
+      "integer",
+      "float",
+      "decimal",
+      "boolean",
+      "datetime",
+      "date",
+      "duration"
+    ]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({
+        name: "columns",
+        required: true,
+        kind: "columnReferenceList",
+        minItems: 2,
+        maxItems: 64,
+        uniqueItems: true
+      }),
+      Object.freeze({ name: "labelColumn", required: true, kind: "string", minLength: 1, maxLength: 1024 }),
+      Object.freeze({ name: "valueColumn", required: true, kind: "string", minLength: 1, maxLength: 1024 })
+    ])
   }),
   Object.freeze({
     kind: "pivotWider",
@@ -360,7 +915,24 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Reshape",
     icon: "table",
     required: Object.freeze(["namesFrom", "valuesFrom", "outputs"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["namesFrom", "valuesFrom"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([
+      "string",
+      "integer",
+      "float",
+      "decimal",
+      "boolean",
+      "datetime",
+      "date",
+      "duration"
+    ]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "namesFrom", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "valuesFrom", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "outputs", required: true, kind: "array", minItems: 2, maxItems: 64 })
+    ])
   }),
   Object.freeze({
     kind: "lookupColumns",
@@ -370,7 +942,15 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Reshape",
     icon: "link",
     required: Object.freeze(["file", "keys", "columns"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "file", required: true, kind: "object" }),
+      Object.freeze({ name: "keys", required: true, kind: "array", minItems: 1, maxItems: 8 }),
+      Object.freeze({ name: "columns", required: true, kind: "array", minItems: 1, maxItems: 64 })
+    ])
   }),
   Object.freeze({
     kind: "groupBy",
@@ -379,7 +959,24 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Aggregation",
     icon: "group-by-ref-type",
     required: Object.freeze(["keys", "aggregations"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["keys"]),
+    columnTypes: Object.freeze([
+      "string",
+      "integer",
+      "float",
+      "decimal",
+      "boolean",
+      "datetime",
+      "date",
+      "duration",
+      "binary"
+    ]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "keys", required: true, kind: "columnReferenceList", minItems: 1, uniqueItems: true }),
+      Object.freeze({ name: "aggregations", required: true, kind: "array", minItems: 1 })
+    ])
   }),
   Object.freeze({
     kind: "byExample",
@@ -388,7 +985,35 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "By example",
     icon: "sparkle",
     required: Object.freeze(["sourceColumns", "newColumn", "examples"]),
-    optional: Object.freeze(["program", "warnings", "candidateCount"])
+    optional: Object.freeze(["program", "warnings", "candidateCount"]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["sourceColumns"]),
+    columnTypes: Object.freeze([
+      "string",
+      "integer",
+      "float",
+      "decimal",
+      "boolean",
+      "datetime",
+      "date",
+      "duration",
+      "binary"
+    ]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({
+        name: "sourceColumns",
+        required: true,
+        kind: "columnReferenceList",
+        minItems: 1,
+        maxItems: 16,
+        uniqueItems: true
+      }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 }),
+      Object.freeze({ name: "examples", required: true, kind: "array", minItems: 2, maxItems: 64 }),
+      Object.freeze({ name: "program", required: false, kind: "object" }),
+      Object.freeze({ name: "warnings", required: false, kind: "array", maxItems: 64 }),
+      Object.freeze({ name: "candidateCount", required: false, kind: "integer", minimum: 1 })
+    ])
   }),
   Object.freeze({
     kind: "customCode",
@@ -397,7 +1022,13 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Custom",
     icon: "code",
     required: Object.freeze(["code"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "code", required: true, kind: "string", minLength: 1, maxLength: 65536 })
+    ])
   }),
   Object.freeze({
     kind: "sliceRows",
@@ -406,7 +1037,26 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Rows / order",
     icon: "list-ordered",
     required: Object.freeze(["mode"]),
-    optional: Object.freeze(["count", "percentage", "seed", "stratifyColumn"])
+    optional: Object.freeze(["count", "percentage", "seed", "stratifyColumn"]),
+    referenceFields: Object.freeze(["stratifyColumn"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([
+      "string",
+      "integer",
+      "float",
+      "decimal",
+      "boolean",
+      "datetime",
+      "date",
+      "duration"
+    ]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "mode", required: true, kind: "enum", values: Object.freeze(["first", "last", "random"]) }),
+      Object.freeze({ name: "count", required: false, kind: "integer", minimum: 0, maximum: 9007199254740991 }),
+      Object.freeze({ name: "percentage", required: false, kind: "number", maximum: 100 }),
+      Object.freeze({ name: "seed", required: false, kind: "integer", minimum: 0, maximum: 2147483647 }),
+      Object.freeze({ name: "stratifyColumn", required: false, kind: "columnReference" })
+    ])
   }),
   Object.freeze({
     kind: "combineColumns",
@@ -415,7 +1065,28 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     group: "Categorical / text",
     icon: "list-selection",
     required: Object.freeze(["columns", "delimiter", "nullHandling", "newColumn"]),
-    optional: Object.freeze([])
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
+    columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({
+        name: "columns",
+        required: true,
+        kind: "columnReferenceList",
+        minItems: 2,
+        maxItems: 16,
+        uniqueItems: true
+      }),
+      Object.freeze({ name: "delimiter", required: true, kind: "string", minLength: 1 }),
+      Object.freeze({
+        name: "nullHandling",
+        required: true,
+        kind: "enum",
+        values: Object.freeze(["skipNulls", "propagateNull", "emptyString"])
+      }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 })
+    ])
   })
 ]);
 

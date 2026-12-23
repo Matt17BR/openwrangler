@@ -1587,9 +1587,10 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           abort("invalid-view-query", "formula term fields are invalid")
         }
         term_operator <- bounded_utf8(term$operator, "operator", maximum_name_bytes)
-        if (!term_operator %in% c("add", "subtract", "multiply", "divide", "modulo", "power")) {
-          abort("invalid-view-query", "formula.operator is not supported")
-        }
+        tryCatch(
+          expression_ir_formula_operator(term_operator, "formula.operator"),
+          error = function(error) abort("invalid-view-query", "formula.operator is not supported")
+        )
         has_right_column <- !is.null(term$right_position) || !is.null(term$right_name)
         has_right_value <- !is.null(term$right_value)
         if (has_right_column == has_right_value) {
