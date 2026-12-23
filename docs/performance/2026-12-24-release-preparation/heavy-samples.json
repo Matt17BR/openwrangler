@@ -1,0 +1,4888 @@
+{
+  "collectionDate": "2026-12-24",
+  "collectionTimezone": "Europe/Berlin",
+  "status": "complete",
+  "product": {
+    "name": "Open Wrangler",
+    "releaseCycle": "2.9.0",
+    "manifestVersion": "2.8.0",
+    "sourceCommit": "e177be3eccba8a970b68a75a9a6282df7b6fde11",
+    "vsixSha256": "6ccd191a92b479346446c454bfddf85f4d5c57dcf2be7a3ac1afb84bdde02df5",
+    "artifactKind": "development VSIX; not a qualified release candidate"
+  },
+  "host": {
+    "editor": {
+      "name": "Visual Studio Code",
+      "version": "1.151.1",
+      "commit": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d"
+    },
+    "operatingSystem": "Ubuntu 26.04.1 LTS",
+    "architecture": "x86_64",
+    "kernel": "7.0.0-48-generic",
+    "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+    "memoryTotal": "63963884 kB",
+    "display": {
+      "width": 1280,
+      "height": 900,
+      "rendering": "private Xvfb software rendering"
+    }
+  },
+  "runtime": {
+    "Python": "3.12.13",
+    "packages": {
+      "pandas": "3.1.2",
+      "polars": "1.44.2",
+      "duckdb": "2.0.1",
+      "pyarrow": "25.0.1"
+    },
+    "R": "4.5.2",
+    "rPackages": {
+      "arrow": "25.0.1",
+      "nanoparquet": "0.5.2",
+      "clock": "0.7.4",
+      "bit64": "4.8.0"
+    }
+  },
+  "input": {
+    "path": "integration-data_five-min-intervals_oct-dec.parquet",
+    "label": "integration-data_five-min-intervals_oct-dec.parquet",
+    "rows": 11674495,
+    "columns": 15,
+    "bytes": 141906831,
+    "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b",
+    "schema": [
+      "time_window_utc",
+      "tenant_id",
+      "CLUSTER",
+      "region",
+      "vertica_host",
+      "ext_count",
+      "ext_sum_dur_sec",
+      "ext_sum_records",
+      "ext_fail_count",
+      "trans_count",
+      "trans_sum_dur_sec",
+      "trans_fail_count",
+      "dm_count",
+      "dm_sum_dur_sec",
+      "dm_fail_count"
+    ],
+    "sha256UnchangedAfterCollection": true,
+    "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet"
+  },
+  "method": {
+    "previousMethod": "../2026-12-22-release-preparation/review.md",
+    "observationBudgetMs": 120000,
+    "pollMs": 50,
+    "order": [
+      "validation-01-polars",
+      "validation-02-duckdb",
+      "validation-03-pandas",
+      "validation-04-r",
+      "polars-1",
+      "duckdb-1",
+      "pandas-1",
+      "r-1",
+      "duckdb-2",
+      "pandas-2",
+      "r-2",
+      "polars-2",
+      "pandas-3",
+      "r-3",
+      "polars-3",
+      "duckdb-3"
+    ],
+    "clockStart": "Immediately before clicking Open in the native file dialog after entering the source path. Installation, Workspace Trust, profile layout and file-dialog preparation are untimed.",
+    "gridReadyMs": "Active Open Wrangler tab with expected 11,674,495 by 15 shape, expected engine, seven visible column headers, expected timestamp and tenant row identities, and interactive grid busy state false.",
+    "interactiveMs": "After grid readiness, a new pointer click on row 1 selects that cell.",
+    "profileMs": "Selecting ext_sum_dur_sec with six keyboard column moves, clicking Column profiles, and waiting for exact count, distinct, range, sum, mean, median, standard deviation and 20-bin distribution for all 11,674,495 rows.",
+    "pairAnalysisMs": "Changing Column 2 in Compare to trans_sum_dur_sec with Column 1 on ext_sum_dur_sec, then waiting for the bounded 50,000-pair binned scatter, sample note and displayed Pearson and Spearman statistics.",
+    "healthScanMs": "Clicking Health and waiting for the completed scan response with 11,674,495 scanned rows, 10 findings and the bounded 10,000-value sample note.",
+    "postAnalyticsInteractionMs": "After the analytics or R profile view settles, a new pointer click selects row 2 to confirm the grid remains responsive.",
+    "rAnalyticsBoundary": "Native R sessions do not advertise pair analysis or data health. The measurement verifies both tabs are absent without an error notification and keeps the same grid and profile checks.",
+    "memory": "Owned-process resident memory sampled from procfs about every 150 ms during each observation, including the editor, extension host, webview and engine runtime. Values describe total and runtime process RSS peaks, not an allocation bound for any single operation.",
+    "preparedLayout": "Fresh private Xvfb display, fresh editor process and fresh copies of the prepared Open Wrangler profile per observation; secondary sidebar and bottom panel closed before opening.",
+    "sourceCacheLimit": "The validation observation for each engine runs before its fixed observations, so the source Parquet is in page cache for the measured fixed samples. Storage is not cold."
+  },
+  "preparation": {
+    "installedOpenWranglerMatchesVsix": true,
+    "workspaceTrustGrantedThroughPublicUi": true,
+    "sourceFileUnmodified": true,
+    "validationAttempts": 4,
+    "successfulValidations": 4,
+    "fixedObservations": 12,
+    "fixedFailures": 0
+  },
+  "power": {
+    "before": {
+      "utc": "2026-12-23T23:40:36.857Z",
+      "acOnline": true,
+      "batteryStatus": "Not charging",
+      "batteryPercent": 89,
+      "cpu": {
+        "scaling_governor": "powersave",
+        "energy_performance_preference": "performance"
+      }
+    },
+    "current": {
+      "utc": "2026-12-23T23:44:51.308Z",
+      "acOnline": true,
+      "batteryStatus": "Not charging",
+      "batteryPercent": 89,
+      "cpu": {
+        "scaling_governor": "powersave",
+        "energy_performance_preference": "performance"
+      }
+    }
+  },
+  "summary": [
+    {
+      "engine": "polars",
+      "route": "ow-polars",
+      "label": "Python \u00b7 Polars",
+      "fixedPlanned": 3,
+      "fixedCompleted": 3,
+      "measures": {
+        "gridReadyMs": {
+          "median": 685.6121500000008,
+          "minimum": 676.1316839999927,
+          "maximum": 686.6953570000187
+        },
+        "interactiveMs": {
+          "median": 1043.7696480000013,
+          "minimum": 1009.9740150000143,
+          "maximum": 1083.7656739999948
+        },
+        "interactionResponseMs": {
+          "median": 358.1574980000005,
+          "minimum": 323.27865799999563,
+          "maximum": 407.6339900000021
+        },
+        "profileMs": {
+          "median": 305.7488500000036,
+          "minimum": 285.87570000000414,
+          "maximum": 309.31000300000596
+        },
+        "pairAnalysisMs": {
+          "median": 264.37198799999896,
+          "minimum": 202.7204780000029,
+          "maximum": 267.0862679999991
+        },
+        "healthScanMs": {
+          "median": 3552.441619999998,
+          "minimum": 3456.293644999998,
+          "maximum": 3606.379718000011
+        },
+        "postAnalyticsInteractionMs": {
+          "median": 75.59874099999433,
+          "minimum": 57.80488500001957,
+          "maximum": 90.83432699998957
+        }
+      },
+      "memory": {
+        "peakOwnedRssBytesMaximum": 3856302080,
+        "peakRuntimeRssBytesMaximum": 2692579328
+      }
+    },
+    {
+      "engine": "duckdb",
+      "route": "ow-duckdb",
+      "label": "Python \u00b7 DuckDB",
+      "fixedPlanned": 3,
+      "fixedCompleted": 3,
+      "measures": {
+        "gridReadyMs": {
+          "median": 733.1412739999942,
+          "minimum": 721.1460910000023,
+          "maximum": 733.554135000013
+        },
+        "interactiveMs": {
+          "median": 928.7071580000047,
+          "minimum": 920.826390000002,
+          "maximum": 936.0361430000048
+        },
+        "interactionResponseMs": {
+          "median": 199.68029899999965,
+          "minimum": 195.15302299999166,
+          "maximum": 202.89486900001066
+        },
+        "profileMs": {
+          "median": 695.8429590000014,
+          "minimum": 652.6482670000114,
+          "maximum": 707.4880589999957
+        },
+        "pairAnalysisMs": {
+          "median": 302.9399820000108,
+          "minimum": 301.9664010000124,
+          "maximum": 303.4293219999963
+        },
+        "healthScanMs": {
+          "median": 4556.224617999978,
+          "minimum": 4402.797678999996,
+          "maximum": 4651.512604999996
+        },
+        "postAnalyticsInteractionMs": {
+          "median": 78.37145800000872,
+          "minimum": 57.54708199999004,
+          "maximum": 82.4819809999899
+        }
+      },
+      "memory": {
+        "peakOwnedRssBytesMaximum": 2441793536,
+        "peakRuntimeRssBytesMaximum": 1290125312
+      }
+    },
+    {
+      "engine": "pandas",
+      "route": "ow-pandas",
+      "label": "Python \u00b7 Pandas",
+      "fixedPlanned": 3,
+      "fixedCompleted": 3,
+      "measures": {
+        "gridReadyMs": {
+          "median": 2092.481002000015,
+          "minimum": 1963.079466999974,
+          "maximum": 2308.996711
+        },
+        "interactiveMs": {
+          "median": 2228.081576000026,
+          "minimum": 2105.8981399999757,
+          "maximum": 2421.7672230000026
+        },
+        "interactionResponseMs": {
+          "median": 135.60057400001097,
+          "minimum": 112.77051200000278,
+          "maximum": 142.81867300000158
+        },
+        "profileMs": {
+          "median": 914.8540330000105,
+          "minimum": 876.4986860000063,
+          "maximum": 916.7561270000006
+        },
+        "pairAnalysisMs": {
+          "median": 202.98483600001782,
+          "minimum": 162.19084599998314,
+          "maximum": 253.19083300000057
+        },
+        "healthScanMs": {
+          "median": 7154.6126959999965,
+          "minimum": 7151.348920000004,
+          "maximum": 7205.44045200001
+        },
+        "postAnalyticsInteractionMs": {
+          "median": 82.30291800000123,
+          "minimum": 51.48509600000398,
+          "maximum": 84.2504670000053
+        }
+      },
+      "memory": {
+        "peakOwnedRssBytesMaximum": 9048326144,
+        "peakRuntimeRssBytesMaximum": 7974879232
+      }
+    },
+    {
+      "engine": "r",
+      "route": "ow-r",
+      "label": "R \u00b7 base",
+      "fixedPlanned": 3,
+      "fixedCompleted": 3,
+      "measures": {
+        "gridReadyMs": {
+          "median": 4493.224277000001,
+          "minimum": 4431.434706,
+          "maximum": 4526.881550999999
+        },
+        "interactiveMs": {
+          "median": 4655.194808,
+          "minimum": 4566.777921000001,
+          "maximum": 4681.781220999983
+        },
+        "interactionResponseMs": {
+          "median": 154.89966999998433,
+          "minimum": 135.34321500000078,
+          "maximum": 161.97053099999903
+        },
+        "profileMs": {
+          "median": 1434.033373000013,
+          "minimum": 1402.979170000006,
+          "maximum": 1461.8985430000175
+        },
+        "postAnalyticsInteractionMs": {
+          "median": 60.18436500002281,
+          "minimum": 57.65626200000406,
+          "maximum": 77.71542999999656
+        }
+      },
+      "memory": {
+        "peakOwnedRssBytesMaximum": 5316247552,
+        "peakRuntimeRssBytesMaximum": 4189462528
+      }
+    }
+  ],
+  "observations": [
+    {
+      "id": "validation-01-polars",
+      "engine": "polars",
+      "route": "ow-polars",
+      "label": "Python \u00b7 Polars",
+      "sample": "validation",
+      "startedUtc": "2026-12-23T23:40:36.865Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Polars",
+        "expectedLabel": "Python \u00b7 Polars"
+      },
+      "gridReadyMs": 678.6211430000003,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 Polars"],
+        "expected": "Python \u00b7 Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 Polars) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Polars",
+        "expectedLabel": "Python \u00b7 Polars"
+      },
+      "interactiveMs": 1128.7515899999999,
+      "interactionResponseMs": 450.13044699999955,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec Float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec Float64 Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals Float64 Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 302.5310750000008,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec Float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 202.13028400000076,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 3703.627182,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 81.4905290000006,
+      "ok": true,
+      "memory": {
+        "samples": 63,
+        "peakOwnedRssBytes": 3860914176,
+        "peakRuntimeRssBytes": 2707791872,
+        "peakProcessRssBytes": 2707791872,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:40:47.520Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "validation-02-duckdb",
+      "engine": "duckdb",
+      "route": "ow-duckdb",
+      "label": "Python \u00b7 DuckDB",
+      "sample": "validation",
+      "startedUtc": "2026-12-23T23:40:52.011Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 DuckDB",
+        "expectedLabel": "Python \u00b7 DuckDB"
+      },
+      "gridReadyMs": 720.9158199999983,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 DuckDB"],
+        "expected": "Python \u00b7 DuckDB",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 DuckDB) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 DuckDB",
+        "expectedLabel": "Python \u00b7 DuckDB"
+      },
+      "interactiveMs": 918.1472389999981,
+      "interactionResponseMs": 197.23141899999973,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec DOUBLE",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec DOUBLE Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals DOUBLE Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 629.3229909999973,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec DOUBLE",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 302.1018839999997,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 4555.664801000003,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 72.72578400000202,
+      "ok": true,
+      "memory": {
+        "samples": 70,
+        "peakOwnedRssBytes": 2380083200,
+        "peakRuntimeRssBytes": 1202126848,
+        "peakProcessRssBytes": 1202126848,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:41:00.876Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "validation-03-pandas",
+      "engine": "pandas",
+      "route": "ow-pandas",
+      "label": "Python \u00b7 Pandas",
+      "sample": "validation",
+      "startedUtc": "2026-12-23T23:41:06.242Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Pandas",
+        "expectedLabel": "Python \u00b7 Pandas"
+      },
+      "gridReadyMs": 3888.8799789999975,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 Pandas"],
+        "expected": "Python \u00b7 Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 Pandas) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Pandas",
+        "expectedLabel": "Python \u00b7 Pandas"
+      },
+      "interactiveMs": 4012.36391,
+      "interactionResponseMs": 123.48393100000249,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec float64 Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals float64 Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 902.676059999998,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 203.1653060000026,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 7302.293863999999,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 71.19578200000251,
+      "ok": true,
+      "memory": {
+        "samples": 117,
+        "peakOwnedRssBytes": 8559112192,
+        "peakRuntimeRssBytes": 7534399488,
+        "peakProcessRssBytes": 7534399488,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:41:14.654Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "validation-04-r",
+      "engine": "r",
+      "route": "ow-r",
+      "label": "R \u00b7 base",
+      "sample": "validation",
+      "startedUtc": "2026-12-23T23:41:29.271Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "R \u00b7 base",
+        "expectedLabel": "R \u00b7 base"
+      },
+      "gridReadyMs": 4551.0045519999985,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["R \u00b7 base"],
+        "expected": "R \u00b7 base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (R \u00b7 base) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "R \u00b7 base",
+        "expectedLabel": "R \u00b7 base"
+      },
+      "interactiveMs": 4702.152154999996,
+      "interactionResponseMs": 151.14760299999762,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec double",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec double Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals double Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 1503.051382000005,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec double",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": false,
+        "healthPresent": false
+      },
+      "analyticsTabsAbsent": true,
+      "analyticsSupport": "not exposed by the native R session; capabilities omit pair analysis and data health",
+      "postAnalyticsInteractionMs": 62.555231999998796,
+      "ok": true,
+      "memory": {
+        "samples": 63,
+        "peakOwnedRssBytes": 5193883648,
+        "peakRuntimeRssBytes": 4084477952,
+        "peakProcessRssBytes": 4084477952,
+        "peakProcess": "/usr/lib/R/bin/exec/R --no-echo --no-restore --vanilla --file=<private-root>/env/tmp/openwrangler-r-lE7jki/bootstrap.R",
+        "peakCombinedAt": "2026-12-23T23:41:40.580Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "polars-1",
+      "engine": "polars",
+      "route": "ow-polars",
+      "label": "Python \u00b7 Polars",
+      "sample": 1,
+      "startedUtc": "2026-12-23T23:41:42.259Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Polars",
+        "expectedLabel": "Python \u00b7 Polars"
+      },
+      "gridReadyMs": 685.6121500000008,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 Polars"],
+        "expected": "Python \u00b7 Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 Polars) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Polars",
+        "expectedLabel": "Python \u00b7 Polars"
+      },
+      "interactiveMs": 1043.7696480000013,
+      "interactionResponseMs": 358.1574980000005,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec Float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec Float64 Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals Float64 Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 309.31000300000596,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec Float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 267.0862679999991,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 3456.293644999998,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 75.59874099999433,
+      "ok": true,
+      "memory": {
+        "samples": 62,
+        "peakOwnedRssBytes": 3856302080,
+        "peakRuntimeRssBytes": 2692579328,
+        "peakProcessRssBytes": 2692579328,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:41:52.977Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "duckdb-1",
+      "engine": "duckdb",
+      "route": "ow-duckdb",
+      "label": "Python \u00b7 DuckDB",
+      "sample": 1,
+      "startedUtc": "2026-12-23T23:41:57.230Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 DuckDB",
+        "expectedLabel": "Python \u00b7 DuckDB"
+      },
+      "gridReadyMs": 721.1460910000023,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 DuckDB"],
+        "expected": "Python \u00b7 DuckDB",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 DuckDB) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 DuckDB",
+        "expectedLabel": "Python \u00b7 DuckDB"
+      },
+      "interactiveMs": 920.826390000002,
+      "interactionResponseMs": 199.68029899999965,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec DOUBLE",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec DOUBLE Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals DOUBLE Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 652.6482670000114,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec DOUBLE",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 303.4293219999963,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 4402.797678999996,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 57.54708199999004,
+      "ok": true,
+      "memory": {
+        "samples": 69,
+        "peakOwnedRssBytes": 2441793536,
+        "peakRuntimeRssBytes": 1290125312,
+        "peakProcessRssBytes": 1290125312,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:42:05.795Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "pandas-1",
+      "engine": "pandas",
+      "route": "ow-pandas",
+      "label": "Python \u00b7 Pandas",
+      "sample": 1,
+      "startedUtc": "2026-12-23T23:42:11.204Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Pandas",
+        "expectedLabel": "Python \u00b7 Pandas"
+      },
+      "gridReadyMs": 2308.996711,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 Pandas"],
+        "expected": "Python \u00b7 Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 Pandas) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Pandas",
+        "expectedLabel": "Python \u00b7 Pandas"
+      },
+      "interactiveMs": 2421.7672230000026,
+      "interactionResponseMs": 112.77051200000278,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec float64 Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals float64 Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 876.4986860000063,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 253.19083300000057,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 7151.348920000004,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 51.48509600000398,
+      "ok": true,
+      "memory": {
+        "samples": 105,
+        "peakOwnedRssBytes": 8714063872,
+        "peakRuntimeRssBytes": 7692431360,
+        "peakProcessRssBytes": 7692431360,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:42:17.990Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "r-1",
+      "engine": "r",
+      "route": "ow-r",
+      "label": "R \u00b7 base",
+      "sample": 1,
+      "startedUtc": "2026-12-23T23:42:32.423Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "R \u00b7 base",
+        "expectedLabel": "R \u00b7 base"
+      },
+      "gridReadyMs": 4493.224277000001,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["R \u00b7 base"],
+        "expected": "R \u00b7 base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (R \u00b7 base) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "R \u00b7 base",
+        "expectedLabel": "R \u00b7 base"
+      },
+      "interactiveMs": 4655.194808,
+      "interactionResponseMs": 161.97053099999903,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec double",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec double Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals double Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 1402.979170000006,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec double",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": false,
+        "healthPresent": false
+      },
+      "analyticsTabsAbsent": true,
+      "analyticsSupport": "not exposed by the native R session; capabilities omit pair analysis and data health",
+      "postAnalyticsInteractionMs": 77.71542999999656,
+      "ok": true,
+      "memory": {
+        "samples": 62,
+        "peakOwnedRssBytes": 5291905024,
+        "peakRuntimeRssBytes": 4170842112,
+        "peakProcessRssBytes": 4170842112,
+        "peakProcess": "/usr/lib/R/bin/exec/R --no-echo --no-restore --vanilla --file=<private-root>/env/tmp/openwrangler-r-BSzFtA/bootstrap.R",
+        "peakCombinedAt": "2026-12-23T23:42:43.525Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "duckdb-2",
+      "engine": "duckdb",
+      "route": "ow-duckdb",
+      "label": "Python \u00b7 DuckDB",
+      "sample": 2,
+      "startedUtc": "2026-12-23T23:42:45.224Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 DuckDB",
+        "expectedLabel": "Python \u00b7 DuckDB"
+      },
+      "gridReadyMs": 733.554135000013,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 DuckDB"],
+        "expected": "Python \u00b7 DuckDB",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 DuckDB) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 DuckDB",
+        "expectedLabel": "Python \u00b7 DuckDB"
+      },
+      "interactiveMs": 928.7071580000047,
+      "interactionResponseMs": 195.15302299999166,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec DOUBLE",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec DOUBLE Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals DOUBLE Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 695.8429590000014,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec DOUBLE",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 301.9664010000124,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 4556.224617999978,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 78.37145800000872,
+      "ok": true,
+      "memory": {
+        "samples": 71,
+        "peakOwnedRssBytes": 2402975744,
+        "peakRuntimeRssBytes": 1224503296,
+        "peakProcessRssBytes": 1224503296,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:42:53.959Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "pandas-2",
+      "engine": "pandas",
+      "route": "ow-pandas",
+      "label": "Python \u00b7 Pandas",
+      "sample": 2,
+      "startedUtc": "2026-12-23T23:42:59.509Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Pandas",
+        "expectedLabel": "Python \u00b7 Pandas"
+      },
+      "gridReadyMs": 1963.079466999974,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 Pandas"],
+        "expected": "Python \u00b7 Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 Pandas) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Pandas",
+        "expectedLabel": "Python \u00b7 Pandas"
+      },
+      "interactiveMs": 2105.8981399999757,
+      "interactionResponseMs": 142.81867300000158,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec float64 Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals float64 Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 916.7561270000006,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 162.19084599998314,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 7154.6126959999965,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 84.2504670000053,
+      "ok": true,
+      "memory": {
+        "samples": 103,
+        "peakOwnedRssBytes": 8953024512,
+        "peakRuntimeRssBytes": 7854809088,
+        "peakProcessRssBytes": 7854809088,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:43:06.572Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "r-2",
+      "engine": "r",
+      "route": "ow-r",
+      "label": "R \u00b7 base",
+      "sample": 2,
+      "startedUtc": "2026-12-23T23:43:20.377Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "R \u00b7 base",
+        "expectedLabel": "R \u00b7 base"
+      },
+      "gridReadyMs": 4431.434706,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["R \u00b7 base"],
+        "expected": "R \u00b7 base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (R \u00b7 base) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "R \u00b7 base",
+        "expectedLabel": "R \u00b7 base"
+      },
+      "interactiveMs": 4566.777921000001,
+      "interactionResponseMs": 135.34321500000078,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec double",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec double Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals double Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 1461.8985430000175,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec double",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": false,
+        "healthPresent": false
+      },
+      "analyticsTabsAbsent": true,
+      "analyticsSupport": "not exposed by the native R session; capabilities omit pair analysis and data health",
+      "postAnalyticsInteractionMs": 60.18436500002281,
+      "ok": true,
+      "memory": {
+        "samples": 62,
+        "peakOwnedRssBytes": 5316247552,
+        "peakRuntimeRssBytes": 4189462528,
+        "peakProcessRssBytes": 4189462528,
+        "peakProcess": "/usr/lib/R/bin/exec/R --no-echo --no-restore --vanilla --file=<private-root>/env/tmp/openwrangler-r-Iik9md/bootstrap.R",
+        "peakCombinedAt": "2026-12-23T23:43:31.481Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "polars-2",
+      "engine": "polars",
+      "route": "ow-polars",
+      "label": "Python \u00b7 Polars",
+      "sample": 2,
+      "startedUtc": "2026-12-23T23:43:33.136Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Polars",
+        "expectedLabel": "Python \u00b7 Polars"
+      },
+      "gridReadyMs": 686.6953570000187,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 Polars"],
+        "expected": "Python \u00b7 Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 Polars) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Polars",
+        "expectedLabel": "Python \u00b7 Polars"
+      },
+      "interactiveMs": 1009.9740150000143,
+      "interactionResponseMs": 323.27865799999563,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec Float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec Float64 Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals Float64 Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 285.87570000000414,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec Float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 202.7204780000029,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 3552.441619999998,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 90.83432699998957,
+      "ok": true,
+      "memory": {
+        "samples": 63,
+        "peakOwnedRssBytes": 3835121664,
+        "peakRuntimeRssBytes": 2680590336,
+        "peakProcessRssBytes": 2680590336,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:43:43.651Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "pandas-3",
+      "engine": "pandas",
+      "route": "ow-pandas",
+      "label": "Python \u00b7 Pandas",
+      "sample": 3,
+      "startedUtc": "2026-12-23T23:43:48.087Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Pandas",
+        "expectedLabel": "Python \u00b7 Pandas"
+      },
+      "gridReadyMs": 2092.481002000015,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 Pandas"],
+        "expected": "Python \u00b7 Pandas",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 Pandas) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Pandas",
+        "expectedLabel": "Python \u00b7 Pandas"
+      },
+      "interactiveMs": 2228.081576000026,
+      "interactionResponseMs": 135.60057400001097,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec float64 Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals float64 Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 914.8540330000105,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 202.98483600001782,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 7205.44045200001,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 82.30291800000123,
+      "ok": true,
+      "memory": {
+        "samples": 104,
+        "peakOwnedRssBytes": 9048326144,
+        "peakRuntimeRssBytes": 7974879232,
+        "peakProcessRssBytes": 7974879232,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:43:55.026Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "r-3",
+      "engine": "r",
+      "route": "ow-r",
+      "label": "R \u00b7 base",
+      "sample": 3,
+      "startedUtc": "2026-12-23T23:44:09.157Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "R \u00b7 base",
+        "expectedLabel": "R \u00b7 base"
+      },
+      "gridReadyMs": 4526.881550999999,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["R \u00b7 base"],
+        "expected": "R \u00b7 base",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (R \u00b7 base) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "R \u00b7 base",
+        "expectedLabel": "R \u00b7 base"
+      },
+      "interactiveMs": 4681.781220999983,
+      "interactionResponseMs": 154.89966999998433,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec double",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec double Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals double Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 1434.033373000013,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec double",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": false,
+        "healthPresent": false
+      },
+      "analyticsTabsAbsent": true,
+      "analyticsSupport": "not exposed by the native R session; capabilities omit pair analysis and data health",
+      "postAnalyticsInteractionMs": 57.65626200000406,
+      "ok": true,
+      "memory": {
+        "samples": 62,
+        "peakOwnedRssBytes": 5134397440,
+        "peakRuntimeRssBytes": 4008759296,
+        "peakProcessRssBytes": 4008759296,
+        "peakProcess": "/usr/lib/R/bin/exec/R --no-echo --no-restore --vanilla --file=<private-root>/env/tmp/openwrangler-r-MOEv5b/bootstrap.R",
+        "peakCombinedAt": "2026-12-23T23:44:20.252Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "polars-3",
+      "engine": "polars",
+      "route": "ow-polars",
+      "label": "Python \u00b7 Polars",
+      "sample": 3,
+      "startedUtc": "2026-12-23T23:44:21.969Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Polars",
+        "expectedLabel": "Python \u00b7 Polars"
+      },
+      "gridReadyMs": 676.1316839999927,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 Polars"],
+        "expected": "Python \u00b7 Polars",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 Polars) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 Polars",
+        "expectedLabel": "Python \u00b7 Polars"
+      },
+      "interactiveMs": 1083.7656739999948,
+      "interactionResponseMs": 407.6339900000021,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec Float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec Float64 Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals Float64 Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 305.7488500000036,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec Float64",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 264.37198799999896,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 3606.379718000011,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 57.80488500001957,
+      "ok": true,
+      "memory": {
+        "samples": 63,
+        "peakOwnedRssBytes": 3840204800,
+        "peakRuntimeRssBytes": 2690744320,
+        "peakProcessRssBytes": 2690744320,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:44:32.826Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    },
+    {
+      "id": "duckdb-3",
+      "engine": "duckdb",
+      "route": "ow-duckdb",
+      "label": "Python \u00b7 DuckDB",
+      "sample": 3,
+      "startedUtc": "2026-12-23T23:44:37.110Z",
+      "pollMs": 50,
+      "rows": 11674495,
+      "columns": 15,
+      "input": {
+        "pathLabel": "integration-data_five-min-intervals_oct-dec.parquet",
+        "bytes": 141906831,
+        "sha256": "2c6ec1b79ba71c06a47635d4ee9f6dcad33dd7b33e6e89b1489a0d71f36e786b"
+      },
+      "profileKind": "Open Wrangler opening the source Parquet through the native file dialog; automatic work during opening included",
+      "lastGridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 DuckDB",
+        "expectedLabel": "Python \u00b7 DuckDB"
+      },
+      "gridReadyMs": 733.1412739999942,
+      "layoutAtOpen": {
+        "primarySidebar": {
+          "width": 300,
+          "height": 832
+        },
+        "secondarySidebar": {
+          "width": 0,
+          "height": 0
+        },
+        "bottomPanel": {
+          "width": 0,
+          "height": 0
+        }
+      },
+      "publicBackendIndications": {
+        "labels": ["Python \u00b7 DuckDB"],
+        "expected": "Python \u00b7 DuckDB",
+        "observedInSidebar": true,
+        "title": "Open Wrangler: integration-data_five-min-intervals_oct-dec.parquet (Python \u00b7 DuckDB) - inputs - Visual Studio Code"
+      },
+      "gridState": {
+        "present": true,
+        "ready": true,
+        "ariaRowcount": "11674496",
+        "ariaColcount": "16",
+        "ariaBusy": "false",
+        "headers": [
+          "time_window_utc",
+          "tenant_id",
+          "CLUSTER",
+          "region",
+          "vertica_host",
+          "ext_count",
+          "ext_sum_dur_sec"
+        ],
+        "row0col0": "2025-10-01T05:30:00",
+        "row0col1": "af021cd1-955f-4f58-b53f-aeb7491a4aaa",
+        "row1col1": "b2b533e5-0ac3-409d-95a1-ef1feed53879",
+        "badge": "Python \u00b7 DuckDB",
+        "expectedLabel": "Python \u00b7 DuckDB"
+      },
+      "interactiveMs": 936.0361430000048,
+      "interactionResponseMs": 202.89486900001066,
+      "selectedHeader": "ext_sum_dur_sec",
+      "lastProfileState": {
+        "present": true,
+        "ready": true,
+        "header": "SELECTED COLUMN ext_sum_dur_sec DOUBLE",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution",
+        "panelExcerpt": "Column profiles Column Compare Health Dataset Filters / Sorts SELECTED COLUMN ext_sum_dur_sec DOUBLE Counts % 100% valid (11,674,495) 0 null Rows 11,674,495 Null 0 NaN 0 Distinct 96,671 Min -406,851 Max 141,004,662 Sum 23,305,582,956 Mean 1,996.2819 Median 0 Std. deviation 68,092.4209 DISTRIBUTION Med Mean Linear Log -406,851 to 141,004,662 \u00b7 20 bins QUICK TRANSFORMS ext_sum_dur_sec Round decimals DOUBLE Formula column from ext_sum_dur_sec"
+      },
+      "profileMs": 707.4880589999957,
+      "profileState": {
+        "header": "SELECTED COLUMN ext_sum_dur_sec DOUBLE",
+        "stats": {
+          "Rows": "11,674,495",
+          "Null": "0",
+          "NaN": "0",
+          "Distinct": "96,671",
+          "Min": "-406,851",
+          "Max": "141,004,662",
+          "Sum": "23,305,582,956",
+          "Mean": "1,996.2819",
+          "Median": "0",
+          "Std. deviation": "68,092.4209"
+        },
+        "bars": 20,
+        "histogramAria": "numeric distribution with 20 bins; range -406,851 to 141,004,662.",
+        "distributionHeading": "Distribution"
+      },
+      "tabs": {
+        "present": true,
+        "tabs": [
+          {
+            "label": "Column",
+            "view": "column",
+            "selected": true
+          },
+          {
+            "label": "Compare",
+            "view": "compare",
+            "selected": false
+          },
+          {
+            "label": "Health",
+            "view": "health",
+            "selected": false
+          },
+          {
+            "label": "Dataset",
+            "view": "dataset",
+            "selected": false
+          },
+          {
+            "label": "Filters / Sorts",
+            "view": "filters",
+            "selected": false
+          }
+        ],
+        "comparePresent": true,
+        "healthPresent": true
+      },
+      "lastCompareState": {
+        "present": true,
+        "ready": true,
+        "headings": ["ext_sum_dur_sec vs trans_sum_dur_sec"],
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19,
+        "error": "",
+        "pending": false
+      },
+      "pairAnalysisMs": 302.9399820000108,
+      "compareState": {
+        "stats": {
+          "Pairs": "50,000",
+          "Pearson r": "0.047",
+          "Spearman rho": "0.162"
+        },
+        "sampleNote": "Pair statistics use a bounded sample of 50,000 rows from the current view.",
+        "scatterLabel": "Binned scatter for ext_sum_dur_sec and trans_sum_dur_sec: 50,000 pairs, Pearson 0.047, Spearman 0.162.",
+        "scatterCells": 19
+      },
+      "lastHealthState": {
+        "present": true,
+        "ready": true,
+        "buttonText": "Rescan",
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "cards": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true,
+        "error": ""
+      },
+      "healthScanMs": 4651.512604999996,
+      "healthState": {
+        "summaryText": "10 findings across 11,674,495 rows 10 warnings \u00b7 0 info",
+        "findingsCount": 10,
+        "scannedRows": "11,674,495",
+        "findings": [
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_sum_records",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "ext_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "trans_fail_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_count",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_sum_dur_sec",
+            "severity": "Warning"
+          },
+          {
+            "kind": "extremeOutliers",
+            "column": "dm_fail_count",
+            "severity": "Warning"
+          }
+        ],
+        "sampleNotePresent": true
+      },
+      "postAnalyticsInteractionMs": 82.4819809999899,
+      "ok": true,
+      "memory": {
+        "samples": 72,
+        "peakOwnedRssBytes": 2394828800,
+        "peakRuntimeRssBytes": 1199230976,
+        "peakProcessRssBytes": 1199230976,
+        "peakProcess": "python -s -m openwrangler_runtime.server",
+        "peakCombinedAt": "2026-12-23T23:44:45.931Z"
+      },
+      "settlement": {
+        "editorExit": 0,
+        "editorStopped": true,
+        "editorForcedCleanup": false,
+        "displayStopped": true,
+        "artifactUnchanged": true,
+        "measurementSourceUnchanged": true,
+        "remainingOwnedProcessCount": 0,
+        "remainingOwnedProcesses": [],
+        "publicShutdownPassed": true,
+        "productEditorFramesAfterTabClosure": 0
+      }
+    }
+  ]
+}

@@ -80,10 +80,11 @@ The [architecture decision](architecture.md#viewing-and-profiling) records the r
 
 ## Released-product comparison
 
-The most recent checked-in [dated report](performance/2026-12-22-release-preparation/review.md) measures the final development
-package prepared for Open Wrangler 2.8 and Microsoft Data Wrangler through public interfaces in an isolated local
-VS Code instance. It records paired CSV routes, native R managed-document observations, and the standalone runtime
-benchmark, with a retained collector-check validation failure and measurement limits. Earlier observations retain
+The most recent checked-in [dated report](performance/2026-12-24-release-preparation/review.md) measures the final development
+package prepared for Open Wrangler 2.9 and Microsoft Data Wrangler through public interfaces in an isolated local
+VS Code instance. It records paired CSV routes, native R managed-document observations, an 11,674,495-row Parquet
+heavy-load check across Polars, DuckDB, Pandas, and native R including bounded Compare and Data Health paths, and
+the standalone runtime benchmark, with collector preflight notes and measurement limits. Earlier observations retain
 their original source attribution in the linked prior report. The comparison preceded immutable
 release qualification. For every stable release, rerun the advertised comparison
 on the final integrated product and refresh public screenshots under
