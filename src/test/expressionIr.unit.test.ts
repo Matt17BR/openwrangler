@@ -9,6 +9,7 @@ import {
   windowClause
 } from "../shared/expressionIr";
 import { operationCatalog } from "../shared/operationCatalog.generated";
+import { operationParameterSpecs } from "../shared/operationParameterSpecs.generated";
 
 const reference = { id: "c:source:0", name: "amount" };
 const rightReference = { id: "c:source:1", name: "tax" };
@@ -136,16 +137,18 @@ describe("shared expression IR", () => {
       referenceFields: ["leftColumn", "rightColumn"],
       columnTypes: ["integer", "float", "decimal"]
     });
-    expect(formula?.parameterSpecs.find(({ name }) => name === "terms")).toMatchObject({
+    expect(operationParameterSpecs.formula.find(({ name }) => name === "terms")).toMatchObject({
       kind: "array",
       minItems: 1,
       maxItems: 8
     });
     const select = operationCatalog.find(({ kind }) => kind === "selectColumns");
     expect(select?.referenceListFields).toEqual(["columns"]);
+    expect(Object.isFrozen(operationParameterSpecs)).toBe(true);
     for (const operation of operationCatalog) {
       expect(Object.isFrozen(operation.columnTypes)).toBe(true);
-      expect(Object.isFrozen(operation.parameterSpecs)).toBe(true);
+      expect(Object.isFrozen(operationParameterSpecs[operation.kind])).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(operation, "parameterSpecs")).toBe(false);
       expect(operation.description.length).toBeGreaterThan(0);
       expect(operation.icon.length).toBeGreaterThan(0);
     }

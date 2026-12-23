@@ -1,6 +1,6 @@
 import type { ColumnSummary, GridPage, LiveGridPage, SessionMetadata } from "./protocol";
 import { PROTOCOL_VERSION } from "./protocol";
-import { isOpenWranglerResponse } from "./protocolValidation";
+import { isSavedNotebookGridPage, isSavedNotebookMetadata } from "./notebookOutputValidation";
 import { isRecord } from "./runtimeGuards";
 
 export const OPEN_WRANGLER_MIME_V2 = "application/vnd.openwrangler.viewer.v2+json";
@@ -50,41 +50,35 @@ export function normalizeNotebookOutputPayload(value: unknown): NotebookOutputPa
   ) {
     return undefined;
   }
-  const opened = {
-    kind: "sessionOpened",
-    // Saved v2/v3 and already-normalized handoffs share the same saved-only checks.
-    metadata: { ...savedMetadata, protocolVersion: PROTOCOL_VERSION },
-    page,
-    // Saved profiles are never trusted by the inline renderer.
-    summaries: []
-  };
-  if (!isOpenWranglerResponse(opened) || opened.kind !== "sessionOpened") return undefined;
-  if (!isCanonicalSavedOutput(opened.metadata, opened.page)) return undefined;
-  if (!isWithinSavedOutputBudget(opened.metadata, opened.page)) return undefined;
-  if (!hasBoundedSavedOutputFields(opened.metadata, opened.page, opened.summaries)) return undefined;
+  // Saved v2/v3 and already-normalized handoffs share the same saved-only checks.
+  const openedMetadata = { ...savedMetadata, protocolVersion: PROTOCOL_VERSION };
+  if (!isSavedNotebookMetadata(openedMetadata) || !isSavedNotebookGridPage(page, openedMetadata)) return undefined;
+  if (!isCanonicalSavedOutput(openedMetadata, page)) return undefined;
+  if (!isWithinSavedOutputBudget(openedMetadata, page)) return undefined;
+  if (!hasBoundedSavedOutputFields(openedMetadata, page, [])) return undefined;
   if (
-    opened.page.offset !== 0 ||
-    opened.page.rows.length > opened.page.totalRows ||
-    (opened.page.totalRows > 0 && opened.page.rows.length === 0) ||
-    !hasCanonicalCapturedRows(opened.page) ||
-    !hasCanonicalCapturedCells(opened.page)
+    page.offset !== 0 ||
+    page.rows.length > page.totalRows ||
+    (page.totalRows > 0 && page.rows.length === 0) ||
+    !hasCanonicalCapturedRows(page) ||
+    !hasCanonicalCapturedCells(page)
   ) {
     return undefined;
   }
   if (
-    opened.page.columnIds.length !== opened.metadata.schema.length ||
-    !opened.page.columnIds.every((columnId, position) => columnId === opened.metadata.schema[position]?.id)
+    page.columnIds.length !== openedMetadata.schema.length ||
+    !page.columnIds.every((columnId, position) => columnId === openedMetadata.schema[position]?.id)
   ) {
     // Saved notebook outputs are self-contained snapshots. Unlike live pages,
     // they have no runtime session from which a missing horizontal block can be
     // fetched, so accept only a complete schema-aligned page.
     return undefined;
   }
-  const { stats: _savedStats, ...metadata } = opened.metadata;
+  const { stats: _savedStats, ...metadata } = openedMetadata;
   return {
     mimeVersion: 2,
     metadata,
-    page: opened.page,
+    page,
     summaries: []
   };
 }
