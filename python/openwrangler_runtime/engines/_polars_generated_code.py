@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 import re
+import textwrap
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -456,6 +458,21 @@ def _compile_polars_step(
 
     if kind == "lookupColumns":
         return _compile_lookup_columns(script, params)
+
+    if kind == "appendFile":
+        _add_polars_append_helper(script)
+        if "file" in params:
+            file_info = params["file"]
+            _add_polars_read_lookup_helper(script, str(file_info["format"]))
+            return [
+                f"right = read_lookup({file_info['path']!r})",
+                "df = append_rows(df, right)",
+            ]
+        _add_live_dataframe_helper(script)
+        return [
+            f"right = live_dataframe({str(params['variable'])!r})",
+            "df = append_rows(df, right)",
+        ]
 
     if kind == "oneHotEncode":
         return _compile_one_hot_encode(script, params)
@@ -3331,9 +3348,38 @@ def _compile_lookup_columns(script: GeneratedScript, params: Mapping[str, Any]) 
     return [f"df = lookup_columns(df, read_lookup({file_info['path']!r}), {keys!r}, {outputs!r})"]
 
 
-def _add_lookup_helpers(script: GeneratedScript, file_format: str) -> None:
+def _add_polars_append_helper(script: GeneratedScript) -> None:
+    if "append_rows" in script.helpers:
+        return
+    from . import _polars_append_helpers
+
+    source = inspect.getsource(_polars_append_helpers.append_rows)
+    script.add_helper("append_rows", textwrap.dedent(source).splitlines())
+
+
+def _add_live_dataframe_helper(script: GeneratedScript) -> None:
+    script.add_helper(
+        "live_dataframe",
+        [
+            "def live_dataframe(name):",
+            '    """Resolve one live notebook dataframe variable by name."""',
+            "    namespace = globals()",
+            "    if name in namespace:",
+            "        return namespace[name]",
+            "    import sys",
+            "    main = sys.modules.get('__main__')",
+            "    if main is not None and hasattr(main, name):",
+            "        return getattr(main, name)",
+            "    raise ValueError(f'Live dataframe {name!r} is not available. "
+            "Run the cell that defines it, then try again.')",
+        ],
+    )
+
+
+def _add_polars_read_lookup_helper(script: GeneratedScript, file_format: str) -> None:
+    if "read_lookup" in script.helpers:
+        return
     script.add_import("import polars as pl")
-    _add_exact_column_helper(script)
     if file_format in ("csv", "tsv"):
         sep = "\t" if file_format == "tsv" else ","
         read_body = [
@@ -3357,6 +3403,11 @@ def _add_lookup_helpers(script: GeneratedScript, file_format: str) -> None:
             '        raise ValueError(f"Couldn\'t read the lookup file {path!r}: {error}") from error',
         ],
     )
+
+
+def _add_lookup_helpers(script: GeneratedScript, file_format: str) -> None:
+    _add_polars_read_lookup_helper(script, file_format)
+    _add_exact_column_helper(script)
     script.add_helper(
         "lookup_columns",
         [

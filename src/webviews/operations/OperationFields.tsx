@@ -3,7 +3,14 @@ import { CONVERT_TYPE_LABELS, CONVERTIBLE_COLUMN_TYPES, convertTypeTargets } fro
 import { useId, useRef, useState } from "react";
 import type { FilterModel } from "../../shared/filterModel";
 import { hasActiveViewQuery, isActiveColumnFilter } from "../../shared/filterModel";
-import type { ColumnSchema, OperationKind, SessionMetadata, TransformStep } from "../../shared/protocol";
+import type {
+  AppendFileParams,
+  ColumnSchema,
+  OperationKind,
+  SessionMetadata,
+  TransformStep
+} from "../../shared/protocol";
+import { AppendFileFields } from "./AppendFileFields";
 import { ByExampleFields } from "./ByExampleFields";
 import type { ByExampleSampleRow } from "./byExampleModel";
 import { ConditionalColumnFields } from "./ConditionalColumnFields";
@@ -38,6 +45,7 @@ interface OperationFieldsProps {
   columns: ColumnSchema[];
   filterModel: FilterModel;
   initialStep?: TransformStep;
+  initialParams?: Record<string, unknown>;
   sampleRows?: readonly ByExampleSampleRow[];
   onValidityChange?: (valid: boolean) => void;
 }
@@ -48,10 +56,11 @@ export function OperationFields({
   columns,
   filterModel,
   initialStep,
+  initialParams,
   sampleRows,
   onValidityChange
 }: OperationFieldsProps) {
-  const params = initialStep?.params ?? {};
+  const params = initialStep?.params ?? initialParams ?? {};
   const initialSortRules = Array.isArray(params.rules) ? (params.rules as Record<string, unknown>[]) : [];
   const initialStructFields = Array.isArray(params.fields) ? (params.fields as Record<string, unknown>[]) : [];
   const nextStructFieldRowId = useRef(Math.max(1, initialStructFields.length));
@@ -987,6 +996,14 @@ export function OperationFields({
   if (kind === "lookupColumns") {
     return (
       <LookupColumnsFields columns={columns} initial={initialStep?.kind === kind ? initialStep.params : undefined} />
+    );
+  }
+  if (kind === "appendFile") {
+    return (
+      <AppendFileFields
+        initial={(initialStep?.kind === kind ? initialStep.params : initialParams) as AppendFileParams | undefined}
+        onValidityChange={onValidityChange}
+      />
     );
   }
   return unsupportedOperationKind(kind);

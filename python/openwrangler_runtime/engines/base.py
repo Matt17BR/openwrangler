@@ -771,6 +771,21 @@ class DataFrameEngine(ABC):
     capabilities: EngineCapabilities
     runtime_modules: tuple[str, ...] = ()
 
+    @contextmanager
+    def session_source(self, source: Mapping[str, Any] | None) -> Iterator[None]:
+        """Expose the bound session source to one transformation for live-variable lookup."""
+        previous = getattr(self, "_active_session_source", None)
+        self._active_session_source = source
+        try:
+            yield
+        finally:
+            self._active_session_source = previous
+
+    @property
+    def active_session_source(self) -> Mapping[str, Any] | None:
+        value = getattr(self, "_active_session_source", None)
+        return value if isinstance(value, Mapping) else None
+
     def prepare(self, source: Mapping[str, Any] | None = None) -> None:
         """Load optional native dependencies on the caller-owned thread."""
         del source

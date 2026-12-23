@@ -2909,6 +2909,8 @@ openwrangler_r_frame_contract <- local({
     lookup_positions = NULL,
     cast_positions = NULL,
     cast_dtypes = NULL,
+    append_positions = NULL,
+    append_row_count = NULL,
     preserve_data_table_element_names = FALSE,
     expected_schema = NULL,
     validated_columns = NULL,
@@ -2957,10 +2959,27 @@ openwrangler_r_frame_contract <- local({
             !is.null(replace_positions) ||
             !is.null(lookup_positions) ||
             !is.null(cast_positions) ||
-            !is.null(cast_dtypes)
+            !is.null(cast_dtypes) ||
+            !is.null(append_positions) ||
+            !is.null(append_row_count)
         )
     ) {
       abort("internal-error", "derived R column mappings require a source R capture")
+    }
+    if (xor(is.null(append_positions), is.null(append_row_count))) {
+      abort("internal-error", "R append outputs require output positions and an appended row count together")
+    }
+    if (!is.null(append_row_count)) {
+      if (
+        !is.numeric(append_row_count) || length(append_row_count) != 1L ||
+          is.na(append_row_count) || !is.finite(append_row_count) ||
+          append_row_count < 0 || append_row_count != floor(append_row_count)
+      ) {
+        abort("internal-error", "an R appended frame has an invalid appended row count")
+      }
+      if (!is.null(source_row_positions)) {
+        abort("internal-error", "an R appended frame cannot also map source rows")
+      }
     }
     if (!is.null(output_ids) && is.null(source_positions)) {
       abort("internal-error", "explicit R output IDs require a source-column mapping")
@@ -3028,9 +3047,12 @@ openwrangler_r_frame_contract <- local({
     if (!is.null(nullability_source)) {
       mapping <- if (is.null(source_positions)) seq_len(storage_length(value)) else source_positions
       source_schema <- plain_metadata_storage(nullability_source$descriptor$schema)
+      minimum_position <- if (is.null(append_row_count)) 1L else 0L
       if (length(mapping) == storage_length(value) && is.numeric(mapping) && !anyNA(mapping) &&
-          all(mapping >= 1L & mapping <= length(source_schema) & mapping == floor(mapping))) {
-        expected_schema <- lapply(mapping, function(position) .subset2(source_schema, position))
+          all(mapping >= minimum_position & mapping <= length(source_schema) & mapping == floor(mapping))) {
+        expected_schema <- lapply(mapping, function(position) {
+          if (position == 0L) NULL else .subset2(source_schema, position)
+        })
       }
     }
     value <- normalize_supported_frame(value)
@@ -3105,17 +3127,32 @@ openwrangler_r_frame_contract <- local({
       inspected$descriptor$frameSemantics$rowNames <-
         nullability_source$descriptor$frameSemantics$rowNames
     }
+    append_rows <- if (is.null(append_row_count)) 0 else as.double(append_row_count)
     row_identity_domain <- if (is.null(nullability_source)) {
       row_count
     } else {
-      nullability_source$rowIdentityDomain
+      nullability_source$rowIdentityDomain + append_rows
     }
-    inherited_row_origins <- !is.null(nullability_source) && is.null(source_row_positions)
+    if (!is.null(nullability_source) && !is.null(append_row_count)) {
+      source_rows_expected <- as.double(nullability_source$descriptor$shape$rows)
+      if (source_rows_expected + append_rows != as.double(row_count)) {
+        abort("internal-error", "an R appended frame has an invalid appended row count")
+      }
+      if (!is.finite(row_identity_domain) || row_identity_domain > maximum_rows) {
+        abort("operation-output-too-large", "Append rows exceeds the supported R row identity range")
+      }
+    }
+    inherited_row_origins <- !is.null(nullability_source) && is.null(source_row_positions) &&
+      is.null(append_row_count)
     if (inherited_row_origins && row_count != nullability_source$descriptor$shape$rows) {
       abort("internal-error", "a derived R frame changed height without a source-row mapping")
     }
     row_origins <- if (is.null(nullability_source) || inherited_row_origins) {
       NULL
+    } else if (!is.null(append_row_count)) {
+      source_rows <- nullability_source$descriptor$shape$rows
+      source_origins <- capture_row_origins_at(nullability_source, seq_len(source_rows))
+      c(source_origins, nullability_source$rowIdentityDomain + seq_len(append_row_count))
     } else {
       source_row_count <- nullability_source$descriptor$shape$rows
       if (
@@ -3135,19 +3172,38 @@ openwrangler_r_frame_contract <- local({
         }
         source_positions <- seq_along(source_schema)
       }
+      if (is.null(append_positions)) {
+        append_positions <- integer()
+      } else {
+        if (
+          !is.numeric(append_positions) ||
+            anyNA(append_positions) ||
+            any(!is.finite(append_positions)) ||
+            any(append_positions != floor(append_positions)) ||
+            any(append_positions < 1L) ||
+            any(append_positions > length(output_schema)) ||
+            anyDuplicated(append_positions)
+        ) {
+          abort("internal-error", "a derived R frame has invalid appended output positions")
+        }
+        append_positions <- as.integer(append_positions)
+      }
       if (
         !is.numeric(source_positions) ||
           anyNA(source_positions) ||
           any(!is.finite(source_positions)) ||
           any(source_positions != floor(source_positions)) ||
           length(source_positions) != length(output_schema) ||
-          any(source_positions < 1L) ||
+          any(source_positions < minimum_position) ||
           any(source_positions > length(source_schema)) ||
           (is.null(output_ids) && anyDuplicated(source_positions))
       ) {
         abort("internal-error", "a derived R frame has an invalid source-column mapping")
       }
       source_positions <- as.integer(source_positions)
+      if (any(source_positions == 0L) && any(!which(source_positions == 0L) %in% append_positions)) {
+        abort("internal-error", "a derived R frame has an invalid source-column mapping")
+      }
       if (is.null(categorical_positions)) {
         categorical_positions <- integer()
       } else {
@@ -3483,7 +3539,12 @@ openwrangler_r_frame_contract <- local({
       if (anyDuplicated(transformed_positions)) {
         abort("internal-error", "an R output cannot have more than one transformed-column mapping")
       }
-      source_nullable <- vapply(source_positions, function(position) {
+      if (length(append_positions) > 0L && any(append_positions %in% transformed_positions)) {
+        abort("internal-error", "an R appended output cannot also have a transformed-column mapping")
+      }
+      source_nullable <- vapply(seq_along(source_positions), function(index) {
+        position <- source_positions[[index]]
+        if (position == 0L) return(FALSE)
         value <- source_schema[[position]]$nullable
         if (length(value) != 1L || !is.logical(value) || is.na(value)) {
           abort("internal-error", "an R capture retained invalid nullability metadata")
@@ -3492,8 +3553,9 @@ openwrangler_r_frame_contract <- local({
       }, logical(1L), USE.NAMES = FALSE)
 
       generated_ids <- vapply(output_schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
-      mapped_source_ids <- vapply(source_positions, function(position) {
-        source_schema[[position]]$id
+      mapped_source_ids <- vapply(seq_along(source_positions), function(index) {
+        position <- source_positions[[index]]
+        if (position == 0L) "" else source_schema[[position]]$id
       }, character(1L), USE.NAMES = FALSE)
       if (is.null(output_ids)) {
         output_ids <- mapped_source_ids
@@ -3520,9 +3582,10 @@ openwrangler_r_frame_contract <- local({
         }
         for (index in seq_along(output_ids)) {
           source_position <- source_positions[[index]]
-          source_id <- source_ids[[source_position]]
+          source_id <- if (source_position == 0L) "" else source_ids[[source_position]]
           if (!identical(output_ids[[index]], source_id)) {
             if (index %in% categorical_positions) next
+            if (index %in% append_positions) next
             prior_indices <- seq_len(index - 1L)
             if (
               length(prior_indices) == 0L ||
@@ -3537,9 +3600,18 @@ openwrangler_r_frame_contract <- local({
         }
       }
       for (index in seq_along(output_schema)) {
-        source_column <- source_schema[[source_positions[[index]]]]
+        source_position <- source_positions[[index]]
+        source_column <- if (source_position == 0L) NULL else source_schema[[source_position]]
         output_column <- output_schema[[index]]
-        if (index %in% categorical_positions) {
+        if (index %in% append_positions) {
+          if (!is.null(source_column)) {
+            if (!identical(output_ids[[index]], mapped_source_ids[[index]])) {
+              abort("internal-error", "a derived R frame replaced a retained source identity")
+            }
+          } else if (!nzchar(output_ids[[index]])) {
+            abort("internal-error", "a derived R frame appended an unidentified output")
+          }
+        } else if (index %in% categorical_positions) {
           output_values <- snapshot[[index]]
           if (
             !identical(output_column$semantics$kind, "integer") ||
@@ -3808,6 +3880,8 @@ openwrangler_r_frame_contract <- local({
           TRUE
         } else if (index %in% datetime_format_positions) {
           isTRUE(source_nullable[[index]]) || column_has_missing(snapshot[[index]], output_column$semantics)
+        } else if (index %in% append_positions) {
+          column_has_missing(snapshot[[index]], output_column$semantics)
         } else {
           source_nullable[[index]]
         }
@@ -6408,6 +6482,213 @@ openwrangler_r_frame_contract <- local({
     lookup_columns_append(structural_snapshot(value, inspected$flavor, library), columns, new_names, library)
   }
 
+  # Append rows from another dataframe or lookup-style file with exact names and strict widening. This function is
+  # self-contained so generated R code embeds the same implementation.
+  append_rows_frame <- function(left, right, library = "base") {
+    if (!is.data.frame(left) || !is.data.frame(right)) {
+      stop("Append rows requires two dataframes.", call. = FALSE)
+    }
+    if (inherits(left, "indexed_frame")) left <- collapse::unindex(left)
+    if (inherits(right, "indexed_frame")) right <- collapse::unindex(right)
+    append_kind <- function(column) {
+      if (is.matrix(column) || is.array(column)) return("unknown")
+      if (inherits(column, "clock_time_point") || inherits(column, "POSIXct")) return("datetime")
+      if (inherits(column, "integer64")) return("integer")
+      if (inherits(column, "Date")) return("date")
+      if (inherits(column, "difftime")) return("duration")
+      if (is.factor(column) || is.character(column)) return("string")
+      if (is.list(column)) {
+        for (index in seq_along(column)) {
+          value <- column[[index]]
+          if (is.null(value)) next
+          if (is.list(value) && !is.null(names(value))) return("struct")
+          return("list")
+        }
+        return("list")
+      }
+      if (is.logical(column)) return("boolean")
+      if (is.integer(column)) return("integer")
+      if (is.double(column)) return("float")
+      "unknown"
+    }
+    append_label <- function(kind) {
+      if (identical(kind, "string")) "text" else if (identical(kind, "boolean")) "Boolean" else kind
+    }
+    fold_name <- function(name) chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", name)
+    left_names <- names(left)
+    right_names <- names(right)
+    if (is.null(left_names)) left_names <- rep("", length(left))
+    if (is.null(right_names)) right_names <- rep("", length(right))
+    for (name in right_names) {
+      if (startsWith(fold_name(name), "__open_wrangler_internal_row_id_")) {
+        stop("Column names beginning with Open Wrangler's private row-identity prefix are reserved.", call. = FALSE)
+      }
+    }
+    check_duplicates <- function(values, label) {
+      seen <- character()
+      for (value in values) {
+        if (value %in% seen) {
+          stop(sprintf("Can't append rows because the %s has more than one column named '%s'.", label, value),
+            call. = FALSE)
+        }
+        seen <- c(seen, value)
+      }
+    }
+    check_duplicates(left_names, "current data")
+    check_duplicates(right_names, "appended data")
+    left_types <- vapply(seq_along(left_names), function(index) append_kind(left[[index]]), character(1L))
+    names(left_types) <- left_names
+    right_types <- vapply(seq_along(right_names), function(index) append_kind(right[[index]]), character(1L))
+    names(right_types) <- right_names
+    supported <- c("string", "integer", "float", "boolean", "date", "datetime", "duration", "list", "struct")
+    ordered <- c(left_names, right_names[!right_names %in% left_names])
+    right_rows <- as.integer(nrow(right))
+    plan <- vector("list", length(ordered))
+    for (index in seq_along(ordered)) {
+      name <- ordered[[index]]
+      left_kind <- if (name %in% left_names) left_types[[name]] else NULL
+      right_kind <- if (name %in% right_names) right_types[[name]] else NULL
+      if (!is.null(left_kind) && !is.null(right_kind)) {
+        if (right_rows == 0L) {
+          common <- left_kind
+        } else if (left_kind %in% supported && identical(left_kind, right_kind)) {
+          common <- left_kind
+        } else if (!identical(left_kind, right_kind) && left_kind %in% c("integer", "float") &&
+            right_kind %in% c("integer", "float")) {
+          common <- "float"
+        } else {
+          stop(sprintf(
+            "Can't append column '%s': incompatible types %s (current data) and %s (appended data). Convert one side to a compatible type first.",
+            name, append_label(left_kind), append_label(right_kind)
+          ), call. = FALSE)
+        }
+      } else {
+        common <- if (!is.null(left_kind)) left_kind else right_kind
+        if (!common %in% supported) {
+          stop(sprintf("Can't append column '%s': unsupported column type %s.", name, append_label(common)),
+            call. = FALSE)
+        }
+      }
+      plan[[index]] <- list(name = name, kind = common, left = left_kind, right = right_kind)
+    }
+    missing_like <- function(column, count) {
+      if (count == 0L) return(column[integer()])
+      column[rep(NA_integer_, count)]
+    }
+    as_int64 <- function(column) if (inherits(column, "integer64")) column else bit64::as.integer64(column)
+    as_posix_utc <- function(column) {
+      if (inherits(column, "POSIXct")) return(column)
+      converted <- tryCatch(clock::as_date_time(column, zone = "UTC"), error = function(error) NULL)
+      if (is.null(converted)) stop("Can't convert clock timestamps to POSIXct for append.", call. = FALSE)
+      converted
+    }
+    concat_values <- function(left_column, right_column, kind) {
+      if (identical(kind, "string")) {
+        if (is.factor(left_column) && is.factor(right_column)) {
+          levels_out <- c(levels(left_column), setdiff(levels(right_column), levels(left_column)))
+          return(factor(
+            c(as.character(left_column), as.character(right_column)),
+            levels = levels_out,
+            ordered = is.ordered(left_column) && is.ordered(right_column)
+          ))
+        }
+        return(c(as.character(left_column), as.character(right_column)))
+      }
+      if (identical(kind, "integer")) {
+        if (inherits(left_column, "integer64") || inherits(right_column, "integer64")) {
+          left_values <- as_int64(left_column)
+          right_values <- as_int64(right_column)
+          return(structure(c(unclass(left_values), unclass(right_values)), class = "integer64"))
+        }
+        return(as.integer(c(left_column, right_column)))
+      }
+      if (identical(kind, "float")) {
+        return(as.double(c(suppressWarnings(as.double(left_column)), suppressWarnings(as.double(right_column)))))
+      }
+      if (identical(kind, "boolean")) return(as.logical(c(left_column, right_column)))
+      if (identical(kind, "date")) {
+        return(structure(c(as.double(left_column), as.double(right_column)), class = "Date"))
+      }
+      if (identical(kind, "datetime")) {
+        if (inherits(left_column, "clock_time_point") && inherits(right_column, "clock_time_point")) {
+          return(vctrs::vec_c(left_column, right_column))
+        }
+        left_posix <- as_posix_utc(left_column)
+        right_posix <- as_posix_utc(right_column)
+        result <- structure(c(as.double(left_posix), as.double(right_posix)), class = c("POSIXct", "POSIXt"))
+        zone <- if (inherits(left_column, "POSIXct")) {
+          attr(left_column, "tzone", exact = TRUE)
+        } else {
+          attr(left_posix, "tzone", exact = TRUE)
+        }
+        if (!is.null(zone)) attr(result, "tzone") <- zone
+        return(result)
+      }
+      if (identical(kind, "duration")) {
+        units_out <- attr(left_column, "units", exact = TRUE)
+        if (is.null(units_out)) units_out <- "secs"
+        return(as.difftime(
+          c(as.double(left_column, units = units_out), as.double(right_column, units = units_out)),
+          units = units_out
+        ))
+      }
+      if (kind %in% c("list", "struct")) {
+        result <- c(unclass(left_column), unclass(right_column))
+        classes <- class(left_column)
+        if (!identical(classes, "list") && !is.null(classes)) class(result) <- classes
+        return(result)
+      }
+      stop(sprintf("Can't append column values of unsupported type %s.", append_label(kind)), call. = FALSE)
+    }
+    if (right_rows == 0L && identical(ordered, left_names)) return(left)
+    output <- lapply(plan, function(entry) {
+      name <- entry$name
+      kind <- entry$kind
+      if (right_rows == 0L) {
+        if (!is.null(entry$left)) return(left[[name]])
+        return(missing_like(right[[name]], nrow(left)))
+      }
+      if (!is.null(entry$left) && !is.null(entry$right)) {
+        return(concat_values(left[[name]], right[[name]], kind))
+      }
+      if (!is.null(entry$left)) {
+        left_column <- left[[name]]
+        return(concat_values(left_column, missing_like(left_column, right_rows), kind))
+      }
+      right_column <- right[[name]]
+      return(concat_values(missing_like(right_column, nrow(left)), right_column, kind))
+    })
+    names(output) <- ordered
+    total <- as.integer(nrow(left)) + right_rows
+    row_names <- if (right_rows == 0L) attr(left, "row.names", exact = TRUE) else .set_row_names(total)
+    if (inherits(left, "data.table")) {
+      if (!requireNamespace("data.table", quietly = TRUE)) {
+        stop("data.table is required to append rows to a data.table.", call. = FALSE)
+      }
+      data.table::setDT(output)
+      data.table::setnames(output, ordered)
+      data.table::setattr(output, "row.names", row_names)
+      return(output)
+    }
+    classes <- class(left)
+    if (!identical(classes, "data.frame") && !inherits(left, "tbl_df")) classes <- "data.frame"
+    structure(output, names = ordered, row.names = row_names, class = classes)
+  }
+
+  append_rows_at <- function(value, right, library = "base") {
+    if (!is.data.frame(right)) {
+      abort("invalid-view-query", "Append rows requires a dataframe variable to append.")
+    }
+    normalized_right <- tryCatch(
+      normalize_supported_frame(right),
+      openwrangler_r_frame_error = function(error) abort("invalid-view-query", conditionMessage(error))
+    )
+    tryCatch(append_rows_frame(value, normalized_right, library), error = function(error) {
+      if (inherits(error, "openwrangler_r_frame_error")) stop(error)
+      abort("invalid-view-query", conditionMessage(error))
+    })
+  }
+
   materialize_page <- function(
     capture,
     row_offset = 0L,
@@ -6742,6 +7023,8 @@ openwrangler_r_frame_contract <- local({
     find_cells = find_cells,
     replace_matches_at = replace_matches_at,
     lookup_columns_at = lookup_columns_at,
+    append_rows_at = append_rows_at,
+    append_helpers = list(append_rows = append_rows_frame),
     lookup_columns_helpers = list(
       abort = abort,
       replace_matches_quote = replace_matches_quote,

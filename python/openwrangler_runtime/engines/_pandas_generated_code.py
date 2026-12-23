@@ -103,6 +103,7 @@ _PANDAS_SUPPORTED_OPERATIONS = frozenset(
         "byExample",
         "sliceRows",
         "combineColumns",
+        "appendFile",
         "customCode",
     }
 )
@@ -513,6 +514,8 @@ _LIVE_RENAMES: dict[str, str] = {
     "_pandas_read_lookup": "read_lookup",
     "_open_wrangler_lookup_columns": "lookup_columns",
     "_open_wrangler_read_lookup": "read_lookup",
+    "_open_wrangler_append_rows": "append_rows",
+    "_open_wrangler_live_dataframe": "live_dataframe",
     "_pandas_replace_matches": "replace_matches",
     "_open_wrangler_replace_matches": "replace_matches",
     "_open_wrangler_replace_pattern": "replace_pattern",
@@ -812,6 +815,36 @@ def _compile_pandas_step(
 
     if kind == "lookupColumns":
         return _compile_lookup_columns(script, params, positional=positional)
+
+    if kind == "appendFile":
+        from . import _append_generated_helpers as live_helpers
+        from . import _pandas_append_helpers as append_helpers
+
+        _add_live_helper(
+            script,
+            append_helpers,
+            "_open_wrangler_append_rows",
+            "append_rows",
+            "Append rows with exact column names and strict type widening.",
+        )
+        if "file" in params:
+            file_info = params["file"]
+            _add_compact_read_lookup_helper(script, str(file_info["format"]))
+            return [
+                f"right = read_lookup({file_info['path']!r})",
+                "df = append_rows(df, right)",
+            ]
+        _add_live_helper(
+            script,
+            live_helpers,
+            "_open_wrangler_live_dataframe",
+            "live_dataframe",
+            "Resolve one live notebook dataframe variable by name.",
+        )
+        return [
+            f"right = live_dataframe({str(params['variable'])!r})",
+            "df = append_rows(df, right)",
+        ]
 
     if kind == "replaceMatches":
         return _compile_replace_matches(script, params, positional=positional)

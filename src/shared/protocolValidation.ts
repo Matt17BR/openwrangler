@@ -1466,9 +1466,25 @@ export function isTransformStep(value: unknown): value is TransformStep {
         isOneOf(params.nullHandling, ["skipNulls", "propagateNull", "emptyString"]) &&
         isNonEmptyString(params.newColumn)
       );
+    case "appendFile": {
+      const hasFile = Object.prototype.hasOwnProperty.call(params, "file");
+      const hasVariable = Object.prototype.hasOwnProperty.call(params, "variable");
+      if (hasFile === hasVariable) return false;
+      return hasFile ? isLookupFile(params.file) : isAppendVariableName(params.variable);
+    }
     default:
       return false;
   }
+}
+
+function isAppendVariableName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    !value.includes("\0") &&
+    !/[\r\n]/u.test(value) &&
+    hasAtMostStrictUtf8Bytes(value, 1024)
+  );
 }
 
 export function isLookupFile(value: unknown): value is LookupFile {

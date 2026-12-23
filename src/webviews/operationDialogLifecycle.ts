@@ -5,6 +5,7 @@ export interface OperationDialogPayload {
   kind?: OperationKind;
   editingStep?: TransformStep;
   editingStepInputSchema?: readonly ColumnSchema[];
+  initialParams?: Record<string, unknown>;
 }
 
 export interface OperationDialogLifecycleOptions {

@@ -1878,6 +1878,12 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
             newColumn="text_group",
         ),
     ]
+    append_plan = [
+        bound_step(
+            "appendFile",
+            file={"path": str(lookup), "format": "csv"},
+        )
+    ]
     plans = [
         extraction_plan,
         row_plan,
@@ -1890,8 +1896,9 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
         custom_plan,
         lookup_plan,
         slice_combine_plan,
+        append_plan,
     ]
-    fresh_row_ids = {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList"}
+    fresh_row_ids = {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList", "appendFile"}
     covered = {operation["kind"] for plan in plans for operation in plan}
     assert covered == {item["kind"] for item in operation_catalog() if item["kind"] != "explodeList"}
     for plan in plans:

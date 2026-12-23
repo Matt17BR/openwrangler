@@ -473,6 +473,15 @@ const validCases: ParamsCases = {
       newColumn: "location"
     }
   },
+  appendFile: {
+    kind: "appendFile",
+    fields: [
+      ["appendSource", "file"],
+      ["appendFilePath", "/data/extra rows.parquet"],
+      ["appendFileFormat", "parquet"]
+    ],
+    expected: { file: { path: "/data/extra rows.parquet", format: "parquet" } }
+  },
   customCode: {
     kind: "customCode",
     fields: [["code", "result = df"]],
@@ -1281,6 +1290,61 @@ describe("buildParams", () => {
         ["stratifyColumn", "c:stale"]
       ])
     ).toThrow("no longer available");
+  });
+
+  it("builds append file and live variable sources and rejects missing or invalid selections", () => {
+    expect(
+      buildParams(
+        "appendFile",
+        form([
+          ["appendSource", "variable"],
+          ["appendVariable", "other_df"]
+        ]),
+        emptyFilterModel,
+        schema
+      )
+    ).toEqual({ variable: "other_df" });
+    expect(
+      buildParams(
+        "appendFile",
+        form([
+          ["appendSource", "file"],
+          ["appendFilePath", "/data/extra.jsonl"],
+          ["appendFileFormat", "jsonl"]
+        ]),
+        emptyFilterModel,
+        schema
+      )
+    ).toEqual({ file: { path: "/data/extra.jsonl", format: "jsonl" } });
+    expect(() => buildParams("appendFile", form([["appendSource", "file"]]), emptyFilterModel, schema)).toThrow(
+      "Choose a file to append first."
+    );
+    expect(() =>
+      buildParams(
+        "appendFile",
+        form([
+          ["appendSource", "file"],
+          ["appendFilePath", "/data/extra.txt"],
+          ["appendFileFormat", "csv"]
+        ]),
+        emptyFilterModel,
+        schema
+      )
+    ).toThrow("matching extension");
+    expect(() => buildParams("appendFile", form([["appendSource", "variable"]]), emptyFilterModel, schema)).toThrow(
+      "Enter the name of a live dataframe"
+    );
+    expect(() =>
+      buildParams(
+        "appendFile",
+        form([
+          ["appendSource", "variable"],
+          ["appendVariable", "bad\nname"]
+        ]),
+        emptyFilterModel,
+        schema
+      )
+    ).toThrow("single-line");
   });
 
   it("builds combine columns and rejects counts, duplicates, non-text columns and missing names", () => {

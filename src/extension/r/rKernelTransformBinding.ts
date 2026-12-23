@@ -571,6 +571,10 @@ export function rTransformStep(
     }
     return deepFreeze(structuredClone(step)) as RKernelTransformStep;
   }
+  if (step.kind === "appendFile") {
+    if (!isTransformStep(step)) throw new TypeError("Append rows parameters are malformed.");
+    return deepFreeze(structuredClone(step)) as RKernelTransformStep;
+  }
   if (step.kind === "markDuplicates") {
     const columns = resolveRowReductionColumns(step.params.columns, inputSchema, "Mark duplicates", false);
     if (!columns?.[0]) throw new TypeError("Mark duplicates requires a non-empty R column selection.");

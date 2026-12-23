@@ -3464,6 +3464,28 @@ openwrangler_r_kernel_agent <- local({
         }, character(1L))
       ))
     }
+    if (identical(kind, "appendFile")) {
+      params <- exact_record(
+        step$params,
+        character(),
+        "request.payload.step.params",
+        optional_fields = c("file", "variable")
+      )
+      has_file <- "file" %in% names(params)
+      has_variable <- "variable" %in% names(params)
+      if (identical(has_file, has_variable)) {
+        abort("invalid_request", "request.payload.step.params requires exactly one of file or variable")
+      }
+      if (has_file) {
+        return(list(
+          id = step_id,
+          kind = kind,
+          params = list(file = decode_lookup_file(params$file, "request.payload.step.params.file"))
+        ))
+      }
+      variable <- validate_pivot_longer_output_name(params$variable, "request.payload.step.params.variable")
+      return(list(id = step_id, kind = kind, params = list(variable = variable)))
+    }
     if (identical(kind, "markDuplicates")) {
       params <- exact_record(step$params, c("columns", "newColumn"), "request.payload.step.params")
       if (!is.list(params$columns) || is.object(params$columns) || !is.null(names(params$columns)) ||
@@ -4668,6 +4690,31 @@ openwrangler_r_kernel_agent <- local({
     identical(type, "boolean") && isTRUE(whole_cell) && !isTRUE(match_case)
   }
 
+  bind_append_file_step <- function(capture, step, file_source) {
+    schema <- unclass(capture$descriptor$schema)
+    attributes(schema) <- NULL
+    left_names <- vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    if (anyDuplicated(left_names)) {
+      duplicate <- left_names[[which(duplicated(left_names))[[1L]]]]
+      abort(
+        "invalid_request",
+        sprintf("Can't append rows because the current data has more than one column named '%s'.", duplicate),
+        TRUE
+      )
+    }
+    if ("file" %in% names(step$params)) {
+      return(list(id = step$id, kind = step$kind, params = step$params, file = step$params$file))
+    }
+    if (!is.null(file_source)) {
+      abort(
+        "invalid_request",
+        "Appending another live dataframe requires a session opened from a notebook dataframe. Append a file instead, or open the live dataframe first.",
+        TRUE
+      )
+    }
+    list(id = step$id, kind = step$kind, params = step$params, variable = step$params$variable)
+  }
+
   bind_lookup_columns_step <- function(frame_contract, capture, step) {
     schema <- capture$descriptor$schema
     schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
@@ -5711,9 +5758,68 @@ openwrangler_r_kernel_agent <- local({
     )
   }
 
-  apply_step <- function(frame_contract, capture, step, source_environment, variable_name, library) {
+  apply_step <- function(frame_contract, capture, step, source_environment, variable_name, library, file_source = NULL) {
     capture_result <- function(...) frame_contract$capture_frame(..., owned = TRUE)
     source <- get("snapshot", envir = capture, inherits = FALSE)
+    if (identical(step$kind, "appendFile")) {
+      bound <- bind_append_file_step(capture, step, file_source)
+      if ("file" %in% names(bound)) {
+        right <- read_lookup_file(bound$file, frame_contract)
+        if (bound$file$format %in% c("csv", "tsv") && nrow(right) == 0L) {
+          for (index in seq_along(right)) if (is.logical(right[[index]])) right[[index]] <- character(0)
+        }
+      } else {
+        name <- bound$variable
+        if (!exists(name, envir = source_environment, inherits = FALSE) || bindingIsActive(name, source_environment)) {
+          abort(
+            "invalid_request",
+            sprintf(
+              "Live dataframe '%s' is not available in the selected R kernel. Run the cell that defines it, then try again.",
+              name
+            ),
+            TRUE
+          )
+        }
+        right <- get(name, envir = source_environment, inherits = FALSE)
+        if (!is.data.frame(right)) {
+          abort("invalid_request", sprintf("Appending another live dataframe requires '%s' to be a dataframe.", name), TRUE)
+        }
+      }
+      result <- frame_contract$append_rows_at(source, right, library = library)
+      schema <- unclass(capture$descriptor$schema)
+      attributes(schema) <- NULL
+      left_names <- vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+      left_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+      output_names <- names(result)
+      source_positions <- integer(length(output_names))
+      output_ids <- character(length(output_names))
+      new_names <- character()
+      created <- 0L
+      for (index in seq_along(output_names)) {
+        matched <- match(output_names[[index]], left_names)
+        if (!is.na(matched)) {
+          source_positions[[index]] <- as.integer(matched)
+          output_ids[[index]] <- left_ids[[matched]]
+        } else {
+          source_positions[[index]] <- 0L
+          output_ids[[index]] <- paste0("c:step:", step$id, ":", created)
+          created <- created + 1L
+          new_names <- c(new_names, output_names[[index]])
+        }
+      }
+      bound$newNames <- new_names
+      return(list(
+        capture = capture_result(
+          result,
+          nullability_source = capture,
+          source_positions = source_positions,
+          output_ids = output_ids,
+          append_positions = seq_along(output_names),
+          append_row_count = as.double(nrow(right))
+        ),
+        bound = bound
+      ))
+    }
     if (identical(step$kind, "customCode")) {
       return(evaluate_custom_code(frame_contract, capture, step, source_environment, variable_name))
     }
@@ -6504,7 +6610,15 @@ openwrangler_r_kernel_agent <- local({
     abort("unsupported_operation", sprintf("The native R runtime does not support %s", step$kind))
   }
 
-  replay_plan <- function(frame_contract, original, plan, source_environment, variable_name, library) {
+  replay_plan <- function(
+    frame_contract,
+    original,
+    plan,
+    source_environment,
+    variable_name,
+    library,
+    file_source = NULL
+  ) {
     capture <- original
     bound_plan <- vector("list", length(plan))
     if (length(plan) != 0L) {
@@ -6515,7 +6629,8 @@ openwrangler_r_kernel_agent <- local({
           plan[[index]],
           source_environment,
           variable_name,
-          library
+          library,
+          file_source
         )
         capture <- applied$capture
         bound_plan[[index]] <- applied$bound
@@ -6700,6 +6815,8 @@ openwrangler_r_kernel_agent <- local({
       bound$generatedNames
     } else if (bound$kind %in% c("splitTextColumns", "extractStructFields", "lookupColumns")) {
       bound$newNames
+    } else if (identical(bound$kind, "appendFile")) {
+      bound$newNames
     } else if (
       bound$kind %in% c(
         "cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "combineColumns", "formula",
@@ -6788,7 +6905,7 @@ openwrangler_r_kernel_agent <- local({
           after_page$page$totalRows == after_rows &&
           length(after_page$page$rows) == after_rows
       truncated <- !(before_complete && after_complete)
-    } else if (bound$kind %in% c("sortRows", "filterRows", "dropMissingRows", "dropDuplicates", "sliceRows")) {
+    } else if (bound$kind %in% c("sortRows", "filterRows", "dropMissingRows", "dropDuplicates", "sliceRows", "appendFile")) {
       if (is.null(frame_contract) || is.null(before) || is.null(after) || is.null(page)) {
         abort("runtime_error", "The R row transform diff is missing its bounded page context")
       }
@@ -7764,7 +7881,8 @@ openwrangler_r_kernel_agent <- local({
             retained_plan,
             source_environment,
             session$variableName,
-            session$library
+            session$library,
+            session$fileSource
           )
           base <- replayed$capture
           retained_bound_plan <- replayed$boundPlan
@@ -7774,7 +7892,8 @@ openwrangler_r_kernel_agent <- local({
             session$plan[[replace_index]],
             source_environment,
             session$variableName,
-            session$library
+            session$library,
+            session$fileSource
           )
           diff_before <- original_selected$capture
         }
@@ -7808,7 +7927,8 @@ openwrangler_r_kernel_agent <- local({
           step,
           source_environment,
           session$variableName,
-          session$library
+          session$library,
+          session$fileSource
         )
         candidate <- session
         candidate$draft <- applied$capture
@@ -7932,7 +8052,8 @@ openwrangler_r_kernel_agent <- local({
               utils::head(prefix, step_index - 1L),
               source_environment,
               session$variableName,
-              session$library
+              session$library,
+              session$fileSource
             )$capture
             output <- apply_step(
               frame_contract,
@@ -7940,7 +8061,8 @@ openwrangler_r_kernel_agent <- local({
               prefix[[step_index]],
               source_environment,
               session$variableName,
-              session$library
+              session$library,
+              session$fileSource
             )$capture
             boundary <- list(revision = session$revision, stepId = step_id, input = input, output = output)
           }
@@ -7952,7 +8074,8 @@ openwrangler_r_kernel_agent <- local({
             utils::head(prefix, step_index - if (identical(side, "input")) 1L else 0L),
             source_environment,
             session$variableName,
-            session$library
+            session$library,
+            session$fileSource
           )$capture
           boundary <- NULL
         }
@@ -8069,7 +8192,8 @@ openwrangler_r_kernel_agent <- local({
           retained_plan,
           source_environment,
           session$variableName,
-          session$library
+          session$library,
+          session$fileSource
         )
         candidate <- session
         candidate$plan <- retained_plan

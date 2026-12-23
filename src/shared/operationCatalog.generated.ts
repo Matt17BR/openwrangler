@@ -1087,6 +1087,23 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
       }),
       Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 })
     ])
+  }),
+  Object.freeze({
+    kind: "appendFile",
+    title: "Append rows",
+    description:
+      "Stack rows from a CSV, TSV, Parquet, or JSON Lines file, or another live dataframe, matching exact column names and widening compatible types.",
+    group: "Rows / order",
+    icon: "layers",
+    required: Object.freeze([]),
+    optional: Object.freeze(["file", "variable"]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "file", required: false, kind: "object" }),
+      Object.freeze({ name: "variable", required: false, kind: "string", minLength: 1, maxLength: 1024 })
+    ])
   })
 ]);
 

@@ -2765,24 +2765,8 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     )
   }
 
-  r_add_compact_lookup_helpers <- function(script, file_format, library = "base") {
-    append_lines <- if (identical(library, "base")) {
-      c(
-        "  frame_attrs <- attributes(df)",
-        "  frame_attrs[[\"row.names\"]] <- .row_names_info(df, 0L)",
-        "  frame_attrs[[\"names\"]] <- c(names(df), new_names)",
-        "  vals <- unclass(df)",
-        "  vals[length(vals) + seq_along(lookup_outputs)] <- out_cols",
-        "  attributes(vals) <- frame_attrs",
-        "  vals"
-      )
-    } else {
-      c(
-        "  vals <- unclass(df)",
-        "  vals[length(vals) + seq_along(lookup_outputs)] <- out_cols",
-        "  structure(vals, names = c(names(df), new_names), row.names = .row_names_info(df, 0L), class = class(df))"
-      )
-    }
+  r_add_read_lookup_helper <- function(script, file_format) {
+    if (!is.null(script$helpers[["read_lookup"]])) return(invisible(NULL))
     delimited_reader <- function(separator) {
       c(
         "read_lookup <- function(path) {",
@@ -2820,6 +2804,28 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       )
     )
     script$add_helper("read_lookup", "Read a lookup table from disk.", reader_lines)
+    invisible(NULL)
+  }
+
+  r_add_compact_lookup_helpers <- function(script, file_format, library = "base") {
+    append_lines <- if (identical(library, "base")) {
+      c(
+        "  frame_attrs <- attributes(df)",
+        "  frame_attrs[[\"row.names\"]] <- .row_names_info(df, 0L)",
+        "  frame_attrs[[\"names\"]] <- c(names(df), new_names)",
+        "  vals <- unclass(df)",
+        "  vals[length(vals) + seq_along(lookup_outputs)] <- out_cols",
+        "  attributes(vals) <- frame_attrs",
+        "  vals"
+      )
+    } else {
+      c(
+        "  vals <- unclass(df)",
+        "  vals[length(vals) + seq_along(lookup_outputs)] <- out_cols",
+        "  structure(vals, names = c(names(df), new_names), row.names = .row_names_info(df, 0L), class = class(df))"
+      )
+    }
+    r_add_read_lookup_helper(script, file_format)
     script$add_helper(
       "lookup_columns",
       "Append columns matched by exact unique lookup keys while preserving row order.",
@@ -2857,6 +2863,39 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "}"
       )
     )
+  }
+
+  r_add_append_rows_helper <- function(script, frame_contract) {
+    if (!is.null(script$helpers[["append_rows"]])) return(invisible(NULL))
+    fn <- frame_contract$append_helpers$append_rows
+    body <- deparse(fn, width.cutoff = 500L)
+    body[[1L]] <- paste0("append_rows <- ", body[[1L]])
+    lines <- character()
+    for (line in body) {
+      if (grepl("^[[:space:]]+[a-z][a-z0-9_]* <- function\\(", line, perl = TRUE)) {
+        indent <- sub("^([[:space:]]+).*$", "\\1", line, perl = TRUE)
+        name <- sub("^[[:space:]]+([a-z][a-z0-9_]*) <- function.*$", "\\1", line, perl = TRUE)
+        lines <- c(lines, paste0(indent, "# ", name, " helper for Append rows."))
+      }
+      lines <- c(lines, line)
+    }
+    lines <- r_sanitize_identifier_lines(lines)
+    script$add_helper("append_rows", "Append rows from a dataframe or lookup file after df.", lines)
+    invisible(NULL)
+  }
+
+  r_add_live_dataframe_helper <- function(script) {
+    script$add_helper(
+      "live_dataframe",
+      "Resolve one live notebook dataframe variable by name.",
+      c(
+        "live_dataframe <- function(name) {",
+        "  if (!exists(name, envir = caller_env, inherits = FALSE) || bindingIsActive(name, caller_env)) stop(sprintf(\"Live dataframe '%s' is not available. Run the cell that defines it, then try again.\", name), call. = FALSE)",
+        "  get(name, envir = caller_env, inherits = FALSE)",
+        "}"
+      )
+    )
+    invisible(NULL)
   }
 
   r_add_compact_cast_helper <- function(script, targets) {
@@ -3686,7 +3725,16 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
 
     positional <- r_plan_uses_positional(source_schema, bound_plan)
     clock_positions <- which(vapply(source_schema, function(column) identical(column$semantics$kind, "clock_datetime"), logical(1L)))
-    lookup_formats <- unique(unlist(lapply(bound_plan, function(step) if (identical(step$kind, "lookupColumns")) step$file$format), use.names = FALSE))
+    lookup_formats <- unique(unlist(lapply(bound_plan, function(step) {
+      if (identical(step$kind, "lookupColumns")) return(step$file$format)
+      if (identical(step$kind, "appendFile") && !is.null(step$file)) return(step$file$format)
+      NULL
+    }), use.names = FALSE))
+    if (standalone && any(vapply(bound_plan, function(step) {
+      identical(step$kind, "appendFile") && is.null(step$file)
+    }, logical(1L)))) {
+      abort("invalid_request", "Runnable scripts cannot append a live notebook variable. Append a file instead.", TRUE)
+    }
     needs_clock <- length(clock_positions) > 0L || (!is.null(file_source) && identical(file_source$format, "parquet")) ||
       "parquet" %in% lookup_formats
     cast_steps <- Filter(function(s) identical(s$kind, "castColumn"), bound_plan)
@@ -4527,6 +4575,26 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
               r_character_vector(step$lookupOutputs),
               r_character_vector(step$newNames)),
             sprintf("df <- lookup_helpers$append(df, lookup_cols, %s, %s)", r_character_vector(step$newNames), r_string(library))
+          )
+        }
+      } else if (identical(kind, "appendFile")) {
+        r_add_append_rows_helper(script, frame_contract)
+        if (!is.null(step$file)) {
+          r_add_read_lookup_helper(script, step$file$format)
+          step_lines <- c(
+            sprintf("right <- read_lookup(%s)", r_string(step$file$path)),
+            if (step$file$format %in% c("csv", "tsv")) {
+              "if (nrow(right) == 0L) for (i in seq_along(right)) if (is.logical(right[[i]])) right[[i]] <- character(0)"
+            } else {
+              character()
+            },
+            sprintf("df <- append_rows(df, right, %s)", r_string(library))
+          )
+        } else {
+          r_add_live_dataframe_helper(script)
+          step_lines <- c(
+            sprintf("right <- live_dataframe(%s)", r_string(step$variable)),
+            sprintf("df <- append_rows(df, right, %s)", r_string(library))
           )
         }
       } else if (identical(kind, "byExample")) {

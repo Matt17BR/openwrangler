@@ -51,6 +51,22 @@ describe("R kernel transform binding", () => {
     }
   );
 
+  it("retains append rows with a lookup file or live dataframe variable", () => {
+    const fileStep = {
+      id: "append-file",
+      kind: "appendFile",
+      params: { file: { path: "/data/extra.parquet", format: "parquet" } }
+    } as const;
+    const variableStep = { id: "append-variable", kind: "appendFile", params: { variable: "other_df" } } as const;
+    expect(rTransformStep(fileStep, schema)).toEqual(fileStep);
+    expect(rTransformStep(variableStep, schema)).toEqual(variableStep);
+    expect(rTransformStep(fileStep, schema).params).not.toBe(fileStep.params);
+    expect(() =>
+      rTransformStep({ ...fileStep, params: { file: { path: "/data/extra.txt", format: "csv" } } }, schema)
+    ).toThrow("malformed");
+    expect(() => rTransformStep({ ...variableStep, params: { variable: "line\nbreak" } }, schema)).toThrow("malformed");
+  });
+
   it("binds and retains one exact conditional predicate and all typed arms", () => {
     const step: ConditionalColumnTransformStep = {
       id: "condition",

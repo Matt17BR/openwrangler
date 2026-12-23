@@ -884,3 +884,23 @@ tbody tr:hover td.diffAddedColumn {
 tbody tr:hover td.diffChangedCell {
   background: var(--vscode-diffEditor-insertedTextBackground, rgba(46, 160, 67, 0.34));
 }
+
+.dataGrid.fileDropActive {
+  position: relative;
+  outline: 2px dashed var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
+
+.fileDropOverlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--vscode-editor-background) 88%, transparent);
+  color: var(--vscode-foreground);
+  font-weight: 600;
+  pointer-events: none;
+}

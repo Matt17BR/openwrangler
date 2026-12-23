@@ -315,6 +315,7 @@ function savedOperationTypeError(
     case "dropColumns":
     case "renameColumn":
     case "cloneColumn":
+    case "appendFile":
     case "customCode":
       return undefined;
     default:

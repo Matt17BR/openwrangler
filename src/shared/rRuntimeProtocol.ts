@@ -1425,6 +1425,11 @@ function validateTransformStep(value: unknown): void {
         false
       );
       return;
+    case "appendFile":
+      if (value.params.variable !== undefined) {
+        boundedText(value.params.variable, "request.payload.step.params.variable", maximumVariableNameBytes, false);
+      }
+      return;
     case "castColumn":
       if (
         value.params.dtype !== "string" &&

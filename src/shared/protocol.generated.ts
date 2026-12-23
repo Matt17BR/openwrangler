@@ -105,7 +105,8 @@ export type TransformStep =
   | ByExampleTransformStep
   | CustomCodeTransformStep
   | SliceRowsTransformStep
-  | CombineColumnsTransformStep;
+  | CombineColumnsTransformStep
+  | AppendFileTransformStep;
 export type SortRowsTransformStep = TransformStepTemplate & {
   kind: "sortRows";
   params: SortRowsParams;
@@ -152,7 +153,8 @@ export type OperationKind =
   | "byExample"
   | "customCode"
   | "sliceRows"
-  | "combineColumns";
+  | "combineColumns"
+  | "appendFile";
 export type FilterRowsTransformStep = TransformStepTemplate & {
   kind: "filterRows";
   params: FilterRowsParams;
@@ -554,6 +556,11 @@ export type SliceRowsTransformStep = TransformStepTemplate & {
 export type CombineColumnsTransformStep = TransformStepTemplate & {
   kind: "combineColumns";
   params: CombineColumnsParams;
+  [k: string]: unknown;
+};
+export type AppendFileTransformStep = TransformStepTemplate & {
+  kind: "appendFile";
+  params: AppendFileParams;
   [k: string]: unknown;
 };
 /**
@@ -1712,6 +1719,29 @@ export interface CombineColumnsParams {
    */
   nullHandling: "skipNulls" | "propagateNull" | "emptyString";
   newColumn: string;
+}
+/**
+ * Provide exactly one of file or variable. Output columns follow left-side order then right-only column order, with typed missing values for absent columns and strict compatible-type widening for shared columns.
+ */
+export interface AppendFileParams {
+  file?: LookupFile1;
+  /**
+   * An exact column name of at most 1024 UTF-8 bytes, without NUL, CR or LF.
+   */
+  variable?: string;
+}
+/**
+ * A CSV, TSV, Parquet, or JSON Lines file to append after the current rows.
+ */
+export interface LookupFile1 {
+  /**
+   * The absolute path of the lookup file as the session's runtime sees it.
+   */
+  path: string;
+  /**
+   * Read as UTF-8 with a header row for CSV and TSV, using each engine's usual reader for the format.
+   */
+  format: "csv" | "tsv" | "parquet" | "jsonl";
 }
 export interface InspectStepRequest {
   kind: "inspectStep";

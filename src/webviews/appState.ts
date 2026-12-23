@@ -103,7 +103,9 @@ export interface QueuedStepSelection {
 }
 
 export type OperationIntent =
-  { action: "open"; operationKind?: OperationKind } | { action: "editLatest" } | { action: "editStep"; stepId: string };
+  | { action: "open"; operationKind?: OperationKind; initialParams?: Record<string, unknown> }
+  | { action: "editLatest" }
+  | { action: "editStep"; stepId: string };
 
 export type QueuedOperationIntent = OperationIntent & {
   sessionId: string;

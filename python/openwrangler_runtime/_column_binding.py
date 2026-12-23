@@ -640,6 +640,7 @@ def bind_step(
         "lookupColumns",
         "sliceRows",
         "combineColumns",
+        "appendFile",
     }:
         return bound
 
@@ -661,6 +662,14 @@ def _bind_step_body(
     params: dict[str, Any],
     context: _BindingContext,
 ) -> dict[str, Any]:
+    if kind == "appendFile":
+        if context.duplicate_names:
+            duplicate = sorted(context.duplicate_names)[0]
+            raise ColumnBindingError(
+                f"Can't append rows because the current data has more than one column named {duplicate!r}."
+            )
+        return bound
+
     if kind == "sortRows":
         rules = params.get("rules")
         if not isinstance(rules, list):

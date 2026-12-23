@@ -459,6 +459,16 @@ cli_send <- function(kind, payload) dispatch_with(cli_agent, kind, payload)
 cli_session_id <- "22222222-2222-4222-8222-000000000201"
 opened <- open_file_session(cli_send, cli_session_id, "base", page)
 columns <- schema_by_name(opened$page$schema)
+append_refused <- cli_send("previewStep", list(
+  sessionId = cli_session_id,
+  revision = 0L,
+  step = list(id = "append-live-variable", kind = "appendFile", params = list(variable = "frame")),
+  page = page
+))
+assert_identical(append_refused$kind, "error", "A file session accepted live-variable append")
+assert_identical(append_refused$code, "invalid_request", "Live-variable append on a file session changed its error code")
+assert_true(grepl("session opened from a notebook dataframe", append_refused$message, fixed = TRUE),
+  "Live-variable append on a file session did not explain the source requirement")
 cli_step <- list(
   id = "cli-sort",
   kind = "sortRows",

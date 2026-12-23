@@ -130,7 +130,7 @@ def test_predicate_filter_text_datetime_and_window_clauses_are_canonical() -> No
 
 def test_generated_operation_catalog_carries_shared_parameter_and_type_metadata() -> None:
     catalog = operation_catalog()
-    assert len(catalog) == len(OPERATION_DEFINITIONS) == 41
+    assert len(catalog) == len(OPERATION_DEFINITIONS) == 42
     formula = next(item for item in catalog if item["kind"] == "formula")
     assert formula["referenceFields"] == ["leftColumn", "rightColumn"]
     assert formula["columnTypes"] == list(OPERATION_COLUMN_TYPES["formula"])

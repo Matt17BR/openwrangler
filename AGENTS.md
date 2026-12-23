@@ -20,7 +20,7 @@ Set `OPEN_WRANGLER_PYTHON` to an absolute Python 3.10-3.14 executable (or prepar
 - `src/extension/`: VS Code host, commands, custom editors, notebook integration, sessions, runtime processes.
 - `src/shared/`: Versioned v5 protocol types (`protocol/openwrangler.v5.schema.json`), shared models and validation.
 - `src/webviews/`: React UI (zero Node APIs, strict CSP, VS Code theme tokens).
-- `python/openwrangler_runtime/`: Engine-native Python backends (`pandas`, `polars`, `duckdb`, viewing-only `pyspark`), profiling, codegen, export.
+- `python/openwrangler_runtime/`: Engine-native Python backends (`pandas`, `polars`, `duckdb`), profiling, codegen, export.
 - `r/openwrangler_runtime/`: Native R runtime (`base`, `dplyr`, `data.table`, `collapse`). Never routes through Python.
 
 Keep behavior in its owning layer. Change shared contracts explicitly and regenerate derived artifacts (`npm run generate:protocol`, `npm run generate:reference`) rather than hand-editing generated files.
@@ -28,7 +28,7 @@ Keep behavior in its owning layer. Change shared contracts explicitly and regene
 ## Hard Boundaries
 
 - **Independence:** Built independently. Never copy Microsoft Data Wrangler code or assets, and never inspect or retain Microsoft Data Wrangler package contents.
-- **Engine-native:** Polars must not convert through Pandas. DuckDB must not convert through Pandas, Polars, or Arrow. PySpark is viewing-only (no `toPandas()`, `toArrow()`, or unbounded `collect()`). R never routes through Python.
+- **Engine-native:** Polars must not convert through Pandas. DuckDB must not convert through Pandas, Polars, or Arrow. R never routes through Python.
 - **Source safety:** Viewing filters/sorts never mutate plans or sources. Open Wrangler never overwrites source files. Exports require explicit destinations and atomic replacement.
 - **Trust & validation:** Execution, package installation, custom code, and exports require Workspace Trust. Validate every process/webview boundary, reject stale correlated results, keep payloads bounded and strict-JSON-safe, and use `Map`/`Set` for user-derived keys.
 - **Live/generated parity:** Generated cleaning code and live execution must agree across every supporting engine, with readable scripts.
