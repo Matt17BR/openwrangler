@@ -142,8 +142,7 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
   private readonly output = vscode.window.createOutputChannel("Open Wrangler");
   private readonly spawnProcess = spawn;
 
-  public runtimeEnvironmentForTesting():
-    Readonly<Pick<PythonEnvironment, "executable" | "source" | "version">> | undefined {
+  public runtimeEnvironment(): Readonly<Pick<PythonEnvironment, "executable" | "source" | "version">> | undefined {
     for (const runtime of this.runtimeSlots.values()) {
       const environment = runtime.processSelection?.environment;
       if (runtime.process && environment) {

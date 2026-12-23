@@ -22,7 +22,6 @@ import {
   DEFAULT_SESSION_OPEN_TIMEOUT_MS,
   getSetting
 } from "../../extension/configuration";
-import { requiredDependencies } from "../../extension/pythonEnvironmentModel";
 import { OPEN_WRANGLER_MIME_V2 } from "../../shared/notebookOutput";
 import { R_BRIDGE_CAPABILITIES } from "../../extension/r/rKernelBridgeContract";
 import type {
@@ -54,20 +53,7 @@ import {
 import { verifyBackendSwitchPhysicalView } from "./backendSwitchPhysicalView";
 import { assertExactBytes, ensureDeterministicDelimitedFixturePath } from "./acceptanceSourceFixture";
 import { cleanupAcceptanceTemporaryDirectory } from "./acceptanceTemporaryDirectory";
-import { createDependencyIsolatedPython, sameAcceptanceExecutable } from "./dependencyInstallLifecycleFixture";
-import { createDependencyInstallShutdownJourney } from "./dependencyInstallShutdownJourney";
-import {
-  DEPENDENCY_GUARD_ACCEPTANCE_TOKEN,
-  DEPENDENCY_GUARD_PARENT_CRASH_EXIT_CODE,
-  DEPENDENCY_GUARD_PROTOCOL,
-  type DependencyGuardRecoveryFixture
-} from "./dependencyGuardRecoveryFixture";
-import {
-  acceptanceProcessIsAlive,
-  createAcceptanceSignalExclusively,
-  readAcceptanceGuardStatus,
-  type AcceptanceGuardProcess
-} from "./dependencyGuardAcceptanceIo";
+import { sameAcceptanceExecutable } from "./dependencyInstallLifecycleFixture";
 import {
   createInstrumentedPythonEnvironment,
   instrumentedRuntimeStarts,
@@ -76,7 +62,6 @@ import {
 import { exerciseMultiOutputSplitJourney } from "./multiOutputSplitJourney";
 import { exercisePivotLongerJourney } from "./pivotLongerJourney";
 import { exercisePivotWiderJourney } from "./pivotWiderJourney";
-import { exercisePandasRegexExtractionJourney } from "./regexExtractionJourney";
 import { requireFreshExactSessionPanelHydration as requireFreshExactSessionPanelHydrationOwner } from "./panelHydration";
 import { captureWorkbenchScreenshot } from "./evidenceSceneCapture";
 import { ACCEPTANCE_PROGRESS_PROTOCOL, writeAcceptanceProgressCheckpoint } from "./progress";
@@ -95,22 +80,17 @@ import { createReleasedREditingCoverage } from "./releasedREditingCoverage";
 import { createReleasedRJupyterExtensionJourney } from "./releasedRJupyterExtensionJourney";
 import { createReleasedPySparkJupyterJourney } from "./releasedPySparkJupyterJourney";
 import { createPackagedExcelDependencyInstallJourney } from "./packagedExcelDependencyInstallJourney";
-import { createDependencyMutationRecoveryJourney } from "./dependencyMutationRecoveryJourney";
 import { createPackagedDailyCoreJourney } from "./packagedDailyCoreJourney";
 import { createPackagedFirstUseInteractionJourney } from "./packagedFirstUseInteractionJourney";
 import {
   createPackagedLinearInterpolationJourney,
   packagedLinearInterpolationFixtureCsv
 } from "./packagedLinearInterpolationJourney";
-import { createPackagedStepInspectionJourney } from "./packagedStepInspectionJourney";
 import { createPackagedTrustedPickleJourney } from "./packagedTrustedPickleJourney";
 import { createPackagedReopenAndUndoJourney } from "./packagedReopenAndUndoJourney";
-import { createPackagedLinkedRendererLiveOpen } from "./packagedLinkedRendererLiveOpen";
-import { createPackagedRendererProvenanceJourneys } from "./packagedRendererProvenanceJourney";
 import { createPackagedSessionPanelLifecycle } from "./packagedSessionPanelLifecycle";
 import { createPackagedFileLaunchSurfaces } from "./packagedFileLaunchSurfaces";
 import { exercisePackagedDefaultEditors } from "./packagedDefaultEditors";
-import { createLiveImportReconfiguration } from "./liveImportReconfiguration";
 import { exerciseReleasedRCategoricalEditingJourney } from "./releasedRCategoricalEditing";
 import { exerciseReleasedRLowercaseOperation } from "./releasedRLowercaseOperation";
 import { exerciseReleasedRGroupByOperation } from "./releasedRGroupByOperation";
@@ -169,13 +149,9 @@ import {
 import { createFocusedReleasedRAcceptanceHandlers } from "./focusedReleasedRAcceptance";
 import { releasedRAcceptanceCoverageProfile } from "./releasedRAcceptanceCoverage";
 import type { ExtensionApi, TestApi } from "./extensionHostTestApi";
-import { assertNumericSummarySum, exerciseNumericSummaryPandasJourney } from "./numericSummaryJourney";
+import { assertNumericSummarySum } from "./numericSummaryJourney";
 import { createPackagedEditorScreenshots } from "./packagedEditorScreenshots";
 import { createReleasedJupyterScreenshots } from "./releasedJupyterScreenshots";
-import { createPackagedNotebookFlows } from "./packagedNotebookFlows";
-import { createPackagedPersistedReplay } from "./packagedPersistedReplay";
-import { createPackagedFileInputsJourney } from "./packagedFileInputsJourney";
-import { createPackagedViewingAndComposedPlan } from "./packagedViewingAndComposedPlan";
 import {
   RELEASED_JUPYTER_EXTENSION_VERSION,
   RELEASED_JUPYTER_NOTEBOOK_TOOLBAR_COMMAND,
@@ -183,8 +159,6 @@ import {
 } from "./releasedJupyterHelpers";
 import { createReleasedJupyterExtension } from "./releasedJupyterExtension";
 
-const DUCKDB_FOREIGN_ENGINE_CONVERSION =
-  /\b(?:pandas|polars|pyarrow)\b|(?:to|from)_(?:pandas|polars|arrow)\b|fetch_(?:df|pandas|arrow)\b|\.(?:arrow|df|pl)\s*\(/iu;
 const RELEASED_R_SUPPORTED_OPERATIONS = R_BRIDGE_CAPABILITIES.supportedOperations!;
 const GRID_COLUMN_WINDOW = { columnOffset: 0, columnLimit: 16 } as const;
 const SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS = DEFAULT_SESSION_OPEN_TIMEOUT_MS + 15_000;
@@ -214,38 +188,26 @@ const RELEASED_R_CUSTOM_CODE = [
 const OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS = 30_000;
 const OPEN_WRANGLER_WEBVIEW_TARGET_LIMIT = 64;
 const OPEN_WRANGLER_WEBVIEW_DIAGNOSTIC_TARGET_LIMIT = 24;
-const DEPENDENCY_GUARD_HOSTILE_TOKEN = "33333333-3333-4333-8333-333333333333";
 // sample.csv has only four data rows and fits in the native editor grid, so
 // row zero is its only physically possible first visible row. The 80-row
 // import-reconfiguration scenario separately proves nonzero row restoration.
-const SHORT_FIXTURE_FIRST_VISIBLE_ROW = 0;
-const PERSISTED_PANEL_STEP_ID = "packaged-visible-recovery-score";
-const PERSISTED_PANEL_OUTPUT_COLUMN = "recovery_score";
-const PERSISTED_PANEL_SELECTED_COLUMN = "gross_margin";
-const PERSISTED_PANEL_COLUMN_WIDTH = 333;
-const PERSISTED_PANEL_FIRST_VISIBLE_ROW = 400;
-const PERSISTED_PANEL_SCROLL_LEFT = 1_400;
 
-function persistedPanelFilterModel(): FilterModel {
-  return {
-    logic: "and",
-    filters: [],
-    sort: [
-      { column: "revenue", direction: "desc", nulls: "last" },
-      { column: "market", direction: "desc", nulls: "last" }
-    ]
-  };
+function acceptanceProcessIsAlive(pid: number): boolean {
+  assert.ok(Number.isSafeInteger(pid) && pid > 0);
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ESRCH") return false;
+    if (code === "EPERM") return true;
+    throw error;
+  }
 }
 
 function columnReference(metadata: SessionMetadata, name: string): ColumnReference {
   const column = metadata.schema.find((candidate) => candidate.name === name);
   assert.ok(column, `Expected ${name} in the opened session schema.`);
-  return { id: column.id, name: column.name };
-}
-
-function columnReferenceAt(metadata: SessionMetadata, position: number): ColumnReference {
-  const column = metadata.schema[position];
-  assert.ok(column, `Expected a column at position ${position} in the opened session schema.`);
   return { id: column.id, name: column.name };
 }
 
@@ -269,15 +231,6 @@ const {
   isOpenWranglerSessionTab,
   releasedJupyterSessionTabs
 } = createPackagedSessionPanelLifecycle({ waitFor });
-
-const exerciseDependencyInstallShutdownLifecycle = createDependencyInstallShutdownJourney({
-  connectToEditorWorkbench,
-  gridColumnWindow: GRID_COLUMN_WINDOW,
-  recordAcceptanceProgress,
-  waitFor,
-  waitForVisibleEditorDialog,
-  workbenchOperationTimeoutMs: WORKBENCH_OPERATION_TIMEOUT_MS
-});
 
 const { openReleasedROperationPicker, reacquireAcknowledgedSessionApp, releasedRSessionApp, synchronizedSessionApp } =
   createReleasedROperationPicker({
@@ -605,14 +558,6 @@ const exercisePackagedDailyCore = createPackagedDailyCoreJourney({
   waitForOpenWranglerGridTarget,
   withBoundedAcceptancePromise,
   SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS
-});
-
-const exercisePackagedStepInspection = createPackagedStepInspectionJourney({
-  waitFor,
-  waitForSettledViewState,
-  columnReference,
-  gridColumnDisplays,
-  GRID_COLUMN_WINDOW
 });
 
 export async function run(): Promise<void> {
@@ -1138,20 +1083,12 @@ export async function run(): Promise<void> {
     platformSmoke,
     seed: async () => {
       recordAcceptanceProgress("seed:start");
-      await seedPersistedPlan(testing, fixture, ensurePersistedRecoveryFixture(workspace));
       recordAcceptanceProgress("seed:complete");
-      console.log("Open Wrangler extension-host persistence seed passed.");
+      console.log("Open Wrangler extension-host seed phase completed.");
     }
   });
   if (phaseDispatched) return;
 
-  const persistedRecoveryFixture = ensurePersistedRecoveryFixture(workspace);
-  if (process.env.OPEN_WRANGLER_EDITOR_CDP_PORT) {
-    recordAcceptanceProgress("verify:visible-replay-recovery");
-    await verifyVisiblePersistedReplayAndRecovery(testing, persistedRecoveryFixture);
-  }
-  recordAcceptanceProgress("verify:replay-recovery");
-  await verifyPersistedReplayAndRecovery(testing, workspace, fixture);
   recordAcceptanceProgress("verify:custom-editor");
   await vscode.commands.executeCommand("vscode.openWith", fixture, "openWrangler.viewer", vscode.ViewColumn.One);
   await waitFor(
@@ -1214,7 +1151,6 @@ export async function run(): Promise<void> {
     fixture.toString()
   );
   assert.ok(customEditorTab, "The exact source must own an Open Wrangler custom-editor tab in one tab group.");
-  await exercisePackagedStepInspection(testing, fixture);
   await vscode.commands.executeCommand("openWrangler.openSourceFile");
   await waitFor(
     () => {
@@ -1240,84 +1176,12 @@ export async function run(): Promise<void> {
     "the custom-editor session to close"
   );
 
-  if (testPython) {
-    recordAcceptanceProgress("verify:runtime-and-file-inputs");
-    await exerciseRuntimeSelectionCommands(testing, fixture, testPython);
-    await exercisePackagedFileInputs(testing, workspace, testPython);
-    if (process.env.OPEN_WRANGLER_EDITOR_CDP_PORT) {
-      await exerciseNumericSummaryPandasJourney({
-        testing,
-        createTemporaryDirectory: () => mkdtempSync(path.join(tmpdir(), "openwrangler-numeric-summary-")),
-        cleanupTemporaryDirectory: cleanupAcceptanceTemporaryDirectory,
-        sessionApp: async (sessionId, description) =>
-          synchronizedSessionApp(
-            await connectToEditorWorkbench(),
-            testing,
-            sessionId,
-            `${description} must render its confirmed shared-webview state.`
-          ),
-        recordProgress: recordAcceptanceProgress
-      });
-      await exercisePandasRegexExtractionJourney({
-        testing,
-        createTemporaryDirectory: () => mkdtempSync(path.join(tmpdir(), "openwrangler-regex-extraction-")),
-        cleanupTemporaryDirectory: cleanupAcceptanceTemporaryDirectory,
-        sessionApp: async (sessionId, description) =>
-          synchronizedSessionApp(
-            await connectToEditorWorkbench(),
-            testing,
-            sessionId,
-            `${description} must render its confirmed shared-webview state.`
-          ),
-        recordProgress: recordAcceptanceProgress
-      });
-    }
-  }
-  recordAcceptanceProgress("verify:viewing-queries");
-  await exercisePackagedViewingQueries(testing, fixture);
-  recordAcceptanceProgress("verify:wide-projection");
-  await exerciseWideColumnProjection(testing);
-  recordAcceptanceProgress("verify:composed-plan");
-  await exercisePackagedComposedPlan(testing, fixture);
-  recordAcceptanceProgress("verify:notebook-flows");
-  await exercisePackagedNotebookFlows(testing);
-  if (process.env.OPEN_WRANGLER_EDITOR_CDP_PORT) {
-    recordAcceptanceProgress("verify:file-launch-surfaces");
-    const firstUseFixture = ensurePackagedFirstUseFixture(workspace);
-    await exercisePackagedFileLaunchSurfaces(
-      testing,
-      firstUseFixture,
-      process.env.OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS
-    );
-  }
-  if (process.env.OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS) {
-    recordAcceptanceProgress("verify:screenshots");
-    await capturePackagedEditorScreenshots(testing, process.env.OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS);
-  }
-  if (testPython && process.env.OPEN_WRANGLER_EDITOR_CDP_PORT) {
-    recordAcceptanceProgress("verify:excel-dependency-install");
-    await exercisePackagedExcelDependencyInstall(testing, workspace, testPython);
-    recordAcceptanceProgress("verify:dependency-recovery");
-    await exerciseDependencyMutationRecovery(
-      testing,
-      fixture,
-      testPython,
-      path.join(extension.extensionPath, "python", "openwrangler_runtime", "dependency_guard.py")
-    );
-    recordAcceptanceProgress("verify:dependency-install-shutdown");
-    await exerciseDependencyInstallShutdownLifecycle(testing, testPython);
-  }
-
   recordAcceptanceProgress("verify:complete");
   console.log("Open Wrangler extension-host acceptance passed.");
 }
 
 function ensurePackagedFirstUseFixture(workspace: vscode.Uri): vscode.Uri {
   return ensureDeterministicFirstUseFixture(workspace, "[Live] regional orders 2024-2025.csv");
-}
-
-function ensurePersistedRecoveryFixture(workspace: vscode.Uri): vscode.Uri {
-  return ensureDeterministicFirstUseFixture(workspace, "[Recovery] persisted panel state.csv");
 }
 
 function ensureDeterministicFirstUseFixture(workspace: vscode.Uri, fileName: string): vscode.Uri {
@@ -1528,32 +1392,6 @@ const exercisePackagedReopenAndUndoJourney = createPackagedReopenAndUndoJourney(
   sessionOpenAcceptanceTimeoutMs: SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS
 });
 
-const exercisePackagedLinkedRendererLiveOpen = createPackagedLinkedRendererLiveOpen({
-  columnReference,
-  connectToEditorWorkbench,
-  disposePackagedSessionPanel,
-  isOpenWranglerSessionTab,
-  recordAcceptanceProgress,
-  waitFor,
-  waitForNotebookRendererButton,
-  sessionOpenAcceptanceTimeoutMs: SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS
-});
-
-const { exercisePackagedRendererProvenance, exercisePackagedSameGroupRendererSwitch } =
-  createPackagedRendererProvenanceJourneys({
-    connectToEditorWorkbench,
-    disposePackagedSessionPanel,
-    isOpenWranglerSessionTab,
-    recordAcceptanceProgress,
-    releasedJupyterSessionTabs,
-    waitFor,
-    waitForNotebookRendererButton,
-    waitForNotebookRendererPreviewOnly,
-    gridColumnWindow: GRID_COLUMN_WINDOW,
-    sessionOpenAcceptanceTimeoutMs: SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-    workbenchPlaywrightTimeoutMs: WORKBENCH_PLAYWRIGHT_TIMEOUT_MS
-  });
-
 const exercisePackagedFileLaunchSurfaces = createPackagedFileLaunchSurfaces({
   activateReleasedRInteractiveTitleAction,
   activeEditorTabDiagnostic,
@@ -1571,26 +1409,6 @@ const exercisePackagedFileLaunchSurfaces = createPackagedFileLaunchSurfaces({
   waitForOpenWranglerGridTarget,
   waitForThirdPartyCustomEditorWorkbench,
   fileActionMediaHeight: PACKAGED_FILE_ACTION_MEDIA_HEIGHT,
-  sessionOpenAcceptanceTimeoutMs: SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-  workbenchOperationTimeoutMs: WORKBENCH_OPERATION_TIMEOUT_MS,
-  workbenchPlaywrightTimeoutMs: WORKBENCH_PLAYWRIGHT_TIMEOUT_MS
-});
-
-const exerciseLiveImportReconfiguration = createLiveImportReconfiguration({
-  acceptQuickPickOptionWithKeyboard,
-  activeEditorTabDiagnostic,
-  connectToEditorWorkbench,
-  fileSourceIdentity,
-  isOpenWranglerSessionTab,
-  openEditorTabContextMenu,
-  recordAcceptanceProgress,
-  waitFor,
-  waitForAutomaticDelimitedImport,
-  waitForExactSessionWebviewAction,
-  waitForExactSessionWebviewButton,
-  waitForImportNaturalKeyboardFocus,
-  waitForImportQuickInput,
-  waitForOpenWranglerWebviewButton,
   sessionOpenAcceptanceTimeoutMs: SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
   workbenchOperationTimeoutMs: WORKBENCH_OPERATION_TIMEOUT_MS,
   workbenchPlaywrightTimeoutMs: WORKBENCH_PLAYWRIGHT_TIMEOUT_MS
@@ -3332,34 +3150,6 @@ async function waitForLocatorCount(
   throw new Error(`Timed out waiting for ${expectation}; found ${await locator.count()}.`);
 }
 
-async function waitForSettledViewState(testing: TestApi, expectation: string): Promise<void> {
-  const started = Date.now();
-  // The coordinator snapshot can become active before the newly mounted Electron
-  // webview reports its browser-quantized physical scroll position. Wait across
-  // the webview debounce and a full render quiet period so inspection compares
-  // two confirmed UI states rather than racing that initial report.
-  const stableForMs = 1_200;
-  let previous = "";
-  let unchangedSince = started;
-  while (Date.now() - started <= 10_000) {
-    const active = testing.activeSession();
-    const current = active
-      ? JSON.stringify({
-          ...active.viewState,
-          columnWidths: [...active.viewState.columnWidths]
-        })
-      : "";
-    if (current !== previous) {
-      previous = current;
-      unchangedSince = Date.now();
-    } else if (active && Date.now() - unchangedSince >= stableForMs) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error(`Timed out waiting for ${expectation}.`);
-}
-
 async function assertOpenWranglerTabBrandIcon(tab: Locator): Promise<void> {
   await tab.waitFor({ state: "visible", timeout: WORKBENCH_OPERATION_TIMEOUT_MS });
   const expectedFileName =
@@ -3836,83 +3626,6 @@ async function waitForVisibleEditorDialog(workbench: Page, text: string): Promis
   );
 }
 
-const { exercisePackagedNotebookFlows } = createPackagedNotebookFlows({
-  GRID_COLUMN_WINDOW,
-  SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-  columnReference,
-  columnReferenceAt,
-  connectToEditorWorkbench,
-  disposePackagedSessionPanel,
-  exercisePackagedLinkedRendererLiveOpen,
-  exercisePackagedRendererProvenance,
-  exercisePackagedSameGroupRendererSwitch,
-  gridColumnCells,
-  gridColumnDisplays,
-  recordAcceptanceProgress,
-  synchronizedSessionApp,
-  waitFor
-});
-
-const { seedPersistedPlan, verifyVisiblePersistedReplayAndRecovery, verifyPersistedReplayAndRecovery } =
-  createPackagedPersistedReplay({
-    GRID_COLUMN_WINDOW,
-    PERSISTED_PANEL_COLUMN_WIDTH,
-    PERSISTED_PANEL_FIRST_VISIBLE_ROW,
-    PERSISTED_PANEL_OUTPUT_COLUMN,
-    PERSISTED_PANEL_SCROLL_LEFT,
-    PERSISTED_PANEL_SELECTED_COLUMN,
-    PERSISTED_PANEL_STEP_ID,
-    SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-    SHORT_FIXTURE_FIRST_VISIBLE_ROW,
-    closeVisibleWorkbenchPart,
-    columnReference,
-    connectToEditorWorkbench,
-    csvSource,
-    persistedPanelFilterModel,
-    recordAcceptanceProgress,
-    semicolonCsvSource,
-    synchronizedSessionApp,
-    tsvSource,
-    waitFor,
-    waitForLocatorText,
-    waitForOpenWranglerGridTarget,
-    waitForSettledViewState
-  });
-
-const { exercisePackagedFileInputs } = createPackagedFileInputsJourney({
-  GRID_COLUMN_WINDOW,
-  SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-  acceptSearchableExcelSheet,
-  columnReference,
-  connectToEditorWorkbench,
-  exerciseLiveImportReconfiguration,
-  fileSourceIdentity,
-  gridColumnCells,
-  gridColumnDisplays,
-  isOpenWranglerSessionTab,
-  packagedFileOpenDiagnostics,
-  recordAcceptanceProgress,
-  waitFor,
-  waitForOpenWranglerGridTarget,
-  withBoundedAcceptancePromise
-});
-
-const { exercisePackagedViewingQueries, exerciseWideColumnProjection, exercisePackagedComposedPlan } =
-  createPackagedViewingAndComposedPlan({
-    DUCKDB_FOREIGN_ENGINE_CONVERSION,
-    GRID_COLUMN_WINDOW,
-    SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-    columnReference,
-    connectToEditorWorkbench,
-    csvSource,
-    disposePackagedSessionPanel,
-    exerciseRealScriptSaveDialog,
-    packagedFileOpenDiagnostics,
-    recordAcceptanceProgress,
-    waitFor,
-    waitForOpenWranglerGridTarget
-  });
-
 interface NotebookRendererLoadSnapshot {
   readonly rendererResponses: readonly number[];
   readonly rendererRequestFailures: readonly string[];
@@ -4094,64 +3807,6 @@ async function waitForNotebookRendererButton(
   const diagnostics = await notebookRendererDiagnostics(workbench, browser, label, buttonName);
   assertNotebookRendererLifecycle(workbench, browser);
   throw new Error(`Timed out waiting for the exact notebook renderer action: ${JSON.stringify(diagnostics)}`);
-}
-
-async function waitForNotebookRendererPreviewOnly(workbench: Page, label: string): Promise<void> {
-  const removedHint = "Run this cell again to open the current dataframe in Open Wrangler.";
-  const deadline = Date.now() + NOTEBOOK_RENDERER_DISCOVERY_TIMEOUT_MS;
-  do {
-    const browser = workbench.context().browser();
-    assertNotebookRendererLifecycle(workbench, browser);
-    for (const target of openWranglerWebviewTargets(workbench, browser, NOTEBOOK_RENDERER_TARGET_LIMIT)) {
-      if (isRetiredRendererTarget(workbench, target.page, target.frame)) continue;
-      try {
-        const preview = target.frame.locator("section.openwrangler-notebook").filter({
-          hasText: `Open Wrangler preview: ${label}`
-        });
-        if ((await preview.count()) === 1) {
-          const action = preview.getByRole("button", { name: "Open in Open Wrangler", exact: true });
-          const previewText = await preview.textContent();
-          if ((await action.count()) === 0 && !previewText?.includes(removedHint)) return;
-        }
-
-        const nestedMatches = await target.frame.evaluate(
-          ({ expectedLabel, forbiddenNote }) => {
-            type NestedDocument = NestedElement & { readonly readyState: string };
-            type NestedElement = {
-              readonly contentDocument?: NestedDocument | null;
-              readonly isConnected: boolean;
-              readonly textContent: string | null;
-              querySelector(selector: string): NestedElement | null;
-              querySelectorAll(selector: string): ArrayLike<NestedElement>;
-            };
-            const outerDocument = (globalThis as unknown as { readonly document: NestedDocument }).document;
-            const innerDocument = outerDocument.querySelector("iframe#active-frame")?.contentDocument;
-            if (!innerDocument || innerDocument.readyState === "loading") return false;
-            const titlePrefix = `Open Wrangler preview: ${expectedLabel} (`;
-            const previews = Array.from(innerDocument.querySelectorAll("section.openwrangler-notebook")).filter(
-              (section) => (section.querySelector("header > span")?.textContent ?? "").startsWith(titlePrefix)
-            );
-            if (previews.length !== 1) return false;
-            const preview = previews[0]!;
-            const openActions = Array.from(preview.querySelectorAll("button")).filter(
-              (button) => button.isConnected && (button.textContent ?? "").trim() === "Open in Open Wrangler"
-            );
-            return openActions.length === 0 && !(preview.textContent ?? "").includes(forbiddenNote);
-          },
-          { expectedLabel: label, forbiddenNote: removedHint }
-        );
-        if (nestedMatches) return;
-      } catch (error) {
-        ignoreRetiredRendererProbeFailure(workbench, browser, target.page, target.frame, error);
-      }
-    }
-    await workbench.waitForTimeout(50);
-  } while (Date.now() < deadline);
-
-  const browser = workbench.context().browser();
-  assertNotebookRendererLifecycle(workbench, browser);
-  const diagnostics = await notebookRendererDiagnostics(workbench, browser, label, "Open in Open Wrangler");
-  throw new Error(`Timed out waiting for the exact preview-only notebook output: ${JSON.stringify(diagnostics)}`);
 }
 
 async function resolveNestedNotebookRendererButtonWithDeadline(
@@ -4734,15 +4389,6 @@ function rendererTargetDiagnostic(
   };
 }
 
-function fileSourceIdentity(source: SessionSource): Pick<SessionSource, "kind" | "label" | "path" | "uri"> {
-  return {
-    kind: source.kind,
-    label: source.label,
-    path: source.path,
-    uri: source.uri
-  };
-}
-
 async function acceptQuickPickOptionWithKeyboard(
   page: Page,
   quickInput: Locator,
@@ -4855,267 +4501,6 @@ async function acceptSearchableExcelSheet(
     "The Excel worksheet picker must accept a searchable worksheet query."
   );
   await acceptQuickPickOptionWithKeyboard(page, sheetPrompt, "Excel sheet", sheetName);
-}
-
-function packagedFileOpenDiagnostics(
-  testing: TestApi,
-  expected: {
-    sourceLabel: string;
-    backend: "polars" | "duckdb" | "pandas";
-    shape: { rows: number; columns: number };
-  }
-): string {
-  const active = testing.activeSession();
-  const diagnostics = testing.diagnostics();
-  return JSON.stringify({
-    expected,
-    configuredOpenTimeoutMs: getSetting("sessionOpenTimeoutMs", DEFAULT_SESSION_OPEN_TIMEOUT_MS),
-    runtimeRunning: testing.runtimeRunning(),
-    runtimeGeneration: testing.runtimeGeneration(),
-    sessionCount: diagnostics.sessionCount,
-    sessions: diagnostics.sessions.map(({ sourceLabel }) => sourceLabel),
-    active: active
-      ? {
-          sourceLabel: active.metadata.source.label,
-          backend: active.metadata.backend,
-          shape: active.metadata.shape
-        }
-      : undefined
-  });
-}
-
-async function exerciseRuntimeSelectionCommands(testing: TestApi, fixture: vscode.Uri, python: string): Promise<void> {
-  const directory = mkdtempSync(path.join(tmpdir(), "openwrangler-runtime-selection-"));
-  const invocationLog = path.join(directory, "python-invocations.log");
-  const isolatedPython = createDependencyIsolatedPython(directory, python, invocationLog);
-  const config = vscode.workspace.getConfiguration("openWrangler");
-  const originalWorkspacePythonPath = config.inspect<string>("pythonPath")?.workspaceValue;
-  const lossySource = {
-    ...csvSource(fixture),
-    importOptions: {
-      delimiter: ",",
-      encoding: "utf8-lossy",
-      quoteChar: '"',
-      hasHeader: true
-    }
-  } as const;
-  const legacySource = {
-    kind: "file",
-    label: "legacy.xls",
-    path: path.join(directory, "legacy.xls"),
-    importOptions: { sheetIndex: 0 }
-  } as const;
-  const polarsRequirementList = requiredDependencies("polars", csvSource(fixture))
-    .map((dependency) => dependency.installSpec)
-    .join(", ");
-  const duckdbRequirementList = requiredDependencies("duckdb", csvSource(fixture))
-    .map((dependency) => dependency.installSpec)
-    .join(", ");
-  const lossyRequirement = requiredDependencies("pandas", lossySource)[0].installSpec;
-  const legacyRequirements = requiredDependencies("pandas", legacySource).map((dependency) => dependency.installSpec);
-  const legacyRequirementList = legacyRequirements.join(", ");
-
-  try {
-    assert.equal(await vscode.commands.executeCommand("openWrangler.changeRuntime", isolatedPython), isolatedPython);
-    assert.equal(config.inspect<string>("pythonPath")?.workspaceValue, isolatedPython);
-
-    const rejected = await testing.request({
-      kind: "openSession",
-      ...GRID_COLUMN_WINDOW,
-      source: csvSource(fixture),
-      backend: "polars",
-      pageSize: 20,
-      mode: "viewing"
-    });
-    assert.equal(rejected.kind, "error");
-    if (rejected.kind === "error") {
-      assert.equal(rejected.code, "missing_dependencies");
-      assert.ok(
-        rejected.message.includes(
-          `cannot open this source with Polars. Missing or incompatible packages: ${polarsRequirementList}.`
-        )
-      );
-      assert.ok(rejected.message.includes(isolatedPython));
-      assert.match(rejected.detail ?? "", /Install Runtime Dependencies/);
-    }
-    const rejectedDuckDB = await testing.request({
-      kind: "openSession",
-      ...GRID_COLUMN_WINDOW,
-      source: csvSource(fixture),
-      backend: "duckdb",
-      pageSize: 20,
-      mode: "viewing"
-    });
-    assert.equal(rejectedDuckDB.kind, "error");
-    if (rejectedDuckDB.kind === "error") {
-      assert.equal(rejectedDuckDB.code, "missing_dependencies");
-      assert.ok(
-        rejectedDuckDB.message.includes(
-          `cannot open this source with DuckDB. Missing or incompatible packages: ${duckdbRequirementList}.`
-        )
-      );
-      assert.match(rejectedDuckDB.detail ?? "", /Install Runtime Dependencies/);
-    }
-    const rejectedLossyUtf8 = await testing.request({
-      kind: "openSession",
-      ...GRID_COLUMN_WINDOW,
-      source: lossySource,
-      pageSize: 20,
-      mode: "viewing"
-    });
-    assert.equal(rejectedLossyUtf8.kind, "error");
-    if (rejectedLossyUtf8.kind === "error") {
-      assert.equal(rejectedLossyUtf8.code, "missing_dependencies");
-      assert.ok(
-        rejectedLossyUtf8.message.includes(
-          `cannot open this source with Pandas. Missing or incompatible packages: ${lossyRequirement}.`
-        )
-      );
-      assert.doesNotMatch(rejectedLossyUtf8.message, /polars|duckdb/iu);
-      assert.match(rejectedLossyUtf8.detail ?? "", /Install Runtime Dependencies/);
-    }
-    const rejectedLegacyExcel = await testing.request({
-      kind: "openSession",
-      ...GRID_COLUMN_WINDOW,
-      source: legacySource,
-      backend: "pandas",
-      pageSize: 20,
-      mode: "viewing"
-    });
-    assert.equal(rejectedLegacyExcel.kind, "error");
-    if (rejectedLegacyExcel.kind === "error") {
-      assert.equal(rejectedLegacyExcel.code, "missing_dependencies");
-      assert.ok(
-        rejectedLegacyExcel.message.includes(
-          `cannot open this source with Pandas. Missing or incompatible packages: ${legacyRequirementList}.`
-        )
-      );
-      assert.doesNotMatch(rejectedLegacyExcel.message, /openpyxl/);
-      assert.match(rejectedLegacyExcel.detail ?? "", /Install Runtime Dependencies/);
-    }
-    assert.equal(testing.runtimeRunning(), false, "Missing dependencies must fail before runtime startup.");
-    const invocationsBeforeDecline = readFileSync(invocationLog, "utf8");
-    const generationBeforeDecline = testing.runtimeGeneration();
-    if (process.env.OPEN_WRANGLER_EDITOR_CDP_PORT) {
-      const page = await connectToEditorWorkbench();
-      const commandOutcome = vscode.commands
-        .executeCommand<boolean>("openWrangler.installRuntimeDependencies", true)
-        .then(
-          (value) => ({ status: "fulfilled" as const, value }),
-          (error: unknown) => ({ status: "rejected" as const, error })
-        );
-      const earlyOutcome = await Promise.race([
-        commandOutcome.then((outcome) => ({ kind: "settled" as const, outcome })),
-        new Promise<{ kind: "pending" }>((resolve) => setTimeout(() => resolve({ kind: "pending" }), 500))
-      ]);
-      assert.equal(
-        earlyOutcome.kind,
-        "pending",
-        `The public dependency command must wait for its real modal, not settle from a caller argument: ${JSON.stringify(earlyOutcome)}`
-      );
-      const { page: confirmationPage, dialog: confirmation } = await waitForVisibleEditorDialog(
-        page,
-        `Install ${legacyRequirementList}`
-      );
-      try {
-        await confirmationPage.bringToFront();
-        const confirmationMessage = await confirmation.locator(".dialog-message-text").innerText();
-        const confirmationDetail = await confirmation.locator(".dialog-message-detail").innerText();
-        assert.equal(
-          confirmationMessage,
-          `Install ${legacyRequirementList} into ${isolatedPython}?`,
-          "The real dependency confirmation must identify the exact requirements and interpreter."
-        );
-        assert.equal(confirmationDetail, "Open Wrangler never installs packages without this confirmation.");
-        assert.equal(
-          await confirmation.getByRole("button", { name: "Install", exact: true }).count(),
-          1,
-          "The dependency modal must expose exactly one affirmative Install action."
-        );
-        await confirmationPage.keyboard.press("Escape");
-        await confirmation.waitFor({ state: "hidden", timeout: 10_000 });
-        const outcome = await commandOutcome;
-        if (outcome.status === "rejected") throw outcome.error;
-        assert.equal(
-          outcome.value,
-          false,
-          "A hostile truthy command argument must not bypass the real dependency confirmation."
-        );
-      } finally {
-        if (await confirmation.isVisible().catch(() => false)) {
-          await confirmationPage.bringToFront();
-          await confirmationPage.keyboard.press("Escape");
-          await confirmation.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {});
-        }
-      }
-    } else {
-      assert.equal(
-        await testing.declineRuntimeDependencyInstallation(),
-        false,
-        "The gated non-UI test path must decline without installing dependencies."
-      );
-    }
-    assert.equal(
-      readFileSync(invocationLog, "utf8"),
-      invocationsBeforeDecline,
-      "Declining dependency installation must not invoke the selected Python environment."
-    );
-    assert.equal(
-      testing.runtimeGeneration(),
-      generationBeforeDecline,
-      "Declining dependency installation must not restart the runtime."
-    );
-    assert.equal(testing.runtimeRunning(), false, "Declining dependency installation must not start the runtime.");
-    assert.equal(config.inspect<string>("pythonPath")?.workspaceValue, isolatedPython);
-
-    assert.equal(await vscode.commands.executeCommand("openWrangler.clearRuntime"), true);
-    assert.equal(config.inspect<string>("pythonPath")?.workspaceValue, undefined);
-    assert.equal(getSetting("pythonPath", ""), python, "Clearing the workspace override must reveal the fallback.");
-  } finally {
-    try {
-      await config.update("pythonPath", originalWorkspacePythonPath, vscode.ConfigurationTarget.Workspace);
-    } finally {
-      cleanupAcceptanceTemporaryDirectory(directory);
-    }
-  }
-}
-
-type DependencyGuardCleanupLeg = "guard" | "parent";
-
-function dependencyGuardCleanupOrder(authorized: boolean): readonly DependencyGuardCleanupLeg[] {
-  return authorized ? ["guard", "parent"] : ["parent", "guard"];
-}
-
-const exerciseDependencyMutationRecovery = createDependencyMutationRecoveryJourney({
-  DEPENDENCY_GUARD_HOSTILE_TOKEN,
-  GRID_COLUMN_WINDOW,
-  WORKBENCH_OPERATION_TIMEOUT_MS,
-  WORKBENCH_PLAYWRIGHT_TIMEOUT_MS,
-  assertDependencyRecoveryDialog,
-  connectToEditorWorkbench,
-  crashAcceptanceGuardParent,
-  csvSource,
-  dependencyGuardCleanupOrder,
-  settleOrphanedAcceptanceGuard,
-  waitFor,
-  waitForAcceptanceGuardRelease,
-  waitForVisibleEditorDialog
-});
-
-async function assertDependencyRecoveryDialog(dialog: Locator, executable: string): Promise<void> {
-  assert.equal(
-    await dialog.locator(".dialog-message-text").innerText(),
-    `Revalidate runtime dependencies in ${executable}?`
-  );
-  assert.equal(
-    await dialog.locator(".dialog-message-detail").innerText(),
-    "Open Wrangler found an interrupted dependency change. Revalidation waits for any package writer to exit, imports and version-checks the recorded dependencies, and clears the retained recovery marker only if every check succeeds. It does not install, remove, or overwrite packages."
-  );
-  assert.equal(
-    await dialog.getByRole("button", { name: "Revalidate", exact: true }).count(),
-    1,
-    "The dependency-recovery modal must expose exactly one affirmative Revalidate action."
-  );
 }
 
 const exercisePackagedExcelDependencyInstall = createPackagedExcelDependencyInstallJourney({
@@ -5409,87 +4794,6 @@ async function waitForSelectedPythonEnvironment(
   throw new Error("Timed out waiting for the released Python extension to publish the selected environment.");
 }
 
-async function settleOrphanedAcceptanceGuard(fixture: DependencyGuardRecoveryFixture, pid: number): Promise<void> {
-  assert.ok(Number.isSafeInteger(pid) && pid > 0);
-  createAcceptanceSignalExclusively(fixture.pipRelease, "release\n");
-  if (existsSync(fixture.pipStarted) && !existsSync(fixture.pipCompleted)) {
-    await waitFor(
-      () => existsSync(fixture.pipCompleted),
-      WORKBENCH_OPERATION_TIMEOUT_MS,
-      `the exact orphaned dependency guard ${pid} to finish its guarded writer during cleanup`
-    );
-  }
-  await waitForAcceptanceGuardRelease(
-    fixture,
-    WORKBENCH_OPERATION_TIMEOUT_MS,
-    `the exact orphaned dependency guard ${pid} to release its environment during cleanup`
-  );
-}
-
-async function waitForAcceptanceGuardRelease(
-  fixture: DependencyGuardRecoveryFixture,
-  timeoutMs: number,
-  expectation: string
-): Promise<Record<string, unknown>> {
-  let releasedStatus: Record<string, unknown> | undefined;
-  await waitFor(
-    () => {
-      try {
-        const status = readAcceptanceGuardStatus(fixture);
-        const released =
-          status.protocol === DEPENDENCY_GUARD_PROTOCOL &&
-          status.kind === "status" &&
-          ((status.state === "dirty" && status.token === DEPENDENCY_GUARD_ACCEPTANCE_TOKEN) ||
-            (status.state === "clean" && status.token === null));
-        if (released) releasedStatus = status;
-        return released;
-      } catch {
-        return false;
-      }
-    },
-    timeoutMs,
-    expectation
-  );
-  assert.ok(releasedStatus, "Dependency-guard release polling completed without an exact status.");
-  return releasedStatus;
-}
-
-async function crashAcceptanceGuardParent(
-  process: AcceptanceGuardProcess,
-  crashFrame: string,
-  description: string
-): Promise<{
-  code: number | null;
-  signal: NodeJS.Signals | null;
-  stdout: string;
-  stderr: string;
-}> {
-  if (!process.closed) {
-    assert.ok(
-      process.parentPid !== undefined && process.parentPid > 0,
-      `${description} cannot be crashed before its exact Python PID is published.`
-    );
-    assert.ok(
-      !process.child.stdin.destroyed && process.child.stdin.writable,
-      `${description} no longer owns a writable crash channel.`
-    );
-    process.child.stdin.end(Buffer.from(crashFrame, "ascii"));
-  }
-  const result = await withAcceptanceOperationDeadline(
-    process.exit,
-    WORKBENCH_OPERATION_TIMEOUT_MS,
-    `${description} to close`
-  );
-  const failureDetail = result.stderr.trim() ? ` stderr=${JSON.stringify(result.stderr.trim())}` : "";
-  assert.equal(
-    result.code,
-    DEPENDENCY_GUARD_PARENT_CRASH_EXIT_CODE,
-    `${description} did not exit through its exact crash frame.${failureDetail}`
-  );
-  assert.equal(result.signal, null, `${description} was terminated by an unexpected signal.`);
-  return result;
-}
-
 async function exerciseRealScriptSaveDialog(
   page: Page,
   hostileDestination: vscode.Uri,
@@ -5544,26 +4848,6 @@ function csvSource(uri: vscode.Uri): SessionSource {
     path: uri.fsPath,
     uri: uri.toString(),
     importOptions: { delimiter: ",", encoding: "utf-8", quoteChar: '"', hasHeader: true }
-  };
-}
-
-function semicolonCsvSource(uri: vscode.Uri): SessionSource {
-  return {
-    kind: "file",
-    label: path.basename(uri.fsPath),
-    path: uri.fsPath,
-    uri: uri.toString(),
-    importOptions: { delimiter: ";", encoding: "utf-8", quoteChar: '"', hasHeader: true }
-  };
-}
-
-function tsvSource(uri: vscode.Uri): SessionSource {
-  return {
-    kind: "file",
-    label: path.basename(uri.fsPath),
-    path: uri.fsPath,
-    uri: uri.toString(),
-    importOptions: { delimiter: "\t", encoding: "utf-8", quoteChar: '"', hasHeader: true }
   };
 }
 

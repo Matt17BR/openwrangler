@@ -31,12 +31,6 @@ export interface TestApi {
   previewPanelStep(
     request: Extract<OpenWranglerRequest, { kind: "previewStep" }>
   ): Promise<Extract<OpenWranglerResponse, { kind: "sessionOpened" }> | undefined>;
-  rewriteCleaningPlan(
-    sessionId: string,
-    revision: number,
-    stepId: string,
-    action: "applyDraft" | "deleteStep"
-  ): Promise<OpenWranglerResponse | undefined>;
   panelHydrated(sessionId: string): boolean;
   panelSynchronizable(sessionId: string): boolean;
   panelSynchronizationReceipt(
@@ -45,7 +39,6 @@ export interface TestApi {
   retirePanelRenderer(sessionId: string): boolean;
   sessionSchedulerState(sessionId: string): SessionSchedulerState | undefined;
   panelOpenResponse(): OpenWranglerResponse | undefined;
-  observeNextNotebookPanelOpen(expected: { uri: string; variableName: string }): () => OpenWranglerResponse | undefined;
   diagnostics(): {
     activeSessionId?: string;
     sessionCount: number;
@@ -61,10 +54,7 @@ export interface TestApi {
   runtimeGeneration(): number;
   runtimeRunning(): boolean;
   runtimeEnvironment(): Readonly<{ executable: string; source: string; version: string }> | undefined;
-  declineRuntimeDependencyInstallation(): Promise<boolean>;
-  shutdownRuntimeBridgeForTesting(): Promise<void>;
   disposePanelForSession(sessionId: string): Promise<OpenWranglerResponse | undefined>;
-  setCodeForExport(code: string): void;
   exportCodeTo(destination: vscode.Uri): Promise<void>;
   notebookInsertionStatus():
     | "applied"

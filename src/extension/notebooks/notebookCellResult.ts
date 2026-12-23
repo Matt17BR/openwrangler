@@ -116,7 +116,7 @@ export function notebookCellResultStatusItem(
   tracker: NotebookCellResultTracker
 ): vscode.NotebookCellStatusBarItem | undefined {
   if (!vscode.workspace.isTrusted || tracker.current(cell) === undefined) {
-    tracker.recordStatusItemForTesting("withheld");
+    tracker.recordStatusItem("withheld");
     return undefined;
   }
   const item = new vscode.NotebookCellStatusBarItem(
@@ -131,7 +131,7 @@ export function notebookCellResultStatusItem(
   item.tooltip = "Open this executed result if it is a supported live dataframe";
   item.accessibilityInformation = { label: "Open executed dataframe result in Open Wrangler" };
   item.priority = 120;
-  tracker.recordStatusItemForTesting("offered");
+  tracker.recordStatusItem("offered");
   return item;
 }
 
@@ -491,7 +491,7 @@ export class NotebookCellResultTracker implements vscode.Disposable {
     return Object.freeze({ ...this.diagnosticState });
   }
 
-  recordStatusItemForTesting(statusItem: "withheld" | "offered"): void {
+  recordStatusItem(statusItem: "withheld" | "offered"): void {
     if (process.env.OPEN_WRANGLER_EXTENSION_TESTS === "1") this.diagnosticState.statusItem = statusItem;
   }
 

@@ -182,7 +182,6 @@ class OpenWranglerTreeProvider implements vscode.TreeDataProvider<ViewTreeNode>,
 }
 
 export interface NativeViewsTestController {
-  setCodeForExport(code: string): void;
   exportCodeTo(destination: vscode.Uri): Promise<void>;
   notebookInsertionStatus(): NotebookInsertionDiagnosticStatus | undefined;
   viewSortDispatchStatus(): ViewSortDispatchStatus | undefined;
@@ -931,7 +930,6 @@ function registerNativeViewsTransactional(
   );
 
   const owner: NativeViewsOwner = {
-    setCodeForExport: (code) => codePreview.setCodeForExportForTests(code),
     notebookInsertionStatus: () => lastNotebookInsertionStatus,
     viewSortDispatchStatus: () => lastViewSortDispatchStatus,
     treeProvider: (id) => providers[id] as vscode.TreeDataProvider<vscode.TreeItem>,

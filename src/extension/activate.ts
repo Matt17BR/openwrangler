@@ -58,12 +58,6 @@ export interface OpenWranglerTestApi {
   previewPanelStep(
     request: Extract<OpenWranglerRequest, { kind: "previewStep" }>
   ): Promise<SessionOpenedResponse | undefined>;
-  rewriteCleaningPlan(
-    sessionId: string,
-    revision: number,
-    stepId: string,
-    action: "applyDraft" | "deleteStep"
-  ): Promise<OpenWranglerResponse | undefined>;
   panelHydrated(sessionId: string): boolean;
   panelSynchronizable(sessionId: string): boolean;
   panelSynchronizationReceipt(
@@ -72,16 +66,12 @@ export interface OpenWranglerTestApi {
   retirePanelRenderer(sessionId: string): boolean;
   sessionSchedulerState(sessionId: string): ReturnType<SessionCoordinator["testingSessionSchedulerState"]>;
   panelOpenResponse(): OpenWranglerResponse | undefined;
-  observeNextNotebookPanelOpen(expected: { uri: string; variableName: string }): () => OpenWranglerResponse | undefined;
   diagnostics(): ReturnType<SessionCoordinator["diagnostics"]>;
   restartRuntime(reason?: string): void;
   runtimeGeneration(): number;
   runtimeRunning(): boolean;
   runtimeEnvironment(): Readonly<{ executable: string; source: string; version: string }> | undefined;
-  declineRuntimeDependencyInstallation(): Promise<boolean>;
-  shutdownRuntimeBridgeForTesting(): Promise<void>;
   disposePanelForSession(sessionId: string): Promise<OpenWranglerResponse | undefined>;
-  setCodeForExport(code: string): void;
   exportCodeTo(destination: vscode.Uri): Promise<void>;
   notebookInsertionStatus(): NotebookInsertionDiagnosticStatus | undefined;
   viewSortDispatchStatus(): ViewSortDispatchStatus | undefined;
@@ -272,29 +262,18 @@ function createTestingApi(owners: ExtensionOwners): OpenWranglerTestApi {
     ensurePanelSynchronized: (sessionId, deadlineMs) =>
       OpenWranglerPanel.ensurePanelSynchronizedForSession(sessionId, deadlineMs),
     previewPanelStep: (request) => OpenWranglerPanel.previewStepForSessionForTesting(request),
-    rewriteCleaningPlan: async (sessionId, revision, stepId, action) =>
-      coordinatedBridge.rewriteCleaningPlan?.(sessionId, revision, stepId, action, {
-        offset: 0,
-        limit: 20,
-        columnOffset: 0,
-        columnLimit: 32
-      }),
     panelHydrated: (sessionId) => OpenWranglerPanel.panelHydratedForSession(sessionId),
     panelSynchronizable: (sessionId) => OpenWranglerPanel.panelSynchronizableForSession(sessionId),
     panelSynchronizationReceipt: (sessionId) => OpenWranglerPanel.panelSynchronizationReceiptForSession(sessionId),
     retirePanelRenderer: (sessionId) => OpenWranglerPanel.retireRendererForSessionForTesting(sessionId),
     sessionSchedulerState: (sessionId) => coordinator.testingSessionSchedulerState(sessionId),
     panelOpenResponse: () => OpenWranglerPanel.openResponseForTesting(),
-    observeNextNotebookPanelOpen: (expected) => OpenWranglerPanel.observeNextNotebookPanelOpenForTesting(expected),
     diagnostics: () => coordinator.diagnostics(),
     restartRuntime: (reason) => pythonBridge.restart(reason),
     runtimeGeneration: () => pythonBridge.runtimeGeneration,
     runtimeRunning: () => pythonBridge.runtimeRunning,
-    runtimeEnvironment: () => pythonBridge.runtimeEnvironmentForTesting(),
-    declineRuntimeDependencyInstallation: () => pythonBridge.declineMissingDependencyInstallForTesting(),
-    shutdownRuntimeBridgeForTesting: () => pythonBridge.shutdown(),
+    runtimeEnvironment: () => pythonBridge.runtimeEnvironment(),
     disposePanelForSession: (sessionId) => OpenWranglerPanel.disposePanelForSession(sessionId),
-    setCodeForExport: (code) => nativeViews.setCodeForExport(code),
     exportCodeTo: (destination) => nativeViews.exportCodeTo(destination),
     notebookInsertionStatus: () => nativeViews.notebookInsertionStatus(),
     viewSortDispatchStatus: () => nativeViews.viewSortDispatchStatus(),

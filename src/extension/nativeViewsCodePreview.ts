@@ -77,20 +77,6 @@ export class CodePreviewDocumentProvider implements vscode.TextDocumentContentPr
     return { kind: "available", snapshot, code: this.displayedCode };
   }
 
-  setCodeForExportForTests(code: string): void {
-    const canonicalCode = canonicalizeCodePreviewText(code);
-    if (!isCanonicalCodePreviewText(canonicalCode)) {
-      this.displayedCode = CODE_PREVIEW_INVALID_PLACEHOLDER;
-      this.sourceInvalid = true;
-      if (this.snapshot) this.snapshot = { ...this.snapshot, code: "" };
-    } else {
-      this.displayedCode = canonicalCode;
-      this.sourceInvalid = false;
-      if (this.snapshot) this.snapshot = { ...this.snapshot, code: canonicalCode };
-    }
-    this.notifyChange();
-  }
-
   private notifyChange(): void {
     if (this.disposed) return;
     this.changeEmitter.fire(PYTHON_CODE_PREVIEW_URI);

@@ -103,7 +103,7 @@ describe("DataGrid column organization", () => {
     expect(pinnedHeader).toHaveAttribute("data-grid-column", "0");
     expect(pinnedHeader.style.left).toBe("58px");
     expect(document.querySelector<HTMLElement>('td[data-pinned="true"]')).toBeVisible();
-    expect(document.querySelector<HTMLElement>('td[data-pinned="true"]')).toHaveStyle({ left: "58px" });
+    expect(document.querySelector<HTMLElement>('td[data-pinned="true"]')).toHaveStyle({ "--ow-pinned-left": "58px" });
 
     const pinnedMenu = screen.getByLabelText("Column actions for beta").closest("details")!;
     fireEvent.click(within(pinnedMenu).getByRole("button", { name: "Unpin" }));

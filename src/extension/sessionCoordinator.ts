@@ -34,6 +34,7 @@ import {
   type SessionRuntimeReplacement
 } from "./dataBridge";
 import { createSecureNonce } from "./secureNonce";
+import { createRecipeFilePlan } from "./sessionRecipePlan";
 import { isFileDataBackend } from "./pythonEnvironmentModel";
 import {
   canReopenLiveSessionInMode,
@@ -180,7 +181,20 @@ export class SessionCoordinator implements vscode.Disposable {
       captureActiveFilePlan: (chooseColumnMapping) => this.captureActiveFilePlan(chooseColumnMapping),
       captureActiveRecipe: () => this.captureActiveRecipe(),
       createRecipePlan: (recipe, source, chooseColumnMapping, targetEngine) =>
-        this.createRecipePlan(delegate, recipe, source, chooseColumnMapping, targetEngine),
+        createRecipeFilePlan({
+          baseDelegate: delegate,
+          recipe,
+          source,
+          chooseColumnMapping,
+          targetEngine,
+          otherFileSessions: () =>
+            [...this.sessions.values()].flatMap((other) =>
+              other.openRequest.source.kind === "file"
+                ? [{ source: other.openRequest.source, protection: other.sourceProtection }]
+                : []
+            ),
+          createPlanBridge: (plan, targetDelegate) => this.createBridge(targetDelegate, undefined, undefined, plan)
+        }),
       applyRecipeToFileSession: (sessionId, revision, recipe, options) =>
         this.applyRecipeToFileSession(delegate, sessionId, revision, recipe, options),
       prepareFileAutoFallback: (source, options) =>
@@ -388,80 +402,6 @@ export class SessionCoordinator implements vscode.Disposable {
       ...(backend === "r" ? { rLibrary: session.metadata.rLibrary ?? "base" } : {}),
       sourceSchema: structuredClone(sourceSchema),
       steps: structuredClone([...session.metadata.steps])
-    };
-  }
-
-  private createRecipePlan(
-    baseDelegate: OpenWranglerBridge,
-    recipe: RecipePlan,
-    source: SessionSource,
-    chooseColumnMapping: FilePlanColumnMappingChooser,
-    targetEngine?: FileEngine
-  ): FilePlanOpenContext | ErrorResponse {
-    if (source.kind !== "file" || isDuckDBTableSource(source))
-      return protocolError("invalid_recipe_target", "Saved recipes can only be applied to data files.", true);
-    if (!vscode.workspace.isTrusted)
-      return protocolError("workspace_untrusted", "Trust this workspace before applying a saved recipe.", true);
-    const decoded = decodeRecipePlan(recipe);
-    if (!decoded)
-      return protocolError(
-        "invalid_recipe",
-        "This saved recipe is not valid. Delete it and save the plan again.",
-        true
-      );
-    const backend = targetEngine?.backend ?? decoded.backend;
-    if (!isRecipeBackend(backend))
-      return protocolError(
-        "recipe_incompatible",
-        "The selected dataframe engine is not supported for saved recipes.",
-        true
-      );
-    const rLibrary = backend === "r" ? (targetEngine?.rLibrary ?? decoded.rLibrary ?? "base") : undefined;
-    if (backend === "r" && !isRLibrary(rLibrary))
-      return protocolError("recipe_incompatible", "Choose a supported R dataframe library.", true);
-    if (backend !== "r" && targetEngine?.rLibrary !== undefined)
-      return protocolError("recipe_incompatible", "An R library can be chosen only for an R recipe target.", true);
-    const engine: FileEngine = backend === "r" ? { backend: "r", rLibrary } : { backend };
-    if (!recipeSupportsEngine(decoded, engine))
-      return protocolError(
-        "recipe_incompatible",
-        `This saved recipe uses steps that ${engineLabel(engine.backend, engine.rLibrary)} cannot run.`,
-        true
-      );
-    let target: SessionSource | undefined;
-    const plan: InitialFilePlan = {
-      backend,
-      ...(backend === "r" ? { rLibrary } : {}),
-      importOptions: structuredClone(source.importOptions),
-      sourceSchema: structuredClone(decoded.sourceSchema),
-      steps: structuredClone(decoded.steps),
-      chooseColumnMapping,
-      matchRawType: backend === decoded.backend,
-      isCurrent: () => vscode.workspace.isTrusted,
-      assertTargetAvailable: async (selectedSource, protection) => {
-        if (target && !isDeepStrictEqual(target, selectedSource)) throw new Error("The selected target changed.");
-        target ??= structuredClone(selectedSource);
-        for (const other of this.sessions.values()) {
-          if (other.openRequest.source.kind !== "file") continue;
-          const otherProtection = await captureExportSourceProtection(
-            sessionSourceFileUris(other.openRequest.source),
-            other.sourceProtection
-          );
-          assertSeparateSessionSource(protection, otherProtection);
-        }
-      }
-    };
-    return {
-      backend,
-      ...(backend === "r" ? { rLibrary: plan.rLibrary } : {}),
-      importOptions: structuredClone(plan.importOptions),
-      isCurrent: plan.isCurrent,
-      createBridge: (targetDelegate) => {
-        if (!plan.isCurrent()) throw new Error("Trust this workspace before applying a saved recipe.");
-        if (backend === "r" ? !targetDelegate : targetDelegate !== undefined)
-          throw new Error("The copied plan requires its own matching target runtime.");
-        return this.createBridge(targetDelegate ?? baseDelegate, undefined, undefined, plan);
-      }
     };
   }
 

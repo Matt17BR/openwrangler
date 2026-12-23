@@ -1191,6 +1191,13 @@ try {
     assert.equal(await page.locator('th[data-pinned="true"]').count(), 2);
     assert.equal(await page.locator('td[data-grid-row="0"][data-pinned="true"]').count(), 2);
     assert.equal(await page.locator('td[data-grid-row="0"][data-pinned="true"]').first().textContent(), "14.5");
+    assert.equal(
+      await page
+        .locator('td[data-grid-row="0"][data-pinned="true"]')
+        .first()
+        .evaluate((el) => getComputedStyle(el).getPropertyValue("--ow-pinned-left").trim()),
+      "58px"
+    );
 
     const cityRailItem = schemaRail
       .locator(".schemaRailRow")
@@ -1237,6 +1244,7 @@ try {
         scrollLeft: scrollerElement.scrollLeft,
         headerLeft: headerBounds.left - scrollerBounds.left,
         cellLeft: cellBounds.left - scrollerBounds.left,
+        cellStyleLeft: Number.parseFloat(getComputedStyle(pinnedCell).left),
         secondLeft: secondBounds.left - scrollerBounds.left,
         headerVisible:
           headerBounds.left >= scrollerBounds.left &&
@@ -1254,6 +1262,7 @@ try {
     assert.ok(scrollState.scrollLeft > 1_000);
     assert.ok(Math.abs(scrollState.headerLeft - beforeScroll.headerLeft) < 1);
     assert.ok(Math.abs(scrollState.cellLeft - beforeScroll.cellLeft) < 1);
+    assert.ok(Math.abs(scrollState.cellStyleLeft - scrollState.cellLeft) <= 1);
     assert.ok(scrollState.headerVisible);
     assert.ok(scrollState.cellVisible);
     assert.equal(scrollState.secondLeft > scrollState.headerLeft, true);
