@@ -25,7 +25,7 @@ export function parsePackageVsixArgs(argv, cwd = root) {
   return { outPath };
 }
 
-export async function packageVsix({ cwd = root, outPath } = {}) {
+export async function packageVsix({ cwd = root, outPath, createVsix = createVSIX } = {}) {
   const packageJson = readFileSync(join(cwd, "package.json"), "utf8");
   const metadata = inspectReleaseMetadata({ packageJson });
   if (metadata.problems.length > 0 || metadata.version === undefined || metadata.prerelease === undefined) {
@@ -38,7 +38,7 @@ export async function packageVsix({ cwd = root, outPath } = {}) {
   const tempDest = join(dirname(destination), `.${basename(destination)}.${process.pid}.tmp`);
 
   try {
-    await createVSIX({
+    await createVsix({
       cwd,
       packagePath: rawPath,
       preRelease: metadata.prerelease,
@@ -58,7 +58,7 @@ export async function packageVsix({ cwd = root, outPath } = {}) {
       outputPath: destination,
       version: metadata.version,
       prerelease: metadata.prerelease,
-      sha256: canonical.canonicalSha256,
+      sha256: canonical.receipt.canonicalSha256,
       bytes: canonical.bytes.length,
       entries: archive.archiveEntries.length
     });

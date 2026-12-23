@@ -28,7 +28,7 @@ Keep behavior in its owning layer. Change shared contracts explicitly and regene
 ## Hard Boundaries
 
 - **Independence:** Built independently. Never copy Microsoft Data Wrangler code or assets, and never inspect or retain Microsoft Data Wrangler package contents.
-- **Engine-native:** Polars must not convert through Pandas. DuckDB must not convert through Pandas, Polars, or Arrow. R never routes through Python.
+- **Engine-native:** Polars must not convert through Pandas. DuckDB must not convert through Pandas, Polars, or Arrow, except for writing `.feather` and `.ipc` files: DuckDB has no native Feather writer, so that export path calls `to_arrow_table()` strictly for Arrow IPC serialization. Transforms, viewing, profiling, and CSV, Parquet, JSONL, and XLSX exports stay conversion-free. R never routes through Python.
 - **Source safety:** Viewing filters/sorts never mutate plans or sources. Open Wrangler never overwrites source files. Exports require explicit destinations and atomic replacement.
 - **Trust & validation:** Execution, package installation, custom code, and exports require Workspace Trust. Validate every process/webview boundary, reject stale correlated results, keep payloads bounded and strict-JSON-safe, and use `Map`/`Set` for user-derived keys.
 - **Live/generated parity:** Generated cleaning code and live execution must agree across every supporting engine, with readable scripts.

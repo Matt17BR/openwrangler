@@ -353,6 +353,12 @@ describe("recipe CodeLens provider", () => {
         }) as never
       )
     ).toHaveLength(0);
+    expect(
+      await provider.provideCodeLenses(makeDocument("/workspace/report.qmd", rCode, { languageId: "r" }) as never)
+    ).toHaveLength(0);
+    expect(
+      await provider.provideCodeLenses(makeDocument("/workspace/report.Rmd", rCode, { languageId: "r" }) as never)
+    ).toHaveLength(0);
   });
 
   it("registers the CodeLens provider for Python, R, and notebook cells", () => {
