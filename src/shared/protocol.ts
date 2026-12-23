@@ -31,9 +31,48 @@ export function isFileDatasetSource(source: SessionSource): boolean {
   return source.kind === "file" && source.importOptions?.glob !== undefined;
 }
 
+export function isRemoteSource(source: SessionSource): boolean {
+  if (source.kind !== "file") return false;
+  const options = source.importOptions;
+  return options !== undefined && (options.remoteFormat !== undefined || options.remoteTimeoutMs !== undefined);
+}
+
+export function isSQLiteTableSource(source: SessionSource): boolean {
+  return source.kind === "file" && source.importOptions?.sqliteTable !== undefined;
+}
+
+export function isLakehouseSource(source: SessionSource): boolean {
+  return source.kind === "file" && source.importOptions?.lakehouse !== undefined;
+}
+
+/** Sources whose runtime sessions are permanently read-only, including viewing-mode clones. */
+export function isReadOnlySource(source: SessionSource): boolean {
+  return isDuckDBTableSource(source) || isRemoteSource(source) || isSQLiteTableSource(source);
+}
+
 export function sourceDisplayLabel(source: SessionSource): string {
+  if (isRemoteSource(source)) {
+    const format = source.importOptions?.remoteFormat;
+    return format === "parquet"
+      ? "Remote Parquet source"
+      : format === "tsv"
+        ? "Remote TSV source"
+        : "Remote CSV source";
+  }
+  if (isSQLiteTableSource(source)) {
+    return `${JSON.stringify(source.importOptions?.sqliteTable)} (${source.label})`;
+  }
   if (!isDuckDBTableSource(source)) return source.label;
-  return `${JSON.stringify(source.importOptions?.duckdbSchema)}.${JSON.stringify(source.importOptions?.duckdbTable)} (${source.label})`;
+  const table = `${JSON.stringify(source.importOptions?.duckdbSchema)}.${JSON.stringify(source.importOptions?.duckdbTable)}`;
+  const joinTable = source.importOptions?.duckdbJoinTable;
+  return joinTable === undefined
+    ? `${table} (${source.label})`
+    : `${table} NATURAL JOIN ${JSON.stringify(source.importOptions?.duckdbJoinSchema)}.${JSON.stringify(joinTable)} (${source.label})`;
+}
+
+/** A safe diagnostic label for remote sources that never includes the URL or its host and path. */
+export function sourceDiagnosticLabel(source: SessionSource): string {
+  return isRemoteSource(source) ? sourceDisplayLabel(source) : source.label;
 }
 
 /** Omitted viewing capabilities retain the original supported default. */

@@ -26,6 +26,7 @@ from ..custom_code_scope import (
     execute_custom_code,
 )
 from ..export_target import ExportWriterPath
+from ..local_sources import ARROW_IPC_EXTENSIONS, LocalSourceError, validate_sqlite_table_name
 from ..operations import formula_scalar_value, formula_terms
 from ..pivot_longer import (
     PivotLongerContractError,
@@ -1515,7 +1516,32 @@ class PandasEngine(DataFrameEngine):
         import pandas as pd
 
         options = options or {}
+        if "sqliteTable" in options:
+            return self._read_sqlite_table(path, options)
+        if "remoteFormat" in options or "remoteTimeoutMs" in options:
+            raise EngineError(
+                "Pandas does not support remote URL sources natively. Choose the Polars or DuckDB backend."
+            )
+        if "lakehouse" in options:
+            raise EngineError(
+                "Pandas does not support local Delta Lake or Apache Iceberg tables. "
+                "Choose the Polars or DuckDB backend."
+            )
         extension = Path(path).suffix.lower()
+        if extension in ARROW_IPC_EXTENSIONS:
+            try:
+                return pd.read_feather(path)
+            except ImportError as error:
+                raise EngineError(
+                    "Pandas Arrow IPC and Feather input requires PyArrow in the selected Python environment. "
+                    "Install pyarrow, then reopen the file."
+                ) from error
+            except Exception as error:
+                raise EngineError(f"Pandas could not open the Arrow IPC file {path}: {error}") from error
+        if extension in {".sqlite", ".db"}:
+            raise EngineError(
+                "SQLite databases require an exact table selection. Use Open Wrangler: Open SQLite Table."
+            )
         if extension in {".csv", ".tsv"}:
             requested_encoding = str(options.get("encoding") or "utf-8").lower()
             lossy_utf8 = requested_encoding == "utf8-lossy"
@@ -1548,6 +1574,22 @@ class PandasEngine(DataFrameEngine):
             _, sheet = resolve_excel_sheet_selector(options)
             return pd.read_excel(path, sheet_name=sheet, engine="openpyxl" if extension == ".xlsx" else "xlrd")
         raise EngineError(f"Unsupported file extension for Pandas backend: {extension}")
+
+    def _read_sqlite_table(self, path: str, options: Mapping[str, Any]) -> Any:
+        import pandas as pd
+
+        if set(options) != {"sqliteTable"}:
+            raise EngineError("SQLite table input requires only sqliteTable.")
+        if Path(path).suffix.lower() not in {".sqlite", ".db"}:
+            raise EngineError("SQLite tables require a .sqlite or .db database file.")
+        try:
+            table = validate_sqlite_table_name(options["sqliteTable"])
+        except LocalSourceError as error:
+            raise EngineError(str(error)) from error
+        columns, rows = _pandas_read_sqlite_table(path, table)
+        frame = pd.DataFrame(rows)
+        frame.columns = pd.Index(columns)
+        return frame
 
     def normalize(self, value: Any) -> Any:
         import pandas as pd
@@ -3060,6 +3102,7 @@ class PandasEngine(DataFrameEngine):
             "parquet": "Parquet",
             "jsonl": "JSON Lines",
             "excel": "Excel",
+            "arrow": "Arrow IPC",
         }
         imports = [
             "import argparse",
@@ -3125,6 +3168,14 @@ class PandasEngine(DataFrameEngine):
     if path.suffix.lower() not in {".jsonl", ".ndjson"}:
         raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
     return pd.read_json(path, lines=True)'''
+            )
+        elif format_name == "arrow":
+            top_level.append(
+                '''def read_input(path):
+    """Read the Arrow IPC input with the options used by the Open Wrangler session."""
+    if path.suffix.lower() not in {".arrow", ".feather"}:
+        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
+    return pd.read_feather(path)'''
             )
         else:
             suffix = Path(str(source.get("path") or "")).suffix.lower()
@@ -4621,6 +4672,37 @@ def _pandas_require_nested_timestamp_boxing(values: Any) -> None:
             "A present minimum nanosecond timestamp or duration inside a timestamp-containing Struct "
             "cannot be represented for this output or comparison."
         )
+
+
+def _pandas_read_sqlite_table(path: str, table: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+    import sqlite3
+
+    absolute = Path(path).expanduser().absolute()
+    if not absolute.is_file():
+        raise EngineError(f"SQLite database file is not available: {absolute.name}")
+    if table.casefold().startswith("sqlite_"):
+        raise EngineError("SQLite internal tables cannot be opened.")
+    connection = None
+    try:
+        connection = sqlite3.connect(f"{absolute.as_uri()}?mode=ro", uri=True)
+        connection.execute("PRAGMA query_only = ON")
+        exists = connection.execute(
+            "SELECT type FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [table]
+        ).fetchone()
+        if exists is None:
+            raise EngineError(f"SQLite table or view {table!r} is not available in {absolute.name}.")
+        quoted = '"' + table.replace('"', '""') + '"'
+        cursor = connection.execute(f"SELECT * FROM {quoted}")
+        columns = [str(description[0]) for description in cursor.description or ()]
+        rows = cursor.fetchall()
+        return columns, rows
+    except EngineError:
+        raise
+    except Exception as error:
+        raise EngineError(f"Pandas could not open SQLite table {table!r}: {error}") from error
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 def _pandas_read_parquet(path: str) -> Any:

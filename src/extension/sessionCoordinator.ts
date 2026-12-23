@@ -17,7 +17,7 @@ import type {
   SessionBoundRequest,
   TransformStep
 } from "../shared/protocol";
-import { engineLabel, isDuckDBTableSource, isRLibrary, isSessionBoundRequest } from "../shared/protocol";
+import { engineLabel, isReadOnlySource, isRLibrary, isSessionBoundRequest } from "../shared/protocol";
 import type { FileEngine } from "../shared/operations";
 import { sessionModeAction } from "../shared/sessionMode";
 import { decodeRecipePlan, isRecipeBackend, recipeSupportsEngine, type RecipePlan } from "../shared/recipes";
@@ -201,6 +201,8 @@ export class SessionCoordinator implements vscode.Disposable {
         delegate.prepareFileAutoFallback?.(source, options) ?? Promise.resolve(undefined),
       discoverDuckDBTables: (source, options) =>
         delegate.discoverDuckDBTables?.(source, options) ?? Promise.resolve(undefined),
+      discoverDatabaseObjects: (source, options) =>
+        delegate.discoverDatabaseObjects?.(source, options) ?? Promise.resolve(undefined),
       installFileDependencies: (source, backend, options) => {
         if (source.kind !== "file" || backend !== "r")
           return delegate.installFileDependencies?.(source, backend, options) ?? Promise.resolve(false);
@@ -361,6 +363,7 @@ export class SessionCoordinator implements vscode.Disposable {
     const sourceSchema = session.sourceSchema;
     if (
       session.openRequest.source.kind !== "file" ||
+      isReadOnlySource(session.openRequest.source) ||
       !isRecipeBackend(backend) ||
       session.metadata.mode !== "editing" ||
       !session.metadata.capabilities.editable ||
@@ -1042,10 +1045,10 @@ export class SessionCoordinator implements vscode.Disposable {
         session.publicId
       );
     }
-    if (isDuckDBTableSource(session.openRequest.source) || isDuckDBTableSource(source)) {
+    if (isReadOnlySource(session.openRequest.source) || isReadOnlySource(source)) {
       return protocolError(
         "unsupported_import_source",
-        "DuckDB tables keep their selected database, table and engine. Close this viewer and use Open DuckDB Table to choose another table.",
+        "Read-only sources keep their selected source and engine. Close this viewer and open the source again to choose another table or option.",
         true,
         session.publicId
       );
@@ -1262,10 +1265,10 @@ export class SessionCoordinator implements vscode.Disposable {
       );
     }
     const source = session.openRequest.source;
-    if (source.kind !== "file" || isDuckDBTableSource(source)) {
+    if (source.kind !== "file" || isReadOnlySource(source)) {
       return protocolError(
         "invalid_recipe_target",
-        "Saved recipes can only be applied to data files.",
+        "Saved recipes can only be applied to editable data files.",
         true,
         session.publicId
       );

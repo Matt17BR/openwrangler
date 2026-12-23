@@ -404,7 +404,16 @@ export class RKernelBridge implements OpenWranglerBridge {
     const library = request.rLibrary ?? "base";
     this.missingFileDependencies = undefined;
     this.fileDependenciesReady = false;
-    const mode = request.mode ?? "viewing";
+    const readOnlySource = request.source.kind === "file" && request.source.importOptions?.sqliteTable !== undefined;
+    if (readOnlySource && (request.mode === "editing" || request.cloneFrom !== undefined)) {
+      return errorResponse(
+        "unsupported_source",
+        "SQLite table sessions are read-only and cannot be cloned for editing.",
+        true,
+        sessionId
+      );
+    }
+    const mode = readOnlySource ? "viewing" : (request.mode ?? "viewing");
     const cloneSource = request.cloneFrom ? this.sessions.get(request.cloneFrom.sessionId) : undefined;
     if (
       request.cloneFrom &&

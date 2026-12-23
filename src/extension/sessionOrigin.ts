@@ -1,12 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
 import type { OpenSessionRequest, SessionMetadata, SessionMode, SessionSource } from "../shared/protocol";
+import { isRemoteSource } from "../shared/protocol";
 import { canRequestLiveSessionMode } from "../shared/sessionMode";
 import { isSoleOpenNotebookDocument } from "./notebooks/notebookProvenance";
 import { captureSessionSourceProtection, type SessionSourceProtection } from "./files/safeFileExport";
 
 export function sessionSourceFileUris(source: SessionSource): readonly vscode.Uri[] {
-  if (source.kind === "rInteractiveVariable") return [];
+  if (source.kind === "rInteractiveVariable" || isRemoteSource(source)) return [];
   const candidates: vscode.Uri[] = [];
   let inMemoryOrigin = false;
   if (source.uri) {

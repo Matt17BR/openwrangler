@@ -5,11 +5,21 @@ import sys
 import traceback
 from collections.abc import Mapping
 from math import isfinite
+from pathlib import Path
 from typing import Any
 
 from .custom_code_output import redact_diagnostic
 from .datasets import DatasetError, resolve_dataset_options
 from .limits import MAX_FIND_QUERY_CHARACTERS, MAX_VIEW_VALUE_TEXT_CHARACTERS
+from .local_sources import (
+    LocalSourceError,
+    is_lakehouse_source,
+    is_remote_source,
+    is_sqlite_table_source,
+    lakehouse_format,
+    remote_source_options,
+    sqlite_table_option,
+)
 from .lookup import LookupContractError, validate_lookup_file
 from .operations import COLUMN_TYPES, FILTER_OPERATORS, OperationError, validate_step
 from .response_framing import MAX_RESPONSE_FRAME_BYTES, RECORD_SEPARATOR, encode_response_frame
@@ -352,6 +362,18 @@ def decode_request(value: Any) -> dict[str, Any]:
             decoded_source["duckdbConnection"] = validate_duckdb_connection_source(source["duckdbConnection"])
         if "duckdbSchema" in decoded_source.get("importOptions", {}) and backend != "duckdb":
             raise ProtocolError("DuckDB database tables require the duckdb backend.")
+        if is_remote_source(decoded_source):
+            if request.get("mode") == "editing":
+                raise ProtocolError("Remote sources are read-only and require viewing mode.")
+            if backend is not None and backend not in {"polars", "duckdb"}:
+                raise ProtocolError("Remote sources require the Polars or DuckDB backend.")
+        if is_sqlite_table_source(decoded_source):
+            if request.get("mode") == "editing":
+                raise ProtocolError("SQLite table sessions are read-only and require viewing mode.")
+            if backend is not None and backend not in {"pandas", "duckdb"}:
+                raise ProtocolError("SQLite tables require the Pandas or DuckDB backend.")
+        if is_lakehouse_source(decoded_source) and backend is not None and backend not in {"polars", "duckdb"}:
+            raise ProtocolError("Local Delta Lake and Iceberg sources require the Polars or DuckDB backend.")
         if "backend" in request and (not isinstance(backend, str) or backend not in {"pandas", "polars", "duckdb"}):
             raise ProtocolError("backend must be pandas, polars, or duckdb.")
         if "mode" in request and (
@@ -751,14 +773,63 @@ def _validate_import_options(value: Any, source: Mapping[str, Any]) -> dict[str,
         "sheetIndex",
         "duckdbSchema",
         "duckdbTable",
+        "duckdbJoinSchema",
+        "duckdbJoinTable",
         "glob",
         "hivePartitioning",
         "streaming",
         "memoryLimitMb",
+        "remoteFormat",
+        "remoteTimeoutMs",
+        "lakehouse",
+        "sqliteTable",
     }
     unexpected = set(options) - allowed
     if unexpected:
         raise ProtocolError(f"source.importOptions contains unknown fields: {', '.join(sorted(unexpected))}")
+
+    remote_fields = {"remoteFormat", "remoteTimeoutMs"} & options.keys()
+    if remote_fields:
+        if set(options) - remote_fields:
+            raise ProtocolError("source.importOptions must not mix remote options with other import options.")
+        if source.get("kind") != "file" or not isinstance(source.get("path"), str) or not source["path"]:
+            raise ProtocolError("Remote import options require a file source with a URL path.")
+        if "uri" in source:
+            raise ProtocolError("Remote sources must be identified by their URL path without a local URI.")
+        try:
+            remote_source_options({**source, "importOptions": dict(options)})
+        except LocalSourceError as error:
+            raise ProtocolError(str(error)) from error
+        if "remoteTimeoutMs" in options:
+            options = dict(options)
+            options["remoteTimeoutMs"] = int(options["remoteTimeoutMs"])
+        return dict(options)
+
+    if "lakehouse" in options:
+        if source.get("kind") != "file" or not isinstance(source.get("path"), str) or not source["path"]:
+            raise ProtocolError("Lakehouse import options require a file source with a directory path.")
+        if "://" in source["path"]:
+            raise ProtocolError("Lakehouse import options require a local directory path, not a URL.")
+        try:
+            lakehouse_format(options)
+        except LocalSourceError as error:
+            raise ProtocolError(str(error)) from error
+        return dict(options)
+
+    if "sqliteTable" in options:
+        if source.get("kind") != "file" or not isinstance(source.get("path"), str) or not source["path"]:
+            raise ProtocolError("SQLite table selection requires a file source with a database path.")
+        if "://" in source["path"]:
+            raise ProtocolError("SQLite table selection requires a local database path, not a URL.")
+        if Path(source["path"]).suffix.lower() not in {".sqlite", ".db"}:
+            raise ProtocolError("SQLite table selection requires a .sqlite or .db database path.")
+        if set(options) != {"sqliteTable"}:
+            raise ProtocolError("SQLite table selection accepts only sqliteTable.")
+        try:
+            sqlite_table_option(options)
+        except LocalSourceError as error:
+            raise ProtocolError(str(error)) from error
+        return dict(options)
 
     dataset_fields = {"glob", "hivePartitioning", "streaming", "memoryLimitMb"} & options.keys()
     if dataset_fields:
@@ -777,16 +848,27 @@ def _validate_import_options(value: Any, source: Mapping[str, Any]) -> dict[str,
             normalized["memoryLimitMb"] = int(normalized["memoryLimitMb"])
         return normalized
 
-    if {"duckdbSchema", "duckdbTable"} & options.keys():
-        if set(options) != {"duckdbSchema", "duckdbTable"} or any(
-            not isinstance(name, str)
-            or not 1 <= len(name) <= 1024
-            or any(character == "\0" or 0xD800 <= ord(character) <= 0xDFFF for character in name)
-            for name in options.values()
+    if {"duckdbSchema", "duckdbTable", "duckdbJoinSchema", "duckdbJoinTable"} & options.keys():
+        has_join_schema = "duckdbJoinSchema" in options
+        has_join_table = "duckdbJoinTable" in options
+        expected = (
+            {"duckdbSchema", "duckdbTable", "duckdbJoinSchema", "duckdbJoinTable"}
+            if has_join_schema or has_join_table
+            else {"duckdbSchema", "duckdbTable"}
+        )
+        if (
+            set(options) != expected
+            or has_join_schema != has_join_table
+            or any(
+                not isinstance(name, str)
+                or not 1 <= len(name) <= 1024
+                or any(character == "\0" or 0xD800 <= ord(character) <= 0xDFFF for character in name)
+                for name in options.values()
+            )
         ):
             raise ProtocolError(
-                "DuckDB import options require only duckdbSchema and duckdbTable, "
-                "each 1 to 1024 Unicode scalar values without NUL."
+                "DuckDB import options require duckdbSchema and duckdbTable, with optional "
+                "duckdbJoinSchema and duckdbJoinTable together, each 1 to 1024 Unicode scalar values without NUL."
             )
         if source.get("kind") != "file" or not isinstance(source.get("path"), str) or not source["path"]:
             raise ProtocolError("DuckDB database tables require a file source with a non-empty path.")

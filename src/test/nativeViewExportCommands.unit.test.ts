@@ -987,13 +987,57 @@ describe("native export commands", () => {
         return session;
       },
       message:
-        "Runnable scripts do not support DuckDB database tables. Open a CSV, TSV, Parquet, JSON Lines, or Excel file."
+        "Runnable scripts do not support DuckDB database tables. Open a CSV, TSV, Parquet, JSON Lines, Excel, or Arrow IPC file."
+    },
+    {
+      label: "SQLite table",
+      create: () => {
+        const session = exportableSnapshot("origin-session", "orders.sqlite", 3);
+        session.metadata.source = {
+          kind: "file",
+          label: "orders.sqlite",
+          path: "/workspace/orders.sqlite",
+          uri: "file:///workspace/orders.sqlite",
+          importOptions: { sqliteTable: "orders" }
+        };
+        return session;
+      },
+      message: "Runnable scripts are unavailable for read-only sources."
+    },
+    {
+      label: "remote URL",
+      create: () => {
+        const session = exportableSnapshot("origin-session", "orders.parquet", 3);
+        session.metadata.source = {
+          kind: "file",
+          label: "Remote Parquet source",
+          path: "https://example.test/orders.parquet",
+          importOptions: { remoteFormat: "parquet" }
+        };
+        return session;
+      },
+      message: "Runnable scripts are unavailable for read-only sources."
+    },
+    {
+      label: "lakehouse",
+      create: () => {
+        const session = exportableSnapshot("origin-session", "events", 3);
+        session.metadata.source = {
+          kind: "file",
+          label: "events",
+          path: "/workspace/events",
+          uri: "file:///workspace/events",
+          importOptions: { lakehouse: "delta" }
+        };
+        return session;
+      },
+      message: "Runnable scripts do not support local Delta Lake or Apache Iceberg tables."
     },
     {
       label: "unsupported input",
       create: () => exportableSnapshot("origin-session", "orders.txt", 3),
       message:
-        "Runnable scripts do not support .txt file inputs. Supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel files."
+        "Runnable scripts do not support .txt file inputs. Supported inputs are CSV, TSV, Parquet, JSON Lines, Excel, and Arrow IPC files."
     },
     {
       label: "viewing mode",

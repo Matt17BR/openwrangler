@@ -9,7 +9,7 @@ import type {
   SessionSource,
   TransformStep
 } from "../shared/protocol";
-import { engineLabel, isDuckDBTableSource } from "../shared/protocol";
+import { engineLabel, isFileDatasetSource, isReadOnlySource, isRemoteSource } from "../shared/protocol";
 import type { SessionRecoveryContext } from "../shared/sessionRecovery";
 import { operationByKind, type FileEngine } from "../shared/operations";
 import type { BridgeRequestOptions, FileReconfigurationOptions, SavedFileWork } from "./dataBridge";
@@ -272,7 +272,8 @@ export function withoutDatasetStats(metadata: SessionMetadata): SessionMetadata 
 }
 
 export function canChangeImportOptions(source: SessionSource): boolean {
-  if (source.kind !== "file" || isDuckDBTableSource(source)) return false;
+  if (source.kind !== "file" || isReadOnlySource(source) || isFileDatasetSource(source)) return false;
+  if (source.importOptions?.lakehouse !== undefined) return false;
   const extension = path.extname(source.path ?? source.uri ?? "").toLowerCase();
   return extension === ".csv" || extension === ".tsv" || extension === ".xlsx" || extension === ".xls";
 }
@@ -282,7 +283,7 @@ export function modeName(mode: SessionMode): "Editing" | "Viewing" {
 }
 
 export function fileSourceUri(source: SessionSource): vscode.Uri | undefined {
-  if (source.kind !== "file") return undefined;
+  if (source.kind !== "file" || isRemoteSource(source)) return undefined;
   if (source.uri) return vscode.Uri.parse(source.uri);
   return source.path ? vscode.Uri.file(source.path) : undefined;
 }

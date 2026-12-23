@@ -15,7 +15,7 @@ import {
   operationCatalog,
   supportsOperation
 } from "../shared/operations";
-import { supportsViewingCapability } from "../shared/protocol";
+import { isRemoteSource, supportsViewingCapability } from "../shared/protocol";
 import type { OperationKind } from "../shared/protocol";
 import { runtimeIdentityForSessionMetadata } from "../shared/runtimeIdentity";
 import { cleaningUnavailableReason } from "../shared/sessionMode";
@@ -31,7 +31,10 @@ import {
 import { insertGeneratedNotebookCell, type NotebookInsertionResult } from "./notebooks/notebookInsertion";
 import { captureExportSourceProtection } from "./files/safeFileExport";
 import { insertGeneratedRDocumentCode } from "./r/rDocumentInsertion";
+import type { OpenWranglerBridge } from "./dataBridge";
 import type { NotebookLiveVariableProvider } from "./notebooks/pythonInteractiveCommands";
+import { DatabaseExplorerTreeProvider } from "./nativeViewsDatabaseExplorer";
+import { explorerDatabaseBackend, rememberExplorerDatabase } from "./files/databaseExplorerStore";
 import type { RLiveVariableProvider } from "./r/rInteractiveCommands";
 import {
   CodePreviewDocumentProvider,
@@ -189,6 +192,7 @@ export interface NativeViewsTestController {
 
 export type NativeTreeViewId =
   | "openWrangler.dataSources"
+  | "openWrangler.databaseExplorer"
   | "openWrangler.operations"
   | "openWrangler.summary"
   | "openWrangler.filters"
@@ -280,7 +284,8 @@ export function registerNativeViews(
   extensionContext: vscode.ExtensionContext,
   coordinator: SessionCoordinator,
   notebookVariables?: NotebookLiveVariableProvider,
-  rVariables?: RLiveVariableProvider
+  rVariables?: RLiveVariableProvider,
+  bridge?: OpenWranglerBridge
 ): NativeViewsOwner {
   const registrations: vscode.Disposable[] = [];
   const retained = new Set<vscode.Disposable>();
@@ -312,6 +317,8 @@ export function registerNativeViews(
       coordinator,
       notebookVariables,
       rVariables,
+      extensionContext.workspaceState,
+      bridge,
       retain,
       registerCommand
     );
@@ -331,6 +338,8 @@ function registerNativeViewsTransactional(
   coordinator: SessionCoordinator,
   notebookVariables: NotebookLiveVariableProvider | undefined,
   rVariables: RLiveVariableProvider | undefined,
+  workspaceState: vscode.Memento,
+  bridge: OpenWranglerBridge | undefined,
   retain: RetainNativeDisposable,
   registerCommand: RegisterNativeCommand
 ): NativeViewsOwner {
@@ -338,10 +347,12 @@ function registerNativeViewsTransactional(
   planContexts.update(coordinator.activeSession());
   const contextSubscription = retain(coordinator.onDidChangeActiveSession((snapshot) => planContexts.update(snapshot)));
   const filterProvider = retain(new OpenWranglerTreeProvider("filters", coordinator));
+  const databaseExplorer = retain(new DatabaseExplorerTreeProvider(workspaceState, bridge));
   const providers = {
     "openWrangler.dataSources": retain(
       new OpenWranglerTreeProvider("dataSources", coordinator, notebookVariables, rVariables)
     ),
+    "openWrangler.databaseExplorer": databaseExplorer,
     "openWrangler.operations": retain(new OpenWranglerTreeProvider("operations", coordinator)),
     "openWrangler.summary": retain(new OpenWranglerTreeProvider("summary", coordinator)),
     "openWrangler.filters": filterProvider,
@@ -361,6 +372,46 @@ function registerNativeViewsTransactional(
     })
   );
   const codePreview = retain(new CodePreviewDocumentProvider(coordinator));
+  context.subscriptions.push(
+    registerCommand("openWrangler.refreshDatabaseExplorer", () => databaseExplorer.refresh()),
+    registerCommand("openWrangler.removeDatabaseFromExplorer", async (node?: unknown) => {
+      if (!(await databaseExplorer.forget(node))) {
+        void vscode.window.showInformationMessage("Select a database in the Database Explorer to remove it.");
+      }
+    }),
+    registerCommand("openWrangler.openDatabase", async () => {
+      if (!vscode.workspace.isTrusted) {
+        void vscode.window.showInformationMessage("Trust this workspace before browsing a local database.");
+        return;
+      }
+      const files = await vscode.window.showOpenDialog({
+        title: "Open Database",
+        canSelectMany: false,
+        canSelectFolders: false,
+        canSelectFiles: true,
+        filters: { Databases: ["duckdb", "ddb", "sqlite", "db"] }
+      });
+      const selected = files?.[0];
+      if (!selected || selected.scheme !== "file") return;
+      if (!explorerDatabaseBackend(selected.fsPath)) {
+        void vscode.window.showWarningMessage("Choose a .duckdb, .sqlite, or .db database file.");
+        return;
+      }
+      try {
+        const stat = await vscode.workspace.fs.stat(selected);
+        if ((stat.type & vscode.FileType.File) === 0) {
+          void vscode.window.showWarningMessage("Choose a regular database file.");
+          return;
+        }
+      } catch {
+        void vscode.window.showErrorMessage(`Open Wrangler could not access ${selected.toString()}.`);
+        return;
+      }
+      await rememberExplorerDatabase(workspaceState, selected.fsPath);
+      databaseExplorer.refresh();
+      void vscode.commands.executeCommand("openWrangler.databaseExplorer.focus");
+    })
+  );
   let lastNotebookInsertionStatus: NotebookInsertionDiagnosticStatus | undefined;
   let lastViewSortDispatchStatus: ViewSortDispatchStatus | undefined;
   const exportPinnedData = createNativeViewsDataExport(coordinator, {
@@ -978,6 +1029,7 @@ function nativeFailures(error: unknown): unknown[] {
 
 export function sourceUri(snapshot: ActiveSessionSnapshot): vscode.Uri | undefined {
   const source = snapshot.metadata.source;
+  if (isRemoteSource(source)) return undefined;
   if (source.uri) {
     try {
       return vscode.Uri.parse(source.uri, true);

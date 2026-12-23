@@ -78,9 +78,9 @@ _Search or browse cleaning operations, then configure the selected step._
    Excel, or Feather from the output extension; supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel. Cleaned
    data and scripts export to a new destination, so the source is never overwritten.
 
-Parquet and Excel files open in Open Wrangler by default. To use another editor for a file type, choose **Reopen Editor
-With...**, then **Configure default editor**, or add a `workbench.editorAssociations` entry such as
-`"*.parquet": "default"`.
+Parquet, Excel, Arrow IPC/Feather, RDS/RData, and SPSS/Stata/SAS files open in Open Wrangler by default. To use another editor for a file type, choose **Reopen Editor With...**, then **Configure default editor**, or add a `workbench.editorAssociations` entry such as `"*.parquet": "default"`.
+
+Browse local DuckDB and SQLite databases in the **Database Explorer** to inspect schemas, tables, views, and row counts, open tables read-only, or join two DuckDB tables on matching columns. Local **Delta Lake** and **Apache Iceberg** table directories open read-only in Polars or DuckDB when their installed extensions are available. In trusted workspaces, enable `openWrangler.allowRemoteSources` to open read-only `https://`, `s3://`, or `gs://` Parquet, CSV, or TSV URLs with Polars or DuckDB. Remote sessions are never saved to workspace storage and URLs are redacted from diagnostics.
 
 Files open in Editing unless `openWrangler.fileStartMode` is set to `viewing`. The engine picker in the toolbar switches
 a file between Pandas, Polars, DuckDB and the R libraries in the same tab and replays your steps. If a step can't run with
@@ -155,12 +155,7 @@ Code can call any installed package and return a base `data.frame`, tibble or `d
 
 _Grouped R results alongside the cleaning history and generated R code._
 
-**R local files and documents (Stable).** Choose R in the engine picker, or set `openWrangler.defaultBackend` to `r`,
-to open CSV, TSV, Parquet, JSONL/NDJSON or Excel files with Rscript alone. Direct `.R`, `.Rmd`, and `.qmd` document
-runs are Stable on Linux, macOS, and Windows. Auto also uses R when no compatible Python engine is available. R loads
-the whole file into memory. Parquet and Feather need `arrow` (Parquet also uses `nanoparquet` for
-metadata and zero-column exports), exact timestamps need `clock`, Excel input needs `readxl`, Excel export needs
-`writexl`, and JSON Lines export needs `jsonlite`. If a package is missing, the file view offers **Install required packages**.
+**R local files and documents (Stable).** Choose R in the engine picker, or set `openWrangler.defaultBackend` to `r`, to open CSV, TSV, Parquet, JSONL/NDJSON, Excel, RDS, RData, SPSS, Stata, SAS, or SQLite table sources with Rscript alone. Direct `.R`, `.Rmd`, and `.qmd` document runs are Stable on Linux, macOS, and Windows. Auto also uses R when no compatible Python engine is available. R loads the whole file into memory. Parquet and Feather need `arrow` (Parquet also uses `nanoparquet` for metadata and zero-column exports), exact timestamps need `clock`, Excel input needs `readxl`, Excel export needs `writexl`, JSON Lines export needs `jsonlite`, SPSS/Stata/SAS input needs `haven`, and SQLite tables need `RSQLite`. If a package is missing, the file view offers **Install required packages**.
 
 R shows nanosecond and time-zone-free Parquet timestamps exactly, and displays homogeneous list columns and flat
 records. Use **Explode List** or **Extract Struct Fields** to turn nested values into exportable columns. The

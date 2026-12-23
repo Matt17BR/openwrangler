@@ -13,7 +13,9 @@ export const R_DEPENDENCY_PACKAGE_NAMES = Object.freeze([
   "readxl",
   "data.table",
   "dplyr",
-  "collapse"
+  "collapse",
+  "haven",
+  "RSQLite"
 ] as const);
 
 export interface RDependencyRequirement {

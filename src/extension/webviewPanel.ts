@@ -15,7 +15,7 @@ import type {
   SessionOpenedResponse,
   SessionSource
 } from "../shared/protocol";
-import { engineLabel, isDuckDBTableSource, rLibraries, sourceDisplayLabel } from "../shared/protocol";
+import { engineLabel, isReadOnlySource, isRemoteSource, rLibraries, sourceDisplayLabel } from "../shared/protocol";
 import {
   isRecoveryViewContextId,
   RECOVERY_VIEW_CONTEXT_PREFIX,
@@ -485,7 +485,7 @@ export class OpenWranglerPanel {
     )
       return undefined;
     const metadata = target.snapshot.metadata;
-    if (metadata.source.kind !== "file" || isDuckDBTableSource(metadata.source)) return undefined;
+    if (metadata.source.kind !== "file" || isReadOnlySource(metadata.source)) return undefined;
     if (target.bridge.getSessionPresentation?.(target.sessionId)?.copiedPlanPending) return undefined;
     const engine = fileEngine(metadata);
     if (!engine) return undefined;
@@ -550,9 +550,13 @@ export class OpenWranglerPanel {
     }
     const { pageSize, columnLimit } = fetchGridBlockSize(this.backend);
     const isFile = this.source.kind === "file" || this.source.kind === "documentVariable";
-    const mode =
-      this.initialMode ??
-      getSetting<"editing" | "viewing">(isFile ? "fileStartMode" : "notebookStartMode", isFile ? "editing" : "viewing");
+    const mode = isReadOnlySource(this.source)
+      ? "viewing"
+      : (this.initialMode ??
+        getSetting<"editing" | "viewing">(
+          isFile ? "fileStartMode" : "notebookStartMode",
+          isFile ? "editing" : "viewing"
+        ));
     const generation = ++this.openAttemptGeneration;
     this.engineAdvisorOfferedSession = undefined;
     const reportsNotebookOpenProgress = this.source.kind === "notebookVariable";
@@ -1389,7 +1393,7 @@ export class OpenWranglerPanel {
       this.disposed ||
       generation !== this.openAttemptGeneration ||
       (this.source.kind !== "file" && this.snapshot?.metadata.backend !== "r") ||
-      isDuckDBTableSource(this.source) ||
+      isReadOnlySource(this.source) ||
       !this.sessionId ||
       !this.snapshot ||
       (retry !== undefined && !this.isCurrentBackendChange(retry))
@@ -1626,8 +1630,12 @@ export class OpenWranglerPanel {
       );
     if (this.bridge.getSessionPresentation?.(sessionId)?.copiedPlanPending)
       return recipePanelError("copied_plan_pending", "Keep the copied plan before applying another recipe.", sessionId);
-    if (this.source.kind !== "file" || isDuckDBTableSource(this.source))
-      return recipePanelError("invalid_recipe_target", "Saved recipes can only be applied to data files.", sessionId);
+    if (this.source.kind !== "file" || isReadOnlySource(this.source))
+      return recipePanelError(
+        "invalid_recipe_target",
+        "Saved recipes can only be applied to editable data files.",
+        sessionId
+      );
     const applyRecipeToFileSession = this.bridge.applyRecipeToFileSession;
     if (!applyRecipeToFileSession)
       return recipePanelError(
@@ -2605,6 +2613,7 @@ export class OpenWranglerPanel {
     this.backend = backend;
     this.rLibrary = rLibrary;
     this.panel.title = `Open Wrangler: ${sourceDisplayLabel(source)} (${engineLabel(backend, rLibrary)})`;
+    if (isRemoteSource(source)) return;
     const uri = fileSourceUri(source);
     if (!uri) return;
     try {

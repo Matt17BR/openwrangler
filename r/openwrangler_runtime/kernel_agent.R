@@ -7661,6 +7661,12 @@ openwrangler_r_kernel_agent <- local({
       payload <- body
       payload$kind <- NULL
 
+      if (!is.null(file_source) && identical(file_source$format, "sqlite") &&
+          kind %in% c("previewStep", "redoStep", "undoStep", "inspectStepInfo", "inspectStepPage",
+            "applyDraft", "discardDraft", "exportData", "generateRunnableScript")) {
+        abort("unsupported_source", "SQLite table sessions are read-only; cleaning steps and exports are unavailable.", TRUE)
+      }
+
       # A library-switch candidate shares this private source with the session it
       # replaces. Replay and inspection can execute Custom Code, so source-reaching
       # changes wait across all sessions.
@@ -8473,6 +8479,13 @@ openwrangler_r_kernel_agent <- local({
           abort(
             "unsupported_source",
             "Runnable scripts require a file source. Notebook, document, and live R variable sessions cannot be exported as standalone scripts.",
+            TRUE
+          )
+        }
+        if (!session$fileSource$format %in% c("csv", "parquet", "jsonl", "dataset", "excel")) {
+          abort(
+            "unsupported_source",
+            "Runnable scripts do not support R ecosystem files or SQLite tables. Open a CSV, TSV, Parquet, JSON Lines, or Excel file.",
             TRUE
           )
         }

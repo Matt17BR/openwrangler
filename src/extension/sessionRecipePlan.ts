@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
 import type { ErrorResponse, SessionSource } from "../shared/protocol";
-import { engineLabel, isDuckDBTableSource, isRLibrary } from "../shared/protocol";
+import { engineLabel, isReadOnlySource, isRLibrary } from "../shared/protocol";
 import type { FileEngine } from "../shared/operations";
 import { decodeRecipePlan, isRecipeBackend, recipeSupportsEngine, type RecipePlan } from "../shared/recipes";
 import type { FilePlanColumnMappingChooser, FilePlanOpenContext, OpenWranglerBridge } from "./dataBridge";
@@ -36,8 +36,8 @@ export function createRecipeFilePlan({
   otherFileSessions,
   createPlanBridge
 }: RecipeFilePlanOptions): FilePlanOpenContext | ErrorResponse {
-  if (source.kind !== "file" || isDuckDBTableSource(source))
-    return protocolError("invalid_recipe_target", "Saved recipes can only be applied to data files.", true);
+  if (source.kind !== "file" || isReadOnlySource(source))
+    return protocolError("invalid_recipe_target", "Saved recipes can only be applied to editable data files.", true);
   if (!vscode.workspace.isTrusted)
     return protocolError("workspace_untrusted", "Trust this workspace before applying a saved recipe.", true);
   const decoded = decodeRecipePlan(recipe);

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
 import { operationKinds } from "../../shared/operationCatalog.generated";
+import { isSQLiteTableSource } from "../../shared/protocol";
 import {
   PROTOCOL_VERSION,
   isRLibrary,
@@ -258,13 +259,16 @@ export function rCapabilitiesForSource(
   exportExcel = false,
   exportFeather = false
 ): SourceCapabilities {
+  const readOnly = isSQLiteTableSource(source);
   return {
     ...R_BASE_CAPABILITIES,
-    exportCsv,
-    exportParquet,
-    exportJsonl,
-    exportExcel,
-    exportFeather,
+    editable: !readOnly,
+    ...(readOnly ? { supportedOperations: [] as OperationKind[] } : {}),
+    exportCsv: !readOnly && exportCsv,
+    exportParquet: !readOnly && exportParquet,
+    exportJsonl: !readOnly && exportJsonl,
+    exportExcel: !readOnly && exportExcel,
+    exportFeather: !readOnly && exportFeather,
     notebookInsert: source.kind === "notebookVariable",
     ...(source.kind === "documentVariable" ? { documentInsert: true } : {})
   };

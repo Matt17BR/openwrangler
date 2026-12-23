@@ -186,4 +186,93 @@ describe("Python environment requirements", () => {
     expect(automaticBackends(multibyteQuote)).toEqual(["pandas"]);
     expect(automaticBackends(both)).toEqual(["pandas"]);
   });
+
+  it("routes new local and ecosystem sources through only compatible engines", () => {
+    const remote: SessionSource = {
+      kind: "file",
+      label: "Remote Parquet source",
+      path: "https://example.test/orders.parquet?sig=secret",
+      importOptions: { remoteFormat: "parquet", remoteTimeoutMs: 30_000 }
+    };
+    const lakehouse: SessionSource = {
+      kind: "file",
+      label: "events",
+      path: "/workspace/events",
+      uri: "file:///workspace/events",
+      importOptions: { lakehouse: "delta" }
+    };
+    const sqlite: SessionSource = {
+      kind: "file",
+      label: "orders.sqlite",
+      path: "/workspace/orders.sqlite",
+      importOptions: { sqliteTable: "orders" }
+    };
+    const arrow: SessionSource = { kind: "file", label: "frames.arrow", path: "/workspace/frames.arrow" };
+    const feather: SessionSource = { kind: "file", label: "frames.feather", path: "/workspace/frames.feather" };
+    const rOnly = ["rds", "rda", "rdata", "sav", "dta", "sas7bdat"].map(
+      (extension) =>
+        ({
+          kind: "file",
+          label: `data.${extension}`,
+          path: `/workspace/data.${extension}`
+        }) satisfies SessionSource
+    );
+    const tablelessSqlite: SessionSource = {
+      kind: "file",
+      label: "orders.sqlite",
+      path: "/workspace/orders.sqlite"
+    };
+
+    expect(automaticBackends(remote)).toEqual(["polars", "duckdb"]);
+    expect(backendImportCapabilityFailure("pandas", remote)).toMatchObject({ option: "remote" });
+    expect(backendImportCapabilityFailure("polars", remote)).toBeUndefined();
+    expect(backendImportCapabilityFailure("duckdb", remote)).toBeUndefined();
+    expect(automaticBackends(lakehouse)).toEqual(["polars", "duckdb"]);
+    expect(backendImportCapabilityFailure("pandas", lakehouse)).toMatchObject({ option: "lakehouse" });
+    expect(backendImportCapabilityFailure("polars", lakehouse)).toBeUndefined();
+    expect(automaticBackends(sqlite)).toEqual(["pandas", "duckdb"]);
+    expect(backendImportCapabilityFailure("polars", sqlite)).toMatchObject({ option: "sqliteTable" });
+    expect(backendImportCapabilityFailure("pandas", sqlite)).toBeUndefined();
+    expect(backendImportCapabilityFailure("duckdb", sqlite)).toBeUndefined();
+    expect(automaticBackends(arrow)).toEqual(["polars", "pandas"]);
+    expect(automaticBackends(feather)).toEqual(["polars", "pandas"]);
+    expect(backendImportCapabilityFailure("duckdb", arrow)).toMatchObject({ option: "arrow" });
+    expect(backendImportCapabilityFailure("duckdb", feather)).toMatchObject({ option: "arrow" });
+    expect(backendImportCapabilityFailure("polars", arrow)).toBeUndefined();
+    expect(backendImportCapabilityFailure("pandas", arrow)).toBeUndefined();
+    for (const source of rOnly) {
+      expect(automaticBackends(source)).toEqual([]);
+      for (const backend of ["pandas", "polars", "duckdb"] as const) {
+        expect(backendImportCapabilityFailure(backend, source)).toMatchObject({ option: "rOnly" });
+      }
+    }
+    expect(automaticBackends(tablelessSqlite)).toEqual([]);
+    for (const backend of ["pandas", "polars", "duckdb"] as const) {
+      expect(backendImportCapabilityFailure(backend, tablelessSqlite)).toMatchObject({ option: "sqlite" });
+    }
+  });
+
+  it("adds PyArrow for Pandas Arrow IPC and Feather input without extra Python packages for remote or SQLite tables", () => {
+    const arrow: SessionSource = { kind: "file", label: "frames.arrow", path: "/workspace/frames.arrow" };
+    const feather: SessionSource = { kind: "file", label: "frames.feather", path: "/workspace/frames.feather" };
+    const sqlite: SessionSource = {
+      kind: "file",
+      label: "orders.sqlite",
+      path: "/workspace/orders.sqlite",
+      importOptions: { sqliteTable: "orders" }
+    };
+    const remote: SessionSource = {
+      kind: "file",
+      label: "Remote CSV source",
+      path: "https://example.test/orders.csv?sig=secret",
+      importOptions: { remoteFormat: "csv" }
+    };
+    expect(requiredDependencies("pandas", arrow).map((item) => item.importModule)).toEqual(["pandas", "pyarrow"]);
+    expect(requiredDependencies("pandas", feather).map((item) => item.importModule)).toEqual(["pandas", "pyarrow"]);
+    expect(requiredDependencies("polars", arrow).map((item) => item.importModule)).toEqual(["polars"]);
+    expect(requiredDependencies("pandas", sqlite).map((item) => item.importModule)).toEqual(["pandas"]);
+    expect(requiredDependencies("duckdb", sqlite).map((item) => item.importModule)).toEqual(["duckdb", "pytz"]);
+    expect(requiredDependencies("polars", remote).map((item) => item.importModule)).toEqual(["polars"]);
+    expect(requiredDependencies("duckdb", remote).map((item) => item.importModule)).toEqual(["duckdb", "pytz"]);
+  });
 });
