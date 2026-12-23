@@ -237,6 +237,24 @@ def test_sql_query_reads_workspace_csv_files(tmp_path: Path, backend: str) -> No
         manager.close_all()
 
 
+def test_duckdb_sql_query_allows_read_parquet_table_function(tmp_path: Path) -> None:
+    path = _write_source(tmp_path)
+    extra = tmp_path / "extra.parquet"
+    pl.DataFrame({"id": [1, 2], "extra": ["one", "two"]}).write_parquet(extra)
+    query = (
+        f"SELECT df.id, extra.extra FROM df JOIN read_parquet('{extra}') AS extra ON df.id = extra.id ORDER BY df.id"
+    )
+    manager = SessionManager()
+    try:
+        opened = manager.open_session(_source(path), backend="duckdb", mode="editing", page_size=10)
+        session_id = opened["metadata"]["sessionId"]
+        preview = manager.preview_step(session_id, 0, _step(query), 0, 10)
+        assert [column["name"] for column in preview["metadata"]["schema"]] == ["id", "extra"]
+        assert _raw_rows(preview["page"]) == [[1, "one"], [2, "two"]]
+    finally:
+        manager.close_all()
+
+
 def test_duckdb_sql_query_supports_recursive_ctes(tmp_path: Path) -> None:
     path = _write_source(tmp_path)
     manager = SessionManager()

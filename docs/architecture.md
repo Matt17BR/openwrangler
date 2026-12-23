@@ -40,7 +40,7 @@ Detailed per-operation semantics, edge cases, and regression coverage live in th
 
 Every backend executes natively in its own engine:
 
-- **No cross-engine detours:** Polars never converts through Pandas; DuckDB never converts through Pandas, Polars, or Arrow; native R never routes through Python.
+- **No cross-engine detours:** Polars never converts through Pandas; DuckDB never converts through Pandas, Polars, or Arrow, except that `.feather` and `.ipc` export calls `to_arrow_table()` solely to serialize Arrow IPC because DuckDB has no native Feather writer. Transforms, viewing, profiling, and CSV, Parquet, JSONL, and XLSX exports stay conversion-free. Native R never routes through Python.
 - **Cross-engine consistency:** View filter literals, portable regexes, Convert Type rules, duration text (`timedelta` spelling, 9 digits for nanoseconds), One-hot duration names, and CSV duration exports follow shared fixtures under `fixtures/`.
 - **Custom Code:** Runs only in trusted workspaces against an isolated session copy, validates the returned dataframe before committing, and never mutates the caller's original object.
 

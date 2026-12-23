@@ -66,6 +66,7 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ### Fixed
 
+- Reproducible VSIX packaging now reports the canonical archive SHA-256 instead of an empty value.
 - R CSV and TSV inputs now keep carriage returns inside quoted fields, matching the Python engines.
 - R kernel schemas and step validation share the protocol types again after the shadow TypeScript schema engine and transform logic were removed.
 

@@ -1984,6 +1984,37 @@ def test_duckdb_configured_csv_export_remains_native(monkeypatch: pytest.MonkeyP
     assert destination.read_text(encoding="utf-8") == "value\n7\n"
 
 
+@pytest.mark.parametrize(
+    ("format_name", "suffix"),
+    [("csv", ".csv"), ("parquet", ".parquet"), ("jsonl", ".jsonl"), ("xlsx", ".xlsx")],
+)
+def test_duckdb_exports_other_than_feather_remain_conversion_free(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, format_name: str, suffix: str
+) -> None:
+    def reject_conversion(*_args: Any, method: str = "", **_kwargs: Any) -> Any:
+        raise AssertionError(f"DuckDB {format_name} export must not convert through {method}")
+
+    for method in ("arrow", "df", "fetch_arrow_table", "fetchdf", "pl", "to_arrow_table", "to_df"):
+        if hasattr(duckdb.DuckDBPyRelation, method):
+            monkeypatch.setattr(
+                duckdb.DuckDBPyRelation,
+                method,
+                lambda *_args, method=method, **_kwargs: reject_conversion(method=method),
+            )
+    engine = DuckDBEngine()
+    destination = tmp_path / f"native{suffix}"
+    options = (
+        {"format": "csv", "delimiter": "|", "quoteChar": '"', "encoding": "utf-8", "header": True}
+        if format_name == "csv"
+        else {"format": format_name}
+    )
+    engine.export_data(engine._relation_from_sql("SELECT 7 AS value"), destination, options)
+    if format_name == "csv":
+        assert destination.read_text(encoding="utf-8") == "value\n7\n"
+    else:
+        assert destination.stat().st_size > 0
+
+
 def test_pandas_extended_float_csv_and_explicit_floor_remain_native(tmp_path: Path) -> None:
     import numpy as np
 

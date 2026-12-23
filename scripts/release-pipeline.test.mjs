@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ZipFile } from "yazl";
-import { parsePackageVsixArgs } from "./package-vsix.mjs";
+import { packageVsix, parsePackageVsixArgs } from "./package-vsix.mjs";
 import { prepareDailyPreview } from "./prepare-daily-preview.mjs";
 import {
   classifyNumericReleaseVersion,
@@ -48,7 +49,12 @@ function makeMinimalVsix(manifest, previewProperty = "") {
     ["extension/python/openwrangler_runtime/version.py", `__version__ = "${manifest.version}"\n`]
   ];
   for (const [name, content] of entries) {
-    zip.addBuffer(Buffer.from(content), name);
+    zip.addBuffer(Buffer.from(content), name, {
+      compress: true,
+      forceDosTimestamp: true,
+      mode: 0o100600,
+      mtime: new Date(2024, 6, 5, 4, 3, 2)
+    });
   }
   return new Promise((resolveBytes, rejectBytes) => {
     const chunks = [];
@@ -102,6 +108,30 @@ test("parsePackageVsixArgs handles --out and rejects unknown flags", () => {
   assert.equal(parsePackageVsixArgs([]).outPath, undefined);
   assert.equal(parsePackageVsixArgs(["--out", "dist.vsix"], "/tmp").outPath, "/tmp/dist.vsix");
   assert.throws(() => parsePackageVsixArgs(["--unknown"]), /Unknown package-vsix option/u);
+});
+
+test("packageVsix returns the canonical receipt SHA-256", async (context) => {
+  const dir = mkdtempSync(join(tmpdir(), "ow-package-"));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "2.8.0", preview: false }));
+  const rawVsix = await makeMinimalVsix({
+    publisher: "Matt17BR",
+    name: "openwrangler",
+    version: "2.8.0",
+    preview: false
+  });
+  const outputPath = join(dir, "openwrangler-2.8.0.vsix");
+  const result = await packageVsix({
+    cwd: dir,
+    outPath: outputPath,
+    createVsix: async ({ packagePath }) => writeFileSync(packagePath, rawVsix)
+  });
+  const output = readFileSync(outputPath);
+  assert.match(result.sha256, /^[0-9a-f]{64}$/u);
+  assert.equal(result.sha256, createHash("sha256").update(output).digest("hex"));
+  assert.equal(result.bytes, output.length);
+  assert.equal(result.version, "2.8.0");
+  assert.equal(result.prerelease, false);
 });
 
 test("verifyPublishedExtension verifies Open VSX and Marketplace responses", async () => {
