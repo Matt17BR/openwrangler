@@ -103,7 +103,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       invisible(result)
     }
-  
+
     capture_categorical_result <- function(result, source_capture, output_ids) {
       validate_categorical_result(result, source_capture)
       capture_frame(
@@ -115,7 +115,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         owned = TRUE
       )
     }
-  
+
     capture_live_frame <- function(source_reader) {
       if (!is.function(source_reader)) {
         abort("invalid-source-reader", "source_reader must be a function")
@@ -147,7 +147,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       capture$sortCache <- new_sort_cache()
       finish_capture(capture)
     }
-  
+
     # A managed file frame is private to its R process, so its first edit may share the loaded vectors.
     isolate_capture <- function(capture, owned = FALSE) {
       capture_frame(
@@ -157,7 +157,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         owned = owned
       )
     }
-  
+
     isolate_custom_code_input <- function(capture) {
       validate_capture(capture)
       source <- read_capture_frame(capture, validated = TRUE)
@@ -182,7 +182,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     rename_column_at <- function(value, position, old_name, new_name, library = "base") {
       metrics <- new_capture_metrics()
       inspected <- inspect_frame(
@@ -207,13 +207,13 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (is_private_column_name(old_name) || is_private_column_name(new_name)) {
         abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
       }
-  
+
       column_names <- names(value)
       collisions <- which(column_names == new_name & seq_along(column_names) != position)
       if (length(collisions) != 0L) {
         abort("column-name-collision", sprintf("new_name collides with an existing column: %s", new_name))
       }
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       if (!identical(library, "base")) {
         result <- library_rename(result, position, new_name, library)
@@ -224,7 +224,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         result_names[[position]] <- new_name
         names(result) <- result_names
       }
-  
+
       renamed <- inspect_frame(
         result,
         conservative_nullable = TRUE,
@@ -238,7 +238,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     clone_column_at <- function(value, position, old_name, new_name, library = "base") {
       inspected <- inspect_frame(
         value,
@@ -274,7 +274,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (column_count >= maximum_columns) {
         abort("invalid-view-query", "cloneColumn exceeds the supported R column limit")
       }
-  
+
       source_element_names <- if (identical(inspected$flavor, "r.data.table")) {
         lapply(seq_len(column_count), function(source_position) {
           attr(.subset2(value, source_position), "names", exact = TRUE)
@@ -310,7 +310,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     conditional_column <- function(capture, condition, new_name, result_type, arms, library = "base") {
       validate_capture(capture)
       result_type <- scalar_choice(result_type, c("string", "boolean"), "conditional result type")
@@ -358,7 +358,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       list(frame = result, filter = filter,
         nullable = is.null(arms$trueValue) || is.null(arms$falseValue) || (!nullary && is.null(arms$missingValue)))
     }
-  
+
     dense_rank_values <- function(values, direction) {
       integer64 <- base::is.double(values) && base::identical(base::class(values), "integer64")
       if (!integer64 && !((base::is.integer(values) || base::is.double(values)) && !base::is.object(values))) {
@@ -379,7 +379,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     dense_rank_column_at <- function(value, position, old_name, new_name, direction, library = "base") {
       result <- clone_column_at(value, position, old_name, new_name, library)
       ranks <- dense_rank_values(.subset2(result, position), direction)
@@ -394,7 +394,218 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
+    slice_row_positions <- function(row_count, mode, count = NULL, percentage = NULL, seed = NULL, strata = NULL) {
+      row_count <- as.integer(row_count)
+      if (identical(mode, "first")) {
+        if (is.null(count)) stop("sliceRows requires count for first mode", call. = FALSE)
+        kept <- as.integer(min(row_count, count))
+        if (kept <= 0L) return(integer())
+        return(seq_len(kept))
+      }
+      if (identical(mode, "last")) {
+        if (is.null(count)) stop("sliceRows requires count for last mode", call. = FALSE)
+        kept <- as.integer(min(row_count, count))
+        if (kept <= 0L) return(integer())
+        return(seq.int(row_count - kept + 1L, row_count))
+      }
+      if (!identical(mode, "random")) stop("sliceRows mode must be first, last, or random", call. = FALSE)
+      if (is.null(seed)) stop("sliceRows random mode requires seed", call. = FALSE)
+      if (is.null(count) == is.null(percentage)) {
+        stop("sliceRows random mode requires exactly one of count or percentage", call. = FALSE)
+      }
+      target <- if (!is.null(count)) {
+        min(row_count, count)
+      } else {
+        min(row_count, ceiling(row_count * percentage / 100))
+      }
+      target <- as.integer(target)
+      if (target <= 0L) return(integer())
+      if (target >= row_count) return(seq_len(row_count))
+      positions <- seq_len(row_count)
+      x <- (((positions + seed) %% 94906249) * 48271) %% 94906249
+      keys <- (x * x) %% 94906249
+      if (is.null(strata)) {
+        return(sort.int(as.integer(order(keys, positions, method = "radix")[seq_len(target)])))
+      }
+      values <- strata
+      if (is.factor(values)) values <- as.character(values)
+      missing <- is.na(values)
+      codes <- integer(row_count)
+      present <- which(!missing)
+      group_count <- 0L
+      if (length(present) > 0L) {
+        present_values <- values[present]
+        present_codes <- match(present_values, unique(present_values))
+        codes[present] <- present_codes
+        group_count <- max(present_codes)
+      }
+      if (any(missing)) {
+        group_count <- group_count + 1L
+        codes[missing] <- group_count
+      }
+      sizes <- tabulate(codes, nbins = group_count)
+      first <- match(seq_len(group_count), codes)
+      shares <- as.double(target) * sizes
+      quotas <- as.integer(shares %/% row_count)
+      remainders <- shares %% row_count
+      assigned <- sum(quotas)
+      group_order <- order(-remainders, first, method = "radix")
+      if (target > assigned) {
+        extra <- group_order[seq_len(target - assigned)]
+        quotas[extra] <- quotas[extra] + 1L
+      }
+      ordered <- order(codes, keys, positions, method = "radix")
+      offsets <- c(0L, cumsum(sizes))[seq_len(group_count)]
+      ranks <- seq_len(row_count) - offsets[codes[ordered]]
+      selected <- ordered[ranks <= quotas[codes[ordered]]]
+      sort.int(as.integer(selected))
+    }
+
+    slice_rows_at <- function(
+      value,
+      mode,
+      count = NULL,
+      percentage = NULL,
+      seed = NULL,
+      stratify_position = NULL,
+      stratify_name = NULL,
+      library = "base"
+    ) {
+      inspected <- inspect_frame(
+        value,
+        conservative_nullable = TRUE,
+        validate_values = FALSE,
+        metrics = new_capture_metrics()
+      )
+      if (!is.character(mode) || length(mode) != 1L || is.na(mode) || !mode %in% c("first", "last", "random")) {
+        abort("invalid-view-query", "sliceRows.mode must be first, last, or random")
+      }
+      row_count <- as.integer(inspected$descriptor$shape$rows)
+      strata <- NULL
+      if (!is.null(stratify_position)) {
+        column_count <- inspected$descriptor$shape$columns
+        position <- whole_number(stratify_position, "sliceRows stratify position", column_count)
+        if (position < 1L || position > column_count) {
+          abort("stale-column", "The sliceRows stratify column position no longer matches the R dataframe")
+        }
+        position <- as.integer(position)
+        stratify_name <- bounded_utf8(stratify_name, "sliceRows stratify name", maximum_name_bytes)
+        column <- inspected$descriptor$schema[[position]]
+        if (!identical(column$name, stratify_name)) {
+          abort("stale-column", "The sliceRows stratify column name no longer matches the R dataframe")
+        }
+        if (!column$semantics$kind %in% c(
+          "character", "factor", "integer", "integer64", "double", "logical", "date", "datetime", "clock_datetime", "difftime"
+        )) {
+          abort("invalid-view-query", "sliceRows can stratify only by an orderable scalar column")
+        }
+        strata <- .subset2(value, position)
+      }
+      positions <- slice_row_positions(row_count, mode, count, percentage, seed, strata)
+      subset_rows_at(value, inspected, positions, library)
+    }
+
+    combine_text_values <- function(columns, delimiter, null_handling) {
+      row_count <- if (length(columns) == 0L) 0L else length(columns[[1L]])
+      if (row_count == 0L) return(character())
+      values <- lapply(columns, function(column) {
+        unname(if (is.factor(column)) as.character(column) else as.character(unclass(column)))
+      })
+      if (identical(null_handling, "emptyString")) {
+        filled <- lapply(values, function(column) {
+          column[is.na(column)] <- ""
+          column
+        })
+        return(unname(do.call(paste, c(filled, list(sep = delimiter)))))
+      }
+      missing <- lapply(values, is.na)
+      if (identical(null_handling, "propagateNull")) {
+        any_missing <- Reduce(`|`, missing)
+        filled <- lapply(values, function(column) {
+          column[is.na(column)] <- ""
+          column
+        })
+        result <- do.call(paste, c(filled, list(sep = delimiter)))
+        result[any_missing] <- NA_character_
+        return(unname(result))
+      }
+      if (!identical(null_handling, "skipNulls")) {
+        stop("combineColumns null handling must be skipNulls, propagateNull, or emptyString", call. = FALSE)
+      }
+      present <- !do.call(cbind, missing)
+      filled <- lapply(values, function(column) {
+        column[is.na(column)] <- ""
+        column
+      })
+      result <- character(row_count)
+      complete <- rowSums(!present) == 0L
+      if (any(complete)) {
+        complete_values <- lapply(filled, `[`, complete)
+        result[complete] <- do.call(paste, c(complete_values, list(sep = delimiter)))
+      }
+      partial <- which(rowSums(present) > 0L & !complete)
+      for (row in partial) {
+        row_values <- vapply(filled, `[[`, character(1L), row)
+        result[[row]] <- paste(row_values[present[row, ]], collapse = delimiter)
+      }
+      unname(result)
+    }
+
+    combine_columns_at <- function(value, positions, expected_names, delimiter, null_handling, new_name, library = "base") {
+      inspected <- inspect_frame(
+        value,
+        conservative_nullable = TRUE,
+        validate_values = FALSE,
+        metrics = new_capture_metrics()
+      )
+      resolved <- resolve_row_operation_columns(value, positions, expected_names, "combine-columns")
+      positions <- resolved$positions
+      if (length(positions) < 2L || length(positions) > 16L) {
+        abort("invalid-view-query", "Combine columns requires 2 to 16 columns")
+      }
+      for (position in positions) {
+        if (!resolved$inspected$descriptor$schema[[position]]$semantics$kind %in% c("character", "factor")) {
+          abort("invalid-view-query", "Combine columns can join only text columns")
+        }
+      }
+      delimiter <- bounded_utf8(delimiter, "delimiter", maximum_text_bytes)
+      if (identical(delimiter, "")) {
+        abort("invalid-view-query", "combineColumns.delimiter must be a non-empty string")
+      }
+      if (!is.character(null_handling) || length(null_handling) != 1L || is.na(null_handling) ||
+          !null_handling %in% c("skipNulls", "propagateNull", "emptyString")) {
+        abort("invalid-view-query", "combineColumns.nullHandling must be skipNulls, propagateNull, or emptyString")
+      }
+      new_name <- bounded_utf8(new_name, "new_name", maximum_name_bytes)
+      if (identical(new_name, "")) abort("invalid-column-name", "Combine columns output name must not be empty")
+      if (is_private_column_name(new_name)) {
+        abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+      }
+      if (new_name %in% names(value)) {
+        abort("column-name-collision", sprintf("new_name collides with an existing column: %s", new_name))
+      }
+      if (resolved$inspected$descriptor$shape$columns >= maximum_columns) {
+        abort("invalid-view-query", "Combine columns exceeds the supported R column limit")
+      }
+      transformed <- combine_text_values(
+        lapply(positions, function(position) .subset2(value, position)),
+        delimiter,
+        null_handling
+      )
+      result <- structural_snapshot(value, inspected$flavor, library)
+      if (!identical(library, "base")) {
+        result <- library_assign(result, length(result) + 1L, list(transformed), c(names(result), new_name), library)
+      } else if (identical(inspected$flavor, "r.data.table")) {
+        data.table::set(result, j = new_name, value = transformed)
+      } else {
+        original_names <- names(result)
+        result[[length(result) + 1L]] <- transformed
+        names(result) <- c(original_names, new_name)
+      }
+      result
+    }
+
     by_example_column_at <- function(value, positions, expected_names, new_name, result_kind, evaluator, library = "base") {
       inspected <- inspect_frame(
         value,
@@ -459,9 +670,9 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       clock_result <- identical(result_kind, "clock_datetime")
       if (!is.function(evaluator)) abort("internal-error", "the by-example evaluator must be a function")
-  
+
       operation_budget <- new_payload_budget()
-  
+
       source_element_names <- if (identical(inspected$flavor, "r.data.table")) {
         lapply(seq_len(column_count), function(position) {
           attr(.subset2(value, position), "names", exact = TRUE)
@@ -688,7 +899,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       final_attributes <- transformed_attributes %||% list()
       if (isTRUE(output_has_names)) final_attributes$names <- transformed_names
       if (length(final_attributes) > 0L) attributes(transformed) <- final_attributes
-  
+
       transformed_names <- if (clock_result) NULL else attr(transformed, "names", exact = TRUE)
       if (!identical(library, "base")) {
         result <- library_assign(result, column_count + 1L, list(transformed), c(names(result), new_name), library)
@@ -711,7 +922,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         if (!is.null(transformed_names)) attr(result[[storage_length(result)]], "names") <- transformed_names
         class(result) <- result_classes
       }
-  
+
       appended <- inspect_frame(
         result,
         conservative_nullable = TRUE,
@@ -741,10 +952,10 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     categorical_result_guard <- new.env(parent = emptyenv())
     lockEnvironment(categorical_result_guard, bindings = TRUE)
-  
+
     categorical_source_signature <- function(descriptor) {
       schema <- plain_metadata_storage(descriptor$schema)
       schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
@@ -771,7 +982,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         })
       )
     }
-  
+
     new_categorical_result <- function(
       value,
       source_positions,
@@ -790,13 +1001,13 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       lockEnvironment(result, bindings = TRUE)
       result
     }
-  
+
     plain_atomic_storage <- function(value) {
       result <- unclass(value)
       attributes(result) <- NULL
       result
     }
-  
+
     categorical_utf8_order <- function(values) {
       if (length(values) == 0L) return(integer())
       keys <- vapply(values, function(value) {
@@ -804,14 +1015,14 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }, character(1L), USE.NAMES = FALSE)
       base::order(keys, seq_along(keys), method = "radix")
     }
-  
+
     validate_categorical_flags <- function(drop_original, operation) {
       if (!is.logical(drop_original) || length(drop_original) != 1L || is.na(drop_original)) {
         abort("invalid-view-query", sprintf("%s.dropOriginal must be TRUE or FALSE", operation))
       }
       drop_original
     }
-  
+
     resolve_categorical_columns_at <- function(value, positions, expected_names, operation) {
       inspected <- inspect_frame(
         value,
@@ -847,7 +1058,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       list(inspected = inspected, positions = positions, names = expected_names)
     }
-  
+
     one_hot_domain <- function(column, semantics, label) {
       kind <- semantics$kind
       value_count <- storage_length(column)
@@ -860,7 +1071,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         codes[missing] <- 0L
         return(list(codes = codes, categories = categories, labels = categories))
       }
-  
+
       if (identical(kind, "character")) {
         storage <- bounded_utf8_column(plain_atomic_storage(column), function(item, index) {
           bounded_utf8(item, indexed_value_label(label, index, value_count))
@@ -920,7 +1131,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           abort("internal-error", "oneHotEncode received an unsupported R scalar kind")
         )
       }
-  
+
       labels <- vapply(seq_along(labels), function(index) {
         bounded_utf8(labels[[index]], sprintf("%s category %d", label, index))
       }, character(1L), USE.NAMES = FALSE)
@@ -931,11 +1142,11 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       codes[missing] <- 0L
       list(codes = codes, categories = categories, labels = .subset(labels, which(keep)))
     }
-  
+
     one_hot_indicator <- function(domain, category_index) {
       as.integer(domain$codes == category_index)
     }
-  
+
     categorical_text_storage <- function(column, semantics, label) {
       value_count <- storage_length(column)
       if (identical(semantics$kind, "character")) {
@@ -956,7 +1167,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (length(present) != 0L) result[present] <- levels[codes[present]]
       result
     }
-  
+
     validate_generated_categorical_names <- function(generated_names, retained_names, operation, budget) {
       generated_names <- vapply(seq_along(generated_names), function(index) {
         name <- bounded_utf8(
@@ -990,7 +1201,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       generated_names
     }
-  
+
     assemble_categorical_frame <- function(
       value,
       inspected,
@@ -1053,7 +1264,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         }
         return(result)
       }
-  
+
       snapshot <- structural_snapshot(value, inspected$flavor, library)
       retained_columns <- lapply(retained_positions, function(position) .subset2(snapshot, position))
       result <- c(retained_columns, generated_columns)
@@ -1062,7 +1273,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       attr(result, "class") <- class(snapshot)
       result
     }
-  
+
     build_categorical_result <- function(
       value,
       inspected,
@@ -1099,7 +1310,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         inspected$descriptor
       )
     }
-  
+
     one_hot_encode_columns_at <- function(
       value,
       positions,
@@ -1178,7 +1389,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         library
       )
     }
-  
+
     multi_label_binarize_column_at <- function(
       value,
       position,
@@ -1287,7 +1498,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         library
       )
     }
-  
+
     formula_column_at <- function(
       value,
       left_position,
@@ -1322,7 +1533,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (!left_column$semantics$kind %in% c("integer", "double", "integer64")) {
         abort("invalid-view-query", "formula requires numeric R columns")
       }
-  
+
       operator <- bounded_utf8(operator, "operator", maximum_name_bytes)
       if (!operator %in% c("add", "subtract", "multiply", "divide", "modulo", "power")) {
         abort("invalid-view-query", "formula.operator is not supported")
@@ -1340,13 +1551,13 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (column_count >= maximum_columns) {
         abort("invalid-view-query", "formula exceeds the supported R column limit")
       }
-  
+
       has_right_column <- !is.null(right_position) || !is.null(right_name)
       has_right_value <- !is.null(right_value)
       if (has_right_column == has_right_value) {
         abort("invalid-view-query", "formula requires exactly one of a right column or numeric value")
       }
-  
+
       right_column <- NULL
       if (has_right_column) {
         if (is.null(right_position) || is.null(right_name)) {
@@ -1377,7 +1588,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       ) {
         abort("invalid-view-query", "formula numeric value must be one finite scalar")
       }
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       left_values <- result[[left_position]]
       right_values <- if (has_right_column) result[[right_position]] else right_value
@@ -1437,7 +1648,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           right_values <- suppressWarnings(integer64_as_double(right_values, integer64_bindings))
         }
       }
-  
+
       transformed <- tryCatch(
         withCallingHandlers(
           if (has_integer64 && !force_double) {
@@ -1495,7 +1706,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       ) {
         abort("operation-output-too-large", "formula produced a non-finite or overflowing numeric result")
       }
-  
+
       transformed_names <- attr(transformed, "names", exact = TRUE)
       if (!identical(library, "base")) {
         result <- library_assign(result, column_count + 1L, list(transformed), c(names(result), new_name), library)
@@ -1519,7 +1730,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     text_length_column_at <- function(value, position, old_name, new_name, library = "base") {
       inspected <- inspect_frame(
         value,
@@ -1554,7 +1765,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (column_count >= maximum_columns) {
         abort("invalid-view-query", "textLength exceeds the supported R column limit")
       }
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       lengths <- nchar(
         as.character(result[[position]]),
@@ -1573,7 +1784,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     case_text_values <- function(values, operation) {
       transform <- switch(
         operation,
@@ -1612,18 +1823,18 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       transformed[match(values, distinct)]
     }
-  
+
     # Text transforms depend only on the value, so each distinct value is evaluated once, at its first row. Evaluating
     # in first-row order reports the same failing row as a row-by-row pass.
     distinct_text_rows <- function(values) {
       first_rows <- which(!duplicated.default(values))
       list(first_rows = first_rows, keys = match(values, values[first_rows]))
     }
-  
+
     map_distinct_text <- function(distinct, evaluate) {
       vapply(distinct$first_rows, evaluate, character(1L), USE.NAMES = FALSE)[distinct$keys]
     }
-  
+
     transform_text_column_at <- function(value, position, old_name, new_name, operation, transform, library = "base") {
       operation_name <- switch(
         operation,
@@ -1658,7 +1869,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (!source_column$semantics$kind %in% c("character", "factor")) {
         abort("invalid-view-query", sprintf("%s requires a character or factor column", operation))
       }
-  
+
       in_place <- is.null(new_name)
       if (!in_place) {
         new_name <- bounded_utf8(new_name, "new_name", maximum_name_bytes)
@@ -1714,15 +1925,15 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     lower_text_column_at <- function(value, position, old_name, new_name = NULL, library = "base") {
       transform_text_column_at(value, position, old_name, new_name, "lowerText", tolower, library)
     }
-  
+
     upper_text_column_at <- function(value, position, old_name, new_name = NULL, library = "base") {
       transform_text_column_at(value, position, old_name, new_name, "upperText", toupper, library)
     }
-  
+
     capitalize_text_value <- function(value) {
       characters <- strsplit(value, "", fixed = TRUE)[[1L]]
       if (length(characters) == 0L) return("")
@@ -1731,11 +1942,11 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         if (length(characters) == 1L) "" else tolower(paste0(characters[-1L], collapse = ""))
       )
     }
-  
+
     capitalize_text_column_at <- function(value, position, old_name, new_name = NULL, library = "base") {
       transform_text_column_at(value, position, old_name, new_name, "capitalizeText", capitalize_text_value, library)
     }
-  
+
     strip_text_column_at <- function(value, position, old_name, characters = NULL, new_name = NULL, library = "base") {
       if (is.null(characters)) {
         characters <- default_strip_characters
@@ -1754,7 +1965,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       transform_text_column_at(value, position, old_name, new_name, "stripText", strip_value, library)
     }
-  
+
     split_text_value <- function(value, delimiter, index) {
       matches <- gregexpr(delimiter, value, fixed = TRUE)[[1L]]
       if (length(matches) == 1L && identical(as.integer(matches[[1L]]), -1L)) {
@@ -1768,7 +1979,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       end <- if (part <= length(matches)) matches[[part]] - 1L else nchar(value, type = "chars")
       if (start > end) "" else substr(value, start, end)
     }
-  
+
     split_text_column_at <- function(value, position, old_name, delimiter, index, new_name, library = "base") {
       delimiter <- bounded_utf8(delimiter, "delimiter")
       if (identical(delimiter, "")) {
@@ -1792,7 +2003,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         library
       )
     }
-  
+
     split_text_columns_at <- function(value, position, old_name, delimiter, new_names, library = "base") {
       delimiter <- bounded_utf8(delimiter, "delimiter")
       if (identical(delimiter, "")) {
@@ -1812,7 +2023,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (anyDuplicated(new_names)) {
         abort("column-name-collision", "splitTextColumns output names must be unique")
       }
-  
+
       inspected <- inspect_frame(
         value,
         conservative_nullable = TRUE,
@@ -1843,7 +2054,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (column_count + length(new_names) > maximum_columns) {
         abort("invalid-view-query", "splitTextColumns exceeds the supported R column limit")
       }
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       source_values <- as.character(result[[position]])
       distinct <- distinct_text_rows(source_values)
@@ -1867,7 +2078,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     capture_pivot_longer_at <- function(
       value,
       source_capture,
@@ -1945,7 +2156,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (!is.finite(output_rows) || output_rows > maximum_rows) {
         abort("operation-output-too-large", "Pivot longer would exceed the portable 2,147,483,647-row limit")
       }
-  
+
       # Base R builds every result column as a new vector, so it reads a plain captured frame without a private copy.
       # The library helpers and data.table may change a frame by reference.
       snapshot <- if (identical(library, "base") && !identical(inspected$flavor, "r.data.table")) {
@@ -2022,7 +2233,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         }
         attr(result, "row.names") <- if (output_rows == 0) integer() else c(NA_integer_, -as.integer(output_rows))
       }
-  
+
       captured <- capture_frame(result, preserve_data_table_element_names = TRUE, owned = TRUE)
       output_schema <- plain_metadata_storage(captured$descriptor$schema)
       label_position <- length(output_schema) - 1L
@@ -2077,7 +2288,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       capture$sortCache <- new_sort_cache()
       finish_capture(capture)
     }
-  
+
     capture_pivot_wider_at <- function(
       value,
       source_capture,
@@ -2166,7 +2377,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       ) {
         abort("column-name-collision", "Pivot-wider output names are invalid, reserved, or collide")
       }
-  
+
       snapshot <- isolated_snapshot(value, inspected$flavor)
       if (!identical(library, "base")) {
         result <- library_pivot_wider(snapshot, retained_positions, positions[[1L]], positions[[2L]],
@@ -2207,7 +2418,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         if (anyDuplicated(pair_keys)) {
           abort("invalid-view-value", "Pivot wider found duplicate identifier-and-key rows")
         }
-  
+
         value_source <- snapshot[[positions[[2L]]]]
         value_storage <- value_source
         attributes(value_storage) <- NULL
@@ -2283,7 +2494,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         }
         attr(result, "row.names") <- if (group_count == 0L) integer() else c(NA_integer_, -as.integer(group_count))
       }
-  
+
       captured <- capture_frame(result, preserve_data_table_element_names = TRUE, owned = TRUE)
       output_schema <- plain_metadata_storage(captured$descriptor$schema)
       output_positions <- seq.int(length(retained_positions) + 1L, length(retained_positions) + length(output_names))
@@ -2336,12 +2547,12 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       capture$sortCache <- new_sort_cache()
       finish_capture(capture)
     }
-  
+
     portable_regex_text_limit_message <- paste0(
       "Regex extraction source values must contain at most 8,192 Unicode scalar values ",
       "and 8,192 UTF-8 bytes."
     )
-  
+
     # regexec(perl = TRUE) reshapes one regexpr(perl = TRUE) call per value, so a single call over the distinct values
     # gives the same match and group positions. Returns the first invalid row instead when a source value fails the
     # UTF-8 or portable length checks, and NULL when the regex engine warns.
@@ -2388,7 +2599,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       list(values = output[rows])
     }
-  
+
     extract_regex_group_at <- function(
       value,
       position,
@@ -2442,7 +2653,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         abort("column-name-collision", "Regex extraction output column already exists")
       }
       if (column_count + 1L > maximum_columns) abort("invalid-view-query", "Regex extraction exceeds the R column limit")
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       source_values <- as.character(result[[position]])
       extract_row <- function(row_index) {
@@ -2502,7 +2713,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     prepare_find_replace_regex <- function(find, replacement, maximum_text_bytes, abort) {
       force(find)
       force(replacement)
@@ -2637,7 +2848,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         return(checked_regex(gsub(find, replacement, value, perl = TRUE)))
       }
     }
-  
+
     find_replace_column_at <- function(
       value,
       position,
@@ -2694,13 +2905,13 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         library
       )
     }
-  
+
     round_integer64_values <- function(values, digits) {
       if (!requireNamespace("bit64", quietly = TRUE)) {
         abort("missing-package", "bit64 is required to round an integer64 column")
       }
       if (digits >= 0) return(values)
-  
+
       places <- -digits
       present <- !is.na(values)
       if (!any(present)) return(values)
@@ -2736,7 +2947,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result[present] <- rounded
       result
     }
-  
+
     round_coarse_double_values <- function(values, digits) {
       result <- values * 1.0
       finite <- is.finite(values)
@@ -2744,7 +2955,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         result[finite] <- values[finite] * 0
         return(result)
       }
-  
+
       # Beyond 22 places the decimal unit is no longer an exact double.
       # Every affected value is an integer, so compare its exact decimal digits.
       places <- -digits
@@ -2753,7 +2964,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result[small] <- values[small] * 0
       eligible <- which(finite & !small & abs(values) < unit * 2^54)
       if (!length(eligible)) return(result)
-  
+
       text <- sprintf("%.0f", abs(values[eligible]))
       width <- nchar(text)
       split <- pmax(width - places, 0L)
@@ -2772,13 +2983,13 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result[eligible] <- ifelse(values[eligible] < 0, -rounded, rounded)
       result
     }
-  
+
     min_max_scale_values <- function(values) {
       if (inherits(values, "integer64")) {
         present <- !is.na(values)
         scaled <- rep.int(NA_real_, length(values))
         if (!any(present)) return(scaled)
-  
+
         present_values <- values[present]
         minimum <- min(present_values)
         maximum <- max(present_values)
@@ -2786,7 +2997,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           scaled[present] <- 0
           return(scaled)
         }
-  
+
         # A 2^32 limb keeps every quotient and remainder exactly representable
         # as a double. The final addition is therefore the only rounding step.
         limb_base_double <- 4294967296
@@ -2812,12 +3023,12 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         scaled[present] <- present_scaled
         return(scaled)
       }
-  
+
       numeric_values <- suppressWarnings(as.double(values))
       finite <- is.finite(numeric_values)
       scaled <- rep.int(NA_real_, length(numeric_values))
       if (!any(finite)) return(scaled)
-  
+
       finite_values <- numeric_values[finite]
       minimum <- min(finite_values)
       maximum <- max(finite_values)
@@ -2834,7 +3045,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       scaled[!is.finite(scaled)] <- NA_real_
       scaled
     }
-  
+
     transform_numeric_column_at <- function(
       value,
       position,
@@ -2922,23 +3133,23 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     round_number_column_at <- function(value, position, old_name, digits = 0, new_name = NULL, library = "base") {
       transform_numeric_column_at(value, position, old_name, "roundNumber", digits, new_name, library)
     }
-  
+
     min_max_scale_column_at <- function(value, position, old_name, new_name = NULL, library = "base") {
       transform_numeric_column_at(value, position, old_name, "minMaxScale", 0, new_name, library)
     }
-  
+
     floor_number_column_at <- function(value, position, old_name, new_name = NULL, library = "base") {
       transform_numeric_column_at(value, position, old_name, "floorNumber", 0, new_name, library)
     }
-  
+
     ceil_number_column_at <- function(value, position, old_name, new_name = NULL, library = "base") {
       transform_numeric_column_at(value, position, old_name, "ceilNumber", 0, new_name, library)
     }
-  
+
     format_datetime_column_at <- function(value, position, old_name, format, new_name = NULL, library = "base") {
       inspected <- inspect_frame(
         value,
@@ -2967,7 +3178,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (identical(format, "")) {
         abort("invalid-view-query", "formatDatetime.format must be a non-empty string")
       }
-  
+
       if (!is.null(new_name)) {
         new_name <- bounded_utf8(new_name, "new_name", maximum_name_bytes)
         if (identical(new_name, "")) abort("invalid-column-name", "new_name must not be empty")
@@ -3069,7 +3280,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         start <- end + 1L
       }
       if (!is.null(distinct_keys)) transformed <- transformed[distinct_keys]
-  
+
       if (!identical(library, "base")) {
         target <- if (in_place) position else length(result) + 1L
         result <- library_assign(result, target, list(transformed), if (in_place) names(result) else c(names(result), new_name), library)
@@ -3094,7 +3305,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     integer64_fill_value <- function(text, label) {
       if (!requireNamespace("bit64", quietly = TRUE)) {
         abort("missing-package", "bit64 is required to fill an integer64 column")
@@ -3105,7 +3316,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       parsed
     }
-  
+
     exact_integer64_median <- function(values) {
       if (!requireNamespace("bit64", quietly = TRUE)) {
         abort("missing-package", "bit64 is required to calculate an integer64 median")
@@ -3133,7 +3344,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (is.na(midpoint)) abort("invalid-view-value", "the integer64 median is outside the supported range")
       midpoint
     }
-  
+
     safe_float_midpoint <- function(lower, upper) {
       if (lower == upper) return(lower)
       if (is.finite(lower) && is.finite(upper)) {
@@ -3141,7 +3352,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       (lower + upper) / 2
     }
-  
+
     fill_missing_value <- function(column, descriptor, replacement) {
       replacement <- exact_named_list_optional(
         replacement,
@@ -3161,7 +3372,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       } else if (!setequal(names(replacement), c("kind", "value"))) {
         abort("invalid-view-query", "a typed replacement requires exactly one value")
       }
-  
+
       semantic_kind <- descriptor$semantics$kind
       compatible <- switch(
         semantic_kind,
@@ -3179,7 +3390,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (!compatible) {
         abort("invalid-view-query", "the replacement is incompatible with the selected R column")
       }
-  
+
       missing <- is.na(column)
       if (kind %in% c("mean", "median", "mostFrequent") && !any(missing)) {
         return(list(column = column, addedFactorLevel = FALSE))
@@ -3258,7 +3469,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         result[missing] <- candidates[[winners[[1L]]]]
         return(list(column = result, addedFactorLevel = FALSE))
       }
-  
+
       value <- replacement$value
       if (identical(semantic_kind, "character")) {
         fill <- bounded_utf8(value, "replacement$value")
@@ -3303,7 +3514,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result[missing] <- fill
       list(column = result, addedFactorLevel = FALSE)
     }
-  
+
     fill_missing_column_at <- function(value, position, old_name, replacement, library = "base") {
       inspected <- inspect_frame(
         value,
@@ -3337,7 +3548,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     fill_missing_from_fallback_columns_at <- function(
       value,
       position,
@@ -3394,7 +3605,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         }
         name
       }, character(1L), USE.NAMES = FALSE)
-  
+
       target_kind <- target_descriptor$semantics$kind
       compatible_fallback_kind <- function(fallback_kind) {
         if (target_kind %in% c("character", "factor")) return(fallback_kind %in% c("character", "factor"))
@@ -3416,7 +3627,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         }
         descriptor
       })
-  
+
       result_values <- value[[position]]
       if (identical(target_kind, "factor")) {
         result_text <- as.character(result_values)
@@ -3464,7 +3675,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           result_values[use] <- converted
         }
       }
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       if (!identical(library, "base")) {
         if (!identical(inspected$flavor, "r.tibble")) result_values <- unname(result_values)
@@ -3476,7 +3687,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     fill_directional_values <- function(values, row_positions, direction, max_gap = NULL) {
       if (!direction %in% c("forward", "backward")) {
         stop("Open Wrangler received an invalid directional fill", call. = FALSE)
@@ -3510,7 +3721,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result_values
     }
-  
+
     fill_missing_directional_at <- function(
       value,
       position,
@@ -3582,7 +3793,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         if (max_gap < 1L) abort("invalid-range", "max_gap must be positive")
         max_gap <- as.integer(max_gap)
       }
-  
+
       if (!identical(library, "base")) {
         keys <- list()
         directions <- integer()
@@ -3614,9 +3825,9 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           }
         }
       }
-  
+
       result_values <- fill_directional_values(value[[position]], row_positions, direction, max_gap)
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       if (!identical(library, "base")) {
         if (!identical(inspected$flavor, "r.tibble")) result_values <- unname(result_values)
@@ -3628,7 +3839,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     interpolate_subnormal_units <- function(anchor, difference, weight, unit) {
       # Existing gap owner supplies exact subnormal units and the original binary64 weight.
       direction <- if (difference < 0) -1 else 1
@@ -3638,7 +3849,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         if (anchor == 0) return(if (direction < 0) -abs(anchor) else abs(anchor))
         return(anchor * unit)
       }
-  
+
       # Dekker's splitter is 2^27 + 1; unequal subnormal anchors give |difference| < 2^53.
       # Here product >= 0.5 implies weight >= 2^-54, keeping nonzero product-residual intermediates normal.
       split <- 134217729 * magnitude
@@ -3650,7 +3861,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       error <- low_magnitude * low_weight -
         (((product - high_magnitude * high_weight) - low_magnitude * high_weight) -
           high_magnitude * low_weight)
-  
+
       nearest <- round(product)
       retained <- anchor + direction * nearest
       fraction <- product - nearest
@@ -3667,7 +3878,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (retained == 0) return(if (negative) -abs(retained) else abs(retained))
       retained * unit
     }
-  
+
     fill_missing_linear_interpolation_at <- function(
       value,
       position,
@@ -3722,7 +3933,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         if (max_gap < 1L) abort("invalid-range", "max_gap must be positive")
         max_gap <- as.integer(max_gap)
       }
-  
+
       coordinate_values <- if (identical(coordinate_kind, "clock_datetime")) {
         clock_offsets(value[[coordinate_position]])
       } else {
@@ -3762,7 +3973,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
             subnormal_anchor <- left_value / subnormal_unit
             subnormal_difference <- right_value / subnormal_unit - subnormal_anchor
           }
-  
+
           left_coordinate <- coordinate_values[[row_positions[[left]]]]
           right_coordinate <- coordinate_values[[row_positions[[right]]]]
           coordinate_width <- right_coordinate - left_coordinate
@@ -3802,7 +4013,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           }
         }
       }
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       if (!identical(library, "base")) {
         if (!identical(inspected$flavor, "r.tibble")) result_values <- unname(result_values)
@@ -3814,7 +4025,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     fill_missing_grouped_statistic_at <- function(
       value,
       position,
@@ -3891,7 +4102,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (!compatible) {
         abort("invalid-view-query", "the grouped statistic is incompatible with the selected R column")
       }
-  
+
       result_values <- value[[position]]
       if (length(result_values) > 0L && anyNA(result_values)) {
         evaluate_group <- function(group_rows) {
@@ -3899,7 +4110,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           if (length(missing_rows) == 0L) return(NULL)
           present <- result_values[group_rows[!is.na(result_values[group_rows])]]
           if (length(present) == 0L) return(NULL)
-  
+
           fill <- NULL
           if (identical(statistic, "mean")) {
             has_positive_infinity <- any(is.infinite(present) & present > 0)
@@ -3956,7 +4167,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         }
         for (fill in fills) if (!is.null(fill)) result_values[fill$rows] <- fill$value
       }
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       if (!identical(library, "base")) {
         if (!identical(inspected$flavor, "r.tibble")) result_values <- unname(result_values)
@@ -3968,7 +4179,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     cast_text_source <- function(column, kind, label) {
       values <- if (identical(kind, "factor")) as.character(column) else column
       if (!is.character(values)) {
@@ -3976,7 +4187,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       bounded_utf8_column(values, function(item, index) bounded_utf8(item, sprintf("%s value %d", label, index)))
     }
-  
+
     cast_string_values <- function(column, semantics, label) {
       kind <- semantics$kind
       values <- if (kind %in% c("character", "factor")) {
@@ -4008,7 +4219,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       bounded_utf8_column(values, function(item, index) bounded_utf8(item, sprintf("%s result %d", label, index)))
     }
-  
+
     cast_date_text <- function(values) {
       result <- structure(rep(NA_real_, length(values)), class = "Date")
       valid <- !is.na(values) & grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}\\z", values, perl = TRUE)
@@ -4017,7 +4228,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       cast_canonical_dates(result)
     }
-  
+
     cast_fixed_date_text <- function(values, input_format) {
       native_format <- switch(input_format,
         "DD/MM/YYYY" = "%d/%m/%Y",
@@ -4047,7 +4258,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     cast_canonical_dates <- function(values) {
       result <- values
       present <- !is.na(result)
@@ -4065,7 +4276,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result[which(present)[!canonical[match(days, distinct)]]] <- as.Date(NA_character_)
       result
     }
-  
+
     cast_canonical_datetimes <- function(values) {
       result <- values
       present <- !is.na(result)
@@ -4079,7 +4290,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result[which(present)[!canonical]] <- as.POSIXct(NA_real_, origin = "1970-01-01", tz = "UTC")
       result
     }
-  
+
     cast_datetime_text <- function(values) {
       result <- structure(
         rep(NA_real_, length(values)),
@@ -4104,7 +4315,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       cast_canonical_datetimes(result)
     }
-  
+
     cast_number_sources <- c("logical", "integer", "integer64", "double", "character", "factor")
     cast_calendar_sources <- c("character", "factor", "date", "datetime", "clock_datetime")
     cast_source_labels <- c(
@@ -4114,11 +4325,11 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
     cast_target_labels <- c(
       string = "Text", integer = "Integer", float = "Float", boolean = "Boolean", date = "Date", datetime = "Datetime"
     )
-  
+
     cast_trimmed_text <- function(column, kind, label) {
       trimws(cast_text_source(column, kind, label), whitespace = "[ \t\r\n]")
     }
-  
+
     cast_column_values <- function(column, semantics, raw_type, dtype, label, input_format = NULL) {
       source_kind <- semantics$kind
       supported_sources <- switch(
@@ -4141,12 +4352,12 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           )
         )
       }
-  
+
       if (!is.null(input_format)) {
         dates <- cast_fixed_date_text(cast_text_source(column, source_kind, label), input_format)
         return(cast_canonical_datetimes(as.POSIXct(dates, tz = "UTC")))
       }
-  
+
       if (identical(dtype, "string")) return(cast_string_values(column, semantics, label))
       if (identical(dtype, "integer")) {
         if (identical(source_kind, "integer64") || identical(source_kind, "integer")) return(column)
@@ -4200,7 +4411,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       abort("internal-error", "castColumn encountered an unknown target dtype")
     }
-  
+
     cast_column_at <- function(value, position, old_name, dtype, input_format = NULL, library = "base") {
       inspected <- inspect_frame(
         value,
@@ -4246,7 +4457,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         character()
       }
       retained_key <- source_key[seq_len(match(old_name, source_key, nomatch = length(source_key) + 1L) - 1L)]
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       converted <- cast_column_values(
         result[[position]],
@@ -4268,7 +4479,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     drop_columns_at <- function(value, positions, expected_names, library = "base") {
       inspected <- inspect_frame(
         value,
@@ -4305,7 +4516,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (length(positions) >= column_count) {
         abort("invalid-view-query", "dropColumns must leave at least one visible column")
       }
-  
+
       keep_positions <- without_values(seq_len(column_count), positions)
       result <- structural_snapshot(value, inspected$flavor, library)
       if (!identical(library, "base")) {
@@ -4317,7 +4528,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     select_columns_at <- function(value, positions, expected_names, library = "base") {
       inspected <- inspect_frame(
         value,
@@ -4351,7 +4562,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (any(vapply(expected_names, is_private_column_name, logical(1L), USE.NAMES = FALSE))) {
         abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
       }
-  
+
       result <- structural_snapshot(value, inspected$flavor, library)
       if (!identical(library, "base")) {
         result <- library_columns(result, positions, library)
@@ -4363,7 +4574,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     compare_unsigned_decimal <- function(left, right) {
       left <- sub("^0+(?=.)", "", left, perl = TRUE)
       right <- sub("^0+(?=.)", "", right, perl = TRUE)
@@ -4373,7 +4584,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (identical(left, right)) return(0L)
       if (left < right) -1L else 1L
     }
-  
+
     add_unsigned_decimal <- function(left, right) {
       left_digits <- rev(utf8ToInt(left) - utf8ToInt("0"))
       right_digits <- rev(utf8ToInt(right) - utf8ToInt("0"))
@@ -4395,7 +4606,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       intToUtf8(rev(output) + utf8ToInt("0"), multiple = FALSE)
     }
-  
+
     subtract_unsigned_decimal <- function(left, right) {
       if (compare_unsigned_decimal(left, right) < 0L) {
         abort("internal-error", "unsigned decimal subtraction underflowed")
@@ -4422,7 +4633,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       intToUtf8(rev(output) + utf8ToInt("0"), multiple = FALSE)
     }
-  
+
     add_signed_decimal <- function(left, right) {
       split_sign <- function(value) {
         negative <- startsWith(value, "-")
@@ -4447,7 +4658,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       if (negative) paste0("-", magnitude) else magnitude
     }
-  
+
     exact_integer_sum_text <- function(values, kind) {
       total <- "0"
       if (length(values) == 0L) return(total)
@@ -4482,7 +4693,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       total
     }
-  
+
     fold_profile_exact_sum <- function(state) {
       if (state$exact_sum_pending == 0) return(invisible(NULL))
       if (state$kind == "integer" && !is.null(state$numeric_exact_mean)) {
@@ -4499,11 +4710,11 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       state$exact_sum_pending <- 0
       invisible(NULL)
     }
-  
+
     signed_decimal_in_range <- function(value, minimum, maximum) {
       compare_integer_text(value, minimum) >= 0L && compare_integer_text(value, maximum) <= 0L
     }
-  
+
     group_rows <- function(value, key_positions, key_semantics) {
       row_positions <- seq_len(nrow(value))
       if (length(row_positions) == 0L) return(list())
@@ -4519,7 +4730,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         )
         row_positions <- c(row_positions[missing], row_positions[present_positions[present_order]])
       }
-  
+
       same_group <- rep(TRUE, max(0L, length(row_positions) - 1L))
       if (length(row_positions) > 1L) {
         left_rows <- row_positions[-length(row_positions)]
@@ -4542,7 +4753,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       first_rows <- vapply(groups, `[[`, integer(1L), 1L, USE.NAMES = FALSE)
       groups[order(first_rows, method = "radix")]
     }
-  
+
     safe_group_mean <- function(values, semantics) {
       if (identical(semantics$kind, "integer64")) {
         total <- exact_integer_sum_text(values, semantics$kind)
@@ -4556,7 +4767,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (negative_infinity) return(-Inf)
       exact_binary64_mean(values)
     }
-  
+
     safe_group_median <- function(values, semantics) {
       if (identical(semantics$kind, "integer64")) {
         ordered <- values[order_integer64(values, FALSE)]
@@ -4575,7 +4786,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (count %% 2L == 1L) return(lower)
       safe_float_midpoint(lower, ordered[[(count + 2L) %/% 2L]])
     }
-  
+
     aggregate_group_column <- function(column, semantics, groups, operation, alias) {
       group_count <- length(groups)
       output <- if (operation %in% c("count", "nUnique")) {
@@ -4596,7 +4807,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       } else {
         column[rep(NA_integer_, group_count)]
       }
-  
+
       for (group_index in seq_along(groups)) {
         rows <- groups[[group_index]]
         present_rows <- rows[!is.na(column[rows])]
@@ -4671,7 +4882,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       output
     }
-  
+
     group_by_at <- function(
       value,
       key_positions,
@@ -4750,7 +4961,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (length(key_positions) + length(aggregation_positions) > maximum_columns) {
         abort("operation-output-too-large", sprintf("Group By may produce at most %d columns", maximum_columns))
       }
-  
+
       supported_kinds <- c("character", "factor", "integer", "integer64", "double", "logical", "date", "datetime", "clock_datetime", "difftime")
       key_semantics <- lapply(key_positions, function(position) inspected$descriptor$schema[[position]]$semantics)
       if (any(!vapply(key_semantics, function(semantics) semantics$kind %in% supported_kinds, logical(1L)))) {
@@ -4774,7 +4985,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
           )
         }
       }
-  
+
       if (!identical(library, "base")) {
         grouped <- library_group_apply(lapply(key_positions, function(index) value[[index]]), library, function(rows) {
           list(first = rows[[1L]], columns = lapply(seq_along(aggregation_positions), function(index) {
@@ -4830,7 +5041,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       }
       result
     }
-  
+
     capture_group_result <- function(
       value,
       source_capture,
@@ -4890,7 +5101,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (any(aggregation_ids %in% source_ids)) {
         abort("internal-error", "a grouped R frame reused a source identity for an aggregation")
       }
-  
+
       captured <- capture_frame(value, owned = TRUE)
       if (
         !identical(captured$descriptor$dataframeFlavor, source_capture$descriptor$dataframeFlavor) ||
@@ -4964,7 +5175,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         spend_payload_budget(budget, new_id_bytes - old_id_bytes, "grouped R column identities")
         metadata_bytes <- budget$used
       }
-  
+
       group_count <- as.double(descriptor$shape$rows)
       source_identity_domain <- as.double(source_capture$rowIdentityDomain)
       row_identity_domain <- source_identity_domain + group_count
@@ -4985,7 +5196,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result$sortCache <- new_sort_cache()
       finish_capture(result)
     }
-  
+
   }, envir = envir)
   invisible(NULL)
 }

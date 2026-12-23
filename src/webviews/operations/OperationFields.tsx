@@ -16,6 +16,7 @@ import {
   compatibleColumns,
   isAggregationOperation,
   operationColumnTypes,
+  orderedColumnTypes,
   pivotLongerColumnTypes,
   textColumnTypes
 } from "./operationFieldCompatibility";
@@ -645,6 +646,40 @@ export function OperationFields({
       </>
     );
   }
+  if (kind === "sliceRows") {
+    return <SliceRowsFields columns={columns} initial={initialStep?.kind === kind ? initialStep.params : undefined} />;
+  }
+  if (kind === "combineColumns") {
+    const textColumns = compatibleColumns(columns, operationColumnTypes(kind));
+    return (
+      <>
+        <ColumnReferencesSelect
+          name="columns"
+          label="Text columns to combine (in order)"
+          columns={textColumns}
+          defaultValue={initialColumnReferences("columns")}
+          preserveSelectionOrder
+          searchLabel="Search text columns"
+        />
+        <TextField name="delimiter" label="Delimiter" defaultValue={param("delimiter", ", ")} required />
+        <SelectField
+          name="nullHandling"
+          label="Missing values"
+          defaultValue={param("nullHandling", "skipNulls")}
+          options={[
+            ["skipNulls", "Skip missing values"],
+            ["propagateNull", "Return missing when any value is missing"],
+            ["emptyString", "Treat missing values as empty text"]
+          ]}
+        />
+        <TextField name="newColumn" label="New column" defaultValue={param("newColumn", "combined")} required />
+        <p className="panelNote">
+          Join 2 to 16 text columns into a new text column. The delimiter is inserted only between values that are
+          included.
+        </p>
+      </>
+    );
+  }
   if (kind === "pivotLonger") {
     const pivotColumns = compatibleColumns(columns, operationColumnTypes(kind));
     return (
@@ -1088,6 +1123,109 @@ function AggregationRow({
         onMoveDown={onMoveDown}
       />
     </div>
+  );
+}
+
+function SliceRowsFields({
+  columns,
+  initial
+}: {
+  columns: ColumnSchema[];
+  initial?: Extract<TransformStep, { kind: "sliceRows" }>["params"];
+}) {
+  const [mode, setMode] = useState<string>(initial?.mode ?? "first");
+  const [sampleBy, setSampleBy] = useState<string>(
+    initial?.mode === "random" && initial?.percentage !== undefined ? "percentage" : "count"
+  );
+  const stratifyColumns = compatibleColumns(columns, orderedColumnTypes);
+  const initialStratify = columnReferenceId(initial?.stratifyColumn);
+  return (
+    <>
+      <SelectField
+        name="mode"
+        label="Mode"
+        defaultValue={mode}
+        value={mode}
+        onChange={setMode}
+        options={[
+          ["first", "Keep first rows"],
+          ["last", "Keep last rows"],
+          ["random", "Random sample"]
+        ]}
+      />
+      {mode === "random" ? (
+        <>
+          <SelectField
+            name="sampleBy"
+            label="Sample size by"
+            defaultValue={sampleBy}
+            value={sampleBy}
+            onChange={setSampleBy}
+            options={[
+              ["count", "Row count"],
+              ["percentage", "Percentage"]
+            ]}
+          />
+          {sampleBy === "percentage" ? (
+            <TextField
+              name="percentage"
+              label="Percentage of rows"
+              type="number"
+              min={0}
+              max={100}
+              step="any"
+              inputMode="decimal"
+              defaultValue={String(initial?.percentage ?? 10)}
+              required
+              description="Use a value greater than 0 and at most 100. The sample size is rounded up."
+            />
+          ) : (
+            <TextField
+              name="count"
+              label="Rows to sample"
+              type="number"
+              min={0}
+              max={9007199254740991}
+              step={1}
+              inputMode="numeric"
+              defaultValue={String(initial?.count ?? 10)}
+              required
+            />
+          )}
+          <TextField
+            name="seed"
+            label="Random seed"
+            type="number"
+            min={0}
+            max={2147483647}
+            step={1}
+            inputMode="numeric"
+            defaultValue={String(initial?.seed ?? 42)}
+            required
+          />
+          <ColumnReferenceSelect
+            name="stratifyColumn"
+            label="Stratify column (optional)"
+            columns={stratifyColumns}
+            defaultValue={initialStratify}
+            allowEmpty
+            emptyOptionLabel="Do not stratify"
+          />
+        </>
+      ) : (
+        <TextField
+          name="count"
+          label="Rows to keep"
+          type="number"
+          min={0}
+          max={9007199254740991}
+          step={1}
+          inputMode="numeric"
+          defaultValue={String(initial?.count ?? 10)}
+          required
+        />
+      )}
+    </>
   );
 }
 

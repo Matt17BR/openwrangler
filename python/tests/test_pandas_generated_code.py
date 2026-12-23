@@ -69,6 +69,8 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "groupBy": 72,
     "byExample": 16,
     "customCode": 52,
+    "sliceRows": 128,
+    "combineColumns": 38,
 }
 
 MULTI_STEP_LINE_LIMITS: dict[str, int] = {

@@ -66,6 +66,8 @@ export type TypeRestrictedOperationKind = Extract<
   | "formatDatetime"
   | "groupBy"
   | "byExample"
+  | "sliceRows"
+  | "combineColumns"
 >;
 
 export type AggregationOperation = Aggregation["operation"];
@@ -126,6 +128,10 @@ export function operationColumnTypes(kind: TypeRestrictedOperationKind): Readonl
     case "groupBy":
     case "byExample":
       return portableScalarColumnTypes;
+    case "sliceRows":
+      return orderedColumnTypes;
+    case "combineColumns":
+      return textColumnTypes;
     default:
       return unsupportedTypeRestrictedOperation(kind);
   }

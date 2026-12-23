@@ -1822,6 +1822,22 @@ function validateTransformStep(value: unknown): void {
         boundedInteger(value.params.row, "request.payload.step.params.row", R_FRAME_CONTRACT_LIMITS.rows - 1);
       }
       return;
+    case "sliceRows":
+      if (value.params.stratifyColumn !== undefined) {
+        validateColumnReference(value.params.stratifyColumn, "request.payload.step.params.stratifyColumn");
+      }
+      return;
+    case "combineColumns":
+      value.params.columns.forEach((column, index) =>
+        validateColumnReference(column, `request.payload.step.params.columns[${index}]`)
+      );
+      boundedText(
+        value.params.delimiter,
+        "request.payload.step.params.delimiter",
+        R_FRAME_CONTRACT_LIMITS.textBytes,
+        false
+      );
+      return;
     case "castColumn":
       if (
         value.params.dtype !== "string" &&

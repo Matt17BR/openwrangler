@@ -3251,6 +3251,187 @@ describe("OperationBuilder", () => {
     );
   });
 
+  it("renders accessible slice row controls and submits random sampling settings", () => {
+    const onPreview = vi.fn();
+    const sliceMetadata: SessionMetadata = {
+      ...metadata,
+      schema: [
+        ...metadata.schema,
+        { id: "c:2", name: "region", position: 2, rawType: "String", type: "string", nullable: true }
+      ]
+    };
+    render(
+      <OperationBuilder
+        metadata={sliceMetadata}
+        filterModel={metadata.filterModel}
+        initialKind="sliceRows"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    expect(screen.getByRole("combobox", { name: "Mode" })).toHaveValue("first");
+    expect(screen.getByRole("spinbutton", { name: "Rows to keep" })).toHaveValue(10);
+    expect(screen.queryByRole("spinbutton", { name: "Percentage of rows" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Stratify column (optional)" })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Mode" }), { target: { value: "random" } });
+    expect(screen.getByRole("combobox", { name: "Sample size by" })).toHaveValue("count");
+    expect(screen.getByRole("spinbutton", { name: "Rows to sample" })).toHaveValue(10);
+    expect(screen.getByRole("spinbutton", { name: "Random seed" })).toHaveValue(42);
+    const stratify = screen.getByRole("combobox", { name: "Stratify column (optional)" });
+    expect(stratify).toHaveValue("");
+    expect(
+      within(stratify)
+        .getAllByRole("option")
+        .map((option) => option.textContent)
+    ).toEqual(["Do not stratify", "city", "sales", "region"]);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Sample size by" }), {
+      target: { value: "percentage" }
+    });
+    expect(screen.queryByRole("spinbutton", { name: "Rows to sample" })).not.toBeInTheDocument();
+    const percentage = screen.getByRole("spinbutton", { name: "Percentage of rows" });
+    expect(percentage).toHaveValue(10);
+    fireEvent.change(percentage, { target: { value: "25" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Random seed" }), { target: { value: "9" } });
+    fireEvent.change(stratify, { target: { value: "c:0" } });
+    expect(screen.getByRole("form", { name: "Operation settings" })).toBeValid();
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledWith(
+      {
+        id: expect.any(String),
+        kind: "sliceRows",
+        params: { mode: "random", percentage: 25, seed: 9, stratifyColumn: { id: "c:0", name: "city" } }
+      },
+      undefined
+    );
+  });
+
+  it("renders accessible combine column controls with ordered text-only selection", () => {
+    const onPreview = vi.fn();
+    const combineMetadata: SessionMetadata = {
+      ...metadata,
+      schema: [
+        ...metadata.schema,
+        { id: "c:2", name: "region", position: 2, rawType: "String", type: "string", nullable: true }
+      ]
+    };
+    render(
+      <OperationBuilder
+        metadata={combineMetadata}
+        filterModel={metadata.filterModel}
+        initialKind="combineColumns"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    const selection = screen.getByRole("group", { name: "Text columns to combine (in order)" });
+    expect(selection).toHaveAccessibleDescription(expect.stringContaining("Check columns in the order"));
+    expect(within(selection).getByRole("searchbox", { name: "Search text columns" })).toBeInTheDocument();
+    expect(within(selection).getByRole("checkbox", { name: "city" })).toBeInTheDocument();
+    expect(within(selection).getByRole("checkbox", { name: "region" })).toBeInTheDocument();
+    expect(within(selection).queryByRole("checkbox", { name: "sales" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(selection).getByRole("checkbox", { name: "region" }));
+    fireEvent.click(within(selection).getByRole("checkbox", { name: "city" }));
+    expect(within(selection).getByText("Selected order: region → city")).toBeInTheDocument();
+    const delimiter = screen.getByRole("textbox", { name: "Delimiter" });
+    expect(delimiter).toHaveValue(", ");
+    fireEvent.change(delimiter, { target: { value: " | " } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Missing values" }), {
+      target: { value: "propagateNull" }
+    });
+    const output = screen.getByRole("textbox", { name: "New column" });
+    expect(output).toHaveValue("combined");
+    fireEvent.change(output, { target: { value: "joined" } });
+    expect(screen.getByRole("form", { name: "Operation settings" })).toBeValid();
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledWith(
+      {
+        id: expect.any(String),
+        kind: "combineColumns",
+        params: {
+          columns: [
+            { id: "c:2", name: "region" },
+            { id: "c:0", name: "city" }
+          ],
+          delimiter: " | ",
+          nullHandling: "propagateNull",
+          newColumn: "joined"
+        }
+      },
+      undefined
+    );
+  });
+
+  it("restores saved slice and combine settings when editing", () => {
+    const onPreview = vi.fn();
+    const editMetadata: SessionMetadata = {
+      ...metadata,
+      schema: [
+        ...metadata.schema,
+        { id: "c:2", name: "region", position: 2, rawType: "String", type: "string", nullable: true }
+      ]
+    };
+    const sliceStep: TransformStep = {
+      id: "saved-slice",
+      kind: "sliceRows",
+      params: { mode: "random", percentage: 30, seed: 5, stratifyColumn: { id: "c:2", name: "region" } }
+    };
+    const view = render(
+      <OperationBuilder
+        metadata={editMetadata}
+        filterModel={metadata.filterModel}
+        initialStep={sliceStep}
+        editInputSchema={editMetadata.schema}
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    expect(screen.getByRole("combobox", { name: "Mode" })).toHaveValue("random");
+    expect(screen.getByRole("combobox", { name: "Sample size by" })).toHaveValue("percentage");
+    expect(screen.getByRole("spinbutton", { name: "Percentage of rows" })).toHaveValue(30);
+    expect(screen.getByRole("spinbutton", { name: "Random seed" })).toHaveValue(5);
+    expect(screen.getByRole("combobox", { name: "Stratify column (optional)" })).toHaveValue("c:2");
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(sliceStep, "saved-slice");
+
+    const combineStep: TransformStep = {
+      id: "saved-combine",
+      kind: "combineColumns",
+      params: {
+        columns: [
+          { id: "c:0", name: "city" },
+          { id: "c:2", name: "region" }
+        ],
+        delimiter: ";",
+        nullHandling: "emptyString",
+        newColumn: "joined"
+      }
+    };
+    view.unmount();
+    render(
+      <OperationBuilder
+        metadata={editMetadata}
+        filterModel={metadata.filterModel}
+        initialStep={combineStep}
+        editInputSchema={editMetadata.schema}
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    const selection = screen.getByRole("group", { name: "Text columns to combine (in order)" });
+    expect(within(selection).getByRole("checkbox", { name: "city" })).toBeChecked();
+    expect(within(selection).getByRole("checkbox", { name: "region" })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: "Delimiter" })).toHaveValue(";");
+    expect(screen.getByRole("combobox", { name: "Missing values" })).toHaveValue("emptyString");
+    expect(screen.getByRole("textbox", { name: "New column" })).toHaveValue("joined");
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(combineStep, "saved-combine");
+  });
+
   it("rereads a saved lookup step's file and restores its rows only from the matching reply", () => {
     const post = vi.spyOn(vscode, "postMessage").mockImplementation(() => undefined);
     const file = { path: "/data/cities.parquet", format: "parquet" } as const;

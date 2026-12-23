@@ -3631,6 +3631,139 @@ openwrangler_r_kernel_agent <- local({
         params = list(keys = keys, aggregations = aggregations)
       ))
     }
+    if (identical(kind, "sliceRows")) {
+      params <- exact_record(
+        step$params,
+        "mode",
+        "request.payload.step.params",
+        optional_fields = c("count", "percentage", "seed", "stratifyColumn")
+      )
+      mode <- bounded_text(params$mode, "request.payload.step.params.mode", 16L)
+      if (!mode %in% c("first", "last", "random")) {
+        abort("invalid_request", "request.payload.step.params.mode must be first, last, or random")
+      }
+      count <- NULL
+      percentage <- NULL
+      seed <- NULL
+      stratify_column <- NULL
+      if (mode %in% c("first", "last")) {
+        if (!"count" %in% names(params)) {
+          abort("invalid_request", sprintf("sliceRows mode %s requires count", mode))
+        }
+        if (any(c("percentage", "seed", "stratifyColumn") %in% names(params))) {
+          abort("invalid_request", sprintf("sliceRows mode %s accepts only count", mode))
+        }
+        count <- whole_number(
+          params$count,
+          "request.payload.step.params.count",
+          9007199254740991
+        )
+      } else {
+        if (!"seed" %in% names(params)) {
+          abort("invalid_request", "sliceRows mode random requires seed")
+        }
+        seed <- whole_number(
+          params$seed,
+          "request.payload.step.params.seed",
+          2147483647
+        )
+        has_count <- "count" %in% names(params)
+        has_percentage <- "percentage" %in% names(params)
+        if (identical(has_count, has_percentage)) {
+          abort("invalid_request", "sliceRows mode random requires exactly one of count or percentage")
+        }
+        if (has_count) {
+          count <- whole_number(
+            params$count,
+            "request.payload.step.params.count",
+            9007199254740991
+          )
+        } else {
+          value <- params$percentage
+          if (
+            !is.numeric(value) || is.object(value) || length(value) != 1L ||
+              is.na(value) || !is.finite(value) || value <= 0 || value > 100
+          ) {
+            abort("invalid_request", "request.payload.step.params.percentage must be greater than 0 and at most 100")
+          }
+          percentage <- as.double(value)
+        }
+        if ("stratifyColumn" %in% names(params)) {
+          stratify_column <- decode_column_reference(
+            params$stratifyColumn,
+            "request.payload.step.params.stratifyColumn",
+            limits$columnIdBytes
+          )
+        }
+      }
+      return(list(
+        id = step_id,
+        kind = kind,
+        params = list(
+          mode = mode,
+          count = count,
+          percentage = percentage,
+          seed = seed,
+          stratifyColumn = stratify_column
+        )
+      ))
+    }
+    if (identical(kind, "combineColumns")) {
+      params <- exact_record(
+        step$params,
+        c("columns", "delimiter", "nullHandling", "newColumn"),
+        "request.payload.step.params"
+      )
+      columns <- params$columns
+      if (
+        !is.list(columns) || is.object(columns) || !is.null(names(columns)) ||
+          length(columns) < 2L || length(columns) > 16L
+      ) {
+        abort("invalid_request", "request.payload.step.params.columns must contain 2 to 16 column references")
+      }
+      columns <- lapply(seq_along(columns), function(index) {
+        decode_column_reference(
+          columns[[index]],
+          sprintf("request.payload.step.params.columns[%d]", index),
+          limits$columnIdBytes
+        )
+      })
+      column_ids <- vapply(columns, `[[`, character(1L), "id", USE.NAMES = FALSE)
+      if (anyDuplicated(column_ids)) {
+        abort("invalid_request", "request.payload.step.params.columns contains a repeated column identity")
+      }
+      delimiter <- bounded_text(params$delimiter, "request.payload.step.params.delimiter", 8192L)
+      if (identical(delimiter, "")) {
+        abort("invalid_request", "request.payload.step.params.delimiter must be a non-empty string")
+      }
+      null_handling <- bounded_text(params$nullHandling, "request.payload.step.params.nullHandling", 16L)
+      if (!null_handling %in% c("skipNulls", "propagateNull", "emptyString")) {
+        abort("invalid_request", "request.payload.step.params.nullHandling is unsupported")
+      }
+      new_column <- bounded_text(
+        params$newColumn,
+        "request.payload.step.params.newColumn",
+        maximum_variable_name_bytes
+      )
+      if (identical(new_column, "")) {
+        abort("invalid_request", "request.payload.step.params.newColumn may not be empty")
+      }
+      return(list(
+        id = step_id,
+        kind = kind,
+        params = list(
+          columns = columns,
+          delimiter = delimiter,
+          nullHandling = null_handling,
+          newColumn = new_column
+        ),
+        outputId = bounded_text(
+          paste0("c:step:", step_id, ":0"),
+          "the derived R combined-column identity",
+          limits$columnIdBytes
+        )
+      ))
+    }
     abort("unsupported_operation", sprintf("The native R runtime does not support %s", kind))
   }
 
@@ -3860,6 +3993,83 @@ openwrangler_r_kernel_agent <- local({
       bound$prefix <- step$params$prefix
     }
     bound
+  }
+
+  bind_slice_rows_step <- function(capture, step) {
+    stratify <- NULL
+    if (!is.null(step$params$stratifyColumn)) {
+      schema <- capture$descriptor$schema
+      matches <- which(vapply(schema, function(column) identical(column$id, step$params$stratifyColumn$id), logical(1L)))
+      if (
+        length(matches) != 1L ||
+          !identical(schema[[matches[[1L]]]]$name, step$params$stratifyColumn$name)
+      ) {
+        abort("stale_column", "The sliceRows stratify column reference no longer matches the active R dataframe", TRUE)
+      }
+      position <- as.integer(matches[[1L]])
+      semantics_kind <- schema[[position]]$semantics$kind
+      if (!semantics_kind %in% c(
+        "character", "factor", "integer", "integer64", "double", "logical",
+        "date", "datetime", "clock_datetime", "difftime"
+      )) {
+        abort("invalid_request", "Slice rows can stratify only by an orderable scalar column", TRUE)
+      }
+      stratify <- list(position = position, name = schema[[position]]$name, semanticsKind = semantics_kind)
+    }
+    list(
+      id = step$id,
+      kind = step$kind,
+      mode = step$params$mode,
+      count = step$params$count,
+      percentage = step$params$percentage,
+      seed = step$params$seed,
+      stratify = stratify
+    )
+  }
+
+  bind_combine_columns_step <- function(capture, step) {
+    schema <- capture$descriptor$schema
+    schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    columns <- lapply(step$params$columns, function(reference) {
+      matches <- which(schema_ids == reference$id)
+      if (length(matches) != 1L || !identical(schema[[matches[[1L]]]]$name, reference$name)) {
+        abort("stale_column", "A combine-columns column reference no longer matches the active R dataframe", TRUE)
+      }
+      position <- as.integer(matches[[1L]])
+      column <- schema[[position]]
+      if (!column$semantics$kind %in% c("character", "factor")) {
+        abort("invalid_request", "Combine columns can join only text columns", TRUE)
+      }
+      list(
+        id = column$id,
+        position = position,
+        name = column$name,
+        semanticsKind = column$semantics$kind
+      )
+    })
+    positions <- vapply(columns, `[[`, integer(1L), "position", USE.NAMES = FALSE)
+    names <- vapply(columns, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    if (anyDuplicated(positions)) {
+      abort("invalid_request", "Combine columns requires distinct input columns", TRUE)
+    }
+    if (
+      step$params$newColumn %in% vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE) ||
+        step$outputId %in% schema_ids ||
+        startsWith(tolower(step$params$newColumn), "__open_wrangler_internal_row_id_")
+    ) {
+      abort("invalid_request", "The combine-columns output column already exists", TRUE)
+    }
+    list(
+      id = step$id,
+      kind = step$kind,
+      columns = columns,
+      positions = positions,
+      names = names,
+      delimiter = step$params$delimiter,
+      nullHandling = step$params$nullHandling,
+      newName = step$params$newColumn,
+      outputId = step$outputId
+    )
   }
 
   bind_text_transform_step <- function(capture, step) {
@@ -5426,6 +5636,51 @@ openwrangler_r_kernel_agent <- local({
           kind = if (identical(bound$resultType, "string")) "character" else "logical", nullable = transformed$nullable),
         preserve_data_table_element_names = TRUE), bound = bound))
     }
+    if (identical(step$kind, "sliceRows")) {
+      bound <- bind_slice_rows_step(capture, step)
+      transformed <- frame_contract$slice_rows_at(
+        source,
+        bound$mode,
+        bound$count,
+        bound$percentage,
+        bound$seed,
+        if (is.null(bound$stratify)) NULL else bound$stratify$position,
+        if (is.null(bound$stratify)) NULL else bound$stratify$name,
+        library = library
+      )
+      return(list(
+        capture = capture_result(
+          transformed$frame,
+          nullability_source = capture,
+          source_positions = seq_along(capture$descriptor$schema),
+          source_row_positions = transformed$sourcePositions
+        ),
+        bound = bound
+      ))
+    }
+    if (identical(step$kind, "combineColumns")) {
+      bound <- bind_combine_columns_step(capture, step)
+      result <- frame_contract$combine_columns_at(
+        source,
+        bound$positions,
+        bound$names,
+        bound$delimiter,
+        bound$nullHandling,
+        bound$newName,
+        library = library
+      )
+      schema_ids <- vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+      return(list(
+        capture = capture_result(
+          result,
+          nullability_source = capture,
+          source_positions = c(seq_along(schema_ids), bound$positions[[1L]]),
+          output_ids = c(schema_ids, bound$outputId),
+          text_transform_positions = length(schema_ids) + 1L
+        ),
+        bound = bound
+      ))
+    }
     if (step$kind %in% c("dropMissingRows", "dropDuplicates")) {
       bound <- bind_row_reduction_step(capture, step)
       positions <- vapply(bound$columns, `[[`, integer(1L), "position", USE.NAMES = FALSE)
@@ -6315,7 +6570,10 @@ openwrangler_r_kernel_agent <- local({
     } else if (bound$kind %in% c("splitTextColumns", "extractStructFields", "lookupColumns")) {
       bound$newNames
     } else if (
-      bound$kind %in% c("cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "formula", "textLength", "byExample", "extractRegexGroup") ||
+      bound$kind %in% c(
+        "cloneColumn", "conditionalColumn", "denseRank", "markDuplicates", "combineColumns", "formula",
+        "textLength", "byExample", "extractRegexGroup"
+      ) ||
         (
           bound$kind %in% c(
             "lowerText",
@@ -6399,7 +6657,7 @@ openwrangler_r_kernel_agent <- local({
           after_page$page$totalRows == after_rows &&
           length(after_page$page$rows) == after_rows
       truncated <- !(before_complete && after_complete)
-    } else if (bound$kind %in% c("sortRows", "filterRows", "dropMissingRows", "dropDuplicates")) {
+    } else if (bound$kind %in% c("sortRows", "filterRows", "dropMissingRows", "dropDuplicates", "sliceRows")) {
       if (is.null(frame_contract) || is.null(before) || is.null(after) || is.null(page)) {
         abort("runtime_error", "The R row transform diff is missing its bounded page context")
       }

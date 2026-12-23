@@ -58,7 +58,7 @@ def bound_step(step_id: str, kind: str, **params):
 
 def test_operation_registry_is_complete_and_validation_is_strict():
     catalog = operation_catalog()
-    assert len(catalog) == 39
+    assert len(catalog) == 41
     assert {item["kind"] for item in catalog} >= {
         "sortRows",
         "fillMissingValues",
@@ -72,6 +72,8 @@ def test_operation_registry_is_complete_and_validation_is_strict():
         "byExample",
         "customCode",
         "lookupColumns",
+        "sliceRows",
+        "combineColumns",
     }
     with pytest.raises(OperationError, match="Unsupported"):
         validate_step({"id": "bad", "kind": "unknown", "params": {}})
@@ -1947,3 +1949,173 @@ def test_dense_rank_requires_complete_explicit_command(missing: str) -> None:
     del params[missing]
     with pytest.raises(OperationError, match="missing required"):
         step("rank", "denseRank", **params)
+
+
+def test_slice_rows_validates_mode_arguments_and_bounds() -> None:
+    stratify = public_ref("c:source:0", "region")
+    assert step("slice-first", "sliceRows", mode="first", count=0)["params"] == {"mode": "first", "count": 0}
+    assert step("slice-last", "sliceRows", mode="last", count=9007199254740991)["params"] == {
+        "mode": "last",
+        "count": 9007199254740991,
+    }
+    assert step(
+        "slice-random-count", "sliceRows", mode="random", count=9007199254740991, seed=0, stratifyColumn=stratify
+    )["params"] == {
+        "mode": "random",
+        "count": 9007199254740991,
+        "seed": 0,
+        "stratifyColumn": stratify,
+    }
+    assert step("slice-random-percent", "sliceRows", mode="random", percentage=100, seed=2147483647)["params"] == {
+        "mode": "random",
+        "percentage": 100,
+        "seed": 2147483647,
+    }
+    assert step("slice-tiny-percent", "sliceRows", mode="random", percentage=0.0001, seed=1)["params"] == {
+        "mode": "random",
+        "percentage": 0.0001,
+        "seed": 1,
+    }
+
+    with pytest.raises(OperationError, match="mode must be first, last, or random"):
+        step("slice-bad-mode", "sliceRows", mode="middle", count=1)
+    with pytest.raises(OperationError, match="mode first requires count"):
+        step("slice-missing-count", "sliceRows", mode="first")
+    for key, value in (("percentage", 50), ("seed", 1), ("stratifyColumn", stratify)):
+        with pytest.raises(OperationError, match=f"does not accept {key}"):
+            step("slice-first-extra", "sliceRows", mode="first", count=1, **{key: value})
+    with pytest.raises(OperationError, match="does not accept percentage"):
+        step("slice-last-extra", "sliceRows", mode="last", count=1, percentage=50)
+    with pytest.raises(OperationError, match="random requires seed"):
+        step("slice-no-seed", "sliceRows", mode="random", count=1)
+    for params in (
+        {"mode": "random", "seed": 1},
+        {"mode": "random", "count": 1, "percentage": 50, "seed": 1},
+    ):
+        with pytest.raises(OperationError, match="exactly one of count or percentage"):
+            step("slice-ambiguous", "sliceRows", **params)
+    for invalid in (-1, True, 1.5, "1", 9007199254740992):
+        with pytest.raises(OperationError, match="non-negative safe integer"):
+            step("slice-bad-count", "sliceRows", mode="first", count=invalid)
+    for invalid in (0, -1, 100.0001, float("nan"), float("inf"), True, "50"):
+        with pytest.raises(OperationError, match="greater than 0 and at most 100"):
+            step("slice-bad-percent", "sliceRows", mode="random", percentage=invalid, seed=1)
+    for invalid in (-1, 1.5, True, 2147483648, "1"):
+        with pytest.raises(OperationError, match="integer from 0 to 2147483647"):
+            step("slice-bad-seed", "sliceRows", mode="random", count=1, seed=invalid)
+    with pytest.raises(OperationError, match="reserved private row-identity prefix"):
+        step(
+            "slice-private",
+            "sliceRows",
+            mode="random",
+            count=1,
+            seed=1,
+            stratifyColumn=public_ref("c:0", PRIVATE_COLUMN),
+        )
+    with pytest.raises(OperationError, match="unknown parameters"):
+        step("slice-extra", "sliceRows", mode="first", count=1, direction="asc")
+
+
+def test_combine_columns_validates_column_bounds_delimiter_and_names() -> None:
+    references = [public_ref(f"c:source:{index}", f"column_{index}") for index in range(16)]
+    assert step(
+        "combine-min",
+        "combineColumns",
+        columns=references[:2],
+        delimiter=" | ",
+        nullHandling="skipNulls",
+        newColumn="joined",
+    )["params"] == {
+        "columns": references[:2],
+        "delimiter": " | ",
+        "nullHandling": "skipNulls",
+        "newColumn": "joined",
+    }
+    assert (
+        step(
+            "combine-max",
+            "combineColumns",
+            columns=references,
+            delimiter="\t",
+            nullHandling="propagateNull",
+            newColumn="joined",
+        )["params"]["columns"]
+        == references
+    )
+
+    for columns in (references[:1], references + [public_ref("c:source:16", "column_16")]):
+        with pytest.raises(OperationError, match="between 2 and 16"):
+            step(
+                "combine-count",
+                "combineColumns",
+                columns=columns,
+                delimiter=",",
+                nullHandling="skipNulls",
+                newColumn="joined",
+            )
+    with pytest.raises(OperationError, match="duplicate column identities"):
+        step(
+            "combine-duplicate",
+            "combineColumns",
+            columns=[references[0], references[0]],
+            delimiter=",",
+            nullHandling="skipNulls",
+            newColumn="joined",
+        )
+    for delimiter in ("", None, 1):
+        with pytest.raises(OperationError, match="non-empty string"):
+            step(
+                "combine-delimiter",
+                "combineColumns",
+                columns=references[:2],
+                delimiter=delimiter,
+                nullHandling="skipNulls",
+                newColumn="joined",
+            )
+    for null_handling in ("skip", None, "SKIPNULLS"):
+        with pytest.raises(OperationError, match="skipNulls, propagateNull, or emptyString"):
+            step(
+                "combine-null",
+                "combineColumns",
+                columns=references[:2],
+                delimiter=",",
+                nullHandling=null_handling,
+                newColumn="joined",
+            )
+    with pytest.raises(OperationError, match="newColumn must be a non-empty string"):
+        step(
+            "combine-empty-name",
+            "combineColumns",
+            columns=references[:2],
+            delimiter=",",
+            nullHandling="skipNulls",
+            newColumn="",
+        )
+    with pytest.raises(OperationError, match="reserved private row-identity prefix"):
+        step(
+            "combine-private",
+            "combineColumns",
+            columns=[references[0], public_ref("c:private", PRIVATE_COLUMN)],
+            delimiter=",",
+            nullHandling="skipNulls",
+            newColumn="joined",
+        )
+    with pytest.raises(OperationError, match="reserved private row-identity prefix"):
+        step(
+            "combine-private-output",
+            "combineColumns",
+            columns=references[:2],
+            delimiter=",",
+            nullHandling="skipNulls",
+            newColumn=PRIVATE_COLUMN,
+        )
+    with pytest.raises(OperationError, match="unknown parameters"):
+        step(
+            "combine-extra",
+            "combineColumns",
+            columns=references[:2],
+            delimiter=",",
+            nullHandling="skipNulls",
+            newColumn="joined",
+            prefix="x",
+        )

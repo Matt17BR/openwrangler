@@ -292,6 +292,22 @@ function savedOperationTypeError(
               "an input date format requires a Text column"
             ))
       );
+    case "sliceRows":
+      return step.params.stratifyColumn
+        ? incompatibleReferenceType(
+            [{ label: "stratify column", reference: step.params.stratifyColumn }],
+            columnsById,
+            operationColumnTypes(step.kind),
+            "slice rows can stratify only by an orderable scalar column"
+          )
+        : undefined;
+    case "combineColumns":
+      return incompatibleReferenceType(
+        step.params.columns.map((reference, index) => ({ label: `column ${index + 1}`, reference })),
+        columnsById,
+        operationColumnTypes(step.kind),
+        "combining columns requires text columns"
+      );
     case "sortRows":
     case "filterRows":
     case "dropMissingRows":

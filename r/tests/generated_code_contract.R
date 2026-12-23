@@ -75,7 +75,9 @@ STEP_TITLES <- c(
   lookupColumns = "Look up columns",
   groupBy = "Group and aggregate",
   byExample = "Transform by example",
-  customCode = "Custom code"
+  customCode = "Custom code",
+  sliceRows = "Slice rows",
+  combineColumns = "Combine columns"
 )
 
 assert_readable_r <- function(code, step_kinds, label, max_lines = NULL) {
@@ -273,7 +275,9 @@ ONE_STEP_LINE_LIMITS <- c(
   lookupColumns = 188L,
   groupBy = 128L,
   byExample = 174L,
-  customCode = 86L
+  customCode = 86L,
+  sliceRows = 202L,
+  combineColumns = 192L
 )
 
 MULTI_STEP_LINE_LIMITS <- c(

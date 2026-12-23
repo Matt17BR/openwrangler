@@ -38,6 +38,7 @@ export const R_KERNEL_AGENT_CASES = Object.freeze([
   "text-fill-and-cast",
   "rows-numeric-datetime-and-by-example",
   "group-pivot-and-export",
+  "slice-and-combine",
   "custom-code"
 ]);
 

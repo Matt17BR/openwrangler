@@ -1430,6 +1430,37 @@ export function isTransformStep(value: unknown): value is TransformStep {
       return (
         isNonEmptyTrimmedString(params.code) && hasAtMostStrictUtf8Bytes(params.code, MAX_PYTHON_CUSTOM_CODE_UTF8_BYTES)
       );
+    case "sliceRows": {
+      if (!isOneOf(params.mode, ["first", "last", "random"])) return false;
+      const hasCount = Object.prototype.hasOwnProperty.call(params, "count");
+      const hasPercentage = Object.prototype.hasOwnProperty.call(params, "percentage");
+      const hasSeed = Object.prototype.hasOwnProperty.call(params, "seed");
+      const hasStratify = Object.prototype.hasOwnProperty.call(params, "stratifyColumn");
+      if (params.mode === "first" || params.mode === "last") {
+        return hasCount && !hasPercentage && !hasSeed && !hasStratify && isNonNegativeSafeInteger(params.count);
+      }
+      if (
+        !hasSeed ||
+        !isNonNegativeInteger(params.seed) ||
+        params.seed > 2147483647 ||
+        hasCount === hasPercentage ||
+        (hasCount && !isNonNegativeSafeInteger(params.count)) ||
+        (hasPercentage && (!isFiniteNumber(params.percentage) || params.percentage <= 0 || params.percentage > 100)) ||
+        (hasStratify && !isColumnReference(params.stratifyColumn))
+      ) {
+        return false;
+      }
+      return true;
+    }
+    case "combineColumns":
+      return (
+        isUniqueColumnReferenceArray(params.columns, false) &&
+        (params.columns as readonly unknown[]).length >= 2 &&
+        (params.columns as readonly unknown[]).length <= 16 &&
+        isNonEmptyString(params.delimiter) &&
+        isOneOf(params.nullHandling, ["skipNulls", "propagateNull", "emptyString"]) &&
+        isNonEmptyString(params.newColumn)
+      );
     default:
       return false;
   }

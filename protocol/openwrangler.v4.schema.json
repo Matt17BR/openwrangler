@@ -283,6 +283,20 @@
       "description": "Run an engine-native step that assigns a dataframe to result.",
       "group": "Custom",
       "icon": "code"
+    },
+    {
+      "kind": "sliceRows",
+      "title": "Slice rows",
+      "description": "Keep the first or last rows, or a deterministic seeded random sample with optional stratification.",
+      "group": "Rows / order",
+      "icon": "list-ordered"
+    },
+    {
+      "kind": "combineColumns",
+      "title": "Combine columns",
+      "description": "Join 2 to 16 text columns into a new text column with explicit missing-value handling.",
+      "group": "Categorical / text",
+      "icon": "list-selection"
     }
   ],
   "oneOf": [{ "$ref": "#/definitions/RuntimeRequestEnvelope" }, { "$ref": "#/definitions/RuntimeResponseEnvelope" }],
@@ -1079,7 +1093,9 @@
         "lookupColumns",
         "groupBy",
         "byExample",
-        "customCode"
+        "customCode",
+        "sliceRows",
+        "combineColumns"
       ]
     },
     "JsonScalar": {
@@ -1942,6 +1958,67 @@
         }
       }
     },
+    "SliceRowsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["first", "last", "random"],
+          "description": "Keep the first rows, keep the last rows, or take a deterministic seeded random sample."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Number of rows to keep. Required for first and last; alternative to percentage for random."
+        },
+        "percentage": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "description": "Percentage of rows to sample for a random sample. Used instead of count."
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "description": "Deterministic random seed. Required for random mode."
+        },
+        "stratifyColumn": {
+          "$ref": "#/definitions/ColumnReference",
+          "description": "Optional column used to allocate a random sample proportionally across its distinct values."
+        }
+      }
+    },
+    "CombineColumnsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns", "delimiter", "nullHandling", "newColumn"],
+      "properties": {
+        "columns": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "#/definitions/ColumnReference" }
+        },
+        "delimiter": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nullHandling": {
+          "type": "string",
+          "enum": ["skipNulls", "propagateNull", "emptyString"],
+          "description": "Skip missing values, return missing when any value is missing, or render each missing value as empty text."
+        },
+        "newColumn": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "TransformStep": {
       "oneOf": [
         { "$ref": "#/definitions/SortRowsTransformStep" },
@@ -1982,7 +2059,9 @@
         { "$ref": "#/definitions/LookupColumnsTransformStep" },
         { "$ref": "#/definitions/GroupByTransformStep" },
         { "$ref": "#/definitions/ByExampleTransformStep" },
-        { "$ref": "#/definitions/CustomCodeTransformStep" }
+        { "$ref": "#/definitions/CustomCodeTransformStep" },
+        { "$ref": "#/definitions/SliceRowsTransformStep" },
+        { "$ref": "#/definitions/CombineColumnsTransformStep" }
       ]
     },
     "RetainedTransformStep": {
@@ -2411,6 +2490,27 @@
         {
           "required": ["kind", "params"],
           "properties": { "kind": { "const": "customCode" }, "params": { "$ref": "#/definitions/CustomCodeParams" } }
+        }
+      ]
+    },
+    "SliceRowsTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": { "kind": { "const": "sliceRows" }, "params": { "$ref": "#/definitions/SliceRowsParams" } }
+        }
+      ]
+    },
+    "CombineColumnsTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "combineColumns" },
+            "params": { "$ref": "#/definitions/CombineColumnsParams" }
+          }
         }
       ]
     },

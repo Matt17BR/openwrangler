@@ -96,6 +96,98 @@ _POLARS_EXPLODE_MAX_ROWS = 2_147_483_647
 _POLARS_STORED_ORDER_ROWS = 100_000
 
 
+def _polars_slice_rows(
+    frame: Any,
+    mode: str,
+    count: Any = None,
+    percentage: Any = None,
+    seed: Any = None,
+    stratify_column: str | None = None,
+) -> Any:
+    import math
+
+    import polars as pl
+
+    if mode == "first":
+        return frame.head(int(count))
+    if mode == "last":
+        return frame.tail(int(count))
+    schema = frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema
+    size = (
+        int(frame.select(pl.len()).collect(engine="streaming").item())
+        if isinstance(frame, pl.LazyFrame)
+        else frame.height
+    )
+    target = min(int(count), size) if count is not None else min(size, math.ceil(size * percentage / 100))
+    if target <= 0:
+        return frame.head(0)
+    if target >= size:
+        return frame
+    used = {name.casefold() for name in schema.names()}
+
+    def unique(base: str) -> str:
+        candidate = base
+        while candidate.casefold() in used:
+            candidate += "_"
+        used.add(candidate.casefold())
+        return candidate
+
+    position = unique("__ow_slice_pos")
+    key = unique("__ow_slice_key")
+    indexed = frame.with_columns(pl.int_range(pl.len()).alias(position))
+    x_expression = (((pl.col(position) + 1 + int(seed)) % 94906249) * 48271) % 94906249
+    key_expression = (x_expression * x_expression) % 94906249
+    if stratify_column is None:
+        return (
+            indexed.with_columns(key_expression.alias(key))
+            .sort([key, position])
+            .head(target)
+            .sort(position)
+            .drop([key, position])
+        )
+    quota_name = unique("__ow_slice_quota")
+    size_name = unique("__ow_slice_size")
+    first_name = unique("__ow_slice_first")
+    counts = indexed.group_by(stratify_column, maintain_order=True).agg(
+        pl.len().alias(size_name),
+        pl.col(position).min().alias(first_name),
+    )
+    counts = counts.collect(engine="streaming") if isinstance(counts, pl.LazyFrame) else counts
+    sizes = [int(value) for value in counts[size_name].to_list()]
+    firsts = [int(value) for value in counts[first_name].to_list()]
+    quotas = [0] * len(sizes)
+    remainders = [0] * len(sizes)
+    assigned = 0
+    for group, group_size in enumerate(sizes):
+        share = target * group_size
+        quotas[group] = share // size
+        remainders[group] = share % size
+        assigned += quotas[group]
+    order = sorted(range(len(sizes)), key=lambda group: (-remainders[group], firsts[group]))
+    for group in order[: target - assigned]:
+        quotas[group] += 1
+    quota_frame = pl.DataFrame(
+        {
+            stratify_column: counts[stratify_column],
+            quota_name: pl.Series(quotas, dtype=pl.Int64),
+        }
+    )
+    if isinstance(indexed, pl.LazyFrame):
+        joined = indexed.join(quota_frame.lazy(), on=stratify_column, how="left", nulls_equal=True)
+    else:
+        joined = indexed.join(quota_frame, on=stratify_column, how="left", nulls_equal=True)
+    rank_name = unique("__ow_slice_rank")
+    sort_name = unique("__ow_slice_sort")
+    joined = joined.with_columns(key_expression.alias(key))
+    joined = joined.with_columns((pl.col(key) * (size + 1) + pl.col(position)).alias(sort_name))
+    joined = joined.with_columns(pl.col(sort_name).rank(method="ordinal").over(stratify_column).alias(rank_name))
+    return (
+        joined.filter(pl.col(rank_name) <= pl.col(quota_name))
+        .sort(position)
+        .drop([key, sort_name, rank_name, quota_name, position])
+    )
+
+
 def _polars_parquet_options(options: Mapping[str, Any]) -> dict[str, Any]:
     compression = options.get("compression")
     return {"compression": compression} if compression is not None else {}
@@ -2263,6 +2355,39 @@ class PolarsEngine(DataFrameEngine):
         if kind == "sortRows":
             rules = [{**rule, "column": bound_column_name(rule["column"], kind)} for rule in params["rules"]]
             return self.apply_filter_model(df, {"filters": [], "sort": rules})
+        if kind == "sliceRows":
+            stratify = bound_column_name(params["stratifyColumn"], kind) if "stratifyColumn" in params else None
+            return _polars_slice_rows(
+                df,
+                params["mode"],
+                params.get("count"),
+                params.get("percentage"),
+                params.get("seed"),
+                stratify,
+            )
+        if kind == "combineColumns":
+            import polars as pl
+
+            target = params["newColumn"]
+            schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+            if target in schema:
+                raise EngineError("Combine columns output collides with an existing column.")
+            expressions = [
+                _ow_polars_col(df, bound_column_name(reference, kind)).cast(pl.String)
+                for reference in params["columns"]
+            ]
+            delimiter = params["delimiter"]
+            if params["nullHandling"] == "skipNulls":
+                expression = pl.concat_str(expressions, separator=delimiter, ignore_nulls=True).fill_null("")
+            elif params["nullHandling"] == "propagateNull":
+                expression = pl.concat_str(expressions, separator=delimiter, ignore_nulls=False)
+            else:
+                expression = pl.concat_str(
+                    [expression.fill_null("") for expression in expressions],
+                    separator=delimiter,
+                    ignore_nulls=False,
+                )
+            return df.with_columns(expression.alias(target))
         if kind == "filterRows":
             return self.apply_filter_model(df, _bound_polars_filter_model(params["filterModel"]))
         if kind == "conditionalColumn":

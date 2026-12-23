@@ -1129,6 +1129,72 @@ describe("protocol-v4 operation request validation", () => {
     }
   });
 
+  it("admits only strict slice row and combine column parameter combinations", () => {
+    const slice = (params: unknown) => ({ id: "slice", kind: "sliceRows", params });
+    const combine = (params: unknown) => ({ id: "combine", kind: "combineColumns", params });
+    for (const params of [
+      { mode: "first", count: 0 },
+      { mode: "last", count: 9007199254740991 },
+      { mode: "random", count: 5, seed: 0 },
+      { mode: "random", percentage: 62.5, seed: 2147483647, stratifyColumn: valueReference }
+    ]) {
+      expect(isTransformStep(slice(params))).toBe(true);
+    }
+    for (const params of [
+      { mode: "middle", count: 1 },
+      { mode: "first" },
+      { mode: "first", count: -1 },
+      { mode: "first", count: 1.5 },
+      { mode: "first", count: 9007199254740992 },
+      { mode: "first", count: 1, percentage: 50 },
+      { mode: "first", count: 1, seed: 1 },
+      { mode: "first", count: 1, stratifyColumn: valueReference },
+      { mode: "random", count: 1 },
+      { mode: "random", seed: 1 },
+      { mode: "random", count: 1, percentage: 50, seed: 1 },
+      { mode: "random", count: 1, seed: -1 },
+      { mode: "random", count: 1, seed: 2147483648 },
+      { mode: "random", count: 1, seed: 1.5 },
+      { mode: "random", percentage: 0, seed: 1 },
+      { mode: "random", percentage: 100.1, seed: 1 },
+      { mode: "random", count: 1, seed: 1, stratifyColumn: { id: "column:0" } },
+      { mode: "first", count: 1, extra: true }
+    ]) {
+      expect(isTransformStep(slice(params)), JSON.stringify(params)).toBe(false);
+    }
+
+    const columns = [valueReference, otherReference];
+    expect(
+      isTransformStep(combine({ columns, delimiter: " | ", nullHandling: "skipNulls", newColumn: "joined" }))
+    ).toBe(true);
+    expect(
+      isTransformStep(
+        combine({
+          columns: Array.from({ length: 16 }, (_, index) => ({ id: `column:${index}`, name: `c${index}` })),
+          delimiter: "\t",
+          nullHandling: "emptyString",
+          newColumn: "joined"
+        })
+      )
+    ).toBe(true);
+    for (const params of [
+      { columns: [valueReference], delimiter: ",", nullHandling: "skipNulls", newColumn: "joined" },
+      {
+        columns: Array.from({ length: 17 }, (_, index) => ({ id: `column:${index}`, name: `c${index}` })),
+        delimiter: ",",
+        nullHandling: "skipNulls",
+        newColumn: "joined"
+      },
+      { columns: [valueReference, valueReference], delimiter: ",", nullHandling: "skipNulls", newColumn: "joined" },
+      { columns, delimiter: "", nullHandling: "skipNulls", newColumn: "joined" },
+      { columns, delimiter: ",", nullHandling: "other", newColumn: "joined" },
+      { columns, delimiter: ",", nullHandling: "skipNulls", newColumn: "" },
+      { columns, delimiter: ",", nullHandling: "skipNulls", newColumn: "joined", extra: true }
+    ]) {
+      expect(isTransformStep(combine(params)), JSON.stringify(params)).toBe(false);
+    }
+  });
+
   it.each([
     {
       id: "sort-rows",

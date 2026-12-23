@@ -7,6 +7,7 @@ kernel_agent_cases <- c(
   "text-fill-and-cast",
   "rows-numeric-datetime-and-by-example",
   "group-pivot-and-export",
+  "slice-and-combine",
   "custom-code"
 )
 selected_kernel_agent_case <- Sys.getenv("OPEN_WRANGLER_R_KERNEL_CASE", unset = NA_character_)
@@ -83,6 +84,7 @@ case_sources <- c(
   `text-fill-and-cast` = "r/tests/kernel_agent/text-fill-and-cast.R",
   `rows-numeric-datetime-and-by-example` = "r/tests/kernel_agent/rows-numeric-datetime-and-by-example.R",
   `group-pivot-and-export` = "r/tests/kernel_agent/group-pivot-and-export.R",
+  `slice-and-combine` = "r/tests/kernel_agent/slice-and-combine.R",
   `custom-code` = "r/tests/kernel_agent_custom_code.R"
 )
 kernel_agent_case_run_count <- kernel_agent_case_run_count + 1L

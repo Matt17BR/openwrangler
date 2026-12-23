@@ -219,7 +219,8 @@ catalog_kinds <- c(
   "selectColumns", "dropColumns", "renameColumn", "cloneColumn", "extractStructFields", "explodeList", "castColumn", "formula", "conditionalColumn",
   "textLength", "oneHotEncode", "multiLabelBinarize", "findReplace", "replaceMatches", "stripText", "splitText", "splitTextColumns",
   "extractRegexGroup", "capitalizeText", "lowerText", "upperText", "denseRank", "minMaxScale", "roundNumber", "floorNumber",
-  "ceilNumber", "formatDatetime", "pivotLonger", "pivotWider", "lookupColumns", "groupBy", "byExample", "customCode"
+  "ceilNumber", "formatDatetime", "pivotLonger", "pivotWider", "lookupColumns", "groupBy", "byExample", "customCode",
+  "sliceRows", "combineColumns"
 )
 
 catalog_cases <- list(
@@ -644,6 +645,30 @@ catalog_cases <- list(
       assert_identical(names(output), c("group", "whole", "category", "custom_value"), "Custom Code returned the wrong schema")
       assert_identical(nrow(output), 4L, "Custom Code returned the wrong row count")
       assert_identical(unname(output$custom_value), c(3L, 6L, 6L, NA_integer_), "Custom Code changed values")
+    }
+  ),
+  sliceRows = list(
+    step = function(frame, id) step_with(id, "sliceRows", list(mode = "last", count = 3L)),
+    verify = function(output, input) {
+      assert_identical(nrow(output), 3L, "Slice rows returned the wrong row count")
+      assert_identical(row.names(output), row.names(input)[4:6], "Slice rows changed source row names")
+      assert_identical(output$group, input$group[4:6], "Slice rows kept the wrong rows")
+    }
+  ),
+  combineColumns = list(
+    step = function(frame, id) step_with(id, "combineColumns", list(
+      columns = I(list(column_reference(frame, "text"), column_reference(frame, "word"))),
+      delimiter = " / ",
+      nullHandling = "skipNulls",
+      newColumn = "text word"
+    )),
+    verify = function(output, input) {
+      assert_identical(names(output), c(names(input), "text word"), "Combine columns returned the wrong schema")
+      assert_identical(
+        output[["text word"]],
+        c(" Alpha-1  / aLPHA", "BETA-2 / bETA", "gamma-3 / gAMMA", "", " Delta-4  / dELTA", "beta-2 / ePSILON"),
+        "Combine columns joined the wrong values"
+      )
     }
   )
 )

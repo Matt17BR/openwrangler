@@ -1868,6 +1868,16 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
             fields=[{"field": "value", "newColumn": "selected"}],
         ),
     ]
+    slice_combine_plan = [
+        bound_step("sliceRows", mode="last", count=2),
+        bound_step(
+            "combineColumns",
+            columns=[bound_ref("c:source:1", "text", 1), bound_ref("c:source:0", "group", 0)],
+            delimiter="-",
+            nullHandling="skipNulls",
+            newColumn="text_group",
+        ),
+    ]
     plans = [
         extraction_plan,
         row_plan,
@@ -1879,6 +1889,7 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
         example_plan,
         custom_plan,
         lookup_plan,
+        slice_combine_plan,
     ]
     fresh_row_ids = {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList"}
     covered = {operation["kind"] for plan in plans for operation in plan}

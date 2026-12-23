@@ -101,6 +101,8 @@ _PANDAS_SUPPORTED_OPERATIONS = frozenset(
         "formatDatetime",
         "groupBy",
         "byExample",
+        "sliceRows",
+        "combineColumns",
         "customCode",
     }
 )
@@ -209,6 +211,7 @@ def _plan_needs_initial_copy(plan: Sequence[Mapping[str, Any]], *, positional: b
         "selectColumns",
         "dropColumns",
         "filterRows",
+        "sliceRows",
         "sortRows",
         "dropMissingRows",
         "dropDuplicates",
@@ -428,6 +431,8 @@ _LIVE_RENAMES: dict[str, str] = {
     "_pandas_row_key": "row_key",
     "_pandas_sort_order": "sort_order",
     "_pandas_take_rows": "take_rows",
+    "_pandas_slice_positions": "slice_positions",
+    "_pandas_combine_text": "combine_text",
     "_pandas_dense_rank": "dense_rank",
     "_pandas_integer_filter": "compare_integer",
     "_pandas_exact_temporal_members": "exact_temporal_members",
@@ -701,6 +706,55 @@ def _compile_pandas_step(
 
     if kind == "sortRows":
         return _compile_sort_rows(script, params["rules"], positional=positional)
+
+    if kind == "sliceRows":
+        from . import pandas_engine as pe
+
+        _add_take_rows_helper(script)
+        _add_live_helper(
+            script,
+            pe,
+            "_pandas_slice_positions",
+            "slice_positions",
+            "Return source row positions for a first, last, or deterministic random sample.",
+        )
+        call_args = ["len(df)", repr(params["mode"])]
+        if "count" in params:
+            call_args.append(f"count={int(params['count'])}")
+        if "percentage" in params:
+            call_args.append(f"percentage={float(params['percentage'])!r}")
+        if "seed" in params:
+            call_args.append(f"seed={int(params['seed'])}")
+        if "stratifyColumn" in params:
+            strata = _series_expr(params["stratifyColumn"], kind, positional=positional)
+            call_args.append(f"strata={strata}")
+        return [f"df = take_rows(df, slice_positions({', '.join(call_args)}))"]
+
+    if kind == "combineColumns":
+        from . import pandas_engine as pe
+
+        _add_live_helper(
+            script,
+            pe,
+            "_pandas_combine_text",
+            "combine_text",
+            "Join text columns with one of the three missing-value rules.",
+        )
+        target = str(params["newColumn"])
+        parts = [_string_series_expr(script, reference, kind, positional=positional) for reference in params["columns"]]
+        lines = [
+            f"output_name = {target!r}",
+            "if output_name in set(map(str, df.columns)):",
+            "    raise ValueError('Combine columns output collides with an existing column.')",
+        ]
+        assigned = _assign_new_column(
+            target,
+            f"combine_text([{', '.join(parts)}], {params['delimiter']!r}, {params['nullHandling']!r})",
+            positional=positional,
+            name_expr="output_name",
+        )
+        lines.append(assigned)
+        return lines
 
     if kind == "filterRows":
         return _compile_filter_rows(script, params["filterModel"], index, positional=positional)

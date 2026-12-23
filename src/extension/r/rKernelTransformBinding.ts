@@ -528,6 +528,49 @@ export function rTransformStep(
       }
     });
   }
+  if (step.kind === "sliceRows") {
+    if (!isTransformStep(step)) throw new TypeError("Slice rows parameters are malformed.");
+    if (step.params.stratifyColumn !== undefined) {
+      const column = requireTransformColumn(step.params.stratifyColumn, inputSchema, "Slice rows");
+      if (
+        column.type !== "string" &&
+        column.type !== "integer" &&
+        column.type !== "float" &&
+        column.type !== "decimal" &&
+        column.type !== "boolean" &&
+        column.type !== "datetime" &&
+        column.type !== "date" &&
+        column.type !== "duration"
+      ) {
+        throw new TypeError("Slice rows can stratify only by an orderable scalar column.");
+      }
+    }
+    return deepFreeze(structuredClone(step)) as RKernelTransformStep;
+  }
+  if (step.kind === "combineColumns") {
+    if (!isTransformStep(step)) throw new TypeError("Combine columns parameters are malformed.");
+    for (const reference of step.params.columns) {
+      const column = requireTransformColumn(reference, inputSchema, "Combine columns");
+      if (column.type !== "string") {
+        throw new TypeError("Combine columns can join only text columns.");
+      }
+    }
+    const delimiterBytes = Buffer.byteLength(step.params.delimiter, "utf8");
+    if (delimiterBytes === 0 || delimiterBytes > R_FRAME_CONTRACT_LIMITS.textBytes) {
+      throw new TypeError("Combine columns requires a bounded non-empty delimiter.");
+    }
+    const newColumn = step.params.newColumn;
+    if (newColumn.length === 0 || Buffer.byteLength(newColumn, "utf8") > R_FRAME_CONTRACT_LIMITS.nameBytes) {
+      throw new TypeError("Combine columns requires a bounded non-empty output name.");
+    }
+    if (newColumn.toLowerCase().startsWith(R_PRIVATE_ROW_ID_PREFIX)) {
+      throw new TypeError("Open Wrangler's reserved private row-identity prefix may not be used as an output name.");
+    }
+    if (inputSchema.some((column) => column.name === newColumn)) {
+      throw new TypeError(`The R column name ${JSON.stringify(newColumn)} already exists.`);
+    }
+    return deepFreeze(structuredClone(step)) as RKernelTransformStep;
+  }
   if (step.kind === "markDuplicates") {
     const columns = resolveRowReductionColumns(step.params.columns, inputSchema, "Mark duplicates", false);
     if (!columns?.[0]) throw new TypeError("Mark duplicates requires a non-empty R column selection.");
