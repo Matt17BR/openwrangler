@@ -172,6 +172,7 @@ describe("pipeline report exports", () => {
     const report = buildQmdReport({
       ...input,
       sourceLabel: "orders`name.csv",
+      schema: [{ ...schema[0]!, name: "region\\|east", rawType: "String|Text" }],
       stats: undefined,
       code: "clean_data <- function(df) {\n  df\n}\n"
     });
@@ -179,6 +180,7 @@ describe("pipeline report exports", () => {
     expect(report).toContain("Missing cells: Not available");
     expect(report).toContain("Duplicate rows: Not available");
     expect(report).toContain("``orders`name.csv``");
+    expect(report).toContain(String.raw`| region\\\|east | date | String\|Text | no | not available |`);
   });
 
   it("rejects invalid reports and repeated or unsafe report parameters", () => {

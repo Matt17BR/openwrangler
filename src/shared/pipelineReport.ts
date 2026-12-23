@@ -332,6 +332,7 @@ function markdownInlineCode(value: string): string {
 
 function escapeTableCell(value: string): string {
   return value
+    .replace(/\\/gu, "\\\\")
     .replace(/\|/gu, "\\|")
     .replace(/[\r\n]+/gu, " ")
     .trim();
