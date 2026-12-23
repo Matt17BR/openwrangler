@@ -423,9 +423,11 @@ class StdioRuntimeClient:
             return
         separator = RECORD_SEPARATOR.encode("utf-8")
         pending = b""
+        binary_stdout = cast(Any, getattr(stdout, "buffer", stdout))
+        read_chunk = getattr(binary_stdout, "read1", binary_stdout.read)
         try:
             while True:
-                chunk = stdout.buffer.read1(65536)
+                chunk = read_chunk(65536)
                 if not chunk:
                     break
                 pending += chunk
