@@ -6,13 +6,16 @@ import { DetachedBridgeRequestError } from "../extension/dataBridge";
 import {
   R_KERNEL_EXPORT_CHUNK_BYTES,
   R_KERNEL_MAX_CUSTOM_CODE_BYTES,
-  R_KERNEL_TRANSPORT_VERSION,
-  decodeRKernelResponseJson,
-  encodeRKernelRequest,
   type RKernelByExampleStep,
-  type RKernelGroupByStep,
-  type RKernelRequest
-} from "../extension/r/rKernelProtocol";
+  type RKernelGroupByStep
+} from "../shared/rRuntimeProtocol";
+import {
+  R_KERNEL_TRANSPORT_VERSION,
+  decodeTestRKernelResponseJson as decodeRKernelResponseJson,
+  encodeTestRKernelRequest as encodeRKernelRequest,
+  legacyParsedRequest,
+  type LegacyRKernelRequest as RKernelRequest
+} from "./rKernelProtocolTestCompat";
 import { R_FRAME_CONTRACT_LIMITS } from "../extension/r/rFrameContract";
 import {
   buildRDependencyCheckFunctionCode,
@@ -77,7 +80,7 @@ describe("native R kernel runtime bundle", () => {
           }
         : { kind: "beginDatasetStats", payload: { sessionId, statsId: exportId, view: pageWindow().view } })
     };
-    expect(JSON.parse(encodeRKernelRequest(begin))).toEqual(begin);
+    expect(legacyParsedRequest(begin)).toEqual(begin);
     if (operation === "Summary") {
       expect(() =>
         encodeRKernelRequest({
@@ -99,7 +102,7 @@ describe("native R kernel runtime bundle", () => {
         kind: `${verb}${operation}`,
         payload: { ...identity, ...(verb === "continue" ? { revision: 3 } : {}) }
       } as RKernelRequest;
-      expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+      expect(legacyParsedRequest(request)).toEqual(request);
       expect(() =>
         encodeRKernelRequest({
           ...request,
@@ -144,7 +147,7 @@ describe("native R kernel runtime bundle", () => {
       kind: "listExcelSheets",
       payload: { sessionId }
     } as const;
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
     expect(() =>
       encodeRKernelRequest({ ...request, payload: { sessionId, path: "/other.xlsx" } } as unknown as RKernelRequest)
     ).toThrow("invalid fields");
@@ -190,7 +193,7 @@ describe("native R kernel runtime bundle", () => {
       kind: "previewStep",
       payload: { sessionId, revision: 0, step, page: pageWindow() }
     } as const;
-    expect(JSON.parse(encodeRKernelRequest(request)).payload.step).toEqual(step);
+    expect(legacyParsedRequest(request).payload.step).toEqual(step);
     for (const arm of ["trueValue", "falseValue", "missingValue"] as const) {
       const absent: Record<string, unknown> = { ...step.params };
       delete absent[arm];
@@ -213,9 +216,9 @@ describe("native R kernel runtime bundle", () => {
         missingValue: "é".repeat(4096)
       }
     };
-    expect(
-      JSON.parse(encodeRKernelRequest({ ...request, payload: { ...request.payload, step: textStep } })).payload.step
-    ).toEqual(textStep);
+    expect(legacyParsedRequest({ ...request, payload: { ...request.payload, step: textStep } }).payload.step).toEqual(
+      textStep
+    );
     expect(() =>
       encodeRKernelRequest({
         ...request,
@@ -238,7 +241,7 @@ describe("native R kernel runtime bundle", () => {
       kind: "previewStep",
       payload: { sessionId, revision: 0, step, page: pageWindow() }
     } as const;
-    expect(JSON.parse(encodeRKernelRequest(request)).payload.step).toEqual(step);
+    expect(legacyParsedRequest(request).payload.step).toEqual(step);
     for (const params of [
       { newColumn: "flag" },
       { ...step.params, columns: [] },
@@ -266,7 +269,7 @@ describe("native R kernel runtime bundle", () => {
       kind: "previewStep",
       payload: { sessionId, revision: 0, step, page: pageWindow() }
     } as const;
-    expect(JSON.parse(encodeRKernelRequest(request)).payload.step).toEqual(step);
+    expect(legacyParsedRequest(request).payload.step).toEqual(step);
     for (const params of [
       { column: step.params.column, newColumn: "rank" },
       { ...step.params, direction: "sideways" },
@@ -514,7 +517,7 @@ describe("native R kernel protocol", () => {
       page: minimalFramePage()
     };
     for (const library of ["base", "dplyr", "data.table", "collapse"] as const) {
-      expect(JSON.parse(encodeRKernelRequest({ ...request, payload: { ...request.payload, library } }))).toMatchObject({
+      expect(legacyParsedRequest({ ...request, payload: { ...request.payload, library } })).toMatchObject({
         payload: { library }
       });
       expect(
@@ -886,13 +889,13 @@ describe("native R kernel protocol", () => {
   });
 
   it("validates private runnable-script requests and responses", () => {
-    const request: Extract<RKernelRequest, { kind: "generateRunnableScript" }> = {
+    const request: RKernelRequest & { readonly kind: "generateRunnableScript" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: exportRequestId,
       kind: "generateRunnableScript",
       payload: { sessionId, revision: 4 }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
     for (const payload of [
       { sessionId: "not-a-uuid", revision: 4 },
       { sessionId, revision: -1 },
@@ -929,13 +932,13 @@ describe("native R kernel protocol", () => {
   });
 
   it("validates private streamed CSV and Parquet exports", () => {
-    const request: Extract<RKernelRequest, { kind: "exportData" }> = {
+    const request: RKernelRequest & { readonly kind: "exportData" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: exportRequestId,
       kind: "exportData",
       payload: { sessionId, revision: 4, exportId, options: rCsvExportOptions }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
     expect(
       decodeRKernelResponseJson(
         JSON.stringify({
@@ -969,7 +972,7 @@ describe("native R kernel protocol", () => {
       ...request,
       payload: { ...request.payload, options: rParquetExportOptions }
     };
-    expect(JSON.parse(encodeRKernelRequest(parquetRequest))).toEqual(parquetRequest);
+    expect(legacyParsedRequest(parquetRequest)).toEqual(parquetRequest);
     expect(
       decodeRKernelResponseJson(
         JSON.stringify({
@@ -1012,13 +1015,13 @@ describe("native R kernel protocol", () => {
       )
     ).toThrow("supported range");
 
-    const chunkRequest: Extract<RKernelRequest, { kind: "readDataExport" }> = {
+    const chunkRequest: RKernelRequest & { readonly kind: "readDataExport" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: exportChunkRequestId,
       kind: "readDataExport",
       payload: { sessionId, revision: 4, exportId, offset: 7, limit: 8 }
     };
-    expect(JSON.parse(encodeRKernelRequest(chunkRequest))).toEqual(chunkRequest);
+    expect(legacyParsedRequest(chunkRequest)).toEqual(chunkRequest);
     expect(
       decodeRKernelResponseJson(
         JSON.stringify({
@@ -1067,13 +1070,13 @@ describe("native R kernel protocol", () => {
       ).toThrow();
     }
 
-    const closeRequest: Extract<RKernelRequest, { kind: "closeDataExport" }> = {
+    const closeRequest: RKernelRequest & { readonly kind: "closeDataExport" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: exportCloseRequestId,
       kind: "closeDataExport",
       payload: { sessionId, revision: 4, exportId }
     };
-    expect(JSON.parse(encodeRKernelRequest(closeRequest))).toEqual(closeRequest);
+    expect(legacyParsedRequest(closeRequest)).toEqual(closeRequest);
     expect(
       decodeRKernelResponseJson(
         JSON.stringify({
@@ -1091,7 +1094,7 @@ describe("native R kernel protocol", () => {
 
   it("validates page windows and repeated stable sort identities before dispatch", () => {
     const valid = openRequest();
-    expect(JSON.parse(encodeRKernelRequest(valid))).toEqual(valid);
+    expect(legacyParsedRequest(valid)).toEqual(valid);
     const cloneRequest: RKernelRequest = {
       ...valid,
       payload: {
@@ -1100,7 +1103,7 @@ describe("native R kernel protocol", () => {
         cloneFromRevision: 7
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(cloneRequest))).toEqual(cloneRequest);
+    expect(legacyParsedRequest(cloneRequest)).toEqual(cloneRequest);
     expect(() =>
       encodeRKernelRequest({
         ...cloneRequest,
@@ -1126,7 +1129,7 @@ describe("native R kernel protocol", () => {
         }
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(derivedSortRequest))).toEqual(derivedSortRequest);
+    expect(legacyParsedRequest(derivedSortRequest)).toEqual(derivedSortRequest);
     const repeated: RKernelRequest = {
       ...valid,
       payload: {
@@ -1147,7 +1150,7 @@ describe("native R kernel protocol", () => {
   });
 
   it("validates committed R sort/filter requests and bounded row-changing diffs", () => {
-    const sortRequest: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const sortRequest: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -1175,9 +1178,9 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(sortRequest))).toEqual(sortRequest);
+    expect(legacyParsedRequest(sortRequest)).toEqual(sortRequest);
 
-    const filterRequest: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const filterRequest: RKernelRequest & { readonly kind: "previewStep" } = {
       ...sortRequest,
       payload: {
         ...sortRequest.payload,
@@ -1217,7 +1220,7 @@ describe("native R kernel protocol", () => {
         }
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(filterRequest))).toEqual(filterRequest);
+    expect(legacyParsedRequest(filterRequest)).toEqual(filterRequest);
 
     const emptySort = structuredClone(sortRequest) as unknown as {
       payload: { step: { params: { rules: unknown[] } } };
@@ -1269,13 +1272,13 @@ describe("native R kernel protocol", () => {
 
   it("bounds exact R redo identities and requires fresh redo-only result fields", () => {
     const step = { id: "saved-custom", kind: "customCode", params: { code: "result <- df\n" } } as const;
-    const request: Extract<RKernelRequest, { kind: "redoStep" }> = {
+    const request: RKernelRequest & { readonly kind: "redoStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "redoStep",
       payload: { sessionId, revision: 3, expectedStepId: step.id, page: pageWindow() }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
     for (const expectedStepId of ["", "x".repeat(R_FRAME_CONTRACT_LIMITS.stepIdBytes + 1), "wrong\u0000id"]) {
       expect(() => encodeRKernelRequest({ ...request, payload: { ...request.payload, expectedStepId } })).toThrow();
     }
@@ -1321,13 +1324,13 @@ describe("native R kernel protocol", () => {
     "requires an exact runtime-normalized retained step for native R by-example %s",
     (kind) => {
       const step = byExampleStep();
-      const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+      const request: RKernelRequest & { readonly kind: "previewStep" } = {
         transportVersion: R_KERNEL_TRANSPORT_VERSION,
         requestId: previewRequestId,
         kind: "previewStep",
         payload: { sessionId, revision: 0, step, page: pageWindow() }
       };
-      expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+      expect(legacyParsedRequest(request)).toEqual(request);
       expect(() =>
         encodeRKernelRequest({
           ...request,
@@ -1456,13 +1459,13 @@ describe("native R kernel protocol", () => {
 
   it("bounds custom R source and requires an exact custom-only effective view", () => {
     const step = { id: "custom-step", kind: "customCode", params: { code: "result <- df\n" } } as const;
-    const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const request: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
       payload: { sessionId, revision: 0, step, page: pageWindow() }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
     for (const code of ["result <- df\u0000", "   \r\n\t", "# only\r  # comments\n"]) {
       expect(() =>
         encodeRKernelRequest({
@@ -1546,7 +1549,7 @@ describe("native R kernel protocol", () => {
   });
 
   it("strictly validates native R missing-row and duplicate-row requests", () => {
-    const base: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const base: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -1557,9 +1560,9 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(base))).toEqual(base);
+    expect(legacyParsedRequest(base)).toEqual(base);
 
-    const selectedMissing: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const selectedMissing: RKernelRequest & { readonly kind: "previewStep" } = {
       ...base,
       payload: {
         ...base.payload,
@@ -1576,18 +1579,18 @@ describe("native R kernel protocol", () => {
         }
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(selectedMissing))).toEqual(selectedMissing);
+    expect(legacyParsedRequest(selectedMissing)).toEqual(selectedMissing);
 
-    const allColumnsDuplicates: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const allColumnsDuplicates: RKernelRequest & { readonly kind: "previewStep" } = {
       ...base,
       payload: {
         ...base.payload,
         step: { id: "drop-duplicates-all", kind: "dropDuplicates", params: {} }
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(allColumnsDuplicates))).toEqual(allColumnsDuplicates);
+    expect(legacyParsedRequest(allColumnsDuplicates)).toEqual(allColumnsDuplicates);
 
-    const selectedDuplicates: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const selectedDuplicates: RKernelRequest & { readonly kind: "previewStep" } = {
       ...base,
       payload: {
         ...base.payload,
@@ -1601,7 +1604,7 @@ describe("native R kernel protocol", () => {
         }
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(selectedDuplicates))).toEqual(selectedDuplicates);
+    expect(legacyParsedRequest(selectedDuplicates)).toEqual(selectedDuplicates);
 
     const emptyDuplicates = structuredClone(selectedDuplicates) as unknown as {
       payload: { step: { params: { columns: unknown[] } } };
@@ -1635,7 +1638,7 @@ describe("native R kernel protocol", () => {
       kind: "getSummary",
       payload: { sessionId, columns: [{ id: "r:c:0", name: "value" }], view: emptyView() }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
     expect(() =>
       encodeRKernelRequest({
         ...request,
@@ -1748,7 +1751,7 @@ describe("native R kernel protocol", () => {
   });
 
   it("strictly validates native R rename lifecycle requests and responses", () => {
-    const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const request: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -1759,7 +1762,7 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
 
     const preview = JSON.stringify({
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
@@ -1781,13 +1784,13 @@ describe("native R kernel protocol", () => {
       code: "open_wrangler_result <- frame\n"
     });
 
-    const inspectionRequest: Extract<RKernelRequest, { kind: "inspectStepPage" }> = {
+    const inspectionRequest: RKernelRequest & { readonly kind: "inspectStepPage" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: inspectRequestId,
       kind: "inspectStepPage",
       payload: { sessionId, revision: 2, stepId: "rename-step", side: "input", page: pageWindow() }
     };
-    expect(JSON.parse(encodeRKernelRequest(inspectionRequest))).toEqual(inspectionRequest);
+    expect(legacyParsedRequest(inspectionRequest)).toEqual(inspectionRequest);
     const inspection = JSON.stringify({
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: inspectRequestId,
@@ -1871,7 +1874,7 @@ describe("native R kernel protocol", () => {
   });
 
   it("strictly validates native R Clone Column requests, derived identities, and structural diffs", () => {
-    const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const request: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -1886,7 +1889,7 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
 
     const response = JSON.stringify({
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
@@ -1930,7 +1933,7 @@ describe("native R kernel protocol", () => {
   });
 
   it("strictly validates native R Text Length requests and derived integer responses", () => {
-    const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const request: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -1945,7 +1948,7 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
 
     const response = JSON.stringify({
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
@@ -2005,7 +2008,7 @@ describe("native R kernel protocol", () => {
       columnType: "string" as const,
       cell: { kind: "string" as const, raw: value, display: value, isNull: false, isNaN: false }
     });
-    const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const request: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -2027,7 +2030,7 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
 
     for (const invalidVersion of [true, "1"]) {
       const invalid = structuredClone(request) as unknown as {
@@ -2047,7 +2050,7 @@ describe("native R kernel protocol", () => {
     const exactLimitValue = "a".repeat(MAX_VIEW_VALUE_TEXT_CHARACTERS);
     exactLimit.payload.step.params.outputs[0]!.key.cell.raw = exactLimitValue;
     exactLimit.payload.step.params.outputs[0]!.key.cell.display = exactLimitValue;
-    expect(JSON.parse(encodeRKernelRequest(exactLimit as unknown as RKernelRequest))).toEqual(exactLimit);
+    expect(legacyParsedRequest(exactLimit as unknown as RKernelRequest)).toEqual(exactLimit);
 
     const oversized = structuredClone(exactLimit);
     oversized.payload.step.params.outputs[0]!.key.cell.raw += "a";
@@ -2062,7 +2065,7 @@ describe("native R kernel protocol", () => {
   });
 
   it("strictly validates native R lowercase requests and bounded in-place cell diffs", () => {
-    const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const request: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -2077,7 +2080,7 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
 
     const response = JSON.stringify({
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
@@ -2116,7 +2119,7 @@ describe("native R kernel protocol", () => {
       payload: { step: { params: { newColumn?: string } } };
     };
     derived.payload.step.params.newColumn = "value lower";
-    expect(JSON.parse(encodeRKernelRequest(derived as unknown as RKernelRequest))).toEqual(derived);
+    expect(legacyParsedRequest(derived as unknown as RKernelRequest)).toEqual(derived);
 
     const extra = structuredClone(request) as unknown as { payload: { step: { params: Record<string, unknown> } } };
     extra.payload.step.params.extra = true;
@@ -2158,7 +2161,7 @@ describe("native R kernel protocol", () => {
   });
 
   it("strictly validates native R uppercase and find-and-replace parameters", () => {
-    const uppercase: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const uppercase: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -2173,7 +2176,7 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(uppercase))).toEqual(uppercase);
+    expect(legacyParsedRequest(uppercase)).toEqual(uppercase);
 
     const findReplaceSteps = [
       {
@@ -2199,13 +2202,13 @@ describe("native R kernel protocol", () => {
       }
     ] as const;
     for (const step of findReplaceSteps) {
-      const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+      const request: RKernelRequest & { readonly kind: "previewStep" } = {
         transportVersion: R_KERNEL_TRANSPORT_VERSION,
         requestId: previewRequestId,
         kind: "previewStep",
         payload: { sessionId, revision: 0, step, page: pageWindow() }
       };
-      expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+      expect(legacyParsedRequest(request)).toEqual(request);
     }
 
     const malformedRegex = structuredClone(findReplaceSteps[0]) as unknown as {
@@ -2268,13 +2271,13 @@ describe("native R kernel protocol", () => {
       }
     ] as const;
     for (const step of steps) {
-      const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+      const request: RKernelRequest & { readonly kind: "previewStep" } = {
         transportVersion: R_KERNEL_TRANSPORT_VERSION,
         requestId: previewRequestId,
         kind: "previewStep",
         payload: { sessionId, revision: 0, step, page: pageWindow() }
       };
-      expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+      expect(legacyParsedRequest(request)).toEqual(request);
     }
 
     const expectRejected = (step: unknown, _message?: string) => {
@@ -2360,7 +2363,7 @@ describe("native R kernel protocol", () => {
     ] as const;
 
     for (const replacement of replacements) {
-      const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+      const request: RKernelRequest & { readonly kind: "previewStep" } = {
         transportVersion: R_KERNEL_TRANSPORT_VERSION,
         requestId: previewRequestId,
         kind: "previewStep",
@@ -2375,7 +2378,7 @@ describe("native R kernel protocol", () => {
           page: pageWindow()
         }
       };
-      expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+      expect(legacyParsedRequest(request)).toEqual(request);
     }
 
     const previewResponse = {
@@ -2429,7 +2432,7 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     } as RKernelRequest;
-    expect(JSON.parse(encodeRKernelRequest(fallbackRequest))).toEqual(fallbackRequest);
+    expect(legacyParsedRequest(fallbackRequest)).toEqual(fallbackRequest);
 
     const invalidReplacements: ReadonlyArray<readonly [unknown, string]> = [
       [{ kind: "mean", value: "1" }, "may not contain a value"],
@@ -2658,13 +2661,13 @@ describe("native R kernel protocol", () => {
         ]
       }
     };
-    const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const request: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
       payload: { sessionId, revision: 0, step, page: pageWindow() }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
 
     const expectRejected = (candidate: unknown, _message?: string) => {
       expect(() =>
@@ -2750,13 +2753,13 @@ describe("native R kernel protocol", () => {
       }
     ] as const;
     for (const step of steps) {
-      const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+      const request: RKernelRequest & { readonly kind: "previewStep" } = {
         transportVersion: R_KERNEL_TRANSPORT_VERSION,
         requestId: previewRequestId,
         kind: "previewStep",
         payload: { sessionId, revision: 0, step, page: pageWindow() }
       };
-      expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+      expect(legacyParsedRequest(request)).toEqual(request);
     }
 
     const expectRejected = (step: unknown, _message?: string) => {
@@ -2857,13 +2860,13 @@ describe("native R kernel protocol", () => {
       formatInPlace,
       formatAppended
     ]) {
-      const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+      const request: RKernelRequest & { readonly kind: "previewStep" } = {
         transportVersion: R_KERNEL_TRANSPORT_VERSION,
         requestId: previewRequestId,
         kind: "previewStep",
         payload: { sessionId, revision: 0, step, page: pageWindow() }
       };
-      expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+      expect(legacyParsedRequest(request)).toEqual(request);
     }
 
     const expectRejected = (step: unknown, _message?: string) => {
@@ -2976,13 +2979,13 @@ describe("native R kernel protocol", () => {
       }
     } as const;
     for (const step of [oneHot, multiLabel]) {
-      const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+      const request: RKernelRequest & { readonly kind: "previewStep" } = {
         transportVersion: R_KERNEL_TRANSPORT_VERSION,
         requestId: previewRequestId,
         kind: "previewStep",
         payload: { sessionId, revision: 0, step, page: pageWindow() }
       };
-      expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+      expect(legacyParsedRequest(request)).toEqual(request);
     }
 
     const expectRejected = (step: unknown, _message?: string) => {
@@ -3038,7 +3041,7 @@ describe("native R kernel protocol", () => {
   });
 
   it("strictly validates native R Cast requests and type-changing cell diffs", () => {
-    const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const request: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -3053,7 +3056,7 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
 
     const withFormat = (inputFormat: unknown, dtype = "datetime") =>
       ({
@@ -3069,7 +3072,7 @@ describe("native R kernel protocol", () => {
       }) as RKernelRequest;
     for (const inputFormat of ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"]) {
       const formatted = withFormat(inputFormat);
-      expect(JSON.parse(encodeRKernelRequest(formatted))).toEqual(formatted);
+      expect(legacyParsedRequest(formatted)).toEqual(formatted);
       expect(() => encodeRKernelRequest(withFormat(inputFormat, "date"))).toThrow();
     }
     for (const inputFormat of [undefined, null, "", "%d/%m/%Y", 1, {}, []]) {
@@ -3227,7 +3230,7 @@ describe("native R kernel protocol", () => {
   });
 
   it("strictly validates native R Drop Columns requests and structural diffs", () => {
-    const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const request: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -3242,7 +3245,7 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
 
     const duplicate = structuredClone(request) as unknown as {
       payload: { step: { params: { columns: Array<{ id: string; name: string }> } } };
@@ -3278,7 +3281,7 @@ describe("native R kernel protocol", () => {
   });
 
   it("strictly validates ordered native R Select Columns requests and structural diffs", () => {
-    const request: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const request: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: previewRequestId,
       kind: "previewStep",
@@ -3298,7 +3301,7 @@ describe("native R kernel protocol", () => {
         page: pageWindow()
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(request))).toEqual(request);
+    expect(legacyParsedRequest(request)).toEqual(request);
 
     const duplicate = structuredClone(request) as unknown as {
       payload: { step: { params: { columns: Array<{ id: string; name: string }> } } };
@@ -3381,14 +3384,14 @@ describe("native R kernel protocol", () => {
         }
       }
     };
-    expect(JSON.parse(encodeRKernelRequest(valid))).toEqual(valid);
+    expect(legacyParsedRequest(valid)).toEqual(valid);
 
-    const invalidOperator = structuredClone(valid) as Extract<RKernelRequest, { kind: "getPage" }>;
+    const invalidOperator = structuredClone(valid) as RKernelRequest & { readonly kind: "getPage" };
     const operatorFilter = invalidOperator.payload.page.view.filters[0] as unknown as { type: string };
     operatorFilter.type = "string";
     expect(() => encodeRKernelRequest(invalidOperator)).toThrow("is invalid");
 
-    const invalidSelection = structuredClone(valid) as Extract<RKernelRequest, { kind: "getPage" }>;
+    const invalidSelection = structuredClone(valid) as RKernelRequest & { readonly kind: "getPage" };
     const selection = invalidSelection.payload.page.view.filters[0]?.valueFilter?.selectedValues[0] as {
       columnType: string;
     };
@@ -4791,7 +4794,7 @@ function testRuntimeFiles(): Readonly<Record<string, string>> {
   };
 }
 
-function openRequest(): Extract<RKernelRequest, { kind: "openSession" }> {
+function openRequest(): RKernelRequest & { readonly kind: "openSession" } {
   return {
     transportVersion: R_KERNEL_TRANSPORT_VERSION,
     requestId: openRequestId,
@@ -5083,6 +5086,14 @@ function response(request: RKernelRequest, body: Record<string, unknown>) {
   return { transportVersion: R_KERNEL_TRANSPORT_VERSION, requestId: request.requestId, ...exportFormats, ...body };
 }
 
+function canonicalTestResponse(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if ("protocolVersion" in record && "response" in record) return record;
+  const { transportVersion, requestId, ...body } = record;
+  return { protocolVersion: transportVersion, requestId, response: body };
+}
+
 function createTransport(
   document: vscode.NotebookDocument,
   ids: readonly string[],
@@ -5189,12 +5200,25 @@ async function* rKernelOutput(
   const marker = code.match(/__OPEN_WRANGLER_R_START_([a-f0-9]{32})__/)?.[1];
   const payload = code.match(/\.__ow_payload <- rawToChar\(jsonlite::base64_dec\("([A-Za-z0-9+/=]+)"\)\)/u)?.[1];
   if (!marker || !payload) throw new Error("The R kernel test could not decode the dispatch frame.");
-  const request = JSON.parse(Buffer.from(payload, "base64").toString("utf8")) as RKernelRequest;
+  const encoded = JSON.parse(Buffer.from(payload, "base64").toString("utf8")) as {
+    protocolVersion: number;
+    requestId: string;
+    request: { kind: string; [key: string]: unknown };
+  };
+  const { kind, ...requestPayload } = encoded.request;
+  const request = {
+    transportVersion: encoded.protocolVersion,
+    requestId: encoded.requestId,
+    kind,
+    payload: requestPayload
+  } as RKernelRequest;
   const result = await respond(request);
   yield {
-    text: [`__OPEN_WRANGLER_R_START_${marker}__`, JSON.stringify(result), `__OPEN_WRANGLER_R_END_${marker}__`].join(
-      "\n"
-    )
+    text: [
+      `__OPEN_WRANGLER_R_START_${marker}__`,
+      JSON.stringify(canonicalTestResponse(result)),
+      `__OPEN_WRANGLER_R_END_${marker}__`
+    ].join("\n")
   };
 }
 

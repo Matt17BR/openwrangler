@@ -11,7 +11,7 @@ import { detectedImportOptionsFromSample } from "../extension/files/importDetect
 import { runtimeIdentityForDataBackend } from "../shared/runtimeIdentity";
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "session",
   revision: 4,
   backend: "polars",

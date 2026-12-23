@@ -4,7 +4,7 @@ import type { SessionMetadata, TransformStep } from "../shared/protocol";
 import { OperationBuilder } from "../webviews/operations/OperationBuilder";
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "session",
   revision: 0,
   backend: "polars",

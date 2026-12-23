@@ -6,7 +6,7 @@ import type { GridViewState } from "../shared/viewState";
 import { DataGrid } from "../webviews/grid/DataGrid";
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "resize-session",
   revision: 1,
   backend: "pandas",

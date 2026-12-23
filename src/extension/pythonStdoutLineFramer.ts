@@ -1,4 +1,4 @@
-// This is the complete emitted frame (response envelope plus LF), not a page's
+// This is the complete emitted frame (response envelope plus RS), not a page's
 // payload budget. Python's native response publisher enforces the same ceiling.
 export const PYTHON_STDOUT_MAX_FRAME_BYTES = 17 * 1_024 * 1_024;
 
@@ -16,14 +16,14 @@ export class PythonStdoutLineFramingError extends Error {
 }
 
 export interface PythonStdoutLineFramerHooks {
-  /** Receives only the decoded bytes before LF, with at most one terminal CR removed. */
+  /** Receives only the decoded bytes before the record separator. */
   readonly onLine: (line: string) => void;
   /** Receives one bounded, payload-free terminal framing error. */
   readonly onFailure: (error: PythonStdoutLineFramingError) => void;
 }
 
 /**
- * Bounds and decodes the standalone Python process's raw LF-delimited stdout.
+ * Bounds and decodes the standalone Python process's raw record-separated stdout.
  * Protocol parsing, request correlation, and runtime recovery belong to callers.
  */
 export class BoundedPythonStdoutLineFramer {
@@ -43,15 +43,15 @@ export class BoundedPythonStdoutLineFramer {
 
     let offset = 0;
     while (offset < bytes.length && this.state === "active") {
-      const newline = bytes.indexOf(0x0a, offset);
+      const newline = bytes.indexOf(0x1e, offset);
       if (newline === -1) {
         const remainder = bytes.subarray(offset);
-        // The cap includes the required LF, so a non-terminated frame may retain
+        // The cap includes the required RS, so a non-terminated frame may retain
         // at most max - 1 bytes.
         if (this.bufferedBytes + remainder.length >= PYTHON_STDOUT_MAX_FRAME_BYTES) {
           this.fail(
             "frame_too_large",
-            `Open Wrangler Python runtime stdout frame exceeded ${PYTHON_STDOUT_MAX_FRAME_BYTES} bytes including LF.`
+            `Open Wrangler Python runtime stdout frame exceeded ${PYTHON_STDOUT_MAX_FRAME_BYTES} bytes including RS.`
           );
           return;
         }
@@ -66,7 +66,7 @@ export class BoundedPythonStdoutLineFramer {
       if (frameBytes > PYTHON_STDOUT_MAX_FRAME_BYTES) {
         this.fail(
           "frame_too_large",
-          `Open Wrangler Python runtime stdout frame exceeded ${PYTHON_STDOUT_MAX_FRAME_BYTES} bytes including LF.`
+          `Open Wrangler Python runtime stdout frame exceeded ${PYTHON_STDOUT_MAX_FRAME_BYTES} bytes including RS.`
         );
         return;
       }
@@ -90,7 +90,7 @@ export class BoundedPythonStdoutLineFramer {
   end(): void {
     if (this.state !== "active") return;
     if (this.bufferedBytes > 0) {
-      this.fail("partial_frame", "Open Wrangler Python runtime stdout ended with a non-LF-terminated frame.");
+      this.fail("partial_frame", "Open Wrangler Python runtime stdout ended with a non-RS-terminated frame.");
       return;
     }
     this.state = "ended";
@@ -142,8 +142,7 @@ function stdoutBytes(chunk: unknown): Buffer | undefined {
 
 function decodeFrame(buffered: Buffer | undefined, payload: Buffer): string {
   const head = buffered && payload.length > 0 ? buffered : undefined;
-  let tail = payload.length > 0 ? payload : (buffered ?? payload);
-  if (tail.length > 0 && tail[tail.length - 1] === 0x0d) tail = tail.subarray(0, -1);
+  const tail = payload.length > 0 ? payload : (buffered ?? payload);
   const decoder = new TextDecoder("utf-8", { fatal: true });
   return head ? decoder.decode(head, { stream: true }) + decoder.decode(tail) : decoder.decode(tail);
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isOpenWranglerRequest, isRuntimeRequestEnvelope, isTransformStep } from "../shared/protocolValidation";
 import { metadata, requests, validateTransportSchema, valueReference } from "./protocolValidation.fixtures";
 
-describe("protocol-v4 bounded by-example request validation", () => {
+describe("protocol-v5 bounded by-example request validation", () => {
   it("bounds by-example sources, examples, concat programs, depth, and scalar values", () => {
     const sources = Array.from({ length: 17 }, (_, index) => ({ id: `column:${index}`, name: `value_${index}` }));
     const example = (width: number) => ({ inputs: Array.from({ length: width }, () => "x"), output: "x" });
@@ -506,7 +506,7 @@ describe("protocol-v4 bounded by-example request validation", () => {
     if (!request || request.kind !== "generateRunnableScript") throw new Error("Expected the runnable-script fixture.");
     expect(isOpenWranglerRequest(request)).toBe(true);
     expect(
-      validateTransportSchema({ protocolVersion: 4, requestId: "runnable", priority: "interactive", request })
+      validateTransportSchema({ protocolVersion: 5, requestId: "runnable", priority: "interactive", request })
     ).toBe(true);
     for (const revision of [-1, 0.5, "3", null]) {
       expect(isOpenWranglerRequest({ ...request, revision })).toBe(false);
@@ -531,7 +531,7 @@ describe("protocol-v4 bounded by-example request validation", () => {
     expect(isOpenWranglerRequest({ kind: "futureRequest" })).toBe(false);
     expect(
       isRuntimeRequestEnvelope({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "request-1",
         priority: "urgent",
         request: requests[0]
@@ -539,7 +539,7 @@ describe("protocol-v4 bounded by-example request validation", () => {
     ).toBe(false);
     expect(
       isRuntimeRequestEnvelope({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "request-1",
         priority: "interactive",
         request: requests[0],

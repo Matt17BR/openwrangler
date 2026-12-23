@@ -190,10 +190,20 @@ run_r_plan <- function(frame, steps, library, fixture_root) {
     req_num <<- req_num + 1L
     rid <- sprintf("11111111-2222-4333-8444-%012d", req_num)
     raw <- agent$dispatch_json(jsonlite::toJSON(
-      list(transportVersion = openwrangler_r_kernel_agent$transport_version, requestId = rid, kind = kind, payload = payload),
+      list(
+        protocolVersion = openwrangler_r_kernel_agent$protocol_version,
+        requestId = rid,
+        priority = "interactive",
+        request = c(list(kind = kind), payload)
+      ),
       auto_unbox = TRUE, null = "null", na = "null"
     ))
-    resp <- jsonlite::fromJSON(raw, simplifyVector = FALSE)
+    envelope <- jsonlite::fromJSON(raw, simplifyVector = FALSE)
+    if (!identical(envelope$protocolVersion, openwrangler_r_kernel_agent$protocol_version) ||
+        !identical(envelope$requestId, rid)) {
+      stop(sprintf("[%s/%s] R response envelope changed correlation", library, kind), call. = FALSE)
+    }
+    resp <- envelope$response
     if (identical(resp$kind, "error")) stop(sprintf("[%s/%s] %s", library, kind, resp$message), call. = FALSE)
     resp
   }

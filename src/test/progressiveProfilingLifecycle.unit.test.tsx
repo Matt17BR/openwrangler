@@ -15,7 +15,7 @@ import {
 } from "../webviews/progressiveProfilingLifecycle";
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "session",
   revision: 7,
   backend: "polars",

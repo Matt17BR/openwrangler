@@ -10,7 +10,7 @@ import { publishLookupFileState } from "../webviews/operations/lookupFileChannel
 import { vscode } from "../webviews/vscodeApi";
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "session",
   revision: 0,
   backend: "polars",

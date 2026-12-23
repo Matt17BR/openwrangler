@@ -20,7 +20,7 @@ import {
   type RKernelFillMissingReplacement,
   type RKernelSortRule,
   type RKernelTransformStep
-} from "./rKernelProtocol";
+} from "../../shared/rRuntimeProtocol";
 import {
   requireRTransformColumn as requireTransformColumn,
   resolveRTransformFilterModel as resolveTransformFilterModel,

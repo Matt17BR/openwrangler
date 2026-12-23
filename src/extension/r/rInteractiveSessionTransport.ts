@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from "../../shared/protocol";
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants, watch, type BigIntStats, type FSWatcher } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
@@ -17,7 +18,7 @@ import {
   R_KERNEL_EXPORT_CHUNK_BYTES,
   R_KERNEL_MAX_REQUEST_BYTES,
   R_KERNEL_MAX_RESPONSE_BYTES,
-  R_KERNEL_TRANSPORT_VERSION,
+  type RKernelRequestBody,
   type RKernelColumnReference,
   type RKernelDataExportResult,
   type RKernelDatasetStatsResult,
@@ -34,7 +35,7 @@ import {
   type RKernelStepPreviewResult,
   type RKernelTransformStep,
   type RKernelViewQuery
-} from "./rKernelProtocol";
+} from "../../shared/rRuntimeProtocol";
 import { RKernelDiagnosticError, type RKernelOpenResult, type RKernelRequestOptions } from "./rKernelTransport";
 import type { RColumnSchema, RDataframeFlavor, RFramePageContract } from "./rFrameContract";
 import type { RProcessVariableDescriptor, RProcessVariableDiscovery } from "./rProcessTransport";
@@ -774,12 +775,12 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
   }
 
   private async executeMapped(
-    request: Exclude<RKernelRequest, Extract<RKernelRequest, { kind: "openSession" | "closeSession" }>>,
+    request: RKernelRequest,
     options: RKernelRequestOptions,
     decodeContext?: RKernelResponseDecodeContext
   ): Promise<RKernelResponse> {
     this.assertActive();
-    const sessionId = request.payload.sessionId;
+    const sessionId = request.request.sessionId;
     if (!this.mappedSessions.has(sessionId)) {
       throw new Error(`Open Wrangler has no live interactive R session ${sessionId}.`);
     }
@@ -1061,16 +1062,16 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     }
   }
 
-  private request<TKind extends RKernelRequest["kind"]>(
+  private request<TKind extends RKernelRequestBody["kind"]>(
     kind: TKind,
-    payload: Extract<RKernelRequest, { kind: TKind }>["payload"]
-  ): Extract<RKernelRequest, { kind: TKind }> {
+    payload: object
+  ): RKernelRequest & { readonly request: Extract<RKernelRequestBody, { kind: TKind }> } {
     return {
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
       requestId: this.createId(),
-      kind,
-      payload
-    } as Extract<RKernelRequest, { kind: TKind }>;
+      priority: "interactive",
+      request: { kind, ...payload } as Extract<RKernelRequestBody, { kind: TKind }>
+    } as RKernelRequest & { readonly request: Extract<RKernelRequestBody, { kind: TKind }> };
   }
 
   private ensureMailbox(): Promise<InteractiveMailbox> {
@@ -1194,9 +1195,7 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     await this.finishHostCleanup([...failures, ...this.takeAllCleanupFailures()]);
   }
 
-  private scheduleKernelCleanup(
-    request: Extract<RKernelRequest, { kind: "closeSession" | "closeDataExport" }>
-  ): ScheduledRequest<RKernelResponse> {
+  private scheduleKernelCleanup(request: RKernelRequest): ScheduledRequest<RKernelResponse> {
     const payload = encodeRKernelRequest(request);
     return this.schedule(
       request.requestId,
@@ -1547,7 +1546,7 @@ function decodeDiscoveryResponse(payload: string, requestId: string): RProcessVa
   } catch {
     throw new Error("Open Wrangler received malformed interactive R discovery data.");
   }
-  if (isRecord(value) && value.kind === "error") {
+  if (isRecord(value) && isRecord(value.response) && value.response.kind === "error") {
     const diagnostic = decodeRKernelResponseJson(payload, requestId);
     if (diagnostic.kind === "error") throw new RKernelDiagnosticError(diagnostic);
   }
@@ -1612,7 +1611,7 @@ function decodeTeardownResponse(payload: string, requestId: string): void {
   } catch {
     throw new Error("Open Wrangler received malformed interactive R teardown data.");
   }
-  if (isRecord(value) && value.kind === "error") {
+  if (isRecord(value) && isRecord(value.response) && value.response.kind === "error") {
     const diagnostic = decodeRKernelResponseJson(payload, requestId);
     if (diagnostic.kind === "error") throw new RKernelDiagnosticError(diagnostic);
   }
@@ -1718,11 +1717,11 @@ function delay(milliseconds: number): Promise<void> {
 
 function isMutationRequest(request: RKernelRequest): boolean {
   return (
-    request.kind === "previewStep" ||
-    request.kind === "applyDraft" ||
-    request.kind === "discardDraft" ||
-    request.kind === "undoStep" ||
-    request.kind === "redoStep"
+    request.request.kind === "previewStep" ||
+    request.request.kind === "applyDraft" ||
+    request.request.kind === "discardDraft" ||
+    request.request.kind === "undoStep" ||
+    request.request.kind === "redoStep"
   );
 }
 

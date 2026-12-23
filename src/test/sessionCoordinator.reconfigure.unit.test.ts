@@ -1133,7 +1133,7 @@ describe("SessionCoordinator file-session reconfiguration", () => {
           requestedCandidateId = request.requestedSessionId ?? "";
           return {
             kind: "initialized",
-            protocolVersion: 4,
+            protocolVersion: 5,
             runtimeVersion: "2.7.0",
             capabilities: capabilities()
           };

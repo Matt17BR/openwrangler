@@ -26,6 +26,7 @@ from .protocol import (
 )
 from .response_framing import (
     MAX_RESPONSE_FRAME_BYTES,
+    RECORD_SEPARATOR_BYTES,
     ResponseEncodingError,
     ResponseFrameTooLargeError,
     encode_response_frame,
@@ -71,7 +72,7 @@ class _ResponsePublisher:
                 frame = encode_response_frame(payload, MAX_RESPONSE_FRAME_BYTES)
             except ResponseFrameTooLargeError:
                 failure = _TerminalTransportError(
-                    f"response frame exceeds the {MAX_RESPONSE_FRAME_BYTES}-byte limit including LF"
+                    f"response frame exceeds the {MAX_RESPONSE_FRAME_BYTES}-byte limit including RS"
                 )
             except ResponseEncodingError:
                 failure = _TerminalTransportError("response frame is not valid strict JSON")
@@ -347,7 +348,7 @@ def _state_response_preflight(
         if payload_size + 1 > MAX_RESPONSE_FRAME_BYTES:
             raise ResponsePayloadError(
                 "The correlated state response exceeds the "
-                f"{MAX_RESPONSE_FRAME_BYTES:,}-byte transport frame limit including LF. "
+                f"{MAX_RESPONSE_FRAME_BYTES:,}-byte transport frame limit including RS. "
                 "Request fewer rows or columns.",
                 "response_too_large",
             )
@@ -556,27 +557,71 @@ def _cancel_pending_future(
 
 def _iter_request_payloads(stream: Any) -> Iterator[Any]:
     source = getattr(stream, "buffer", stream)
-    readline = getattr(source, "readline", None)
-    if callable(readline):
-        while True:
-            frame = readline(MAX_REQUEST_FRAME_BYTES + 1)
-            if frame == b"" or frame == "":
-                return
-            payload = _decode_request_frame(frame)
-            if payload is not None:
-                yield payload
+    reader = getattr(source, "read1", None)
+    if not callable(reader):
+        reader = getattr(source, "read", None)
+    if callable(reader):
+
+        def chunks() -> Iterator[Any]:
+            while True:
+                chunk = reader(65_536)
+                if chunk == b"" or chunk == "":
+                    return
+                yield chunk
+
+        chunk_source: Any = chunks()
     else:
-        for frame in source:
-            payload = _decode_request_frame(frame)
+        chunk_source = source
+
+    pending = bytearray()
+    for chunk in chunk_source:
+        if isinstance(chunk, str):
+            try:
+                encoded = chunk.encode("utf-8")
+            except UnicodeEncodeError as error:
+                raise _TerminalTransportError("request frame is not valid UTF-8") from error
+        elif isinstance(chunk, (bytes, bytearray)):
+            encoded = bytes(chunk)
+        else:
+            raise _TerminalTransportError("request frame must be UTF-8 text or bytes")
+        cursor = 0
+        while True:
+            separator = encoded.find(RECORD_SEPARATOR_BYTES, cursor)
+            if separator == -1:
+                remainder = encoded[cursor:]
+                if len(pending) + len(remainder) > MAX_REQUEST_FRAME_BYTES:
+                    raise _TerminalTransportError(
+                        f"request frame exceeds the {MAX_REQUEST_FRAME_BYTES}-byte limit including RS"
+                    )
+                pending.extend(remainder)
+                break
+            piece = encoded[cursor : separator + 1]
+            if len(pending) + len(piece) > MAX_REQUEST_FRAME_BYTES:
+                raise _TerminalTransportError(
+                    f"request frame exceeds the {MAX_REQUEST_FRAME_BYTES}-byte limit including RS"
+                )
+            pending.extend(piece)
+            payload = _decode_request_frame(bytes(pending))
+            pending.clear()
+            cursor = separator + 1
             if payload is not None:
                 yield payload
+    if pending:
+        try:
+            decode_request_payload(
+                bytes(pending),
+                record_terminated=True,
+                maximum_bytes=MAX_REQUEST_FRAME_BYTES,
+            )
+        except RequestFrameError as error:
+            raise _TerminalTransportError(str(error)) from error
 
 
 def _decode_request_frame(frame: Any) -> Any | None:
     try:
         return decode_request_payload(
             frame,
-            lf_terminated=True,
+            record_terminated=True,
             maximum_bytes=MAX_REQUEST_FRAME_BYTES,
         )
     except RequestFrameError as error:

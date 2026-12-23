@@ -26,7 +26,7 @@ const schema: ColumnSchema[] = [
   { id: "column:b", name: "region", position: 1, rawType: "string", type: "string", nullable: true }
 ];
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: runtimeSessionId,
   revision: 4,
   backend: "polars",

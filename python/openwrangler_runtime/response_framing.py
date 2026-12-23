@@ -8,6 +8,8 @@ from typing import cast
 
 MAX_STRICT_RESPONSE_PAYLOAD_BYTES = 16 * 1024 * 1024
 MAX_RESPONSE_FRAME_BYTES = 17 * 1024 * 1024
+RECORD_SEPARATOR = "\x1e"
+RECORD_SEPARATOR_BYTES = b"\x1e"
 MAX_STRICT_JSON_NESTING_DEPTH = 128
 _LOG10_2_LOWER_NUMERATOR = 3_010_299_956_639_811
 _LOG10_2_DENOMINATOR = 10_000_000_000_000_000
@@ -35,13 +37,13 @@ def strict_json_byte_length(value: object, maximum_bytes: int) -> int:
 
 
 def encode_response_frame(payload: object, maximum_bytes: int | None = None) -> bytes:
-    """Encode one compact strict-JSON LF frame without retaining oversized prefixes."""
+    """Encode one compact strict-JSON record-separator frame without retaining oversized prefixes."""
     limit = MAX_RESPONSE_FRAME_BYTES if maximum_bytes is None else maximum_bytes
     try:
         encoded = _encode_strict_json_bytes(payload, limit - 1)
     except _StrictJsonLimitExceeded:
         raise ResponseFrameTooLargeError("Response frame exceeds its configured byte limit.") from None
-    return encoded + b"\n"
+    return encoded + RECORD_SEPARATOR_BYTES
 
 
 def _int_min_decimal_bytes(value: int) -> int:

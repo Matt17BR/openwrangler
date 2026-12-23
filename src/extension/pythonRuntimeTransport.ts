@@ -7,7 +7,7 @@ import type {
   RuntimeRequestEnvelope,
   RuntimeResponseEnvelope
 } from "../shared/protocol";
-import { PROTOCOL_VERSION } from "../shared/protocol";
+import { PROTOCOL_RECORD_SEPARATOR, PROTOCOL_VERSION } from "../shared/protocol";
 import { isRuntimeResponseEnvelope } from "../shared/protocolValidation";
 import type { BridgeRequestOptions } from "./dataBridge";
 import { runtimeRequestTimeoutMs } from "./configuration";
@@ -144,7 +144,7 @@ export class PythonRuntimeTransport<Runtime extends PythonRuntimeTransportSlot> 
 
       try {
         pending.dispatched = true;
-        proc.stdin.write(`${JSON.stringify(envelope)}\n`, (error) => {
+        proc.stdin.write(`${JSON.stringify(envelope)}${PROTOCOL_RECORD_SEPARATOR}`, (error) => {
           if (!error) return;
           const pending = this.takePending(requestId);
           if (pending) {
@@ -283,7 +283,7 @@ export class PythonRuntimeTransport<Runtime extends PythonRuntimeTransportSlot> 
       this.cancellationTargets.set(requestId, { targetRequestId, runtime });
     }
     try {
-      proc.stdin.write(`${JSON.stringify(envelope)}\n`, (error) => {
+      proc.stdin.write(`${JSON.stringify(envelope)}${PROTOCOL_RECORD_SEPARATOR}`, (error) => {
         if (!error || !trackResponse) return;
         this.clearCancellationRequest(requestId, targetRequestId);
         this.hooks.reportDiagnostic(

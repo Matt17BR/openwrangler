@@ -111,7 +111,7 @@ function createBridgeFramingHarness(firstStdin = new PassThrough()) {
 describe("BoundedPythonStdoutLineFramer", () => {
   it("preserves split multibyte UTF-8 and readline-compatible line boundaries", () => {
     const harness = createHarness();
-    const encoded = Buffer.from("alpha 🙂 omega\r\n\nthird\nfourth\r\n", "utf8");
+    const encoded = Buffer.from("alpha 🙂 omega\x1e\x1ethird\x1efourth\x1e", "utf8");
     const scalar = encoded.indexOf(Buffer.from("🙂", "utf8"));
 
     harness.framer.accept(encoded.subarray(0, scalar + 1));
@@ -126,7 +126,7 @@ describe("BoundedPythonStdoutLineFramer", () => {
   it("accepts a frame delivered as many tiny chunks without retaining chunk metadata", () => {
     const harness = createHarness();
     const expected = `${"a".repeat(64 * 1_024)}🙂many-small-chunks`;
-    const encoded = Buffer.from(`${expected}\n`, "utf8");
+    const encoded = Buffer.from(`${expected}\x1e`, "utf8");
     for (let offset = 0; offset < encoded.length; offset += 1) {
       harness.framer.accept(encoded.subarray(offset, offset + 1));
     }
@@ -136,12 +136,12 @@ describe("BoundedPythonStdoutLineFramer", () => {
     expect(harness.failures).toEqual([]);
   });
 
-  it("accepts an exact-cap frame with its LF included", () => {
+  it("accepts an exact-cap frame with its RS included", () => {
     const harness = createHarness();
     const payload = Buffer.alloc(PYTHON_STDOUT_MAX_FRAME_BYTES - 1, 0x61);
 
     harness.framer.accept(payload);
-    harness.framer.accept(Buffer.from("\n"));
+    harness.framer.accept(Buffer.from("\x1e"));
     harness.framer.end();
 
     expect(harness.lines).toHaveLength(1);
@@ -149,7 +149,7 @@ describe("BoundedPythonStdoutLineFramer", () => {
     expect(harness.failures).toEqual([]);
   });
 
-  it("rejects an over-cap no-newline frame before decoding and redacts its bytes", () => {
+  it("rejects an over-cap no-separator frame before decoding and redacts its bytes", () => {
     const onLine = vi.fn();
     const onFailure = vi.fn();
     const framer = new BoundedPythonStdoutLineFramer({ onLine, onFailure });
@@ -157,7 +157,7 @@ describe("BoundedPythonStdoutLineFramer", () => {
 
     framer.accept(Buffer.alloc(PYTHON_STDOUT_MAX_FRAME_BYTES - 1, 0x61));
     framer.accept(Buffer.from(secret));
-    framer.accept(Buffer.from("ignored\n"));
+    framer.accept(Buffer.from("ignored\x1e"));
     framer.end();
     framer.streamError();
 
@@ -165,22 +165,22 @@ describe("BoundedPythonStdoutLineFramer", () => {
     expect(onFailure).toHaveBeenCalledOnce();
     const failure = onFailure.mock.calls[0]![0] as PythonStdoutLineFramingError;
     expect(failure).toMatchObject({ code: "frame_too_large" });
-    expect(failure.message).toContain(`${PYTHON_STDOUT_MAX_FRAME_BYTES} bytes including LF`);
+    expect(failure.message).toContain(`${PYTHON_STDOUT_MAX_FRAME_BYTES} bytes including RS`);
     expect(failure.message).not.toContain(secret);
     expect(Buffer.byteLength(failure.message, "utf8")).toBeLessThan(256);
   });
 
   it("makes invalid UTF-8 and unsupported chunks terminal exactly once", () => {
     const invalid = createHarness();
-    invalid.framer.accept(Buffer.from([0x66, 0x80, 0x0a]));
-    invalid.framer.accept(Buffer.from("valid\n"));
+    invalid.framer.accept(Buffer.from([0x66, 0x80, 0x1e]));
+    invalid.framer.accept(Buffer.from("valid\x1e"));
     invalid.framer.end();
     expect(invalid.lines).toEqual([]);
     expect(invalid.failures).toMatchObject([{ code: "invalid_utf8" }]);
 
     const unsupported = createHarness();
-    unsupported.framer.accept("payload\n");
-    unsupported.framer.accept(Buffer.from("valid\n"));
+    unsupported.framer.accept("payload\x1e");
+    unsupported.framer.accept(Buffer.from("valid\x1e"));
     unsupported.framer.streamError();
     expect(unsupported.lines).toEqual([]);
     expect(unsupported.failures).toMatchObject([{ code: "unsupported_chunk" }]);
@@ -188,9 +188,9 @@ describe("BoundedPythonStdoutLineFramer", () => {
 
   it("distinguishes a clean EOF from one partial frame", () => {
     const clean = createHarness();
-    clean.framer.accept(Buffer.from("complete\n"));
+    clean.framer.accept(Buffer.from("complete\x1e"));
     clean.framer.end();
-    clean.framer.accept(Buffer.from("ignored\n"));
+    clean.framer.accept(Buffer.from("ignored\x1e"));
     expect(clean.lines).toEqual(["complete"]);
     expect(clean.failures).toEqual([]);
 
@@ -217,7 +217,7 @@ describe("BoundedPythonStdoutLineFramer", () => {
     expect(restart).toHaveBeenCalledOnce();
 
     const replacement = createHarness();
-    replacement.framer.accept(new Uint8Array(Buffer.from('{"below":"cap"}\n')));
+    replacement.framer.accept(new Uint8Array(Buffer.from('{"below":"cap"}\x1e')));
     replacement.framer.end();
     expect(replacement.lines).toEqual(['{"below":"cap"}']);
     expect(replacement.failures).toEqual([]);
@@ -225,7 +225,7 @@ describe("BoundedPythonStdoutLineFramer", () => {
 
   it("routes a terminal frame failure through the bridge restart boundary before a replacement starts", async () => {
     const harness = createBridgeFramingHarness();
-    const pendingRejection = expect(harness.pending).rejects.toThrow("including LF");
+    const pendingRejection = expect(harness.pending).rejects.toThrow("including RS");
 
     await harness.start(0);
     harness.first.stdout.write(Buffer.alloc(PYTHON_STDOUT_MAX_FRAME_BYTES, 0x61));
@@ -234,7 +234,7 @@ describe("BoundedPythonStdoutLineFramer", () => {
     expect(harness.restartRuntime).toHaveBeenCalledOnce();
     expect(harness.handleLine).not.toHaveBeenCalled();
     await harness.start(1);
-    harness.second.stdout.write(Buffer.from('{"kind":"below-cap"}\n'));
+    harness.second.stdout.write(Buffer.from('{"kind":"below-cap"}\x1e'));
     expect(harness.handleLine).toHaveBeenCalledWith(harness.runtime, harness.second, '{"kind":"below-cap"}');
     expect(harness.spawnProcess).toHaveBeenCalledTimes(2);
     harness.cleanup();
@@ -245,7 +245,7 @@ describe("BoundedPythonStdoutLineFramer", () => {
     const pendingRejection = expect(harness.pending).rejects.toThrow("stdout ended unexpectedly");
 
     await harness.start(0);
-    harness.first.stdout.write(Buffer.from('{"kind":"complete"}\n'));
+    harness.first.stdout.write(Buffer.from('{"kind":"complete"}\x1e'));
     harness.first.stdout.end();
     await pendingRejection;
 
@@ -294,7 +294,7 @@ describe("BoundedPythonStdoutLineFramer", () => {
       expect(emitted.mock.results[errorIndex]).toEqual({ type: "return", value: true });
       expect(harness.restartRuntime).not.toHaveBeenCalled();
       expect(harness.runtime.process).toBe(harness.first);
-      harness.first.stdout.write(Buffer.from('{"kind":"authoritative-response"}\n'));
+      harness.first.stdout.write(Buffer.from('{"kind":"authoritative-response"}\x1e'));
       expect(harness.handleLine).toHaveBeenCalledWith(
         harness.runtime,
         harness.first,
@@ -331,7 +331,7 @@ describe("BoundedPythonStdoutLineFramer", () => {
       expect(emitted.mock.calls[errorIndex]).toEqual(["error", error]);
       expect(emitted.mock.results[errorIndex]).toEqual({ type: "return", value: true });
       expect(harness.restartRuntime).toHaveBeenCalledOnce();
-      harness.second.stdout.write(Buffer.from('{"kind":"replacement-response"}\n'));
+      harness.second.stdout.write(Buffer.from('{"kind":"replacement-response"}\x1e'));
       expect(harness.handleLine).toHaveBeenCalledWith(
         harness.runtime,
         harness.second,
@@ -348,7 +348,7 @@ describe("BoundedPythonStdoutLineFramer", () => {
     const harness = createHarness();
     harness.framer.accept(Buffer.from("partial"));
     harness.framer.dispose();
-    harness.framer.accept(Buffer.from("\nnext\n"));
+    harness.framer.accept(Buffer.from("\x1enext\x1e"));
     harness.framer.end();
     harness.framer.streamError();
 

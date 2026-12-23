@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from "../../shared/protocol";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -18,7 +19,7 @@ import {
   encodeRKernelRequest,
   R_KERNEL_EXPORT_CHUNK_BYTES,
   R_KERNEL_MAX_RESPONSE_BYTES,
-  R_KERNEL_TRANSPORT_VERSION,
+  type RKernelRequestBody,
   type RKernelDatasetStatsResult,
   type RKernelFindQuery,
   type RKernelFindResult,
@@ -37,7 +38,7 @@ import {
   type RKernelStepInspectionResult,
   type RKernelStepPreviewResult,
   type RKernelViewQuery
-} from "./rKernelProtocol";
+} from "../../shared/rRuntimeProtocol";
 import {
   buildRKernelBootstrapCode,
   buildRKernelDispatchCode,
@@ -675,28 +676,7 @@ export class RKernelSessionTransport {
 
   private async executeMappedRequest(
     sessionId: string,
-    request: Extract<
-      RKernelRequest,
-      {
-        kind:
-          | "getPage"
-          | "getSummary"
-          | "getDatasetStats"
-          | "getColumnValues"
-          | "findCells"
-          | "describeLookupFile"
-          | "previewStep"
-          | "applyDraft"
-          | "discardDraft"
-          | "undoStep"
-          | "redoStep"
-          | "inspectStepInfo"
-          | "inspectStepPage"
-          | "generateRunnableScript"
-          | "exportData"
-          | "readDataExport";
-      }
-    >,
+    request: RKernelRequest,
     options: RKernelRequestOptions,
     decodeContext?: RKernelResponseDecodeContext
   ): Promise<RKernelResponse> {
@@ -994,16 +974,16 @@ export class RKernelSessionTransport {
     }
   }
 
-  private request<TKind extends RKernelRequest["kind"]>(
+  private request<TKind extends RKernelRequestBody["kind"]>(
     kind: TKind,
-    payload: Extract<RKernelRequest, { kind: TKind }>["payload"]
-  ): Extract<RKernelRequest, { kind: TKind }> {
+    payload: object
+  ): RKernelRequest & { readonly request: Extract<RKernelRequestBody, { kind: TKind }> } {
     return {
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
       requestId: this.createId(),
-      kind,
-      payload
-    } as Extract<RKernelRequest, { kind: TKind }>;
+      priority: "interactive",
+      request: { kind, ...payload } as Extract<RKernelRequestBody, { kind: TKind }>
+    } as RKernelRequest & { readonly request: Extract<RKernelRequestBody, { kind: TKind }> };
   }
 
   private async acquireKernel(): Promise<KernelObservation> {
@@ -1342,11 +1322,11 @@ export class RKernelSessionTransport {
 
 function isRMutationRequest(request: RKernelRequest): boolean {
   return (
-    request.kind === "previewStep" ||
-    request.kind === "applyDraft" ||
-    request.kind === "discardDraft" ||
-    request.kind === "undoStep" ||
-    request.kind === "redoStep"
+    request.request.kind === "previewStep" ||
+    request.request.kind === "applyDraft" ||
+    request.request.kind === "discardDraft" ||
+    request.request.kind === "undoStep" ||
+    request.request.kind === "redoStep"
   );
 }
 

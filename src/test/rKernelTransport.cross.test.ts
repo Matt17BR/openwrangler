@@ -4,10 +4,10 @@ import { describe, expect, it } from "vitest";
 import { MAX_FORMULA_INTEGER_DIGITS } from "../shared/protocolLimits.generated";
 import {
   R_KERNEL_TRANSPORT_VERSION,
-  decodeRKernelResponseJson,
-  encodeRKernelRequest,
-  type RKernelRequest
-} from "../extension/r/rKernelProtocol";
+  decodeTestRKernelResponseJson as decodeRKernelResponseJson,
+  encodeTestRKernelRequest as encodeRKernelRequest,
+  type LegacyRKernelRequest as RKernelRequest
+} from "./rKernelProtocolTestCompat";
 import {
   R_KERNEL_RUNTIME_BINDING,
   buildRKernelBootstrapCode,
@@ -689,7 +689,7 @@ stopifnot(identical(serialize(large_typed, NULL, version = 3L), large_before))
       oldName: string,
       newName: string,
       replaceStepId?: string
-    ): Extract<RKernelRequest, { kind: "previewStep" }> => ({
+    ): RKernelRequest & { readonly kind: "previewStep" } => ({
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId,
       kind: "previewStep",
@@ -903,7 +903,7 @@ ${close.code}
       kind: "openSession",
       payload: { library: "base", sessionId: customSessionId, variableName: "frame", page: pageWindow() }
     });
-    const previewRequest: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const previewRequest: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: ids.preview,
       kind: "previewStep",
@@ -1303,7 +1303,7 @@ inspection_agent$dispose()
       kind: "openSession",
       payload: { library: "base", sessionId: editingSessionId, variableName: "frame", page: pageWindow() }
     });
-    const previewRequest: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const previewRequest: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: ids.preview,
       kind: "previewStep",
@@ -1344,7 +1344,7 @@ inspection_agent$dispose()
         ]
       }
     };
-    const nullPreviewRequest: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const nullPreviewRequest: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: ids.nullPreview,
       kind: "previewStep",
@@ -1357,7 +1357,7 @@ inspection_agent$dispose()
       kind: "discardDraft",
       payload: { sessionId: editingSessionId, revision: 3, page: pageWindow() }
     });
-    const nullReplayRequest: Extract<RKernelRequest, { kind: "previewStep" }> = {
+    const nullReplayRequest: RKernelRequest & { readonly kind: "previewStep" } = {
       transportVersion: R_KERNEL_TRANSPORT_VERSION,
       requestId: ids.nullReplay,
       kind: "previewStep",
@@ -3568,7 +3568,7 @@ function requestCode(request: RKernelRequest): { readonly marker: string; readon
 
 function inspectionRequestCodes(
   requestId: string,
-  payload: Omit<Extract<RKernelRequest, { kind: "inspectStepPage" }>["payload"], "side">
+  payload: Omit<(RKernelRequest & { readonly kind: "inspectStepPage" })["payload"], "side">
 ) {
   const inputRequestId = `${requestId.slice(0, -1)}e`;
   const outputRequestId = `${requestId.slice(0, -1)}f`;

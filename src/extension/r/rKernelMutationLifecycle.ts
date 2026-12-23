@@ -15,7 +15,7 @@ import { isConfirmedView, isRetainedTransformStep } from "../../shared/protocolV
 import type { BridgeRequestOptions } from "../dataBridge";
 import { RKernelDiagnosticError } from "./rKernelTransport";
 import type { RKernelBridgeTransport } from "./rKernelBridgeTransport";
-import { type RKernelTransformStep, type RKernelViewQuery } from "./rKernelProtocol";
+import { type RKernelTransformStep, type RKernelViewQuery } from "../../shared/rRuntimeProtocol";
 import { R_FRAME_CONTRACT_LIMITS, type RColumnSchema, type RFramePageContract } from "./rFrameContract";
 import {
   R_BRIDGE_CAPABILITIES,

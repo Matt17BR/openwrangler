@@ -5,7 +5,7 @@ import prettier from "prettier";
 import { canonicalOperationCatalog } from "./operation-catalog.mjs";
 
 const root = resolve(import.meta.dirname, "..");
-const schemaPath = resolve(root, "protocol", "openwrangler.v4.schema.json");
+const schemaPath = resolve(root, "protocol", "openwrangler.v5.schema.json");
 const protocolOutputPath = resolve(root, "src", "shared", "protocol.generated.ts");
 const catalogOutputPath = resolve(root, "src", "shared", "operationCatalog.generated.ts");
 const pythonCatalogOutputPath = resolve(root, "python", "openwrangler_runtime", "operation_catalog_generated.py");
@@ -26,9 +26,17 @@ const responseShapes = canonicalTaggedUnionShapes(schema, {
   unionName: "OpenWranglerResponse",
   variantLabel: "Response"
 });
+const rRequestShapes = canonicalTaggedUnionShapes(schema, {
+  unionName: "RRuntimeRequest",
+  variantLabel: "R runtime request"
+});
+const rResponseShapes = canonicalTaggedUnionShapes(schema, {
+  unionName: "RRuntimeResponse",
+  variantLabel: "R runtime response"
+});
 const prettierConfig = (await prettier.resolveConfig(catalogOutputPath)) ?? {};
 const protocolTypesOutput = await compileFromFile(schemaPath, {
-  bannerComment: "/* Generated from protocol/openwrangler.v4.schema.json. Do not edit. */",
+  bannerComment: "/* Generated from protocol/openwrangler.v5.schema.json. Do not edit. */",
   style: {
     bracketSpacing: true,
     printWidth: 120,
@@ -64,7 +72,21 @@ const responseShapesOutput = await prettier.format(
     parser: "typescript"
   }
 );
-const protocolOutput = `${protocolTypesOutput.trimEnd()}\n\n${primitiveValueDomainsOutput.trimEnd()}\n\n${requestShapesOutput.trimEnd()}\n\n${responseShapesOutput}`;
+const rRequestShapesOutput = await prettier.format(
+  renderTypeScriptTaggedUnionShapes("RRuntimeRequest", "rRuntimeRequestShapes", rRequestShapes),
+  {
+    ...prettierConfig,
+    parser: "typescript"
+  }
+);
+const rResponseShapesOutput = await prettier.format(
+  renderTypeScriptTaggedUnionShapes("RRuntimeResponse", "rRuntimeResponseShapes", rResponseShapes),
+  {
+    ...prettierConfig,
+    parser: "typescript"
+  }
+);
+const protocolOutput = `${protocolTypesOutput.trimEnd()}\n\n${primitiveValueDomainsOutput.trimEnd()}\n\n${requestShapesOutput.trimEnd()}\n\n${responseShapesOutput.trimEnd()}\n\n${rRequestShapesOutput.trimEnd()}\n\n${rResponseShapesOutput}`;
 const catalogOutput = await prettier.format(renderTypeScriptCatalog(operationCatalog), {
   ...prettierConfig,
   parser: "typescript"
@@ -109,7 +131,7 @@ function renderTypeScriptCatalog(catalog) {
 })`
     )
     .join(",");
-  return `/* Generated from protocol/openwrangler.v4.schema.json. Do not edit. */
+  return `/* Generated from protocol/openwrangler.v5.schema.json. Do not edit. */
 import type { OperationKind } from "./protocol.generated";
 
 export type OperationGroup = ${groups.map(JSON.stringify).join(" | ")};
@@ -340,7 +362,7 @@ function renderPythonCatalog(catalog) {
     ),`
     )
     .join("\n");
-  return `# Generated from protocol/openwrangler.v4.schema.json. Do not edit.
+  return `# Generated from protocol/openwrangler.v5.schema.json. Do not edit.
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -392,7 +414,7 @@ function canonicalProtocolLimits(value) {
 }
 
 function renderTypeScriptProtocolLimits(limits) {
-  return `/* Generated from protocol/openwrangler.v4.schema.json. Do not edit. */
+  return `/* Generated from protocol/openwrangler.v5.schema.json. Do not edit. */
 export const MAX_PYTHON_CUSTOM_CODE_UTF8_BYTES = ${limits.customCode};
 export const MAX_PYTHON_RETAINED_PLAN_UTF8_BYTES = ${limits.retainedPlan};
 export const MAX_GENERATED_PYTHON_CODE_UTF8_BYTES = ${limits.generatedCode};
@@ -402,7 +424,7 @@ export const MAX_FORMULA_INPUT_CHARACTERS = ${limits.formulaInputCharacters};
 }
 
 function renderPythonProtocolLimits(limits) {
-  return `# Generated from protocol/openwrangler.v4.schema.json. Do not edit.
+  return `# Generated from protocol/openwrangler.v5.schema.json. Do not edit.
 MAX_PYTHON_CUSTOM_CODE_UTF8_BYTES = ${limits.customCode}
 MAX_PYTHON_RETAINED_PLAN_UTF8_BYTES = ${limits.retainedPlan}
 MAX_GENERATED_PYTHON_CODE_UTF8_BYTES = ${limits.generatedCode}

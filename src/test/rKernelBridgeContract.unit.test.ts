@@ -100,7 +100,7 @@ describe("R kernel bridge contract", () => {
     };
     const metadata = metadataFor(session);
     expect(metadata).toMatchObject({
-      protocolVersion: 4,
+      protocolVersion: 5,
       sessionId,
       backend: "r",
       mode: "editing",

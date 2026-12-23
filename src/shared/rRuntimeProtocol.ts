@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { decodeRDependencyRequirements, type RDependencyRequirement } from "./rDependencyRequirements";
-import { validateExcelSheetNames } from "../files/excelSheetNames";
+import { decodeRDependencyRequirements, type RDependencyRequirement } from "../extension/r/rDependencyRequirements";
+import { validateExcelSheetNames } from "../extension/files/excelSheetNames";
 import {
   decodeRFramePage,
   R_FRAME_CONTRACT_VERSION,
@@ -9,11 +9,11 @@ import {
   type RColumnType,
   type RFrameCell,
   type RFramePageContract
-} from "./rFrameContract";
-import { supportsViewPredicate } from "../../shared/filterModel";
-import { isRLibrary } from "../../shared/protocol";
-import { isFormulaLiteral } from "../../shared/formulaLiteral";
-import { MAX_VIEW_VALUE_TEXT_CHARACTERS, hasAtMostViewValueTextCodePoints } from "../../shared/viewValueLimits";
+} from "../extension/r/rFrameContract";
+import { supportsViewPredicate } from "./filterModel";
+import { isRLibrary } from "./protocol";
+import { isFormulaLiteral } from "./formulaLiteral";
+import { MAX_VIEW_VALUE_TEXT_CHARACTERS, hasAtMostViewValueTextCodePoints } from "./viewValueLimits";
 import type {
   ByExampleProgram,
   CellValue,
@@ -21,19 +21,17 @@ import type {
   ColumnSummary,
   DataDiff,
   DatasetStats,
-  ExportOptions,
   FillMissingReplacement,
   GroupByTransformStep,
-  LookupFile,
   LookupFileColumn,
   PredicateFilter,
   RLibrary,
   TransformSortRule,
   TransformStep,
   ValueCount
-} from "../../shared/protocol";
-import { portableRegexContract, validatePortableRegexOutputName } from "../../shared/portableRegex";
-import { isFindQuery } from "../../shared/find";
+} from "./protocol";
+import { portableRegexContract, validatePortableRegexOutputName } from "./portableRegex";
+import { isFindQuery } from "./find";
 import {
   isExportOptions,
   isLookupFile,
@@ -41,11 +39,13 @@ import {
   isOpenWranglerResponse,
   isRetainedTransformStep,
   isTransformStep
-} from "../../shared/protocolValidation";
-import { MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "../../shared/lookupColumns";
-import { hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
+} from "./protocolValidation";
+import { MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "./lookupColumns";
+import { hasUnpairedSurrogate, isRecord } from "./runtimeGuards";
 
-export const R_KERNEL_TRANSPORT_VERSION = 19 as const;
+import type { RRuntimeRequestEnvelope, RRuntimeRequest, RDiagnosticCode, RExportFormat } from "./protocol.generated";
+import { PROTOCOL_VERSION } from "./protocol";
+
 export const R_KERNEL_MAX_REQUEST_BYTES = 16 * 1_024 * 1_024;
 export const R_KERNEL_MAX_RESPONSE_BYTES = 17 * 1_024 * 1_024;
 export const R_KERNEL_EXPORT_CHUNK_BYTES = 1 * 1_024 * 1_024;
@@ -78,19 +78,20 @@ export const R_KERNEL_DIAGNOSTIC_CODES = Object.freeze([
   "unknown_variable",
   "unsupported_operation",
   "unsupported_frame"
-] as const);
+] as const satisfies readonly RDiagnosticCode[]);
 
-export type RKernelDiagnosticCode = (typeof R_KERNEL_DIAGNOSTIC_CODES)[number];
+export type RKernelDiagnosticCode = RDiagnosticCode;
 const rKernelDiagnosticCodes = new Set<string>(R_KERNEL_DIAGNOSTIC_CODES);
+type DeepReadonly<T> = T extends readonly (infer U)[]
+  ? readonly DeepReadonly<U>[]
+  : T extends object
+    ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+    : T;
 
+export type RKernelType =
+  "string" | "integer" | "float" | "boolean" | "datetime" | "date" | "duration" | "list" | "struct";
 export type RKernelSortRule = Readonly<TransformSortRule>;
 export type RKernelColumnReference = Readonly<ColumnReference>;
-
-export interface RKernelTransformFilterModel {
-  readonly logic?: "and" | "or";
-  readonly filters: readonly RKernelColumnFilter[];
-  readonly sort: readonly RKernelSortRule[];
-}
 
 export interface RKernelColumnFilter {
   readonly column: RKernelColumnReference;
@@ -103,7 +104,13 @@ export interface RKernelColumnFilter {
     includeNaN: boolean;
     search?: string;
   }>;
-  readonly predicates: readonly Readonly<PredicateFilter>[];
+  readonly predicates: readonly DeepReadonly<PredicateFilter>[];
+}
+
+export interface RKernelTransformFilterModel {
+  readonly logic?: "and" | "or";
+  readonly filters: readonly RKernelColumnFilter[];
+  readonly sort: readonly RKernelSortRule[];
 }
 
 export interface RKernelViewQuery {
@@ -132,137 +139,36 @@ export type RKernelFoundCell = Readonly<{
   ordinal: number;
   position?: number;
 }>;
-export type RKernelFindQuery = Omit<Extract<RKernelRequest, { kind: "findCells" }>["payload"], "sessionId">;
+export interface RKernelFindQuery {
+  readonly view: RKernelViewQuery;
+  readonly query: string;
+  readonly matchCase: boolean;
+  readonly wholeCell: boolean;
+  readonly direction: "next" | "previous";
+  readonly columns: readonly RKernelColumnReference[] | null;
+  readonly from: RKernelFindOrigin | null;
+  readonly includeFrom: boolean;
+  readonly includePosition: boolean;
+}
 export type RKernelFindResult = Readonly<{ matchCount: number; match?: RKernelFoundCell }>;
 export type RKernelLookupFileDescription = Readonly<{
   columns: readonly Readonly<LookupFileColumn>[];
   rowCount: number;
 }>;
-
-type DeepReadonly<T> = T extends readonly (infer U)[]
-  ? readonly DeepReadonly<U>[]
-  : T extends object
-    ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
-    : T;
-
-export type RKernelCastDtype = "string" | "integer" | "float" | "boolean" | "date" | "datetime";
+export type RKernelExportFormat = RExportFormat;
 export type RKernelFillMissingReplacement = DeepReadonly<FillMissingReplacement>;
 export type RKernelAggregationOperation = GroupByTransformStep["params"]["aggregations"][number]["operation"];
 export type RKernelGroupByStep = DeepReadonly<GroupByTransformStep>;
-export type RKernelByExampleStep = Readonly<{
-  id: string;
-  kind: "byExample";
-  params: Readonly<{
-    sourceColumns: readonly RKernelColumnReference[];
-    newColumn: string;
-    examples: readonly Readonly<{
-      inputs: readonly (string | number | boolean | null)[];
-      output: string | number | boolean | null;
-    }>[];
-    program?: ByExampleProgram;
-    warnings?: readonly string[];
-    candidateCount?: number;
-  }>;
-}>;
-
-export type RKernelCastColumnStep = Readonly<{
-  id: string;
-  kind: "castColumn";
-  params: Readonly<{
-    column: RKernelColumnReference;
-    dtype: RKernelCastDtype;
-    inputFormat?: "DD/MM/YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD";
-  }>;
-}>;
-
-export type RKernelFilterRowsStep = Readonly<{
-  id: string;
-  kind: "filterRows";
-  params: Readonly<{ filterModel: RKernelTransformFilterModel }>;
-}>;
-
-export type RKernelConditionalColumnStep = Readonly<{
-  id: string;
-  kind: "conditionalColumn";
-  params: Readonly<{
-    column: RKernelColumnReference;
-    columnType: RColumnType;
-    predicate: PredicateFilter;
-    newColumn: string;
-    resultType: "string" | "boolean";
-    trueValue: string | boolean | null;
-    falseValue: string | boolean | null;
-    missingValue: string | boolean | null;
-  }>;
-}>;
-
-export type RKernelReplaceMatchesStep = Readonly<{
-  id: string;
-  kind: "replaceMatches";
-  params: Readonly<{
-    columns: readonly [RKernelColumnReference, ...RKernelColumnReference[]];
-    find: string;
-    replacement: string;
-    matchCase: boolean;
-    wholeCell: boolean;
-    spelling: "portable" | "r";
-    row?: number;
-  }>;
-}>;
-
+export type RKernelByExampleStep = DeepReadonly<Extract<TransformStep, { kind: "byExample" }>>;
 export type RKernelRetainedByExampleStep = RKernelByExampleStep &
   Readonly<{
-    params: RKernelByExampleStep["params"] &
-      Readonly<{
-        program: ByExampleProgram;
-        warnings: readonly string[];
-        candidateCount: number;
-      }>;
+    params: Readonly<{
+      program: ByExampleProgram;
+      warnings: readonly string[];
+      candidateCount: number;
+    }>;
   }>;
-
-/** jsonlite truncates embedded NULs and custom R code has a private transport budget. */
-export function assertRKernelCustomCodeTransportCode(code: string): void {
-  const validated = boundedText(code, "request.payload.step.params.code", R_KERNEL_MAX_CUSTOM_CODE_BYTES, false);
-  const hasExecutableLine = validated.split(/\r\n|[\n\r]/u).some((line) => {
-    const trimmed = line.trimStart();
-    return trimmed.length > 0 && !trimmed.startsWith("#");
-  });
-  if (!hasExecutableLine) {
-    fail("Native R custom code must contain an executable expression, not only whitespace or comments.");
-  }
-}
-
-/** jsonlite truncates embedded NULs, so native-R requests reject them before dispatch. */
-export function assertRKernelByExampleTransportStrings(step: RKernelByExampleStep): void {
-  const pending: unknown[] = [step];
-  const visited = new Set<object>();
-  while (pending.length > 0) {
-    const value = pending.pop();
-    if (typeof value === "string") {
-      if (value.includes("\u0000")) {
-        throw new TypeError("Native R Transform by Example strings may not contain U+0000.");
-      }
-      continue;
-    }
-    if (value === null || typeof value !== "object" || visited.has(value)) continue;
-    visited.add(value);
-    if (Array.isArray(value)) pending.push(...value);
-    else pending.push(...Object.values(value));
-  }
-}
-
-export type RKernelTransformStep =
-  | DeepReadonly<
-      Exclude<
-        TransformStep,
-        { kind: "castColumn" | "filterRows" | "conditionalColumn" | "replaceMatches" | "byExample" }
-      >
-    >
-  | RKernelCastColumnStep
-  | RKernelFilterRowsStep
-  | RKernelConditionalColumnStep
-  | RKernelReplaceMatchesStep
-  | RKernelByExampleStep;
+export type RKernelTransformStep = DeepReadonly<TransformStep>;
 
 export interface RKernelStepPreviewResult {
   readonly sessionId: string;
@@ -295,8 +201,6 @@ export interface RKernelStepInspectionResult {
   readonly code: string;
 }
 
-export type RKernelExportFormat = "csv" | "parquet" | "jsonl" | "xlsx" | "feather";
-
 export interface RKernelDataExportResult {
   readonly sessionId: string;
   readonly revision: number;
@@ -311,436 +215,176 @@ export interface RKernelRunnableScriptResult {
   readonly code: string;
 }
 
-export type RKernelRequest =
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "beginSummary";
-      payload: Readonly<{
-        sessionId: string;
-        summaryId: string;
-        columns: readonly RKernelColumnReference[];
-        view: RKernelViewQuery;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "continueSummary";
-      payload: Readonly<{ sessionId: string; summaryId: string; revision: number }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "closeSummary";
-      payload: Readonly<{ sessionId: string; summaryId: string }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "beginDatasetStats";
-      payload: Readonly<{ sessionId: string; statsId: string; view: RKernelViewQuery }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "continueDatasetStats";
-      payload: Readonly<{ sessionId: string; statsId: string; revision: number }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "closeDatasetStats";
-      payload: Readonly<{ sessionId: string; statsId: string }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "listExcelSheets";
-      payload: Readonly<{ sessionId: string }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "openSession";
-      payload: Readonly<{
-        sessionId: string;
-        variableName: string;
-        library: RLibrary;
-        page: RKernelPageWindow;
-        cloneFromSessionId?: string;
-        cloneFromRevision?: number;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "getPage";
-      payload: Readonly<{ sessionId: string; page: RKernelPageWindow }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "getSummary";
-      payload: Readonly<{
-        sessionId: string;
-        columns: readonly RKernelColumnReference[];
-        view: RKernelViewQuery;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "getDatasetStats";
-      payload: Readonly<{ sessionId: string; view: RKernelViewQuery }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "getColumnValues";
-      payload: Readonly<{
-        sessionId: string;
-        column: RKernelColumnReference;
-        view: RKernelViewQuery;
-        search: string | null;
-        limit: number;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "describeLookupFile";
-      payload: Readonly<{ sessionId: string; file: Readonly<LookupFile> }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "findCells";
-      payload: Readonly<{
-        sessionId: string;
-        view: RKernelViewQuery;
-        query: string;
-        matchCase: boolean;
-        wholeCell: boolean;
-        direction: "next" | "previous";
-        columns: readonly RKernelColumnReference[] | null;
-        from: RKernelFindOrigin | null;
-        includeFrom: boolean;
-        includePosition: boolean;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "previewStep";
-      payload: Readonly<{
-        sessionId: string;
-        revision: number;
-        step: RKernelTransformStep;
-        replaceStepId?: string;
-        page: RKernelPageWindow;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "redoStep";
-      payload: Readonly<{
-        sessionId: string;
-        revision: number;
-        expectedStepId: string;
-        page: RKernelPageWindow;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "applyDraft" | "discardDraft" | "undoStep";
-      payload: Readonly<{
-        sessionId: string;
-        revision: number;
-        page: RKernelPageWindow;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "inspectStepInfo";
-      payload: Readonly<{
-        sessionId: string;
-        revision: number;
-        stepId: string;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "inspectStepPage";
-      payload: Readonly<{
-        sessionId: string;
-        revision: number;
-        stepId: string;
-        side: "input" | "output";
-        page: RKernelPageWindow;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "generateRunnableScript";
-      payload: Readonly<{
-        sessionId: string;
-        revision: number;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "exportData";
-      payload: Readonly<{
-        sessionId: string;
-        revision: number;
-        exportId: string;
-        options: ExportOptions;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "readDataExport";
-      payload: Readonly<{
-        sessionId: string;
-        revision: number;
-        exportId: string;
-        offset: number;
-        limit: number;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "closeDataExport";
-      payload: Readonly<{
-        sessionId: string;
-        revision: number;
-        exportId: string;
-      }>;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "closeSession";
-      payload: Readonly<{ sessionId: string }>;
-    }>;
+export type RKernelRequestBody = RRuntimeRequest;
+export type RKernelRequest = RRuntimeRequestEnvelope;
+
+export interface RKernelPageResponse {
+  readonly kind: "page";
+  readonly sessionId: string;
+  readonly exportFormats?: readonly RKernelExportFormat[];
+  readonly library?: RLibrary;
+  readonly page: RFramePageContract;
+}
+
+export interface RKernelClosedResponse {
+  readonly kind: "closed";
+  readonly sessionId: string;
+}
+
+export type RKernelStepPreviewResponse = RKernelStepPreviewResult & { readonly kind: "stepPreview" };
+export type RKernelRedoUpdatedResponse = RKernelStepPreviewResult & {
+  readonly kind: "planUpdated";
+  readonly action: "redo";
+};
+export type RKernelPlanUpdatedResponse = RKernelPlanUpdatedResult & { readonly kind: "planUpdated" };
+export interface RKernelStepInspectionPageResponse {
+  readonly kind: "stepInspectionPage";
+  readonly sessionId: string;
+  readonly revision: number;
+  readonly stepId: string;
+  readonly stepIndex: number;
+  readonly side: "input" | "output";
+  readonly page: RFramePageContract;
+}
+export interface RKernelDataExportChunkResponse {
+  readonly kind: "dataExportChunk";
+  readonly sessionId: string;
+  readonly revision: number;
+  readonly exportId: string;
+  readonly offset: number;
+  readonly bytes: number;
+  readonly data: Uint8Array;
+}
+export interface RKernelSummaryPendingResponse {
+  readonly kind: "summaryPending";
+  readonly sessionId: string;
+  readonly summaryId: string;
+  readonly revision: number;
+}
+export interface RKernelSummaryCompleteResponse {
+  readonly kind: "summaryComplete";
+  readonly sessionId: string;
+  readonly summaryId: string;
+  readonly revision: number;
+  readonly summaries: readonly ColumnSummary[];
+}
+export interface RKernelSummaryClosedResponse {
+  readonly kind: "summaryClosed";
+  readonly sessionId: string;
+  readonly summaryId: string;
+}
+export interface RKernelDatasetStatsPendingResponse {
+  readonly kind: "datasetStatsPending";
+  readonly sessionId: string;
+  readonly statsId: string;
+  readonly revision: number;
+}
+export interface RKernelDatasetStatsCompleteResponse {
+  readonly kind: "datasetStatsComplete";
+  readonly sessionId: string;
+  readonly statsId: string;
+  readonly revision: number;
+  readonly totalRows: number;
+  readonly stats: DatasetStats;
+}
+export interface RKernelDatasetStatsClosedResponse {
+  readonly kind: "datasetStatsClosed";
+  readonly sessionId: string;
+  readonly statsId: string;
+}
+export interface RKernelExcelSheetsResponse {
+  readonly kind: "excelSheets";
+  readonly sessionId: string;
+  readonly sheets: readonly string[];
+}
+export interface RKernelSummaryResponse {
+  readonly kind: "summary";
+  readonly sessionId: string;
+  readonly summaries: readonly ColumnSummary[];
+}
+export interface RKernelDatasetStatsResponse {
+  readonly kind: "datasetStats";
+  readonly sessionId: string;
+  readonly totalRows: number;
+  readonly stats: DatasetStats;
+}
+export interface RKernelColumnValuesResponse {
+  readonly kind: "columnValues";
+  readonly sessionId: string;
+  readonly column: string;
+  readonly values: readonly ValueCount[];
+  readonly hasMore: boolean;
+}
+export interface RKernelLookupFileDescribedResponse {
+  readonly kind: "lookupFileDescribed";
+  readonly sessionId: string;
+  readonly columns: readonly Readonly<LookupFileColumn>[];
+  readonly rowCount: number;
+}
+export interface RKernelCellsFoundResponse {
+  readonly kind: "cellsFound";
+  readonly sessionId: string;
+  readonly matchCount: number;
+  readonly match?: RKernelFoundCell;
+}
+export interface RKernelStepInspectionInfoResponse {
+  readonly kind: "stepInspectionInfo";
+  readonly sessionId: string;
+  readonly revision: number;
+  readonly stepId: string;
+  readonly stepIndex: number;
+  readonly code: string;
+}
+export interface RKernelRunnableScriptResponse {
+  readonly kind: "runnableScript";
+  readonly sessionId: string;
+  readonly revision: number;
+  readonly code: string;
+}
+export interface RKernelDataExportedResponse {
+  readonly kind: "dataExported";
+  readonly sessionId: string;
+  readonly revision: number;
+  readonly exportId: string;
+  readonly format: RKernelExportFormat;
+  readonly rows: number;
+  readonly columns: number;
+  readonly bytes: number;
+}
+export interface RKernelDataExportClosedResponse {
+  readonly kind: "dataExportClosed";
+  readonly sessionId: string;
+  readonly revision: number;
+  readonly exportId: string;
+}
 
 export type RKernelResponse =
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "summaryPending";
-      sessionId: string;
-      summaryId: string;
-      revision: number;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "summaryComplete";
-      sessionId: string;
-      summaryId: string;
-      revision: number;
-      summaries: readonly ColumnSummary[];
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "summaryClosed";
-      sessionId: string;
-      summaryId: string;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "datasetStatsPending";
-      sessionId: string;
-      statsId: string;
-      revision: number;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "datasetStatsComplete";
-      sessionId: string;
-      statsId: string;
-      revision: number;
-      totalRows: number;
-      stats: DatasetStats;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "datasetStatsClosed";
-      sessionId: string;
-      statsId: string;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "excelSheets";
-      sessionId: string;
-      sheets: readonly string[];
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "page";
-      sessionId: string;
-      exportFormats?: readonly RKernelExportFormat[];
-      library?: RLibrary;
-      page: RFramePageContract;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "closed";
-      sessionId: string;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "summary";
-      sessionId: string;
-      summaries: readonly ColumnSummary[];
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "datasetStats";
-      sessionId: string;
-      totalRows: number;
-      stats: DatasetStats;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "columnValues";
-      sessionId: string;
-      column: string;
-      values: readonly ValueCount[];
-      hasMore: boolean;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "lookupFileDescribed";
-      sessionId: string;
-      columns: readonly Readonly<LookupFileColumn>[];
-      rowCount: number;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "cellsFound";
-      sessionId: string;
-      matchCount: number;
-      match?: RKernelFoundCell;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "stepPreview";
-      sessionId: string;
-      revision: number;
-      page: RFramePageContract;
-      diff: DataDiff;
-      code: string;
-      remainingMissingCells?: number;
-      retainedStep?: RKernelRetainedByExampleStep;
-      effectiveView?: RKernelViewQuery;
-    }>
-  | Readonly<
-      RKernelStepPreviewResult & {
-        transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-        requestId: string;
-        kind: "planUpdated";
-        action: "redo";
-      }
-    >
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "planUpdated";
-      sessionId: string;
-      action: "apply" | "discard" | "undo";
-      revision: number;
-      page: RFramePageContract;
-      code: string;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "stepInspectionPage";
-      sessionId: string;
-      revision: number;
-      stepId: string;
-      stepIndex: number;
-      side: "input" | "output";
-      page: RFramePageContract;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "stepInspectionInfo";
-      sessionId: string;
-      revision: number;
-      stepId: string;
-      stepIndex: number;
-      code: string;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "runnableScript";
-      sessionId: string;
-      revision: number;
-      code: string;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "dataExported";
-      sessionId: string;
-      revision: number;
-      exportId: string;
-      format: RKernelExportFormat;
-      rows: number;
-      columns: number;
-      bytes: number;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "dataExportChunk";
-      sessionId: string;
-      revision: number;
-      exportId: string;
-      offset: number;
-      bytes: number;
-      data: Uint8Array;
-    }>
-  | Readonly<{
-      transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-      requestId: string;
-      kind: "dataExportClosed";
-      sessionId: string;
-      revision: number;
-      exportId: string;
-    }>
+  | RKernelSummaryPendingResponse
+  | RKernelSummaryCompleteResponse
+  | RKernelSummaryClosedResponse
+  | RKernelDatasetStatsPendingResponse
+  | RKernelDatasetStatsCompleteResponse
+  | RKernelDatasetStatsClosedResponse
+  | RKernelExcelSheetsResponse
+  | RKernelPageResponse
+  | RKernelClosedResponse
+  | RKernelSummaryResponse
+  | RKernelDatasetStatsResponse
+  | RKernelColumnValuesResponse
+  | RKernelLookupFileDescribedResponse
+  | RKernelCellsFoundResponse
+  | RKernelStepPreviewResponse
+  | RKernelRedoUpdatedResponse
+  | RKernelPlanUpdatedResponse
+  | RKernelStepInspectionPageResponse
+  | RKernelStepInspectionInfoResponse
+  | RKernelRunnableScriptResponse
+  | RKernelDataExportedResponse
+  | RKernelDataExportChunkResponse
+  | RKernelDataExportClosedResponse
   | RKernelErrorResponse;
 
 export interface RKernelErrorResponse {
-  readonly transportVersion: typeof R_KERNEL_TRANSPORT_VERSION;
-  readonly requestId: string;
   readonly kind: "error";
   readonly code: RKernelDiagnosticCode;
   readonly message: string;
@@ -759,6 +403,39 @@ export interface RKernelResponseDecodeContext {
   readonly inspectionSide?: "input" | "output";
   /** Exact preview request used to validate a runtime-normalized retained step. */
   readonly previewStep?: RKernelTransformStep;
+}
+
+export function validateRKernelRequest(request: RKernelRequest): void {
+  validateRequest(request);
+}
+
+export function assertRKernelCustomCodeTransportCode(code: string): void {
+  const validated = boundedText(code, "request.request.step.params.code", R_KERNEL_MAX_CUSTOM_CODE_BYTES, false);
+  const hasExecutableLine = validated.split(/\r\n|[\n\r]/u).some((line) => {
+    const trimmed = line.trimStart();
+    return trimmed.length > 0 && !trimmed.startsWith("#");
+  });
+  if (!hasExecutableLine) {
+    fail("Native R custom code must contain an executable expression, not only whitespace or comments.");
+  }
+}
+
+export function assertRKernelByExampleTransportStrings(step: RKernelByExampleStep): void {
+  const pending: unknown[] = [step];
+  const visited = new Set<object>();
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (typeof value === "string") {
+      if (value.includes("\u0000")) {
+        throw new TypeError("Native R Transform by Example strings may not contain U+0000.");
+      }
+      continue;
+    }
+    if (value === null || typeof value !== "object" || visited.has(value)) continue;
+    visited.add(value);
+    if (Array.isArray(value)) pending.push(...value);
+    else pending.push(...Object.values(value));
+  }
 }
 
 export function encodeRKernelRequest(request: RKernelRequest): string {
@@ -780,20 +457,30 @@ export function decodeRKernelResponseJson(
     fail("R kernel response exceeds the byte limit.");
   }
   const expected = identifier(expectedRequestId, "expected request ID");
-  let value: unknown;
+  let envelope: unknown;
   try {
-    value = JSON.parse(payload) as unknown;
+    envelope = JSON.parse(payload) as unknown;
   } catch {
     fail("R kernel response is not valid JSON.");
   }
-  if (!isRecord(value)) fail("R kernel response must be an object.");
+  const record = exactRecord(envelope, ["protocolVersion", "requestId", "response"], "R kernel response envelope");
+  if (record.protocolVersion !== PROTOCOL_VERSION) fail("R kernel response version is unsupported.");
+  if (identifier(record.requestId, "response.requestId") !== expected) {
+    fail("R kernel response is stale or mis-correlated.");
+  }
+  return decodeKernelResponseBody(record.response, expected, context);
+}
+
+function decodeKernelResponseBody(
+  value: unknown,
+  expected: string,
+  context: RKernelResponseDecodeContext
+): RKernelResponse {
+  if (!isRecord(value) || typeof value.kind !== "string") fail("R kernel response must be an object.");
   const kind = value.kind;
   if (kind === "excelSheets") {
-    const record = exactRecord(value, ["transportVersion", "requestId", "kind", "sessionId", "sheets"]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId", "sheets"]);
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "excelSheets" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       sheets: Object.freeze(validateExcelSheetNames(record.sheets))
@@ -803,17 +490,14 @@ export function decodeRKernelResponseJson(
     const record = exactRecord(
       value,
       context.expectExportFormats
-        ? ["transportVersion", "requestId", "kind", "sessionId", "exportFormats", "library", "page"]
-        : ["transportVersion", "requestId", "kind", "sessionId", "page"]
+        ? ["kind", "sessionId", "exportFormats", "library", "page"]
+        : ["kind", "sessionId", "page"]
     );
-    validateEnvelope(record, expected);
     const exportFormats = context.expectExportFormats
       ? decodeExportFormats(record.exportFormats, "response.exportFormats")
       : undefined;
     if (context.expectExportFormats && !isRLibrary(record.library)) fail("R kernel response library is invalid.");
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "page" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       ...(exportFormats === undefined ? {} : { exportFormats }),
@@ -823,17 +507,12 @@ export function decodeRKernelResponseJson(
   }
   if (kind === "summaryPending" || kind === "summaryClosed") {
     const record = exactRecord(value, [
-      "transportVersion",
-      "requestId",
       "kind",
       "sessionId",
       "summaryId",
       ...(kind === "summaryPending" ? ["revision"] : [])
     ]);
-    validateEnvelope(record, expected);
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       summaryId: identifier(record.summaryId, "response.summaryId"),
       ...(kind === "summaryPending"
@@ -843,17 +522,12 @@ export function decodeRKernelResponseJson(
   }
   if (kind === "datasetStatsPending" || kind === "datasetStatsClosed") {
     const record = exactRecord(value, [
-      "transportVersion",
-      "requestId",
       "kind",
       "sessionId",
       "statsId",
       ...(kind === "datasetStatsPending" ? ["revision"] : [])
     ]);
-    validateEnvelope(record, expected);
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       statsId: identifier(record.statsId, "response.statsId"),
       ...(kind === "datasetStatsPending"
@@ -863,14 +537,11 @@ export function decodeRKernelResponseJson(
   }
   if (kind === "summary" || kind === "summaryComplete") {
     const record = exactRecord(value, [
-      "transportVersion",
-      "requestId",
       "kind",
       "sessionId",
       "summaries",
       ...(kind === "summaryComplete" ? ["summaryId", "revision"] : [])
     ]);
-    validateEnvelope(record, expected);
     const candidate: unknown = {
       kind: "summary",
       revision: 0,
@@ -896,8 +567,6 @@ export function decodeRKernelResponseJson(
     }
     validateRColumnSummaries(candidate.summaries);
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       ...(kind === "summaryComplete"
         ? {
             kind,
@@ -911,15 +580,12 @@ export function decodeRKernelResponseJson(
   }
   if (kind === "datasetStats" || kind === "datasetStatsComplete") {
     const record = exactRecord(value, [
-      "transportVersion",
-      "requestId",
       "kind",
       "sessionId",
       "totalRows",
       "stats",
       ...(kind === "datasetStatsComplete" ? ["statsId", "revision"] : [])
     ]);
-    validateEnvelope(record, expected);
     const totalRows = boundedInteger(record.totalRows, "response.totalRows", R_FRAME_CONTRACT_LIMITS.rows);
     const candidate: unknown = {
       kind: "datasetStats",
@@ -935,8 +601,6 @@ export function decodeRKernelResponseJson(
     }
     validateRDatasetStats(candidate.stats, totalRows);
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       ...(kind === "datasetStatsComplete"
         ? {
             kind,
@@ -950,16 +614,7 @@ export function decodeRKernelResponseJson(
     });
   }
   if (kind === "columnValues") {
-    const record = exactRecord(value, [
-      "transportVersion",
-      "requestId",
-      "kind",
-      "sessionId",
-      "column",
-      "values",
-      "hasMore"
-    ]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId", "column", "values", "hasMore"]);
     const candidate: unknown = {
       kind: "columnValues",
       revision: 0,
@@ -979,8 +634,6 @@ export function decodeRKernelResponseJson(
       }
     }
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "columnValues" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       column: boundedText(record.column, "response.column", maximumVariableNameBytes, true),
@@ -989,12 +642,9 @@ export function decodeRKernelResponseJson(
     });
   }
   if (kind === "lookupFileDescribed") {
-    const record = exactRecord(value, ["transportVersion", "requestId", "kind", "sessionId", "columns", "rowCount"]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId", "columns", "rowCount"]);
     if (!isLookupFileColumns(record.columns)) fail("R kernel lookup-file description is invalid.");
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "lookupFileDescribed" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       columns: Object.freeze(record.columns.map((column) => Object.freeze({ ...column }))),
@@ -1002,8 +652,7 @@ export function decodeRKernelResponseJson(
     });
   }
   if (kind === "cellsFound") {
-    const record = exactRecord(value, ["transportVersion", "requestId", "kind", "sessionId", "matchCount"], ["match"]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId", "matchCount"], ["match"]);
     const matchCount = boundedInteger(
       record.matchCount,
       "response.matchCount",
@@ -1026,8 +675,6 @@ export function decodeRKernelResponseJson(
       fail("R kernel Find response omitted its match.");
     }
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "cellsFound" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       matchCount,
@@ -1041,8 +688,6 @@ export function decodeRKernelResponseJson(
     const record = exactRecord(
       value,
       [
-        "transportVersion",
-        "requestId",
         "kind",
         "sessionId",
         "revision",
@@ -1055,7 +700,6 @@ export function decodeRKernelResponseJson(
       ],
       ["remainingMissingCells"]
     );
-    validateEnvelope(record, expected);
     const page = decodeRFramePage(record.page);
     const inputSchema = expectedMutationInputSchema(context, "step preview");
     const retainedStep = expectsRetainedStep
@@ -1063,8 +707,6 @@ export function decodeRKernelResponseJson(
       : undefined;
     const effectiveView = expectsEffectiveView ? decodeViewQuery(record.effectiveView) : undefined;
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       ...(kind === "stepPreview"
         ? { kind: "stepPreview" as const }
         : { kind: "planUpdated" as const, action: "redo" as const }),
@@ -1087,23 +729,11 @@ export function decodeRKernelResponseJson(
     });
   }
   if (kind === "planUpdated") {
-    const record = exactRecord(value, [
-      "transportVersion",
-      "requestId",
-      "kind",
-      "sessionId",
-      "action",
-      "revision",
-      "page",
-      "code"
-    ]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId", "action", "revision", "page", "code"]);
     if (record.action !== "apply" && record.action !== "discard" && record.action !== "undo") {
       fail("R kernel plan response has an invalid action.");
     }
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "planUpdated" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       action: record.action,
@@ -1113,18 +743,7 @@ export function decodeRKernelResponseJson(
     });
   }
   if (kind === "stepInspectionPage") {
-    const record = exactRecord(value, [
-      "transportVersion",
-      "requestId",
-      "kind",
-      "sessionId",
-      "revision",
-      "stepId",
-      "stepIndex",
-      "side",
-      "page"
-    ]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId", "revision", "stepId", "stepIndex", "side", "page"]);
     if (record.side !== "input" && record.side !== "output") {
       fail("R kernel inspection response has an invalid side.");
     }
@@ -1137,8 +756,6 @@ export function decodeRKernelResponseJson(
         : expectedMutationOutputSchema(context, "step inspection");
     const page = decodeInspectionPage(record.page, schema, "response.page");
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "stepInspectionPage" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       revision: boundedInteger(record.revision, "response.revision", 2_147_483_647),
@@ -1149,20 +766,8 @@ export function decodeRKernelResponseJson(
     });
   }
   if (kind === "stepInspectionInfo") {
-    const record = exactRecord(value, [
-      "transportVersion",
-      "requestId",
-      "kind",
-      "sessionId",
-      "revision",
-      "stepId",
-      "stepIndex",
-      "code"
-    ]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId", "revision", "stepId", "stepIndex", "code"]);
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "stepInspectionInfo" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       revision: boundedInteger(record.revision, "response.revision", 2_147_483_647),
@@ -1172,11 +777,8 @@ export function decodeRKernelResponseJson(
     });
   }
   if (kind === "runnableScript") {
-    const record = exactRecord(value, ["transportVersion", "requestId", "kind", "sessionId", "revision", "code"]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId", "revision", "code"]);
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "runnableScript" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       revision: boundedInteger(record.revision, "response.revision", 2_147_483_647),
@@ -1185,8 +787,6 @@ export function decodeRKernelResponseJson(
   }
   if (kind === "dataExported") {
     const record = exactRecord(value, [
-      "transportVersion",
-      "requestId",
       "kind",
       "sessionId",
       "revision",
@@ -1196,11 +796,8 @@ export function decodeRKernelResponseJson(
       "columns",
       "bytes"
     ]);
-    validateEnvelope(record, expected);
     const format = decodeExportFormat(record.format, "response.format");
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "dataExported" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       revision: boundedInteger(record.revision, "response.revision", 2_147_483_647),
@@ -1212,24 +809,11 @@ export function decodeRKernelResponseJson(
     });
   }
   if (kind === "dataExportChunk") {
-    const record = exactRecord(value, [
-      "transportVersion",
-      "requestId",
-      "kind",
-      "sessionId",
-      "revision",
-      "exportId",
-      "offset",
-      "bytes",
-      "data"
-    ]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId", "revision", "exportId", "offset", "bytes", "data"]);
     const bytes = boundedInteger(record.bytes, "response.bytes", R_KERNEL_EXPORT_CHUNK_BYTES);
     const data = boundedBase64(record.data, "response.data", R_KERNEL_EXPORT_CHUNK_BYTES);
     if (data.byteLength !== bytes) fail("R kernel data-export chunk length is inconsistent.");
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "dataExportChunk" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       revision: boundedInteger(record.revision, "response.revision", 2_147_483_647),
@@ -1240,11 +824,8 @@ export function decodeRKernelResponseJson(
     });
   }
   if (kind === "dataExportClosed") {
-    const record = exactRecord(value, ["transportVersion", "requestId", "kind", "sessionId", "revision", "exportId"]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId", "revision", "exportId"]);
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "dataExportClosed" as const,
       sessionId: identifier(record.sessionId, "response.sessionId"),
       revision: boundedInteger(record.revision, "response.revision", 2_147_483_647),
@@ -1252,22 +833,14 @@ export function decodeRKernelResponseJson(
     });
   }
   if (kind === "closed") {
-    const record = exactRecord(value, ["transportVersion", "requestId", "kind", "sessionId"]);
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "sessionId"]);
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "closed" as const,
       sessionId: identifier(record.sessionId, "response.sessionId")
     });
   }
   if (kind === "error") {
-    const record = exactRecord(
-      value,
-      ["transportVersion", "requestId", "kind", "code", "message", "recoverable"],
-      ["requirements"]
-    );
-    validateEnvelope(record, expected);
+    const record = exactRecord(value, ["kind", "code", "message", "recoverable"], ["requirements"]);
     if (typeof record.code !== "string" || !rKernelDiagnosticCodes.has(record.code)) {
       fail("R kernel response has an invalid diagnostic code.");
     }
@@ -1276,8 +849,6 @@ export function decodeRKernelResponseJson(
       fail("Only an R missing-package diagnostic may carry dependency requirements.");
     }
     return Object.freeze({
-      transportVersion: R_KERNEL_TRANSPORT_VERSION,
-      requestId: expected,
       kind: "error" as const,
       code: record.code as RKernelDiagnosticCode,
       message: boundedText(record.message, "response.message", maximumDiagnosticBytes, false),
@@ -1291,9 +862,17 @@ export function decodeRKernelResponseJson(
 }
 
 function validateRequest(request: RKernelRequest): void {
-  const record = exactRecord(request, ["transportVersion", "requestId", "kind", "payload"], "R kernel request");
-  if (record.transportVersion !== R_KERNEL_TRANSPORT_VERSION) fail("R kernel request version is unsupported.");
-  identifier(record.requestId, "request.requestId");
+  const envelope = exactRecord(request, ["protocolVersion", "requestId", "priority", "request"], "R kernel request");
+  if (envelope.protocolVersion !== PROTOCOL_VERSION) fail("R kernel request version is unsupported.");
+  if (envelope.priority !== "interactive" && envelope.priority !== "background") {
+    fail("R kernel request priority is unsupported.");
+  }
+  identifier(envelope.requestId, "request.requestId");
+  if (!isRecord(envelope.request) || typeof envelope.request.kind !== "string") {
+    fail("R kernel request must be an object with a kind.");
+  }
+  const { kind, ...payload } = envelope.request;
+  const record = { kind, payload };
   if (record.kind === "listExcelSheets") {
     const payload = exactRecord(record.payload, ["sessionId"], "R kernel Excel-sheet payload");
     identifier(payload.sessionId, "request.payload.sessionId");
@@ -1428,7 +1007,7 @@ function validateRequest(request: RKernelRequest): void {
     );
     identifier(payload.sessionId, "request.payload.sessionId");
     validateViewQuery(payload.view);
-    if (!isFindQuery(payload.query) || payload.query.includes("\u0000")) {
+    if (typeof payload.query !== "string" || !isFindQuery(payload.query) || payload.query.includes("\u0000")) {
       fail("request.payload.query must be 1 to 1,024 characters of text.");
     }
     for (const field of ["matchCase", "wholeCell", "includeFrom", "includePosition"] as const) {
@@ -2542,13 +2121,6 @@ function validateSorts(values: unknown, label: string, allowEmpty = true): void 
     seen.add(id);
     if (rule.direction !== "asc" && rule.direction !== "desc") fail("R page sort direction is invalid.");
     if (rule.nulls !== "first" && rule.nulls !== "last") fail("R page null placement is invalid.");
-  }
-}
-
-function validateEnvelope(record: Record<string, unknown>, expectedRequestId: string): void {
-  if (record.transportVersion !== R_KERNEL_TRANSPORT_VERSION) fail("R kernel response version is unsupported.");
-  if (identifier(record.requestId, "response.requestId") !== expectedRequestId) {
-    fail("R kernel response is stale or mis-correlated.");
   }
 }
 

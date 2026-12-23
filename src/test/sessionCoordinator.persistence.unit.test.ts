@@ -38,7 +38,6 @@ import {
 import { SessionCoordinator } from "../extension/sessionCoordinator";
 import { RKernelBridge } from "../extension/r/rKernelBridge";
 import { RKernelDiagnosticError } from "../extension/r/rKernelTransport";
-import { R_KERNEL_TRANSPORT_VERSION } from "../extension/r/rKernelProtocol";
 import { fakeRKernelTransport, rKernelFrameContract } from "./rKernelBridgeTestFixtures";
 import { SessionPersistenceStore } from "../extension/sessionPersistenceStore";
 import { isOpenWranglerRequest, isOpenWranglerResponse } from "../shared/protocolValidation";
@@ -2070,8 +2069,6 @@ describe("SessionCoordinator file-plan reuse", () => {
       }));
       transport.previewStep.mockRejectedValueOnce(
         new RKernelDiagnosticError({
-          transportVersion: R_KERNEL_TRANSPORT_VERSION,
-          requestId: "target-preview",
           kind: "error",
           code: "runtime_error",
           message: "target replay failed",

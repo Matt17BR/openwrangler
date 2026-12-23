@@ -16,7 +16,7 @@ const step: TransformStep = {
 };
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "session",
   revision: 1,
   backend: "polars",

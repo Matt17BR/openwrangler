@@ -26,6 +26,7 @@ from fixture_contract import (
 )
 
 from openwrangler_runtime.protocol import PROTOCOL_VERSION
+from openwrangler_runtime.response_framing import RECORD_SEPARATOR
 from openwrangler_runtime.session import PAGE_CACHE_BYTE_LIMIT, PAGE_CACHE_LIMIT, SessionManager
 
 PAGE_SIZE = 200
@@ -339,7 +340,7 @@ class StdioRuntimeClient:
         if stdin is None or stdin.closed or self.process.poll() is not None:
             raise AssertionError(self._runtime_failure("Standalone runtime input is not writable."))
         started = perf_counter_ns()
-        stdin.write(json.dumps(envelope, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")
+        stdin.write(json.dumps(envelope, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + RECORD_SEPARATOR)
         stdin.flush()
         self.request_send_completed_ns[request_id] = perf_counter_ns()
         return request_id, started
@@ -420,14 +421,28 @@ class StdioRuntimeClient:
         if stdout is None:  # pragma: no cover - constructor checks the pipe
             self._messages.put(AssertionError("Standalone runtime stdout is unavailable."))
             return
+        separator = RECORD_SEPARATOR.encode("utf-8")
+        pending = b""
+        binary_stdout = cast(Any, getattr(stdout, "buffer", stdout))
+        read_chunk = getattr(binary_stdout, "read1", binary_stdout.read)
         try:
-            for line in stdout:
-                if not line.strip():
-                    continue
-                try:
-                    self._messages.put((json.loads(line), perf_counter_ns()))
-                except Exception as error:
-                    self._messages.put(AssertionError(f"Invalid runtime JSON frame: {line.rstrip()!r}: {error}"))
+            while True:
+                chunk = read_chunk(65536)
+                if not chunk:
+                    break
+                pending += chunk
+                while separator in pending:
+                    frame, pending = pending.split(separator, 1)
+                    if not frame.strip():
+                        continue
+                    try:
+                        self._messages.put((json.loads(frame.decode("utf-8")), perf_counter_ns()))
+                    except Exception as error:
+                        rendered = frame.decode("utf-8", errors="replace").rstrip()
+                        self._messages.put(AssertionError(f"Invalid runtime JSON frame: {rendered!r}: {error}"))
+            if pending.strip():
+                rendered = pending.decode("utf-8", errors="replace").rstrip()
+                self._messages.put(AssertionError(f"Runtime stdout ended without a record separator: {rendered!r}"))
         finally:
             self._messages.put(_TRANSPORT_EOF)
 

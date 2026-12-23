@@ -35,7 +35,7 @@ const schema = Array.from({ length: 40 }, (_, position) => ({
 }));
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "wide-session",
   revision: 0,
   backend: "polars",

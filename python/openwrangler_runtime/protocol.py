@@ -11,9 +11,9 @@ from .custom_code_output import redact_diagnostic
 from .limits import MAX_FIND_QUERY_CHARACTERS, MAX_VIEW_VALUE_TEXT_CHARACTERS
 from .lookup import LookupContractError, validate_lookup_file
 from .operations import COLUMN_TYPES, FILTER_OPERATORS, OperationError, validate_step
-from .response_framing import MAX_RESPONSE_FRAME_BYTES, encode_response_frame
+from .response_framing import MAX_RESPONSE_FRAME_BYTES, RECORD_SEPARATOR, encode_response_frame
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 MAX_PAGE_LIMIT = 10_000
 MAX_COLUMN_LIMIT = 256
 MAX_REQUEST_FRAME_BYTES = 16 * 1024 * 1024
@@ -167,23 +167,23 @@ class RequestFrameError(ProtocolError):
 def decode_request_payload(
     value: Any,
     *,
-    lf_terminated: bool,
+    record_terminated: bool,
     maximum_bytes: int = MAX_REQUEST_FRAME_BYTES,
 ) -> Any | None:
     """Decode one bounded UTF-8 JSON payload before protocol validation."""
-    content_limit = maximum_bytes if lf_terminated else maximum_bytes - 1
+    content_limit = maximum_bytes if record_terminated else maximum_bytes - 1
     if isinstance(value, str):
         text = value
         encoded_length = _bounded_utf8_length(text, content_limit)
-        if not lf_terminated:
+        if not record_terminated:
             encoded_length += 1
     elif isinstance(value, (bytes, bytearray)):
         encoded = bytes(value)
         encoded_length = len(encoded)
-        if not lf_terminated:
+        if not record_terminated:
             encoded_length += 1
         if encoded_length > maximum_bytes:
-            raise RequestFrameError(f"request frame exceeds the {maximum_bytes}-byte limit including LF")
+            raise RequestFrameError(f"request frame exceeds the {maximum_bytes}-byte limit including RS")
         try:
             text = encoded.decode("utf-8")
         except UnicodeDecodeError as error:
@@ -191,9 +191,11 @@ def decode_request_payload(
     else:
         raise RequestFrameError("request frame must be UTF-8 text or bytes")
     if encoded_length > maximum_bytes:
-        raise RequestFrameError(f"request frame exceeds the {maximum_bytes}-byte limit including LF")
-    if lf_terminated and not text.endswith("\n"):
-        raise RequestFrameError("request frame ended before its LF terminator")
+        raise RequestFrameError(f"request frame exceeds the {maximum_bytes}-byte limit including RS")
+    if record_terminated:
+        if not text.endswith(RECORD_SEPARATOR):
+            raise RequestFrameError("request frame ended before its RS terminator")
+        text = text[:-1]
     if not text.strip():
         return None
     try:

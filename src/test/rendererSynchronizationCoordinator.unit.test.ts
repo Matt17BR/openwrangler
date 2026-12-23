@@ -9,7 +9,7 @@ import type { OpenWranglerResponse, SessionOpenedResponse } from "../shared/prot
 const snapshot: SessionOpenedResponse = {
   kind: "sessionOpened",
   metadata: {
-    protocolVersion: 4,
+    protocolVersion: 5,
     sessionId: "session",
     revision: 3,
     backend: "polars",

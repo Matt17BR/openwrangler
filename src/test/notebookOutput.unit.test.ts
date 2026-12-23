@@ -64,12 +64,12 @@ describe("notebook output", () => {
       const original = structuredClone(saved);
       const normalized = normalizeNotebookOutputPayload(saved);
 
-      expect(normalized?.metadata.protocolVersion).toBe(4);
+      expect(normalized?.metadata.protocolVersion).toBe(5);
       expect(normalizeNotebookOutputPayload(normalized)).toEqual(normalized);
       expect(saved).toEqual(original);
       expect(normalized?.page).toBe(page);
 
-      for (const protocolVersion of [undefined, 1, 5, "2"]) {
+      for (const protocolVersion of [undefined, 1, 6, "2"]) {
         expect(
           normalizeNotebookOutputPayload({ ...saved, metadata: { ...metadata, protocolVersion } })
         ).toBeUndefined();
@@ -99,7 +99,7 @@ describe("notebook output", () => {
       futureAdditiveField: "ignored"
     });
 
-    expect(normalized).toEqual({ mimeVersion: 2, metadata: { ...metadata, protocolVersion: 4 }, page, summaries: [] });
+    expect(normalized).toEqual({ mimeVersion: 2, metadata: { ...metadata, protocolVersion: 5 }, page, summaries: [] });
     expect(normalized).not.toHaveProperty("runtimeIdentity");
     expect(normalized).not.toHaveProperty("futureAdditiveField");
   });

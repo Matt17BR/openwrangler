@@ -10,7 +10,6 @@ import type {
 } from "../shared/protocol";
 import type { RFramePageContract } from "../extension/r/rFrameContract";
 import { sessionFromContract, type RBridgeSession } from "../extension/r/rKernelBridgeContract";
-import { R_KERNEL_TRANSPORT_VERSION } from "../extension/r/rKernelProtocol";
 import { RKernelReadQueries, type RKernelReadTransport } from "../extension/r/rKernelReadQueries";
 import { RKernelDiagnosticError } from "../extension/r/rKernelTransport";
 
@@ -305,8 +304,6 @@ describe("R kernel read queries", () => {
 
     transport.describeLookupFile.mockRejectedValueOnce(
       new RKernelDiagnosticError({
-        transportVersion: R_KERNEL_TRANSPORT_VERSION,
-        requestId: "describe",
         kind: "error",
         code: "runtime_error",
         message: "The lookup file has 3,000 columns; Look up columns reads files with at most 2,048.",

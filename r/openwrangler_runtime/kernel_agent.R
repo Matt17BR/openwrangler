@@ -1,5 +1,5 @@
 openwrangler_r_kernel_agent <- local({
-  transport_version <- 19L
+  protocol_version <- 5L
   # Sourced runtime closures carry no bytecode, and compiling them on first use
   # costs seconds in every new R process while vectorized work gains nothing.
   # Requests therefore run uncompiled; user code keeps the caller's JIT level.
@@ -7127,8 +7127,12 @@ openwrangler_r_kernel_agent <- local({
     encoded
   }
 
-  preflight_response <- function(response) {
-    encode_response(response)
+  wrap_wire_response <- function(request_id, response) {
+    list(protocolVersion = protocol_version, requestId = request_id, response = response)
+  }
+
+  preflight_response <- function(request_id, response) {
+    encode_response(wrap_wire_response(request_id, response))
     invisible(NULL)
   }
 
@@ -7207,10 +7211,8 @@ openwrangler_r_kernel_agent <- local({
     FALSE
   }
 
-  plan_response <- function(request_id, session_id, action, session, page, frame_contract) {
+  plan_response <- function(session_id, action, session, page, frame_contract) {
     list(
-      transportVersion = transport_version,
-      requestId = request_id,
       kind = "planUpdated",
       sessionId = session_id,
       action = action,
@@ -7282,12 +7284,22 @@ openwrangler_r_kernel_agent <- local({
 
     dispatch <- function(request, cleanup_receipt) {
       if (disposed) abort("runtime_error", "The R session agent is disposed")
-      request <- exact_record(request, c("transportVersion", "requestId", "kind", "payload"), "request")
-      if (!identical(request$transportVersion, transport_version)) {
-        abort("invalid_request", "request.transportVersion is unsupported")
+      envelope <- exact_record(request, c("protocolVersion", "requestId", "priority", "request"), "request")
+      if (!identical(envelope$protocolVersion, protocol_version)) {
+        abort("invalid_request", "request.protocolVersion is unsupported")
       }
-      request_id <- identifier(request$requestId, "request.requestId")
-      kind <- bounded_text(request$kind, "request.kind", 32L)
+      priority <- bounded_text(envelope$priority, "request.priority", 16L)
+      if (!priority %in% c("interactive", "background")) {
+        abort("invalid_request", "request.priority is unsupported")
+      }
+      request_id <- identifier(envelope$requestId, "request.requestId")
+      body <- envelope$request
+      if (!is.list(body) || is.object(body) || is.null(names(body))) {
+        abort("invalid_request", "request.request must be an object")
+      }
+      kind <- bounded_text(body$kind, "request.request.kind", 32L)
+      payload <- body
+      payload$kind <- NULL
 
       # A library-switch candidate shares this private source with the session it
       # replaces. Replay and inspection can execute Custom Code, so source-reaching
@@ -7301,7 +7313,7 @@ openwrangler_r_kernel_agent <- local({
 
       if (identical(kind, "openSession")) {
         payload <- exact_record(
-          request$payload,
+          payload,
           c("sessionId", "variableName", "page", "library"),
           "request.payload",
           optional_fields = c("cloneFromSessionId", "cloneFromRevision")
@@ -7390,21 +7402,19 @@ openwrangler_r_kernel_agent <- local({
           editing = FALSE
         )
         response <- list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "page",
           sessionId = session_id,
           exportFormats = I(export_lifecycle$formats()),
           library = library,
           page = result
         )
-        preflight_response(response)
+        preflight_response(request_id, response)
         assign(session_id, session, envir = sessions)
         return(response)
       }
 
       if (identical(kind, "listExcelSheets")) {
-        payload <- exact_record(request$payload, c("sessionId"), "request.payload")
+        payload <- exact_record(payload, c("sessionId"), "request.payload")
         session_id <- identifier(payload$sessionId, "request.payload.sessionId")
         if (!exists(session_id, envir = sessions, inherits = FALSE)) {
           abort("unknown_session", "The requested R session is no longer available", TRUE)
@@ -7414,12 +7424,12 @@ openwrangler_r_kernel_agent <- local({
         }
         sheets <- tryCatch(excel_sheet_names(file_source$path),
           error = function(error) abort("runtime_error", diagnostic_message(error, "Excel sheet discovery failed"), TRUE))
-        return(list(transportVersion = transport_version, requestId = request_id,
+        return(list(
           kind = "excelSheets", sessionId = session_id, sheets = I(sheets)))
       }
 
       if (identical(kind, "getPage")) {
-        payload <- exact_record(request$payload, c("sessionId", "page"), "request.payload")
+        payload <- exact_record(payload, c("sessionId", "page"), "request.payload")
         session_id <- identifier(payload$sessionId, "request.payload.sessionId")
         if (!exists(session_id, envir = sessions, inherits = FALSE)) {
           abort("unknown_session", "The requested R session is no longer available", TRUE)
@@ -7427,8 +7437,6 @@ openwrangler_r_kernel_agent <- local({
         page <- decode_page(payload$page, frame_contract$limits)
         session <- get(session_id, envir = sessions, inherits = FALSE)
         return(list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "page",
           sessionId = session_id,
           page = materialize(frame_contract, active_capture(session), page, filter_cache)
@@ -7441,7 +7449,7 @@ openwrangler_r_kernel_agent <- local({
         beginning <- kind %in% c("beginSummary", "beginDatasetStats")
         closing <- kind %in% c("closeSummary", "closeDatasetStats")
         id_field <- if (is_summary) "summaryId" else "statsId"
-        payload <- exact_record(request$payload,
+        payload <- exact_record(payload,
           c("sessionId", id_field, if (beginning) c(if (is_summary) "columns", "view") else if (!closing) "revision"),
           "request.payload")
         session_id <- identifier(payload$sessionId, "request.payload.sessionId")
@@ -7451,7 +7459,7 @@ openwrangler_r_kernel_agent <- local({
         if (!is.null(owner) && !identical(owner$sessionId, session_id)) {
           abort("invalid_request", "The pending R profile belongs to another session", TRUE)
         }
-        response <- list(transportVersion = transport_version, requestId = request_id,
+        response <- list(
           kind = if (is_summary) "summaryClosed" else "datasetStatsClosed", sessionId = session_id)
         response[[id_field]] <- id
         if (closing) {
@@ -7512,7 +7520,7 @@ openwrangler_r_kernel_agent <- local({
       }
 
       if (identical(kind, "getSummary")) {
-        payload <- exact_record(request$payload, c("sessionId", "columns", "view"), "request.payload")
+        payload <- exact_record(payload, c("sessionId", "columns", "view"), "request.payload")
         session_id <- identifier(payload$sessionId, "request.payload.sessionId")
         if (!exists(session_id, envir = sessions, inherits = FALSE)) {
           abort("unknown_session", "The requested R session is no longer available", TRUE)
@@ -7521,8 +7529,6 @@ openwrangler_r_kernel_agent <- local({
         view <- decode_view(payload$view, frame_contract$limits)
         session <- get(session_id, envir = sessions, inherits = FALSE)
         return(list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "summary",
           sessionId = session_id,
           summaries = frame_contract$materialize_summaries(active_capture(session), columns, view, filter_cache)
@@ -7530,7 +7536,7 @@ openwrangler_r_kernel_agent <- local({
       }
 
       if (identical(kind, "getDatasetStats")) {
-        payload <- exact_record(request$payload, c("sessionId", "view"), "request.payload")
+        payload <- exact_record(payload, c("sessionId", "view"), "request.payload")
         session_id <- identifier(payload$sessionId, "request.payload.sessionId")
         if (!exists(session_id, envir = sessions, inherits = FALSE)) {
           abort("unknown_session", "The requested R session is no longer available", TRUE)
@@ -7542,8 +7548,6 @@ openwrangler_r_kernel_agent <- local({
           frame_contract$limits
         )
         return(list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "datasetStats",
           sessionId = session_id,
           totalRows = result$totalRows,
@@ -7553,7 +7557,7 @@ openwrangler_r_kernel_agent <- local({
 
       if (identical(kind, "getColumnValues")) {
         payload <- exact_record(
-          request$payload,
+          payload,
           c("sessionId", "column", "view", "search", "limit"),
           "request.payload"
         )
@@ -7578,8 +7582,6 @@ openwrangler_r_kernel_agent <- local({
         result <- frame_contract$materialize_column_values(active_capture(session), column, view, search, limit,
           if (length(view$filters) == 0L) NULL else filter_cache)
         response <- list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "columnValues",
           sessionId = session_id,
           column = result$column,
@@ -7590,7 +7592,7 @@ openwrangler_r_kernel_agent <- local({
       }
 
       if (identical(kind, "describeLookupFile")) {
-        payload <- exact_record(request$payload, c("sessionId", "file"), "request.payload")
+        payload <- exact_record(payload, c("sessionId", "file"), "request.payload")
         session_id <- identifier(payload$sessionId, "request.payload.sessionId")
         if (!exists(session_id, envir = sessions, inherits = FALSE)) {
           abort("unknown_session", "The requested R session is no longer available", TRUE)
@@ -7609,8 +7611,6 @@ openwrangler_r_kernel_agent <- local({
           list(name = names[[index]], rawType = helpers$lookup_columns_raw_type(column), type = helpers$lookup_columns_type(column))
         })
         return(list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "lookupFileDescribed",
           sessionId = session_id,
           columns = columns,
@@ -7620,7 +7620,7 @@ openwrangler_r_kernel_agent <- local({
 
       if (identical(kind, "findCells")) {
         payload <- exact_record(
-          request$payload,
+          payload,
           c("sessionId", "view", "query", "matchCase", "wholeCell", "direction", "columns", "from", "includeFrom", "includePosition"),
           "request.payload"
         )
@@ -7679,8 +7679,6 @@ openwrangler_r_kernel_agent <- local({
           payload$includePosition
         )
         response <- list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "cellsFound",
           sessionId = session_id,
           matchCount = result$matchCount
@@ -7692,7 +7690,7 @@ openwrangler_r_kernel_agent <- local({
       if (kind %in% c("previewStep", "redoStep")) {
         is_redo <- identical(kind, "redoStep")
         payload <- exact_record(
-          request$payload,
+          payload,
           c("sessionId", "revision", if (is_redo) "expectedStepId" else "step", "page"),
           "request.payload",
           optional_fields = if (is_redo) character() else "replaceStepId"
@@ -7826,8 +7824,6 @@ openwrangler_r_kernel_agent <- local({
         effective_page$view <- effective_view
         draft_page <- materialize(frame_contract, candidate$draft, effective_page)
         response <- list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "stepPreview",
           sessionId = session_id,
           revision = candidate$revision,
@@ -7874,17 +7870,17 @@ openwrangler_r_kernel_agent <- local({
           response$kind <- "planUpdated"
           response$action <- "redo"
         }
-        preflight_response(response)
+        preflight_response(request_id, response)
         assign(session_id, candidate, envir = sessions)
         return(response)
       }
 
       if (kind %in% c("inspectStepInfo", "inspectStepPage")) {
         payload <- if (identical(kind, "inspectStepInfo")) {
-          exact_record(request$payload, c("sessionId", "revision", "stepId"), "request.payload")
+          exact_record(payload, c("sessionId", "revision", "stepId"), "request.payload")
         } else {
           exact_record(
-            request$payload,
+            payload,
             c("sessionId", "revision", "stepId", "side", "page"),
             "request.payload"
           )
@@ -7904,8 +7900,6 @@ openwrangler_r_kernel_agent <- local({
         step_index <- matches[[1L]]
         if (identical(kind, "inspectStepInfo")) {
           return(list(
-            transportVersion = transport_version,
-            requestId = request_id,
             kind = "stepInspectionInfo",
             sessionId = session_id,
             revision = session$revision,
@@ -7968,8 +7962,6 @@ openwrangler_r_kernel_agent <- local({
         )
         inspection_page$schema <- NULL
         response <- list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "stepInspectionPage",
           sessionId = session_id,
           revision = session$revision,
@@ -7979,7 +7971,7 @@ openwrangler_r_kernel_agent <- local({
           page = inspection_page
         )
         if (!identical(boundary, session$inspectionBoundary)) {
-          preflight_response(response)
+          preflight_response(request_id, response)
           session$inspectionBoundary <- boundary
           assign(session_id, session, envir = sessions)
         }
@@ -7987,7 +7979,7 @@ openwrangler_r_kernel_agent <- local({
       }
 
       if (identical(kind, "applyDraft")) {
-        payload <- exact_record(request$payload, c("sessionId", "revision", "page"), "request.payload")
+        payload <- exact_record(payload, c("sessionId", "revision", "page"), "request.payload")
         session_id <- identifier(payload$sessionId, "request.payload.sessionId")
         if (!exists(session_id, envir = sessions, inherits = FALSE)) {
           abort("unknown_session", "The requested R session is no longer available", TRUE)
@@ -8025,14 +8017,14 @@ openwrangler_r_kernel_agent <- local({
         candidate$replaceStepId <- NULL
         candidate$revision <- next_revision(session)
         candidate$inspectionBoundary <- NULL
-        response <- plan_response(request_id, session_id, "apply", candidate, page, frame_contract)
-        preflight_response(response)
+        response <- plan_response(session_id, "apply", candidate, page, frame_contract)
+        preflight_response(request_id, response)
         assign(session_id, candidate, envir = sessions)
         return(response)
       }
 
       if (identical(kind, "discardDraft")) {
-        payload <- exact_record(request$payload, c("sessionId", "revision", "page"), "request.payload")
+        payload <- exact_record(payload, c("sessionId", "revision", "page"), "request.payload")
         session_id <- identifier(payload$sessionId, "request.payload.sessionId")
         if (!exists(session_id, envir = sessions, inherits = FALSE)) {
           abort("unknown_session", "The requested R session is no longer available", TRUE)
@@ -8048,14 +8040,14 @@ openwrangler_r_kernel_agent <- local({
         candidate$replaceStepId <- NULL
         candidate$revision <- next_revision(session)
         candidate$inspectionBoundary <- NULL
-        response <- plan_response(request_id, session_id, "discard", candidate, page, frame_contract)
-        preflight_response(response)
+        response <- plan_response(session_id, "discard", candidate, page, frame_contract)
+        preflight_response(request_id, response)
         assign(session_id, candidate, envir = sessions)
         return(response)
       }
 
       if (identical(kind, "undoStep")) {
-        payload <- exact_record(request$payload, c("sessionId", "revision", "page"), "request.payload")
+        payload <- exact_record(payload, c("sessionId", "revision", "page"), "request.payload")
         session_id <- identifier(payload$sessionId, "request.payload.sessionId")
         if (!exists(session_id, envir = sessions, inherits = FALSE)) {
           abort("unknown_session", "The requested R session is no longer available", TRUE)
@@ -8086,15 +8078,15 @@ openwrangler_r_kernel_agent <- local({
         candidate$editing <- TRUE
         candidate$revision <- next_revision(session)
         candidate$inspectionBoundary <- NULL
-        response <- plan_response(request_id, session_id, "undo", candidate, page, frame_contract)
-        preflight_response(response)
+        response <- plan_response(session_id, "undo", candidate, page, frame_contract)
+        preflight_response(request_id, response)
         assign(session_id, candidate, envir = sessions)
         return(response)
       }
 
       if (identical(kind, "generateRunnableScript")) {
         payload <- exact_record(
-          request$payload,
+          payload,
           c("sessionId", "revision"),
           "request.payload"
         )
@@ -8118,8 +8110,6 @@ openwrangler_r_kernel_agent <- local({
           abort("invalid_request", "Add a cleaning step before exporting a runnable script", TRUE)
         }
         response <- list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "runnableScript",
           sessionId = session_id,
           revision = session$revision,
@@ -8134,13 +8124,13 @@ openwrangler_r_kernel_agent <- local({
             result_schema = if (is.null(session$committed)) NULL else session$committed$descriptor$schema
           )
         )
-        preflight_response(response)
+        preflight_response(request_id, response)
         return(response)
       }
 
       if (identical(kind, "exportData")) {
         payload <- exact_record(
-          request$payload,
+          payload,
           c("sessionId", "revision", "exportId", "options"),
           "request.payload"
         )
@@ -8166,8 +8156,6 @@ openwrangler_r_kernel_agent <- local({
           payload$options,
           function(exported) {
             response <- list(
-              transportVersion = transport_version,
-              requestId = request_id,
               kind = "dataExported",
               sessionId = session_id,
               revision = session$revision,
@@ -8177,7 +8165,7 @@ openwrangler_r_kernel_agent <- local({
               columns = exported$columns,
               bytes = exported$bytes
             )
-            preflight_response(response)
+            preflight_response(request_id, response)
             response
           }
         ))
@@ -8185,7 +8173,7 @@ openwrangler_r_kernel_agent <- local({
 
       if (identical(kind, "readDataExport")) {
         payload <- exact_record(
-          request$payload,
+          payload,
           c("sessionId", "revision", "exportId", "offset", "limit"),
           "request.payload"
         )
@@ -8204,8 +8192,6 @@ openwrangler_r_kernel_agent <- local({
           payload$limit
         )
         response <- list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "dataExportChunk",
           sessionId = session_id,
           revision = session$revision,
@@ -8214,13 +8200,13 @@ openwrangler_r_kernel_agent <- local({
           bytes = chunk$bytes,
           data = chunk$data
         )
-        preflight_response(response)
+        preflight_response(request_id, response)
         return(response)
       }
 
       if (identical(kind, "closeDataExport")) {
         payload <- exact_record(
-          request$payload,
+          payload,
           c("sessionId", "revision", "exportId"),
           "request.payload"
         )
@@ -8229,8 +8215,6 @@ openwrangler_r_kernel_agent <- local({
         export_id <- identifier(payload$exportId, "request.payload.exportId")
         export_lifecycle$close(session_id, revision, export_id)
         return(list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "dataExportClosed",
           sessionId = session_id,
           revision = revision,
@@ -8239,19 +8223,17 @@ openwrangler_r_kernel_agent <- local({
       }
 
       if (identical(kind, "closeSession")) {
-        payload <- exact_record(request$payload, c("sessionId"), "request.payload")
+        payload <- exact_record(payload, c("sessionId"), "request.payload")
         session_id <- identifier(payload$sessionId, "request.payload.sessionId")
         if (!exists(session_id, envir = sessions, inherits = FALSE)) {
           abort("unknown_session", "The requested R session is already closed", TRUE)
         }
         frame_contract$clear_file_filter_cache(filter_cache)
         response <- list(
-          transportVersion = transport_version,
-          requestId = request_id,
           kind = "closed",
           sessionId = session_id
         )
-        preflight_response(response)
+        preflight_response(request_id, response)
         export_lifecycle$close_session(session_id)
         close_session_reads(session_id)
         rm(list = session_id, envir = sessions)
@@ -8305,47 +8287,39 @@ openwrangler_r_kernel_agent <- local({
           }
           reject_json_nul_escape(payload)
           if (
-            is.list(request) && identical(request$kind, "previewStep") &&
-              is.list(request$payload) && is.list(request$payload$step) &&
-              identical(request$payload$step$kind, "byExample") &&
+            is.list(request) && is.list(request$request) && identical(request$request$kind, "previewStep") &&
+              is.list(request$request$step) && is.list(request$request$step$params) &&
+              identical(request$request$step$kind, "byExample") &&
               json_has_negative_zero_number(payload)
           ) {
             abort("invalid_request", "R by-example requests cannot contain negative zero")
           }
           response <- dispatch(request, cleanup_receipt)
-          result <- encode_response(response)
+          result <- encode_response(wrap_wire_response(request_id, response))
           encoded <- TRUE
           result
         },
         openwrangler_r_kernel_error = function(error) {
           message <- diagnostic_message(error, "The R runtime request failed")
-          encode_response(list(
-            transportVersion = transport_version,
-            requestId = request_id,
+          encode_response(wrap_wire_response(request_id, list(
             kind = "error",
             code = error$code,
             message = message,
             recoverable = isTRUE(error$recoverable)
-          ))
+          )))
         },
         openwrangler_r_frame_error = function(error) {
           diagnostic <- frame_diagnostic(error)
-          encode_response(c(list(
-            transportVersion = transport_version,
-            requestId = request_id,
-            kind = "error"
-          ), diagnostic))
+          encode_response(wrap_wire_response(request_id, c(list(kind = "error"), diagnostic)))
         },
         error = function(error) {
           message <- diagnostic_message(error, "The R runtime request failed")
-          encode_response(list(
-            transportVersion = transport_version,
-            requestId = request_id,
+          encode_response(wrap_wire_response(request_id, list(
             kind = "error",
             code = "runtime_error",
             message = message,
             recoverable = FALSE
-          ))
+          )))
         }
       )
     }
@@ -8355,5 +8329,5 @@ openwrangler_r_kernel_agent <- local({
     list(dispatch_json = dispatch_json, dispose = dispose)
   }
 
-  list(new_agent = new_agent, load_csv_source = load_csv_source, load_file_source = load_file_source, validate_file_source = validate_file_source, transport_version = transport_version)
+  list(new_agent = new_agent, load_csv_source = load_csv_source, load_file_source = load_file_source, validate_file_source = validate_file_source, protocol_version = protocol_version)
 })

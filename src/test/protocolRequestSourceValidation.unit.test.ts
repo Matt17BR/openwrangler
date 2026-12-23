@@ -6,7 +6,7 @@ import { metadata, requests, responses, validateTransportSchema } from "./protoc
 
 const representativeRequests = [...new Map(requests.map((request) => [request.kind, request] as const)).values()];
 
-describe("protocol-v4 request validation", () => {
+describe("protocol-v5 request validation", () => {
   it("keeps explicit DuckDB connection selection exact at the runtime boundaries", () => {
     const base = requests.find((request) => request.kind === "openSession")!;
     for (const kind of ["notebookVariable", "notebookOutput"]) {
@@ -22,7 +22,7 @@ describe("protocol-v4 request validation", () => {
         };
         expect(isOpenWranglerRequest(request)).toBe(true);
         expect(
-          validateTransportSchema({ protocolVersion: 4, requestId: "owner", priority: "interactive", request })
+          validateTransportSchema({ protocolVersion: 5, requestId: "owner", priority: "interactive", request })
         ).toBe(true);
       }
     }
@@ -44,7 +44,7 @@ describe("protocol-v4 request validation", () => {
       };
       expect(isOpenWranglerRequest(request)).toBe(false);
       expect(
-        validateTransportSchema({ protocolVersion: 4, requestId: "owner", priority: "interactive", request })
+        validateTransportSchema({ protocolVersion: 5, requestId: "owner", priority: "interactive", request })
       ).toBe(false);
     }
     for (const [kind, backend] of [
@@ -55,7 +55,7 @@ describe("protocol-v4 request validation", () => {
       const request = { ...base, backend, source: { kind, label: "frame", duckdbConnection: { kind: "default" } } };
       expect(isOpenWranglerRequest(request)).toBe(false);
       expect(
-        validateTransportSchema({ protocolVersion: 4, requestId: "owner", priority: "interactive", request })
+        validateTransportSchema({ protocolVersion: 5, requestId: "owner", priority: "interactive", request })
       ).toBe(false);
     }
   });
@@ -123,7 +123,7 @@ describe("protocol-v4 request validation", () => {
       const request = { ...redo, viewRequestId };
       expect(isOpenWranglerRequest(request)).toBe(valid);
       expect(
-        validateTransportSchema({ protocolVersion: 4, requestId: "wire-redo", priority: "interactive", request })
+        validateTransportSchema({ protocolVersion: 5, requestId: "wire-redo", priority: "interactive", request })
       ).toBe(valid);
     }
   });
@@ -134,7 +134,7 @@ describe("protocol-v4 request validation", () => {
       expect(isOpenWranglerRequest(request)).toBe(true);
       expect(
         isRuntimeRequestEnvelope({
-          protocolVersion: 4,
+          protocolVersion: 5,
           requestId: `request-${request.kind}`,
           priority: "interactive",
           request
@@ -190,7 +190,7 @@ describe("protocol-v4 request validation", () => {
     );
   });
 
-  it("keeps host runtime identity outside every protocol-v4 payload", () => {
+  it("keeps host runtime identity outside every protocol-v5 payload", () => {
     const runtimeIdentity = runtimeIdentityForDataBackend("polars");
     const openRequest = requests.find((request) => request.kind === "openSession");
     const openedResponse = responses.find((response) => response.kind === "sessionOpened");
@@ -206,7 +206,7 @@ describe("protocol-v4 request validation", () => {
     ).toBe(false);
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "request-private-runtime-identity",
         priority: "interactive",
         request: { ...openRequest, runtimeIdentity }
@@ -214,7 +214,7 @@ describe("protocol-v4 request validation", () => {
     ).toBe(false);
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "response-private-runtime-identity",
         response: { ...openedResponse, runtimeIdentity }
       })
@@ -256,7 +256,7 @@ describe("protocol-v4 request validation", () => {
       expect(isOpenWranglerRequest(candidate)).toBe(valid);
       expect(
         validateTransportSchema({
-          protocolVersion: 4,
+          protocolVersion: 5,
           requestId: "database",
           priority: "interactive",
           request: candidate
@@ -303,7 +303,7 @@ describe("protocol-v4 request validation", () => {
     const check = (candidate: unknown, valid: boolean) => {
       const response = { ...responses[1], metadata: candidate };
       expect(isOpenWranglerResponse(response)).toBe(valid);
-      expect(validateTransportSchema({ protocolVersion: 4, requestId: "database-opened", response })).toBe(valid);
+      expect(validateTransportSchema({ protocolVersion: 5, requestId: "database-opened", response })).toBe(valid);
     };
     check(databaseMetadata, true);
     for (const backend of ["pandas", "polars"]) check({ ...databaseMetadata, backend }, false);
@@ -417,7 +417,7 @@ describe("protocol-v4 request validation", () => {
     expect(isOpenWranglerRequest({ ...request, mode: "editing" })).toBe(true);
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "r-editing-open",
         priority: "interactive",
         request: { ...request, mode: "editing" }
@@ -432,26 +432,26 @@ describe("protocol-v4 request validation", () => {
     };
     const fileOpened = { ...opened, metadata: { ...rMetadata, source: fileSource } };
     expect(isOpenWranglerResponse(fileOpened)).toBe(true);
-    expect(validateTransportSchema({ protocolVersion: 4, requestId: "r-file-opened", response: fileOpened })).toBe(
+    expect(validateTransportSchema({ protocolVersion: 5, requestId: "r-file-opened", response: fileOpened })).toBe(
       true
     );
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "r-file",
         request: { ...request, source: fileSource },
         priority: "interactive"
       })
     ).toBe(true);
     expect(isOpenWranglerResponse(opened)).toBe(true);
-    expect(validateTransportSchema({ protocolVersion: 4, requestId: "r-open", response: opened })).toBe(true);
+    expect(validateTransportSchema({ protocolVersion: 5, requestId: "r-open", response: opened })).toBe(true);
     for (const rLibrary of rLibraries) {
       const selectedRequest = { ...request, rLibrary };
       const selectedResponse = { ...opened, metadata: { ...rMetadata, rLibrary } };
       expect(isOpenWranglerRequest(selectedRequest)).toBe(true);
       expect(
         validateTransportSchema({
-          protocolVersion: 4,
+          protocolVersion: 5,
           requestId: "r-selected-library",
           priority: "interactive",
           request: selectedRequest
@@ -460,7 +460,7 @@ describe("protocol-v4 request validation", () => {
       expect(isOpenWranglerResponse(selectedResponse)).toBe(true);
       expect(
         validateTransportSchema({
-          protocolVersion: 4,
+          protocolVersion: 5,
           requestId: "r-confirmed-library",
           response: selectedResponse
         })
@@ -472,7 +472,7 @@ describe("protocol-v4 request validation", () => {
       expect(isOpenWranglerRequest(invalidRequest)).toBe(false);
       expect(
         validateTransportSchema({
-          protocolVersion: 4,
+          protocolVersion: 5,
           requestId: "r-invalid-library",
           priority: "interactive",
           request: invalidRequest
@@ -481,7 +481,7 @@ describe("protocol-v4 request validation", () => {
       expect(isOpenWranglerResponse(invalidResponse)).toBe(false);
       expect(
         validateTransportSchema({
-          protocolVersion: 4,
+          protocolVersion: 5,
           requestId: "r-invalid-confirmation",
           response: invalidResponse
         })
@@ -492,7 +492,7 @@ describe("protocol-v4 request validation", () => {
     expect(isOpenWranglerResponse(missingLibraryResponse)).toBe(false);
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "r-missing-library",
         response: missingLibraryResponse
       })
@@ -503,7 +503,7 @@ describe("protocol-v4 request validation", () => {
       expect(isOpenWranglerRequest(nonRRequest)).toBe(false);
       expect(
         validateTransportSchema({
-          protocolVersion: 4,
+          protocolVersion: 5,
           requestId: "non-r-library",
           priority: "interactive",
           request: nonRRequest
@@ -514,7 +514,7 @@ describe("protocol-v4 request validation", () => {
     expect(isOpenWranglerResponse(nonRLibrary)).toBe(false);
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "non-r-library-confirmation",
         response: nonRLibrary
       })
@@ -523,24 +523,24 @@ describe("protocol-v4 request validation", () => {
       const invalidOpened = { ...opened, metadata: { ...rMetadata, source: invalidSource } };
       expect(isOpenWranglerResponse(invalidOpened)).toBe(false);
       expect(
-        validateTransportSchema({ protocolVersion: 4, requestId: `r-${invalidSource.kind}`, response: invalidOpened })
+        validateTransportSchema({ protocolVersion: 5, requestId: `r-${invalidSource.kind}`, response: invalidOpened })
       ).toBe(false);
     }
     const { rDataframeFlavor: _rDataframeFlavor, ...rMetadataWithoutFlavor } = rMetadata;
     const rWithoutFlavor = { ...opened, metadata: rMetadataWithoutFlavor };
     expect(isOpenWranglerResponse(rWithoutFlavor)).toBe(false);
-    expect(validateTransportSchema({ protocolVersion: 4, requestId: "r-no-flavor", response: rWithoutFlavor })).toBe(
+    expect(validateTransportSchema({ protocolVersion: 5, requestId: "r-no-flavor", response: rWithoutFlavor })).toBe(
       false
     );
     const editingOpened = { ...opened, metadata: { ...rMetadata, mode: "editing" as const } };
     expect(isOpenWranglerResponse(editingOpened)).toBe(true);
     expect(
-      validateTransportSchema({ protocolVersion: 4, requestId: "r-editing-opened", response: editingOpened })
+      validateTransportSchema({ protocolVersion: 5, requestId: "r-editing-opened", response: editingOpened })
     ).toBe(true);
     const nonRWithFlavor = { ...responses[1], metadata: { ...metadata, rDataframeFlavor: "r.tibble" as const } };
     expect(isOpenWranglerResponse(nonRWithFlavor)).toBe(false);
     expect(
-      validateTransportSchema({ protocolVersion: 4, requestId: "python-r-flavor", response: nonRWithFlavor })
+      validateTransportSchema({ protocolVersion: 5, requestId: "python-r-flavor", response: nonRWithFlavor })
     ).toBe(false);
     const insertableNotebookOpened = {
       ...opened,
@@ -552,7 +552,7 @@ describe("protocol-v4 request validation", () => {
     expect(isOpenWranglerResponse(insertableNotebookOpened)).toBe(true);
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "r-notebook-insertion",
         response: insertableNotebookOpened
       })
@@ -564,7 +564,7 @@ describe("protocol-v4 request validation", () => {
     expect(isOpenWranglerResponse(notebookWithDocumentInsertion)).toBe(false);
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "r-notebook-wrong-insertion",
         response: notebookWithDocumentInsertion
       })
@@ -597,7 +597,7 @@ describe("protocol-v4 request validation", () => {
     };
     const opened = { ...responses[1], metadata: rMetadata };
     const requestEnvelope = (candidate: unknown) => ({
-      protocolVersion: 4,
+      protocolVersion: 5,
       requestId: "r-document-open",
       priority: "interactive",
       request: candidate
@@ -606,7 +606,7 @@ describe("protocol-v4 request validation", () => {
     expect(isOpenWranglerRequest(request)).toBe(true);
     expect(validateTransportSchema(requestEnvelope(request))).toBe(true);
     expect(isOpenWranglerResponse(opened)).toBe(true);
-    expect(validateTransportSchema({ protocolVersion: 4, requestId: "r-document-opened", response: opened })).toBe(
+    expect(validateTransportSchema({ protocolVersion: 5, requestId: "r-document-opened", response: opened })).toBe(
       true
     );
 
@@ -627,7 +627,7 @@ describe("protocol-v4 request validation", () => {
     expect(isOpenWranglerResponse(documentInsertionDisabled)).toBe(true);
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "r-document-insertion-disabled",
         response: documentInsertionDisabled
       })
@@ -639,7 +639,7 @@ describe("protocol-v4 request validation", () => {
     expect(isOpenWranglerResponse(malformedDocumentInsertion)).toBe(false);
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "r-document-insertion-malformed",
         response: malformedDocumentInsertion
       })
@@ -651,7 +651,7 @@ describe("protocol-v4 request validation", () => {
     expect(isOpenWranglerResponse(documentWithNotebookInsertion)).toBe(false);
     expect(
       validateTransportSchema({
-        protocolVersion: 4,
+        protocolVersion: 5,
         requestId: "r-document-wrong-insertion",
         response: documentWithNotebookInsertion
       })
@@ -676,7 +676,7 @@ describe("protocol-v4 request validation", () => {
       expect(validateTransportSchema(requestEnvelope(invalidRequest))).toBe(false);
       expect(isOpenWranglerResponse(invalidOpened)).toBe(false);
       expect(
-        validateTransportSchema({ protocolVersion: 4, requestId: "invalid-r-document-opened", response: invalidOpened })
+        validateTransportSchema({ protocolVersion: 5, requestId: "invalid-r-document-opened", response: invalidOpened })
       ).toBe(false);
     }
 
@@ -690,7 +690,7 @@ describe("protocol-v4 request validation", () => {
     };
     expect(isOpenWranglerResponse(sparkOpened)).toBe(false);
     expect(
-      validateTransportSchema({ protocolVersion: 4, requestId: "spark-document-opened", response: sparkOpened })
+      validateTransportSchema({ protocolVersion: 5, requestId: "spark-document-opened", response: sparkOpened })
     ).toBe(false);
   });
 
@@ -720,12 +720,12 @@ describe("protocol-v4 request validation", () => {
         capabilities: { ...metadata.capabilities, notebookInsert: false, documentInsert: false }
       }
     };
-    const envelope = { protocolVersion: 4, requestId: "r-interactive-open", priority: "interactive", request };
+    const envelope = { protocolVersion: 5, requestId: "r-interactive-open", priority: "interactive", request };
 
     expect(isOpenWranglerRequest(request)).toBe(true);
     expect(validateTransportSchema(envelope)).toBe(true);
     expect(isOpenWranglerResponse(opened)).toBe(true);
-    expect(validateTransportSchema({ protocolVersion: 4, requestId: "r-interactive-opened", response: opened })).toBe(
+    expect(validateTransportSchema({ protocolVersion: 5, requestId: "r-interactive-opened", response: opened })).toBe(
       true
     );
 

@@ -31,7 +31,7 @@ const filterModel: FilterModel = {
 };
 
 const metadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "session",
   revision: 0,
   backend: "polars",

@@ -21,6 +21,7 @@ import pytest
 import openwrangler_runtime.protocol as runtime_protocol
 import openwrangler_runtime.server as server
 from openwrangler_runtime.engines import AmbiguousViewColumnError, EngineError
+from openwrangler_runtime.response_framing import RECORD_SEPARATOR
 from openwrangler_runtime.session import (
     PySparkConnectStateLostError,
     PySparkConnectUnavailableError,
@@ -63,8 +64,31 @@ class _ServerOutputPumps:
 
         def read_stdout() -> None:
             try:
-                for line in stdout:
-                    publish_stdout(line)
+                decoder = getincrementaldecoder(getattr(stdout, "encoding", None) or "utf-8")(errors="strict")
+                binary = getattr(stdout, "buffer", None)
+                pending = ""
+                while True:
+                    if binary is not None:
+                        chunk = binary.read1(65_536)
+                        if not chunk:
+                            pending += decoder.decode(b"", final=True)
+                            break
+                        pending += decoder.decode(chunk)
+                    else:
+                        chunk = stdout.read(1)
+                        if not chunk:
+                            break
+                        pending += chunk
+                    while True:
+                        separator = pending.find(RECORD_SEPARATOR)
+                        if separator == -1:
+                            break
+                        frame = pending[:separator]
+                        pending = pending[separator + 1 :]
+                        if frame:
+                            publish_stdout(frame)
+                if pending:
+                    publish_stdout(pending)
             except BaseException as error:  # pragma: no cover - defensive stream failure
                 self._stdout_error = error
                 publish_stdout(error)
@@ -74,7 +98,7 @@ class _ServerOutputPumps:
         def drain_stderr() -> None:
             try:
                 assert isinstance(stderr, TextIOWrapper)
-                decoder = getincrementaldecoder(stderr.encoding or "utf-8")(errors="replace")
+                decoder = getincrementaldecoder(getattr(stderr, "encoding", None) or "utf-8")(errors="replace")
                 while chunk := stderr.buffer.read1(4_096):
                     with self._stderr_lock:
                         self._stderr_tail = f"{self._stderr_tail}{decoder.decode(chunk)}"[-16_384:]
@@ -131,7 +155,7 @@ def _send_server_envelope(
     timeout: float,
 ) -> dict[str, Any]:
     assert process.stdin is not None
-    process.stdin.write(f"{json.dumps(envelope)}\n")
+    process.stdin.write(f"{json.dumps(envelope)}{RECORD_SEPARATOR}")
     process.stdin.flush()
     return output.read_response(timeout)
 
@@ -145,13 +169,13 @@ def _send_server_request(
     timeout: float,
 ) -> dict[str, Any]:
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": request_id,
         "priority": "interactive",
         "request": request,
     }
     response = _send_server_envelope(process, output, envelope, timeout=timeout)
-    assert response["protocolVersion"] == 4
+    assert response["protocolVersion"] == 5
     assert response["requestId"] == request_id
     return response["response"]
 
@@ -166,16 +190,16 @@ def _join_and_close_server_output(process: subprocess.Popen[str], output: _Serve
             process.stderr.close()
 
 
-def test_stdio_server_frames_protocol_v4_responses() -> None:
+def test_stdio_server_frames_protocol_v5_responses() -> None:
     requests = [
         {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": "initialize",
             "priority": "interactive",
             "request": {"kind": "initialize"},
         },
         {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": "missing-session",
             "priority": "interactive",
             "request": {
@@ -197,7 +221,7 @@ def test_stdio_server_frames_protocol_v4_responses() -> None:
             "request": {"kind": "initialize"},
         },
         {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": "missing-close",
             "priority": "interactive",
             "request": {
@@ -235,7 +259,7 @@ def test_stdio_server_frames_protocol_v4_responses() -> None:
 
     assert return_code == 0, output.stderr_tail()
 
-    assert responses["initialize"]["protocolVersion"] == 4
+    assert responses["initialize"]["protocolVersion"] == 5
     assert responses["initialize"]["response"]["kind"] == "initialized"
     assert responses["invalid"]["response"]["code"] == "invalid_request"
     assert responses["missing-session"]["response"] == {
@@ -270,7 +294,7 @@ def test_stdio_confirmed_view_reaches_native_mutation_before_preview(tmp_path: P
     output = _ServerOutputPumps(process)
 
     def send(request, request_id, confirmed=None):
-        envelope = {"protocolVersion": 4, "requestId": request_id, "priority": "interactive", "request": request}
+        envelope = {"protocolVersion": 5, "requestId": request_id, "priority": "interactive", "request": request}
         if confirmed is not None:
             envelope["confirmedView"] = confirmed
         response = _send_server_envelope(process, output, envelope, timeout=30.0)["response"]
@@ -541,7 +565,7 @@ def test_stdio_request_session_options_refuse_and_keep_the_same_process_usable(t
         }
         for field in ("priority", "backend", "mode", "cloneFrom"):
             envelope: dict[str, Any] = {
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "requestId": f"invalid-option-{field}",
                 "priority": "interactive",
                 "request": dict(open_request),
@@ -603,7 +627,7 @@ def test_stdio_custom_output_cannot_impersonate_protocol_under_concurrent_native
 
     def envelope(request_id: str, request: dict[str, Any]) -> dict[str, Any]:
         return {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": request_id,
             "priority": "interactive",
             "request": request,
@@ -612,7 +636,7 @@ def test_stdio_custom_output_cannot_impersonate_protocol_under_concurrent_native
     def send_concurrent(requests: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         assert process.stdin is not None
         for request in requests:
-            process.stdin.write(f"{json.dumps(request)}\n")
+            process.stdin.write(f"{json.dumps(request)}{RECORD_SEPARATOR}")
         process.stdin.flush()
         responses = [output.read_response(timeout=60.0) for _request in requests]
         assert {response["requestId"] for response in responses} == {request["requestId"] for request in requests}
@@ -649,7 +673,7 @@ def test_stdio_custom_output_cannot_impersonate_protocol_under_concurrent_native
         for backend in required_modules:
             code = (
                 "import sys, time\n"
-                'print(\'{"protocolVersion":4,"requestId":"forged",'
+                'print(\'{"protocolVersion":5,"requestId":"forged",'
                 '"response":{"kind":"initialized"}}\')\n'
                 "sys.stdout.write('oversized-no-newline-' + ('x' * 1000000))\n"
                 "sys.stdout.buffer.write(b'buffered-no-newline')\n"
@@ -997,7 +1021,7 @@ def test_stdio_server_prepares_backend_on_reader_thread_before_dispatch(monkeypa
 
     manager = TrackingManager()
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "main-thread-prepare",
         "priority": "interactive",
         "request": {
@@ -1011,7 +1035,7 @@ def test_stdio_server_prepares_backend_on_reader_thread_before_dispatch(monkeypa
     }
 
     def input_lines():
-        yield f"{json.dumps(envelope)}\n"
+        yield f"{json.dumps(envelope)}{RECORD_SEPARATOR}"
         assert dispatched.wait(5)
 
     output = StringIO()
@@ -1021,7 +1045,7 @@ def test_stdio_server_prepares_backend_on_reader_thread_before_dispatch(monkeypa
 
     server.main()
 
-    response = json.loads(output.getvalue())
+    response = json.loads(output.getvalue().removesuffix(RECORD_SEPARATOR))
     assert response["requestId"] == "main-thread-prepare"
     assert response["response"]["kind"] == "sessionOpened"
     assert manager.prepare_thread is reader_thread
@@ -1038,7 +1062,7 @@ def test_stdio_server_reports_backend_preparation_failure(monkeypatch) -> None:
             return None
 
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "prepare-failed",
         "priority": "interactive",
         "request": {
@@ -1052,12 +1076,12 @@ def test_stdio_server_reports_backend_preparation_failure(monkeypatch) -> None:
     }
     output = StringIO()
     monkeypatch.setattr(server, "SessionManager", FailingManager)
-    monkeypatch.setattr(server.sys, "stdin", StringIO(f"{json.dumps(envelope)}\n"))
+    monkeypatch.setattr(server.sys, "stdin", StringIO(f"{json.dumps(envelope)}{RECORD_SEPARATOR}"))
     monkeypatch.setattr(server.sys, "stdout", output)
 
     server.main()
 
-    response = json.loads(output.getvalue())
+    response = json.loads(output.getvalue().removesuffix(RECORD_SEPARATOR))
     assert response["requestId"] == "prepare-failed"
     assert response["response"]["kind"] == "error"
     assert response["response"]["code"] == "engine_error"
@@ -1099,12 +1123,12 @@ def test_stdio_server_reports_ambiguous_view_columns_without_retaining_failed_wo
     class SignallingOutput(StringIO):
         def write(self, value: str) -> int:
             result = super().write(value)
-            if value.endswith("\n"):
+            if value.endswith(RECORD_SEPARATOR):
                 response_written.set()
             return result
 
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "ambiguous-page",
         "priority": "interactive",
         "request": {
@@ -1121,7 +1145,7 @@ def test_stdio_server_reports_ambiguous_view_columns_without_retaining_failed_wo
     }
 
     def input_lines():
-        yield f"{json.dumps(envelope)}\n"
+        yield f"{json.dumps(envelope)}{RECORD_SEPARATOR}"
         assert response_written.wait(5)
         assert pending_removed.wait(5)
         # The same single worker runs this only after its completion callback
@@ -1145,9 +1169,9 @@ def test_stdio_server_reports_ambiguous_view_columns_without_retaining_failed_wo
             executor.shutdown(wait=True, cancel_futures=True)
     assert close_calls == 1
 
-    response = json.loads(output.getvalue())
+    response = json.loads(output.getvalue().removesuffix(RECORD_SEPARATOR))
     assert response == {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "ambiguous-page",
         "response": {
             "kind": "error",
@@ -1269,19 +1293,19 @@ def test_stdio_server_preserves_correlated_live_session_errors(
     class SignallingOutput(StringIO):
         def write(self, value: str) -> int:
             result = super().write(value)
-            if value.endswith("\n"):
+            if value.endswith(RECORD_SEPARATOR):
                 response_written.set()
             return result
 
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "correlated-live-session-error",
         "priority": "interactive",
         "request": request_payload,
     }
 
     def input_lines():
-        yield f"{json.dumps(envelope)}\n"
+        yield f"{json.dumps(envelope)}{RECORD_SEPARATOR}"
         assert response_written.wait(5)
 
     output = SignallingOutput()
@@ -1291,8 +1315,8 @@ def test_stdio_server_preserves_correlated_live_session_errors(
 
     server.main()
 
-    assert json.loads(output.getvalue()) == {
-        "protocolVersion": 4,
+    assert json.loads(output.getvalue().removesuffix(RECORD_SEPARATOR)) == {
+        "protocolVersion": 5,
         "requestId": "correlated-live-session-error",
         "response": expected_response,
     }
@@ -1476,7 +1500,7 @@ def test_cancel_request_rejects_malformed_targets_before_standalone_pending_look
     malformed_targets: list[object] = [[], {}, 7, "", "a" * 257, ("\u00e9" * 128) + "a", "\ud800"]
     requests = [
         {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": f"cancel-malformed-{index}",
             "priority": "interactive",
             "request": {"kind": "cancelRequest", "targetRequestId": target},
@@ -1489,12 +1513,12 @@ def test_cancel_request_rejects_malformed_targets_before_standalone_pending_look
 
     output = StringIO()
     monkeypatch.setattr(server, "_cancel_pending_future", reject_pending_lookup)
-    monkeypatch.setattr(server.sys, "stdin", (f"{json.dumps(request)}\n" for request in requests))
+    monkeypatch.setattr(server.sys, "stdin", (f"{json.dumps(request)}{RECORD_SEPARATOR}" for request in requests))
     monkeypatch.setattr(server.sys, "stdout", output)
 
     assert server.main() == 0
 
-    responses = list(map(json.loads, output.getvalue().splitlines()))
+    responses = [json.loads(item) for item in output.getvalue().split(RECORD_SEPARATOR) if item]
     assert [response["requestId"] for response in responses] == [request["requestId"] for request in requests]
     assert all(
         response["response"]
@@ -1525,7 +1549,7 @@ def test_cancel_request_does_not_suppress_an_already_running_result(monkeypatch)
 
     manager = RunningManager()
     profile = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "running-profile",
         "priority": "background",
         "request": {
@@ -1538,16 +1562,16 @@ def test_cancel_request_does_not_suppress_an_already_running_result(monkeypatch)
         },
     }
     cancellation = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "cancel-running-profile",
         "priority": "interactive",
         "request": {"kind": "cancelRequest", "targetRequestId": "running-profile"},
     }
 
     def input_after_work_starts():
-        yield f"{json.dumps(profile)}\n"
+        yield f"{json.dumps(profile)}{RECORD_SEPARATOR}"
         assert manager.started.wait(1)
-        yield f"{json.dumps(cancellation)}\n"
+        yield f"{json.dumps(cancellation)}{RECORD_SEPARATOR}"
         manager.release.set()
 
     output = StringIO()
@@ -1557,7 +1581,10 @@ def test_cancel_request_does_not_suppress_an_already_running_result(monkeypatch)
 
     server.main()
 
-    responses = {item["requestId"]: item["response"] for item in map(json.loads, output.getvalue().splitlines())}
+    responses = {
+        item["requestId"]: item["response"]
+        for item in (json.loads(frame) for frame in output.getvalue().split(RECORD_SEPARATOR) if frame)
+    }
     assert responses["cancel-running-profile"]["kind"] == "error"
     assert responses["cancel-running-profile"]["code"] == "cancellation_unavailable"
     assert responses["running-profile"] == {
@@ -1590,7 +1617,7 @@ def test_interactive_executor_is_not_starved_by_background_profiles(monkeypatch)
     manager = BlockingManager()
     requests = [
         {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": f"profile-{index}",
             "priority": "background",
             "request": {
@@ -1606,14 +1633,16 @@ def test_interactive_executor_is_not_starved_by_background_profiles(monkeypatch)
     ]
     requests.append(
         {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": "interactive",
             "priority": "interactive",
             "request": {"kind": "initialize"},
         }
     )
     monkeypatch.setattr(server, "SessionManager", lambda: manager)
-    monkeypatch.setattr(server.sys, "stdin", StringIO("".join(f"{json.dumps(item)}\n" for item in requests)))
+    monkeypatch.setattr(
+        server.sys, "stdin", StringIO("".join(f"{json.dumps(item)}{RECORD_SEPARATOR}" for item in requests))
+    )
     monkeypatch.setattr(server.sys, "stdout", StringIO())
 
     runner = threading.Thread(target=server.main, daemon=True)
@@ -1652,7 +1681,7 @@ def test_eof_starts_cleanup_before_active_profiles_finish_and_cancels_queued_pro
     manager = BlockingManager()
     requests = [
         {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": f"profile-{index}",
             "priority": "background",
             "request": {
@@ -1668,7 +1697,7 @@ def test_eof_starts_cleanup_before_active_profiles_finish_and_cancels_queued_pro
     ]
 
     def input_until_workers_are_busy():
-        yield from (f"{json.dumps(item)}\n" for item in requests)
+        yield from (f"{json.dumps(item)}{RECORD_SEPARATOR}" for item in requests)
         manager.two_started.wait(2)
 
     existing_threads = {thread.ident for thread in threading.enumerate()}
@@ -1719,7 +1748,7 @@ def test_eof_wait_for_blocked_cleanup_is_bounded(monkeypatch, block_cleanup: boo
 
     manager = StuckManager()
     request = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "active-profile",
         "priority": "background",
         "request": {
@@ -1736,7 +1765,7 @@ def test_eof_wait_for_blocked_cleanup_is_bounded(monkeypatch, block_cleanup: boo
 
     def input_after_work_starts():
         nonlocal eof_at
-        yield f"{json.dumps(request)}\n"
+        yield f"{json.dumps(request)}{RECORD_SEPARATOR}"
         manager.work_started.wait(2)
         eof_at = monotonic()
 
@@ -1785,7 +1814,7 @@ def test_stdio_server_parses_an_accepted_frame_exactly_once(monkeypatch: pytest.
 
     manager = InitializingManager()
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "parse-once",
         "priority": "interactive",
         "request": {"kind": "initialize"},
@@ -1801,22 +1830,22 @@ def test_stdio_server_parses_an_accepted_frame_exactly_once(monkeypatch: pytest.
     output = StringIO()
     monkeypatch.setattr(server, "SessionManager", lambda: manager)
     monkeypatch.setattr(runtime_protocol.json, "loads", counting_loads)
-    monkeypatch.setattr(server.sys, "stdin", StringIO(f"{json.dumps(envelope)}\n"))
+    monkeypatch.setattr(server.sys, "stdin", StringIO(f"{json.dumps(envelope)}{RECORD_SEPARATOR}"))
     monkeypatch.setattr(server.sys, "stdout", output)
 
     assert server.main() == 0
 
     assert parse_count == 1
     assert manager.initialized == 1
-    assert original_loads(output.getvalue())["response"] == {"kind": "initialized"}
+    assert original_loads(output.getvalue().removesuffix(RECORD_SEPARATOR))["response"] == {"kind": "initialized"}
 
 
 @pytest.mark.parametrize(
     ("frame", "maximum_bytes", "diagnostic"),
     [
-        (b"x" * 64 + b"\n", 64, "exceeds the 64-byte limit"),
-        (b'{"requestId":"private-unterminated-marker"}', 128, "ended before its LF terminator"),
-        (b'{"requestId":"private-malformed-marker",BROKEN}\n', 128, "not valid JSON"),
+        (b"x" * 64 + b"\x1e", 64, "exceeds the 64-byte limit"),
+        (b'{"requestId":"private-unterminated-marker"}', 128, "ended before its RS terminator"),
+        (b'{"requestId":"private-malformed-marker",BROKEN}\x1e', 128, "not valid JSON"),
     ],
     ids=("oversized", "unterminated", "malformed-json"),
 )
@@ -1872,12 +1901,12 @@ def test_request_frame_limit_counts_multibyte_utf8_and_the_lf_terminator(
             return None
 
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "utf8-éééé",
         "priority": "interactive",
         "request": {"kind": "initialize"},
     }
-    frame = f"{json.dumps(envelope, ensure_ascii=False, separators=(',', ':'))}\n".encode()
+    frame = f"{json.dumps(envelope, ensure_ascii=False, separators=(',', ':'))}{RECORD_SEPARATOR}".encode()
     assert len(frame.decode("utf-8")) < len(frame)
 
     accepted_manager = InitializingManager()
@@ -1888,7 +1917,7 @@ def test_request_frame_limit_counts_multibyte_utf8_and_the_lf_terminator(
     monkeypatch.setattr(server.sys, "stdout", accepted_output)
     assert server.main() == 0
     assert accepted_manager.initialized == 1
-    assert json.loads(accepted_output.getvalue())["requestId"] == envelope["requestId"]
+    assert json.loads(accepted_output.getvalue().removesuffix(RECORD_SEPARATOR))["requestId"] == envelope["requestId"]
 
     rejected_manager = InitializingManager()
     rejected_output = StringIO()
@@ -1928,7 +1957,7 @@ def test_duplicate_live_request_id_is_terminal_and_does_not_repeat_engine_prepar
 
     manager = BlockingManager()
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "duplicate-live",
         "priority": "interactive",
         "request": {
@@ -1942,9 +1971,9 @@ def test_duplicate_live_request_id_is_terminal_and_does_not_repeat_engine_prepar
     }
 
     def duplicate_after_open_starts():
-        yield f"{json.dumps(envelope)}\n"
+        yield f"{json.dumps(envelope)}{RECORD_SEPARATOR}"
         assert manager.started.wait(1)
-        yield f"{json.dumps(envelope)}\n"
+        yield f"{json.dumps(envelope)}{RECORD_SEPARATOR}"
 
     output = StringIO()
     errors = StringIO()
@@ -1986,7 +2015,7 @@ def test_terminal_frame_failure_shuts_down_running_mutation_without_synthesizing
 
     manager = BlockingManager()
     mutation = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "running-mutation",
         "priority": "interactive",
         "request": {
@@ -1999,13 +2028,13 @@ def test_terminal_frame_failure_shuts_down_running_mutation_without_synthesizing
             "columnLimit": 16,
         },
     }
-    mutation_frame = f"{json.dumps(mutation)}\n"
+    mutation_frame = f"{json.dumps(mutation)}{RECORD_SEPARATOR}"
     maximum_bytes = len(mutation_frame.encode()) + 8
 
     def oversized_after_mutation_starts():
         yield mutation_frame
         assert manager.started.wait(1)
-        yield ("x" * maximum_bytes) + "\n"
+        yield ("x" * maximum_bytes) + RECORD_SEPARATOR
 
     output = StringIO()
     monkeypatch.setattr(server, "MAX_REQUEST_FRAME_BYTES", maximum_bytes)
@@ -2041,13 +2070,13 @@ def test_interactive_admission_cap_rejects_before_backend_preparation(monkeypatc
 
     manager = BlockingManager()
     initialize = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "occupies-capacity",
         "priority": "interactive",
         "request": {"kind": "initialize"},
     }
     rejected_open = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "rejected-open",
         "priority": "interactive",
         "request": {
@@ -2061,9 +2090,9 @@ def test_interactive_admission_cap_rejects_before_backend_preparation(monkeypatc
     }
 
     def input_at_capacity():
-        yield f"{json.dumps(initialize)}\n"
+        yield f"{json.dumps(initialize)}{RECORD_SEPARATOR}"
         assert manager.initialized.wait(1)
-        yield f"{json.dumps(rejected_open)}\n"
+        yield f"{json.dumps(rejected_open)}{RECORD_SEPARATOR}"
 
     output = StringIO()
     monkeypatch.setattr(server, "MAX_INTERACTIVE_LIVE_REQUESTS", 1)
@@ -2073,7 +2102,10 @@ def test_interactive_admission_cap_rejects_before_backend_preparation(monkeypatc
 
     assert server.main() == 0
 
-    responses = {item["requestId"]: item["response"] for item in map(json.loads, output.getvalue().splitlines())}
+    responses = {
+        item["requestId"]: item["response"]
+        for item in (json.loads(frame) for frame in output.getvalue().split(RECORD_SEPARATOR) if frame)
+    }
     assert responses["rejected-open"] == {
         "kind": "error",
         "code": "server_busy",
@@ -2115,7 +2147,7 @@ def test_queued_cancellation_remains_correlated_and_frees_bounded_admission(
 
     def profile(request_id: str) -> dict[str, Any]:
         return {
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "requestId": request_id,
             "priority": "background",
             "request": {
@@ -2129,19 +2161,19 @@ def test_queued_cancellation_remains_correlated_and_frees_bounded_admission(
         }
 
     cancellation = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "cancel-profile-2",
         "priority": "interactive",
         "request": {"kind": "cancelRequest", "targetRequestId": "profile-2"},
     }
 
     def input_with_queued_cancellation():
-        yield f"{json.dumps(profile('profile-0'))}\n"
-        yield f"{json.dumps(profile('profile-1'))}\n"
+        yield f"{json.dumps(profile('profile-0'))}{RECORD_SEPARATOR}"
+        yield f"{json.dumps(profile('profile-1'))}{RECORD_SEPARATOR}"
         assert manager.two_started.wait(1)
-        yield f"{json.dumps(profile('profile-2'))}\n"
-        yield f"{json.dumps(cancellation)}\n"
-        yield f"{json.dumps(profile('profile-3'))}\n"
+        yield f"{json.dumps(profile('profile-2'))}{RECORD_SEPARATOR}"
+        yield f"{json.dumps(cancellation)}{RECORD_SEPARATOR}"
+        yield f"{json.dumps(profile('profile-3'))}{RECORD_SEPARATOR}"
         manager.release.set()
         assert manager.three_started.wait(1)
 
@@ -2153,7 +2185,10 @@ def test_queued_cancellation_remains_correlated_and_frees_bounded_admission(
 
     assert server.main() == 0
 
-    responses = {item["requestId"]: item["response"] for item in map(json.loads, output.getvalue().splitlines())}
+    responses = {
+        item["requestId"]: item["response"]
+        for item in (json.loads(frame) for frame in output.getvalue().split(RECORD_SEPARATOR) if frame)
+    }
     assert responses["profile-2"] == {
         "kind": "cancelled",
         "targetRequestId": "profile-2",
@@ -2175,7 +2210,7 @@ def test_server_bounds_user_controlled_engine_diagnostics(monkeypatch: pytest.Mo
             return None
 
     envelope = {
-        "protocolVersion": 4,
+        "protocolVersion": 5,
         "requestId": "bounded-engine-error",
         "priority": "interactive",
         "request": {
@@ -2189,12 +2224,12 @@ def test_server_bounds_user_controlled_engine_diagnostics(monkeypatch: pytest.Mo
     }
     output = StringIO()
     monkeypatch.setattr(server, "SessionManager", FailingManager)
-    monkeypatch.setattr(server.sys, "stdin", StringIO(f"{json.dumps(envelope)}\n"))
+    monkeypatch.setattr(server.sys, "stdin", StringIO(f"{json.dumps(envelope)}{RECORD_SEPARATOR}"))
     monkeypatch.setattr(server.sys, "stdout", output)
 
     assert server.main() == 0
 
-    response = json.loads(output.getvalue())["response"]
+    response = json.loads(output.getvalue().removesuffix(RECORD_SEPARATOR))["response"]
     assert response["code"] == "engine_error"
     assert response["message"].startswith(marker)
     assert response["message"].endswith("...[truncated]")
@@ -2392,7 +2427,7 @@ def test_native_panic_error_boundary_does_not_import_optional_polars() -> None:
             "    return original_import(name, *args, **kwargs)",
             "builtins.__import__ = guarded_import",
             "from openwrangler_runtime import kernel_agent, server",
-            "payload = {'protocolVersion': 4, 'requestId': 'cold', 'priority': 'interactive',",
+            "payload = {'protocolVersion': 5, 'requestId': 'cold', 'priority': 'interactive',",
             "           'request': {'kind': 'closeSession', 'sessionId': 'missing', 'revision': 0}}",
             "response = json.loads(kernel_agent.dispatch_json(json.dumps(payload)))",
             "assert response['requestId'] == 'cold'",

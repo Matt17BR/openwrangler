@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { rStringExpression } from "./rCode";
-import { R_KERNEL_TRANSPORT_VERSION } from "./rKernelProtocol";
+import { PROTOCOL_VERSION } from "../../shared/protocol";
 import { buildRDependencyPreflightCode, R_DEPENDENCY_FAILURE_CLASS } from "./rDependencyRequirements";
 import { readRRuntimeFiles } from "./rKernelRuntimeBundle";
 
@@ -135,15 +135,17 @@ function requestArtifactId(requestPath: string, responsePath: string): string {
 
 function wrapWithCorrelatedFailure(operation: string, requestId: string, responsePath: string): string {
   const payload = JSON.stringify({
-    transportVersion: R_KERNEL_TRANSPORT_VERSION,
+    protocolVersion: PROTOCOL_VERSION,
     requestId,
-    kind: "error",
-    code: "runtime_error",
-    message: "The interactive R dispatcher is unavailable. Restart R and reopen the dataframe.",
-    recoverable: false
+    response: {
+      kind: "error",
+      code: "runtime_error",
+      message: "The interactive R dispatcher is unavailable. Restart R and reopen the dataframe.",
+      recoverable: false
+    }
   });
-  const dependencyPayloadPrefix = `{"transportVersion":${R_KERNEL_TRANSPORT_VERSION},"requestId":${JSON.stringify(requestId)},"kind":"error","code":"runtime_error","message":`;
-  const dependencyPayloadSuffix = ',"recoverable":false}';
+  const dependencyPayloadPrefix = `{"protocolVersion":${PROTOCOL_VERSION},"requestId":${JSON.stringify(requestId)},"response":{"kind":"error","code":"runtime_error","message":`;
+  const dependencyPayloadSuffix = ',"recoverable":false}}';
   return [
     "base::local({",
     '.__ow_last_value <- base::get(".Last.value", envir = base::baseenv(), inherits = FALSE);',

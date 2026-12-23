@@ -112,7 +112,7 @@ def dispatch_json(payload: str) -> str:
         try:
             decoded = decode_request_payload(
                 payload,
-                lf_terminated=False,
+                record_terminated=False,
                 maximum_bytes=MAX_REQUEST_FRAME_BYTES,
             )
             candidate_request_id = request_id_for_payload(decoded)

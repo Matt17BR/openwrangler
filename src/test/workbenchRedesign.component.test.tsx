@@ -10,7 +10,7 @@ import { NumericHistogram } from "../webviews/visualizations/NumericHistogram";
 afterEach(cleanup);
 
 const baseMetadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "s-redesign",
   revision: 1,
   backend: "polars",

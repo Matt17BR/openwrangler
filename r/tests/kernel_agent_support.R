@@ -217,16 +217,29 @@ page_window <- function(
 
 empty_view <- function() list(filters = I(list()), sorts = I(list()))
 
-dispatch_with <- function(target_agent, kind, payload, id = request_id) {
+dispatch_envelope <- function(target_agent, kind, payload, id = request_id) {
   if (identical(kind, "openSession") && !"library" %in% names(payload)) payload$library <- "base"
   encoded <- jsonlite::toJSON(
-    list(transportVersion = 19L, requestId = id, kind = kind, payload = payload),
+    list(
+      protocolVersion = openwrangler_r_kernel_agent$protocol_version,
+      requestId = id,
+      priority = "interactive",
+      request = c(list(kind = kind), payload)
+    ),
     auto_unbox = TRUE,
     digits = 17L,
     null = "null",
     na = "null"
   )
-  jsonlite::fromJSON(target_agent$dispatch_json(as.character(encoded)), simplifyVector = FALSE)
+  envelope <- jsonlite::fromJSON(target_agent$dispatch_json(as.character(encoded)), simplifyVector = FALSE)
+  assert_identical(envelope$protocolVersion, openwrangler_r_kernel_agent$protocol_version,
+    "R kernel response changed its protocol version")
+  assert_identical(envelope$requestId, id, "R kernel response changed request correlation")
+  envelope
+}
+
+dispatch_with <- function(target_agent, kind, payload, id = request_id) {
+  dispatch_envelope(target_agent, kind, payload, id)$response
 }
 
 dispatch <- function(kind, payload, id = request_id) {

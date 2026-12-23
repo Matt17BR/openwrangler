@@ -222,7 +222,6 @@ local({
     sessionId = csv_session, revision = 0L, exportId = csv_export, options = csv_export_options
   ), id = failure_request)
   assert_identical(failed$kind, "error", "CSV export accepted duration NaN outside the requested page")
-  assert_identical(failed$requestId, failure_request, "duration CSV refusal lost request correlation")
   assert_identical(failed$code, "runtime_error", "duration CSV refusal changed the runtime error boundary")
   assert_identical(failed$recoverable, TRUE, "duration CSV refusal was not recoverable")
   assert_identical(grepl("duration NaN", failed$message, fixed = TRUE), TRUE, "CSV export hid its duration NaN diagnostic")
@@ -263,7 +262,6 @@ local({
     exported <- dispatch("exportData", list(sessionId = csv_session, revision = 0L, exportId = csv_export, options = options))
     if (case$refused) {
       assert_identical(exported$kind, "error", "a numeric or logical custom delimiter published malformed CSV")
-      assert_identical(exported$requestId, request_id, "CSV delimiter refusal lost request correlation")
       assert_identical(exported$code, "runtime_error", "CSV delimiter refusal changed the runtime error boundary")
       assert_identical(exported$recoverable, TRUE, "CSV delimiter refusal was not recoverable")
       unreadable <- dispatch("readDataExport", list(sessionId = csv_session, revision = 0L, exportId = csv_export, offset = 0L, limit = 1L))
@@ -377,7 +375,6 @@ local({
     id = failure_request
   )
   assert_identical(failed$kind, "error", "Parquet export accepted a lossy timestamp beyond the first validation slice")
-  assert_identical(failed$requestId, failure_request, "timestamp export refusal lost request correlation")
   assert_identical(failed$code, "runtime_error", "timestamp export refusal changed the runtime error boundary")
   assert_identical(failed$recoverable, TRUE, "timestamp export refusal was not recoverable")
   assert_identical(grepl("exactly as Parquet microsecond timestamps", failed$message, fixed = TRUE), TRUE, "timestamp export hid its precision diagnostic")

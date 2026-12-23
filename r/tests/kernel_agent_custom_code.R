@@ -466,10 +466,11 @@ for (case in custom_decoder_cases) {
 
 nul_request <- jsonlite::toJSON(
   list(
-    transportVersion = 19L,
+    protocolVersion = openwrangler_r_kernel_agent$protocol_version,
     requestId = request_id,
-    kind = "previewStep",
-    payload = list(
+    priority = "interactive",
+    request = list(
+      kind = "previewStep",
       sessionId = custom_session_id,
       revision = 0L,
       step = custom_step("nul-custom", "result <- dfNUL_SENTINEL"),
@@ -483,7 +484,7 @@ nul_request <- sub("NUL_SENTINEL", "\\u0000", as.character(nul_request), fixed =
 nul_custom_response <- jsonlite::fromJSON(
   custom_agent$dispatch_json(nul_request),
   simplifyVector = FALSE
-)
+)$response
 assert_custom_recoverable_error(nul_custom_response, "Custom Code with U+0000")
 
 custom_output_error_cases <- list(
@@ -1383,7 +1384,7 @@ writeLines(c(
   "source_environment$source_frame <- source_frame",
   "agent <- openwrangler_r_kernel_agent$new_agent(openwrangler_r_frame_contract, source_environment)",
   "page <- list(rowOffset = 0L, rowLimit = 100L, columnOffset = 0L, columnLimit = 100L, view = list(filters = I(list()), sorts = I(list())))",
-  "dispatch <- function(kind, payload) { request <- jsonlite::toJSON(list(transportVersion = 19L, requestId = '11111111-1111-4111-8111-111111111111', kind = kind, payload = payload), auto_unbox = TRUE, null = 'null'); jsonlite::fromJSON(agent$dispatch_json(as.character(request)), simplifyVector = FALSE) }",
+  "dispatch <- function(kind, payload) { request <- jsonlite::toJSON(list(protocolVersion = openwrangler_r_kernel_agent$protocol_version, requestId = '11111111-1111-4111-8111-111111111111', priority = 'interactive', request = c(list(kind = kind), payload)), auto_unbox = TRUE, null = 'null'); jsonlite::fromJSON(agent$dispatch_json(as.character(request)), simplifyVector = FALSE)$response }",
   "session_id <- '22222222-2222-4222-8222-222222222222'",
   "opened <- dispatch('openSession', list(sessionId = session_id, variableName = 'source_frame', page = page, library = 'base'))",
   "if (!identical(opened$kind, 'page')) stop('S3-poison source did not open', call. = FALSE)",

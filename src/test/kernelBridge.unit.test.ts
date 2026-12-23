@@ -1754,7 +1754,7 @@ for outcome in ("success", "refusal", "exception", "absent"):
         assert request["request"]["kind"] == "initialize"
         if outcome == "exception":
             raise RuntimeError("synthetic dispatch failure")
-        return json.dumps({"protocolVersion": 4, "requestId": request["requestId"], "response": {"kind": "error" if outcome == "refusal" else "initialized"}})
+        return json.dumps({"protocolVersion": 5, "requestId": request["requestId"], "response": {"kind": "error" if outcome == "refusal" else "initialized"}})
     agent.dispatch_json = dispatch
     output = io.StringIO()
     try:
@@ -2915,7 +2915,7 @@ it.each(["undoStep", "getPage"] as const)(
         });
         const envelope = envelopes.at(-1)!;
         expect(envelope).toEqual({
-          protocolVersion: 4,
+          protocolVersion: 5,
           requestId: envelope.requestId,
           priority: "interactive",
           request,

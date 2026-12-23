@@ -199,7 +199,7 @@ function WholeColumnClipboardListener() {
 }
 
 const clipboardMetadata: SessionMetadata = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   sessionId: "clipboard-session",
   revision: 0,
   backend: "pandas",

@@ -34,7 +34,7 @@ export function openedResponse(
   backend: SessionMetadata["backend"] = "polars"
 ): ExactSessionOpenedResponse {
   const metadata: SessionMetadata = {
-    protocolVersion: 4,
+    protocolVersion: 5,
     sessionId,
     revision: 0,
     backend,

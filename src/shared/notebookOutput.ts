@@ -38,6 +38,7 @@ export function normalizeNotebookOutputPayload(value: unknown): NotebookOutputPa
     !Object.prototype.hasOwnProperty.call(savedMetadata, "protocolVersion") ||
     (savedMetadata.protocolVersion !== 2 &&
       savedMetadata.protocolVersion !== 3 &&
+      savedMetadata.protocolVersion !== 4 &&
       savedMetadata.protocolVersion !== PROTOCOL_VERSION)
   ) {
     return undefined;

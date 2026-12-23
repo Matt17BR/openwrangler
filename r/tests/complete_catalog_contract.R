@@ -92,13 +92,20 @@ agent <- openwrangler_r_kernel_agent$new_agent(recording_contract, source_enviro
 dispatch <- function(kind, payload) {
   if (identical(kind, "openSession") && !"library" %in% names(payload)) payload$library <- "base"
   encoded <- jsonlite::toJSON(
-    list(transportVersion = 19L, requestId = request_id, kind = kind, payload = payload),
+    list(
+      protocolVersion = openwrangler_r_kernel_agent$protocol_version,
+      requestId = request_id,
+      priority = "interactive",
+      request = c(list(kind = kind), payload)
+    ),
     auto_unbox = TRUE,
     digits = 17L,
     null = "null",
     na = "null"
   )
-  jsonlite::fromJSON(agent$dispatch_json(as.character(encoded)), simplifyVector = FALSE)
+  envelope <- jsonlite::fromJSON(agent$dispatch_json(as.character(encoded)), simplifyVector = FALSE)
+  assert_identical(envelope$requestId, request_id, "R complete-catalog response changed request correlation")
+  envelope$response
 }
 
 session_id <- function(index, replay = FALSE) {

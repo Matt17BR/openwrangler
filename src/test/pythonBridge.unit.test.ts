@@ -60,6 +60,11 @@ vi.mock("../extension/dependencyInstaller", async (importOriginal) => {
   };
 });
 
+function parseRuntimeWrites(value: string): RuntimeRequestEnvelope {
+  const text = value.endsWith("\x1e") ? value.slice(0, -1) : value;
+  return JSON.parse(text) as RuntimeRequestEnvelope;
+}
+
 const initializeRequest: OpenWranglerRequest = { kind: "initialize" };
 const TEST_PACKAGE_ROOT_IDENTITY = testPackageRootIdentity("/env");
 const TEST_EXECUTABLE_IDENTITY = testExecutableIdentity("/env/bin/python");
@@ -4188,8 +4193,8 @@ describe("PythonBridge environment resource selection", () => {
       firstRuntime!,
       firstProcess as unknown as ChildProcessWithoutNullStreams,
       JSON.stringify({
-        protocolVersion: 4,
-        requestId: (JSON.parse(firstWrites[0]) as RuntimeRequestEnvelope).requestId,
+        protocolVersion: 5,
+        requestId: (parseRuntimeWrites(firstWrites[0]) as RuntimeRequestEnvelope).requestId,
         response: openedFor(firstRequest, "first-live-session")
       } satisfies RuntimeResponseEnvelope)
     );
@@ -4210,8 +4215,8 @@ describe("PythonBridge environment resource selection", () => {
       secondRuntime!,
       secondProcess as unknown as ChildProcessWithoutNullStreams,
       JSON.stringify({
-        protocolVersion: 4,
-        requestId: (JSON.parse(secondWrites[0]) as RuntimeRequestEnvelope).requestId,
+        protocolVersion: 5,
+        requestId: (parseRuntimeWrites(secondWrites[0]) as RuntimeRequestEnvelope).requestId,
         response: openedFor(secondRequest, "second-live-session")
       } satisfies RuntimeResponseEnvelope)
     );
@@ -4243,8 +4248,8 @@ describe("PythonBridge environment resource selection", () => {
       secondRuntime!,
       secondProcess as unknown as ChildProcessWithoutNullStreams,
       JSON.stringify({
-        protocolVersion: 4,
-        requestId: (JSON.parse(secondWrites[1]) as RuntimeRequestEnvelope).requestId,
+        protocolVersion: 5,
+        requestId: (parseRuntimeWrites(secondWrites[1]) as RuntimeRequestEnvelope).requestId,
         response: { kind: "sessionClosed", sessionId: "second-live-session" }
       } satisfies RuntimeResponseEnvelope)
     );
@@ -5602,7 +5607,7 @@ function openedFor(
   sessionId: string
 ): SessionOpenedResponse {
   const metadata: SessionMetadata = {
-    protocolVersion: 4,
+    protocolVersion: 5,
     sessionId,
     revision: 0,
     backend: request.backend ?? "polars",
@@ -5767,8 +5772,7 @@ function createMultiScopeHarness(): {
     })
   });
   attachRuntimeTransport(bridge);
-  const writes = (scope: "first" | "second"): RuntimeRequestEnvelope[] =>
-    writesByScope[scope].map((line) => JSON.parse(line) as RuntimeRequestEnvelope);
+  const writes = (scope: "first" | "second"): RuntimeRequestEnvelope[] => writesByScope[scope].map(parseRuntimeWrites);
   return {
     bridge,
     runtimes,
@@ -5781,7 +5785,7 @@ function createMultiScopeHarness(): {
       await vi.waitFor(() => expect(writesByScope[scope]).toHaveLength(count));
     },
     respond: (scope, requestId, response) => {
-      const envelope: RuntimeResponseEnvelope = { protocolVersion: 4, requestId, response };
+      const envelope: RuntimeResponseEnvelope = { protocolVersion: 5, requestId, response };
       raw.runtimeTransport.handleLine(runtimes[scope], processes[scope], JSON.stringify(envelope));
     }
   };
@@ -5864,7 +5868,7 @@ function createHarness(
   });
   attachRuntimeTransport(bridge);
 
-  const writes = (): RuntimeRequestEnvelope[] => rawWrites.map((line) => JSON.parse(line) as RuntimeRequestEnvelope);
+  const writes = (): RuntimeRequestEnvelope[] => rawWrites.map(parseRuntimeWrites);
   return {
     bridge,
     ensureProcess,
@@ -5874,7 +5878,7 @@ function createHarness(
       await vi.waitFor(() => expect(rawWrites).toHaveLength(count));
     },
     respond: (requestId, response) => {
-      const envelope: RuntimeResponseEnvelope = { protocolVersion: 4, requestId, response };
+      const envelope: RuntimeResponseEnvelope = { protocolVersion: 5, requestId, response };
       internals.runtimeTransport.handleLine(runtime, process, JSON.stringify(envelope));
     },
     advanceSelectionEpoch: () => {

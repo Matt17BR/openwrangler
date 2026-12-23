@@ -75,7 +75,7 @@ local({
   runtime <- environment(openwrangler_r_kernel_agent$new_agent)
   encode <- get("encode_response", runtime, inherits = FALSE)
   assign("encode_response", function(response) {
-    if (identical(response$kind, "summaryPending")) stop("injected pending encoding failure", call. = FALSE)
+    if (identical(response$response$kind, "summaryPending")) stop("injected pending encoding failure", call. = FALSE)
     encode(response)
   }, runtime)
   on.exit(assign("encode_response", encode, runtime), add = TRUE)
