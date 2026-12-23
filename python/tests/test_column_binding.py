@@ -1355,3 +1355,116 @@ def test_combine_columns_rejects_binary_backed_text_types(raw_type: str) -> None
             schema,
             [first, second],
         )
+
+
+def test_expression_binding_resolves_every_nested_reference_and_preserves_public_step() -> None:
+    schema = [
+        {"name": "text", "type": "string", "rawType": "String"},
+        {"name": "value", "type": "float", "rawType": "Float64"},
+        {"name": "flag", "type": "boolean"},
+        {"name": "day", "type": "date"},
+    ]
+    lineage = [
+        {"id": "c:source:0", "name": "text"},
+        {"id": "c:source:1", "name": "value"},
+        {"id": "c:source:2", "name": "flag"},
+        {"id": "c:source:3", "name": "day"},
+    ]
+    public = step(
+        "expression",
+        newColumn="out",
+        resultType="float",
+        expression={
+            "kind": "case",
+            "branches": [
+                {
+                    "when": {
+                        "kind": "logic",
+                        "operator": "and",
+                        "operands": [
+                            {
+                                "kind": "condition",
+                                "column": ref("c:source:0", "text"),
+                                "columnType": "string",
+                                "predicate": {"kind": "predicate", "operator": "contains", "value": "a"},
+                            },
+                            {
+                                "kind": "condition",
+                                "column": ref("c:source:1", "value"),
+                                "columnType": "float",
+                                "predicate": {"kind": "predicate", "operator": "gte", "value": 1},
+                            },
+                        ],
+                    },
+                    "then": {
+                        "kind": "call",
+                        "function": "sqrt",
+                        "arguments": [
+                            {
+                                "kind": "column",
+                                "column": ref("c:source:1", "value"),
+                                "columnType": "float",
+                            }
+                        ],
+                    },
+                }
+            ],
+            "otherwise": {
+                "kind": "call",
+                "function": "coalesce",
+                "arguments": [
+                    {
+                        "kind": "column",
+                        "column": ref("c:source:1", "value"),
+                        "columnType": "float",
+                    },
+                    {"kind": "literal", "value": 0},
+                ],
+            },
+        },
+    )
+    before = {**public, "params": dict(public["params"])}
+    bound = bind_step(public, schema, lineage)
+    expression = bound["params"]["expression"]
+    first_condition = expression["branches"][0]["when"]["operands"][0]
+    assert first_condition["column"] == {
+        "id": "c:source:0",
+        "name": "text",
+        "position": 0,
+        "rawType": "String",
+        "type": "string",
+    }
+    second_condition = expression["branches"][0]["when"]["operands"][1]
+    assert second_condition["column"] == {
+        "id": "c:source:1",
+        "name": "value",
+        "position": 1,
+        "rawType": "Float64",
+        "type": "float",
+    }
+    assert expression["branches"][0]["then"]["arguments"][0]["column"]["position"] == 1
+    assert expression["otherwise"]["arguments"][0]["column"]["position"] == 1
+    assert public == before
+    with pytest.raises(ColumnBindingError, match="collides with an existing column"):
+        bind_step(
+            {**public, "params": {**public["params"], "newColumn": "value"}},
+            schema,
+            lineage,
+        )
+    with pytest.raises(ColumnBindingError, match="type mismatch"):
+        bind_step(
+            {
+                **public,
+                "params": {
+                    **public["params"],
+                    "expression": {
+                        "kind": "condition",
+                        "column": ref("c:source:1", "value"),
+                        "columnType": "integer",
+                        "predicate": {"kind": "predicate", "operator": "isNull"},
+                    },
+                },
+            },
+            schema,
+            lineage,
+        )

@@ -61,6 +61,193 @@ assert_identical(
   list(kind = "predicate", operator = "between", value = 1, secondValue = 3),
   "the R shared expression IR normalizes predicates"
 )
+openwrangler_r_expression_ir_fixture <- openwrangler_r_kernel_agent$expression_ir$expression(list(
+  newColumn = "score",
+  resultType = "float",
+  expression = list(
+    kind = "case",
+    branches = list(list(
+      when = list(
+        kind = "condition",
+        column = list(id = "c:source:0", name = "amount"),
+        columnType = "float",
+        predicate = list(kind = "predicate", operator = "gte", value = 10)
+      ),
+      then = list(
+        kind = "call",
+        `function` = "round",
+        arguments = list(
+          list(kind = "literal", value = 1),
+          list(kind = "literal", value = 2.0)
+        )
+      )
+    )),
+    otherwise = list(kind = "literal", value = 0)
+  )
+))
+assert_identical(openwrangler_r_expression_ir_fixture$kind, "expression", "R expression IR kind changed")
+assert_identical(openwrangler_r_expression_ir_fixture$output, "score", "R expression IR output changed")
+assert_identical(openwrangler_r_expression_ir_fixture$resultType, "float", "R expression IR result type changed")
+assert_identical(
+  openwrangler_r_expression_ir_fixture$expression$branches[[1L]]$then$arguments[[2L]]$value,
+  2L,
+  "R expression IR did not normalize round digits"
+)
+r_expression_rejected <- function(params, pattern, label) {
+  error <- tryCatch(
+    {
+      openwrangler_r_kernel_agent$expression_ir$expression(params)
+      NULL
+    },
+    error = function(condition) condition
+  )
+  assert_true(inherits(error, "error"), sprintf("R expression IR accepted %s", label))
+  assert_true(
+    grepl(pattern, conditionMessage(error), fixed = TRUE),
+    sprintf("R expression IR %s diagnostic changed: %s", label, conditionMessage(error))
+  )
+}
+r_expression_base <- list(
+  newColumn = "score",
+  resultType = "float",
+  expression = list(kind = "literal", value = 1)
+)
+r_expression_rejected(
+  c(r_expression_base, list(extra = TRUE)),
+  "invalid fields",
+  "an extra parameter"
+)
+r_expression_rejected(
+  r_expression_base[c("newColumn", "expression")],
+  "invalid fields",
+  "a missing result type"
+)
+r_expression_rejected(
+  list(newColumn = "", resultType = "float", expression = list(kind = "literal", value = 1)),
+  "must not be empty",
+  "an empty output name"
+)
+r_expression_rejected(
+  list(newColumn = "score", resultType = "boolean", expression = list(kind = "literal", value = 1)),
+  "does not match resultType",
+  "a mismatched result type"
+)
+r_expression_rejected(
+  list(
+    newColumn = "score",
+    resultType = "float",
+    expression = list(kind = "column", column = list(id = "c:source:1", name = "day"), columnType = "date")
+  ),
+  "must be numeric, text, or Boolean",
+  "a date value column"
+)
+r_expression_rejected(
+  list(
+    newColumn = "score",
+    resultType = "float",
+    expression = list(
+      kind = "call",
+      `function` = "round",
+      arguments = list(list(kind = "literal", value = 1), list(kind = "literal", value = 13))
+    )
+  ),
+  "whole number from 0 to 12",
+  "round digits above the limit"
+)
+r_expression_rejected(
+  list(
+    newColumn = "score",
+    resultType = "float",
+    expression = list(
+      kind = "call",
+      `function` = "clip",
+      arguments = list(
+        list(kind = "literal", value = 1),
+        list(kind = "literal", value = 5),
+        list(kind = "literal", value = 2)
+      )
+    )
+  ),
+  "minimum must not exceed its maximum",
+  "an inverted clip range"
+)
+r_expression_rejected(
+  list(
+    newColumn = "flag",
+    resultType = "boolean",
+    expression = list(
+      kind = "logic",
+      operator = "and",
+      operands = list(list(kind = "literal", value = TRUE))
+    )
+  ),
+  "at least two operands",
+  "a one-operand and"
+)
+r_expression_rejected(
+  list(
+    newColumn = "score",
+    resultType = "float",
+    expression = list(
+      kind = "case",
+      branches = list(list(
+        when = list(kind = "literal", value = 1),
+        then = list(kind = "literal", value = 1)
+      )),
+      otherwise = list(kind = "literal", value = 0)
+    )
+  ),
+  "must be Boolean",
+  "a numeric CASE condition"
+)
+r_expression_rejected(
+  list(
+    newColumn = "flag",
+    resultType = "boolean",
+    expression = list(
+      kind = "condition",
+      column = list(id = "c:source:0", name = "amount"),
+      columnType = "float",
+      predicate = list(kind = "predicate", operator = "isNull", value = 1)
+    )
+  ),
+  "must not contain values",
+  "a nullary predicate with a value"
+)
+r_wide_branches <- lapply(seq_len(16L), function(index) {
+  list(
+    when = list(kind = "literal", value = TRUE),
+    then = list(
+      kind = "call",
+      `function` = "coalesce",
+      arguments = list(list(kind = "literal", value = 1), list(kind = "literal", value = 2))
+    )
+  )
+})
+r_expression_rejected(
+  list(
+    newColumn = "score",
+    resultType = "float",
+    expression = list(kind = "case", branches = r_wide_branches, otherwise = list(kind = "literal", value = 0))
+  ),
+  "at most 64 nodes",
+  "too many nodes"
+)
+r_deep <- list(kind = "literal", value = 1)
+for (r_index in seq_len(17L)) {
+  r_deep <- list(
+    kind = "binary",
+    operator = "add",
+    left = r_deep,
+    right = list(kind = "literal", value = 1)
+  )
+}
+r_expression_rejected(
+  list(newColumn = "score", resultType = "float", expression = r_deep),
+  "at most 16 levels deep",
+  "too much depth"
+)
+
 openwrangler_r_window_ir_fixture <- openwrangler_r_kernel_agent$expression_ir$window(list(
   `function` = "rolling_mean",
   partitionBy = list(list(id = "c:source:0", name = "amount")),
@@ -277,7 +464,7 @@ text_step <- function(frame, id, kind, new_column = NULL, ...) {
 catalog_kinds <- c(
   "sortRows", "filterRows", "dropMissingRows", "fillMissingValues", "dropDuplicates", "markDuplicates",
   "selectColumns", "dropColumns", "renameColumn", "cloneColumn", "extractStructFields", "explodeList", "castColumn", "formula", "conditionalColumn",
-  "textLength", "oneHotEncode", "multiLabelBinarize", "findReplace", "replaceMatches", "stripText", "splitText", "splitTextColumns",
+  "expression", "textLength", "oneHotEncode", "multiLabelBinarize", "findReplace", "replaceMatches", "stripText", "splitText", "splitTextColumns",
   "extractRegexGroup", "capitalizeText", "lowerText", "upperText", "denseRank", "minMaxScale", "roundNumber", "floorNumber",
   "ceilNumber", "formatDatetime", "pivotLonger", "pivotWider", "lookupColumns", "groupBy", "byExample", "customCode",
   "sliceRows", "combineColumns", "appendFile", "joinTables"
@@ -462,6 +649,88 @@ catalog_cases <- list(
     )),
     verify = function(output, input) assert_identical(output$label,
       c("", "high", "high", NA_character_, "", "high"), "Conditional Column changed branch results")
+  ),
+  expression = list(
+    step = function(frame, id) step_with(id, "expression", list(
+      newColumn = "expression score",
+      resultType = "float",
+      expression = list(
+        kind = "case",
+        branches = I(list(
+          list(
+            when = list(
+              kind = "condition", column = column_reference(frame, "number"), columnType = "float",
+              predicate = list(kind = "predicate", operator = "isNull")
+            ),
+            then = list(kind = "literal", value = NULL)
+          ),
+          list(
+            when = list(
+              kind = "logic", operator = "and",
+              operands = I(list(
+                list(
+                  kind = "condition", column = column_reference(frame, "text"), columnType = "string",
+                  predicate = list(kind = "predicate", operator = "equals", value = "BETA-2")
+                ),
+                list(
+                  kind = "condition", column = column_reference(frame, "number"), columnType = "float",
+                  predicate = list(kind = "predicate", operator = "gte", value = 2.75)
+                )
+              ))
+            ),
+            then = list(
+              kind = "call", `function` = "round",
+              arguments = I(list(
+                list(
+                  kind = "call", `function` = "sqrt",
+                  arguments = I(list(list(
+                    kind = "call", `function` = "abs",
+                    arguments = I(list(list(
+                      kind = "binary", operator = "add",
+                      left = list(kind = "column", column = column_reference(frame, "number"), columnType = "float"),
+                      right = list(kind = "literal", value = 2)
+                    )))
+                  )))
+                ),
+                list(kind = "literal", value = 2)
+              ))
+            )
+          ),
+          list(
+            when = list(
+              kind = "condition", column = column_reference(frame, "flag"), columnType = "boolean",
+              predicate = list(kind = "predicate", operator = "equals", value = TRUE)
+            ),
+            then = list(
+              kind = "call", `function` = "clip",
+              arguments = I(list(
+                list(
+                  kind = "binary", operator = "divide",
+                  left = list(kind = "literal", value = 10),
+                  right = list(
+                    kind = "call", `function` = "log",
+                    arguments = I(list(list(kind = "column", column = column_reference(frame, "number"), columnType = "float")))
+                  )
+                ),
+                list(kind = "literal", value = -10),
+                list(kind = "literal", value = 5)
+              ))
+            )
+          )
+        )),
+        otherwise = list(
+          kind = "call", `function` = "coalesce",
+          arguments = I(list(
+            list(kind = "column", column = column_reference(frame, "number"), columnType = "float"),
+            list(kind = "literal", value = 0)
+          ))
+        )
+      )
+    )),
+    verify = function(output, input) assert_identical(
+      output[["expression score"]], c(5, 2.18, 5, NA_real_, -1.2, 5),
+      "Expression column changed branch results"
+    )
   ),
   textLength = list(
     step = function(frame, id) step_with(id, "textLength", list(

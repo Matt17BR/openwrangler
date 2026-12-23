@@ -2902,6 +2902,7 @@ openwrangler_r_frame_contract <- local({
     dense_rank_positions = NULL,
     mark_duplicate_positions = NULL,
     conditional_output = NULL,
+    expression_output = NULL,
     datetime_format_positions = NULL,
     fill_missing_positions = NULL,
     fallback_fill_positions = NULL,
@@ -2953,6 +2954,7 @@ openwrangler_r_frame_contract <- local({
             !is.null(dense_rank_positions) ||
             !is.null(mark_duplicate_positions) ||
             !is.null(conditional_output) ||
+            !is.null(expression_output) ||
             !is.null(datetime_format_positions) ||
             !is.null(fill_missing_positions) ||
             !is.null(fallback_fill_positions) ||
@@ -3353,6 +3355,21 @@ openwrangler_r_frame_contract <- local({
           abort("internal-error", "a derived R frame has invalid conditional output metadata")
         }
       }
+      expression_position <- integer()
+      if (!is.null(expression_output)) {
+        expression_output <- exact_named_list(expression_output, c("position", "kind", "nullable"), "expression output")
+        expression_position <- whole_number(expression_output$position, "expression output position", length(output_schema))
+        expression_output$kind <- scalar_choice(
+          expression_output$kind,
+          c("double", "character", "logical"),
+          "expression output kind"
+        )
+        if (expression_position < 1L ||
+            !is.logical(expression_output$nullable) || length(expression_output$nullable) != 1L ||
+            is.na(expression_output$nullable)) {
+          abort("internal-error", "a derived R frame has invalid expression output metadata")
+        }
+      }
       if (is.null(text_length_positions)) {
         text_length_positions <- integer()
       } else {
@@ -3704,6 +3721,14 @@ openwrangler_r_frame_contract <- local({
           ) {
             abort("internal-error", "a derived R frame has an invalid formula output")
           }
+        } else if (index %in% expression_position) {
+          output_values <- snapshot[[index]]
+          if (!identical(output_column$semantics$kind, expression_output$kind) ||
+              !is.null(attributes(output_values)) ||
+              identical(output_ids[[index]], mapped_source_ids[[index]]) ||
+              (!expression_output$nullable && anyNA(output_values))) {
+            abort("internal-error", "a derived R frame has an invalid expression output")
+          }
         } else if (index %in% conditional_position) {
           output_values <- snapshot[[index]]
           if (!identical(output_column$semantics$kind, conditional_output$kind) ||
@@ -3850,6 +3875,8 @@ openwrangler_r_frame_contract <- local({
           FALSE
         } else if (index %in% conditional_position) {
           conditional_output$nullable
+        } else if (index %in% expression_position) {
+          expression_output$nullable
         } else if (index %in% c(by_example_positions, dense_rank_positions)) {
           column_has_missing(snapshot[[index]], output_column$semantics)
         } else if (index %in% formula_positions) {
@@ -7317,6 +7344,31 @@ openwrangler_r_frame_contract <- local({
     frame
   }
 
+  resolve_expression_condition <- function(condition, descriptor) {
+    if (!is.list(condition)) abort("invalid-view-query", "expression condition must be an object")
+    resolved <- resolve_view_query(list(
+      filters = list(list(
+        column = condition$column,
+        type = condition$columnType,
+        predicates = list(condition$predicate)
+      )),
+      sorts = list()
+    ), descriptor)
+    filter <- resolved$filters[[1L]]
+    column <- descriptor$schema[[filter$position]]
+    list(
+      position = as.integer(filter$position),
+      columnId = column$id,
+      name = column$name,
+      type = column$type,
+      semanticsKind = column$semantics$kind,
+      units = column$semantics$units,
+      clock = column$semantics$clock,
+      precision = column$semantics$precision,
+      predicate = filter$predicates[[1L]]
+    )
+  }
+
   list(
     format_iso_datetime = format_iso_datetime,
     csv_preserve_quoted_cr = csv_preserve_quoted_cr,
@@ -7432,6 +7484,8 @@ openwrangler_r_frame_contract <- local({
     rename_column_at = rename_column_at,
     clone_column_at = clone_column_at,
     conditional_column = conditional_column,
+    expression_column_at = expression_column_at,
+    resolve_expression_condition = resolve_expression_condition,
     dense_rank_values = dense_rank_values,
     duplicate_row_mask = duplicate_row_mask,
     mark_duplicate_rows_at = mark_duplicate_rows_at,

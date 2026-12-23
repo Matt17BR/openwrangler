@@ -77,6 +77,7 @@ import {
 } from "./lookupColumns";
 import { hasControlCharacter, isRecord } from "./runtimeGuards";
 import { hasAtMostStrictUtf8Bytes, isExtractStructFieldName } from "./extractStructFields";
+import { expressionParamsError } from "./expressionAst";
 export { hasAtMostStrictUtf8Bytes, isExtractStructFieldName };
 
 type UnknownRecord = Record<string, unknown>;
@@ -1397,6 +1398,8 @@ export function isTransformStep(value: unknown): value is TransformStep {
               (typeof value !== "string" || hasAtMostViewValueTextCodePoints(value)))
         )
       );
+    case "expression":
+      return expressionParamsError(params) === undefined;
     case "textLength":
       return isColumnReference(params.column) && isNonEmptyString(params.newColumn);
     case "denseRank":

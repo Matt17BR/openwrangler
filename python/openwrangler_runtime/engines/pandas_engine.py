@@ -2415,6 +2415,12 @@ class PandasEngine(DataFrameEngine):
                 raise EngineError(str(error)) from error
         if kind == "filterRows":
             return self._apply_bound_filter_model(df, params["filterModel"])
+        if kind == "expression":
+            if params["newColumn"] in {str(name) for name in df.columns}:
+                raise EngineError("Expression output collides with an existing column.")
+            result = _pandas_expression_series(self, df, params["expression"], params["resultType"])
+            df[params["newColumn"]] = result
+            return df
         if kind == "conditionalColumn":
             position = self._bound_frame_position(df, params["column"], kind)
             source = df.iloc[:, position]
@@ -5530,6 +5536,147 @@ def _pandas_string_expression(
     if isinstance(value, pd.Series):
         return _pandas_string_values(value)
     return value.astype("string") if hasattr(value, "astype") else pd.Series(value, index=df.index, dtype="string")
+
+
+_PANDAS_EXPRESSION_DTYPES = {
+    "float": "float64",
+    "string": "string",
+    "boolean": "boolean",
+}
+
+
+def _pandas_expression_series(
+    engine: Any,
+    df: Any,
+    node: Mapping[str, Any],
+    result_type: str,
+) -> Any:
+    import numpy as np
+    import pandas as pd
+
+    dtype = _PANDAS_EXPRESSION_DTYPES[result_type]
+    kind = node["kind"]
+    if kind == "literal":
+        value = node["value"]
+        if value is None:
+            return (
+                pd.Series(pd.NA, index=df.index, dtype=dtype)
+                if dtype != "float64"
+                else pd.Series(np.nan, index=df.index, dtype="float64")
+            )
+        if result_type == "float":
+            return pd.Series(float(value), index=df.index, dtype="float64")
+        return pd.Series(value, index=df.index, dtype=dtype)
+    if kind in {"column", "condition"}:
+        reference = node["column"]
+        position = engine._bound_frame_position(df, reference, "expression")
+        source = df.iloc[:, position]
+        if _pandas_semantic_type(source) != node["columnType"]:
+            raise EngineError("Expression input type no longer matches its declared type.")
+        if kind == "condition":
+            values = _pandas_scalar_values(source)
+            predicate = node["predicate"]
+            condition = _pandas_predicate_condition(predicate, node["columnType"])
+            keys = (
+                _pandas_duration_keys(values, _NUMPY_DURATION_SECONDS)
+                if node["columnType"] == "duration" and condition.values
+                else None
+            )
+            mask = _pandas_live_filter_condition(values, condition, keys).fillna(False).to_numpy(dtype=bool)
+            return pd.Series(mask, index=df.index, dtype="boolean")
+        if result_type == "float":
+            series: Any = pd.to_numeric(_pandas_scalar_values(source), errors="coerce")
+            series = series.astype("float64")
+            return series.where(np.isfinite(series))
+        if result_type == "string":
+            return _pandas_string_values(source)
+        return _pandas_scalar_values(source).astype("boolean")
+    if kind == "binary":
+        left = _pandas_expression_series(engine, df, node["left"], "float")
+        right = _pandas_expression_series(engine, df, node["right"], "float")
+        operator = node["operator"]
+        with np.errstate(all="ignore"):
+            if operator == "add":
+                value = left + right
+            elif operator == "subtract":
+                value = left - right
+            elif operator == "multiply":
+                value = left * right
+            elif operator == "divide":
+                value = left / right.replace(0.0, np.nan)
+            elif operator == "modulo":
+                divisor = right.replace(0.0, np.nan)
+                value = left - divisor * np.floor(left / divisor)
+            else:
+                value = left**right
+        value = value.astype("float64")
+        return value.where(np.isfinite(value))
+    if kind == "call":
+        function = node["function"]
+        arguments = node["arguments"]
+        if function == "abs":
+            return _pandas_expression_series(engine, df, arguments[0], "float").abs()
+        if function == "round":
+            digits = int(arguments[1]["value"]) if len(arguments) == 2 else 0
+            return _pandas_expression_series(engine, df, arguments[0], "float").round(digits)
+        if function == "clip":
+            minimum = float(arguments[1]["value"])
+            maximum = float(arguments[2]["value"])
+            return _pandas_expression_series(engine, df, arguments[0], "float").clip(minimum, maximum)
+        if function in {"log", "sqrt"}:
+            argument = _pandas_expression_series(engine, df, arguments[0], "float")
+            with np.errstate(all="ignore"):
+                value = (
+                    np.log(argument.where(argument > 0))
+                    if function == "log"
+                    else np.sqrt(argument.where(argument >= 0))
+                )
+            value = pd.Series(value, index=df.index, dtype="float64")
+            return value.where(np.isfinite(value))
+        if function == "coalesce":
+            values = [_pandas_expression_series(engine, df, argument, result_type) for argument in arguments]
+            combined = values[0]
+            for value in values[1:]:
+                combined = combined.fillna(value)
+            return combined.astype(dtype)
+        if function in {"lower", "upper", "trim"}:
+            argument = _pandas_expression_series(engine, df, arguments[0], "string")
+            if function == "lower":
+                return argument.str.lower()
+            if function == "upper":
+                return argument.str.upper()
+            return argument.str.strip(" \t\n\r\v\f")
+        if function == "length":
+            argument = _pandas_expression_series(engine, df, arguments[0], "string")
+            lengths: Any = pd.to_numeric(argument.str.len(), errors="coerce")
+            return lengths.astype("float64")
+        if function == "concat":
+            values = [_pandas_expression_series(engine, df, argument, "string") for argument in arguments]
+            combined = values[0]
+            for value in values[1:]:
+                combined = combined + value
+            return combined.astype("string")
+        raise EngineError(f"Unsupported expression function: {function}")
+    if kind == "logic":
+        operands = [
+            _pandas_expression_series(engine, df, operand, "boolean").fillna(False).astype(bool)
+            for operand in node["operands"]
+        ]
+        if node["operator"] == "not":
+            return pd.Series(~operands[0], index=df.index, dtype="boolean")
+        combined = operands[0]
+        for operand in operands[1:]:
+            combined = combined & operand if node["operator"] == "and" else combined | operand
+        return pd.Series(combined, index=df.index, dtype="boolean")
+    if kind == "case":
+        otherwise = _pandas_expression_series(engine, df, node["otherwise"], result_type)
+        combined = otherwise
+        for branch in reversed(node["branches"]):
+            condition = _pandas_expression_series(engine, df, branch["when"], "boolean").fillna(False).astype(bool)
+            value = _pandas_expression_series(engine, df, branch["then"], result_type)
+            combined = combined.where(~condition, value)
+        return combined.astype(dtype)
+    raise EngineError(f"Unsupported expression node: {kind}")
 
 
 def _pandas_formula(left: Any, right: Any, operator: str) -> Any:

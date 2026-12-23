@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ColumnReference, ColumnSchema, OperationKind, TransformStep } from "../shared/protocol";
+import type { ColumnReference, ColumnSchema, ExpressionNode, OperationKind, TransformStep } from "../shared/protocol";
 import { savedStepEditError } from "../webviews/operations/savedStepEditValidation";
 import { remapStepColumnReferences } from "../shared/transformStepReferences";
 import { isTransformStep } from "../shared/protocolValidation";
@@ -65,6 +65,29 @@ const validSteps = {
     rightColumn: otherValue,
     operator: "add",
     newColumn: "total"
+  }),
+  expression: step("expression", {
+    newColumn: "label",
+    resultType: "string",
+    expression: {
+      kind: "case",
+      branches: [
+        {
+          when: {
+            kind: "condition",
+            column: value,
+            columnType: "float",
+            predicate: { kind: "predicate", operator: "gte", value: 10 }
+          },
+          then: {
+            kind: "call",
+            function: "upper",
+            arguments: [{ kind: "column", column: text, columnType: "string" }]
+          }
+        }
+      ],
+      otherwise: { kind: "literal", value: "n/a" }
+    }
   }),
   conditionalColumn: step("conditionalColumn", {
     column: value,
@@ -260,6 +283,61 @@ describe("savedStepEditError", () => {
       )
     ).toBeUndefined();
     expect(savedStep).toEqual(original);
+  });
+
+  it("validates saved expression column identities, types, and output collisions", () => {
+    const saved = validSteps.expression;
+    expect(savedStepEditError(saved, schema)).toBeUndefined();
+    for (const changed of [
+      { ...schema[0], name: "renamed" },
+      { ...schema[0], type: "integer" as const },
+      { ...schema[2], id: "replacement" }
+    ]) {
+      const targetId = changed.id === "replacement" ? value.id : changed.id;
+      expect(
+        savedStepEditError(
+          saved,
+          schema.map((column) => (column.id === targetId ? changed : column))
+        )
+      ).toBeDefined();
+    }
+    expect(
+      savedStepEditError(
+        { ...saved, params: { ...saved.params, newColumn: "__open_wrangler_internal_row_id_x" } },
+        schema
+      )
+    ).toContain("reserved");
+    expect(
+      savedStepEditError(
+        {
+          ...saved,
+          params: {
+            ...saved.params,
+            expression: { kind: "literal", value: 1 }
+          }
+        },
+        schema
+      )
+    ).toContain("resultType");
+    expect(savedStepEditError({ ...saved, params: { ...saved.params, newColumn: "a\r\nb" } }, schema)).toContain(
+      "line breaks"
+    );
+    const caseExpression = saved.params.expression as Extract<ExpressionNode, { kind: "case" }>;
+    expect(
+      savedStepEditError(
+        {
+          ...saved,
+          params: {
+            ...saved.params,
+            expression: {
+              ...caseExpression,
+              otherwise: { kind: "literal", value: "a\nb" }
+            }
+          }
+        },
+        schema
+      )
+    ).toContain("line breaks");
   });
 
   it("requires exact conditional input identity/type and lossless form operands", () => {

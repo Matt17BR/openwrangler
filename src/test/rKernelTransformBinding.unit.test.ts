@@ -5,6 +5,8 @@ import type {
   ColumnSchema,
   ConditionalColumnTransformStep,
   DenseRankTransformStep,
+  ExpressionNode,
+  ExpressionTransformStep,
   MarkDuplicatesTransformStep,
   FillMissingReplacement,
   FillMissingValuesTransformStep,
@@ -196,6 +198,106 @@ describe("R kernel transform binding", () => {
     expect(() => rTransformStep({ ...step, params: { ...step.params, resultType: "boolean" } }, schema)).toThrow(
       "malformed"
     );
+  });
+  it("binds every nested expression reference and rejects stale or oversized definitions", () => {
+    const expression: ExpressionNode = {
+      kind: "case",
+      branches: [
+        {
+          when: {
+            kind: "condition",
+            column: reference(0),
+            columnType: "float",
+            predicate: { kind: "predicate", operator: "gte", value: 1 }
+          },
+          then: {
+            kind: "call",
+            function: "round",
+            arguments: [
+              { kind: "column", column: reference(0), columnType: "float" },
+              { kind: "literal", value: 2 }
+            ]
+          }
+        }
+      ],
+      otherwise: { kind: "literal", value: 0 }
+    };
+    const step: ExpressionTransformStep = {
+      id: "expression",
+      kind: "expression",
+      params: { newColumn: "score", resultType: "float", expression }
+    };
+    const bound = rTransformStep(step, schema);
+    const copied = copyRetainedStep(step);
+    expect(bound).toEqual(step);
+    expect(copied).toEqual(step);
+    expect(copyRTransformStep(step)).toEqual(step);
+    if (bound.kind !== "expression") throw new Error("wrong kind");
+    expect(bound.params.expression).not.toBe(step.params.expression);
+    expect(Object.isFrozen(bound.params)).toBe(true);
+    expect(Object.isFrozen(bound.params.expression)).toBe(true);
+    expect(() =>
+      rTransformStep(
+        {
+          ...step,
+          params: {
+            ...step.params,
+            expression: {
+              ...expression,
+              branches: [
+                {
+                  ...expression.branches[0],
+                  when: {
+                    kind: "condition",
+                    column: reference(0),
+                    columnType: "integer",
+                    predicate: { kind: "predicate", operator: "gte", value: 1 }
+                  }
+                }
+              ]
+            } as ExpressionNode
+          }
+        },
+        schema
+      )
+    ).toThrow("declares");
+    expect(() =>
+      rTransformStep(
+        {
+          ...step,
+          params: {
+            ...step.params,
+            expression: {
+              ...expression,
+              branches: [
+                {
+                  ...expression.branches[0],
+                  then: { kind: "column", column: { ...reference(0), name: "stale" }, columnType: "float" }
+                }
+              ]
+            } as ExpressionNode
+          }
+        },
+        schema
+      )
+    ).toThrow();
+    for (const params of [
+      { ...step.params, newColumn: "value" },
+      { ...step.params, newColumn: "__open_wrangler_internal_row_id_x" },
+      { ...step.params, newColumn: "x".repeat(1025) },
+      { ...step.params, expression: { kind: "literal", value: "é".repeat(4097) } as ExpressionNode },
+      {
+        ...step.params,
+        expression: {
+          kind: "condition",
+          column: reference(2),
+          columnType: "string",
+          predicate: { kind: "predicate", operator: "equals", value: "é".repeat(4097) }
+        } as ExpressionNode
+      }
+    ]) {
+      expect(() => rTransformStep({ ...step, params }, schema)).toThrow();
+    }
   });
   it("binds duplicate comparisons by exact identity and copies the command independently", () => {
     const step: MarkDuplicatesTransformStep = {

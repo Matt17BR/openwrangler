@@ -542,6 +542,28 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     ])
   }),
   Object.freeze({
+    kind: "expression",
+    title: "Expression column",
+    description: "Build a typed arithmetic, function, or multi-branch CASE WHEN expression across columns.",
+    group: "Columns / types",
+    icon: "symbol-operator",
+    required: Object.freeze(["newColumn", "resultType", "expression"]),
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 }),
+      Object.freeze({
+        name: "resultType",
+        required: true,
+        kind: "enum",
+        values: Object.freeze(["float", "string", "boolean"])
+      }),
+      Object.freeze({ name: "expression", required: true, kind: "object" })
+    ])
+  }),
+  Object.freeze({
     kind: "textLength",
     title: "Text length",
     description: "Create a column containing character counts.",

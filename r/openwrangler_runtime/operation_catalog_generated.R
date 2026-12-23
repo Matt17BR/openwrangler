@@ -247,6 +247,23 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
         "missingValue" = list(name = "missingValue", required = TRUE, kind = "object", values = character(), uniqueItems = FALSE)
       )
     ),
+    "expression" = list(
+      kind = "expression",
+      title = "Expression column",
+      description = "Build a typed arithmetic, function, or multi-branch CASE WHEN expression across columns.",
+      group = "Columns / types",
+      icon = "symbol-operator",
+      required = c("newColumn", "resultType", "expression"),
+      optional = character(),
+      referenceFields = character(),
+      referenceListFields = character(),
+      columnTypes = character(),
+      parameterSpecs = list(
+        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
+        "resultType" = list(name = "resultType", required = TRUE, kind = "enum", values = c("float", "string", "boolean"), uniqueItems = FALSE),
+        "expression" = list(name = "expression", required = TRUE, kind = "object", values = character(), uniqueItems = FALSE)
+      )
+    ),
     "textLength" = list(
       kind = "textLength",
       title = "Text length",

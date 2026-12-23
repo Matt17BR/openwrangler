@@ -4,6 +4,7 @@ import type {
   ByExampleTransformStep,
   CeilNumberTransformStep,
   ColumnSchema,
+  ExpressionNode,
   FillMissingReplacement,
   FloorNumberTransformStep,
   RoundNumberTransformStep,
@@ -436,6 +437,72 @@ export function rTransformStep(
         predicate: filter.predicates[0]!
       }
     });
+  }
+  if (step.kind === "expression") {
+    if (!isTransformStep(step)) throw new TypeError("Expression parameters are malformed.");
+    const bindNode = (node: ExpressionNode): ExpressionNode => {
+      if (node.kind === "literal") {
+        if (
+          typeof node.value === "string" &&
+          Buffer.byteLength(node.value, "utf8") > R_FRAME_CONTRACT_LIMITS.textBytes
+        ) {
+          throw new TypeError("Expression text exceeds the native R text limit.");
+        }
+        return { ...node };
+      }
+      if (node.kind === "column" || node.kind === "condition") {
+        const column = requireTransformColumn(node.column, inputSchema, "Expression");
+        if (column.type !== node.columnType) {
+          throw new TypeError(
+            `Expression declares ${node.columnType} for ${JSON.stringify(column.name)}, but the R column is ${column.type}.`
+          );
+        }
+        if (node.kind === "condition") {
+          for (const value of [node.predicate.value, node.predicate.secondValue]) {
+            if (typeof value === "string" && Buffer.byteLength(value, "utf8") > R_FRAME_CONTRACT_LIMITS.textBytes) {
+              throw new TypeError("Expression comparison text exceeds the native R text limit.");
+            }
+          }
+        }
+        return { ...node, column: { id: column.id, name: column.name } };
+      }
+      if (node.kind === "binary") {
+        return { ...node, left: bindNode(node.left), right: bindNode(node.right) };
+      }
+      if (node.kind === "call") {
+        return { ...node, arguments: node.arguments.map(bindNode) } as unknown as ExpressionNode;
+      }
+      if (node.kind === "logic") {
+        return { ...node, operands: node.operands.map(bindNode) } as unknown as ExpressionNode;
+      }
+      return {
+        ...node,
+        branches: node.branches.map((branch) => ({
+          when: bindNode(branch.when),
+          then: bindNode(branch.then)
+        })) as unknown as typeof node.branches,
+        otherwise: bindNode(node.otherwise)
+      };
+    };
+    const newColumn = step.params.newColumn;
+    if (newColumn.length === 0 || Buffer.byteLength(newColumn, "utf8") > R_FRAME_CONTRACT_LIMITS.nameBytes) {
+      throw new TypeError("Expression output name exceeds the native R name limit.");
+    }
+    if (newColumn.toLowerCase().startsWith(R_PRIVATE_ROW_ID_PREFIX)) {
+      throw new TypeError("Open Wrangler's reserved private row-identity prefix may not be used as an output name.");
+    }
+    if (inputSchema.some((column) => column.name === newColumn)) {
+      throw new TypeError(`The R column name ${JSON.stringify(newColumn)} already exists.`);
+    }
+    return deepFreeze({
+      id: step.id,
+      kind: "expression" as const,
+      params: {
+        newColumn,
+        resultType: step.params.resultType,
+        expression: bindNode(step.params.expression)
+      }
+    }) as RKernelTransformStep;
   }
   if (step.kind === "dropMissingRows") {
     const columns = resolveRowReductionColumns(step.params.columns, inputSchema, "Drop missing rows", true);

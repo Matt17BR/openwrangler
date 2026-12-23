@@ -1,4 +1,9 @@
 import { MAX_FORMULA_TERMS, parseFormulaLiteral } from "../../shared/formulaLiteral";
+import {
+  expressionColumnReferences,
+  expressionParamsError,
+  validateExpressionParams
+} from "../../shared/expressionAst";
 import { isFormulaOperator } from "../../shared/formulaTerms";
 import { replaceMatchesIsPortable } from "../../shared/find";
 import { isExtractStructFieldMappings } from "../../shared/extractStructFields";
@@ -183,6 +188,30 @@ export function buildParams(
           ? { rightColumn: columnReference("rightColumn") }
           : { value: parseFormulaLiteral(value("value")) })
       };
+    }
+    case "expression": {
+      let expression: unknown;
+      try {
+        expression = JSON.parse(value("expression"));
+      } catch {
+        throw new TypeError("Expression definition must be valid JSON.");
+      }
+      const candidate = { newColumn: value("newColumn"), resultType: value("resultType"), expression };
+      const error = expressionParamsError(candidate);
+      if (error) throw new TypeError(error);
+      const params = validateExpressionParams(candidate);
+      if (params.newColumn.toLowerCase().startsWith("__open_wrangler_internal_row_id_")) {
+        throw new TypeError("Open Wrangler's reserved private row-identity prefix may not be used as an output name.");
+      }
+      for (const entry of expressionColumnReferences(params.expression)) {
+        const column = availableColumns.find((candidateColumn) => candidateColumn.id === entry.reference.id);
+        if (!column || column.name !== entry.reference.name || column.type !== entry.columnType) {
+          throw new TypeError(
+            "Expression references a column that is no longer available or changed type. Rebuild that part."
+          );
+        }
+      }
+      return { ...params };
     }
     case "conditionalColumn": {
       const column = columnReference("column");

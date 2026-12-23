@@ -351,6 +351,23 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         ),
     ),
     OperationDefinition(
+        kind="expression",
+        title="Expression column",
+        description="Build a typed arithmetic, function, or multi-branch CASE WHEN expression across columns.",
+        group="Columns / types",
+        icon="symbol-operator",
+        required=("newColumn", "resultType", "expression"),
+        optional=(),
+        reference_fields=(),
+        reference_list_fields=(),
+        column_types=(),
+        parameter_specs=(
+            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
+            OperationParameterDefinition(name="resultType", required=True, kind="enum", values=("float", "string", "boolean")),
+            OperationParameterDefinition(name="expression", required=True, kind="object"),
+        ),
+    ),
+    OperationDefinition(
         kind="textLength",
         title="Text length",
         description="Create a column containing character counts.",

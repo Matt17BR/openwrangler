@@ -229,6 +229,98 @@ describe("native R kernel runtime bundle", () => {
       })
     ).toThrow();
   });
+  it("retains nested expression requests and rejects malformed or oversized nodes", () => {
+    const step = {
+      id: "expression",
+      kind: "expression",
+      params: {
+        newColumn: "score",
+        resultType: "float",
+        expression: {
+          kind: "case",
+          branches: [
+            {
+              when: {
+                kind: "condition",
+                column: { id: "r:c:0", name: "value" },
+                columnType: "float",
+                predicate: { kind: "predicate", operator: "gte", value: 1 }
+              },
+              then: {
+                kind: "call",
+                function: "round",
+                arguments: [
+                  { kind: "column", column: { id: "r:c:0", name: "value" }, columnType: "float" },
+                  { kind: "literal", value: 2 }
+                ]
+              }
+            }
+          ],
+          otherwise: { kind: "literal", value: 0 }
+        }
+      }
+    } as const;
+    const request = {
+      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      requestId: previewRequestId,
+      kind: "previewStep",
+      payload: { sessionId, revision: 0, step, page: pageWindow() }
+    } as const;
+    expect(legacyParsedRequest(request).payload.step).toEqual(step);
+    const oversized = "é".repeat(4097);
+    const invalidSteps = [
+      { ...step, params: { ...step.params, newColumn: "x".repeat(1025) } },
+      { ...step, params: { ...step.params, resultType: "string", expression: { kind: "literal", value: oversized } } },
+      {
+        ...step,
+        params: {
+          ...step.params,
+          expression: {
+            ...step.params.expression,
+            branches: [
+              {
+                ...step.params.expression.branches[0],
+                when: {
+                  kind: "condition",
+                  column: { id: "r:c:2", name: "group" },
+                  columnType: "string",
+                  predicate: { kind: "predicate", operator: "equals", value: oversized }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        ...step,
+        params: {
+          ...step.params,
+          expression: {
+            ...step.params.expression,
+            extra: true
+          }
+        }
+      },
+      {
+        ...step,
+        params: {
+          ...step.params,
+          expression: {
+            ...step.params.expression,
+            otherwise: { kind: "literal", value: Number.MAX_SAFE_INTEGER + 1 }
+          }
+        }
+      }
+    ];
+    for (const invalid of invalidSteps) {
+      expect(() =>
+        encodeRKernelRequest({
+          ...request,
+          payload: { ...request.payload, step: invalid }
+        } as unknown as RKernelRequest)
+      ).toThrow();
+    }
+  });
   it("admits only explicit nonempty duplicate comparisons and a fresh-name field", () => {
     const step = {
       id: "mark",

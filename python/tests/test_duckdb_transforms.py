@@ -1817,6 +1817,54 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
             source_columns,
         )
     ]
+    expression_plan = [
+        bound_step(
+            "expression",
+            newColumn="expression_score",
+            resultType="float",
+            expression={
+                "kind": "case",
+                "branches": [
+                    {
+                        "when": {
+                            "kind": "condition",
+                            "column": bound_ref("c:source:3", "value", 3),
+                            "columnType": "float",
+                            "predicate": {"kind": "predicate", "operator": "isNull"},
+                        },
+                        "then": {"kind": "literal", "value": 0},
+                    },
+                    {
+                        "when": {
+                            "kind": "condition",
+                            "column": bound_ref("c:source:1", "text", 1),
+                            "columnType": "string",
+                            "predicate": {"kind": "predicate", "operator": "contains", "value": "alpha"},
+                        },
+                        "then": {
+                            "kind": "call",
+                            "function": "round",
+                            "arguments": [
+                                {
+                                    "kind": "call",
+                                    "function": "abs",
+                                    "arguments": [
+                                        {
+                                            "kind": "column",
+                                            "column": bound_ref("c:source:3", "value", 3),
+                                            "columnType": "float",
+                                        }
+                                    ],
+                                },
+                                {"kind": "literal", "value": 2},
+                            ],
+                        },
+                    },
+                ],
+                "otherwise": {"kind": "literal", "value": -1},
+            },
+        )
+    ]
     pivot_plan = [
         bound_step(
             "pivotLonger",
@@ -1897,6 +1945,7 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
         extraction_plan,
         row_plan,
         column_plan,
+        expression_plan,
         text_numeric_plan,
         pivot_plan,
         pivot_wider_plan,

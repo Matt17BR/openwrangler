@@ -22,6 +22,7 @@ from ..custom_code_scope import (
 )
 from ..datasets import DatasetError, resolve_dataset
 from ..export_target import ExportWriterPath
+from ..expression_ir import expression_node_type as _expression_node_type
 from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
 from ..local_sources import (
     ARROW_IPC_EXTENSIONS,
@@ -2643,6 +2644,13 @@ class PolarsEngine(DataFrameEngine):
                 raise EngineError(str(error)) from error
         if kind == "filterRows":
             return self.apply_filter_model(df, _bound_polars_filter_model(params["filterModel"]))
+        if kind == "expression":
+            schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+            if params["newColumn"] in schema:
+                raise EngineError("Expression output collides with an existing column.")
+            expression = _polars_expression_value(self, df, params["expression"], params["resultType"], schema)
+            dtype = {"float": pl.Float64, "string": pl.String, "boolean": pl.Boolean}[params["resultType"]]
+            return df.with_columns(expression.cast(dtype).alias(params["newColumn"]))
         if kind == "conditionalColumn":
             column = bound_column_name(params["column"], kind)
             schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
@@ -4191,6 +4199,149 @@ def _apply_polars_formula_chain(frame: Any, params: Mapping[str, Any]) -> Any:
     for term in formula_terms(params):
         left, left_dtype = _polars_formula_chain_step(frame, left, left_dtype, term, error_type=EngineError)
     return frame.with_columns(left.alias(params["newColumn"]))
+
+
+_POLARS_EXPRESSION_DTYPES = {
+    "float": "Float64",
+    "number": "Float64",
+    "string": "String",
+    "boolean": "Boolean",
+}
+
+
+def _polars_expression_literal(value: Any, dtype: str) -> Any:
+    import polars as pl
+
+    return pl.lit(value, dtype=getattr(pl, _POLARS_EXPRESSION_DTYPES[dtype]))
+
+
+def _polars_expression_finite(expression: Any) -> Any:
+    import polars as pl
+
+    return pl.when(expression.is_finite()).then(expression.cast(pl.Float64)).otherwise(pl.lit(None, dtype=pl.Float64))
+
+
+def _polars_expression_arithmetic(left: Any, right: Any, operator: str) -> Any:
+    import polars as pl
+
+    if operator == "add":
+        result = left + right
+    elif operator == "subtract":
+        result = left - right
+    elif operator == "multiply":
+        result = left * right
+    elif operator == "divide":
+        result = left / pl.when(right == 0).then(pl.lit(None, dtype=pl.Float64)).otherwise(right)
+    elif operator == "modulo":
+        divisor = pl.when(right == 0).then(pl.lit(None, dtype=pl.Float64)).otherwise(right)
+        result = left - divisor * (left / divisor).floor()
+    else:
+        result = left.pow(right)
+    return _polars_expression_finite(result)
+
+
+def _polars_expression_logic(operands: list[Any], operator: str) -> Any:
+    import polars as pl
+
+    values = [operand.fill_null(False).cast(pl.Boolean) for operand in operands]
+    if operator == "not":
+        return ~values[0]
+    result = values[0]
+    for value in values[1:]:
+        result = result & value if operator == "and" else result | value
+    return result
+
+
+def _polars_expression_value(
+    engine: Any,
+    frame: Any,
+    node: Mapping[str, Any],
+    result_type: str,
+    schema: Mapping[str, Any],
+) -> Any:
+    import polars as pl
+
+    kind = node["kind"]
+    node_type = _expression_node_type(node)
+    if kind == "literal":
+        dtype = result_type if node_type == "null" else node_type
+        return _polars_expression_literal(node["value"], dtype)
+    if kind in {"column", "condition"}:
+        reference = node["column"]
+        column = bound_column_name(reference, "expression")
+        if column not in schema:
+            raise EngineError("Expression references a column outside the active dataframe.")
+        if infer_semantic_type(str(schema[column])) != node["columnType"]:
+            raise EngineError("Expression input type no longer matches its declared type.")
+        expression = _ow_polars_col(frame, column)
+        if kind == "condition":
+            mask = engine._predicate_expr(frame, column, node["predicate"], node["columnType"], schema[column])
+            return mask.fill_null(False).cast(pl.Boolean)
+        if node_type == "number":
+            return _polars_expression_finite(expression.cast(pl.Float64))
+        if node_type == "string":
+            return expression.cast(pl.String)
+        return expression.cast(pl.Boolean)
+    if kind == "binary":
+        left = _polars_expression_value(engine, frame, node["left"], "number", schema)
+        right = _polars_expression_value(engine, frame, node["right"], "number", schema)
+        return _polars_expression_arithmetic(left, right, node["operator"])
+    if kind == "call":
+        function = node["function"]
+        arguments = node["arguments"]
+        if function in {"abs", "round", "clip", "log", "sqrt"}:
+            value = _polars_expression_value(engine, frame, arguments[0], "number", schema)
+            if function == "abs":
+                return value.abs()
+            if function == "round":
+                digits = int(arguments[1]["value"]) if len(arguments) == 2 else 0
+                return value.round(digits)
+            if function == "clip":
+                return value.clip(float(arguments[1]["value"]), float(arguments[2]["value"]))
+            if function == "log":
+                guarded = pl.when(value > 0).then(value.log()).otherwise(pl.lit(None, dtype=pl.Float64))
+                return _polars_expression_finite(guarded)
+            guarded = pl.when(value >= 0).then(value.sqrt()).otherwise(pl.lit(None, dtype=pl.Float64))
+            return _polars_expression_finite(guarded)
+        if function == "coalesce":
+            values = [_polars_expression_value(engine, frame, argument, node_type, schema) for argument in arguments]
+            return pl.coalesce(values)
+        if function in {"lower", "upper", "trim"}:
+            value = _polars_expression_value(engine, frame, arguments[0], "string", schema)
+            if function == "lower":
+                return value.str.to_lowercase()
+            if function == "upper":
+                return value.str.to_uppercase()
+            return value.str.strip_chars(" \t\n\r\v\f")
+        if function == "length":
+            value = _polars_expression_value(engine, frame, arguments[0], "string", schema)
+            return value.str.len_chars().cast(pl.Float64)
+        if function == "concat":
+            values = [_polars_expression_value(engine, frame, argument, "string", schema) for argument in arguments]
+            return pl.concat_str(values, separator="", ignore_nulls=False)
+        raise EngineError(f"Unsupported expression function: {function}")
+    if kind == "logic":
+        operands = [_polars_expression_value(engine, frame, operand, "boolean", schema) for operand in node["operands"]]
+        return _polars_expression_logic(operands, node["operator"])
+    if kind == "case":
+        branches = [
+            (
+                _polars_expression_value(engine, frame, branch["when"], "boolean", schema),
+                _polars_expression_value(engine, frame, branch["then"], result_type, schema),
+            )
+            for branch in node["branches"]
+        ]
+        otherwise = _polars_expression_value(engine, frame, node["otherwise"], result_type, schema)
+        expression = None
+        for condition, value in reversed(branches):
+            condition = condition.fill_null(False).cast(pl.Boolean)
+            expression = (
+                pl.when(condition).then(value).otherwise(otherwise)
+                if expression is None
+                else pl.when(condition).then(value).otherwise(expression)
+            )
+        return expression if expression is not None else otherwise
+    raise EngineError(f"Unsupported expression node: {kind}")
 
 
 def _polars_formula(left: Any, right: Any, operator: str) -> Any:

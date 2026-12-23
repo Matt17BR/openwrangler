@@ -21,6 +21,7 @@ import type {
   ColumnSummary,
   DataDiff,
   DatasetStats,
+  ExpressionNode,
   FillMissingReplacement,
   GroupByTransformStep,
   LookupFileColumn,
@@ -1208,6 +1209,9 @@ function validateTransformStep(value: unknown): void {
     boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
   }
   switch (value.kind) {
+    case "expression":
+      validateRExpressionNode(value.params.expression, "request.payload.step.params.expression");
+      return;
     case "conditionalColumn":
       if (!isRColumnType(value.params.columnType)) fail("R kernel conditional-column type is invalid.");
       validatePredicate(value.params.predicate, "request.payload.step.params.predicate", value.params.columnType);
@@ -1521,6 +1525,47 @@ function decodeRetainedByExampleStep(value: unknown, requested: RKernelByExample
     fail("R kernel changed a saved by-example program instead of revalidating it.");
   }
   return value as RKernelRetainedByExampleStep;
+}
+
+function validateRExpressionNode(node: ExpressionNode, label: string): void {
+  switch (node.kind) {
+    case "column":
+      validateColumnReference(node.column, `${label}.column`);
+      return;
+    case "literal":
+      if (typeof node.value === "string") {
+        boundedText(node.value, `${label}.value`, R_FRAME_CONTRACT_LIMITS.textBytes, true);
+      }
+      return;
+    case "binary":
+      validateRExpressionNode(node.left, `${label}.left`);
+      validateRExpressionNode(node.right, `${label}.right`);
+      return;
+    case "call":
+      node.arguments.forEach((argument, index) => validateRExpressionNode(argument, `${label}.arguments[${index}]`));
+      return;
+    case "condition":
+      validateColumnReference(node.column, `${label}.column`);
+      if (!isRColumnType(node.columnType)) fail(`${label}.columnType is invalid.`);
+      validatePredicate(node.predicate, `${label}.predicate`, node.columnType);
+      for (const key of ["value", "secondValue"] as const) {
+        const expressionValue = node.predicate[key];
+        if (typeof expressionValue === "string") {
+          boundedText(expressionValue, `${label}.predicate.${key}`, R_FRAME_CONTRACT_LIMITS.textBytes, true);
+        }
+      }
+      return;
+    case "logic":
+      node.operands.forEach((operand, index) => validateRExpressionNode(operand, `${label}.operands[${index}]`));
+      return;
+    case "case":
+      node.branches.forEach((branch, index) => {
+        validateRExpressionNode(branch.when, `${label}.branches[${index}].when`);
+        validateRExpressionNode(branch.then, `${label}.branches[${index}].then`);
+      });
+      validateRExpressionNode(node.otherwise, `${label}.otherwise`);
+      return;
+  }
 }
 
 function validateFillMissingReplacement(replacement: FillMissingReplacement, targetColumnId: string): void {
