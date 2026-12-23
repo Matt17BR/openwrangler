@@ -2550,7 +2550,7 @@ export class OpenWranglerPanel {
       extensionPath: this.context.extensionPath,
       backend: this.backend,
       source: this.source,
-      cspSource: webview.cspSource,
+      webview,
       asWebviewUri: (uri) => webview.asWebviewUri(uri)
     });
   }
