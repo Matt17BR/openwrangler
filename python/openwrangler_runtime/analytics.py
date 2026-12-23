@@ -13,6 +13,7 @@ from typing import Any
 
 NUMERIC_COLUMN_TYPES = frozenset({"integer", "float", "decimal"})
 PAIR_GRID_BINS = 12
+PAIR_ANALYSIS_SAMPLE_LIMIT = 50_000
 MAX_PAIR_CATEGORIES = 8
 HEALTH_SAMPLE_LIMIT = 10_000
 MAX_HEALTH_EXAMPLES = 5
@@ -366,17 +367,24 @@ def analyze_column_pair(
     left_values: Sequence[Any],
     right_meta: Mapping[str, Any],
     right_values: Sequence[Any],
+    *,
+    sampled: bool = False,
 ) -> dict[str, Any]:
     """Compute one bounded pair analysis from two aligned column value sequences."""
     left_numeric = str(left_meta["type"]) in NUMERIC_COLUMN_TYPES
     right_numeric = str(right_meta["type"]) in NUMERIC_COLUMN_TYPES
     if left_numeric and right_numeric:
-        return _numeric_numeric_analysis(left_meta, left_values, right_meta, right_values)
-    if left_numeric != right_numeric:
+        analysis = _numeric_numeric_analysis(left_meta, left_values, right_meta, right_values)
+    elif left_numeric != right_numeric:
         if left_numeric:
-            return _categorical_numeric_analysis(right_meta, right_values, left_meta, left_values)
-        return _categorical_numeric_analysis(left_meta, left_values, right_meta, right_values)
-    return _categorical_categorical_analysis(left_meta, left_values, right_meta, right_values)
+            analysis = _categorical_numeric_analysis(right_meta, right_values, left_meta, left_values)
+        else:
+            analysis = _categorical_numeric_analysis(left_meta, left_values, right_meta, right_values)
+    else:
+        analysis = _categorical_categorical_analysis(left_meta, left_values, right_meta, right_values)
+    analysis["sampled"] = sampled
+    analysis["sampleSize"] = min(len(left_values), len(right_values))
+    return analysis
 
 
 def _column_reference(column: Mapping[str, Any]) -> dict[str, str]:

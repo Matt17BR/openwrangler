@@ -54,11 +54,11 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
   the result as a paginated grid and cleaning step, and keep native SQL generated code. SQL queries require Workspace
   Trust, and `PRAGMA`, `COPY`, DDL, DML, and administrative statements are blocked.
 - **Compare and profile:** open **Column profiles** to compare two columns with a binned scatter grid, grouped boxplot
-  summaries, or a categorical contingency heatmap, and open **Health** for data-quality findings with one-click draft
-  step staging. Toggle per-column numeric heatmaps and outlier highlights from column headers, right-click cells for
-  Filter to value, Exclude value, Replace all occurrences, Split column on delimiter, or Use value in Transform by
-  Example, and select a cleaning step to inspect its row-count waterfall, null-rate shifts, and overlaid before and
-  after distributions.
+  summaries, or a categorical contingency heatmap over a bounded sample of up to 50,000 rows, and open **Health** for
+  data-quality findings with one-click draft step staging. Toggle per-column numeric heatmaps and outlier highlights
+  from column headers, right-click cells for Filter to value, Exclude value, Replace all occurrences, Split column on
+  delimiter, or Use value in Transform by Example, and select a cleaning step to inspect its row-count waterfall,
+  null-rate shifts, and overlaid before and after distributions.
 - **Calculate values:** write formulas or typed expressions with arithmetic, math and text functions, and multi-branch `CASE WHEN` logic in **Expression column**; rank with ties, scale and round one or more numeric columns, format dates, extract datetime parts, truncate timestamps, measure date differences, add intervals, and convert timezones; or calculate ordered partition-aware ranking, lag, lead, cumulative, rolling, change, and group-share values in **Window function**.
 - **Create labels and flags:** build Text or Boolean results with **Conditional column**.
 - **Reshape and summarize:** pivot between long and wide tables, or group rows and aggregate values.

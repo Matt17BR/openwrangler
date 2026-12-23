@@ -146,7 +146,9 @@ const numericPair: ColumnPairAnalysisResponse = {
     ],
     pairCount: 10,
     pearson: -0.42,
-    spearman: -0.37
+    spearman: -0.37,
+    sampled: false,
+    sampleSize: 10
   }
 };
 
@@ -173,7 +175,9 @@ const categoricalPair: ColumnPairAnalysisResponse = {
       { value: "Berlin", count: 4, min: 3, q1: 4, median: 6, q3: 8, max: 1_000, mean: 256 }
     ],
     otherCount: 0,
-    missingCount: 0
+    missingCount: 0,
+    sampled: false,
+    sampleSize: 10
   }
 };
 
@@ -222,10 +226,15 @@ describe("analytics inspector and data health UI", () => {
     await waitFor(() => expect(requestsOfKind("getColumnPairAnalysis")).toHaveLength(1));
     const firstRequest = requestsOfKind("getColumnPairAnalysis")[0];
     expect(firstRequest).toMatchObject({ columnIds: ["c:0", "c:1"] });
-    dispatch({ ...numericPair, viewRequestId: firstRequest.viewRequestId });
+    dispatch({
+      ...numericPair,
+      viewRequestId: firstRequest.viewRequestId,
+      analysis: { ...numericPair.analysis, sampled: true, sampleSize: 50_000 }
+    });
     expect((await screen.findAllByText("-0.420", { exact: false })).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Spearman/).length).toBeGreaterThan(0);
     expect(screen.getByRole("img", { name: /Binned scatter/ })).toBeInTheDocument();
+    expect(screen.getByText(/bounded sample of 50,000 rows/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Second comparison column"), { target: { value: "c:2" } });
     await waitFor(() => expect(requestsOfKind("getColumnPairAnalysis")).toHaveLength(2));

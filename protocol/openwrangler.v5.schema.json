@@ -1387,7 +1387,7 @@
     "PairNumericNumericAnalysis": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "x", "y", "gridBins", "cells", "pairCount", "pearson", "spearman"],
+      "required": ["kind", "x", "y", "gridBins", "cells", "pairCount", "pearson", "spearman", "sampled", "sampleSize"],
       "properties": {
         "kind": { "const": "numericNumeric" },
         "x": { "$ref": "#/definitions/PairNumericAxis" },
@@ -1400,7 +1400,9 @@
         },
         "pairCount": { "type": "integer", "minimum": 0 },
         "pearson": { "type": ["number", "null"], "minimum": -1, "maximum": 1 },
-        "spearman": { "type": ["number", "null"], "minimum": -1, "maximum": 1 }
+        "spearman": { "type": ["number", "null"], "minimum": -1, "maximum": 1 },
+        "sampled": { "type": "boolean" },
+        "sampleSize": { "type": "integer", "minimum": 0 }
       }
     },
     "PairBoxGroup": {
@@ -1421,7 +1423,7 @@
     "PairCategoricalNumericAnalysis": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "category", "numeric", "groups", "otherCount", "missingCount"],
+      "required": ["kind", "category", "numeric", "groups", "otherCount", "missingCount", "sampled", "sampleSize"],
       "properties": {
         "kind": { "const": "categoricalNumeric" },
         "category": { "$ref": "#/definitions/PairCategoryAxis" },
@@ -1432,7 +1434,9 @@
           "items": { "$ref": "#/definitions/PairBoxGroup" }
         },
         "otherCount": { "type": "integer", "minimum": 0 },
-        "missingCount": { "type": "integer", "minimum": 0 }
+        "missingCount": { "type": "integer", "minimum": 0 },
+        "sampled": { "type": "boolean" },
+        "sampleSize": { "type": "integer", "minimum": 0 }
       }
     },
     "PairContingencyCell": {
@@ -1448,7 +1452,7 @@
     "PairCategoricalCategoricalAnalysis": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "x", "y", "cells", "otherCount", "missingCount"],
+      "required": ["kind", "x", "y", "cells", "otherCount", "missingCount", "sampled", "sampleSize"],
       "properties": {
         "kind": { "const": "categoricalCategorical" },
         "x": { "$ref": "#/definitions/PairCategoryAxis" },
@@ -1459,7 +1463,9 @@
           "items": { "$ref": "#/definitions/PairContingencyCell" }
         },
         "otherCount": { "type": "integer", "minimum": 0 },
-        "missingCount": { "type": "integer", "minimum": 0 }
+        "missingCount": { "type": "integer", "minimum": 0 },
+        "sampled": { "type": "boolean" },
+        "sampleSize": { "type": "integer", "minimum": 0 }
       }
     },
     "ColumnPairAnalysis": {

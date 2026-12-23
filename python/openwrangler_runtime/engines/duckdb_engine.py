@@ -1863,9 +1863,11 @@ class DuckDBEngine(DataFrameEngine):
         self,
         frame: Any,
         projection: Sequence[tuple[int, str]],
+        limit: int,
     ) -> dict[str, list[Any]]:
         frame = _unordered_rows(self.normalize(frame))
         visible = self._visible_columns(frame)
+        bounded_limit = max(0, int(limit))
         selected: list[tuple[str, str]] = []
         for visible_position, column_id in projection:
             if (
@@ -1878,7 +1880,7 @@ class DuckDBEngine(DataFrameEngine):
             selected.append((visible[visible_position], column_id))
         if not selected:
             return {}
-        query = f"SELECT {', '.join(_quote_ident(name) for name, _column_id in selected)} FROM ow"
+        query = f"SELECT {', '.join(_quote_ident(name) for name, _column_id in selected)} FROM ow LIMIT {bounded_limit}"
         with self._terminal_connection(frame) as (connection, source_sql):
             rows = _execute_rows(connection, source_sql, query)
         columns: dict[str, list[Any]] = {column_id: [] for _name, column_id in selected}

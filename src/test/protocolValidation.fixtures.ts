@@ -141,7 +141,9 @@ const responses: OpenWranglerResponse[] = [
       cells: [{ x: 0, y: 0, count: 1 }],
       pairCount: 1,
       pearson: null,
-      spearman: null
+      spearman: null,
+      sampled: false,
+      sampleSize: 1
     }
   },
   {
