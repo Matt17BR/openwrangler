@@ -2751,6 +2751,15 @@ def test_duckdb_notebook_session_operations_match_generated_code(
             ),
         ],
         [step("appendFile", file={"path": str(lookup), "format": "csv"})],
+        [
+            step(
+                "joinTables",
+                joinType="left",
+                file={"path": str(lookup), "format": "csv"},
+                keys=[{"column": group, "rightColumn": "group"}],
+                columns=[{"rightColumn": "label", "newColumn": "group_label"}],
+            )
+        ],
     ]
     covered = {operation["kind"] for plan in plans for operation in plan}
     assert covered == {item["kind"] for item in operation_catalog()} - {"customCode", "explodeList"}

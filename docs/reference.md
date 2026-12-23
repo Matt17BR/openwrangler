@@ -154,6 +154,7 @@ A `default` editor opens matching files unless a `workbench.editorAssociations` 
 | `sliceRows`           | Slice rows              | Rows / order       | `mode`                                                                                                    | `count`, `percentage`, `seed`, `stratifyColumn` |
 | `combineColumns`      | Combine columns         | Categorical / text | `columns`, `delimiter`, `nullHandling`, `newColumn`                                                       | None                                            |
 | `appendFile`          | Append rows             | Rows / order       | None                                                                                                      | `file`, `variable`                              |
+| `joinTables`          | Join tables             | Reshape            | `joinType`, `keys`, `columns`                                                                             | `file`, `variable`                              |
 
 ## Runtime protocol v5
 

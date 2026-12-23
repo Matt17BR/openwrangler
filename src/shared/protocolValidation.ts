@@ -1416,6 +1416,8 @@ export function isTransformStep(value: unknown): value is TransformStep {
     }
     case "lookupColumns":
       return isLookupColumnsParams(params);
+    case "joinTables":
+      return isJoinTablesParams(params);
     case "groupBy": {
       if (!isUniqueColumnReferenceArray(params.keys, false) || !Array.isArray(params.aggregations)) {
         return false;
@@ -1531,6 +1533,47 @@ function isLookupColumnsParams(params: UnknownRecord): boolean {
       const newName = portablePivotLongerNameKey(column.newColumn);
       if (lookupNames.has(column.lookupColumn) || newNames.has(newName)) return false;
       lookupNames.add(column.lookupColumn);
+      newNames.add(newName);
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function isJoinTablesParams(params: UnknownRecord): boolean {
+  if (!isOneOf(params.joinType, ["inner", "left", "right", "full", "semi", "anti"])) return false;
+  const hasFile = Object.prototype.hasOwnProperty.call(params, "file");
+  const hasVariable = Object.prototype.hasOwnProperty.call(params, "variable");
+  if (hasFile === hasVariable) return false;
+  if (hasFile ? !isLookupFile(params.file) : !isAppendVariableName(params.variable)) return false;
+  const { keys, columns } = params;
+  if (!Array.isArray(keys) || keys.length < 1 || keys.length > MAX_LOOKUP_KEYS) return false;
+  if (!Array.isArray(columns) || columns.length > MAX_LOOKUP_OUTPUTS) return false;
+  if ((params.joinType === "semi" || params.joinType === "anti") && columns.length > 0) return false;
+  const keyIds = new Set<string>();
+  const rightKeys = new Set<string>();
+  const rightOutputs = new Set<string>();
+  const newNames = new Set<string>();
+  try {
+    for (const [index, value] of keys.entries()) {
+      const key = exactRecord(value, ["column", "rightColumn"]);
+      if (key === undefined || !isColumnReference(key.column) || !isNonEmptyString(key.rightColumn)) return false;
+      validatePivotLongerOutputName(key.rightColumn, `Join key ${index + 1}`);
+      if (keyIds.has(key.column.id) || rightKeys.has(key.rightColumn)) return false;
+      keyIds.add(key.column.id);
+      rightKeys.add(key.rightColumn);
+    }
+    for (const [index, value] of columns.entries()) {
+      const column = exactRecord(value, ["rightColumn", "newColumn"]);
+      if (column === undefined || !isNonEmptyString(column.rightColumn) || !isNonEmptyString(column.newColumn)) {
+        return false;
+      }
+      validatePivotLongerOutputName(column.rightColumn, `Joined column ${index + 1}`);
+      validatePivotLongerOutputName(column.newColumn, `Joined column ${index + 1} new name`);
+      const newName = portablePivotLongerNameKey(column.newColumn);
+      if (rightOutputs.has(column.rightColumn) || newNames.has(newName)) return false;
+      rightOutputs.add(column.rightColumn);
       newNames.add(newName);
     }
   } catch {

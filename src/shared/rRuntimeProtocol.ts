@@ -177,6 +177,7 @@ export interface RKernelStepPreviewResult {
   readonly diff: DataDiff;
   readonly code: string;
   readonly remainingMissingCells?: number;
+  readonly warnings?: readonly string[];
   readonly retainedStep?: RKernelRetainedByExampleStep;
   readonly effectiveView?: RKernelViewQuery;
 }
@@ -698,7 +699,7 @@ function decodeKernelResponseBody(
         ...(expectsRetainedStep ? (["retainedStep"] as const) : []),
         ...(expectsEffectiveView ? (["effectiveView"] as const) : [])
       ],
-      ["remainingMissingCells"]
+      ["remainingMissingCells", "warnings"]
     );
     const page = decodeRFramePage(record.page);
     const inputSchema = expectedMutationInputSchema(context, "step preview");
@@ -706,6 +707,17 @@ function decodeKernelResponseBody(
       ? decodeRetainedByExampleStep(record.retainedStep, expectedPreviewStep)
       : undefined;
     const effectiveView = expectsEffectiveView ? decodeViewQuery(record.effectiveView) : undefined;
+    let warnings: readonly string[] | undefined;
+    if (record.warnings !== undefined) {
+      if (!Array.isArray(record.warnings) || record.warnings.length > 64) {
+        fail("R kernel response warnings must be a bounded array of strings.");
+      }
+      warnings = Object.freeze(
+        record.warnings.map((warning, index) =>
+          boundedText(warning, `response.warnings[${index}]`, maximumDiagnosticBytes, true)
+        )
+      );
+    }
     return Object.freeze({
       ...(kind === "stepPreview"
         ? { kind: "stepPreview" as const }
@@ -724,6 +736,7 @@ function decodeKernelResponseBody(
               page.shape.rows
             )
           }),
+      ...(warnings === undefined ? {} : { warnings }),
       ...(retainedStep === undefined ? {} : { retainedStep }),
       ...(effectiveView === undefined ? {} : { effectiveView })
     });
@@ -1429,6 +1442,34 @@ function validateTransformStep(value: unknown): void {
       if (value.params.variable !== undefined) {
         boundedText(value.params.variable, "request.payload.step.params.variable", maximumVariableNameBytes, false);
       }
+      return;
+    case "joinTables":
+      if (value.params.variable !== undefined) {
+        boundedText(value.params.variable, "request.payload.step.params.variable", maximumVariableNameBytes, false);
+      }
+      value.params.keys.forEach((key, index) => {
+        validateColumnReference(key.column, `request.payload.step.params.keys[${index}].column`);
+        boundedText(
+          key.rightColumn,
+          `request.payload.step.params.keys[${index}].rightColumn`,
+          maximumVariableNameBytes,
+          false
+        );
+      });
+      value.params.columns.forEach((column, index) => {
+        boundedText(
+          column.rightColumn,
+          `request.payload.step.params.columns[${index}].rightColumn`,
+          maximumVariableNameBytes,
+          false
+        );
+        boundedText(
+          column.newColumn,
+          `request.payload.step.params.columns[${index}].newColumn`,
+          maximumVariableNameBytes,
+          false
+        );
+      });
       return;
     case "castColumn":
       if (

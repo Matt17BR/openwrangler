@@ -1884,6 +1884,15 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
             file={"path": str(lookup), "format": "csv"},
         )
     ]
+    join_plan = [
+        bound_step(
+            "joinTables",
+            joinType="left",
+            file={"path": str(lookup), "format": "csv"},
+            keys=[{"column": bound_ref("c:source:0", "group", 0), "rightColumn": "group"}],
+            columns=[{"rightColumn": "label", "newColumn": "group_label"}],
+        )
+    ]
     plans = [
         extraction_plan,
         row_plan,
@@ -1897,8 +1906,9 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
         lookup_plan,
         slice_combine_plan,
         append_plan,
+        join_plan,
     ]
-    fresh_row_ids = {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList", "appendFile"}
+    fresh_row_ids = {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList", "appendFile", "joinTables"}
     covered = {operation["kind"] for plan in plans for operation in plan}
     assert covered == {item["kind"] for item in operation_catalog() if item["kind"] != "explodeList"}
     for plan in plans:

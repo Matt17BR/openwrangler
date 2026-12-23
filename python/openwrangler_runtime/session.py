@@ -923,7 +923,10 @@ class SessionManager:
                     else {}
                 ),
                 "code": generated_code,
-                "warnings": list(normalized["params"].get("warnings", [])),
+                "warnings": [
+                    *normalized["params"].get("warnings", []),
+                    *(session.engine.transform_warnings(bound_step) if normalized["kind"] == "joinTables" else []),
+                ],
             }
             return self._preflight_mutation_response(response, response_preflight)
 
@@ -1786,7 +1789,7 @@ class SessionManager:
         session.engine.validate_transform_preflight(frame, step, input_shape)
         allowed_internal = (
             None
-            if kind in {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList"}
+            if kind in {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList", "joinTables"}
             else session.engine.internal_row_id_column(frame)
         )
         source = getattr(getattr(session, "source", None), "metadata", None)

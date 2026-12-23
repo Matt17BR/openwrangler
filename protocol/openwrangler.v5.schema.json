@@ -304,6 +304,13 @@
       "description": "Stack rows from a CSV, TSV, Parquet, or JSON Lines file, or another live dataframe, matching exact column names and widening compatible types.",
       "group": "Rows / order",
       "icon": "layers"
+    },
+    {
+      "kind": "joinTables",
+      "title": "Join tables",
+      "description": "Join rows from a CSV, TSV, Parquet, or JSON Lines file, or another live dataframe, by matching typed keys with inner, left, right, full, semi, or anti joins.",
+      "group": "Reshape",
+      "icon": "git-compare"
     }
   ],
   "x-openwrangler-operationColumnTypes": {
@@ -1148,7 +1155,8 @@
         "customCode",
         "sliceRows",
         "combineColumns",
-        "appendFile"
+        "appendFile",
+        "joinTables"
       ]
     },
     "JsonScalar": {
@@ -1858,6 +1866,65 @@
         }
       }
     },
+    "JoinType": {
+      "type": "string",
+      "enum": ["inner", "left", "right", "full", "semi", "anti"],
+      "description": "Inner keeps matched pairs, left keeps unmatched left rows, right keeps unmatched right rows, full keeps both, and semi or anti keep left rows with or without a matching right key."
+    },
+    "JoinKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "rightColumn"],
+      "properties": {
+        "column": {
+          "$ref": "#/definitions/ColumnReference",
+          "description": "A text, integer, Boolean or date column of the current data."
+        },
+        "rightColumn": {
+          "$ref": "#/definitions/LookupColumnName",
+          "description": "The right-table column of the same type whose values must equal this column's."
+        }
+      }
+    },
+    "JoinOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rightColumn", "newColumn"],
+      "properties": {
+        "rightColumn": { "$ref": "#/definitions/LookupColumnName" },
+        "newColumn": { "$ref": "#/definitions/LookupColumnName" }
+      }
+    },
+    "JoinTablesParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Provide exactly one of file or variable. Output columns follow left-side order, with matching key pairs coalesced into the left key columns for right and full joins, followed by selected right columns under new names.",
+      "required": ["joinType", "keys", "columns"],
+      "properties": {
+        "joinType": { "$ref": "#/definitions/JoinType" },
+        "file": {
+          "$ref": "#/definitions/LookupFile",
+          "description": "A CSV, TSV, Parquet, or JSON Lines file to join with the current rows."
+        },
+        "variable": {
+          "$ref": "#/definitions/LookupColumnName",
+          "description": "The name of another live dataframe in the same notebook, R, or DuckDB session."
+        },
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "description": "Every pair must match and null keys never match. Duplicate right keys emit one output row per match.",
+          "items": { "$ref": "#/definitions/JoinKey" }
+        },
+        "columns": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Ordered right-table columns appended under new names. Must be empty for semi and anti joins.",
+          "items": { "$ref": "#/definitions/JoinOutput" }
+        }
+      }
+    },
     "PivotWiderParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2172,7 +2239,8 @@
         { "$ref": "#/definitions/CustomCodeTransformStep" },
         { "$ref": "#/definitions/SliceRowsTransformStep" },
         { "$ref": "#/definitions/CombineColumnsTransformStep" },
-        { "$ref": "#/definitions/AppendFileTransformStep" }
+        { "$ref": "#/definitions/AppendFileTransformStep" },
+        { "$ref": "#/definitions/JoinTablesTransformStep" }
       ]
     },
     "RetainedTransformStep": {
@@ -2633,6 +2701,18 @@
           "properties": {
             "kind": { "const": "appendFile" },
             "params": { "$ref": "#/definitions/AppendFileParams" }
+          }
+        }
+      ]
+    },
+    "JoinTablesTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "joinTables" },
+            "params": { "$ref": "#/definitions/JoinTablesParams" }
           }
         }
       ]

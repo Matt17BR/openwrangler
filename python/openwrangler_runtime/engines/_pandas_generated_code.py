@@ -104,6 +104,7 @@ _PANDAS_SUPPORTED_OPERATIONS = frozenset(
         "sliceRows",
         "combineColumns",
         "appendFile",
+        "joinTables",
         "customCode",
     }
 )
@@ -815,6 +816,38 @@ def _compile_pandas_step(
 
     if kind == "lookupColumns":
         return _compile_lookup_columns(script, params, positional=positional)
+
+    if kind == "joinTables":
+        from . import _pandas_join_helpers as join_helpers
+
+        _add_live_helper(
+            script,
+            join_helpers,
+            "_open_wrangler_join_rows",
+            "join_rows",
+            "Join rows from another dataframe by typed keys with deterministic order.",
+        )
+        if "file" in params:
+            file_info = params["file"]
+            _add_compact_read_lookup_helper(script, str(file_info["format"]))
+            right_line = f"right = read_lookup({file_info['path']!r})"
+        else:
+            from . import _append_generated_helpers as live_helpers
+
+            _add_live_helper(
+                script,
+                live_helpers,
+                "_open_wrangler_live_dataframe",
+                "live_dataframe",
+                "Resolve one live notebook dataframe variable by name.",
+            )
+            right_line = f"right = live_dataframe({str(params['variable'])!r})"
+        keys = [(bound_column_name(key["column"], kind), str(key["rightColumn"])) for key in params["keys"]]
+        outputs = [(str(column["rightColumn"]), str(column["newColumn"])) for column in params["columns"]]
+        return [
+            right_line,
+            f"df = join_rows(df, right, {str(params['joinType'])!r}, {keys!r}, {outputs!r})",
+        ]
 
     if kind == "appendFile":
         from . import _append_generated_helpers as live_helpers

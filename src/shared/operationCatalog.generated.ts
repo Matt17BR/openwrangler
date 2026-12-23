@@ -1104,6 +1104,31 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
       Object.freeze({ name: "file", required: false, kind: "object" }),
       Object.freeze({ name: "variable", required: false, kind: "string", minLength: 1, maxLength: 1024 })
     ])
+  }),
+  Object.freeze({
+    kind: "joinTables",
+    title: "Join tables",
+    description:
+      "Join rows from a CSV, TSV, Parquet, or JSON Lines file, or another live dataframe, by matching typed keys with inner, left, right, full, semi, or anti joins.",
+    group: "Reshape",
+    icon: "git-compare",
+    required: Object.freeze(["joinType", "keys", "columns"]),
+    optional: Object.freeze(["file", "variable"]),
+    referenceFields: Object.freeze([]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze([]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({
+        name: "joinType",
+        required: true,
+        kind: "enum",
+        values: Object.freeze(["inner", "left", "right", "full", "semi", "anti"])
+      }),
+      Object.freeze({ name: "file", required: false, kind: "object" }),
+      Object.freeze({ name: "variable", required: false, kind: "string", minLength: 1, maxLength: 1024 }),
+      Object.freeze({ name: "keys", required: true, kind: "array", minItems: 1, maxItems: 8 }),
+      Object.freeze({ name: "columns", required: true, kind: "array", maxItems: 64 })
+    ])
   })
 ]);
 

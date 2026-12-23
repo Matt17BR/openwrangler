@@ -2865,6 +2865,33 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     )
   }
 
+  r_add_join_rows_helper <- function(script, frame_contract) {
+    if (!is.null(script$helpers[["join_rows"]])) return(invisible(NULL))
+    fn <- frame_contract$join_helpers$join_rows
+    body <- deparse(fn, width.cutoff = 500L)
+    body[[1L]] <- paste0("join_rows <- ", body[[1L]])
+    lines <- character()
+    for (line in body) {
+      if (grepl("^[[:space:]]+[a-z][a-z0-9_]* <- function\\(", line, perl = TRUE)) {
+        indent <- sub("^([[:space:]]+).*$", "\\1", line, perl = TRUE)
+        name <- sub("^[[:space:]]+([a-z][a-z0-9_]*) <- function.*$", "\\1", line, perl = TRUE)
+        lines <- c(lines, paste0(indent, "# ", name, " helper for Join tables."))
+      }
+      lines <- c(lines, line)
+    }
+    lines <- r_sanitize_identifier_lines(lines)
+    script$add_helper("join_rows", "Join rows from another dataframe or lookup file after df.", lines)
+    invisible(NULL)
+  }
+
+  r_join_pairs <- function(pairs) {
+    if (length(pairs) == 0L) return("list()")
+    parts <- vapply(pairs, function(pair) {
+      sprintf("c(%s, %s)", r_string(pair[[1L]]), r_string(pair[[2L]]))
+    }, character(1L), USE.NAMES = FALSE)
+    sprintf("list(%s)", paste(parts, collapse = ", "))
+  }
+
   r_add_append_rows_helper <- function(script, frame_contract) {
     if (!is.null(script$helpers[["append_rows"]])) return(invisible(NULL))
     fn <- frame_contract$append_helpers$append_rows
@@ -3727,13 +3754,18 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     clock_positions <- which(vapply(source_schema, function(column) identical(column$semantics$kind, "clock_datetime"), logical(1L)))
     lookup_formats <- unique(unlist(lapply(bound_plan, function(step) {
       if (identical(step$kind, "lookupColumns")) return(step$file$format)
-      if (identical(step$kind, "appendFile") && !is.null(step$file)) return(step$file$format)
+      if (step$kind %in% c("appendFile", "joinTables") && !is.null(step$file)) return(step$file$format)
       NULL
     }), use.names = FALSE))
     if (standalone && any(vapply(bound_plan, function(step) {
       identical(step$kind, "appendFile") && is.null(step$file)
     }, logical(1L)))) {
       abort("invalid_request", "Runnable scripts cannot append a live notebook variable. Append a file instead.", TRUE)
+    }
+    if (standalone && any(vapply(bound_plan, function(step) {
+      identical(step$kind, "joinTables") && is.null(step$file)
+    }, logical(1L)))) {
+      abort("invalid_request", "Runnable scripts cannot join a live notebook variable. Join a file instead.", TRUE)
     }
     needs_clock <- length(clock_positions) > 0L || (!is.null(file_source) && identical(file_source$format, "parquet")) ||
       "parquet" %in% lookup_formats
@@ -4575,6 +4607,32 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
               r_character_vector(step$lookupOutputs),
               r_character_vector(step$newNames)),
             sprintf("df <- lookup_helpers$append(df, lookup_cols, %s, %s)", r_character_vector(step$newNames), r_string(library))
+          )
+        }
+      } else if (identical(kind, "joinTables")) {
+        r_add_join_rows_helper(script, frame_contract)
+        key_pairs <- lapply(step$keys, function(key) c(key$name, key$rightColumn))
+        output_pairs <- lapply(step$outputs, function(output) c(output$rightColumn, output$newName))
+        join_call <- sprintf(
+          "df <- join_rows(df, right, %s, %s, %s, %s)",
+          r_string(step$joinType), r_join_pairs(key_pairs), r_join_pairs(output_pairs), r_string(library)
+        )
+        if (!is.null(step$file)) {
+          r_add_read_lookup_helper(script, step$file$format)
+          step_lines <- c(
+            sprintf("right <- read_lookup(%s)", r_string(step$file$path)),
+            if (step$file$format %in% c("csv", "tsv")) {
+              "if (nrow(right) == 0L) for (i in seq_along(right)) if (is.logical(right[[i]])) right[[i]] <- character(0)"
+            } else {
+              character()
+            },
+            join_call
+          )
+        } else {
+          r_add_live_dataframe_helper(script)
+          step_lines <- c(
+            sprintf("right <- live_dataframe(%s)", r_string(step$variable)),
+            join_call
           )
         }
       } else if (identical(kind, "appendFile")) {

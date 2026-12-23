@@ -59,7 +59,8 @@ function rowCountAfterStep(step: RPreviewTransformStep, inputRows: number, diff:
     step.kind === "pivotLonger" ||
     step.kind === "pivotWider" ||
     step.kind === "groupBy" ||
-    step.kind === "customCode"
+    step.kind === "customCode" ||
+    step.kind === "joinTables"
   ) {
     if (diff.removedRows !== inputRows || diff.addedRows < 0 || diff.addedRows > R_FRAME_CONTRACT_LIMITS.rows) {
       throw new Error(`The R kernel returned invalid row counts for ${step.kind}.`);
@@ -367,13 +368,15 @@ export class RKernelMutationLifecycle {
         diff: copyDiff(result.diff),
         code: result.code,
         ...(result.remainingMissingCells === undefined ? {} : { remainingMissingCells: result.remainingMissingCells }),
-        warnings:
-          retainedStep.kind === "byExample"
+        warnings: [
+          ...(result.warnings ?? []),
+          ...(retainedStep.kind === "byExample"
             ? [...retainedStep.params.warnings]
             : fallbackFillTargetId !== undefined &&
                 result.page.schema.find((column) => column.id === fallbackFillTargetId)?.nullable === true
               ? ["Some values are still missing because every selected fallback column is missing in those rows."]
-              : []
+              : [])
+        ]
       };
     } catch (error) {
       if (confirmed.invalidated) return kernelChangedError(request.sessionId);

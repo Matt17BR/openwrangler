@@ -47,6 +47,7 @@ from ._pandas_directional_fill_helpers import _open_wrangler_fill_directional_ga
 from ._pandas_duration_helpers import _open_wrangler_duration_keys as _pandas_duration_keys
 from ._pandas_duration_helpers import _open_wrangler_duration_operand as _pandas_duration_operand
 from ._pandas_group_sum_helpers import _open_wrangler_native_int64_sum_is_safe as _pandas_native_int64_sum_is_safe
+from ._pandas_join_helpers import _open_wrangler_join_rows as _pandas_join_rows
 from ._pandas_linear_fill_helpers import _open_wrangler_fill_linear_gaps as _pandas_fill_linear_gaps
 from ._pandas_linear_fill_helpers import (
     _open_wrangler_linear_interpolation_weight as _pandas_linear_interpolation_weight,
@@ -2317,6 +2318,41 @@ class PandasEngine(DataFrameEngine):
             ]
             df[params["newColumn"]] = _pandas_combine_text(parts, params["delimiter"], params["nullHandling"])
             return df
+        if kind == "joinTables":
+            import pandas as pd
+
+            from ..join_tables import format_join_warning, resolve_join_variable
+
+            if "file" in params:
+                right = self._lookup_frame(params["file"]["path"], params["file"]["format"])
+            else:
+                resolved = resolve_join_variable(self.active_session_source, str(params["variable"]))
+                right = self.normalize(resolved)
+                if not isinstance(right, pd.DataFrame):
+                    raise EngineError(
+                        "Joining another live dataframe to a Pandas session requires a Pandas DataFrame variable."
+                    )
+            keys = [(bound_column_name(key["column"], kind), str(key["rightColumn"])) for key in params["keys"]]
+            outputs = [(str(column["rightColumn"]), str(column["newColumn"])) for column in params["columns"]]
+            summary: dict[str, int] = {}
+            try:
+                result = _pandas_join_rows(df, right, params["joinType"], keys, outputs, summary)
+            except ValueError as error:
+                raise EngineError(str(error)) from error
+            if summary:
+                self._last_transform_warnings = [
+                    format_join_warning(
+                        params["joinType"],
+                        summary["left_rows"],
+                        summary["right_rows"],
+                        summary["matched_left"],
+                        summary["unmatched_left"],
+                        summary["unmatched_right"],
+                        summary["matched_pairs"],
+                        summary["duplicate_right_rows"],
+                    )
+                ]
+            return result
         if kind == "appendFile":
             import pandas as pd
 
@@ -2970,6 +3006,11 @@ class PandasEngine(DataFrameEngine):
             )
         return matches[0] if matches else None
 
+    def transform_warnings(self, step: Mapping[str, Any]) -> list[str]:
+        if str(step.get("kind")) != "joinTables":
+            return []
+        return list(vars(self).get("_last_transform_warnings", []))
+
     def compile_plan(self, steps: Iterable[Mapping[str, Any]], *, function_name: str = "clean_data") -> str:
         from ._pandas_generated_code import compile_pandas_plan
 
@@ -2995,8 +3036,10 @@ class PandasEngine(DataFrameEngine):
         validate_runnable_script_source(source)
         plan = list(steps)
         from ..append_file import validate_runnable_append_steps
+        from ..join_tables import validate_runnable_join_steps
 
         validate_runnable_append_steps(plan)
+        validate_runnable_join_steps(plan)
         clean_code = self.compile_plan(plan)
         format_name = runnable_source_format(source)
         source_options = runnable_source_options(source)

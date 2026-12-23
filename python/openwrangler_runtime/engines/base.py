@@ -1027,6 +1027,12 @@ class DataFrameEngine(ABC):
     def apply_transform(self, frame: Any, step: Mapping[str, Any]) -> Any:
         raise NotImplementedError
 
+    def transform_warnings(self, step: Mapping[str, Any]) -> list[str]:
+        """Return non-fatal diagnostics from the latest live application of one step."""
+
+        del step
+        return []
+
     @abstractmethod
     def compile_plan(self, steps: Iterable[Mapping[str, Any]], *, function_name: str = "clean_data") -> str:
         raise NotImplementedError

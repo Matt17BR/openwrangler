@@ -1501,7 +1501,7 @@ export function DataGrid({
       {!suppressColumnChangesBanner && <GridColumnChangesBanner diffPresentation={diffPresentation} />}
       {fileDropActive && (
         <div className="fileDropOverlay" role="status" aria-live="polite">
-          Drop to append rows
+          Drop to append or join rows
         </div>
       )}
 

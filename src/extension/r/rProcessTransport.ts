@@ -835,7 +835,10 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
       code: response.code,
       ...(response.retainedStep === undefined ? {} : { retainedStep: response.retainedStep }),
       ...(response.effectiveView === undefined ? {} : { effectiveView: response.effectiveView }),
-      ...(response.remainingMissingCells === undefined ? {} : { remainingMissingCells: response.remainingMissingCells })
+      ...(response.remainingMissingCells === undefined
+        ? {}
+        : { remainingMissingCells: response.remainingMissingCells }),
+      ...(response.warnings === undefined ? {} : { warnings: [...response.warnings] })
     });
   }
 

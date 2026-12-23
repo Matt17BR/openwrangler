@@ -6482,6 +6482,347 @@ openwrangler_r_frame_contract <- local({
     lookup_columns_append(structural_snapshot(value, inspected$flavor, library), columns, new_names, library)
   }
 
+  # Join two dataframes with typed keys, deterministic left-major ordering, coalesced right/full keys, and a
+  # bounded output guard. This function is self-contained so generated R code embeds the same implementation.
+  join_rows_frame <- function(left, right, join_type, keys, outputs, library = "base", summary = NULL) {
+    if (!is.data.frame(left) || !is.data.frame(right)) {
+      stop("Join tables requires two dataframes.", call. = FALSE)
+    }
+    if (inherits(left, "indexed_frame")) left <- collapse::unindex(left)
+    if (inherits(right, "indexed_frame")) right <- collapse::unindex(right)
+    if (!is.character(join_type) || length(join_type) != 1L || !join_type %in% c("inner", "left", "right", "full", "semi", "anti")) {
+      stop("Join type must be inner, left, right, full, semi, or anti.", call. = FALSE)
+    }
+    join_kind <- function(column) {
+      if (is.matrix(column) || is.array(column)) return("unknown")
+      if (inherits(column, "clock_time_point") || inherits(column, "POSIXct")) return("datetime")
+      if (inherits(column, "integer64")) return("integer")
+      if (inherits(column, "Date")) return("date")
+      if (inherits(column, "difftime")) return("duration")
+      if (is.factor(column) || is.character(column)) return("string")
+      if (is.list(column)) {
+        for (value in column) {
+          if (is.null(value)) next
+          if (is.list(value) && !is.null(names(value))) return("struct")
+          return("list")
+        }
+        return("list")
+      }
+      if (is.logical(column)) return("boolean")
+      if (is.integer(column)) return("integer")
+      if (is.double(column)) return("float")
+      "unknown"
+    }
+    join_label <- function(kind) {
+      if (identical(kind, "string")) "text" else if (identical(kind, "boolean")) "Boolean" else kind
+    }
+    join_fold <- function(name) {
+      points <- utf8ToInt(enc2utf8(name))
+      paste0(vapply(points, function(point) {
+        if (point >= 65L && point <= 90L) return(intToUtf8(point + 32L))
+        if (point %in% c(223L, 7838L)) return("ss")
+        intToUtf8(point)
+      }, character(1L), USE.NAMES = FALSE), collapse = "")
+    }
+    private_prefix <- "__open_wrangler_internal_row_id_"
+    all_left_names <- names(left)
+    if (is.null(all_left_names)) all_left_names <- rep("", length(left))
+    folded_left_names <- vapply(all_left_names, join_fold, character(1L), USE.NAMES = FALSE)
+    visible_left <- which(!startsWith(folded_left_names, private_prefix))
+    left_names <- all_left_names[visible_left]
+    right_names <- names(right)
+    if (is.null(right_names)) right_names <- rep("", length(right))
+    for (name in right_names) {
+      if (startsWith(join_fold(name), private_prefix)) {
+        stop("Column names beginning with Open Wrangler's private row-identity prefix are reserved.", call. = FALSE)
+      }
+    }
+    check_join_duplicates <- function(values, label) {
+      seen <- character()
+      for (value in values) {
+        if (value %in% seen) {
+          stop(sprintf("Can't join rows because the %s has more than one column named '%s'.", label, value), call. = FALSE)
+        }
+        seen <- c(seen, value)
+      }
+    }
+    check_join_duplicates(left_names, "current data")
+    check_join_duplicates(right_names, "right table")
+    left_kinds <- vapply(seq_along(left_names), function(index) join_kind(left[[visible_left[[index]]]]), character(1L), USE.NAMES = FALSE)
+    right_kinds <- vapply(seq_along(right_names), function(index) join_kind(right[[index]]), character(1L), USE.NAMES = FALSE)
+    key_types <- c("string", "integer", "boolean", "date")
+    output_types <- c("string", "integer", "float", "boolean", "date", "datetime", "duration")
+    key_plan <- vector("list", length(keys))
+    for (index in seq_along(keys)) {
+      pair <- keys[[index]]
+      if (!is.character(pair) || length(pair) != 2L) stop("Join key pairs must contain two column names.", call. = FALSE)
+      left_name <- pair[[1L]]
+      right_name <- pair[[2L]]
+      left_position <- match(left_name, left_names)
+      if (is.na(left_position)) stop(sprintf("The current data has no column named '%s'.", left_name), call. = FALSE)
+      left_kind <- left_kinds[[left_position]]
+      if (!left_kind %in% key_types) {
+        stop(sprintf("Join tables can match text, integer, Boolean or date keys, not %s column '%s'.", join_label(left_kind), left_name), call. = FALSE)
+      }
+      right_position <- match(right_name, right_names)
+      if (is.na(right_position)) stop(sprintf("The right table has no column named '%s'.", right_name), call. = FALSE)
+      right_kind <- right_kinds[[right_position]]
+      if (!identical(right_kind, left_kind)) {
+        stop(sprintf("Can't match '%s' (%s) with right column '%s' (%s). Key columns must have the same type.", left_name, join_label(left_kind), right_name, join_label(right_kind)), call. = FALSE)
+      }
+      key_plan[[index]] <- list(left_position = left_position, right_position = right_position, kind = left_kind, left_name = left_name, right_name = right_name)
+    }
+    output_plan <- vector("list", length(outputs))
+    for (index in seq_along(outputs)) {
+      pair <- outputs[[index]]
+      if (!is.character(pair) || length(pair) != 2L) stop("Join outputs must contain two column names.", call. = FALSE)
+      right_name <- pair[[1L]]
+      new_name <- pair[[2L]]
+      right_position <- match(right_name, right_names)
+      if (is.na(right_position)) stop(sprintf("The right table has no column named '%s'.", right_name), call. = FALSE)
+      right_kind <- right_kinds[[right_position]]
+      if (!right_kind %in% output_types) {
+        stop(sprintf("Join output column '%s' holds %s values, which can't be added.", right_name, join_label(right_kind)), call. = FALSE)
+      }
+      output_plan[[index]] <- list(right_position = right_position, right_name = right_name, new_name = new_name, kind = right_kind)
+    }
+    taken <- list()
+    for (name in left_names) taken[[join_fold(name)]] <- name
+    for (entry in output_plan) {
+      folded <- join_fold(entry$new_name)
+      if (!is.null(taken[[folded]])) {
+        stop(sprintf("Join tables would add '%s', but the data already has a column named '%s'.", entry$new_name, taken[[folded]]), call. = FALSE)
+      }
+      taken[[folded]] <- entry$new_name
+    }
+    key_part <- function(column, kind, use_integer64) {
+      missing <- is.na(column)
+      if (identical(kind, "string")) {
+        values <- as.character(column)
+        values[missing] <- NA_character_
+      } else if (identical(kind, "integer")) {
+        if (use_integer64) {
+          values <- as.character(column)
+          values[missing] <- NA_character_
+        } else {
+          values <- as.integer(column)
+          values[missing] <- NA_integer_
+        }
+      } else if (identical(kind, "boolean")) {
+        values <- as.logical(column)
+        values[missing] <- NA
+      } else {
+        values <- as.double(unclass(column))
+        values[missing] <- NA_real_
+      }
+      list(values = values, missing = missing)
+    }
+    left_rows <- nrow(left)
+    right_rows <- nrow(right)
+    left_codes <- rep(1, left_rows)
+    right_codes <- rep(1, right_rows)
+    bound <- 1
+    for (plan in key_plan) {
+      left_column <- left[[visible_left[[plan$left_position]]]]
+      right_column <- right[[plan$right_position]]
+      use_integer64 <- inherits(left_column, "integer64") || inherits(right_column, "integer64")
+      left_part <- key_part(left_column, plan$kind, use_integer64)
+      right_part <- key_part(right_column, plan$kind, use_integer64)
+      distinct <- unique(c(left_part$values[!left_part$missing], right_part$values[!right_part$missing]))
+      width <- max(length(distinct), 1L)
+      lpart <- match(left_part$values, distinct)
+      rpart <- match(right_part$values, distinct)
+      if (bound * width > 2^53) {
+        seen <- unique(c(left_codes[!is.na(left_codes)], right_codes[!is.na(right_codes)]))
+        left_codes <- match(left_codes, seen)
+        right_codes <- match(right_codes, seen)
+        bound <- max(length(seen), 1)
+      }
+      left_codes <- (left_codes - 1) * width + lpart
+      right_codes <- (right_codes - 1) * width + rpart
+      bound <- bound * width
+    }
+    present_left <- which(!is.na(left_codes))
+    present_right <- which(!is.na(right_codes))
+    unique_left <- unique(left_codes[present_left])
+    unique_right <- unique(right_codes[present_right])
+    count_codes <- function(codes, values) {
+      if (length(codes) == 0L) return(integer())
+      tabulate(match(codes, values), nbins = length(values))
+    }
+    left_count <- count_codes(left_codes[present_left], unique_left)
+    right_count <- count_codes(right_codes[present_right], unique_right)
+    common_right <- if (length(unique_right) == 0L) integer() else match(unique_right, unique_left)
+    shared <- which(!is.na(common_right))
+    matched_pairs <- if (length(shared) > 0L) sum(as.double(left_count[common_right[shared]]) * as.double(right_count[shared])) else 0
+    matched_left <- if (length(shared) > 0L) sum(as.double(left_count[common_right[shared]])) else 0
+    matched_right <- if (length(shared) > 0L) sum(as.double(right_count[shared])) else 0
+    duplicate_right_rows <- sum(as.double(right_count[right_count > 1L]))
+    unmatched_left <- left_rows - matched_left
+    unmatched_right <- right_rows - matched_right
+    if (!is.null(summary)) {
+      summary$left_rows <- left_rows
+      summary$right_rows <- right_rows
+      summary$matched_left <- matched_left
+      summary$unmatched_left <- unmatched_left
+      summary$unmatched_right <- unmatched_right
+      summary$matched_pairs <- matched_pairs
+      summary$duplicate_right_rows <- duplicate_right_rows
+    }
+    predicted <- switch(
+      join_type,
+      inner = matched_pairs,
+      left = matched_pairs + unmatched_left,
+      right = matched_pairs + unmatched_right,
+      full = matched_pairs + unmatched_left + unmatched_right,
+      semi = matched_left,
+      anti = left_rows - matched_left
+    )
+    if (predicted > 5000000) {
+      stop(sprintf(
+        "Join would produce %s rows, exceeding the limit of 5,000,000. Filter the inputs or choose a different join type before trying again.",
+        format(predicted, big.mark = ",", scientific = FALSE, trim = TRUE)
+      ), call. = FALSE)
+    }
+    right_group_for_left <- if (length(unique_right) == 0L) rep(NA_integer_, left_rows) else match(left_codes, unique_right)
+    left_match_count <- integer(left_rows)
+    visible_groups <- which(!is.na(right_group_for_left))
+    if (length(visible_groups) > 0L) left_match_count[visible_groups] <- right_count[right_group_for_left[visible_groups]]
+    right_groups <- vector("list", length(unique_right))
+    if (length(present_right) > 0L) {
+      group_index <- match(right_codes[present_right], unique_right)
+      right_groups <- split(present_right, factor(group_index, levels = seq_along(unique_right)))
+    }
+    matched_left_rows <- which(left_match_count > 0L)
+    matched_lpos <- integer()
+    matched_rpos <- integer()
+    if (length(matched_left_rows) > 0L) {
+      matched_lpos <- rep(as.integer(matched_left_rows), left_match_count[matched_left_rows])
+      matched_rpos <- as.integer(unlist(right_groups[right_group_for_left[matched_left_rows]], use.names = FALSE))
+    }
+    expand_left <- function() {
+      if (left_rows == 0L) return(list(lpos = integer(), rpos = integer()))
+      counts <- pmax(left_match_count, 1L)
+      lpos <- rep(seq_len(left_rows), counts)
+      rpos <- rep.int(-1L, length(lpos))
+      rows_with_matches <- which(left_match_count > 0L)
+      if (length(rows_with_matches) > 0L) {
+        starts <- cumsum(c(1L, counts[-length(counts)]))
+        slots <- sequence(counts[rows_with_matches], from = starts[rows_with_matches])
+        rpos[slots] <- as.integer(unlist(right_groups[right_group_for_left[rows_with_matches]], use.names = FALSE))
+      }
+      list(lpos = as.integer(lpos), rpos = rpos)
+    }
+    if (join_type %in% c("semi", "anti")) {
+      hit <- !is.na(left_codes) & !is.na(right_group_for_left)
+      selected <- if (identical(join_type, "semi")) which(hit) else which(!hit)
+      lpos_out <- as.integer(selected)
+      rpos_out <- rep.int(-1L, length(selected))
+    } else if (identical(join_type, "inner")) {
+      lpos_out <- matched_lpos
+      rpos_out <- matched_rpos
+    } else if (identical(join_type, "left")) {
+      expanded <- expand_left()
+      lpos_out <- expanded$lpos
+      rpos_out <- expanded$rpos
+    } else {
+      right_hit <- logical(right_rows)
+      if (length(matched_rpos) > 0L) right_hit[matched_rpos] <- TRUE
+      right_extra <- which(!right_hit)
+      if (identical(join_type, "right")) {
+        lpos_out <- c(matched_lpos, rep.int(-1L, length(right_extra)))
+        rpos_out <- c(matched_rpos, as.integer(right_extra))
+      } else {
+        expanded <- expand_left()
+        lpos_out <- c(expanded$lpos, rep.int(-1L, length(right_extra)))
+        rpos_out <- c(expanded$rpos, as.integer(right_extra))
+      }
+    }
+    take_column <- function(column, positions) {
+      index <- positions
+      index[index < 0L] <- NA_integer_
+      column[index]
+    }
+    coalesce_key <- function(left_column, right_column, kind, lpos, rpos) {
+      out_left <- take_column(left_column, lpos)
+      if (!any(lpos < 0L)) return(out_left)
+      need_right <- lpos < 0L
+      out_right <- take_column(right_column, rpos[need_right])
+      if (identical(kind, "string")) {
+        combined <- as.character(out_left)
+        combined[need_right] <- as.character(out_right)
+        if (is.factor(left_column)) {
+          levels_out <- levels(left_column)
+          extra_levels <- if (is.factor(right_column)) levels(right_column) else unique(combined[!is.na(combined)])
+          levels_out <- c(levels_out, setdiff(extra_levels, levels_out))
+          factor(combined, levels = levels_out, ordered = is.ordered(left_column))
+        } else {
+          combined
+        }
+      } else if (identical(kind, "integer")) {
+        if (inherits(left_column, "integer64") || inherits(right_column, "integer64")) {
+          if (!requireNamespace("bit64", quietly = TRUE)) {
+            stop("The bit64 package is required to join 64-bit integer columns.", call. = FALSE)
+          }
+          left_i64 <- if (inherits(left_column, "integer64")) out_left else bit64::as.integer64(out_left)
+          right_i64 <- if (inherits(right_column, "integer64")) out_right else bit64::as.integer64(out_right)
+          left_i64[need_right] <- right_i64
+          left_i64
+        } else {
+          combined <- as.integer(out_left)
+          combined[need_right] <- as.integer(out_right)
+          combined
+        }
+      } else if (identical(kind, "boolean")) {
+        combined <- as.logical(out_left)
+        combined[need_right] <- as.logical(out_right)
+        combined
+      } else {
+        combined <- as.double(unclass(out_left))
+        combined[need_right] <- as.double(unclass(out_right))
+        structure(combined, class = "Date")
+      }
+    }
+    output_columns <- vector("list", length(left_names) + length(output_plan))
+    output_names <- c(left_names, vapply(output_plan, `[[`, character(1L), "new_name", USE.NAMES = FALSE))
+    for (index in seq_along(left_names)) {
+      source_column <- left[[visible_left[[index]]]]
+      key_index <- NA_integer_
+      for (candidate in seq_along(key_plan)) {
+        if (key_plan[[candidate]]$left_position == index) {
+          key_index <- candidate
+          break
+        }
+      }
+      if (join_type %in% c("right", "full") && !is.na(key_index) && any(lpos_out < 0L)) {
+        plan <- key_plan[[key_index]]
+        output_columns[[index]] <- coalesce_key(
+          source_column, right[[plan$right_position]], plan$kind, lpos_out, rpos_out
+        )
+      } else {
+        output_columns[[index]] <- take_column(source_column, lpos_out)
+      }
+    }
+    for (index in seq_along(output_plan)) {
+      entry <- output_plan[[index]]
+      output_columns[[length(left_names) + index]] <- take_column(right[[entry$right_position]], rpos_out)
+    }
+    total_rows <- length(lpos_out)
+    if (inherits(left, "data.table")) {
+      if (!requireNamespace("data.table", quietly = TRUE)) {
+        stop("data.table is required to preserve a data.table.", call. = FALSE)
+      }
+      names(output_columns) <- output_names
+      result <- data.table::as.data.table(output_columns)
+      data.table::setnames(result, output_names)
+      data.table::setattr(result, "row.names", .set_row_names(total_rows))
+      return(result)
+    }
+    classes <- class(left)
+    if (!identical(classes, "data.frame") && !inherits(left, "tbl_df")) classes <- "data.frame"
+    structure(output_columns, names = output_names, row.names = .set_row_names(total_rows), class = classes)
+  }
+
   # Append rows from another dataframe or lookup-style file with exact names and strict widening. This function is
   # self-contained so generated R code embeds the same implementation.
   append_rows_frame <- function(left, right, library = "base") {
@@ -6687,6 +7028,156 @@ openwrangler_r_frame_contract <- local({
       if (inherits(error, "openwrangler_r_frame_error")) stop(error)
       abort("invalid-view-query", conditionMessage(error))
     })
+  }
+
+  join_rows_at <- function(value, right, join_type, keys, outputs, library = "base", summary = NULL) {
+    if (!is.data.frame(right)) {
+      abort("invalid-view-query", "Join tables requires a dataframe variable to join.")
+    }
+    normalized_right <- tryCatch(
+      normalize_supported_frame(right),
+      openwrangler_r_frame_error = function(error) abort("invalid-view-query", conditionMessage(error))
+    )
+    tryCatch(join_rows_frame(value, normalized_right, join_type, keys, outputs, library, summary), error = function(error) {
+      if (inherits(error, "openwrangler_r_frame_error")) stop(error)
+      abort("invalid-view-query", conditionMessage(error))
+    })
+  }
+
+  capture_join_result <- function(
+    value,
+    source_capture,
+    left_positions,
+    output_ids,
+    new_names,
+    coalesced_positions = integer()
+  ) {
+    validate_capture(source_capture)
+    source_schema <- plain_metadata_storage(source_capture$descriptor$schema)
+    source_count <- length(source_schema)
+    if (
+      !is.numeric(left_positions) || anyNA(left_positions) || length(left_positions) == 0L ||
+        any(left_positions < 1L) || any(left_positions > source_count) ||
+        any(left_positions != floor(left_positions)) || anyDuplicated(left_positions)
+    ) {
+      abort("internal-error", "a joined R frame has invalid retained-left positions")
+    }
+    left_positions <- as.integer(left_positions)
+    left_count <- length(left_positions)
+    if (
+      !is.character(output_ids) || anyNA(output_ids) || length(output_ids) < left_count ||
+        !is.character(new_names) || anyNA(new_names) || length(new_names) != length(output_ids) - left_count
+    ) {
+      abort("internal-error", "a joined R frame has invalid output identities or names")
+    }
+    output_ids <- vapply(seq_along(output_ids), function(index) {
+      bounded_utf8(output_ids[[index]], sprintf("output_ids[[%d]]", index), maximum_column_id_bytes)
+    }, character(1L), USE.NAMES = FALSE)
+    if (
+      any(output_ids == "") || anyDuplicated(output_ids) ||
+        !all(vapply(output_ids, is_canonical_column_id, logical(1L), USE.NAMES = FALSE))
+    ) {
+      abort("internal-error", "a joined R frame has invalid output identities")
+    }
+    source_ids <- vapply(source_schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    if (!identical(output_ids[seq_len(left_count)], source_ids[left_positions])) {
+      abort("internal-error", "a joined R frame changed a left column identity")
+    }
+    if (any(output_ids[seq_len(left_count) + left_count] %in% source_ids)) {
+      abort("internal-error", "a joined R frame reused a source identity for a right output")
+    }
+    if (
+      !is.numeric(coalesced_positions) || anyNA(coalesced_positions) ||
+        any(coalesced_positions < 1L) || any(coalesced_positions > left_count) ||
+        any(coalesced_positions != floor(coalesced_positions)) || anyDuplicated(coalesced_positions)
+    ) {
+      abort("internal-error", "a joined R frame has invalid coalesced-key positions")
+    }
+    coalesced_positions <- as.integer(coalesced_positions)
+    captured <- capture_frame(value, preserve_data_table_element_names = TRUE, owned = TRUE)
+    if (!identical(captured$descriptor$dataframeFlavor, source_capture$descriptor$dataframeFlavor)) {
+      abort("internal-error", "a joined R frame changed dataframe family")
+    }
+    output_schema <- plain_metadata_storage(captured$descriptor$schema)
+    if (length(output_schema) != length(output_ids)) {
+      abort("internal-error", "a joined R frame changed its output width")
+    }
+    expected_names <- c(
+      vapply(left_positions, function(position) source_schema[[position]]$name, character(1L), USE.NAMES = FALSE),
+      new_names
+    )
+    actual_names <- vapply(output_schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    if (!identical(actual_names, expected_names)) {
+      abort("internal-error", "a joined R frame changed its output column names")
+    }
+    for (index in seq_len(left_count)) {
+      source_column <- source_schema[[left_positions[[index]]]]
+      output_column <- output_schema[[index]]
+      if (index %in% coalesced_positions) {
+        if (
+          !identical(output_column$type, source_column$type) ||
+            !identical(source_column$semantics$kind, output_column$semantics$kind) &&
+              !(source_column$semantics$kind %in% c("character", "factor") && output_column$semantics$kind %in% c("character", "factor")) &&
+              !(source_column$semantics$kind %in% c("integer", "integer64") && output_column$semantics$kind %in% c("integer", "integer64"))
+        ) {
+          abort("internal-error", "a joined R frame changed a coalesced key type incompatibly")
+        }
+      } else if (
+        !identical(output_column$rawType, source_column$rawType) ||
+          !identical(output_column$type, source_column$type) ||
+          !identical(output_column$semantics, source_column$semantics)
+      ) {
+        abort("internal-error", "a joined R frame changed a retained left column type")
+      }
+      output_schema[[index]]$nullable <- isTRUE(source_column$nullable) ||
+        column_has_missing(captured$snapshot[[index]], output_column$semantics)
+    }
+    for (index in seq_len(length(output_ids) - left_count)) {
+      output_index <- left_count + index
+      output_column <- output_schema[[output_index]]
+      if (nested_kind(output_column$semantics)) {
+        abort("internal-error", "a joined R frame produced a nested output column")
+      }
+      output_schema[[output_index]]$nullable <- column_has_missing(
+        captured$snapshot[[output_index]], output_column$semantics
+      )
+    }
+    generated_ids <- vapply(output_schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    for (index in seq_along(output_schema)) {
+      output_schema[[index]]$id <- output_ids[[index]]
+      output_schema[[index]]$position <- index - 1L
+    }
+    descriptor <- captured$descriptor
+    descriptor$schema <- json_array(output_schema)
+    descriptor$frameSemantics$keyColumnIds <- json_array(character())
+    descriptor$frameSemantics$rowNames <- "positional"
+    old_id_bytes <- sum(vapply(generated_ids, json_string_bytes, double(1L), USE.NAMES = FALSE))
+    new_id_bytes <- sum(vapply(output_ids, json_string_bytes, double(1L), USE.NAMES = FALSE))
+    metadata_bytes <- captured$metadataBytes
+    if (new_id_bytes > old_id_bytes) {
+      budget <- new_payload_budget(metadata_bytes)
+      spend_payload_budget(budget, new_id_bytes - old_id_bytes, "joined R column identities")
+      metadata_bytes <- budget$used
+    }
+    output_rows <- as.double(descriptor$shape$rows)
+    source_domain <- as.double(source_capture$rowIdentityDomain)
+    row_identity_domain <- source_domain + output_rows
+    if (!is.finite(row_identity_domain) || row_identity_domain > maximum_rows) {
+      abort(
+        "operation-output-too-large",
+        sprintf("Join tables cannot expand the R row-identity domain beyond %s rows", format(maximum_rows))
+      )
+    }
+    result <- new.env(parent = emptyenv())
+    result$mode <- "isolated"
+    result$snapshot <- captured$snapshot
+    result$sourceReader <- NULL
+    result$descriptor <- descriptor
+    set_sequential_row_origins(result, output_rows, row_identity_domain, source_domain)
+    result$metadataBytes <- metadata_bytes
+    result$metrics <- captured$metrics
+    result$sortCache <- new_sort_cache()
+    finish_capture(result)
   }
 
   materialize_page <- function(
@@ -7025,6 +7516,9 @@ openwrangler_r_frame_contract <- local({
     lookup_columns_at = lookup_columns_at,
     append_rows_at = append_rows_at,
     append_helpers = list(append_rows = append_rows_frame),
+    join_rows_at = join_rows_at,
+    join_helpers = list(join_rows = join_rows_frame),
+    capture_join_result = capture_join_result,
     lookup_columns_helpers = list(
       abort = abort,
       replace_matches_quote = replace_matches_quote,

@@ -553,6 +553,7 @@ export class RKernelSessionTransport {
       ...(response.remainingMissingCells === undefined
         ? {}
         : { remainingMissingCells: response.remainingMissingCells }),
+      ...(response.warnings === undefined ? {} : { warnings: [...response.warnings] }),
       ...(response.retainedStep === undefined ? {} : { retainedStep: response.retainedStep }),
       ...(response.effectiveView === undefined ? {} : { effectiveView: response.effectiveView })
     });

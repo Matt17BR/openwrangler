@@ -933,6 +933,33 @@
           }
         }
       ]
+    },
+    "joinTables": {
+      "steps": [
+        {
+          "kind": "joinTables",
+          "params": {
+            "joinType": "full",
+            "file": {
+              "$fixtureLookup": "regions.csv"
+            },
+            "keys": [
+              {
+                "column": {
+                  "$column": "region"
+                },
+                "rightColumn": "region"
+              }
+            ],
+            "columns": [
+              {
+                "rightColumn": "region_label",
+                "newColumn": "region_label"
+              }
+            ]
+          }
+        }
+      ]
     }
   },
   "multiStep": [

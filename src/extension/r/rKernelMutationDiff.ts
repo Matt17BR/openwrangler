@@ -91,7 +91,8 @@ export function inspectionDiff(
     step.kind === "explodeList" ||
     step.kind === "pivotLonger" ||
     step.kind === "pivotWider" ||
-    step.kind === "appendFile"
+    step.kind === "appendFile" ||
+    step.kind === "joinTables"
   ) {
     const inputIds = new Set(inputSchema.map((column) => column.id));
     const outputIds = new Set(outputSchema.map((column) => column.id));

@@ -297,6 +297,24 @@ def _compile_duckdb_step(
             f"df = df.set_alias('ow').project({projection!r})",
         ]
 
+    if kind == "joinTables":
+        _add_join_helpers(script, has_custom_code=has_custom_code)
+        keys = [(bound_column_name(key["column"], kind), str(key["rightColumn"])) for key in params["keys"]]
+        outputs = [(str(column["rightColumn"]), str(column["newColumn"])) for column in params["columns"]]
+        if "file" in params:
+            file_info = params["file"]
+            path = str(file_info["path"])
+            reader = lookup_reader(path, str(file_info["format"]))
+            return [
+                f"right_query = {('SELECT * FROM ' + reader)!r}",
+                f"df = join_rows(df, right_query, {str(params['joinType'])!r}, {keys!r}, {outputs!r}, run_query)",
+            ]
+        _add_live_dataframe_helper(script)
+        return [
+            f"right = live_dataframe({str(params['variable'])!r})",
+            (f"df = join_rows(df, right.sql_query(), {str(params['joinType'])!r}, {keys!r}, {outputs!r}, run_query)"),
+        ]
+
     if kind == "appendFile":
         _add_append_helpers(script, has_custom_code=has_custom_code)
         if "file" in params:
@@ -3147,6 +3165,31 @@ def _add_pivot_wider_helper(script: GeneratedScript) -> None:
             ),
         ],
     )
+
+
+def _add_join_helpers(script: GeneratedScript, *, has_custom_code: bool) -> None:
+    if "join_rows" in script.helpers:
+        return
+    import inspect
+    import textwrap
+
+    from . import _duckdb_join_helpers
+
+    _add_run_query_helper(script, has_custom_code=has_custom_code)
+    for name in (
+        "join_type_family",
+        "join_type_label",
+        "join_sql_quote",
+        "join_integer_type",
+        "join_name_fold",
+        "join_columns_plan",
+        "join_summary_query",
+        "join_main_query",
+        "join_apply_summary",
+        "join_rows",
+    ):
+        source = inspect.getsource(getattr(_duckdb_join_helpers, name))
+        script.add_helper(name, textwrap.dedent(source).splitlines())
 
 
 def _add_append_helpers(script: GeneratedScript, *, has_custom_code: bool) -> None:

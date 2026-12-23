@@ -20,6 +20,7 @@ interface OperationBuilderProps {
   initialKind?: OperationKind;
   initialStep?: TransformStep;
   initialParams?: Record<string, unknown>;
+  allowedKinds?: readonly OperationKind[];
   editInputSchema?: readonly ColumnSchema[];
   sampleRows?: readonly ByExampleSampleRow[];
   busy?: boolean;
@@ -74,6 +75,7 @@ export function OperationBuilder({
   initialKind,
   initialStep,
   initialParams,
+  allowedKinds,
   editInputSchema,
   sampleRows,
   busy = false,
@@ -84,7 +86,9 @@ export function OperationBuilder({
 }: OperationBuilderProps) {
   const requestedInitialKind = initialKind ?? initialStep?.kind;
   const [selectedKind, setSelectedKind] = useState<OperationKind | undefined>(() =>
-    requestedInitialKind && supportsOperation(metadata.capabilities, requestedInitialKind)
+    requestedInitialKind &&
+    supportsOperation(metadata.capabilities, requestedInitialKind) &&
+    (allowedKinds === undefined || allowedKinds.includes(requestedInitialKind))
       ? requestedInitialKind
       : undefined
   );
@@ -105,7 +109,13 @@ export function OperationBuilder({
   const dialogRef = useRef<HTMLElement | null>(null);
   const previewButtonRef = useRef<HTMLButtonElement | null>(null);
   const initialFocusHandled = useRef(false);
-  const availableCatalog = useMemo(() => supportedOperationCatalog(metadata.capabilities), [metadata.capabilities]);
+  const availableCatalog = useMemo(
+    () =>
+      supportedOperationCatalog(metadata.capabilities).filter(
+        (operation) => allowedKinds === undefined || allowedKinds.includes(operation.kind)
+      ),
+    [allowedKinds, metadata.capabilities]
+  );
   const filteredCatalog = useMemo(() => {
     const query = search.trim().toLowerCase();
     return query
@@ -116,7 +126,13 @@ export function OperationBuilder({
       : availableCatalog;
   }, [availableCatalog, search]);
   const activeInitial = initialStep?.kind === selectedKind ? initialStep : undefined;
-  const activeInitialParams = initialStep === undefined && selectedKind === initialKind ? initialParams : undefined;
+  const activeInitialParams =
+    initialStep === undefined &&
+    selectedKind !== undefined &&
+    initialParams !== undefined &&
+    (selectedKind === initialKind || (initialKind === undefined && allowedKinds?.includes(selectedKind)))
+      ? initialParams
+      : undefined;
   const availableColumns = useMemo(
     () => (initialStep ? [...(editInputSchema ?? metadata.latestStepInputSchema ?? [])] : metadata.schema),
     [editInputSchema, initialStep, metadata.latestStepInputSchema, metadata.schema]

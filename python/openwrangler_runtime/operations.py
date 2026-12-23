@@ -11,6 +11,7 @@ from .by_example import SynthesisError, normalize_by_example
 from .custom_code_scope import CustomCodeScopeError, validate_custom_code_scope
 from .engines.base import EngineError, coerce_typed_view_value, is_internal_row_id_label
 from .expression_ir import formula_terms as formula_terms
+from .join_tables import validate_join_tables_params
 from .limits import MAX_FIND_QUERY_CHARACTERS, MAX_VIEW_VALUE_TEXT_CHARACTERS
 from .lookup import LookupContractError, validate_lookup_params
 from .operation_catalog_generated import (
@@ -207,7 +208,10 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
     for key in ("columns", "keys"):
         if key in _COLUMN_REFERENCE_LIST_FIELDS.get(kind, ()):
             continue
-        if (key == "columns" and kind in {"dropMissingRows", "dropDuplicates"}) or kind == "lookupColumns":
+        if (key == "columns" and kind in {"dropMissingRows", "dropDuplicates"}) or kind in {
+            "lookupColumns",
+            "joinTables",
+        }:
             continue
         if key in params and not _is_string_list(params[key], allow_empty=kind == "dropMissingRows"):
             raise OperationError(f"{kind}.{key} must be an array of column names.")
@@ -458,6 +462,24 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
             raise OperationError(str(error)) from error
         params.clear()
         params.update(normalized_source)
+    elif kind == "joinTables":
+        try:
+            normalized_join = validate_join_tables_params(params)
+        except ValueError as error:
+            raise OperationError(str(error)) from error
+        normalized_keys = []
+        for index, key in enumerate(normalized_join["keys"]):
+            normalized_keys.append(
+                {
+                    "column": _normalize_column_reference(key["column"], f"joinTables.keys[{index}].column"),
+                    "rightColumn": key["rightColumn"],
+                }
+            )
+        if len({key["column"]["id"] for key in normalized_keys}) != len(normalized_keys):
+            raise OperationError("joinTables.keys must reference distinct columns.")
+        normalized_join["keys"] = normalized_keys
+        params.clear()
+        params.update(normalized_join)
 
 
 def _validate_slice_rows_params(params: Mapping[str, Any]) -> None:
@@ -966,6 +988,15 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
             references.extend(
                 (("columns.lookupColumn", column["lookupColumn"]), ("columns.newColumn", column["newColumn"]))
             )
+    elif kind == "joinTables":
+        for key in params["keys"]:
+            references.extend(
+                (("keys.column.name", key["column"].get("name")), ("keys.rightColumn", key["rightColumn"]))
+            )
+        for column in params["columns"]:
+            references.extend(
+                (("columns.rightColumn", column["rightColumn"]), ("columns.newColumn", column["newColumn"]))
+            )
 
     for output_field in ("newName", "newColumn"):
         if output_field in params:
@@ -985,7 +1016,7 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
         references.extend(("outputs.name", output["name"]) for output in params["outputs"])
     if kind == "multiLabelBinarize" and "prefix" in params:
         references.append(("prefix", params["prefix"]))
-    if kind == "appendFile" and "variable" in params:
+    if kind in {"appendFile", "joinTables"} and "variable" in params:
         references.append(("variable", params["variable"]))
 
     for label, name in references:

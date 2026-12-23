@@ -482,6 +482,25 @@ const validCases: ParamsCases = {
     ],
     expected: { file: { path: "/data/extra rows.parquet", format: "parquet" } }
   },
+  joinTables: {
+    kind: "joinTables",
+    fields: [
+      ["joinType", "left"],
+      ["joinSource", "file"],
+      ["joinFilePath", "/data/regions.parquet"],
+      ["joinFileFormat", "parquet"],
+      ["joinKeyColumn", "c:city"],
+      ["joinKeyRightColumn", "region"],
+      ["joinOutputColumn", "label"],
+      ["joinOutputName", "region_label"]
+    ],
+    expected: {
+      joinType: "left",
+      file: { path: "/data/regions.parquet", format: "parquet" },
+      keys: [{ column: city, rightColumn: "region" }],
+      columns: [{ rightColumn: "label", newColumn: "region_label" }]
+    }
+  },
   customCode: {
     kind: "customCode",
     fields: [["code", "result = df"]],
@@ -1344,6 +1363,130 @@ describe("buildParams", () => {
         emptyFilterModel,
         schema
       )
+    ).toThrow("single-line");
+  });
+
+  it("builds join tables for file and live variable sources and rejects unsafe selections", () => {
+    const join = (fields: FieldEntries) => buildParams("joinTables", form(fields), emptyFilterModel, schema);
+    const source = [
+      ["joinSource", "file"],
+      ["joinFilePath", "/data/regions.csv"],
+      ["joinFileFormat", "csv"]
+    ] as const;
+    const keys = [
+      ["joinKeyColumn", "c:city"],
+      ["joinKeyRightColumn", "region"]
+    ] as const;
+    expect(
+      join([
+        ["joinType", "semi"],
+        ["joinSource", "variable"],
+        ["joinVariable", "other_df"],
+        ...keys,
+        ["joinOutputColumn", "ignored"],
+        ["joinOutputName", "ignored_output"]
+      ])
+    ).toEqual({
+      joinType: "semi",
+      variable: "other_df",
+      keys: [{ column: city, rightColumn: "region" }],
+      columns: []
+    });
+    expect(
+      join([
+        ["joinType", "inner"],
+        ...source,
+        ["joinKeyColumn", "c:city"],
+        ["joinKeyRightColumn", "city_name"],
+        ["joinKeyColumn", "c:country"],
+        ["joinKeyRightColumn", "country_name"],
+        ["joinOutputColumn", "label"],
+        ["joinOutputName", "region_label"]
+      ])
+    ).toEqual({
+      joinType: "inner",
+      file: { path: "/data/regions.csv", format: "csv" },
+      keys: [
+        { column: city, rightColumn: "city_name" },
+        { column: country, rightColumn: "country_name" }
+      ],
+      columns: [{ rightColumn: "label", newColumn: "region_label" }]
+    });
+    const joined = (fields: FieldEntries) => join([["joinType", "left"], ...source, ...keys, ...fields]);
+    expect(() => join([["joinType", "cross"], ...source, ...keys])).toThrow("Choose a join type");
+    expect(() => join([["joinType", "left"], ["joinSource", "file"], ...keys])).toThrow("Choose a file to join first");
+    expect(() =>
+      join([
+        ["joinType", "left"],
+        ["joinSource", "file"],
+        ["joinFilePath", "/data/regions.txt"],
+        ["joinFileFormat", "csv"],
+        ...keys
+      ])
+    ).toThrow("matching extension");
+    expect(() => join([["joinType", "left"], ["joinSource", "variable"], ...keys])).toThrow("name of a live dataframe");
+    expect(() => join([["joinType", "left"], ["joinSource", "other"], ...keys])).toThrow(
+      "Choose a file or live dataframe"
+    );
+    expect(() =>
+      join([["joinType", "left"], ...source, ["joinKeyColumn", "c:city"], ["joinKeyRightColumn", ""]])
+    ).toThrow("right column for every join key");
+    expect(() =>
+      join([["joinType", "left"], ...source, ["joinKeyColumn", "c:sales"], ["joinKeyRightColumn", "amount"]])
+    ).toThrow("float");
+    expect(() =>
+      join([
+        ["joinType", "left"],
+        ...source,
+        ["joinKeyColumn", "c:city"],
+        ["joinKeyRightColumn", "region"],
+        ["joinKeyColumn", "c:city"],
+        ["joinKeyRightColumn", "region_copy"]
+      ])
+    ).toThrow("distinct key");
+    expect(() =>
+      join([
+        ["joinType", "left"],
+        ...source,
+        ["joinKeyColumn", "c:city"],
+        ["joinKeyRightColumn", "region"],
+        ["joinKeyColumn", "c:country"],
+        ["joinKeyRightColumn", "region"]
+      ])
+    ).toThrow("distinct right key");
+    expect(() =>
+      joined([
+        ["joinOutputColumn", "label"],
+        ["joinOutputName", "city"]
+      ])
+    ).toThrow("already has a column named city");
+    expect(() =>
+      joined([
+        ["joinOutputColumn", "a"],
+        ["joinOutputName", "shared"],
+        ["joinOutputColumn", "b"],
+        ["joinOutputName", "SHARED"]
+      ])
+    ).toThrow("different name");
+    expect(() =>
+      joined([
+        ["joinOutputColumn", "a"],
+        ["joinOutputName", "fresh"],
+        ["joinOutputColumn", "a"],
+        ["joinOutputName", "fresh2"]
+      ])
+    ).toThrow("each right column only once");
+    expect(() =>
+      joined([
+        ["joinOutputColumn", "a"],
+        ["joinOutputName", "__open_wrangler_internal_row_id_x"]
+      ])
+    ).toThrow("private row-identity prefix");
+    expect(() =>
+      joined([
+        ["joinOutputColumn", "a"],
+        ["joinOutputName", "line\nbreak"]
+      ])
     ).toThrow("single-line");
   });
 

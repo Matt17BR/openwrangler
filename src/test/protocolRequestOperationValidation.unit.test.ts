@@ -1269,6 +1269,66 @@ describe("protocol-v5 operation request validation", () => {
     }
   });
 
+  it("admits join tables with one source, typed key pairs, and portable outputs", () => {
+    const join = (params: Record<string, unknown>) => ({ id: "join", kind: "joinTables", params });
+    const file = { path: "/data/regions.parquet", format: "parquet" };
+    const key = { column: valueReference, rightColumn: "region" };
+    const output = { rightColumn: "label", newColumn: "region_label" };
+    expect(isTransformStep(join({ joinType: "inner", file, keys: [key], columns: [] }))).toBe(true);
+    expect(isTransformStep(join({ joinType: "left", variable: "other_df", keys: [key], columns: [output] }))).toBe(
+      true
+    );
+    expect(isTransformStep(join({ joinType: "semi", file, keys: [key], columns: [] }))).toBe(true);
+    expect(isTransformStep(join({ joinType: "anti", variable: "other_df", keys: [key], columns: [] }))).toBe(true);
+    expect(
+      isTransformStep(
+        join({
+          joinType: "full",
+          file,
+          keys: [key, { column: otherReference, rightColumn: "day" }],
+          columns: [output, { rightColumn: "day", newColumn: "day_copy" }]
+        })
+      )
+    ).toBe(true);
+    const invalid = [
+      { joinType: "cross", file, keys: [key], columns: [] },
+      { joinType: "inner", keys: [key], columns: [] },
+      { joinType: "inner", file, variable: "other_df", keys: [key], columns: [] },
+      { joinType: "inner", file: { path: "regions.parquet", format: "parquet" }, keys: [key], columns: [] },
+      { joinType: "inner", file: { path: "/data/regions.parquet", format: "csv" }, keys: [key], columns: [] },
+      { joinType: "inner", file, keys: [], columns: [] },
+      { joinType: "inner", file, keys: Array.from({ length: 9 }, () => key), columns: [] },
+      { joinType: "inner", file, keys: [key, { ...key, rightColumn: "other" }], columns: [] },
+      { joinType: "inner", file, keys: [key, key], columns: [] },
+      { joinType: "inner", file, keys: [{ ...key, rightColumn: "" }], columns: [] },
+      { joinType: "inner", file, keys: [{ ...key, rightColumn: "line\nbreak" }], columns: [] },
+      { joinType: "inner", file, keys: [key], columns: [output, output] },
+      { joinType: "semi", file, keys: [key], columns: [output] },
+      { joinType: "anti", variable: "other_df", keys: [key], columns: [output] },
+      {
+        joinType: "inner",
+        file,
+        keys: [key],
+        columns: [
+          { rightColumn: "a", newColumn: "Name" },
+          { rightColumn: "b", newColumn: "name" }
+        ]
+      },
+      {
+        joinType: "inner",
+        file,
+        keys: [key],
+        columns: Array.from({ length: 65 }, (_, index) => ({ rightColumn: `c${index}`, newColumn: `n${index}` }))
+      },
+      { joinType: "inner", file, keys: [key], columns: [], extra: true },
+      { joinType: "inner", file, keys: [key], columns: [{ ...output, extra: true }] },
+      { joinType: "inner", file, keys: [{ ...key, extra: true }], columns: [] }
+    ];
+    for (const params of invalid) {
+      expect(isTransformStep(join(params)), JSON.stringify(params)).toBe(false);
+    }
+  });
+
   it.each([
     {
       id: "sort-rows",
