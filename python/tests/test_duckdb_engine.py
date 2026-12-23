@@ -92,6 +92,8 @@ def test_duckdb_database_table_session_retains_quoted_source_and_forces_viewing(
         assert opened["metadata"]["mode"] == "viewing"
         assert opened["metadata"]["capabilities"] == {
             "editable": False,
+            "pairAnalysis": True,
+            "dataHealth": True,
             "lazy": True,
             "cancel": True,
             "find": True,
@@ -1989,6 +1991,8 @@ def test_duckdb_file_session_preview_apply_profile_export_and_close(tmp_path: Pa
         "max": 30.0,
         "mean": 20.0,
         "median": 20.0,
+        "q1": 15.0,
+        "q3": 25.0,
         "std": 10.0,
         "sum": 60.0,
         "exactSum": {
@@ -2473,6 +2477,8 @@ def test_duckdb_live_notebook_session_owns_the_exact_relation_without_conversion
         capabilities = opened["metadata"]["capabilities"]
         assert {key: value for key, value in capabilities.items() if key != "supportedOperations"} == {
             "editable": True,
+            "pairAnalysis": True,
+            "dataHealth": True,
             "lazy": False,
             "cancel": True,
             "find": True,

@@ -2262,11 +2262,7 @@ class SessionManager:
 
     @staticmethod
     def _assert_bound_history(session: Session) -> None:
-        if (
-            len(session.bound_plan) != len(session.plan)
-            or len(session.plan_input_schemas) != len(session.plan)
-            or len(session.plan_input_shapes) != len(session.plan)
-        ):
+        if len(session.bound_plan) != len(session.plan) or len(session.plan_input_schemas) != len(session.plan):
             raise EngineError("The applied cleaning-step history is inconsistent.")
 
     def _session(self, session_id: str) -> Session:
