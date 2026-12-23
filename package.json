@@ -179,6 +179,14 @@
         "title": "Open Wrangler: Delete Recipe"
       },
       {
+        "command": "openWrangler.openRecipeFile",
+        "title": "Open Wrangler: Open Recipe File (.owplan.json)"
+      },
+      {
+        "command": "openWrangler.editRecognizedCodeBlock",
+        "title": "Open Wrangler: Edit Recognized Code Block"
+      },
+      {
         "command": "openWrangler.convertTrustedPickle",
         "title": "Convert Trusted Pickle to Parquet\u2026",
         "category": "Open Wrangler"
@@ -410,13 +418,23 @@
         "icon": "$(play)"
       },
       {
+        "command": "openWrangler.exportRecipeFile",
+        "title": "Open Wrangler: Export Recipe File (.owplan.json)",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "openWrangler.exportReport",
+        "title": "Open Wrangler: Export Cleaning Report",
+        "icon": "$(notebook)"
+      },
+      {
         "command": "openWrangler.insertNotebookCode",
         "title": "Open Wrangler: Insert Generated Code into Originating Notebook",
         "icon": "$(notebook)"
       },
       {
         "command": "openWrangler.insertRDocumentCode",
-        "title": "Open Wrangler: Insert Generated Code into Originating R File",
+        "title": "Open Wrangler: Insert Generated Code into Originating R Document",
         "icon": "$(file-code)"
       },
       {
@@ -726,6 +744,11 @@
           "group": "navigation@50"
         },
         {
+          "command": "openWrangler.openRecipeFile",
+          "when": "!explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/ && resourceFilename =~ /\\.owplan\\.json$/",
+          "group": "navigation@50"
+        },
+        {
           "command": "openWrangler.convertTrustedPickle",
           "when": "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /\\.(pkl|pickle)$/i",
           "group": "navigation@51"
@@ -773,9 +796,19 @@
           "group": "navigation@11"
         },
         {
+          "command": "openWrangler.exportRecipeFile",
+          "when": "resourceScheme == openwrangler-code",
+          "group": "navigation@11"
+        },
+        {
           "command": "openWrangler.exportRunnableScript",
           "when": "resourceScheme == openwrangler-code && openWrangler.canExportRunnableScript",
           "group": "navigation@11"
+        },
+        {
+          "command": "openWrangler.exportReport",
+          "when": "resourceScheme == openwrangler-code",
+          "group": "navigation@12"
         },
         {
           "command": "openWrangler.insertNotebookCode",
@@ -871,6 +904,10 @@
         {
           "command": "openWrangler.exportRunnableScript",
           "when": "openWrangler.canExportRunnableScript"
+        },
+        {
+          "command": "openWrangler.editRecognizedCodeBlock",
+          "when": "false"
         },
         {
           "command": "openWrangler.openDatabaseTable",

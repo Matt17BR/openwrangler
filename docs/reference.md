@@ -4,76 +4,80 @@
 
 ## Commands
 
-| Command                                       | Title                                                          |
-| --------------------------------------------- | -------------------------------------------------------------- |
-| `openWrangler.openFile`                       | Open in Open Wrangler                                          |
-| `openWrangler.openPath`                       | Open Wrangler: Open File Path                                  |
-| `openWrangler.openTableFromClipboard`         | Open Wrangler: Open Table from Clipboard                       |
-| `openWrangler.openDuckDBTable`                | Open DuckDB Table                                              |
-| `openWrangler.openFileWithPlan`               | Open Another File with This Plan                               |
-| `openWrangler.saveRecipe`                     | Open Wrangler: Save Plan as Recipe                             |
-| `openWrangler.applyRecipe`                    | Open Wrangler: Apply Recipe                                    |
-| `openWrangler.renameRecipe`                   | Open Wrangler: Rename Recipe                                   |
-| `openWrangler.deleteRecipe`                   | Open Wrangler: Delete Recipe                                   |
-| `openWrangler.convertTrustedPickle`           | Convert Trusted Pickle to Parquet…                             |
-| `openWrangler.changeImportOptions`            | Open Wrangler: Change Import Options                           |
-| `openWrangler.launchDataViewer`               | Open Wrangler: Launch Selected Notebook Variable               |
-| `openWrangler.openNotebookVariable`           | Open in Open Wrangler                                          |
-| `openWrangler.openNotebookCellResult`         | Open Executed Dataframe Result in Open Wrangler                |
-| `openWrangler.runPythonCellAndOpenVariable`   | Open in Open Wrangler                                          |
-| `openWrangler.refreshLiveDataframes`          | Open Wrangler: Refresh Live Dataframes                         |
-| `openWrangler.refreshNotebookVariables`       | Open Wrangler: Refresh Notebook Dataframes                     |
-| `openWrangler.openCachedNotebookVariable`     | Open Wrangler: Open Live Dataframe                             |
-| `openWrangler.openRDataframe`                 | Open Wrangler: Open R Dataframe                                |
-| `openWrangler.runRDocument`                   | Run R Document in Open Wrangler…                               |
-| `openWrangler.openRInteractiveVariable`       | Open Wrangler: Open Dataframe from Active R Session…           |
-| `openWrangler.refreshRInteractiveVariables`   | Open Wrangler: Refresh R Dataframes                            |
-| `openWrangler.openCachedRInteractiveVariable` | Open Wrangler: Open R Dataframe                                |
-| `openWrangler.checkJupyterIntegration`        | Open Wrangler: Check Jupyter Integration                       |
-| `openWrangler.chooseNotebookPreviewProvider`  | Open Wrangler: Choose Notebook Preview Provider                |
-| `openWrangler.changeRuntime`                  | Open Wrangler: Change Runtime                                  |
-| `openWrangler.clearRuntime`                   | Open Wrangler: Clear Workspace Runtime Override                |
-| `openWrangler.installRuntimeDependencies`     | Open Wrangler: Install Runtime Dependencies                    |
-| `openWrangler.revalidateRuntimeDependencies`  | Open Wrangler: Revalidate Runtime Dependencies                 |
-| `openWrangler.startOperation`                 | Open Wrangler: Add Cleaning Step                               |
-| `openWrangler.applyStep`                      | Open Wrangler: Apply Draft Step                                |
-| `openWrangler.discardStep`                    | Open Wrangler: Discard Draft Step                              |
-| `openWrangler.editLatestStep`                 | Open Wrangler: Edit Latest Step                                |
-| `openWrangler.editSelectedStep`               | Open Wrangler: Edit Selected Step                              |
-| `openWrangler.deleteSelectedStep`             | Open Wrangler: Delete Selected Step                            |
-| `openWrangler.selectStep`                     | Open Wrangler: Inspect Applied Step                            |
-| `openWrangler.undoStep`                       | Open Wrangler: Undo Latest Step                                |
-| `openWrangler.redoStep`                       | Open Wrangler: Redo Latest Undone Step                         |
-| `openWrangler.goToRow`                        | Open Wrangler: Go to Row                                       |
-| `openWrangler.find`                           | Open Wrangler: Find                                            |
-| `openWrangler.replace`                        | Open Wrangler: Replace                                         |
-| `openWrangler.openViewSort`                   | Open Wrangler: Edit View Sorts                                 |
-| `openWrangler.moveViewSortUp`                 | Open Wrangler: Move View Sort Up                               |
-| `openWrangler.moveViewSortDown`               | Open Wrangler: Move View Sort Down                             |
-| `openWrangler.removeViewSort`                 | Open Wrangler: Remove View Sort                                |
-| `openWrangler.promoteViewFilters`             | Open Wrangler: Promote View Filters to Cleaning Step           |
-| `openWrangler.promoteViewSort`                | Open Wrangler: Promote View Sort to Cleaning Step              |
-| `openWrangler.showCodePreview`                | Open Wrangler: Show Generated Code                             |
-| `openWrangler.copyCode`                       | Open Wrangler: Copy Generated Code                             |
-| `openWrangler.exportCode`                     | Open Wrangler: Export Generated Script                         |
-| `openWrangler.exportRunnableScript`           | Open Wrangler: Export Runnable Script                          |
-| `openWrangler.insertNotebookCode`             | Open Wrangler: Insert Generated Code into Originating Notebook |
-| `openWrangler.insertRDocumentCode`            | Open Wrangler: Insert Generated Code into Originating R File   |
-| `openWrangler.exportData`                     | Open Wrangler: Export Cleaned Data                             |
-| `openWrangler.openSourceFile`                 | Open Wrangler: Open Source File                                |
-| `openWrangler.openWalkthrough`                | Open Wrangler: Open Getting Started                            |
-| `openWrangler.openSettings`                   | Open Wrangler: Open Settings                                   |
-| `openWrangler.reportIssue`                    | Open Wrangler: Report Issue                                    |
-| `openWrangler.openDataset`                    | Open Dataset Folder...                                         |
-| `openWrangler.openDatasetGlob`                | Open Dataset by Glob...                                        |
-| `openWrangler.openSQLiteTable`                | Open SQLite Table                                              |
-| `openWrangler.openDatabase`                   | Open Wrangler: Open Database Explorer...                       |
-| `openWrangler.openRemoteSource`               | Open Wrangler: Open Remote Data Source...                      |
-| `openWrangler.openLakehouse`                  | Open Wrangler: Open Lakehouse Table...                         |
-| `openWrangler.refreshDatabaseExplorer`        | Refresh Database Explorer                                      |
-| `openWrangler.removeDatabaseFromExplorer`     | Remove Database from Explorer                                  |
-| `openWrangler.openDatabaseTable`              | Open Database Table                                            |
-| `openWrangler.joinDatabaseTable`              | Join with Another Table                                        |
+| Command                                       | Title                                                            |
+| --------------------------------------------- | ---------------------------------------------------------------- |
+| `openWrangler.openFile`                       | Open in Open Wrangler                                            |
+| `openWrangler.openPath`                       | Open Wrangler: Open File Path                                    |
+| `openWrangler.openTableFromClipboard`         | Open Wrangler: Open Table from Clipboard                         |
+| `openWrangler.openDuckDBTable`                | Open DuckDB Table                                                |
+| `openWrangler.openFileWithPlan`               | Open Another File with This Plan                                 |
+| `openWrangler.saveRecipe`                     | Open Wrangler: Save Plan as Recipe                               |
+| `openWrangler.applyRecipe`                    | Open Wrangler: Apply Recipe                                      |
+| `openWrangler.renameRecipe`                   | Open Wrangler: Rename Recipe                                     |
+| `openWrangler.deleteRecipe`                   | Open Wrangler: Delete Recipe                                     |
+| `openWrangler.openRecipeFile`                 | Open Wrangler: Open Recipe File (.owplan.json)                   |
+| `openWrangler.editRecognizedCodeBlock`        | Open Wrangler: Edit Recognized Code Block                        |
+| `openWrangler.convertTrustedPickle`           | Convert Trusted Pickle to Parquet…                               |
+| `openWrangler.changeImportOptions`            | Open Wrangler: Change Import Options                             |
+| `openWrangler.launchDataViewer`               | Open Wrangler: Launch Selected Notebook Variable                 |
+| `openWrangler.openNotebookVariable`           | Open in Open Wrangler                                            |
+| `openWrangler.openNotebookCellResult`         | Open Executed Dataframe Result in Open Wrangler                  |
+| `openWrangler.runPythonCellAndOpenVariable`   | Open in Open Wrangler                                            |
+| `openWrangler.refreshLiveDataframes`          | Open Wrangler: Refresh Live Dataframes                           |
+| `openWrangler.refreshNotebookVariables`       | Open Wrangler: Refresh Notebook Dataframes                       |
+| `openWrangler.openCachedNotebookVariable`     | Open Wrangler: Open Live Dataframe                               |
+| `openWrangler.openRDataframe`                 | Open Wrangler: Open R Dataframe                                  |
+| `openWrangler.runRDocument`                   | Run R Document in Open Wrangler…                                 |
+| `openWrangler.openRInteractiveVariable`       | Open Wrangler: Open Dataframe from Active R Session…             |
+| `openWrangler.refreshRInteractiveVariables`   | Open Wrangler: Refresh R Dataframes                              |
+| `openWrangler.openCachedRInteractiveVariable` | Open Wrangler: Open R Dataframe                                  |
+| `openWrangler.checkJupyterIntegration`        | Open Wrangler: Check Jupyter Integration                         |
+| `openWrangler.chooseNotebookPreviewProvider`  | Open Wrangler: Choose Notebook Preview Provider                  |
+| `openWrangler.changeRuntime`                  | Open Wrangler: Change Runtime                                    |
+| `openWrangler.clearRuntime`                   | Open Wrangler: Clear Workspace Runtime Override                  |
+| `openWrangler.installRuntimeDependencies`     | Open Wrangler: Install Runtime Dependencies                      |
+| `openWrangler.revalidateRuntimeDependencies`  | Open Wrangler: Revalidate Runtime Dependencies                   |
+| `openWrangler.startOperation`                 | Open Wrangler: Add Cleaning Step                                 |
+| `openWrangler.applyStep`                      | Open Wrangler: Apply Draft Step                                  |
+| `openWrangler.discardStep`                    | Open Wrangler: Discard Draft Step                                |
+| `openWrangler.editLatestStep`                 | Open Wrangler: Edit Latest Step                                  |
+| `openWrangler.editSelectedStep`               | Open Wrangler: Edit Selected Step                                |
+| `openWrangler.deleteSelectedStep`             | Open Wrangler: Delete Selected Step                              |
+| `openWrangler.selectStep`                     | Open Wrangler: Inspect Applied Step                              |
+| `openWrangler.undoStep`                       | Open Wrangler: Undo Latest Step                                  |
+| `openWrangler.redoStep`                       | Open Wrangler: Redo Latest Undone Step                           |
+| `openWrangler.goToRow`                        | Open Wrangler: Go to Row                                         |
+| `openWrangler.find`                           | Open Wrangler: Find                                              |
+| `openWrangler.replace`                        | Open Wrangler: Replace                                           |
+| `openWrangler.openViewSort`                   | Open Wrangler: Edit View Sorts                                   |
+| `openWrangler.moveViewSortUp`                 | Open Wrangler: Move View Sort Up                                 |
+| `openWrangler.moveViewSortDown`               | Open Wrangler: Move View Sort Down                               |
+| `openWrangler.removeViewSort`                 | Open Wrangler: Remove View Sort                                  |
+| `openWrangler.promoteViewFilters`             | Open Wrangler: Promote View Filters to Cleaning Step             |
+| `openWrangler.promoteViewSort`                | Open Wrangler: Promote View Sort to Cleaning Step                |
+| `openWrangler.showCodePreview`                | Open Wrangler: Show Generated Code                               |
+| `openWrangler.copyCode`                       | Open Wrangler: Copy Generated Code                               |
+| `openWrangler.exportCode`                     | Open Wrangler: Export Generated Script                           |
+| `openWrangler.exportRunnableScript`           | Open Wrangler: Export Runnable Script                            |
+| `openWrangler.exportRecipeFile`               | Open Wrangler: Export Recipe File (.owplan.json)                 |
+| `openWrangler.exportReport`                   | Open Wrangler: Export Cleaning Report                            |
+| `openWrangler.insertNotebookCode`             | Open Wrangler: Insert Generated Code into Originating Notebook   |
+| `openWrangler.insertRDocumentCode`            | Open Wrangler: Insert Generated Code into Originating R Document |
+| `openWrangler.exportData`                     | Open Wrangler: Export Cleaned Data                               |
+| `openWrangler.openSourceFile`                 | Open Wrangler: Open Source File                                  |
+| `openWrangler.openWalkthrough`                | Open Wrangler: Open Getting Started                              |
+| `openWrangler.openSettings`                   | Open Wrangler: Open Settings                                     |
+| `openWrangler.reportIssue`                    | Open Wrangler: Report Issue                                      |
+| `openWrangler.openDataset`                    | Open Dataset Folder...                                           |
+| `openWrangler.openDatasetGlob`                | Open Dataset by Glob...                                          |
+| `openWrangler.openSQLiteTable`                | Open SQLite Table                                                |
+| `openWrangler.openDatabase`                   | Open Wrangler: Open Database Explorer...                         |
+| `openWrangler.openRemoteSource`               | Open Wrangler: Open Remote Data Source...                        |
+| `openWrangler.openLakehouse`                  | Open Wrangler: Open Lakehouse Table...                           |
+| `openWrangler.refreshDatabaseExplorer`        | Refresh Database Explorer                                        |
+| `openWrangler.removeDatabaseFromExplorer`     | Remove Database from Explorer                                    |
+| `openWrangler.openDatabaseTable`              | Open Database Table                                              |
+| `openWrangler.joinDatabaseTable`              | Join with Another Table                                          |
 
 ## Keyboard shortcuts
 

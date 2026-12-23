@@ -78,6 +78,13 @@ import {
 } from "./webviewPanelHelpers";
 
 const RENDERER_SYNCHRONIZATION_ACK_TIMEOUT_MS = 5_000;
+
+function sameSourceUri(left: vscode.Uri, right: vscode.Uri): boolean {
+  if (left.scheme !== right.scheme || left.authority !== right.authority) return false;
+  return process.platform === "win32"
+    ? left.fsPath.toLowerCase() === right.fsPath.toLowerCase()
+    : left.fsPath === right.fsPath;
+}
 const RETIRED_RENDERER_TEST_HTML =
   '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\';"></head><body></body></html>';
 export const SESSION_BOUND_EXPORT_DATA_COMMAND = "openWrangler.internal.exportSessionData";
@@ -505,6 +512,37 @@ export class OpenWranglerPanel {
         "Open a data file in Open Wrangler before applying a recipe to the active file."
       );
     return target.applyRecipe(recipe, targetEngine, chooseColumnMapping);
+  }
+
+  /** Reopens an already-open file session matching a source URI, or reports no match. */
+  static async applyRecipeToMatchingSourceFile(
+    sourceUri: string,
+    recipe: RecipePlan,
+    targetEngine: FileEngine,
+    chooseColumnMapping: FilePlanColumnMappingChooser
+  ): Promise<{ readonly matched: boolean; readonly failure?: ErrorResponse }> {
+    let requested: vscode.Uri;
+    try {
+      requested = vscode.Uri.parse(sourceUri, true);
+    } catch {
+      return { matched: false };
+    }
+    if (requested.scheme !== "file" && requested.scheme !== "vscode-remote") return { matched: false };
+    const matches = [...OpenWranglerPanel.panels].filter((panel) => {
+      if (panel.disposed || !panel.sessionId || !panel.snapshot) return false;
+      try {
+        const current = fileSourceUri(panel.snapshot.metadata.source);
+        return current !== undefined && sameSourceUri(current, requested);
+      } catch {
+        return false;
+      }
+    });
+    const target = matches.find((panel) => panel.panel.visible) ?? matches[0];
+    if (!target) return { matched: false };
+    target.panel.reveal(target.panel.viewColumn, false);
+    target.activate();
+    const failure = await target.applyRecipe(recipe, targetEngine, chooseColumnMapping);
+    return failure ? { matched: true, failure } : { matched: true };
   }
 
   static create(

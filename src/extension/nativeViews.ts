@@ -41,6 +41,7 @@ import {
   codePreviewActionFailureMessage,
   reportCodePreviewActionFailure
 } from "./nativeViewsCodePreview";
+import { RecipeCodeLinkStore } from "./recipes/recipeCodeLinks";
 import {
   VIEW_SORT_HANDLE_KIND,
   ViewGroupNode,
@@ -285,7 +286,8 @@ export function registerNativeViews(
   coordinator: SessionCoordinator,
   notebookVariables?: NotebookLiveVariableProvider,
   rVariables?: RLiveVariableProvider,
-  bridge?: OpenWranglerBridge
+  bridge?: OpenWranglerBridge,
+  recipeCodeLinks?: RecipeCodeLinkStore
 ): NativeViewsOwner {
   const registrations: vscode.Disposable[] = [];
   const retained = new Set<vscode.Disposable>();
@@ -306,6 +308,8 @@ export function registerNativeViews(
     extensionPath: extensionContext.extensionPath,
     subscriptions: transactionalSubscriptions
   };
+  const codeLinks =
+    recipeCodeLinks ?? retain(new RecipeCodeLinkStore(extensionContext.workspaceState as vscode.Memento | undefined));
   const registerCommand = <T extends unknown[]>(
     command: string,
     callback: (...args: T) => unknown,
@@ -320,7 +324,8 @@ export function registerNativeViews(
       extensionContext.workspaceState,
       bridge,
       retain,
-      registerCommand
+      registerCommand,
+      codeLinks
     );
     extensionContext.subscriptions.push(...registrations);
     return owner;
@@ -341,11 +346,34 @@ function registerNativeViewsTransactional(
   workspaceState: vscode.Memento,
   bridge: OpenWranglerBridge | undefined,
   retain: RetainNativeDisposable,
-  registerCommand: RegisterNativeCommand
+  registerCommand: RegisterNativeCommand,
+  codeLinks: RecipeCodeLinkStore
 ): NativeViewsOwner {
+  const recordSnapshotCode = async (snapshot: ActiveSessionSnapshot | undefined, code: string): Promise<void> => {
+    if (!snapshot || !code.trim() || snapshot.metadata.steps.length === 0) return;
+    if (typeof (coordinator as { activeRecipePlan?: unknown }).activeRecipePlan !== "function") return;
+    if (coordinator.activeSession()?.sessionId !== snapshot.sessionId) return;
+    const plan = coordinator.activeRecipePlan({ allowCopiedPlan: true });
+    if (!plan || "kind" in plan) return;
+    const source = snapshot.metadata.source;
+    await codeLinks.record({
+      code,
+      language: snapshot.metadata.backend === "r" ? "r" : "python",
+      plan,
+      ...(source.uri ? { sourceUri: source.uri } : {}),
+      ...(source.kind === "file" && source.path ? { sourcePath: source.path } : {})
+    });
+  };
   const planContexts = retain(new NativePlanContextOwner());
-  planContexts.update(coordinator.activeSession());
-  const contextSubscription = retain(coordinator.onDidChangeActiveSession((snapshot) => planContexts.update(snapshot)));
+  const initialSnapshot = coordinator.activeSession();
+  planContexts.update(initialSnapshot);
+  if (initialSnapshot) void recordSnapshotCode(initialSnapshot, initialSnapshot.code).catch(() => undefined);
+  const contextSubscription = retain(
+    coordinator.onDidChangeActiveSession((snapshot) => {
+      planContexts.update(snapshot);
+      if (snapshot) void recordSnapshotCode(snapshot, snapshot.code).catch(() => undefined);
+    })
+  );
   const filterProvider = retain(new OpenWranglerTreeProvider("filters", coordinator));
   const databaseExplorer = retain(new DatabaseExplorerTreeProvider(workspaceState, bridge));
   const providers = {
@@ -420,7 +448,8 @@ function registerNativeViewsTransactional(
   });
   const exportRunnableScript = createNativeViewsRunnableScriptExport(coordinator, {
     defaultExportUri,
-    requireTrustedWorkspace
+    requireTrustedWorkspace,
+    recordCode: recordSnapshotCode
   });
   const sendViewSortAction = (node: unknown, action: ViewSortAction): ViewSortDispatchStatus => {
     const resolution = filterProvider.resolveViewSortTarget(node);
@@ -786,6 +815,7 @@ function registerNativeViewsTransactional(
       const acquired = await codePreview.acquireCodeForAction();
       if (acquired.kind !== "available") return reportCodePreviewActionFailure(acquired, "copying");
       await vscode.env.clipboard.writeText(acquired.code);
+      await recordSnapshotCode(acquired.snapshot, acquired.code).catch(() => undefined);
       void vscode.window.showInformationMessage("Open Wrangler code copied to the clipboard.");
       return acquired.code;
     }),
@@ -816,6 +846,7 @@ function registerNativeViewsTransactional(
         if (!destination) return false;
         if (!(await requireTrustedWorkspace("export code"))) return false;
         await exportScriptFile(snapshot, code, destination, sourceProtection);
+        await recordSnapshotCode(snapshot, code).catch(() => undefined);
         const destinationLabel = destination.scheme === "file" ? destination.fsPath : destination.toString();
         void vscode.window.showInformationMessage(`Exported Open Wrangler code to ${destinationLabel}.`);
         return true;
@@ -882,6 +913,7 @@ function registerNativeViewsTransactional(
         void vscode.window.showErrorMessage("VS Code could not insert the generated Open Wrangler R code.");
         return false;
       }
+      await recordSnapshotCode(snapshot, code).catch(() => undefined);
       void vscode.window.showInformationMessage(
         `Inserted generated R into ${path.basename(origin.document.uri.fsPath)}.`
       );
@@ -944,6 +976,7 @@ function registerNativeViewsTransactional(
         void vscode.window.showErrorMessage("VS Code could not insert the generated Open Wrangler code.");
         return false;
       }
+      await recordSnapshotCode(snapshot, code).catch(() => undefined);
       void vscode.window.showInformationMessage("Inserted the generated cleaning code into its notebook.");
       return true;
     }),

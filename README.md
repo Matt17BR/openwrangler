@@ -92,6 +92,14 @@ _Search or browse cleaning operations, then configure the selected step._
    Excel, or Feather from the output extension; supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel. Cleaned
    data and scripts export to a new destination, so the source is never overwritten.
 
+For repeatable pipelines, **Open Wrangler: Export Recipe File (.owplan.json)** writes a committable versioned plan, and
+**Open Wrangler: Open Recipe File (.owplan.json)** validates a shared recipe and prompts for its typed parameters such
+as dates, regions, or numeric thresholds. **Open Wrangler: Export Cleaning Report** saves a parameterized `.ipynb`
+notebook or Quarto `.qmd` report with the cleaning plan, data quality summary, and generated code. Generated `clean_data`
+blocks in `.py`, `.R`, and notebook cells show a zero-clutter **Edit in Open Wrangler** CodeLens without metadata
+comments: choose it to reopen the visual steps and update the block in place. You can also link a block to a workspace
+recipe with `# openwrangler:recipe=<relative>.owplan.json`.
+
 Parquet, Excel, Arrow IPC/Feather, RDS/RData, and SPSS/Stata/SAS files open in Open Wrangler by default. To use another editor for a file type, choose **Reopen Editor With...**, then **Configure default editor**, or add a `workbench.editorAssociations` entry such as `"*.parquet": "default"`.
 
 Browse local DuckDB and SQLite databases in the **Database Explorer** to inspect schemas, tables, views, and row counts, open tables read-only, or join two DuckDB tables on matching columns. Local **Delta Lake** and **Apache Iceberg** table directories open read-only in Polars or DuckDB when their installed extensions are available. In trusted workspaces, enable `openWrangler.allowRemoteSources` to open read-only `https://`, `s3://`, or `gs://` Parquet, CSV, or TSV URLs with Polars or DuckDB. Remote sessions are never saved to workspace storage and URLs are redacted from diagnostics.

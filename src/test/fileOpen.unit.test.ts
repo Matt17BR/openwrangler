@@ -54,6 +54,9 @@ const fileMocks = vi.hoisted(() => ({
   storageRoot: "",
   activeRecipeTarget: vi.fn<() => unknown>(() => undefined),
   applyRecipeToActiveFile: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => undefined),
+  applyRecipeToMatchingSourceFile: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({
+    matched: false
+  })),
   discoverTables: vi.fn<() => Promise<DuckDBTableDiscovery | undefined>>(async () => undefined),
   captureSource: vi.fn(async () => ({ available: true as const, anchors: [] })),
   confirmSource: vi.fn(async (source: SessionSourceProtection) => source),
@@ -242,6 +245,10 @@ vi.mock("../extension/webviewPanel", () => ({
       return fileMocks.applyRecipeToActiveFile(...args);
     }
 
+    static applyRecipeToMatchingSourceFile(...args: unknown[]): Promise<unknown> {
+      return fileMocks.applyRecipeToMatchingSourceFile(...args);
+    }
+
     static registerFileEngineBridges(selector: FileEngineBridgeSelector): unknown {
       return fileMocks.registerFileEngineBridges(selector);
     }
@@ -327,6 +334,7 @@ describe("file launch command", () => {
     fileMocks.storageRoot = mkdtempSync(join(tmpdir(), "openwrangler-file-open-"));
     fileMocks.activeRecipeTarget.mockReset().mockReturnValue(undefined);
     fileMocks.applyRecipeToActiveFile.mockReset().mockResolvedValue(undefined);
+    fileMocks.applyRecipeToMatchingSourceFile.mockReset().mockResolvedValue({ matched: false });
   });
 
   afterEach(() => {
@@ -1841,6 +1849,52 @@ describe("file launch command", () => {
     expect(bridge.createRecipePlan).toBeUndefined();
   });
 
+  it("reopens an existing matching source panel for preferred-source recipe edits", async () => {
+    const { service } = register();
+    const recipe = savedRecipe();
+    fileMocks.stat.mockResolvedValueOnce({ type: vscode.FileType.File });
+    fileMocks.applyRecipeToMatchingSourceFile.mockResolvedValueOnce({ matched: true });
+
+    await expect(
+      service.applyRecipePlan(recipe, {
+        preferredSourceUri: "file:///workspace/orders.csv",
+        title: "Edit Recognized Code Block"
+      })
+    ).resolves.toBe(true);
+
+    expect(fileMocks.applyRecipeToMatchingSourceFile).toHaveBeenCalledWith(
+      "file:///workspace/orders.csv",
+      recipe,
+      { backend: "polars" },
+      expect.any(Function)
+    );
+    expect(fileMocks.applyRecipeToActiveFile).not.toHaveBeenCalled();
+    expect(fileMocks.createPanel).not.toHaveBeenCalled();
+  });
+
+  it("reports preferred-source panel failures without opening another file dialog", async () => {
+    const { service } = register();
+    const recipe = savedRecipe();
+    fileMocks.stat.mockResolvedValueOnce({ type: vscode.FileType.File });
+    fileMocks.applyRecipeToMatchingSourceFile.mockResolvedValueOnce({
+      matched: true,
+      failure: {
+        kind: "error",
+        code: "recipe_apply_failed",
+        message: "The active file could not be updated.",
+        recoverable: true
+      }
+    });
+
+    await expect(service.applyRecipePlan(recipe, { preferredSourceUri: "file:///workspace/orders.csv" })).resolves.toBe(
+      false
+    );
+
+    expect(fileMocks.showErrorMessage).toHaveBeenCalledWith("The active file could not be updated.");
+    expect(fileMocks.showOpenDialog).not.toHaveBeenCalled();
+    expect(fileMocks.createPanel).not.toHaveBeenCalled();
+  });
+
   it("reports active-file recipe failures without falling back to choosing another file", async () => {
     register();
     const recipe = savedRecipe();
@@ -2380,6 +2434,7 @@ function resolutionToken(cancelled = false) {
 function register(createRBridge?: RFileBridgeFactory): {
   context: ExtensionContext;
   bridge: OpenWranglerBridge;
+  service: ReturnType<typeof registerFileCommands>;
 } {
   const context = {
     extensionPath: "/tmp/openwrangler",
@@ -2399,9 +2454,9 @@ function register(createRBridge?: RFileBridgeFactory): {
     request: fileMocks.bridgeRequest,
     discoverDuckDBTables: fileMocks.discoverTables
   } as OpenWranglerBridge;
-  registerFileCommands(context, bridge, createRBridge);
+  const service = registerFileCommands(context, bridge, createRBridge);
   fileMocks.customEditorProvider = new OpenWranglerCustomEditorProvider(context, bridge, createRBridge);
-  return { context, bridge };
+  return { context, bridge, service };
 }
 
 function command(id: string): CommandHandler {

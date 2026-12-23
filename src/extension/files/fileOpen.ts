@@ -13,6 +13,7 @@ import {
   recipeOwnEngine,
   recipeStepSummary,
   recipeSupportsEngine,
+  type RecipePlan,
   type SavedRecipe
 } from "../../shared/recipes";
 import type { FileEngine } from "../../shared/operations";
@@ -200,11 +201,18 @@ export class OpenWranglerCustomEditorProvider implements vscode.CustomReadonlyEd
   }
 }
 
+export interface RecipeFileCommandService {
+  readonly applyRecipePlan: (
+    plan: RecipePlan,
+    options?: import("../recipes/productionPipelineCommands").ApplyPlanOptions
+  ) => Promise<boolean>;
+}
+
 export const registerFileCommands = (
   context: vscode.ExtensionContext,
   bridge: OpenWranglerBridge,
   createRBridge?: RFileBridgeFactory
-): void => {
+): RecipeFileCommandService => {
   let disposed = false;
   const scratchCleanups = new Set<() => Promise<void>>();
   const openSource = async (
@@ -973,89 +981,137 @@ export const registerFileCommands = (
     })
   );
 
-  const applySelectedRecipe = async (recipe: SavedRecipe): Promise<void> => {
+  const applyRecipePlan = async (
+    recipe: RecipePlan,
+    options: import("../recipes/productionPipelineCommands").ApplyPlanOptions = {}
+  ): Promise<boolean> => {
     if (!vscode.workspace.isTrusted) {
       await vscode.window.showWarningMessage("Trust this workspace before applying a saved recipe.");
-      return;
+      return false;
     }
-    const active = OpenWranglerPanel.activeRecipeTarget?.();
-    if (active) {
-      const targetChoice = await vscode.window.showQuickPick(
-        [
-          {
-            target: "active" as const,
-            label: "Apply to Active File",
-            description: `${active.sourceLabel} · ${engineLabel(active.engine.backend, active.engine.rLibrary)}`
-          },
-          {
-            target: "file" as const,
-            label: "Choose Another File…",
-            description: "Open another file with this recipe"
-          }
-        ],
-        {
-          title: "Apply Recipe",
-          placeHolder: "Choose where to apply the recipe",
-          ignoreFocusOut: true
-        }
+    const title = options.title ?? "Apply Recipe";
+    const preferredSource = options.preferredSourceUri
+      ? await resolvePreferredRecipeSource(options.preferredSourceUri)
+      : undefined;
+    if (preferredSource) {
+      const own = recipeOwnEngine(recipe);
+      if (!recipeSupportsEngine(recipe, own)) {
+        await vscode.window.showInformationMessage("This recipe is not valid for its recorded engine.");
+        return false;
+      }
+      const matched = await OpenWranglerPanel.applyRecipeToMatchingSourceFile?.(
+        preferredSource.toString(),
+        recipe,
+        own,
+        (request, cancellation) =>
+          disposed ? Promise.resolve(undefined) : chooseFilePlanColumnMapping(request, cancellation)
       );
-      if (!targetChoice || disposed) return;
-      if (targetChoice.target === "active") {
-        const engineChoice = await chooseRecipeTargetEngine(recipe, active.engine, "current");
-        if (disposed) return;
-        if (engineChoice.kind === "cancelled") return;
-        if (engineChoice.kind === "error") {
-          await vscode.window.showInformationMessage(engineChoice.message);
-          return;
-        }
-        const applyToActive = OpenWranglerPanel.applyRecipeToActiveFile;
-        if (!applyToActive) {
-          await vscode.window.showErrorMessage(
-            "Applying saved recipes to the active file is unavailable in this extension host."
-          );
-          return;
-        }
-        const failure = await applyToActive.call(
-          OpenWranglerPanel,
-          recipe,
-          engineChoice.engine,
-          (request, cancellation) =>
-            disposed ? Promise.resolve(undefined) : chooseFilePlanColumnMapping(request, cancellation)
+      if (disposed) return false;
+      if (matched?.matched) {
+        if (!matched.failure) return true;
+        if (matched.failure.code === "file_plan_mapping_declined") return false;
+        if (matched.failure.code === "workspace_untrusted")
+          await vscode.window.showWarningMessage(matched.failure.message);
+        else await vscode.window.showErrorMessage(matched.failure.message);
+        return false;
+      }
+    }
+    if (!preferredSource && !options.preferredSourceUri) {
+      const active = OpenWranglerPanel.activeRecipeTarget?.();
+      if (active) {
+        const targetChoice = await vscode.window.showQuickPick(
+          [
+            {
+              target: "active" as const,
+              label: "Apply to Active File",
+              description: `${active.sourceLabel} · ${engineLabel(active.engine.backend, active.engine.rLibrary)}`
+            },
+            {
+              target: "file" as const,
+              label: "Choose Another File…",
+              description: "Open another file with this recipe"
+            }
+          ],
+          {
+            title,
+            placeHolder: "Choose where to apply the recipe",
+            ignoreFocusOut: true
+          }
         );
-        if (disposed || !failure) return;
-        if (failure.code === "file_plan_mapping_declined") return;
-        if (failure.code === "workspace_untrusted") await vscode.window.showWarningMessage(failure.message);
-        else await vscode.window.showErrorMessage(failure.message);
-        return;
+        if (!targetChoice || disposed) return false;
+        if (targetChoice.target === "active") {
+          const engineChoice = await chooseRecipeTargetEngine(recipe, active.engine, "current");
+          if (disposed) return false;
+          if (engineChoice.kind === "cancelled") return false;
+          if (engineChoice.kind === "error") {
+            await vscode.window.showInformationMessage(engineChoice.message);
+            return false;
+          }
+          const applyToActive = OpenWranglerPanel.applyRecipeToActiveFile;
+          if (!applyToActive) {
+            await vscode.window.showErrorMessage(
+              "Applying saved recipes to the active file is unavailable in this extension host."
+            );
+            return false;
+          }
+          const failure = await applyToActive.call(
+            OpenWranglerPanel,
+            recipe,
+            engineChoice.engine,
+            (request, cancellation) =>
+              disposed ? Promise.resolve(undefined) : chooseFilePlanColumnMapping(request, cancellation)
+          );
+          if (disposed) return false;
+          if (!failure) return true;
+          if (failure.code === "file_plan_mapping_declined") return false;
+          if (failure.code === "workspace_untrusted") await vscode.window.showWarningMessage(failure.message);
+          else await vscode.window.showErrorMessage(failure.message);
+          return false;
+        }
       }
     }
     const enabledFileTypes = getEnabledFileTypes();
     if (enabledFileTypes.length === 0) {
       await vscode.window.showWarningMessage("Enable at least one Open Wrangler file type in Settings.");
-      return;
+      return false;
     }
-    const files = await vscode.window.showOpenDialog({
-      title: "Apply Recipe",
-      canSelectMany: false,
-      filters: { "Data files": enabledFileTypes }
-    });
-    const selected = files?.[0];
-    if (!selected || disposed || !vscode.workspace.isTrusted) return;
-    if (!(await validateFileTarget(selected))) return;
+    let selected = preferredSource;
+    if (!selected) {
+      const files = await vscode.window.showOpenDialog({
+        title,
+        canSelectMany: false,
+        filters: { "Data files": enabledFileTypes }
+      });
+      selected = files?.[0];
+    }
+    if (!selected || disposed || !vscode.workspace.isTrusted) return false;
+    if (!(await validateFileTarget(selected))) return false;
     const importOptions = await detectImportOptions(selected);
-    if (disposed || !vscode.workspace.isTrusted) return;
-    const configured = getConfiguredBackend();
-    const preferred: FileEngine | undefined =
-      configured === "auto"
-        ? undefined
-        : configured === "r"
-          ? { backend: "r", rLibrary: configuredRLibrary(selected) }
-          : { backend: configured };
-    const engineChoice = await chooseRecipeTargetEngine(recipe, preferred, "configured");
-    if (disposed || engineChoice.kind === "cancelled") return;
+    if (disposed || !vscode.workspace.isTrusted) return false;
+    let engineChoice: RecipeEngineChoice;
+    if (preferredSource) {
+      const own = recipeOwnEngine(recipe);
+      engineChoice = recipeSupportsEngine(recipe, own)
+        ? { kind: "engine", engine: own }
+        : {
+            kind: "error",
+            message: "This recipe is not valid for its recorded engine."
+          };
+    } else {
+      const configured = getConfiguredBackend();
+      const preferred: FileEngine | undefined =
+        configured === "auto"
+          ? undefined
+          : configured === "r"
+            ? { backend: "r", rLibrary: configuredRLibrary(selected) }
+            : { backend: configured };
+      engineChoice = await chooseRecipeTargetEngine(recipe, preferred, "configured");
+      if (disposed) return false;
+    }
+    if (engineChoice.kind === "cancelled") return false;
     if (engineChoice.kind === "error") {
       await vscode.window.showInformationMessage(engineChoice.message);
-      return;
+      return false;
     }
     const source = fileSource(selected, importOptions);
     let targetBridge: OpenWranglerBridge | undefined;
@@ -1065,7 +1121,7 @@ export const registerFileCommands = (
       const createRecipePlan = bridge.createRecipePlan;
       if (!createRecipePlan) {
         await vscode.window.showErrorMessage("Applying saved recipes is unavailable in this extension host.");
-        return;
+        return false;
       }
       const candidate = createRecipePlan.call(
         bridge,
@@ -1077,15 +1133,15 @@ export const registerFileCommands = (
       );
       if ("kind" in candidate) {
         await vscode.window.showInformationMessage(candidate.message);
-        return;
+        return false;
       }
       captured = candidate;
-      if (disposed || !captured.isCurrent() || !vscode.workspace.isTrusted) return;
+      if (disposed || !captured.isCurrent() || !vscode.workspace.isTrusted) return false;
       if (captured.backend === "r") {
         if (!createRBridge) throw new Error("Native R file opening is unavailable in this extension host.");
         targetBridge = await createRBridge(source, captured.createBridge);
       } else targetBridge = captured.createBridge();
-      if (disposed || !captured.isCurrent() || !vscode.workspace.isTrusted) return;
+      if (disposed || !captured.isCurrent() || !vscode.workspace.isTrusted) return false;
       OpenWranglerPanel.create(
         context,
         targetBridge,
@@ -1096,10 +1152,32 @@ export const registerFileCommands = (
         captured.rLibrary
       );
       handedOff = true;
+      return true;
     } catch (error) {
       if (!disposed) await vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+      return false;
     } finally {
       if (!handedOff && captured?.backend === "r") targetBridge?.onIdle?.();
+    }
+  };
+
+  const applySelectedRecipe = async (recipe: SavedRecipe): Promise<void> => {
+    await applyRecipePlan(recipe);
+  };
+
+  const resolvePreferredRecipeSource = async (sourceUri: string): Promise<vscode.Uri | undefined> => {
+    try {
+      const uri = vscode.Uri.parse(sourceUri, true);
+      if (uri.scheme !== "file" && uri.scheme !== "vscode-remote") return undefined;
+      const extension = fileType(uri);
+      if (!supportedFileTypes.has(extension) || !getEnabledFileTypes().includes(extension)) return undefined;
+      const stat = await vscode.workspace.fs.stat(uri);
+      if ((stat.type & vscode.FileType.File) === 0 || (stat.type & vscode.FileType.Directory) !== 0) {
+        return undefined;
+      }
+      return uri;
+    } catch {
+      return undefined;
     }
   };
 
@@ -1403,6 +1481,7 @@ export const registerFileCommands = (
       });
     })
   );
+  return { applyRecipePlan };
 };
 
 const recipeQuickPickItems = (recipes: readonly SavedRecipe[]) =>
@@ -1418,7 +1497,7 @@ type RecipeEngineChoice =
   | { readonly kind: "error"; readonly message: string };
 
 async function chooseRecipeTargetEngine(
-  recipe: SavedRecipe,
+  recipe: RecipePlan,
   preferred: FileEngine | undefined,
   preferredKind: "current" | "configured"
 ): Promise<RecipeEngineChoice> {

@@ -284,7 +284,7 @@ function analyzeFrontMatter(
     if (/^[|>][1-9]?[+-]?$/u.test(value)) blockScalarIndent = indent;
     if (indent === 0) {
       executeIndent = key === "execute" ? indent : undefined;
-      if (["jupyter", "engine", "params", "runtime", "server"].includes(key)) {
+      if (["jupyter", "engine", "runtime", "server"].includes(key)) {
         throw new SyntaxError(
           `Open Wrangler cannot safely run this document because its YAML uses ${JSON.stringify(key)}.`
         );

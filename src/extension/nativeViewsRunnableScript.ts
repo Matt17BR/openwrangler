@@ -20,6 +20,7 @@ const RUNNABLE_INPUT_SUFFIXES = new Set([
 export interface NativeRunnableScriptExportDependencies {
   readonly defaultExportUri: (snapshot: ActiveSessionSnapshot, suffix: string) => vscode.Uri;
   readonly requireTrustedWorkspace: (action: string) => Promise<boolean>;
+  readonly recordCode?: (snapshot: ActiveSessionSnapshot, code: string) => Promise<void> | void;
 }
 
 export function runnableScriptUnavailableReason(metadata: SessionMetadata): string | undefined {
@@ -57,8 +58,8 @@ export function createNativeViewsRunnableScriptExport(
   coordinator: SessionCoordinator,
   dependencies: NativeRunnableScriptExportDependencies
 ): () => Promise<boolean> {
-  const { defaultExportUri, requireTrustedWorkspace } = dependencies;
-  return () => exportActiveRunnableScript(coordinator, defaultExportUri, requireTrustedWorkspace);
+  const { defaultExportUri, requireTrustedWorkspace, recordCode } = dependencies;
+  return () => exportActiveRunnableScript(coordinator, defaultExportUri, requireTrustedWorkspace, recordCode);
 }
 
 export function runnableScriptSaveOptions(
@@ -108,7 +109,8 @@ export async function exportScriptFile(
 async function exportActiveRunnableScript(
   coordinator: SessionCoordinator,
   defaultExportUri: (snapshot: ActiveSessionSnapshot, suffix: string) => vscode.Uri,
-  requireTrustedWorkspace: (action: string) => Promise<boolean>
+  requireTrustedWorkspace: (action: string) => Promise<boolean>,
+  recordCode?: (snapshot: ActiveSessionSnapshot, code: string) => Promise<void> | void
 ): Promise<boolean> {
   if (!vscode.workspace.isTrusted) {
     await requireTrustedWorkspace("export a runnable script");
@@ -195,6 +197,11 @@ async function exportActiveRunnableScript(
       `Could not export Open Wrangler runnable script: ${error instanceof Error ? error.message : String(error)}`
     );
     return false;
+  }
+  try {
+    await recordCode?.(confirmed, generated.code);
+  } catch {
+    // Recipe code tracking is best-effort workspace metadata.
   }
   const destinationLabel = destination.scheme === "file" ? destination.fsPath : destination.toString();
   void vscode.window.showInformationMessage(`Exported Open Wrangler runnable script to ${destinationLabel}.`);

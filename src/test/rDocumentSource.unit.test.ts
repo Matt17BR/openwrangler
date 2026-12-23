@@ -395,6 +395,16 @@ describe("R document source preparation", () => {
     expect(() =>
       prepareRDocumentSource("/workspace/orders.qmd", "---\njupyter: ir\n---\n```{r}\nx <- 1\n```\n")
     ).toThrow(/YAML uses "jupyter"/u);
+    const parameterized = prepareRDocumentSource(
+      "/workspace/orders.qmd",
+      '---\ntitle: "Orders"\nformat: html\nparams:\n  region: "EMEA"\n  threshold: 10\n---\n```{r}\nclean_data <- function(df) df\n```\n'
+    );
+    expect(parameterized).toMatchObject({
+      kind: "quarto",
+      rChunkCount: 1,
+      runnableRChunkCount: 1,
+      executableUnits: ["clean_data <- function(df) df\n"]
+    });
     for (const yaml of [
       "{execute: {eval: false}}",
       "? execute\n: {eval: false}",
