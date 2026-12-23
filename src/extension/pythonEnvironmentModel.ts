@@ -79,7 +79,7 @@ const PYTHON_RUNTIME_DEPENDENCIES: Readonly<Record<PythonRuntimeDependencyId, Re
 // END GENERATED PYTHON RUNTIME DEPENDENCIES
 
 export interface BackendImportCapabilityFailure {
-  option: "delimiter" | "encoding" | "quoteChar" | "duckdbTable";
+  option: "delimiter" | "encoding" | "quoteChar" | "duckdbTable" | "glob";
   message: string;
   detail: string;
 }
@@ -90,6 +90,7 @@ export function isFileDataBackend(backend: DataBackend): backend is FileDataBack
 
 export function automaticBackends(source: SessionSource): FileDataBackend[] {
   if (isDuckDBTableSource(source)) return ["duckdb"];
+  if (source.importOptions?.glob !== undefined) return ["polars", "duckdb"];
   const extension = source.path?.split(".").pop()?.toLowerCase();
   const encoding = source.importOptions?.encoding?.toLowerCase();
   if (encoding === "utf8-lossy") return ["pandas"];
@@ -111,6 +112,16 @@ export function backendImportCapabilityFailure(
       message: "A selected DuckDB database table requires the DuckDB backend.",
       detail: "Use Open Wrangler: Open DuckDB Table to choose a database table for viewing."
     };
+  if (source.importOptions?.glob !== undefined) {
+    if (backend === "pandas") {
+      return {
+        option: "glob",
+        message: "Pandas cannot read folder or glob datasets.",
+        detail: "Choose the Polars or DuckDB backend for a dataset, or open one data file with Pandas."
+      };
+    }
+    return undefined;
+  }
   if (!isDelimitedFile(source)) return undefined;
   const encoding = source.importOptions?.encoding?.toLowerCase();
   if ((encoding === "utf-16le" || encoding === "utf-16be") && backend !== "pandas") {

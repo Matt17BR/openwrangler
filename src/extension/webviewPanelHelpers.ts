@@ -290,3 +290,44 @@ export function fileSourceUri(source: SessionSource): vscode.Uri | undefined {
 export function reconfigurationCancelledResponse(): OpenWranglerResponse {
   return { kind: "cancelled", targetRequestId: "change-import-options" };
 }
+
+export const DEFAULT_ENGINE_ADVISOR_THRESHOLD_MS = 1_500;
+export const DEFAULT_ENGINE_ADVISOR_MIN_FILE_MB = 20;
+
+export interface EngineAdvisorOfferInput {
+  readonly backend: DataBackend;
+  readonly requestKind: OpenWranglerRequest["kind"];
+  readonly elapsedMs: number;
+  readonly thresholdMs: number;
+  readonly fileBytes: number | undefined;
+  readonly minFileMb: number;
+  readonly dataset: boolean;
+  readonly available: readonly string[];
+}
+
+/** Decide whether one slow read on a large Pandas file should offer an engine switch. */
+export function engineAdvisorTargetsFor(input: EngineAdvisorOfferInput): ("polars" | "duckdb")[] {
+  const readKinds = new Set<OpenWranglerRequest["kind"]>([
+    "openSession",
+    "getPage",
+    "getSummary",
+    "getDatasetStats",
+    "getColumnValues",
+    "findCells",
+    "inspectStep"
+  ]);
+  if (
+    input.backend !== "pandas" ||
+    input.dataset ||
+    !readKinds.has(input.requestKind) ||
+    input.elapsedMs < input.thresholdMs ||
+    input.fileBytes === undefined ||
+    input.fileBytes < input.minFileMb * 1024 * 1024
+  ) {
+    return [];
+  }
+  const targets = input.available.filter(
+    (engine): engine is "polars" | "duckdb" => engine === "polars" || engine === "duckdb"
+  );
+  return [...new Set(targets)];
+}

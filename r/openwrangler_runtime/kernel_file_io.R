@@ -473,7 +473,12 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
   }
 
   validate_file_source <- function(source) {
-    source <- exact_record(source, c("path", "format"), "file source", c("header", "delimiter", "encoding", "quoteChar", "sheetName", "sheetIndex"))
+    source <- exact_record(
+      source,
+      c("path", "format"),
+      "file source",
+      c("header", "delimiter", "encoding", "quoteChar", "sheetName", "sheetIndex", "datasetFormat", "glob", "hivePartitioning")
+    )
     source$path <- bounded_text(source$path, "file source.path", 65536L)
     if (!is_absolute_local_path(source$path) || grepl("[\r\n]", source$path)) abort("invalid_source", "R files require an absolute local path")
     source$format <- bounded_text(source$format, "file source.format", 16L)
@@ -487,6 +492,26 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
       if (!grepl("^[\\t -~]\\z", source$delimiter, perl = TRUE) || !grepl("^[\\t -~]\\z", source$quoteChar, perl = TRUE) || source$delimiter == source$quoteChar) abort("invalid_source", "R CSV requires different ASCII delimiter and quote characters, without record endings")
     } else if (source$format %in% c("parquet", "jsonl")) {
       source <- exact_record(source, c("path", "format"), "file source")
+    } else if (identical(source$format, "dataset")) {
+      source <- exact_record(source, c("path", "format", "datasetFormat", "glob", "hivePartitioning"), "dataset file source")
+      source$datasetFormat <- bounded_text(source$datasetFormat, "dataset file source.datasetFormat", 16L)
+      if (!source$datasetFormat %in% c("parquet", "csv", "tsv")) abort("invalid_source", "R dataset format must be parquet, csv or tsv")
+      source$glob <- bounded_text(source$glob, "dataset file source.glob", 1024L)
+      if (!nzchar(source$glob) || startsWith(source$glob, "/") || grepl("^[A-Za-z]:", source$glob) ||
+          endsWith(source$glob, "/") || grepl("[\r\n\\\\]", source$glob, perl = TRUE) ||
+          any(charToRaw(source$glob) == as.raw(0L))) {
+        abort("invalid_source", "R dataset glob must be a portable relative file pattern")
+      }
+      segments <- strsplit(source$glob, "/", fixed = TRUE)[[1L]]
+      if (any(!nzchar(segments) | segments %in% c(".", ".."))) abort("invalid_source", "R dataset glob must use portable path segments")
+      extension <- switch(source$datasetFormat, parquet = ".parquet", csv = ".csv", tsv = ".tsv")
+      if (!endsWith(tolower(source$glob), extension)) abort("invalid_source", "R dataset glob must match its dataset format")
+      if (!is.logical(source$hivePartitioning) || length(source$hivePartitioning) != 1L || is.na(source$hivePartitioning)) {
+        abort("invalid_source", "R dataset hivePartitioning must be logical")
+      }
+      if (isTRUE(source$hivePartitioning) && !identical(source$datasetFormat, "parquet")) {
+        abort("invalid_source", "R Hive partitioning is supported for Parquet datasets only")
+      }
     } else if (identical(source$format, "excel")) {
       if (identical("sheetName" %in% names(source), "sheetIndex" %in% names(source))) abort("invalid_source", "R Excel requires exactly one sheet name or index")
       if ("sheetName" %in% names(source)) {
@@ -503,13 +528,161 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
     source
   }
 
+  is_symlink_path <- function(path) {
+    link <- Sys.readlink(path)
+    !is.na(link) && nzchar(link)
+  }
+
+  resolve_dataset_source_files <- function(source) {
+    base <- normalizePath(source$path, winslash = "/", mustWork = TRUE)
+    if (!dir.exists(base)) stop("The R dataset path is not a directory.", call. = FALSE)
+    segments <- strsplit(source$glob, "/", fixed = TRUE)[[1L]]
+    matches <- character()
+    walk <- function(relative_dir, pattern_index) {
+      dir_path <- if (nzchar(relative_dir)) file.path(base, relative_dir) else base
+      entries <- list.files(dir_path, all.files = TRUE, no.. = TRUE)
+      entries <- sort(entries, method = "radix")
+      segment <- segments[[pattern_index]]
+      last <- pattern_index == length(segments)
+      entry_regex <- utils::glob2rx(segment, trim.head = FALSE, trim.tail = FALSE)
+      if (last) {
+        for (name in entries) {
+          if (startsWith(name, ".") && !startsWith(segment, ".")) next
+          if (!grepl(entry_regex, name, perl = TRUE)) next
+          full <- file.path(dir_path, name)
+          if (dir.exists(full) || !file.exists(full)) next
+          matches[[length(matches) + 1L]] <<- if (nzchar(relative_dir)) paste0(relative_dir, "/", name) else name
+        }
+        return(invisible(NULL))
+      }
+      if (identical(segment, "**")) {
+        walk(relative_dir, pattern_index + 1L)
+        for (name in entries) {
+          if (startsWith(name, ".")) next
+          full <- file.path(dir_path, name)
+          if (dir.exists(full) && !is_symlink_path(full)) {
+            walk(if (nzchar(relative_dir)) paste0(relative_dir, "/", name) else name, pattern_index)
+          }
+        }
+        return(invisible(NULL))
+      }
+      for (name in entries) {
+        if (startsWith(name, ".") && !startsWith(segment, ".")) next
+        if (!grepl(entry_regex, name, perl = TRUE)) next
+        full <- file.path(dir_path, name)
+        if (dir.exists(full) && !is_symlink_path(full)) {
+          walk(if (nzchar(relative_dir)) paste0(relative_dir, "/", name) else name, pattern_index + 1L)
+        }
+      }
+      invisible(NULL)
+    }
+    walk("", 1L)
+    if (!length(matches)) stop(sprintf("No files match %s in the selected R dataset directory.", source$glob), call. = FALSE)
+    matches <- sort(matches, method = "radix")
+    prefix <- paste0(base, "/")
+    paths <- vapply(matches, function(relative) {
+      requested <- file.path(base, relative)
+      resolved <- tryCatch(normalizePath(requested, winslash = "/", mustWork = TRUE), error = function(error) NA_character_)
+      if (is.na(resolved) || !startsWith(resolved, prefix) || dir.exists(resolved) || !file.exists(resolved)) {
+        stop(sprintf("Dataset file %s is unavailable or resolves outside the selected directory.", relative), call. = FALSE)
+      }
+      resolved
+    }, character(1L), USE.NAMES = FALSE)
+    list(base = base, paths = unname(paths), relative = unname(matches))
+  }
+
+  arrow_dataset_format <- function(dataset_format) {
+    switch(dataset_format, parquet = "parquet", csv = "csv", tsv = "tsv")
+  }
+
+  load_dataset_source <- function(source, maximum_columns) {
+    openwrangler_r_frame_contract$require_arrow()
+    resolved <- resolve_dataset_source_files(source)
+    base <- resolved$base
+    paths <- resolved$paths
+    format_name <- arrow_dataset_format(source$datasetFormat)
+    all_files <- list.files(base, recursive = TRUE, all.files = TRUE, no.. = TRUE, full.names = TRUE)
+    if (length(all_files)) all_files <- all_files[!dir.exists(all_files)]
+    all_normalized <- if (length(all_files)) normalizePath(all_files, winslash = "/", mustWork = TRUE) else character()
+    full_directory <- length(all_files) == length(paths) && setequal(all_normalized, paths)
+    strip_tibble <- function(frame) {
+      frame <- base::as.data.frame(frame)
+      base::class(frame) <- "data.frame"
+      frame
+    }
+    if (full_directory) {
+      dataset <- arrow::open_dataset(
+        base,
+        format = format_name,
+        partitioning = if (isTRUE(source$hivePartitioning)) arrow::hive_partition() else NULL
+      )
+      frame <- strip_tibble(as.data.frame(dataset))
+    } else if (isTRUE(source$hivePartitioning)) {
+      relative <- setNames(resolved$relative, paths)
+      keys <- character()
+      values_by_file <- list()
+      for (path in paths) {
+        segments <- strsplit(relative[[path]], "/", fixed = TRUE)[[1L]]
+        segments <- segments[-length(segments)]
+        values <- list()
+        for (segment in segments) {
+          if (!grepl("=", segment, fixed = TRUE)) next
+          key <- sub("=.*$", "", segment)
+          value <- sub("^[^=]*=", "", segment)
+          if (!nzchar(key)) next
+          if (!key %in% keys) keys <- c(keys, key)
+          values[[key]] <- value
+        }
+        values_by_file[[path]] <- values
+      }
+      frames <- lapply(paths, function(path) {
+        part <- strip_tibble(as.data.frame(arrow::open_dataset(path, format = format_name, partitioning = NULL)))
+        for (key in keys) {
+          if (key %in% names(part)) stop(sprintf("Dataset partition column %s collides with a data column.", key), call. = FALSE)
+          value <- values_by_file[[path]][[key]]
+          part[[key]] <- rep(if (is.null(value)) NA_character_ else value, nrow(part))
+        }
+        part
+      })
+      if (length(keys)) {
+        for (key in keys) {
+          column_values <- unlist(lapply(frames, function(frame) as.character(frame[[key]])), use.names = FALSE)
+          present <- column_values[!is.na(column_values)]
+          if (length(present) && all(grepl("^-?[0-9]+$", present))) {
+            numbers <- suppressWarnings(as.numeric(present))
+            if (all(is.finite(numbers)) && all(numbers == floor(numbers)) && all(abs(numbers) <= .Machine$integer.max)) {
+              for (index in seq_along(frames)) frames[[index]][[key]] <- as.integer(frames[[index]][[key]])
+              next
+            }
+            if (length(present) && all(grepl("^-?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)$", present))) {
+              for (index in seq_along(frames)) frames[[index]][[key]] <- as.numeric(frames[[index]][[key]])
+              next
+            }
+          }
+          for (index in seq_along(frames)) frames[[index]][[key]] <- as.character(frames[[index]][[key]])
+        }
+      }
+      frame <- do.call(rbind, lapply(frames, strip_tibble))
+      row.names(frame) <- NULL
+    } else {
+      dataset <- arrow::open_dataset(paths, format = format_name, partitioning = NULL)
+      frame <- strip_tibble(as.data.frame(dataset))
+    }
+    if (ncol(frame) > maximum_columns) {
+      stop(sprintf("The dataset has %s columns, more than the %s that Open Wrangler reads in R.",
+        ncol(frame), format(maximum_columns, big.mark = ",")), call. = FALSE)
+    }
+    frame
+  }
+
   load_file_source <- function(source, maximum_columns) {
     source <- validate_file_source(source)
     switch(source$format,
       csv = load_csv_source(source$path, source$header, source$delimiter, source$encoding, source$quoteChar, maximum_columns),
       parquet = load_parquet_source(source$path),
       jsonl = load_jsonl_source(source$path),
-      excel = load_excel_source(source$path, if ("sheetName" %in% names(source)) source$sheetName else source$sheetIndex + 1)
+      excel = load_excel_source(source$path, if ("sheetName" %in% names(source)) source$sheetName else source$sheetIndex + 1),
+      dataset = load_dataset_source(source, maximum_columns)
     )
   }
 

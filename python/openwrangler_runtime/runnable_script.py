@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .datasets import DatasetError, resolve_dataset_options
 from .engines import EngineError
 from .session_source import is_duckdb_table_source
 
@@ -19,6 +20,25 @@ RUNNABLE_INPUT_FORMATS = {
     ".xlsx": "excel",
     ".xls": "excel",
 }
+
+
+def runnable_dataset_options(source: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Return normalized options for a directory/glob dataset source, if this is one."""
+
+    options = source.get("importOptions")
+    if not isinstance(options, Mapping) or "glob" not in options:
+        return None
+    try:
+        resolved = resolve_dataset_options(options)
+    except DatasetError as error:
+        raise EngineError(str(error)) from error
+    return {
+        "glob": resolved.glob,
+        "format": resolved.format,
+        "hivePartitioning": resolved.hive_partitioning,
+        "streaming": resolved.streaming,
+        "memoryLimitMb": resolved.memory_limit_mb,
+    }
 
 
 def validate_runnable_script_source(source: Mapping[str, Any]) -> str:
@@ -37,6 +57,9 @@ def validate_runnable_script_source(source: Mapping[str, Any]) -> str:
     path = source.get("path")
     if not isinstance(path, str) or not path:
         raise EngineError("Runnable scripts require a file source with a path.")
+    dataset = runnable_dataset_options(source)
+    if dataset is not None:
+        return path
     suffix = Path(path).suffix.lower()
     if suffix not in RUNNABLE_INPUT_SUFFIXES:
         raise EngineError(
@@ -49,6 +72,9 @@ def validate_runnable_script_source(source: Mapping[str, Any]) -> str:
 def runnable_source_format(source: Mapping[str, Any]) -> str:
     """Return the canonical input format for one validated runnable source."""
 
+    dataset = runnable_dataset_options(source)
+    if dataset is not None:
+        return str(dataset["format"])
     suffix = Path(validate_runnable_script_source(source)).suffix.lower()
     return RUNNABLE_INPUT_FORMATS[suffix]
 
@@ -90,7 +116,8 @@ def default_runnable_csv_options(backend: str, source: Mapping[str, Any]) -> dic
     unicode_delimiter = backend == "pandas"
     unicode_quote = backend == "pandas"
     source_path = str(source.get("path") or "")
-    fallback_delimiter = "\t" if Path(source_path).suffix.lower() == ".tsv" else ","
+    source_format = runnable_source_format(source)
+    fallback_delimiter = "\t" if source_format == "tsv" or Path(source_path).suffix.lower() == ".tsv" else ","
     delimiter = (
         _valid_export_character(
             options.get("delimiter"),

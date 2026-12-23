@@ -92,7 +92,7 @@ def test_duckdb_database_table_session_retains_quoted_source_and_forces_viewing(
         assert opened["metadata"]["capabilities"] == {
             "editable": False,
             "lazy": True,
-            "cancel": False,
+            "cancel": True,
             "find": True,
             "exportCsv": False,
             "exportParquet": False,
@@ -2473,7 +2473,7 @@ def test_duckdb_live_notebook_session_owns_the_exact_relation_without_conversion
         assert {key: value for key, value in capabilities.items() if key != "supportedOperations"} == {
             "editable": True,
             "lazy": False,
-            "cancel": False,
+            "cancel": True,
             "find": True,
             "exportCsv": True,
             "exportParquet": True,

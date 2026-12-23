@@ -904,3 +904,23 @@ tbody tr:hover td.diffChangedCell {
   font-weight: 600;
   pointer-events: none;
 }
+
+.requestProgressBanner,
+.engineAdvisorBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-foreground);
+}
+
+.requestProgressDetail {
+  color: var(--vscode-descriptionForeground);
+}
+
+.engineAdvisorBanner {
+  background: var(--vscode-inputValidation-infoBackground);
+  border-color: var(--vscode-inputValidation-infoBorder);
+}

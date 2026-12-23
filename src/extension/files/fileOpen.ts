@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import type { ColumnSchema, DataBackend, RLibrary, SessionSource } from "../../shared/protocol";
 import { engineLabel } from "../../shared/protocol";
 import { parseClipboardTable } from "../../shared/clipboardTable";
+import { datasetGlobExtension, isValidDatasetGlob, splitDatasetGlobPattern } from "../../shared/datasets";
 import {
   createSavedRecipe,
   decodeSavedRecipe,
@@ -285,6 +286,143 @@ export const registerFileCommands = (
       }
     }
   });
+  const datasetImportOptions = (glob: string): NonNullable<SessionSource["importOptions"]> => {
+    const streaming = getSetting<unknown>("datasetStreaming", true);
+    const configuredMemory = getSetting<unknown>("datasetMemoryLimitMb", 2048);
+    const memoryLimitMb =
+      typeof configuredMemory === "number" &&
+      Number.isInteger(configuredMemory) &&
+      configuredMemory >= 64 &&
+      configuredMemory <= 65_536
+        ? configuredMemory
+        : 2048;
+    return {
+      glob,
+      streaming: streaming !== false,
+      memoryLimitMb,
+      ...(datasetGlobExtension(glob) === "parquet" ? { hivePartitioning: true } : {})
+    };
+  };
+  const validateDatasetFolder = async (uri: vscode.Uri): Promise<boolean> => {
+    if (uri.scheme !== "file") {
+      await vscode.window.showWarningMessage("Choose a local dataset folder.");
+      return false;
+    }
+    try {
+      const stat = await vscode.workspace.fs.stat(uri);
+      if ((stat.type & vscode.FileType.Directory) === 0) {
+        await vscode.window.showWarningMessage("Choose a dataset folder, not a data file.");
+        return false;
+      }
+    } catch {
+      await vscode.window.showErrorMessage(`Open Wrangler could not access ${uri.toString()}.`);
+      return false;
+    }
+    return true;
+  };
+  const openDatasetSource = async (folder: vscode.Uri, glob: string): Promise<void> => {
+    if (!vscode.workspace.isTrusted) {
+      await vscode.window.showInformationMessage("Trust this workspace before opening a dataset folder.");
+      return;
+    }
+    if (!(await validateDatasetFolder(folder))) return;
+    const source: SessionSource = {
+      kind: "file",
+      label: path.basename(folder.fsPath),
+      path: folder.fsPath,
+      uri: folder.toString(),
+      importOptions: datasetImportOptions(glob)
+    };
+    await openSource(source, getConfiguredBackend());
+  };
+  const promptCustomRelativeGlob = async (): Promise<string | undefined> => {
+    const value = await vscode.window.showInputBox({
+      title: "Dataset Glob Pattern",
+      prompt:
+        "Enter a portable pattern relative to the dataset folder, such as **/*.parquet or year=*/month=*/*.parquet.",
+      value: "**/*.parquet",
+      ignoreFocusOut: true,
+      validateInput: (candidate) =>
+        isValidDatasetGlob(candidate.trim())
+          ? undefined
+          : "Enter a relative .parquet, .csv, or .tsv pattern without .., backslashes, or an absolute path."
+    });
+    return value === undefined ? undefined : value.trim();
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("openWrangler.openDataset", async () => {
+      if (!vscode.workspace.isTrusted) {
+        await vscode.window.showInformationMessage("Trust this workspace before opening a dataset folder.");
+        return;
+      }
+      const choice = await vscode.window.showQuickPick(
+        [
+          {
+            label: "Parquet files",
+            description: "All .parquet files under the folder, including Hive partition columns",
+            glob: "**/*.parquet"
+          },
+          { label: "CSV files", description: "All .csv files under the folder", glob: "**/*.csv" },
+          { label: "TSV files", description: "All .tsv files under the folder", glob: "**/*.tsv" },
+          {
+            label: "Custom glob pattern…",
+            description: "Enter a relative glob for this folder",
+            custom: true,
+            glob: ""
+          }
+        ],
+        {
+          title: "Open Dataset Folder",
+          placeHolder: "Choose the dataset file format",
+          ignoreFocusOut: true
+        }
+      );
+      if (!choice) return;
+      const folders = await vscode.window.showOpenDialog({
+        title: "Open Dataset Folder",
+        canSelectFiles: false,
+        canSelectFolders: true,
+        canSelectMany: false,
+        openLabel: "Open Dataset Folder"
+      });
+      const folder = folders?.[0];
+      if (!folder || !(await validateDatasetFolder(folder))) return;
+      const glob = choice.custom ? await promptCustomRelativeGlob() : choice.glob;
+      if (!glob) return;
+      await openDatasetSource(folder, glob);
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand("openWrangler.openDatasetGlob", async () => {
+      if (!vscode.workspace.isTrusted) {
+        await vscode.window.showInformationMessage("Trust this workspace before opening a dataset glob.");
+        return;
+      }
+      const workspaceDirectory = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      const pattern = await vscode.window.showInputBox({
+        title: "Open Dataset by Glob",
+        prompt:
+          "Enter a workspace-relative glob or an absolute folder path with a glob, such as **/*.parquet or /data/sales/year=*/month=*/*.parquet.",
+        value: "**/*.parquet",
+        ignoreFocusOut: true,
+        validateInput: (candidate) =>
+          splitDatasetGlobPattern(candidate, workspaceDirectory)
+            ? undefined
+            : "Enter a .parquet, .csv, or .tsv glob under a folder, without .. segments or backslashes."
+      });
+      if (pattern === undefined) return;
+      const split = splitDatasetGlobPattern(pattern, workspaceDirectory);
+      if (!split) {
+        await vscode.window.showWarningMessage(
+          "Enter a relative .parquet, .csv, or .tsv glob under a folder, such as year=*/month=*/*.parquet."
+        );
+        return;
+      }
+      await openDatasetSource(vscode.Uri.file(split.base), split.glob);
+    })
+  );
+
   context.subscriptions.push(
     vscode.commands.registerCommand("openWrangler.openDuckDBTable", async () => {
       if (!vscode.workspace.isTrusted) {

@@ -195,6 +195,7 @@ const responses: OpenWranglerResponse[] = [
   { kind: "dataExported", revision: 3, path: "/tmp/export.parquet", format: "parquet", shape: { rows: 1, columns: 1 } },
   { kind: "runnableScript", revision: 3, code: "def clean_data(df):\n    return df\n" },
   { kind: "sessionClosed", sessionId: "session-1" },
+  { kind: "progress", stage: "scan", message: "Opening dataset files", completed: 1, total: 2 },
   { kind: "cancelled", targetRequestId: "request-1", viewRequestId: "view-1" },
   {
     kind: "error",

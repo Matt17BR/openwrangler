@@ -459,6 +459,25 @@
             {
               "if": { "properties": { "importOptions": { "required": ["duckdbSchema"] } } },
               "then": { "required": ["path"], "properties": { "path": { "type": "string", "minLength": 1 } } }
+            },
+            {
+              "if": {
+                "properties": {
+                  "importOptions": {
+                    "type": "object",
+                    "anyOf": [
+                      { "required": ["glob"] },
+                      { "required": ["hivePartitioning"] },
+                      { "required": ["streaming"] },
+                      { "required": ["memoryLimitMb"] }
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": ["path"],
+                "properties": { "path": { "type": "string", "minLength": 1 } }
+              }
             }
           ]
         }
@@ -474,10 +493,10 @@
         "variableName": { "type": "string" },
         "duckdbConnection": { "$ref": "#/definitions/DuckDBConnectionSource" },
         "importOptions": {
-          "if": { "anyOf": [{ "required": ["duckdbSchema"] }, { "required": ["duckdbTable"] }] },
-          "then": { "required": ["duckdbSchema", "duckdbTable"], "maxProperties": 2 },
           "type": "object",
           "additionalProperties": false,
+          "if": { "anyOf": [{ "required": ["duckdbSchema"] }, { "required": ["duckdbTable"] }] },
+          "then": { "required": ["duckdbSchema", "duckdbTable"], "maxProperties": 2 },
           "not": {
             "anyOf": [
               { "required": ["sheetName", "sheetIndex"] },
@@ -491,6 +510,43 @@
                       { "required": ["quoteChar"] },
                       { "required": ["hasHeader"] },
                       { "required": ["lineEnding"] }
+                    ]
+                  }
+                ]
+              },
+              {
+                "allOf": [
+                  {
+                    "anyOf": [
+                      { "required": ["hivePartitioning"] },
+                      { "required": ["streaming"] },
+                      { "required": ["memoryLimitMb"] }
+                    ]
+                  },
+                  { "not": { "required": ["glob"] } }
+                ]
+              },
+              {
+                "allOf": [
+                  {
+                    "anyOf": [
+                      { "required": ["glob"] },
+                      { "required": ["hivePartitioning"] },
+                      { "required": ["streaming"] },
+                      { "required": ["memoryLimitMb"] }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      { "required": ["delimiter"] },
+                      { "required": ["encoding"] },
+                      { "required": ["quoteChar"] },
+                      { "required": ["hasHeader"] },
+                      { "required": ["lineEnding"] },
+                      { "required": ["sheetName"] },
+                      { "required": ["sheetIndex"] },
+                      { "required": ["duckdbSchema"] },
+                      { "required": ["duckdbTable"] }
                     ]
                   }
                 ]
@@ -539,6 +595,26 @@
               "maxLength": 1024,
               "pattern": "^[^\\u0000\\uD800-\\uDFFF]+$",
               "description": "Exact base-table name in duckdbSchema. Views are not supported."
+            },
+            "glob": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "description": "Relative portable glob pattern selecting dataset files under path, such as recursive Parquet files or Hive-partitioned Parquet paths."
+            },
+            "hivePartitioning": {
+              "type": "boolean",
+              "description": "Read key=value path segments as Hive partition columns for Parquet datasets. Defaults to true."
+            },
+            "streaming": {
+              "type": "boolean",
+              "description": "Request streaming dataset execution in lazy engines. Defaults to true."
+            },
+            "memoryLimitMb": {
+              "type": "integer",
+              "minimum": 64,
+              "maximum": 65536,
+              "description": "Explicit memory cap for dataset execution. DuckDB spills to a temporary directory when needed."
             }
           }
         }
@@ -3624,6 +3700,18 @@
         "sessionId": { "type": "string" }
       }
     },
+    "ProgressResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "stage", "message"],
+      "properties": {
+        "kind": { "const": "progress" },
+        "stage": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "completed": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "total": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+      }
+    },
     "CancelledResponse": {
       "type": "object",
       "additionalProperties": false,
@@ -3664,6 +3752,7 @@
         { "$ref": "#/definitions/DataExportedResponse" },
         { "$ref": "#/definitions/RunnableScriptResponse" },
         { "$ref": "#/definitions/SessionClosedResponse" },
+        { "$ref": "#/definitions/ProgressResponse" },
         { "$ref": "#/definitions/CancelledResponse" },
         { "$ref": "#/definitions/ErrorResponse" }
       ]

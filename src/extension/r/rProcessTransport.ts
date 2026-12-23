@@ -1,3 +1,4 @@
+import { datasetGlobExtension, isValidDatasetGlob } from "../../shared/datasets";
 import { PROTOCOL_VERSION } from "../../shared/protocol";
 import { randomUUID } from "node:crypto";
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
@@ -116,6 +117,12 @@ export type RProcessFileSource = { readonly path: string } & (
       readonly quoteChar: string;
     }
   | { readonly format: "parquet" | "jsonl" }
+  | {
+      readonly format: "dataset";
+      readonly datasetFormat: "parquet" | "csv" | "tsv";
+      readonly glob: string;
+      readonly hivePartitioning: boolean;
+    }
   | { readonly format: "excel"; readonly sheetName: string; readonly sheetIndex?: never }
   | { readonly format: "excel"; readonly sheetIndex: number; readonly sheetName?: never }
 );
@@ -232,6 +239,16 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
         case "parquet":
         case "jsonl":
           validFormat = keys === "format,path";
+          break;
+        case "dataset":
+          validFormat =
+            keys === "datasetFormat,format,glob,hivePartitioning,path" &&
+            (source.datasetFormat === "parquet" || source.datasetFormat === "csv" || source.datasetFormat === "tsv") &&
+            typeof source.glob === "string" &&
+            isValidDatasetGlob(source.glob) &&
+            datasetGlobExtension(source.glob) === source.datasetFormat &&
+            typeof source.hivePartitioning === "boolean" &&
+            (!source.hivePartitioning || source.datasetFormat === "parquet");
           break;
         case "excel":
           validFormat =

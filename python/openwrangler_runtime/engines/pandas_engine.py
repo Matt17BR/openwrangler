@@ -3028,12 +3028,16 @@ class PandasEngine(DataFrameEngine):
             assemble_python_script,
             default_runnable_csv_options,
             python_literal,
+            runnable_dataset_options,
             runnable_source_format,
             runnable_source_options,
             validate_runnable_script_source,
         )
 
         validate_runnable_script_source(source)
+        if runnable_dataset_options(source) is not None:
+            raise EngineError("Pandas runnable scripts do not support dataset folders; use Polars or DuckDB.")
+
         plan = list(steps)
         from ..append_file import validate_runnable_append_steps
         from ..join_tables import validate_runnable_join_steps

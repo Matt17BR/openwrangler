@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import weakref
 from collections.abc import Iterable, Mapping, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from decimal import Decimal
 from importlib import import_module
 from importlib.util import find_spec
@@ -19,6 +20,7 @@ from ..custom_code_output import append_custom_code_output, capture_custom_code_
 from ..custom_code_scope import (
     execute_custom_code,
 )
+from ..datasets import DatasetError, resolve_dataset
 from ..export_target import ExportWriterPath
 from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
 from ..lookup import check_lookup_columns, lookup_duplicate_message
@@ -35,6 +37,7 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
+from ..progress import active_request_id, check_request_cancelled, report_progress
 from ._polars_append_helpers import append_rows as _polars_append_rows
 from ._polars_directional_fill_helpers import _ow_polars_fill_missing_directional
 from ._polars_exact_columns import _ow_polars_col, _ow_polars_columns
@@ -1075,7 +1078,7 @@ class PolarsEngine(DataFrameEngine):
         lazy_file_extensions=frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson"}),
         export_formats=frozenset({"csv", "parquet", "jsonl", "xlsx", "feather"}),
         supports_shutdown_interrupt=False,
-        supports_request_cancellation=False,
+        supports_request_cancellation=True,
         supports_find=True,
     )
 
@@ -1084,6 +1087,52 @@ class PolarsEngine(DataFrameEngine):
         self._sorted_views: list[weakref.ref[Any]] = []
         self._sorted_order: tuple[weakref.ref[Any], TemporaryDirectory[str]] | None = None
         self._sorted_lock = Lock()
+        self._active_queries: dict[str, set[Any]] = {}
+        self._query_lock = Lock()
+
+    def cancel_request(self, request_id: str) -> bool:
+        accepted = super().cancel_request(request_id)
+        with self._query_lock:
+            queries = list(self._active_queries.get(request_id, ()))
+        for query in queries:
+            accepted = True
+            try:
+                query.cancel()
+            except Exception:
+                continue
+        return accepted
+
+    def _collect_streaming(self, frame: Any, *, engine: Any = "streaming") -> Any:
+        import polars as pl
+
+        check_request_cancelled()
+        request_id = active_request_id()
+        if request_id is None or not isinstance(frame, pl.LazyFrame):
+            result = frame.collect(engine=engine) if isinstance(frame, pl.LazyFrame) else frame
+            check_request_cancelled()
+            return result
+        query = frame.collect(engine=engine, background=True)
+        with self._query_lock:
+            self._active_queries.setdefault(request_id, set()).add(query)
+        try:
+            while True:
+                check_request_cancelled()
+                result = query.fetch()
+                if result is not None:
+                    check_request_cancelled()
+                    return result
+                time.sleep(0.002)
+        except BaseException:
+            with suppress(Exception):
+                query.cancel()
+            raise
+        finally:
+            with self._query_lock:
+                queries = self._active_queries.get(request_id)
+                if queries is not None:
+                    queries.discard(query)
+                    if not queries:
+                        self._active_queries.pop(request_id, None)
 
     def close(self) -> None:
         try:
@@ -1138,6 +1187,8 @@ class PolarsEngine(DataFrameEngine):
         import polars as pl
 
         options = options or {}
+        if "glob" in options:
+            return self._read_dataset(path, options)
         extension = Path(path).suffix.lower()
         if extension in {".csv", ".tsv"}:
             requested_encoding = str(options.get("encoding", "utf8")).lower()
@@ -1224,6 +1275,54 @@ class PolarsEngine(DataFrameEngine):
                     return pl.read_excel(source, sheet_id=sheet_selector[1] + 1, engine="calamine")
                 return pl.read_excel(source, sheet_name=sheet_selector[1], engine="calamine")
         raise EngineError(f"Unsupported file extension for Polars backend: {extension}")
+
+    def _read_dataset(self, path: str, options: Mapping[str, Any]) -> Any:
+        import polars as pl
+
+        try:
+            resolution = resolve_dataset(path, options)
+        except DatasetError as error:
+            raise EngineError(str(error)) from error
+        files = list(resolution.files)
+        format_name = resolution.format
+        report_progress(
+            "scan",
+            f"Opening {len(files)} {format_name.upper()} dataset files with Polars streaming",
+            completed=0,
+            total=len(files),
+        )
+        try:
+            if format_name == "parquet":
+                frame = pl.scan_parquet(
+                    files,
+                    hive_partitioning=resolution.hive_partitioning,
+                    glob=False,
+                    low_memory=True,
+                )
+            else:
+                frame = pl.scan_csv(
+                    files,
+                    glob=False,
+                    raise_if_empty=False,
+                    separator="\t" if format_name == "tsv" else ",",
+                    encoding="utf8",
+                    quote_char='"',
+                    has_header=True,
+                    eol_char="\n",
+                    low_memory=True,
+                )
+            frame.collect_schema()
+        except EngineError:
+            raise
+        except Exception as error:
+            raise EngineError(f"Polars could not open the dataset {path}: {error}") from error
+        report_progress(
+            "scan",
+            f"Opened {len(files)} {format_name.upper()} dataset files with Polars streaming",
+            completed=len(files),
+            total=len(files),
+        )
+        return frame
 
     def normalize(self, value: Any) -> Any:
         import polars as pl
@@ -1365,7 +1464,7 @@ class PolarsEngine(DataFrameEngine):
 
         if isinstance(frame, pl.LazyFrame):
             return {
-                "rows": int(frame.select(pl.len()).collect(engine="streaming").item()),
+                "rows": int(self._collect_streaming(frame.select(pl.len())).item()),
                 "columns": len(self._visible_columns(frame)),
             }
         df = self.normalize(frame)
@@ -1585,7 +1684,7 @@ class PolarsEngine(DataFrameEngine):
         terminal_columns = selected or visible[:1]
         if isinstance(frame, pl.LazyFrame):
             if total_rows is None:
-                total_rows = int(frame.select(pl.len()).collect(engine="streaming").item())
+                total_rows = int(self._collect_streaming(frame.select(pl.len())).item())
             sliced = (
                 self._sorted_page(frame, offset, limit, row_id, terminal_columns)
                 if offset > 0 and row_id is not None and total_rows > _POLARS_STORED_ORDER_ROWS
@@ -1594,12 +1693,10 @@ class PolarsEngine(DataFrameEngine):
             if sliced is None:
                 # Projection must enter the lazy plan before its terminal slice and
                 # collect so scan adapters can prune every unneeded output column.
-                sliced = (
-                    frame.select(_ow_polars_columns(frame, terminal_columns))
-                    .slice(offset, limit)
-                    .collect(engine="streaming")
+                sliced = self._collect_streaming(
+                    frame.select(_ow_polars_columns(frame, terminal_columns)).slice(offset, limit)
                     if terminal_columns
-                    else frame.slice(offset, limit).collect(engine="streaming")
+                    else frame.slice(offset, limit)
                 )
         else:
             df = self.normalize(frame)
@@ -3037,12 +3134,14 @@ class PolarsEngine(DataFrameEngine):
             assemble_python_script,
             default_runnable_csv_options,
             python_literal,
+            runnable_dataset_options,
             runnable_source_format,
             runnable_source_options,
             validate_runnable_script_source,
         )
 
         validate_runnable_script_source(source)
+        dataset_options = runnable_dataset_options(source)
         del row_axis_policy
         plan = list(steps)
         from ..append_file import validate_runnable_append_steps
@@ -3073,7 +3172,53 @@ class PolarsEngine(DataFrameEngine):
         }
 
         top_level: list[str] = []
-        if format_name in {"csv", "tsv"}:
+        if dataset_options is not None:
+            dataset_glob = str(dataset_options["glob"])
+            hive = bool(dataset_options["hivePartitioning"])
+            if format_name == "parquet":
+                dataset_literal = (
+                    f"pl.scan_parquet(files, hive_partitioning={python_literal(hive)}, glob=False, low_memory=True)"
+                )
+                format_label_text = "Parquet dataset"
+            else:
+                delimiter = source_options.get("delimiter")
+                if not isinstance(delimiter, str) or not delimiter:
+                    delimiter = "\t" if format_name == "tsv" else ","
+                quote_char = source_options.get("quoteChar")
+                if not isinstance(quote_char, str) or not quote_char:
+                    quote_char = '"'
+                encoding = (
+                    "utf8-lossy" if str(source_options.get("encoding", "utf8")).lower() == "utf8-lossy" else "utf8"
+                )
+                scan_args = ["glob=False", "raise_if_empty=False", "low_memory=True"]
+                if delimiter != ",":
+                    scan_args.append(f"separator={python_literal(delimiter)}")
+                if quote_char != '"':
+                    scan_args.append(f"quote_char={python_literal(quote_char)}")
+                if encoding != "utf8":
+                    scan_args.append(f"encoding={python_literal(encoding)}")
+                if source_options.get("hasHeader") is False:
+                    scan_args.append("has_header=False")
+                if source_options.get("lineEnding") == "cr":
+                    scan_args.append('eol_char="\\r"')
+                dataset_literal = f"pl.scan_csv(files, {', '.join(scan_args)})"
+                format_label_text = "CSV dataset" if format_name == "csv" else "TSV dataset"
+            top_level.append(
+                f'''def read_input(path):
+    """Scan the {format_label_text} directory with Polars streaming."""
+    if not path.is_dir():
+        raise ValueError(f"Expected a dataset directory: {{path}}")
+    base = path.resolve()
+    files = sorted(
+        str(item)
+        for item in base.glob({python_literal(dataset_glob)})
+        if item.is_file() and item.resolve().is_relative_to(base)
+    )
+    if not files:
+        raise ValueError("No files match the dataset glob.")
+    return {dataset_literal}'''
+            )
+        if dataset_options is None and format_name in {"csv", "tsv"}:
             suffix = f".{format_name}"
             delimiter = source_options.get("delimiter")
             if not isinstance(delimiter, str) or not delimiter:
@@ -3101,7 +3246,7 @@ class PolarsEngine(DataFrameEngine):
         raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
     return pl.read_csv(str(path), {", ".join(read_args)})'''
             )
-        elif format_name == "parquet":
+        elif dataset_options is None and format_name == "parquet":
             top_level.append(
                 '''def read_input(path):
     """Read the Parquet input with Polars."""
@@ -3109,7 +3254,7 @@ class PolarsEngine(DataFrameEngine):
         raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
     return pl.read_parquet(str(path), glob=False)'''
             )
-        elif format_name == "jsonl":
+        elif dataset_options is None and format_name == "jsonl":
             top_level.append(
                 '''def read_input(path):
     """Read the JSON Lines input with Polars."""
@@ -3117,7 +3262,7 @@ class PolarsEngine(DataFrameEngine):
         raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
     return pl.read_ndjson(str(path))'''
             )
-        else:
+        elif dataset_options is None:
             suffix = Path(str(source.get("path") or "")).suffix.lower()
             if "sheetName" in source_options:
                 sheet_arg = f"sheet_name={python_literal(source_options['sheetName'])}"

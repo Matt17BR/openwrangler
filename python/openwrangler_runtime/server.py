@@ -9,6 +9,7 @@ from time import monotonic
 from typing import Any
 
 from .custom_code_output import isolate_standalone_protocol_output
+from .progress import bind_request_progress
 from .protocol import (
     MAX_DIAGNOSTIC_BYTES,
     MAX_REQUEST_FRAME_BYTES,
@@ -362,8 +363,12 @@ def main() -> int:
     write_lock = threading.Lock()
     pending_lock = threading.Lock()
     pending: dict[str, Future[dict[str, Any]]] = {}
+    live_requests: dict[str, dict[str, Any]] = {}
+    cancelled_requests: set[str] = set()
     live_priorities: dict[str, str] = {}
     live_counts = {"interactive": 0, "background": 0}
+    progress_state: dict[str, tuple[float, Any]] = {}
+    progress_lock = threading.Lock()
     transport_failed = threading.Event()
     terminal_error: _TerminalTransportError | None = None
     terminal_error_lock = threading.Lock()
@@ -383,9 +388,50 @@ def main() -> int:
         record_terminal_failure,
     )
 
+    def publish_progress(request_id: str, payload: dict[str, Any]) -> None:
+        stage = str(payload.get("stage") or "work")[:64] or "work"
+        message = bounded_diagnostic(str(payload.get("message") or "Working"), 512)
+        completed = payload.get("completed")
+        total = payload.get("total")
+        if not isinstance(completed, int) or isinstance(completed, bool) or completed < 0:
+            completed = None
+        if not isinstance(total, int) or isinstance(total, bool) or total < 0:
+            total = None
+        key = (stage, message, completed, total)
+        now = monotonic()
+        with progress_lock:
+            previous = progress_state.get(request_id)
+            if previous is not None:
+                if previous[1] == key:
+                    return
+                if previous[1][0] == stage and now - previous[0] < 0.05 and completed != total:
+                    return
+            progress_state[request_id] = (now, key)
+        update: dict[str, Any] = {"kind": "progress", "stage": stage, "message": message}
+        if completed is not None:
+            update["completed"] = completed
+        if total is not None:
+            update["total"] = total
+        publisher.publish(response_envelope(request_id, update))
+
+    def run_request(
+        request: dict[str, Any],
+        request_id: str,
+        confirmed_view: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        with bind_request_progress(lambda payload: publish_progress(request_id, payload)):
+            return dispatch(manager, request, request_id, confirmed_view)
+
     def complete(request_id: str, view_request_id: str | None, future: Future[dict[str, Any]]) -> None:
         try:
-            if future.cancelled():
+            with pending_lock:
+                was_cancelled = request_id in cancelled_requests
+                if was_cancelled:
+                    cancelled_requests.discard(request_id)
+            if future.cancelled() or was_cancelled:
+                if not future.cancelled():
+                    with suppress(BaseException):
+                        future.result()
                 response = {"kind": "cancelled", "targetRequestId": request_id}
             else:
                 try:
@@ -398,12 +444,15 @@ def main() -> int:
                 response["viewRequestId"] = view_request_id
             publisher.publish(response_envelope(request_id, response))
         finally:
+            with progress_lock:
+                progress_state.pop(request_id, None)
             _release_live_request(
                 pending,
                 live_priorities,
                 live_counts,
                 pending_lock,
                 request_id,
+                live_requests=live_requests,
             )
 
     interactive_executor = ThreadPoolExecutor(
@@ -431,7 +480,14 @@ def main() -> int:
                 view_request_id = request.get("viewRequestId")
                 if request["kind"] == "cancelRequest":
                     target = str(request["targetRequestId"])
-                    if _cancel_pending_future(pending, pending_lock, target):
+                    if _cancel_pending_future(pending, pending_lock, target) or _cancel_running_request(
+                        manager,
+                        pending,
+                        pending_lock,
+                        live_requests,
+                        cancelled_requests,
+                        target,
+                    ):
                         response = {"kind": "cancelled", "targetRequestId": target}
                     else:
                         response = error_response(
@@ -468,9 +524,10 @@ def main() -> int:
                     # Pandas after Polars from a Windows worker can deadlock.
                     manager.prepare_backend(request["source"], request.get("backend"))
                 executor = background_executor if priority == "background" else interactive_executor
-                future = executor.submit(dispatch, manager, request, request_id, confirmed_view)
+                future = executor.submit(run_request, request, request_id, confirmed_view)
                 with pending_lock:
                     pending[request_id] = future
+                    live_requests[request_id] = request
                 future.add_done_callback(
                     lambda done, current=request_id, view=view_request_id: complete(current, view, done)
                 )
@@ -655,15 +712,52 @@ def _reserve_live_request(
     return "admitted"
 
 
+def _cancel_running_request(
+    manager: SessionManager,
+    pending: dict[str, Future[dict[str, Any]]],
+    pending_lock: threading.Lock,
+    live_requests: dict[str, dict[str, Any]],
+    cancelled_requests: set[str],
+    target_request_id: str,
+) -> bool:
+    with pending_lock:
+        future = pending.get(target_request_id)
+        request = live_requests.get(target_request_id)
+    if future is None or request is None or future.done():
+        return False
+    if request.get("kind") not in {
+        "openSession",
+        "getPage",
+        "getSummary",
+        "getDatasetStats",
+        "getColumnValues",
+        "findCells",
+        "describeLookupFile",
+    }:
+        return False
+    cancel_request = getattr(manager, "cancel_request", None)
+    if not callable(cancel_request) or not cancel_request(target_request_id):
+        return False
+    with pending_lock:
+        if target_request_id not in pending:
+            return False
+        cancelled_requests.add(target_request_id)
+    return True
+
+
 def _release_live_request(
     pending: dict[str, Future[dict[str, Any]]],
     live_priorities: dict[str, str],
     live_counts: dict[str, int],
     pending_lock: threading.Lock,
     request_id: str,
+    *,
+    live_requests: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     with pending_lock:
         pending.pop(request_id, None)
+        if live_requests is not None:
+            live_requests.pop(request_id, None)
         priority = live_priorities.pop(request_id, None)
         if priority is not None:
             live_counts[priority] -= 1

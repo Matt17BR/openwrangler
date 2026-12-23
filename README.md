@@ -184,6 +184,13 @@ R terminal dataframe sessions on Linux remain Preview, and Cursor support is exp
 **Open Wrangler: Open DuckDB Table** browses the tables and views of a local database. A view runs once when opened,
 and its viewer shows a fixed copy of the rows. Close the viewers before writing to the database.
 
+**Open Wrangler: Open Dataset Folder** and **Open Wrangler: Open Dataset by Glob** read a folder or relative pattern
+of Parquet, CSV, or TSV files as one table. Polars scans the files with streaming execution, DuckDB applies the
+configured memory cap and spills to temporary storage, and R uses `arrow::open_dataset`. Hive-partitioned Parquet
+folders such as `year=*/month=*/*.parquet` add their partition columns automatically. Long reads report progress and
+can be cancelled, and a slow Pandas read on a large file offers a one-click switch to Polars or DuckDB that keeps the
+confirmed plan.
+
 In the latest checked-in [release-preparation performance comparison](https://github.com/Matt17BR/openwrangler/blob/main/docs/performance/2026-12-22-release-preparation/review.md),
 Polars had the shortest median times for opening the tested CSV files, and both Open Wrangler routes had lower
 medians than Data Wrangler at the reported endpoints. The report covers native R, the standalone runtime benchmark,

@@ -5,6 +5,7 @@ import os
 import re
 import struct
 import sys
+import threading
 from abc import ABC, abstractmethod
 from base64 import b64encode
 from bisect import bisect_right
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
 
 from ..lookup import LookupFileCache
+from ..progress import bind_request_cancellation
 
 ColumnType = Literal[
     "string",
@@ -766,10 +768,33 @@ class EngineCapabilities:
     supports_find: bool
 
 
+_ENGINE_REQUEST_STATES_LOCK = threading.Lock()
+
+
+class _EngineRequestState:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.active: dict[str, tuple[threading.Event, int]] = {}
+
+
+def _engine_request_state(engine: DataFrameEngine) -> _EngineRequestState:
+    state = getattr(engine, "_ow_request_state", None)
+    if isinstance(state, _EngineRequestState):
+        return state
+    with _ENGINE_REQUEST_STATES_LOCK:
+        state = getattr(engine, "_ow_request_state", None)
+        if not isinstance(state, _EngineRequestState):
+            state = _EngineRequestState()
+            engine._ow_request_state = state
+        return state
+
+
 class DataFrameEngine(ABC):
     name: str
     capabilities: EngineCapabilities
     runtime_modules: tuple[str, ...] = ()
+    _ow_request_state: _EngineRequestState
+    _ow_configured_source: dict[str, Any]
 
     @contextmanager
     def session_source(self, source: Mapping[str, Any] | None) -> Iterator[None]:
@@ -791,6 +816,16 @@ class DataFrameEngine(ABC):
         del source
         for module_name in self.runtime_modules:
             import_module(module_name)
+
+    def configure_source(self, source: Mapping[str, Any]) -> None:
+        """Retain source-scoped execution settings before reading or cloning it."""
+
+        self._ow_configured_source = dict(source)
+
+    @property
+    def configured_source(self) -> Mapping[str, Any]:
+        source = getattr(self, "_ow_configured_source", None)
+        return source if isinstance(source, Mapping) else {}
 
     def validate_runtime(self) -> None:
         """Validate backend-wide requirements before inspecting a source value."""
@@ -831,8 +866,37 @@ class DataFrameEngine(ABC):
     @contextmanager
     def request_scope(self, request_id: str) -> Iterator[None]:
         """Associate one protocol request with engine work, when supported."""
-        del request_id
-        yield
+        state = _engine_request_state(self)
+        with state.lock:
+            entry = state.active.get(request_id)
+            if entry is None:
+                event = threading.Event()
+                state.active[request_id] = (event, 1)
+            else:
+                event, depth = entry
+                state.active[request_id] = (event, depth + 1)
+        try:
+            with bind_request_cancellation(event, request_id):
+                yield
+        finally:
+            with state.lock:
+                current = state.active.get(request_id)
+                if current is not None and current[0] is event:
+                    if current[1] <= 1:
+                        del state.active[request_id]
+                    else:
+                        state.active[request_id] = (event, current[1] - 1)
+
+    def cancel_request(self, request_id: str) -> bool:
+        """Request cooperative cancellation of one active protocol request."""
+        state = _engine_request_state(self)
+        with state.lock:
+            entry = state.active.get(request_id)
+            if entry is None:
+                return False
+            event = entry[0]
+        event.set()
+        return True
 
     def classify_request_failure(self, error: Exception) -> EngineRequestFailure | None:
         """Classify a failed request when an engine exposes reliable structured errors."""

@@ -355,6 +355,86 @@ for (index in seq_along(libraries)) {
 }
 cat("Typed Parquet runnable scripts passed across all 4 R libraries!\n")
 
+cat("=== Testing Hive Parquet dataset runnable scripts ===\n")
+dataset_root <- file.path(root, "dataset folder with spaces")
+for (year in c(2023L, 2024L)) {
+  for (month in c(1L, 2L)) {
+    partition <- file.path(dataset_root, sprintf("year=%d", year), sprintf("month=%d", month))
+    dir.create(partition, recursive = TRUE, showWarnings = FALSE)
+    arrow::write_parquet(
+      data.frame(id = c(1L, 2L), value = c(year + month, month * 10)),
+      file.path(partition, "part.parquet")
+    )
+  }
+}
+dataset_source <- list(
+  path = dataset_root,
+  format = "dataset",
+  datasetFormat = "parquet",
+  glob = "year=*/month=*/*.parquet",
+  hivePartitioning = TRUE
+)
+for (index in seq_along(libraries)) {
+  library_name <- libraries[[index]]
+  session_id <- sprintf("22222222-2222-4222-8222-%012d", 250L + index)
+  setup <- make_file_agent(dataset_source)
+  file_agent <- setup$agent
+  send <- function(kind, payload) dispatch_with(file_agent, kind, payload)
+  opened <- open_file_session(send, session_id, library_name, page)
+  assert_identical(
+    vapply(opened$page$schema, `[[`, character(1L), "name"),
+    c("id", "value", "year", "month"),
+    paste("dataset", library_name, "schema changed column order")
+  )
+  columns <- schema_by_name(opened$page$schema)
+  revision <- apply_r_steps(send, session_id, 0L, list(list(
+    id = "dataset-upper",
+    kind = "renameColumn",
+    params = list(column = columns$value, newName = "total")
+  )), page)
+  code <- generate_r_runnable(send, session_id, revision, paste("dataset", library_name))
+  assert_runnable_r_code(code, dataset_root, paste("dataset", library_name))
+  assert_true(
+    length(strsplit(code, "\n", fixed = TRUE)[[1L]]) < 220L,
+    paste("dataset", library_name, "runnable script exceeded its readability budget")
+  )
+  directory <- file.path(root, paste("dataset output", library_name))
+  dir.create(directory, recursive = TRUE, showWarnings = FALSE)
+  script_path <- file.path(directory, "run dataset script.R")
+  writeLines(code, script_path, useBytes = TRUE)
+  for (extension in c("csv", "parquet")) {
+    scripted <- file.path(directory, paste0("scripted.", extension))
+    completed <- run_rscript(script_path, c(dataset_root, scripted))
+    if (completed$status != 0L) {
+      stop(sprintf("dataset %s script %s failed:\n%s", library_name, extension, completed$output), call. = FALSE)
+    }
+    live <- file.path(directory, paste0("live.", extension))
+    options <- if (identical(extension, "csv")) {
+      list(format = "csv", delimiter = ",", quoteChar = "\"", encoding = "utf-8", header = TRUE)
+    } else {
+      list(format = "parquet")
+    }
+    export_live_file(send, session_id, revision, options, live, paste("dataset", library_name, extension))
+    if (identical(extension, "csv")) {
+      assert_identical(
+        readBin(scripted, "raw", n = file.size(scripted)),
+        readBin(live, "raw", n = file.size(live)),
+        paste("dataset", library_name, "CSV output differs from live export")
+      )
+    } else {
+      assert_identical(
+        arrow::read_parquet(scripted),
+        arrow::read_parquet(live),
+        paste("dataset", library_name, "Parquet output differs from live export")
+      )
+    }
+  }
+  closed <- send("closeSession", list(sessionId = session_id))
+  assert_identical(closed$kind, "closed", paste("dataset", library_name, "session did not close"))
+  file_agent$dispose()
+}
+cat("Hive Parquet dataset runnable scripts passed across all 4 R libraries!\n")
+
 cat("=== Testing one-step CSV runnable script line ceiling ===\n")
 for (index in seq_along(libraries)) {
   library_name <- libraries[[index]]

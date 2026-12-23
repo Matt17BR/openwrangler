@@ -3437,6 +3437,102 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     }), use.names = FALSE)
   }
 
+  r_dataset_segment_regex <- function(segment) {
+    chars <- strsplit(segment, "", fixed = TRUE)[[1L]]
+    parts <- character()
+    index <- 1L
+    while (index <= length(chars)) {
+      ch <- chars[[index]]
+      if (ch == "*") {
+        parts <- c(parts, "[^/]*")
+        index <- index + 1L
+      } else if (ch == "?") {
+        parts <- c(parts, "[^/]")
+        index <- index + 1L
+      } else if (ch == "[") {
+        tail_values <- if (index < length(chars)) chars[seq.int(index + 1L, length(chars))] else character()
+        close_at <- which(tail_values == "]")
+        if (length(close_at)) {
+          end <- index + close_at[[1L]]
+          content <- chars[seq.int(index + 1L, end - 1L)]
+          if (!length(content)) {
+            parts <- c(parts, "\\[")
+            index <- index + 1L
+          } else {
+            if (content[[1L]] == "!") content[[1L]] <- "^"
+            else if (content[[1L]] == "^") content[[1L]] <- "\\^"
+            content <- vapply(content, function(entry) if (entry == "\\") "\\\\" else entry, character(1L), USE.NAMES = FALSE)
+            parts <- c(parts, paste0("[", paste(content, collapse = ""), "]"))
+            index <- end + 1L
+          }
+        } else {
+          parts <- c(parts, "\\[")
+          index <- index + 1L
+        }
+      } else {
+        escaped <- if (ch %in% c("\\", ".", "+", "(", ")", "{", "}", "^", "$", "|", "]")) paste0("\\", ch) else ch
+        parts <- c(parts, escaped)
+        index <- index + 1L
+      }
+    }
+    paste(parts, collapse = "")
+  }
+
+  r_dataset_glob_regex <- function(glob) {
+    segments <- strsplit(glob, "/", fixed = TRUE)[[1L]]
+    parts <- vapply(seq_along(segments), function(index) {
+      segment <- segments[[index]]
+      if (identical(segment, "**")) return("(?:[^/]+/)*")
+      piece <- r_dataset_segment_regex(segment)
+      if (index < length(segments)) paste0(piece, "/") else piece
+    }, character(1L))
+    paste0("^", paste(parts, collapse = ""), "$")
+  }
+
+  r_dataset_read_lines <- function(path_expression, file_source, result = "source_df", indent = "  ") {
+    regex <- r_dataset_glob_regex(file_source$glob)
+    format_name <- r_string(file_source$datasetFormat)
+    hive <- if (isTRUE(file_source$hivePartitioning)) "TRUE" else "FALSE"
+    segments <- strsplit(file_source$glob, "/", fixed = TRUE)[[1L]]
+    include_hidden <- any(startsWith(segments, "."))
+    hidden_filter <- if (include_hidden) "" else ' & !grepl("(^|/)\\\\.", relative, perl = TRUE)'
+    body <- c(
+      sprintf("%s <- local({", result),
+      sprintf("  base_path <- normalizePath(%s, winslash = \"/\", mustWork = TRUE)", path_expression),
+      "  relative <- list.files(base_path, recursive = TRUE, full.names = FALSE, all.files = TRUE, no.. = TRUE)",
+      "  relative <- relative[!dir.exists(file.path(base_path, relative))]",
+      sprintf("  keep <- grepl(%s, relative, perl = TRUE)%s", r_string(regex), hidden_filter),
+      "  if (!any(keep)) stop(\"No files match the R dataset glob.\", call. = FALSE)",
+      "  resolved <- normalizePath(file.path(base_path, relative[keep]), winslash = \"/\", mustWork = TRUE)",
+      "  if (any(!startsWith(resolved, paste0(base_path, \"/\")))) stop(\"Dataset files must remain inside the selected directory.\", call. = FALSE)",
+      "  relative <- relative[keep]",
+      sprintf("  format_name <- %s", format_name),
+      sprintf("  hive <- %s", hive),
+      "  if (hive && all(keep)) {",
+      "    frame <- as.data.frame(arrow::open_dataset(base_path, format = format_name, partitioning = arrow::hive_partition()))",
+      "  } else if (hive) {",
+      "    frames <- lapply(seq_along(resolved), function(index) {",
+      "      frame <- as.data.frame(arrow::open_dataset(resolved[[index]], format = format_name, partitioning = NULL))",
+      "      segments <- strsplit(relative[[index]], \"/\", fixed = TRUE)[[1L]]",
+      "      for (segment in segments[-length(segments)]) if (grepl(\"=\", segment, fixed = TRUE)) {",
+      "        key <- sub(\"=.*$\", \"\", segment)",
+      "        if (key %in% names(frame)) stop(sprintf(\"Dataset partition column %s collides with a data column.\", key), call. = FALSE)",
+      "        frame[[key]] <- rep(sub(\"^[^=]*=\", \"\", segment), nrow(frame))",
+      "      }",
+      "      frame",
+      "    })",
+      "    frame <- do.call(rbind, frames)",
+      "  } else {",
+      "    frame <- as.data.frame(arrow::open_dataset(resolved, format = format_name, partitioning = NULL))",
+      "  }",
+      "  frame <- as.data.frame(frame)",
+      "  class(frame) <- \"data.frame\"",
+      "  frame",
+      "})"
+    )
+    paste0(indent, body)
+  }
+
   r_runnable_reader_lines <- function(file_source, library = "base") {
     suffix_line <- "  suffix <- tolower(tools::file_ext(input_path))"
     unsupported <- "  if (%s) stop(sprintf(\"Unsupported input file extension: .%%s\", suffix), call. = FALSE)"
@@ -3489,6 +3585,11 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         suffix_line,
         sprintf(unsupported, "!suffix %in% c(\"jsonl\", \"ndjson\")"),
         "  return(as.data.frame(jsonlite::fromJSON(paste0(\"[\", paste(readLines(input_path, warn = FALSE), collapse = \",\"), \"]\"))))"
+      )
+    } else if (identical(file_source$format, "dataset")) {
+      body <- c(
+        r_dataset_read_lines("input_path", file_source, "source_df", indent = "  "),
+        "  return(source_df)"
       )
     } else if (identical(file_source$format, "excel")) {
       sheet <- if ("sheetName" %in% names(file_source)) r_string(file_source$sheetName) else sprintf("%.0f", file_source$sheetIndex + 1)
@@ -3778,7 +3879,9 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         (isTRUE(s$dtype %in% c("string", "character")) && isTRUE(s$semanticKind %in% c("difftime", "duration", "Date", "date", "POSIXct", "datetime", "clock_datetime", "double")))
     }, logical(1L)))
 
-    file_read_lines <- if (standalone || is.null(file_source)) NULL else if (identical(file_source$format, "csv")) {
+    file_read_lines <- if (standalone || is.null(file_source)) NULL else if (identical(file_source$format, "dataset")) {
+      r_dataset_read_lines(r_string(file_source$path), file_source, "source_df", indent = "  ")
+    } else if (identical(file_source$format, "csv")) {
       c(
         r_delimited_source_helper_lines("  "),
         sprintf(

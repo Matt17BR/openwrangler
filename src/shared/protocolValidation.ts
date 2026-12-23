@@ -56,6 +56,7 @@ import {
 } from "./pivotWider";
 import { portableRegexContract, validatePortableRegexOutputName } from "./portableRegex";
 import { isDuckDBTableSource, isRLibrary, PROTOCOL_VERSION } from "./protocol";
+import { datasetGlobExtension, isValidDatasetGlob, isValidDatasetMemoryLimitMb } from "./datasets";
 import { hasAtMostViewValueTextCodePoints } from "./viewValueLimits";
 import { isFindQuery, isFindReplacement } from "./find";
 import {
@@ -366,6 +367,8 @@ export function isOpenWranglerResponse(value: unknown): value is OpenWranglerRes
       return isRunnableScriptResponse(candidate);
     case "sessionClosed":
       return isSessionClosedResponse(candidate);
+    case "progress":
+      return isProgressResponse(candidate);
     case "cancelled":
       return isCancelledResponse(candidate);
     case "error":
@@ -373,6 +376,17 @@ export function isOpenWranglerResponse(value: unknown): value is OpenWranglerRes
     default:
       return false;
   }
+}
+
+function isProgressResponse(candidate: UnknownRecord): boolean {
+  return (
+    isNonEmptyString(candidate.stage) &&
+    Array.from(candidate.stage).length <= 64 &&
+    isNonEmptyString(candidate.message) &&
+    Array.from(candidate.message).length <= 512 &&
+    optional(candidate, "completed", isNonNegativeSafeInteger) &&
+    optional(candidate, "total", isNonNegativeSafeInteger)
+  );
 }
 
 function isInitializedResponse(candidate: UnknownRecord): boolean {
@@ -708,6 +722,7 @@ function hasCompatibleImportOptions(source: Record<string, unknown>): boolean {
   if (keys.length === 0) return true;
   if (source.kind !== "file") return false;
   if ("duckdbSchema" in options) return isNonEmptyString(source.path);
+  if ("glob" in options) return isNonEmptyString(source.path);
   const extension = sourceExtension(source);
   const excelFields = new Set(["sheetName", "sheetIndex"]);
   const delimitedFields = new Set(["delimiter", "encoding", "quoteChar", "hasHeader", "lineEnding"]);
@@ -741,7 +756,11 @@ function isImportOptions(value: unknown): boolean {
       "sheetName",
       "sheetIndex",
       "duckdbSchema",
-      "duckdbTable"
+      "duckdbTable",
+      "glob",
+      "hivePartitioning",
+      "streaming",
+      "memoryLimitMb"
     ]
   );
   if (candidate === undefined) return false;
@@ -765,6 +784,22 @@ function isImportOptions(value: unknown): boolean {
   const hasDelimitedOption = ["delimiter", "encoding", "quoteChar", "hasHeader", "lineEnding"].some((key) =>
     Object.prototype.hasOwnProperty.call(candidate, key)
   );
+  const datasetFields = ["glob", "hivePartitioning", "streaming", "memoryLimitMb"];
+  const hasDatasetOption = datasetFields.some((key) => Object.prototype.hasOwnProperty.call(candidate, key));
+  if (hasDatasetOption) {
+    const hasOnlyDatasetFields = Object.keys(candidate).every((key) => datasetFields.includes(key));
+    if (
+      !hasOnlyDatasetFields ||
+      !Object.prototype.hasOwnProperty.call(candidate, "glob") ||
+      !isValidDatasetGlob(candidate.glob) ||
+      optional(candidate, "hivePartitioning", isBoolean) === false ||
+      optional(candidate, "streaming", isBoolean) === false ||
+      optional(candidate, "memoryLimitMb", isValidDatasetMemoryLimitMb) === false
+    ) {
+      return false;
+    }
+    return !(candidate.hivePartitioning === true && datasetGlobExtension(candidate.glob) !== "parquet");
+  }
   return (
     optional(candidate, "delimiter", isSingleCharacter) &&
     optional(candidate, "encoding", isNonEmptyTrimmedString) &&

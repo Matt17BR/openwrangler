@@ -7,6 +7,7 @@ import type {
   OpenWranglerRequest,
   OpenWranglerResponse,
   PageResponse,
+  ProgressResponse,
   RLibrary,
   SessionMode,
   SessionSource,
@@ -86,6 +87,8 @@ export interface BridgeRequestOptions {
   backendPreference?: DataBackend | "auto";
   /** Host-only progress for an expensive live-notebook session open. */
   onOpenProgress?: (stage: SessionOpenProgressStage) => void;
+  /** Host-only correlated progress frames for a running runtime request. */
+  onProgress?: (progress: ProgressResponse) => void;
 }
 
 /** Host-only inputs for reopening a file session with other import options or another engine. */

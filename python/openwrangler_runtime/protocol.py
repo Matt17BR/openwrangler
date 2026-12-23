@@ -8,6 +8,7 @@ from math import isfinite
 from typing import Any
 
 from .custom_code_output import redact_diagnostic
+from .datasets import DatasetError, resolve_dataset_options
 from .limits import MAX_FIND_QUERY_CHARACTERS, MAX_VIEW_VALUE_TEXT_CHARACTERS
 from .lookup import LookupContractError, validate_lookup_file
 from .operations import COLUMN_TYPES, FILTER_OPERATORS, OperationError, validate_step
@@ -750,10 +751,31 @@ def _validate_import_options(value: Any, source: Mapping[str, Any]) -> dict[str,
         "sheetIndex",
         "duckdbSchema",
         "duckdbTable",
+        "glob",
+        "hivePartitioning",
+        "streaming",
+        "memoryLimitMb",
     }
     unexpected = set(options) - allowed
     if unexpected:
         raise ProtocolError(f"source.importOptions contains unknown fields: {', '.join(sorted(unexpected))}")
+
+    dataset_fields = {"glob", "hivePartitioning", "streaming", "memoryLimitMb"} & options.keys()
+    if dataset_fields:
+        if set(options) - dataset_fields:
+            raise ProtocolError("source.importOptions must not mix dataset options with other import options.")
+        if "glob" not in options:
+            raise ProtocolError("source.importOptions dataset options require glob.")
+        try:
+            resolve_dataset_options(options)
+        except DatasetError as error:
+            raise ProtocolError(str(error)) from error
+        if source.get("kind") != "file" or not isinstance(source.get("path"), str) or not source["path"]:
+            raise ProtocolError("Dataset import options require a file source with a non-empty directory path.")
+        normalized = dict(options)
+        if "memoryLimitMb" in normalized:
+            normalized["memoryLimitMb"] = int(normalized["memoryLimitMb"])
+        return normalized
 
     if {"duckdbSchema", "duckdbTable"} & options.keys():
         if set(options) != {"duckdbSchema", "duckdbTable"} or any(

@@ -25,6 +25,8 @@ import type { GridFindRequest, GridFindSettlement } from "./grid/useGridFind";
 import type { ProgressiveProfileMessage, ProgressiveProfileSettlement } from "./progressiveProfilingLifecycle";
 import type { StepInspectionResultMessage } from "./useStepInspectionLifecycle";
 import type { SummaryPanelView } from "./summary/SummaryPanel";
+import type { RequestProgressNotice } from "../shared/requestProgress";
+import type { EngineAdvisorNotice } from "../shared/engineAdvisor";
 import { publishLookupFileState } from "./operations/lookupFileChannel";
 import { readWebviewConfig, scheduleWebviewFocusRestoration } from "./appWebviewConfig";
 import {
@@ -139,6 +141,8 @@ export interface AppHostMessageHandlerDependencies {
   setMutationPending: Dispatch<SetStateAction<boolean>>;
   setPageRequestLifecycle: Dispatch<SetStateAction<FilterBarRequestLifecycle & { pendingViewContextId?: string }>>;
   setProjectionLoading: Dispatch<SetStateAction<boolean>>;
+  setRequestProgress: Dispatch<SetStateAction<RequestProgressNotice | undefined>>;
+  setEngineAdvisor: Dispatch<SetStateAction<EngineAdvisorNotice | undefined>>;
   setQueuedOperationIntent: Dispatch<SetStateAction<QueuedOperationIntent | undefined>>;
   setQueuedStepSelection: Dispatch<SetStateAction<QueuedStepSelection | undefined>>;
   setRemainingMissingCells: Dispatch<SetStateAction<number | undefined>>;
@@ -228,6 +232,8 @@ export function useAppHostMessageHandler({
   setMutationPending,
   setPageRequestLifecycle,
   setProjectionLoading,
+  setRequestProgress,
+  setEngineAdvisor,
   setQueuedOperationIntent,
   setQueuedStepSelection,
   setRemainingMissingCells,
@@ -295,6 +301,14 @@ export function useAppHostMessageHandler({
       if (event.origin !== window.location.origin) return;
       const decoded = decodeAppHostMessage(event.data);
       if (!decoded) return;
+      if (decoded.kind === "requestProgress") {
+        setRequestProgress(decoded.progress ?? undefined);
+        return;
+      }
+      if (decoded.kind === "engineAdvisor") {
+        setEngineAdvisor(decoded.advisor ?? undefined);
+        return;
+      }
       if (
         (decoded.kind === "cellsFound" || decoded.kind === "error" || decoded.kind === "cancelled") &&
         settleFindMessage(decoded)
@@ -1105,6 +1119,8 @@ export function useAppHostMessageHandler({
     setMutationPending,
     setPageRequestLifecycle,
     setProjectionLoading,
+    setRequestProgress,
+    setEngineAdvisor,
     setQueuedOperationIntent,
     setQueuedStepSelection,
     setRemainingMissingCells,
