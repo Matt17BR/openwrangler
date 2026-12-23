@@ -347,7 +347,7 @@
   ],
   "definitions": {
     "ProtocolVersion": { "type": "integer", "enum": [5] },
-    "DataBackend": { "type": "string", "enum": ["polars", "duckdb", "pandas", "pyspark", "r"] },
+    "DataBackend": { "type": "string", "enum": ["polars", "duckdb", "pandas", "r"] },
     "RLibrary": {
       "description": "Native R cleaning library, independent of frame class. R open requests may omit it to select base; confirmed R metadata must include it. Other backends forbid it.",
       "type": "string",
@@ -2734,23 +2734,6 @@
             }
           },
           {
-            "required": ["backend", "source"],
-            "properties": {
-              "backend": { "const": "pyspark" },
-              "source": {
-                "required": ["kind"],
-                "properties": { "kind": { "not": { "const": "notebookVariable" } } }
-              }
-            }
-          },
-          {
-            "required": ["backend", "mode"],
-            "properties": {
-              "backend": { "const": "pyspark" },
-              "mode": { "const": "editing" }
-            }
-          },
-          {
             "required": ["source", "capabilities"],
             "properties": {
               "source": {
@@ -2842,23 +2825,6 @@
             "required": ["source"],
             "properties": { "source": { "required": ["duckdbConnection"] } },
             "not": { "required": ["backend"], "properties": { "backend": { "const": "duckdb" } } }
-          },
-          {
-            "required": ["backend"],
-            "properties": {
-              "backend": { "const": "pyspark" },
-              "source": {
-                "required": ["kind"],
-                "properties": { "kind": { "enum": ["file", "documentVariable", "notebookOutput"] } }
-              }
-            }
-          },
-          {
-            "required": ["backend", "mode"],
-            "properties": {
-              "backend": { "const": "pyspark" },
-              "mode": { "const": "editing" }
-            }
           },
           {
             "required": ["backend"],

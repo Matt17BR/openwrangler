@@ -226,9 +226,9 @@ describe("released native R editor tooling", () => {
     ["darwin", "vscode", "jupyter-r", undefined, "document-and-file"],
     ["darwin", "cursor", "jupyter-r", undefined, "document"],
     ["darwin", "vscode", "jupyter-r", "core-operations", "document"],
-    ["win32", "vscode", "jupyter-r", undefined, "file"],
-    ["win32", "cursor", "jupyter-r", undefined, "file"],
-    ["win32", "vscode", "jupyter-r", "core-operations", "file"],
+    ["win32", "vscode", "jupyter-r", undefined, "document-and-file"],
+    ["win32", "cursor", "jupyter-r", undefined, "document-and-file"],
+    ["win32", "vscode", "jupyter-r", "core-operations", "document-and-file"],
     ["linux", "vscode", "jupyter-r", undefined, undefined],
     ["linux", "vscode", "jupyter-r-remote", undefined, undefined]
   ] as const)("retains ordinary %s %s %s %s stage %s", async (platform, editor, phase, selector, entry) => {
@@ -240,7 +240,7 @@ describe("released native R editor tooling", () => {
     else {
       const directory = dirname(fixture.notebook.uri.fsPath);
       expect(document.mock.calls).toEqual([
-        entry === "file"
+        platform === "win32"
           ? [
               fixture.testing,
               fixture.workbench,

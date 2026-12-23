@@ -110,7 +110,7 @@ describe("saved recipes model", () => {
     ["draft field", { ...recipe, draftStep: steps[0] }],
     ["source path", { ...recipe, path: "/workspace/private.csv" }],
     ["import options", { ...recipe, importOptions: { delimiter: ";" } }],
-    ["bad backend", { ...recipe, backend: "pyspark" }],
+    ["bad backend", { ...recipe, backend: "sqlite" }],
     ["R library on Python", { ...recipe, rLibrary: "base" }],
     ["unknown R library", { ...recipe, backend: "r", rLibrary: "other" }],
     ["invalid timestamp", { ...recipe, savedAt: "yesterday" }],

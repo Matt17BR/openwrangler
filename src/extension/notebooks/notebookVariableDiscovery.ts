@@ -9,15 +9,6 @@ import { KernelGenerationBinding, withKernelTimeout } from "./kernelLifecycle";
 import { isSoleOpenNotebookDocument } from "./notebookProvenance";
 import { captureSessionSourceFiles } from "../sessionOrigin";
 import type { SessionSourceProtection } from "../files/safeFileExport";
-import {
-  MAX_PYSPARK_VERSION_CHARACTERS,
-  PYSPARK_VERSION_POLICY_PYTHON_SOURCE,
-  isSupportedPySparkVersion,
-  safePySparkVersionDiagnostic
-} from "./pysparkVersionPolicy.generated";
-
-export { isSupportedPySparkVersion } from "./pysparkVersionPolicy.generated";
-
 const DISCOVERY_PROTOCOL_VERSION = 1;
 const MAX_DISCOVERY_VARIABLES = 256;
 const MAX_DISCOVERY_SCANNED_VARIABLES = 4_096;
@@ -25,7 +16,6 @@ const MAX_DISCOVERY_NAME_CHARACTERS = 128;
 const MAX_DISCOVERY_OUTPUT_BYTES = 64 * 1024;
 const MAX_DISCOVERY_OUTPUTS = 128;
 const MAX_DISCOVERY_OUTPUT_ITEMS = 256;
-const PYSPARK_VERSION_PROTOCOL_VERSION = 1;
 
 const NOTEBOOK_VARIABLE_TYPES = {
   "pandas.DataFrame": { backend: "pandas", family: "Pandas", kind: "DataFrame" },
@@ -35,17 +25,6 @@ const NOTEBOOK_VARIABLE_TYPES = {
   "polars.dataframe.frame.DataFrame": { backend: "polars", family: "Polars", kind: "DataFrame" },
   "polars.lazyframe.frame.LazyFrame": { backend: "polars", family: "Polars", kind: "LazyFrame" },
   "polars.series.series.Series": { backend: "polars", family: "Polars", kind: "Series" },
-  "pyspark.sql.dataframe.DataFrame": { backend: "pyspark", family: "PySpark Classic", kind: "DataFrame" },
-  "pyspark.sql.classic.dataframe.DataFrame": {
-    backend: "pyspark",
-    family: "PySpark Classic",
-    kind: "DataFrame"
-  },
-  "pyspark.sql.connect.dataframe.DataFrame": {
-    backend: "pyspark",
-    family: "PySpark Connect",
-    kind: "DataFrame"
-  },
   "_duckdb.DuckDBPyRelation": { backend: "duckdb", family: "DuckDB", kind: "DuckDBPyRelation" },
   "duckdb.duckdb.DuckDBPyRelation": { backend: "duckdb", family: "DuckDB", kind: "DuckDBPyRelation" }
 } as const satisfies Record<string, { backend: DataBackend; family: string; kind: string }>;
@@ -113,11 +92,6 @@ function changedDiscoveryKernel(): NotebookVariableDiscoveryError {
   return new NotebookVariableDiscoveryError(
     "The selected Python notebook kernel changed after its variables were discovered. Refresh the list and try again."
   );
-}
-
-export interface PySparkNotebookPreflight {
-  readonly isPySpark: boolean;
-  readonly version: string | null;
 }
 
 export interface DuckDBNotebookConnections {
@@ -237,13 +211,6 @@ export class NotebookVariableDiscoveryError extends Error {
   }
 }
 
-export class PySparkNotebookPreflightError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "PySparkNotebookPreflightError";
-  }
-}
-
 export async function discoverNotebookVariables(
   notebook: vscode.NotebookDocument,
   sourceProtection?: Promise<SessionSourceProtection>
@@ -279,11 +246,10 @@ async function executeDiscovery(kernel: Kernel, notebook: vscode.NotebookDocumen
   const marker = randomUUID().replaceAll("-", "");
   const tokenSource = new vscode.CancellationTokenSource();
   const completion = (async () => {
-    // Jupyter implements token cancellation by interrupting the Python kernel.
-    // PySpark's default SIGINT handler can translate that interrupt into
-    // SparkContext.cancelAllJobs(), including jobs unrelated to discovery.
-    // Discovery therefore uses a never-cancel token and validates notebook
-    // provenance between every output item instead of interrupting execution.
+    // Jupyter implements token cancellation by interrupting the Python kernel,
+    // which can disturb unrelated work. Discovery therefore uses a never-cancel
+    // token and validates notebook provenance between every output item instead
+    // of interrupting execution.
     const output = kernel.executeCode(buildNotebookVariableDiscoveryCode(marker), tokenSource.token);
     const text = await revalidateAfter(
       collectBoundedKernelText(
@@ -302,33 +268,6 @@ async function executeDiscovery(kernel: Kernel, notebook: vscode.NotebookDocumen
   // execution continues with its never-cancel token and its late output is
   // discarded after provenance validation.
   return withKernelTimeout(completion, DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS, () => undefined);
-}
-
-export async function executePySparkNotebookPreflight(
-  kernel: Kernel,
-  notebook: vscode.NotebookDocument,
-  variableName: string,
-  expectedBackend: DataBackend | undefined
-): Promise<PySparkNotebookPreflight> {
-  const marker = randomUUID().replaceAll("-", "");
-  const tokenSource = new vscode.CancellationTokenSource();
-  const message = "Open Wrangler could not verify PySpark in the selected notebook kernel.";
-  try {
-    assertNotebookProvenance(notebook);
-    // The bridge owns the host deadline. Its detachment must not interrupt
-    // unrelated kernel work or dispose this execution's token before settlement.
-    const output = kernel.executeCode(
-      buildPySparkNotebookPreflightCode(marker, variableName, expectedBackend),
-      tokenSource.token
-    );
-    const text = await collectBoundedKernelText(output, notebook, message);
-    return parsePySparkNotebookPreflightOutput(text, marker);
-  } catch (error) {
-    if (error instanceof NotebookVariableDiscoveryError) throw error;
-    throw new PySparkNotebookPreflightError(message);
-  } finally {
-    tokenSource.dispose();
-  }
 }
 
 async function collectBoundedKernelText(
@@ -400,47 +339,6 @@ async function collectBoundedKernelText(
   return chunks.join("");
 }
 
-export function parsePySparkNotebookPreflightOutput(output: string, marker: string): PySparkNotebookPreflight {
-  if (!/^[a-f0-9]{32}$/.test(marker) || Buffer.byteLength(output, "utf8") > MAX_DISCOVERY_OUTPUT_BYTES) {
-    throw oversizedDiscoveryResponse();
-  }
-
-  const start = `__OPEN_WRANGLER_PYSPARK_VERSION_START_${marker}__`;
-  const end = `__OPEN_WRANGLER_PYSPARK_VERSION_END_${marker}__`;
-  const startIndex = output.indexOf(start);
-  const endIndex = output.indexOf(end);
-  if (
-    startIndex < 0 ||
-    endIndex <= startIndex ||
-    output.indexOf(start, startIndex + start.length) >= 0 ||
-    output.indexOf(end, endIndex + end.length) >= 0
-  ) {
-    throw malformedPySparkVersionResponse();
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(output.slice(startIndex + start.length, endIndex).trim());
-  } catch {
-    throw malformedPySparkVersionResponse();
-  }
-  if (
-    !isPlainRecord(parsed) ||
-    !hasExactKeys(parsed, ["isPySpark", "protocolVersion", "version"]) ||
-    parsed.protocolVersion !== PYSPARK_VERSION_PROTOCOL_VERSION ||
-    typeof parsed.isPySpark !== "boolean" ||
-    (parsed.version !== null &&
-      (typeof parsed.version !== "string" ||
-        parsed.version.length < 1 ||
-        parsed.version.length > MAX_PYSPARK_VERSION_CHARACTERS ||
-        safePySparkVersionDiagnostic(parsed.version) !== parsed.version)) ||
-    (!parsed.isPySpark && parsed.version !== null)
-  ) {
-    throw malformedPySparkVersionResponse();
-  }
-  return { isPySpark: parsed.isPySpark, version: parsed.version as string | null };
-}
-
 export function parseNotebookVariableDiscoveryOutput(output: string, marker: string): NotebookVariableDiscovery {
   if (!/^[a-f0-9]{32}$/.test(marker) || Buffer.byteLength(output, "utf8") > MAX_DISCOVERY_OUTPUT_BYTES) {
     throw oversizedDiscoveryResponse();
@@ -510,12 +408,10 @@ export function buildNotebookVariableDiscoveryCode(marker: string): string {
   if (!/^[a-f0-9]{32}$/.test(marker)) {
     throw new Error("Notebook variable discovery marker must be 32 lowercase hexadecimal characters.");
   }
-  const policySource = indentPythonSource(PYSPARK_VERSION_POLICY_PYTHON_SOURCE, 4);
   return buildNotebookExecutionCode(`
 def __ow_discover_variables_v1():
     import json as __ow_json
     import sys as __ow_sys
-${policySource}
     __ow_specs = {
         ("pandas", "DataFrame"): ("pandas.DataFrame", "pandas"),
         ("pandas", "Series"): ("pandas.Series", "pandas"),
@@ -527,22 +423,6 @@ ${policySource}
         ("_duckdb", "DuckDBPyRelation"): ("_duckdb.DuckDBPyRelation", "duckdb"),
         ("duckdb.duckdb", "DuckDBPyRelation"): ("duckdb.duckdb.DuckDBPyRelation", "duckdb"),
     }
-    __ow_pyspark_module = __ow_sys.modules.get("pyspark")
-    __ow_pyspark_namespace = None if __ow_pyspark_module is None else __ow_pyspark_module.__dict__
-    __ow_pyspark_version_candidate = (
-        None
-        if not isinstance(__ow_pyspark_namespace, dict)
-        else __ow_pyspark_namespace.get("__version__")
-    )
-    __ow_pyspark_supported = (
-        __ow_classify_pyspark_version_v1(__ow_pyspark_version_candidate) == "supported-final"
-    )
-    if __ow_pyspark_supported:
-        __ow_specs.update({
-            ("pyspark.sql.dataframe", "DataFrame"): ("pyspark.sql.dataframe.DataFrame", "pyspark"),
-            ("pyspark.sql.classic.dataframe", "DataFrame"): ("pyspark.sql.classic.dataframe.DataFrame", "pyspark"),
-            ("pyspark.sql.connect.dataframe", "DataFrame"): ("pyspark.sql.connect.dataframe.DataFrame", "pyspark"),
-        })
     __ow_variables = []
     __ow_truncated = False
     __ow_scanned = 0
@@ -604,136 +484,6 @@ print("__OPEN_WRANGLER_VARIABLES_END_${marker}__")
 del __ow_discovery_result_v1
 del __ow_discover_variables_v1
 `);
-}
-
-export function buildPySparkNotebookPreflightCode(
-  marker: string,
-  variableName: string,
-  expectedBackend?: DataBackend
-): string {
-  if (!/^[a-f0-9]{32}$/.test(marker)) {
-    throw new Error("PySpark preflight marker must be 32 lowercase hexadecimal characters.");
-  }
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(variableName)) {
-    throw new Error("PySpark preflight variable name must be a Python identifier.");
-  }
-  const isolatedSource = `
-${PYSPARK_VERSION_POLICY_PYTHON_SOURCE}
-__ow_json = __ow_builtins.__import__("json")
-__ow_sys = __ow_builtins.__import__("sys")
-__ow_missing = __ow_builtins.object()
-__ow_module = __ow_sys.modules.get("pyspark")
-__ow_module_dict = None if __ow_module is None else __ow_module.__dict__
-__ow_candidate_version = (
-    None
-    if not __ow_builtins.isinstance(__ow_module_dict, dict)
-    else __ow_module_dict.get("__version__")
-)
-__ow_version_classification = __ow_classify_pyspark_version_v1(__ow_candidate_version)
-__ow_version = __ow_safe_pyspark_version_diagnostic_v1(__ow_candidate_version)
-__ow_pinned_pyspark = ${expectedBackend === "pyspark" ? "True" : "False"}
-__ow_is_pyspark = False
-if __ow_pinned_pyspark and __ow_version_classification != "supported-final":
-    __ow_is_pyspark = True
-else:
-    __ow_is_live_handle = None
-    __ow_resolve_live_handle = None
-    __ow_value_is_live = False
-    __ow_value = __ow_user_ns.get(${JSON.stringify(variableName)}, __ow_missing)
-    if __ow_value is __ow_missing and ${/^__openwrangler_live_result_[0-9a-f]{32}$/.test(variableName) ? "True" : "False"}:
-        __ow_notebook_module = __ow_sys.modules.get("openwrangler_runtime.notebook")
-        __ow_notebook_dict = None if __ow_notebook_module is None else __ow_notebook_module.__dict__
-        if __ow_builtins.isinstance(__ow_notebook_dict, dict):
-            __ow_is_live_handle = __ow_notebook_dict.get("is_live_result_handle")
-            __ow_resolve_live_handle = __ow_notebook_dict.get("resolve_live_result")
-            if (
-                __ow_builtins.callable(__ow_is_live_handle)
-                and __ow_builtins.callable(__ow_resolve_live_handle)
-                and __ow_is_live_handle(${JSON.stringify(variableName)})
-            ):
-                try:
-                    __ow_value = __ow_resolve_live_handle(${JSON.stringify(variableName)})
-                    __ow_value_is_live = True
-                except Exception:
-                    __ow_value = __ow_missing
-    if __ow_value is not __ow_missing:
-        __ow_value_classes = __ow_builtins.type(__ow_value).__mro__
-        for __ow_module_name in (
-            "pyspark.sql.dataframe.DataFrame",
-            "pyspark.sql.classic.dataframe.DataFrame",
-            "pyspark.sql.connect.dataframe.DataFrame",
-        ):
-            __ow_class_module = __ow_sys.modules.get(__ow_module_name.rsplit(".", 1)[0])
-            __ow_class_module_dict = None if __ow_class_module is None else __ow_class_module.__dict__
-            if (
-                __ow_builtins.isinstance(__ow_class_module_dict, dict)
-                and __ow_class_module_dict.get("DataFrame") in __ow_value_classes
-            ):
-                try:
-                    if __ow_value_is_live:
-                        __ow_target_is_current = (
-                            __ow_notebook_dict.get("is_live_result_handle") is __ow_is_live_handle
-                            and __ow_notebook_dict.get("resolve_live_result") is __ow_resolve_live_handle
-                            and __ow_is_live_handle(${JSON.stringify(variableName)})
-                            and __ow_resolve_live_handle(${JSON.stringify(variableName)}) is __ow_value
-                        )
-                    else:
-                        __ow_target_is_current = (
-                            __ow_user_ns.get(${JSON.stringify(variableName)}, __ow_missing) is __ow_value
-                        )
-                except Exception:
-                    __ow_target_is_current = False
-                __ow_is_pyspark = __ow_target_is_current
-                break
-print("__OPEN_WRANGLER_PYSPARK_VERSION_START_${marker}__")
-print(__ow_json.dumps(
-    {
-        "isPySpark": __ow_is_pyspark,
-        "protocolVersion": ${PYSPARK_VERSION_PROTOCOL_VERSION},
-        "version": __ow_version if __ow_is_pyspark else None,
-    },
-    ensure_ascii=True,
-    allow_nan=False,
-    separators=(",", ":"),
-    sort_keys=True,
-))
-print("__OPEN_WRANGLER_PYSPARK_VERSION_END_${marker}__")
-`;
-  return buildNotebookExecutionCode(isolatedSource);
-}
-
-function indentPythonSource(source: string, spaces: number): string {
-  const indentation = " ".repeat(spaces);
-  return source
-    .trimEnd()
-    .split("\n")
-    .map((line) => `${indentation}${line}`)
-    .join("\n");
-}
-
-export function assertSupportedPySparkNotebookPreflight(
-  result: PySparkNotebookPreflight,
-  expectedBackend?: DataBackend
-): boolean {
-  if (!result.isPySpark) {
-    if (expectedBackend === "pyspark") {
-      throw new PySparkNotebookPreflightError(
-        "The selected variable is no longer a supported PySpark DataFrame. Rerun the defining cell and try again."
-      );
-    }
-    return false;
-  }
-  if (result.version === null) {
-    throw new PySparkNotebookPreflightError(
-      "Open Wrangler requires a final PySpark 4.2.x release in the selected notebook kernel. Select or start that kernel, rerun the cell that creates the PySpark DataFrame, and try again."
-    );
-  }
-  if (!isSupportedPySparkVersion(result.version)) {
-    throw new PySparkNotebookPreflightError(
-      "Open Wrangler requires a final PySpark 4.2.x release for live viewing. Install a supported final release in the selected notebook kernel, restart it, and rerun the cell that creates the DataFrame."
-    );
-  }
-  return true;
 }
 
 async function resolvePythonNotebookDiscoveryOrigin(
@@ -846,11 +596,5 @@ function malformedDiscoveryResponse(): NotebookVariableDiscoveryError {
 function oversizedDiscoveryResponse(): NotebookVariableDiscoveryError {
   return new NotebookVariableDiscoveryError(
     "Open Wrangler rejected an oversized notebook variable discovery response."
-  );
-}
-
-function malformedPySparkVersionResponse(): NotebookVariableDiscoveryError {
-  return new NotebookVariableDiscoveryError(
-    "Open Wrangler could not verify PySpark in the selected notebook kernel. Restart or reselect the kernel, rerun the cell that creates the DataFrame, and try again."
   );
 }

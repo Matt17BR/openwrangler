@@ -209,7 +209,7 @@ export function fetchGridBlockSize(
   settings = readWebviewBootstrapSettings()
 ): { pageSize: number; columnLimit: number } {
   const columnLimit = settings.fetchColumnBlockSize;
-  const transportRowLimit = Math.floor(100_000 / columnLimit) - (backend === "pyspark" ? 2 : 0);
+  const transportRowLimit = Math.floor(100_000 / columnLimit);
   const pageSize = Math.min(settings.fetchBlockSize, transportRowLimit);
   return {
     pageSize: backend === "r" ? Math.min(pageSize, 1_000) : pageSize,

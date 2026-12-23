@@ -1,15 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
-import type { ColumnSchema, OpenSessionRequest, OpenWranglerResponse, PageResponse } from "../shared/protocol";
+import type { ColumnSchema, OpenSessionRequest, PageResponse } from "../shared/protocol";
 import { DetachedBridgeRequestError, type BridgeRequestOptions, type OpenWranglerBridge } from "./dataBridge";
 import { persistedSessionState } from "./sessionPersistence";
 import { sessionOpenedResponseMismatch } from "./sessionResponseValidation";
-import { protocolError, publicMetadata, type SessionResponseState } from "./sessionResponseCommitter";
+import type { SessionResponseState } from "./sessionResponseCommitter";
 import type { SessionRequestScheduler } from "./sessionRequestScheduler";
 import { SessionRuntimeCleanup } from "./sessionRuntimeCleanup";
 import { captureSessionSourceFiles } from "./sessionOrigin";
 import { isFileDataBackend } from "./pythonEnvironmentModel";
 import { confirmSessionSourceProtection } from "./files/safeFileExport";
-import { automaticRecoveryOptions, recoveryFollowupOptions } from "./sessionRuntimeRequestExecutor";
+import { recoveryFollowupOptions } from "./sessionRuntimeRequestExecutor";
 import {
   gridState,
   initialViewingState,
@@ -22,8 +22,6 @@ export interface RuntimeRecoverySession extends SessionResponseState {
   scheduler: SessionRequestScheduler;
   closing: boolean;
   reconfiguring: boolean;
-  reconnecting: boolean;
-  liveReconnectRequired: boolean;
 }
 
 export interface RuntimeRecoveryDelegateCandidate {
@@ -57,77 +55,6 @@ export class SessionRuntimeRecovery {
     private readonly runtimeCleanup: SessionRuntimeCleanup,
     private readonly runtimeStateRestorer: SessionRuntimeStateRestorer
   ) {}
-
-  async reconnect(
-    session: RuntimeRecoverySession,
-    revision: number,
-    options: BridgeRequestOptions | undefined,
-    hooks: RuntimeRecoveryHooks
-  ): Promise<OpenWranglerResponse> {
-    const unavailable = (message: string): OpenWranglerResponse =>
-      protocolError("pyspark_connect_state_lost", message, true, session.publicId);
-    if (revision !== session.publicRevision) {
-      return unavailable(
-        "The Open Wrangler view changed before reconnecting. Try Reconnect again from the current view."
-      );
-    }
-    if (!session.liveReconnectRequired) {
-      return protocolError(
-        "pyspark_connect_reconnect_not_required",
-        "This live PySpark dataframe does not need to reconnect.",
-        true,
-        session.publicId
-      );
-    }
-    if (session.closing || session.reconfiguring || session.reconnecting) {
-      return unavailable("Open Wrangler is already closing or reconnecting this dataframe.");
-    }
-
-    session.reconnecting = true;
-    session.scheduler.cancelBackground();
-    try {
-      await session.scheduler.waitForIdle();
-      if (!hooks.isCurrent() || session.publicRevision !== revision || !session.liveReconnectRequired) {
-        return unavailable("The Open Wrangler view changed before the dataframe could reconnect.");
-      }
-
-      const failedRuntimeId = session.runtimeId;
-      let restoredPage: PageResponse | undefined;
-      const recovered = await hooks.replayAfterRuntimeLoss(
-        failedRuntimeId,
-        automaticRecoveryOptions(options, failedRuntimeId),
-        session.metadata.schema,
-        (page) => {
-          restoredPage = page;
-        }
-      );
-      if (!recovered || !restoredPage) {
-        const variableName =
-          session.openRequest.source.kind === "notebookVariable"
-            ? session.openRequest.source.variableName
-            : session.openRequest.source.label;
-        return unavailable(
-          `Open Wrangler could not reconnect ${variableName}. ` +
-            "Run the cell that creates it, then choose Reconnect again."
-        );
-      }
-
-      session.liveReconnectRequired = false;
-      return {
-        kind: "sessionOpened",
-        metadata: publicMetadata(
-          session.metadata,
-          session.publicId,
-          session.publicRevision,
-          session.openRequest.source
-        ),
-        page: restoredPage.page,
-        summaries: []
-      };
-    } finally {
-      session.reconnecting = false;
-    }
-  }
 
   async replay(
     session: RuntimeRecoverySession,
@@ -215,7 +142,7 @@ export class SessionRuntimeRecovery {
       restoredPage = await this.runtimeStateRestorer.restoreRuntimeState(
         candidate,
         persisted,
-        session.metadata.backend === "pyspark" ? session.openRequest.pageSize : 1,
+        1,
         session.openRequest.columnOffset,
         session.openRequest.columnLimit,
         recoveryFollowupOptions(options),
@@ -248,10 +175,6 @@ export class SessionRuntimeRecovery {
     }
 
     const latestGridPresentation = gridState(session.viewState);
-    const restoredPySparkViewportWasBound =
-      candidate.metadata.backend === "pyspark" &&
-      persisted.view !== undefined &&
-      !isDeepStrictEqual(candidate.viewState.viewport, persisted.view.viewport);
     session.delegate = candidate.delegate;
     session.runtimeId = candidate.runtimeId;
     session.runtimeRevision = candidate.runtimeRevision;
@@ -266,7 +189,6 @@ export class SessionRuntimeRecovery {
     session.viewState = reconcileViewingState(
       {
         ...latestGridPresentation,
-        ...(restoredPySparkViewportWasBound ? { viewport: candidate.viewState.viewport } : {}),
         filterModel: candidate.metadata.filterModel
       },
       candidate.metadata

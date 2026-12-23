@@ -46,7 +46,6 @@ const PRIVATE_ROOT_IDENTITY_ORIGIN_PHASES = new Set([
   "python-environment",
   "jupyter-deny",
   "jupyter-allow",
-  "jupyter-pyspark",
   "jupyter-r",
   "jupyter-remote-setup",
   "jupyter-remote",

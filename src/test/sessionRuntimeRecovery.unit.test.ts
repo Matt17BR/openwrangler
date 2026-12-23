@@ -450,7 +450,7 @@ describe("SessionRuntimeRecovery", () => {
 
   it("closes a recovery candidate whose required live schema changed", async () => {
     const requests: OpenWranglerRequest[] = [];
-    const candidate = openedResponse("runtime-new", "pyspark");
+    const candidate = openedResponse("runtime-new", "polars");
     candidate.metadata = {
       ...candidate.metadata,
       schema: [{ id: "c:changed", name: "changed", position: 0, rawType: "string", type: "string", nullable: true }]
@@ -462,7 +462,7 @@ describe("SessionRuntimeRecovery", () => {
       if (request.kind === "closeSession") return { kind: "sessionClosed", sessionId: request.sessionId };
       throw new Error(`Unexpected request: ${request.kind}`);
     });
-    const session = runtimeSession(delegate, "pyspark");
+    const session = runtimeSession(delegate, "polars");
     const cleanup = new SessionRuntimeCleanup(() => true);
     const recovery = new SessionRuntimeRecovery(cleanup, new SessionRuntimeStateRestorer());
     const recoveryHooks = hooks();
@@ -657,68 +657,6 @@ describe("SessionRuntimeRecovery", () => {
       expect(recoveryHooks.publishActive).not.toHaveBeenCalled();
     }
   );
-
-  it("publishes one manual reconnect after the exact replacement page is restored", async () => {
-    const session = runtimeSession(
-      bridge(async () => openedResponse()),
-      "pyspark"
-    );
-    session.liveReconnectRequired = true;
-    const restored = openedResponse("runtime-new", "pyspark");
-    const restoredPage: PageResponse = {
-      kind: "page",
-      revision: 0,
-      viewRequestId: "reconnect",
-      metadata: restored.metadata,
-      page: restored.page
-    };
-    const recoveryHooks = hooks();
-    recoveryHooks.replayAfterRuntimeLoss.mockImplementation(async (_id, options, schema, publishPage) => {
-      expect(options).toMatchObject({ priority: "interactive", requiredKernelSessionId: "runtime-old" });
-      expect(schema).toEqual(session.metadata.schema);
-      session.runtimeId = "runtime-new";
-      session.metadata = restored.metadata;
-      publishPage(restoredPage);
-      return true;
-    });
-    const recovery = new SessionRuntimeRecovery(
-      new SessionRuntimeCleanup(() => true),
-      new SessionRuntimeStateRestorer()
-    );
-
-    await expect(recovery.reconnect(session, 0, undefined, recoveryHooks)).resolves.toMatchObject({
-      kind: "sessionOpened",
-      metadata: { sessionId: "public-session", backend: "pyspark" },
-      page: restored.page
-    });
-
-    expect(session.liveReconnectRequired).toBe(false);
-    expect(session.reconnecting).toBe(false);
-    expect(session.scheduler.cancelBackground).toHaveBeenCalledOnce();
-    expect(session.scheduler.waitForIdle).toHaveBeenCalledOnce();
-  });
-
-  it("rejects stale or unnecessary reconnects before replay", async () => {
-    const session = runtimeSession(
-      bridge(async () => openedResponse()),
-      "pyspark"
-    );
-    const recoveryHooks = hooks();
-    const recovery = new SessionRuntimeRecovery(
-      new SessionRuntimeCleanup(() => true),
-      new SessionRuntimeStateRestorer()
-    );
-
-    await expect(recovery.reconnect(session, 1, undefined, recoveryHooks)).resolves.toMatchObject({
-      kind: "error",
-      code: "pyspark_connect_state_lost"
-    });
-    await expect(recovery.reconnect(session, 0, undefined, recoveryHooks)).resolves.toMatchObject({
-      kind: "error",
-      code: "pyspark_connect_reconnect_not_required"
-    });
-    expect(recoveryHooks.replayAfterRuntimeLoss).not.toHaveBeenCalled();
-  });
 });
 
 function runtimeSession(
@@ -744,9 +682,7 @@ function runtimeSession(
     code: "",
     viewState: initialViewingState(opened.metadata),
     closing: false,
-    reconfiguring: false,
-    reconnecting: false,
-    liveReconnectRequired: false
+    reconfiguring: false
   };
 }
 

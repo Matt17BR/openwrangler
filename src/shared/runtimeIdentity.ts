@@ -4,7 +4,7 @@ import { hasExactKeys } from "./runtimeGuards";
 type RDataframeFlavor = NonNullable<SessionMetadata["rDataframeFlavor"]>;
 
 export type RuntimeLanguage = "python" | "r";
-export type DataframeFlavor = "pandas" | "polars" | "duckdb" | "pyspark" | RDataframeFlavor;
+export type DataframeFlavor = "pandas" | "polars" | "duckdb" | RDataframeFlavor;
 export type CodeDialect = "python.pandas" | "python.polars" | "python.duckdb" | `r.${RLibrary}`;
 
 export interface RuntimeIdentity {
@@ -28,11 +28,6 @@ const PYTHON_RUNTIME_IDENTITIES = Object.freeze({
     runtimeLanguage: "python",
     dataframeFlavor: "pandas",
     codeDialect: "python.pandas"
-  }),
-  pyspark: Object.freeze({
-    runtimeLanguage: "python",
-    dataframeFlavor: "pyspark",
-    codeDialect: null
   })
 } satisfies Readonly<Record<Exclude<DataBackend, "r">, RuntimeIdentity>>);
 
@@ -96,7 +91,7 @@ export function codeDialectLanguageLabel(codeDialect: CodeDialect | null): "Pyth
 }
 
 function isPythonDataframeFlavor(value: unknown): value is Exclude<DataBackend, "r"> {
-  return value === "polars" || value === "duckdb" || value === "pandas" || value === "pyspark";
+  return value === "polars" || value === "duckdb" || value === "pandas";
 }
 
 function isRDataframeFlavor(value: unknown): value is RDataframeFlavor {

@@ -302,7 +302,7 @@ describe("filter model", () => {
 
 describe("session presentation", () => {
   it("uses public engine names in editor UI", () => {
-    expect(dataBackendLabel("pyspark")).toBe("PySpark");
+    expect(dataBackendLabel("polars")).toBe("Polars");
     expect(dataBackendLabel("r")).toBe("R");
   });
 

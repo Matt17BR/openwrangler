@@ -225,23 +225,15 @@ export function TerminalOpenErrorView({
 
 export function ForegroundErrorBanner({
   message,
-  code,
   installDependencyAction,
   runtimeDependencyInstallPending,
-  canReconnectLiveSession,
-  liveSessionReconnectPending,
   canRetryFailedPage,
-  onReconnectLiveSession,
   onRetryFailedPage
 }: {
   message: string;
-  code: string | undefined;
   installDependencyAction: ReactNode;
   runtimeDependencyInstallPending: boolean;
-  canReconnectLiveSession: boolean;
-  liveSessionReconnectPending: boolean;
   canRetryFailedPage: boolean;
-  onReconnectLiveSession: () => void;
   onRetryFailedPage: () => void;
 }) {
   return (
@@ -253,18 +245,7 @@ export function ForegroundErrorBanner({
           Package setup in progress. Confirm installation in the editor if prompted.
         </span>
       )}
-      {canReconnectLiveSession && (
-        <button
-          type="button"
-          className="secondaryButton"
-          disabled={liveSessionReconnectPending}
-          aria-busy={liveSessionReconnectPending || undefined}
-          onClick={onReconnectLiveSession}
-        >
-          {liveSessionReconnectPending ? "Reconnecting…" : "Reconnect"}
-        </button>
-      )}
-      {canRetryFailedPage && code !== "pyspark_connect_state_lost" && (
+      {canRetryFailedPage && (
         <button type="button" className="secondaryButton" onClick={onRetryFailedPage}>
           Retry page
         </button>
@@ -290,12 +271,7 @@ export function SessionEmptyState({
       {inspectionMode ? (
         "Loading selected-step inspection…"
       ) : sessionOpenProgress ? (
-        <>
-          <strong>{sessionOpenProgressHeading(sessionOpenProgress)}</strong>
-          {sessionOpenProgress === "preparingSparkView" && (
-            <p>Loading the first page without counting every row… The exact total appears after the last page.</p>
-          )}
-        </>
+        <strong>{sessionOpenProgressHeading(sessionOpenProgress)}</strong>
       ) : (
         "Opening session…"
       )}

@@ -29,7 +29,12 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 - Packaged extension size dropped to about 1.5 MB by compressing the VSIX, bundling `js-yaml`, pruning auto-derived activation events, and removing duplicate protocol validation from the webview bundle.
 - R CSV and TSV imports use native `utils::read.table` readers instead of a custom regex parser, preserving encoding, quoting, and multiline field handling. R test, release, and contract environments now install packages from a dated Posit Package Manager snapshot instead of custom Node lockfiles.
 - Windows R file sessions and packaged acceptance launch `Rscript` directly, closing stdin for clean shutdown and using `taskkill /T /F` as a fallback for descendants instead of loading a PowerShell/C# process supervisor.
+- Local R files (CSV, TSV, Parquet, JSONL/NDJSON, Excel) and `.R`, `.Rmd`, and `.qmd` document runs graduated from Preview to Stable on Linux, macOS, and Windows. R terminal dataframe sessions remain Preview.
 - Browser acceptance and accessibility checks now run through one standalone Playwright harness that generates its own fixtures. The screenshot-coupled acceptance scripts and the unused installed-performance harness were removed.
+
+### Removed
+
+- Removed PySpark support. DuckDB and Polars cover local large-data, Delta Lake, Iceberg, and SQL workflows without a JVM. PySpark engine code, discovery and capability branches, version policy, reconnect UI, provisioning, Java 17 setup, tests, benchmarks, fixtures, and workflow jobs were removed.
 
 ### Fixed
 

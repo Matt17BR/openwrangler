@@ -120,7 +120,7 @@ describe("SessionRuntimeRequestExecutor", () => {
     }
   );
 
-  it("rejects stale queued and reconnect-blocked work before runtime dispatch", async () => {
+  it("rejects stale queued work before runtime dispatch", async () => {
     const request = statsRequest(0);
     const executor = runtimeExecutor();
     const delegate = bridge(vi.fn());
@@ -129,12 +129,6 @@ describe("SessionRuntimeRequestExecutor", () => {
     await expect(executor.execute(stale, request, undefined, hooks())).resolves.toMatchObject({
       kind: "error",
       code: "stale_request"
-    });
-
-    const reconnect = runtimeSession(delegate, { liveReconnectRequired: true });
-    await expect(executor.execute(reconnect, request, undefined, hooks())).resolves.toMatchObject({
-      kind: "error",
-      code: "pyspark_connect_state_lost"
     });
     expect(delegate.request).not.toHaveBeenCalled();
   });
@@ -204,90 +198,84 @@ describe("SessionRuntimeRequestExecutor", () => {
     expect(session.runtimeId).toBe("runtime-session");
   });
 
-  it.each(
-    (["previewStep", "getPage", "clipboard"] as const).flatMap((kind) =>
-      (["settlement", "recovery", "unknown-session"] as const).map((phase) => ({ kind, phase }))
-    )
-  )("captures the confirmed view only at actual $kind dispatch after $phase", async ({ kind, phase }) => {
-    const acceptedFilter: FilterModel = {
-      filters: [],
-      sort: [{ column: "value", direction: "desc", nulls: "last" }]
-    };
-    const delegate = bridge(
-      requestMock(async (request) => ({
-        kind: "error",
-        code: "unknown_session",
-        message: "Unknown session.",
-        recoverable: true,
-        sessionId: runtimeSessionId(request),
-        ...("viewRequestId" in request ? { viewRequestId: request.viewRequestId } : {})
-      }))
-    );
-    const session = runtimeSession(delegate, {
-      metadata: metadata({ backend: kind === "previewStep" ? "polars" : "pyspark" }),
-      viewChangeEpoch: 1,
-      recoveryRequired: phase === "recovery"
-    });
-    const updateView = (): void => {
-      session.metadata = { ...session.metadata, filterModel: acceptedFilter };
-      session.viewChangeEpoch = 7;
-    };
-    const requestHooks = hooks({
-      waitForRuntimeSettlement: vi.fn(async () => {
-        if (phase === "settlement") updateView();
-      }),
-      replay: vi.fn(async () => {
-        updateView();
-        return true;
-      }),
-      replayAfterRuntimeLoss: vi.fn(async () => {
-        if (phase !== "unknown-session") return false;
-        replaceRuntime(session);
-        updateView();
-        return true;
-      })
-    });
-    const options = {
-      timeoutMs: 17,
-      ...(kind === "clipboard" ? { ephemeralPage: true } : {}),
-      confirmedView: { filterModel: emptyFilter, viewChangeEpoch: 99 }
-    };
-    const request = kind === "previewStep" ? previewRequest() : pageRequest("confirmed-page", 0);
-    await runtimeExecutor().execute(session, request, options, requestHooks);
-    const calls = vi.mocked(delegate.request).mock.calls;
-    expect(calls).toHaveLength(phase === "unknown-session" ? 2 : 1);
-    expect(calls.at(-1)?.[1]).toMatchObject({
-      timeoutMs: 17,
-      confirmedView: { filterModel: acceptedFilter, viewChangeEpoch: 7 }
-    });
-    if (phase === "unknown-session")
-      expect(calls[0]?.[1]?.confirmedView).toEqual({ filterModel: emptyFilter, viewChangeEpoch: 1 });
-    if (kind !== "previewStep") expect(calls.at(-1)?.[0]).toMatchObject({ filterModel: emptyFilter });
-    expect(options.confirmedView.viewChangeEpoch).toBe(99);
-  });
-
-  it.each(["polars", "r", "pyspark-profile"] as const)(
-    "leaves confirmed-view options absent on unrelated %s reads",
-    async (kind) => {
+  it.each(["settlement", "recovery", "unknown-session"] as const)(
+    "captures the confirmed view only at actual previewStep dispatch after %s",
+    async (phase) => {
+      const acceptedFilter: FilterModel = {
+        filters: [],
+        sort: [{ column: "value", direction: "desc", nulls: "last" }]
+      };
       const delegate = bridge(
         requestMock(async (request) => ({
           kind: "error",
-          code: "runtime_error",
-          message: "Read refused.",
+          code: "unknown_session",
+          message: "Unknown session.",
           recoverable: true,
-          sessionId: runtimeSessionId(request)
+          sessionId: runtimeSessionId(request),
+          ...("viewRequestId" in request ? { viewRequestId: request.viewRequestId } : {})
         }))
       );
       const session = runtimeSession(delegate, {
-        metadata: metadata({ backend: kind === "pyspark-profile" ? "pyspark" : kind })
+        metadata: metadata({ backend: "polars" }),
+        viewChangeEpoch: 1,
+        recoveryRequired: phase === "recovery"
       });
-      const options = { timeoutMs: 17 };
-      const request = kind === "pyspark-profile" ? statsRequest(0) : pageRequest("ordinary-page", 0);
-      await runtimeExecutor().execute(session, request, options, hooks());
-      expect(delegate.request).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(delegate.request).mock.calls[0]?.[1]).toEqual(options);
+      const updateView = (): void => {
+        session.metadata = { ...session.metadata, filterModel: acceptedFilter };
+        session.viewChangeEpoch = 7;
+      };
+      const requestHooks = hooks({
+        waitForRuntimeSettlement: vi.fn(async () => {
+          if (phase === "settlement") updateView();
+        }),
+        replay: vi.fn(async () => {
+          updateView();
+          return true;
+        }),
+        replayAfterRuntimeLoss: vi.fn(async () => {
+          if (phase !== "unknown-session") return false;
+          replaceRuntime(session);
+          updateView();
+          return true;
+        })
+      });
+      const options = {
+        timeoutMs: 17,
+        confirmedView: { filterModel: emptyFilter, viewChangeEpoch: 99 }
+      };
+      const request = previewRequest();
+      await runtimeExecutor().execute(session, request, options, requestHooks);
+      const calls = vi.mocked(delegate.request).mock.calls;
+      expect(calls).toHaveLength(phase === "unknown-session" ? 2 : 1);
+      expect(calls.at(-1)?.[1]).toMatchObject({
+        timeoutMs: 17,
+        confirmedView: { filterModel: acceptedFilter, viewChangeEpoch: 7 }
+      });
+      if (phase === "unknown-session")
+        expect(calls[0]?.[1]?.confirmedView).toEqual({ filterModel: emptyFilter, viewChangeEpoch: 1 });
+      expect(options.confirmedView.viewChangeEpoch).toBe(99);
     }
   );
+
+  it.each(["polars", "r"] as const)("leaves confirmed-view options absent on unrelated %s reads", async (kind) => {
+    const delegate = bridge(
+      requestMock(async (request) => ({
+        kind: "error",
+        code: "runtime_error",
+        message: "Read refused.",
+        recoverable: true,
+        sessionId: runtimeSessionId(request)
+      }))
+    );
+    const session = runtimeSession(delegate, {
+      metadata: metadata({ backend: kind })
+    });
+    const options = { timeoutMs: 17 };
+    const request = pageRequest("ordinary-page", 0);
+    await runtimeExecutor().execute(session, request, options, hooks());
+    expect(delegate.request).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(delegate.request).mock.calls[0]?.[1]).toEqual(options);
+  });
 
   it.each([false, true])(
     "commits the same Preview base sent to the runtime after view recovery: %s",
@@ -849,7 +837,6 @@ describe("SessionRuntimeRequestExecutor", () => {
           code: "stale_response",
           message: "Ignored a cancelled or superseded read before runtime dispatch or recovery."
         });
-        expect(JSON.stringify(response)).not.toContain("PySpark");
       } else {
         expect(response).toMatchObject({ kind: "error", code: "r_kernel_changed" });
       }
@@ -1282,7 +1269,7 @@ describe("SessionRuntimeRequestExecutor", () => {
     });
   });
 
-  it("latches invalid mutation responses and Spark Connect loss", async () => {
+  it("latches invalid mutation responses", async () => {
     const mutation = previewRequest();
     const mutationSession = runtimeSession(
       bridge(
@@ -1301,29 +1288,6 @@ describe("SessionRuntimeRequestExecutor", () => {
       code: "invalid_runtime_response"
     });
     expect(mutationSession.recoveryRequired).toBe(true);
-
-    const request = pageRequest("spark-page", 0);
-    const scheduler = schedulerStub();
-    const sparkSession = runtimeSession(
-      bridge(
-        requestMock(async (runtimeRequest) => ({
-          kind: "error",
-          code: "pyspark_connect_state_lost",
-          message: "Spark server restarted.",
-          recoverable: true,
-          sessionId: runtimeSessionId(runtimeRequest),
-          viewRequestId: "spark-page"
-        }))
-      ),
-      { scheduler, latestRequestedPageRequestId: "spark-page" }
-    );
-    await expect(runtimeExecutor().execute(sparkSession, request, undefined, hooks())).resolves.toMatchObject({
-      kind: "error",
-      code: "pyspark_connect_state_lost",
-      sessionId: "public-session"
-    });
-    expect(sparkSession.liveReconnectRequired).toBe(true);
-    expect(scheduler.cancelBackground).toHaveBeenCalledOnce();
   });
 
   it("routes terminal close through the coordinator-owned cleanup hook", async () => {
@@ -1369,7 +1333,6 @@ function runtimeSession(
     },
     scheduler: schedulerStub(),
     closing: false,
-    liveReconnectRequired: false,
     recoveryRequired: false,
     ...overrides
   };

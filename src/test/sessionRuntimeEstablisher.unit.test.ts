@@ -40,7 +40,6 @@ describe("SessionRuntimeEstablisher", () => {
         openRequest: { backend: "polars", mode: "editing", source: openRequest.source },
         closing: false,
         reconfiguring: false,
-        reconnecting: false,
         recoveryRequired: false
       }
     });

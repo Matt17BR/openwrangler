@@ -529,13 +529,13 @@ describe("protocol-v5 response validation", () => {
     ).toBe(false);
   });
 
-  it("accepts unknown totals only for full progressive PySpark pages", () => {
+  it("rejects unknown dataset totals and progressive pages", () => {
     const { latestStepInputSchema: _latestStepInputSchema, stats: _stats, ...metadataWithoutEditingState } = metadata;
-    const sparkMetadata: SessionMetadata = {
+    const unknownMetadata: SessionMetadata = {
       ...metadataWithoutEditingState,
-      backend: "pyspark",
+      backend: "polars",
       mode: "viewing",
-      source: { kind: "notebookVariable", label: "spark_df", variableName: "spark_df" },
+      source: { kind: "notebookVariable", label: "unknown_df", variableName: "unknown_df" },
       capabilities: {
         editable: false,
         lazy: false,
@@ -550,24 +550,9 @@ describe("protocol-v5 response validation", () => {
       steps: []
     };
     const progressivePage: LiveGridPage = { ...page, limit: 1, totalRows: null, hasMore: true };
-    const opened = { kind: "sessionOpened", metadata: sparkMetadata, page: progressivePage, summaries: [] };
+    const opened = { kind: "sessionOpened", metadata: unknownMetadata, page: progressivePage, summaries: [] };
 
-    expect(isOpenWranglerResponse(opened)).toBe(true);
-    expect(validateTransportSchema({ protocolVersion: 5, requestId: "spark-open", response: opened })).toBe(true);
-    expect(isOpenWranglerResponse({ ...opened, metadata: { ...sparkMetadata, backend: "polars" } })).toBe(false);
-    expect(isOpenWranglerResponse({ ...opened, page: { ...progressivePage, hasMore: false } })).toBe(false);
-    expect(isOpenWranglerResponse({ ...opened, page: { ...progressivePage, rows: [] } })).toBe(false);
-    expect(
-      isOpenWranglerResponse({
-        ...opened,
-        metadata: {
-          ...sparkMetadata,
-          shape: { rows: 1, columns: 1 },
-          filteredShape: { rows: 1, columns: 1 }
-        },
-        page
-      })
-    ).toBe(true);
+    expect(isOpenWranglerResponse(opened)).toBe(false);
   });
 
   it("requires projected columns to follow schema order with exact row widths", () => {

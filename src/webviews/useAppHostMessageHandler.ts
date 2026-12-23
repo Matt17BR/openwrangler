@@ -122,7 +122,7 @@ export interface AppHostMessageHandlerDependencies {
   restoreConfirmedViewState: (previous: ConfirmedViewState) => void;
   restoreGridFocusForPage: RefObject<string | undefined>;
   restoreHostGridViewState: (next: GridViewState) => void;
-  restoreViewAfterPageFailure: (pendingPage: PendingPageRequest, restoreConfirmedViewport?: boolean) => void;
+  restoreViewAfterPageFailure: (pendingPage: PendingPageRequest) => void;
   sendPlanAction: (
     action: "applyDraft" | "discardDraft" | "undoStep" | "redoStep",
     returnTarget?: HTMLButtonElement
@@ -135,7 +135,6 @@ export interface AppHostMessageHandlerDependencies {
   setImportActivity: Dispatch<SetStateAction<{ activity: string; pendingEngine: string | undefined } | undefined>>;
   setImportOptionsRequestPending: (pending: boolean) => boolean;
   setKeepingCopiedPlan: Dispatch<SetStateAction<boolean>>;
-  setLiveSessionReconnectPending: Dispatch<SetStateAction<boolean>>;
   setLoading: Dispatch<SetStateAction<boolean>>;
   setMutationPending: Dispatch<SetStateAction<boolean>>;
   setPageRequestLifecycle: Dispatch<SetStateAction<FilterBarRequestLifecycle & { pendingViewContextId?: string }>>;
@@ -225,7 +224,6 @@ export function useAppHostMessageHandler({
   setImportActivity,
   setImportOptionsRequestPending,
   setKeepingCopiedPlan,
-  setLiveSessionReconnectPending,
   setLoading,
   setMutationPending,
   setPageRequestLifecycle,
@@ -679,7 +677,7 @@ export function useAppHostMessageHandler({
               if (pendingPage.reason === "projection") setProjectionLoading(false);
               else setLoading(isImportOptionsPending());
             }
-            restoreViewAfterPageFailure(pendingPage, response.code === "pyspark_connect_state_lost");
+            restoreViewAfterPageFailure(pendingPage);
             if (recovery && !pendingPage.changesView) restartProfilingForConfirmedView();
             storeFailedPageRequest(pendingPage);
             setForegroundError({ message: response.message, code: response.code });
@@ -718,7 +716,6 @@ export function useAppHostMessageHandler({
           setProjectionLoading(false);
           setRuntimeDependencyInstallPending(false);
         }
-        if (response.code === "pyspark_connect_state_lost") setLiveSessionReconnectPending(false);
         setForegroundError({
           message: response.message,
           code: response.code,
@@ -808,7 +805,6 @@ export function useAppHostMessageHandler({
         setLoading(false);
         setProjectionLoading(false);
         setRuntimeDependencyInstallPending(false);
-        setLiveSessionReconnectPending(false);
         setForegroundError(undefined);
         storeFailedPageRequest(undefined);
         installSessionSnapshot(response, response.offeredViewContextId, true);
@@ -1105,7 +1101,6 @@ export function useAppHostMessageHandler({
     setForegroundError,
     setImportActivity,
     setKeepingCopiedPlan,
-    setLiveSessionReconnectPending,
     setLoading,
     setMutationPending,
     setPageRequestLifecycle,

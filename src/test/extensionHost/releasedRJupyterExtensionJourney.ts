@@ -5,7 +5,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { Jupyter, JupyterServerCollection } from "@vscode/jupyter-extension";
 import type { Page } from "playwright-core";
-import { supportsRFileExecution, supportsRscriptExecution } from "../../extension/r/rscriptPath";
+import { supportsRscriptExecution } from "../../extension/r/rscriptPath";
 import { cleanupAcceptanceTemporaryDirectory } from "./acceptanceTemporaryDirectory";
 import {
   RELEASED_JUPYTER_R_KERNEL_RESULT,
@@ -342,14 +342,30 @@ export function createReleasedRJupyterExtensionJourney({
       }
 
       if (phase === "jupyter-r" && platform === "win32" && coverage.focusedEditing === "none") {
-        assert.equal(supportsRFileExecution(platform), true, "The Windows R gate requires the owned file transport.");
+        assert.equal(
+          supportsRscriptExecution(platform),
+          true,
+          "The Windows R gate requires the direct-document and owned file transport."
+        );
+        recordReleasedRAcceptanceSection(phase, coverage, "document", "start");
         recordReleasedRAcceptanceSection(phase, coverage, "file", "start");
-        await exerciseReleasedRDocumentJourney(testing, workbench, path.join(directory, "R files café"), "file", {
-          document: notebook,
-          processId: Number(setup.pid)
-        });
-        assert.equal(testing.diagnostics().sessionCount, 0, "The R file journey must release its private process.");
+        await exerciseReleasedRDocumentJourney(
+          testing,
+          workbench,
+          path.join(directory, "R files café"),
+          "document-and-file",
+          {
+            document: notebook,
+            processId: Number(setup.pid)
+          }
+        );
+        assert.equal(
+          testing.diagnostics().sessionCount,
+          0,
+          "The R document and file journey must release its private processes."
+        );
         recordReleasedRAcceptanceSection(phase, coverage, "file", "complete");
+        recordReleasedRAcceptanceSection(phase, coverage, "document", "complete");
       }
 
       await exerciseReleasedRNativeFrameSessions(testing, workbench, notebook, configuration, phase, coverage);

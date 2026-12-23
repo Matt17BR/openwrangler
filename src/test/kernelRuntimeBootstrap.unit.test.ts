@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildKernelRuntimeBundle, readRuntimeFiles } from "../extension/notebooks/kernelRuntimeBundle";
 import { releasedJupyterNotebookFixture } from "./extensionHost/releasedJupyterNotebookFixture";
-import { releasedPySparkNotebookFixture } from "./extensionHost/releasedPySparkNotebookFixture";
 import { resetKernelBridgeTestState } from "./kernelBridge.testFixtures";
 
 const runtimeFiles = {
@@ -66,14 +65,11 @@ describe("released notebook runtime origin receipts", () => {
     ["missing-path", false],
     ["expired-lease", false],
     ["unrelated-child", true]
-  ] as const)("observes %s origin in both fixtures without changing runtime state", (kind, expected) => {
+  ] as const)("observes %s origin in the released fixture without changing runtime state", (kind, expected) => {
     const extensionPath = process.cwd();
     const target = { name: "fixture-kernel", label: "Fixture kernel" };
     const bundle = buildKernelRuntimeBundle(readRuntimeFiles(resolve(extensionPath, "python")));
-    const cells = [
-      releasedJupyterNotebookFixture("fixture-marker", target, extensionPath).cells[3]!.source.join(""),
-      releasedPySparkNotebookFixture(extensionPath, target).cells[0]!.source.join("")
-    ];
+    const cells = [releasedJupyterNotebookFixture("fixture-marker", target, extensionPath).cells[3]!.source.join("")];
     runBootstrapPython(
       `
 import contextlib, importlib.util, io, json
@@ -135,7 +131,7 @@ for cell in ${JSON.stringify(cells)}:
     if manager is not None:
         assert agent.__dict__["_manager"] is manager and manager.sessions == sessions
     receipts.append(receipt["bootstrap"])
-assert receipts == [${expected ? "True" : "False"}] * 2, (kind, receipts)
+assert receipts == [${expected ? "True" : "False"}], (kind, receipts)
 `,
       true
     );

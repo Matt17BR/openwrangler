@@ -91,7 +91,6 @@ describe("Marketplace metadata", () => {
         "data preview",
         "data wrangling",
         "python",
-        "pyspark",
         "polars",
         "pandas",
         "duckdb",
@@ -298,7 +297,7 @@ describe("file launch contributions", () => {
 
   it("offers one stable R action and keeps the explicit document command", () => {
     const rSourcePredicate =
-      "isWorkspaceTrusted && (resourceScheme == vscode-remote || isLinux || isMac) && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/";
+      "isWorkspaceTrusted && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/";
     const rTitlePredicate =
       "isWorkspaceTrusted && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/";
 
@@ -332,6 +331,7 @@ describe("file launch contributions", () => {
       when: rTitlePredicate,
       group: "navigation@1"
     });
+    expect(rSourcePredicate).not.toMatch(/isLinux|isMac|editorLangId|resourceLangId/u);
     expect(rTitlePredicate).not.toMatch(/isLinux|isMac|editorLangId|resourceLangId/u);
     expect(manifest.contributes?.menus?.["editor/title"]).not.toEqual(
       expect.arrayContaining([
@@ -745,20 +745,13 @@ describe("notebook launch contributions", () => {
     });
   });
 
-  it("registers DuckDB and PySpark native values with the Jupyter Variables view", () => {
+  it("registers DuckDB native values with the Jupyter Variables view", () => {
     const viewer = manifest.contributes?.jupyterVariableViewers?.find(
       (candidate) => candidate.command === "openWrangler.launchDataViewer"
     );
 
     expect(viewer?.dataTypes).toEqual(
-      expect.arrayContaining([
-        "DuckDBPyRelation",
-        "_duckdb.DuckDBPyRelation",
-        "duckdb.duckdb.DuckDBPyRelation",
-        "pyspark.sql.dataframe.DataFrame",
-        "pyspark.sql.classic.dataframe.DataFrame",
-        "pyspark.sql.connect.dataframe.DataFrame"
-      ])
+      expect.arrayContaining(["DuckDBPyRelation", "_duckdb.DuckDBPyRelation", "duckdb.duckdb.DuckDBPyRelation"])
     );
   });
 });

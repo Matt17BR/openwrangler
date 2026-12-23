@@ -98,7 +98,7 @@ export const registerNotebookCommands = (context: vscode.ExtensionContext, coord
       try {
         if (discovered.variables.length === 0) {
           vscode.window.showInformationMessage(
-            "Open Wrangler did not find a Pandas, Polars, PySpark, DuckDB, or R dataframe variable in the active kernel."
+            "Open Wrangler did not find a Pandas, Polars, DuckDB, or R dataframe variable in the active kernel."
           );
           return;
         }
@@ -219,14 +219,10 @@ function notebookVariableQuickPickItem(variable: NotebookPickerVariable): Notebo
     };
   }
   const presentation = notebookVariablePresentation(variable.type);
-  const detail =
-    variable.backend === "pyspark"
-      ? "Viewing only · First page loads without counting rows · PySpark 4.2.x required"
-      : `${variable.type} · Live notebook session`;
   return {
     label: variable.name,
     description: `${presentation.family} · ${presentation.kind}`,
-    detail,
+    detail: `${variable.type} · Live notebook session`,
     variable
   };
 }
@@ -480,11 +476,6 @@ function rDataframeFlavorLabel(flavor: RNotebookVariableDescriptor["dataframeFla
   }
 }
 
-const PYSPARK_DATAFRAME_TYPES = new Set([
-  "pyspark.sql.dataframe.DataFrame",
-  "pyspark.sql.classic.dataframe.DataFrame",
-  "pyspark.sql.connect.dataframe.DataFrame"
-]);
 const DUCKDB_RELATION_TYPES = new Set([
   "DuckDBPyRelation",
   "_duckdb.DuckDBPyRelation",
@@ -496,7 +487,6 @@ function backendFromArgs(args: unknown[]): DataBackend | undefined {
     if (typeof arg !== "object" || arg === null) continue;
     const candidate = arg as NotebookVariableArgument;
     for (const typeName of [candidate.type, candidate.variable?.type]) {
-      if (typeof typeName === "string" && PYSPARK_DATAFRAME_TYPES.has(typeName)) return "pyspark";
       if (typeof typeName === "string" && DUCKDB_RELATION_TYPES.has(typeName)) return "duckdb";
     }
   }

@@ -893,7 +893,7 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
     }
   });
 
-  it("replays attempt-scoped PySpark open progress to a late renderer and clears it at the terminal response", async () => {
+  it("replays attempt-scoped notebook open progress to a late renderer and clears it at the terminal response", async () => {
     const openResult = deferred<OpenWranglerResponse>();
     const releaseAcquiringPublication = deferred<void>();
     let heldAcquiringPublication = false;
@@ -917,10 +917,10 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
       request
     };
     const harness = createPanelHarness(bridge, {
-      backend: "pyspark",
-      backendPreference: "pyspark",
+      backend: "polars",
+      backendPreference: "polars",
       delegateOpen: true,
-      source: { kind: "notebookVariable", label: "spark_df", variableName: "spark_df" },
+      source: { kind: "notebookVariable", label: "notebook_df", variableName: "notebook_df" },
       postMessage: async (message) => {
         if (!heldAcquiringPublication && isSessionOpenProgressMessage(message) && message.stage === "acquiringKernel") {
           heldAcquiringPublication = true;
@@ -940,7 +940,7 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
       expect(harness.posted).toContainEqual({ kind: "sessionOpenProgress", stage: "acquiringKernel" })
     );
     reportProgress?.("bootstrappingRuntime");
-    reportProgress?.("preparingSparkView");
+    reportProgress?.("openingNotebookVariable");
     expect(harness.posted.filter(isSessionOpenProgressMessage)).toEqual([
       { kind: "sessionOpenProgress", stage: "acquiringKernel" }
     ]);
@@ -949,28 +949,28 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
       expect(harness.posted.filter(isSessionOpenProgressMessage)).toEqual([
         { kind: "sessionOpenProgress", stage: "acquiringKernel" },
         { kind: "sessionOpenProgress", stage: "bootstrappingRuntime" },
-        { kind: "sessionOpenProgress", stage: "preparingSparkView" }
+        { kind: "sessionOpenProgress", stage: "openingNotebookVariable" }
       ])
     );
 
-    const pysparkOpened: SessionOpenedResponse = {
+    const notebookOpened: SessionOpenedResponse = {
       ...openedResponse,
       metadata: {
         ...openedResponse.metadata,
-        backend: "pyspark",
+        backend: "polars",
         mode: "viewing",
-        source: { kind: "notebookVariable", label: "spark_df", variableName: "spark_df" },
+        source: { kind: "notebookVariable", label: "notebook_df", variableName: "notebook_df" },
         capabilities: { ...openedResponse.metadata.capabilities, editable: false }
       }
     };
-    openResult.resolve(pysparkOpened);
+    openResult.resolve(notebookOpened);
     await opening;
     await rendererReady;
 
     expect(harness.posted.filter(isSessionOpenProgressMessage)).toEqual([
       { kind: "sessionOpenProgress", stage: "acquiringKernel" },
       { kind: "sessionOpenProgress", stage: "bootstrappingRuntime" },
-      { kind: "sessionOpenProgress", stage: "preparingSparkView" },
+      { kind: "sessionOpenProgress", stage: "openingNotebookVariable" },
       { kind: "sessionOpenProgress", stage: null }
     ]);
 
@@ -978,7 +978,7 @@ describe("OpenWranglerPanel synchronization and recovery", () => {
     reportProgress?.("acquiringKernel");
     expect(harness.posted).toHaveLength(publishedCount);
     harness.dispose();
-    reportProgress?.("preparingSparkView");
+    reportProgress?.("openingNotebookVariable");
     expect(harness.posted).toHaveLength(publishedCount);
   });
 

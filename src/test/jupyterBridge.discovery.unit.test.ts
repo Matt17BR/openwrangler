@@ -10,7 +10,6 @@ import {
   jupyterBridgeApi,
   jupyterBridgeMocks,
   notebook,
-  preflightText,
   rDiscoveryOutputs,
   register,
   resetNotebookCommandTest,
@@ -22,12 +21,10 @@ const {
   bindDiscoveredNotebookVariable,
   disposeNotebookVariableDiscovery,
   buildNotebookVariableDiscoveryCode,
-  buildPySparkNotebookPreflightCode,
   discoverVariablesForSelectedKernel,
   isRNotebookVariableDiscovery,
   openDiscoveredRNotebookVariable,
-  openDiscoveredPythonNotebookVariable,
-  parsePySparkNotebookPreflightOutput
+  openDiscoveredPythonNotebookVariable
 } = jupyterBridgeApi();
 
 describe("notebook variable discovery", () => {
@@ -190,23 +187,13 @@ describe("notebook variable discovery", () => {
           { name: "pandas_legacy_series", type: "pandas.core.series.Series", backend: "pandas" },
           { name: "polars_frame", type: "polars.dataframe.frame.DataFrame", backend: "polars" },
           { name: "polars_lazy", type: "polars.lazyframe.frame.LazyFrame", backend: "polars" },
-          { name: "polars_series", type: "polars.series.series.Series", backend: "polars" },
-          {
-            name: "spark_classic",
-            type: "pyspark.sql.classic.dataframe.DataFrame",
-            backend: "pyspark"
-          },
-          {
-            name: "spark_connect",
-            type: "pyspark.sql.connect.dataframe.DataFrame",
-            backend: "pyspark"
-          }
+          { name: "polars_series", type: "polars.series.series.Series", backend: "polars" }
         ]
       })
     );
     notebookMocks.showQuickPick.mockImplementationOnce(async (items) =>
       items.find(
-        (item) => typeof item === "object" && item !== null && (item as { label?: unknown }).label === "spark_connect"
+        (item) => typeof item === "object" && item !== null && (item as { label?: unknown }).label === "polars_frame"
       )
     );
     const { context, coordinator, coordinatedBridge } = register();
@@ -240,31 +227,20 @@ describe("notebook variable discovery", () => {
       expect.objectContaining({ label: "pandas_legacy_series", description: "Pandas · Series" }),
       expect.objectContaining({ label: "polars_frame", description: "Polars · DataFrame" }),
       expect.objectContaining({ label: "polars_lazy", description: "Polars · LazyFrame" }),
-      expect.objectContaining({ label: "polars_series", description: "Polars · Series" }),
-      expect.objectContaining({ label: "spark_classic", description: "PySpark Classic · DataFrame" }),
-      expect.objectContaining({
-        label: "spark_connect",
-        description: "PySpark Connect · DataFrame",
-        detail: "Viewing only · First page loads without counting rows · PySpark 4.2.x required"
-      })
+      expect.objectContaining({ label: "polars_series", description: "Polars · Series" })
     ]);
-    const sparkItems = (items as readonly { description?: string; detail?: string }[]).filter((item) =>
-      item.description?.startsWith("PySpark ")
-    );
-    expect(sparkItems).toHaveLength(2);
-    expect(sparkItems.every((item) => (item.detail?.length ?? Number.POSITIVE_INFINITY) <= 80)).toBe(true);
     expect(coordinator.createBridge.mock.calls[0]?.[1]).toBe(original);
     expect(notebookMocks.createPanel).toHaveBeenCalledWith(
       context,
       coordinatedBridge,
       {
         kind: "notebookVariable",
-        label: "spark_connect",
-        variableName: "spark_connect",
+        label: "polars_frame",
+        variableName: "polars_frame",
         uri: original.uri.toString()
       },
-      "pyspark",
-      "pyspark",
+      "polars",
+      "polars",
       undefined,
       undefined
     );
@@ -924,7 +900,7 @@ describe("notebook variable discovery", () => {
     expect(code).not.toContain(".shape");
     expect(code).not.toContain(".count(");
     expect(code).not.toContain(".collect(");
-    expect(code).not.toMatch(/import (pandas|polars|pyspark|duckdb)/);
+    expect(code).not.toMatch(/import (pandas|polars|duckdb)/);
     expect(code).toContain("if __ow_scanned > 4096:");
     const result = spawnSync(process.env.OPEN_WRANGLER_TEST_PYTHON ?? "python3", ["-I", "-"], {
       encoding: "utf8",
@@ -973,134 +949,5 @@ for seeded in (True, False):
     expect(result.signal).toBeNull();
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-  });
-
-  it("builds an isolated PySpark preflight without evaluating dataframe contents", () => {
-    const marker = "0123456789abcdef0123456789abcdef";
-    const code = buildPySparkNotebookPreflightCode(marker, "spark_frame");
-
-    expect(code).toContain("pyspark");
-    expect(code).not.toMatch(/import pyspark/u);
-    expect(code).not.toContain(".count(");
-    expect(code).not.toContain(".collect(");
-    expect(code).not.toContain("getattr(");
-    expect(code).toContain("__ow_module.__dict__");
-    expect(code).toContain("openwrangler_runtime.notebook");
-    expect(code).toContain("resolve_live_result");
-    expect(parsePySparkNotebookPreflightOutput(preflightText(marker, true, "4.2.0"), marker)).toEqual({
-      isPySpark: true,
-      version: "4.2.0"
-    });
-    expect(parsePySparkNotebookPreflightOutput(preflightText(marker, false, null), marker)).toEqual({
-      isPySpark: false,
-      version: null
-    });
-
-    const pinnedCode = buildPySparkNotebookPreflightCode(marker, "spark_frame", "pyspark");
-    const result = spawnSync(process.env.OPEN_WRANGLER_TEST_PYTHON ?? "python3", ["-I", "-"], {
-      encoding: "utf8",
-      input: `
-import builtins, contextlib, io, json, sys, types
-pyspark = types.ModuleType("pyspark")
-pyspark.__version__ = "4.1.3"
-sys.modules["pyspark"] = pyspark
-class Namespace(dict):
-    def get(self, name, default=None):
-        if name == "spark_frame":
-            raise AssertionError("unsupported pinned preflight accessed selected source")
-        return super().get(name, default)
-notebook = types.ModuleType("openwrangler_runtime.notebook")
-def refuse_handle(*args):
-    raise AssertionError("unsupported pinned preflight resolved a live handle")
-notebook.is_live_result_handle = refuse_handle
-notebook.resolve_live_result = refuse_handle
-sys.modules[notebook.__name__] = notebook
-namespace = Namespace(__builtins__=builtins)
-output = io.StringIO()
-with contextlib.redirect_stdout(output):
-    exec(${JSON.stringify(pinnedCode)}, namespace)
-assert json.loads(output.getvalue().splitlines()[1]) == {"isPySpark": True, "protocolVersion": 1, "version": "4.1.3"}
-assert "get_ipython" not in namespace
-`,
-      maxBuffer: 128 * 1024,
-      timeout: 30_000,
-      windowsHide: true
-    });
-    expect(result.error).toBeUndefined();
-    expect(result.signal).toBeNull();
-    expect(result.stderr).toBe("");
-    expect(result.status).toBe(0);
-  });
-
-  it("recognizes PySpark dataframe subclasses in the preflight", () => {
-    const marker = "0123456789abcdef0123456789abcdef";
-    const code = buildPySparkNotebookPreflightCode(marker, "spark_frame");
-    const result = spawnSync(process.env.OPEN_WRANGLER_TEST_PYTHON ?? "python3", ["-I", "-"], {
-      encoding: "utf8",
-      input: `
-import builtins, contextlib, io, json, sys, types
-pyspark = types.ModuleType("pyspark")
-pyspark.__version__ = "4.2.0"
-sys.modules["pyspark"] = pyspark
-classic = types.ModuleType("pyspark.sql.classic.dataframe")
-class DataFrame:
-    __module__ = "pyspark.sql.classic.dataframe"
-    def __getattribute__(self, name):
-        raise AssertionError("preflight accessed source data")
-classic.DataFrame = DataFrame
-sys.modules[classic.__name__] = classic
-class EventFrame(DataFrame):
-    __module__ = "user_frames"
-LookAlike = type("DataFrame", (), {"__module__": "pyspark.sql.classic.dataframe"})
-for value, expected in ((EventFrame(), {"isPySpark": True, "protocolVersion": 1, "version": "4.2.0"}), (LookAlike(), {"isPySpark": False, "protocolVersion": 1, "version": None})):
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        exec(${JSON.stringify(code)}, {"spark_frame": value, "__builtins__": builtins})
-    assert json.loads(output.getvalue().splitlines()[1]) == expected, output.getvalue()
-`,
-      maxBuffer: 128 * 1024,
-      timeout: 30_000,
-      windowsHide: true
-    });
-    expect(result.error).toBeUndefined();
-    expect(result.signal).toBeNull();
-    expect(result.stderr).toBe("");
-    expect(result.status).toBe(0);
-  });
-
-  it("fails closed on malformed PySpark version-probe envelopes", () => {
-    const marker = "0123456789abcdef0123456789abcdef";
-    const start = `__OPEN_WRANGLER_PYSPARK_VERSION_START_${marker}__`;
-    const end = `__OPEN_WRANGLER_PYSPARK_VERSION_END_${marker}__`;
-
-    expect(() =>
-      parsePySparkNotebookPreflightOutput(
-        `${start}\n${JSON.stringify({ isPySpark: true, protocolVersion: 1, version: "4.2.0", extra: true })}\n${end}`,
-        marker
-      )
-    ).toThrow("could not verify PySpark in the selected notebook kernel");
-    expect(() =>
-      parsePySparkNotebookPreflightOutput(
-        `${start}\n${JSON.stringify({ isPySpark: true, protocolVersion: 1, version: "4.2.0" })}\n${end}\n${end}`,
-        marker
-      )
-    ).toThrow("could not verify PySpark in the selected notebook kernel");
-    expect(() =>
-      parsePySparkNotebookPreflightOutput(
-        `${start}\n${JSON.stringify({ isPySpark: true, protocolVersion: 1, version: "4.2.0-β" })}\n${end}`,
-        marker
-      )
-    ).toThrow("could not verify PySpark in the selected notebook kernel");
-    expect(parsePySparkNotebookPreflightOutput(preflightText(marker, true, `4.2.0+${"a".repeat(58)}`), marker)).toEqual(
-      {
-        isPySpark: true,
-        version: `4.2.0+${"a".repeat(58)}`
-      }
-    );
-    for (const version of [`4.2.0+${"a".repeat(59)}`, "4.2.0\n", "4.2.0\u0000"]) {
-      expect(() => parsePySparkNotebookPreflightOutput(preflightText(marker, true, version), marker)).toThrow(
-        "could not verify PySpark in the selected notebook kernel"
-      );
-    }
   });
 });

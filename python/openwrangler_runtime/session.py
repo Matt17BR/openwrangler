@@ -49,7 +49,6 @@ from .version import __version__
 if TYPE_CHECKING:
     from .engines.duckdb_engine import DuckDBEngine
     from .engines.polars_engine import PolarsEngine
-    from .engines.pyspark_engine import PySparkEngine, PySparkPageCheckpoint
 
 PAGE_CACHE_LIMIT = 8
 PAGE_CACHE_BYTE_LIMIT = 16 * 1024 * 1024
@@ -79,22 +78,6 @@ class RedoUnavailableError(EngineError):
         super().__init__("There is no removed step to redo in this runtime session.")
 
 
-class PySparkConnectUnavailableError(EngineError):
-    """A Spark Connect request exhausted its transport retries."""
-
-    def __init__(self, session_id: str, message: str) -> None:
-        self.session_id = session_id
-        super().__init__(message)
-
-
-class PySparkConnectStateLostError(EngineError):
-    """The Spark Connect server no longer owns the live session or dataframe."""
-
-    def __init__(self, session_id: str, message: str) -> None:
-        self.session_id = session_id
-        super().__init__(message)
-
-
 class SessionCleanupError(EngineError):
     """Terminal cleanup failure for a session already removed from the manager."""
 
@@ -117,16 +100,6 @@ class _AppliedViewRestore:
     before: dict[str, Any]
     after: dict[str, Any]
     view_change_epoch: int
-
-
-@dataclass(frozen=True, slots=True)
-class _SparkConfirmedView:
-    paging: PySparkPageCheckpoint
-    filter_model: dict[str, Any]
-    filtered_shape: SessionDataShape
-    view_change_epoch: int
-    source: SessionSource
-    revision: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,7 +154,6 @@ class Session:
     mode: str
     access: SessionRequestAdmission
     disposed: bool = False
-    spark_confirmed_view: _SparkConfirmedView | None = None
     inspection_boundary: _StepInspectionBoundary | None = None
     find_cache: _FindCache | None = None
 
@@ -209,11 +181,9 @@ class Session:
         if self.disposed:
             return
         self.disposed = True
-        self.spark_confirmed_view = None
         self.inspection_boundary = None
         self.view_generation += 1
         self.clear_page_cache()
-        self.source.release()
         try:
             self.engine.close()
         except Exception as error:
@@ -228,7 +198,6 @@ class Session:
 
     def invalidate_source_view(self) -> None:
         with self.access.invalidation():
-            self.spark_confirmed_view = None
             self.inspection_boundary = None
             self.clear_page_cache()
 
@@ -383,9 +352,6 @@ class SessionManager:
         """Bind a protocol request to the engine that owns its live session."""
 
         if request.get("kind") == "closeSession":
-            # Terminal cleanup does not schedule engine work. In particular,
-            # it must still remove a PySpark session when its Spark context is
-            # stopped or its request properties can no longer be restored.
             yield
             return
         session_id = request.get("sessionId")
@@ -393,39 +359,8 @@ class SessionManager:
             yield
             return
         session = self._session(session_id)
-        # A notebook may stop its old Classic SparkSession before rebinding the
-        # variable. Check that binding before the adapter touches the old Spark
-        # context to establish request ownership.
-        self._assert_live_source_unchanged(session)
-        try:
-            with session.engine.request_scope(request_id):
-                yield
-        except Exception as error:
-            try:
-                failure = session.engine.classify_request_failure(error)
-            except Exception:
-                failure = None
-            label = (
-                session.source.metadata.get("label")
-                or session.source.metadata.get("variableName")
-                or "PySpark dataframe"
-            )
-            if failure == "temporarily_unavailable":
-                raise PySparkConnectUnavailableError(
-                    session.session_id,
-                    f"Spark Connect is temporarily unavailable for {label!r}. "
-                    "The current Open Wrangler view is unchanged. Wait for the existing "
-                    "Spark Connect endpoint to recover, then retry.",
-                ) from error
-            if failure == "state_lost":
-                session.invalidate_source_view()
-                raise PySparkConnectStateLostError(
-                    session.session_id,
-                    f"The Spark Connect session or dataframe for {label!r} no longer exists on the server. "
-                    "The current Open Wrangler view is unchanged. Rerun the cell that defines this "
-                    "variable, then choose Reconnect in Open Wrangler.",
-                ) from error
-            raise
+        with session.engine.request_scope(request_id):
+            yield
 
     def open_session(
         self,
@@ -466,7 +401,6 @@ class SessionManager:
                     raise EngineError(f"The {engine.name} backend does not support {source_kind or 'unknown'} sources.")
                 session_source = SessionSource.capture(session_id, source, engine)
                 frame = self._load_source(session_source.resolved_metadata, engine)
-                session_source.bind_loaded_value(engine, frame)
                 if source.get("kind") != "file":
                     if engine.name == "duckdb":
                         duckdb_connection = resolve_duckdb_connection(session_source.resolved_metadata)
@@ -623,11 +557,6 @@ class SessionManager:
         with session.access.shared():
             with session.engine.page_read_scope(), self._validated_source_read(session):
                 self._assert_revision(session, revision)
-                confirmed = (
-                    self._confirm_spark_page(session, confirmed_view)
-                    if session.backend == "pyspark" and confirmed_view is not None
-                    else None
-                )
                 # This unregistered candidate shares the exact source, engine and
                 # immutable frame/history objects. Only its bounded cache index
                 # and the view fields below can change during a page read.
@@ -638,22 +567,7 @@ class SessionManager:
                     else nullcontext()
                 )
                 with request_context:
-                    if (
-                        confirmed is not None
-                        and self._normalize_filter_model(filter_model) == confirmed.filter_model
-                        and candidate.filtered is not confirmed.paging.frame
-                    ):
-                        candidate.filtered = cast("PySparkEngine", candidate.engine).restore_page_checkpoint(
-                            confirmed.paging
-                        )
-                        candidate.filter_model = deepcopy(confirmed.filter_model)
-                        candidate.filtered_shape = confirmed.filtered_shape.copy()
-                        self._invalidate_page_cache(candidate)
                     self._filtered(candidate, filter_model)
-                    if confirmed is not None:
-                        candidate.view_change_epoch = confirmed.view_change_epoch + int(
-                            candidate.filter_model != confirmed.filter_model
-                        )
                     response = {
                         "kind": "page",
                         "revision": candidate.revision,
@@ -683,10 +597,6 @@ class SessionManager:
             session.find_cache = candidate.find_cache
             session.committed_shape = candidate.committed_shape
             session.source_shape = candidate.source_shape
-            if confirmed_view is None:
-                # Contextless callers keep their authoritative page semantics;
-                # their next explicit host pair must bind the resulting frame.
-                session.spark_confirmed_view = None
             return response
 
     def get_summary(
@@ -1573,40 +1483,6 @@ class SessionManager:
         # earlier draft or Undo receipt. Run inside the edit's rollback owner.
         session.view_change_epoch = confirmed_view["viewChangeEpoch"]
 
-    def _confirm_spark_page(self, session: Session, confirmed_view: Mapping[str, Any]) -> _SparkConfirmedView:
-        model = self._normalize_filter_model(confirmed_view["filterModel"])
-        epoch = confirmed_view["viewChangeEpoch"]
-        checkpoint = session.spark_confirmed_view
-        if checkpoint is not None and (
-            checkpoint.source is not session.source or checkpoint.revision != session.revision
-        ):
-            session.spark_confirmed_view = None
-            raise EngineError("The confirmed PySpark page no longer belongs to this source revision.")
-        if checkpoint is None:
-            # Open and contextless recovery pages already own an exact frame.
-            # Bind its host namespace directly; never reconstruct an old view.
-            if model != session.filter_model:
-                raise EngineError("The confirmed PySpark view does not match the current page. Restore it first.")
-        elif model != checkpoint.filter_model or epoch != checkpoint.view_change_epoch:
-            if model != session.filter_model or epoch != session.view_change_epoch:
-                raise EngineError("The confirmed PySpark view has no retained exact continuation.")
-        elif session.filtered is not checkpoint.paging.frame:
-            return checkpoint
-        # Acceptance precedes the next query, so this checkpoint survives that
-        # query's refusal. Same-frame reads may extend its anchors/known total.
-        checkpoint = _SparkConfirmedView(
-            cast("PySparkEngine", session.engine).capture_page_checkpoint(session.filtered),
-            deepcopy(model),
-            session.filtered_shape.copy(),
-            epoch,
-            session.source,
-            session.revision,
-        )
-        if session.spark_confirmed_view is None:
-            session.view_change_epoch = epoch
-        session.spark_confirmed_view = checkpoint
-        return checkpoint
-
     def _filtered(self, session: Session, filter_model: Mapping[str, Any]) -> Any:
         model = self._normalize_filter_model(filter_model)
         if model != session.filter_model:
@@ -2206,14 +2082,6 @@ class SessionManager:
     def _assert_source_unchanged(session: Session) -> None:
         try:
             session.source.validate(session.engine)
-        except SourceChangedError:
-            session.invalidate_source_view()
-            raise
-
-    @staticmethod
-    def _assert_live_source_unchanged(session: Session) -> None:
-        try:
-            session.source.validate_live(session.engine)
         except SourceChangedError:
             session.invalidate_source_view()
             raise

@@ -362,11 +362,9 @@ def link_live_result(value: Any, shell: Any | None = None) -> dict[str, str | in
     try:
         engine = registry.detect(value)
     except UnsupportedDataFrameError as error:
-        raise EngineError(
-            "This cell result is not a supported Pandas, Polars, DuckDB, or PySpark dataframe."
-        ) from error
+        raise EngineError("This cell result is not a supported Pandas, Polars, or DuckDB dataframe.") from error
     try:
-        if engine.name not in {"pandas", "polars", "duckdb", "pyspark"}:
+        if engine.name not in {"pandas", "polars", "duckdb"}:
             raise EngineError(f"Open Wrangler cannot open {engine.name} notebook results.")
         canonical_name = _unique_user_variable_name(value, active_shell)
         variable_name = _register_live_result(value)

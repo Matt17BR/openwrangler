@@ -125,16 +125,6 @@ export function createGridVirtualWindow({
   };
 }
 
-export function requestedGridPageOffset(
-  desiredOffset: number,
-  currentOffset: number,
-  pageSize: number,
-  contiguousOnly: boolean
-): number {
-  if (!contiguousOnly) return desiredOffset;
-  return Math.max(0, Math.max(currentOffset - pageSize, Math.min(desiredOffset, currentOffset + pageSize)));
-}
-
 export function terminalPageOverlapsViewport(
   pageOffset: number,
   pageRowCount: number,

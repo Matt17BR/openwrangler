@@ -2245,15 +2245,15 @@ describe("OpenWranglerPanel lifecycle and prompts", () => {
     await vi.waitFor(() => expect(setActiveSession).toHaveBeenLastCalledWith("session"));
   });
 
-  it("forces a Variables-view PySpark session into viewing mode with bounded lookahead", async () => {
+  it("opens a Variables-view notebook session in viewing mode with bounded lookahead", async () => {
     vi.spyOn(workspace, "getConfiguration").mockReturnValue({
       get: (key: string, fallback?: unknown): unknown =>
         key === "fetchBlockSize" ? 2_000 : key === "fetchColumnBlockSize" ? 256 : fallback
     } as vscode.WorkspaceConfiguration);
     const source: SessionSource = {
       kind: "notebookVariable",
-      label: "spark_frame",
-      variableName: "spark_frame",
+      label: "notebook_frame",
+      variableName: "notebook_frame",
       uri: "file:///workspace/example.ipynb"
     };
     const request = vi.fn(async (candidate: OpenWranglerRequest): Promise<OpenWranglerResponse> => {
@@ -2262,7 +2262,7 @@ describe("OpenWranglerPanel lifecycle and prompts", () => {
           ...openedResponse,
           metadata: {
             ...metadata,
-            backend: "pyspark",
+            backend: "polars",
             mode: "viewing",
             source,
             capabilities: {
@@ -2281,21 +2281,21 @@ describe("OpenWranglerPanel lifecycle and prompts", () => {
 
     const harness = createPanelHarness(
       { request },
-      { createViaFactory: true, delegateOpen: true, source, backend: "pyspark", backendPreference: "pyspark" }
+      { createViaFactory: true, delegateOpen: true, source, backend: "polars", backendPreference: "polars" }
     );
 
-    expect(harness.html).toContain('data-fetch-block-size="388" data-fetch-column-block-size="256"');
+    expect(harness.html).toContain('data-fetch-block-size="390" data-fetch-column-block-size="256"');
     await vi.waitFor(() => {
       const openRequest = request.mock.calls.find(([candidate]) => candidate.kind === "openSession")?.[0];
       expect(openRequest).toMatchObject({
-        backend: "pyspark",
+        backend: "polars",
         mode: "viewing",
-        pageSize: 388,
+        pageSize: 390,
         columnOffset: 0,
         columnLimit: 256
       });
       if (!openRequest || openRequest.kind !== "openSession") throw new Error("Expected an open-session request.");
-      expect((openRequest.pageSize + 2) * openRequest.columnLimit).toBeLessThanOrEqual(100_000);
+      expect(openRequest.pageSize * openRequest.columnLimit).toBeLessThanOrEqual(100_000);
     });
   });
 
@@ -2714,66 +2714,6 @@ describe("OpenWranglerPanel lifecycle and prompts", () => {
         mode: "editing"
       })
     );
-  });
-
-  it("routes the PySpark Reconnect action through the host-only live-session recovery", async () => {
-    const source: SessionSource = {
-      kind: "notebookVariable",
-      label: "spark_frame",
-      variableName: "spark_frame",
-      uri: "file:///workspace/example.ipynb"
-    };
-    const pysparkOpened: SessionOpenedResponse = {
-      ...openedResponse,
-      metadata: {
-        ...metadata,
-        backend: "pyspark",
-        mode: "viewing",
-        source,
-        capabilities: {
-          editable: false,
-          lazy: false,
-          cancel: false,
-          exportCsv: false,
-          exportParquet: false,
-          notebookInsert: false
-        }
-      }
-    };
-    const request = vi.fn(async (candidate: OpenWranglerRequest): Promise<OpenWranglerResponse> => {
-      if (candidate.kind === "openSession") return pysparkOpened;
-      if (candidate.kind === "closeSession") return { kind: "sessionClosed", sessionId: candidate.sessionId };
-      throw new Error(`Unexpected reconnect panel request ${candidate.kind}`);
-    });
-    const reconnectLiveSession = vi.fn(async (): Promise<OpenWranglerResponse> => pysparkOpened);
-    const getViewState = vi.fn(() => ({
-      selectedColumnId: "c:0",
-      columnWidths: new Map([["c:0", 240]]),
-      viewport: { firstVisibleRow: 0, scrollLeft: 30 }
-    }));
-    const getSessionPresentation = vi.fn(() => ({
-      sessionId: "session",
-      revision: 0,
-      code: ""
-    }));
-    const harness = createPanelHarness(
-      { request, reconnectLiveSession, getViewState, getSessionPresentation },
-      { source, backend: "pyspark", backendPreference: "pyspark", delegateOpen: true }
-    );
-    await harness.open();
-    harness.posted.length = 0;
-
-    await harness.receive({ kind: "reconnectLiveSource" });
-
-    expect(reconnectLiveSession).toHaveBeenCalledWith("session", 0, { priority: "interactive" });
-    expect(harness.posted).toEqual([
-      {
-        ...hostSnapshot(pysparkOpened),
-        presentation: { sessionId: "session", revision: 0 },
-        viewState: { ...getViewState.mock.results[0]?.value, columnWidths: [["c:0", 240]] }
-      }
-    ]);
-    expect(request.mock.calls.filter(([candidate]) => candidate.kind === "openSession")).toHaveLength(1);
   });
 
   it("observes only a fresh exact notebook opening despite old results and unrelated focus", async () => {

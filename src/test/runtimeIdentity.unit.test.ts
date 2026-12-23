@@ -19,8 +19,7 @@ type PythonDataBackend = Exclude<DataBackend, "r">;
 const identities: Readonly<Record<PythonDataBackend, RuntimeIdentity>> = {
   polars: { runtimeLanguage: "python", dataframeFlavor: "polars", codeDialect: "python.polars" },
   duckdb: { runtimeLanguage: "python", dataframeFlavor: "duckdb", codeDialect: "python.duckdb" },
-  pandas: { runtimeLanguage: "python", dataframeFlavor: "pandas", codeDialect: "python.pandas" },
-  pyspark: { runtimeLanguage: "python", dataframeFlavor: "pyspark", codeDialect: null }
+  pandas: { runtimeLanguage: "python", dataframeFlavor: "pandas", codeDialect: "python.pandas" }
 };
 
 describe("host runtime identity", () => {
@@ -94,7 +93,7 @@ describe("host runtime identity", () => {
     {},
     { runtimeLanguage: "python", dataframeFlavor: "polars", codeDialect: "python.polars", extra: true },
     { runtimeLanguage: "python", dataframeFlavor: "polars", codeDialect: "python.pandas" },
-    { runtimeLanguage: "python", dataframeFlavor: "pyspark", codeDialect: "python.polars" },
+    { runtimeLanguage: "python", dataframeFlavor: "unknown", codeDialect: "python.polars" },
     { runtimeLanguage: "python", dataframeFlavor: "pandas", codeDialect: null },
     { runtimeLanguage: "r", dataframeFlavor: "r.tibble", codeDialect: null },
     { runtimeLanguage: "r", dataframeFlavor: "r.data.frame", codeDialect: "python.pandas" },

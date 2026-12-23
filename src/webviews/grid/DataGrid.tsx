@@ -59,7 +59,6 @@ import {
 import {
   createGridVirtualWindow,
   gridColumnWidths,
-  requestedGridPageOffset,
   terminalPageOverlapsViewport,
   type VisibleColumnRange
 } from "./gridVirtualWindow";
@@ -125,7 +124,6 @@ interface ProgrammaticViewportTarget {
 
 interface ScrollInputs {
   busy: boolean;
-  contiguousOnly: boolean;
   currentOffset: number;
   currentRowCount: number;
   onPage(offset: number): void;
@@ -247,7 +245,6 @@ export function DataGrid({
   const restorationRef = useRef({ viewState, metadata, page, pageSize });
   const scrollInputsRef = useRef<ScrollInputs>({
     busy,
-    contiguousOnly: metadata.backend === "pyspark",
     currentOffset: page.offset,
     currentRowCount: page.rows.length,
     onPage,
@@ -372,7 +369,6 @@ export function DataGrid({
   useLayoutEffect(() => {
     scrollInputsRef.current = {
       busy,
-      contiguousOnly: metadata.backend === "pyspark",
       currentOffset: page.offset,
       currentRowCount: page.rows.length,
       onPage,
@@ -380,7 +376,7 @@ export function DataGrid({
       reportViewState,
       totalRows: logicalRowExtent
     };
-  }, [busy, logicalRowExtent, metadata.backend, onPage, page.offset, page.rows.length, pageSize, reportViewState]);
+  }, [busy, logicalRowExtent, onPage, page.offset, page.rows.length, pageSize, reportViewState]);
 
   useLayoutEffect(() => {
     if (previousViewContext.current === logicalViewContext) return;
@@ -720,7 +716,6 @@ export function DataGrid({
     if (!scroller) return;
     const {
       busy: scrollBusy,
-      contiguousOnly,
       currentOffset,
       currentRowCount,
       onPage: requestPage,
@@ -768,8 +763,7 @@ export function DataGrid({
       if (terminalPageOverlapsViewport(currentOffset, currentRowCount, totalRows, row, scroller.clientHeight)) {
         return;
       }
-      const desiredOffset = Math.floor(row / blockSize) * blockSize;
-      const offset = requestedGridPageOffset(desiredOffset, currentOffset, blockSize, contiguousOnly);
+      const offset = Math.floor(row / blockSize) * blockSize;
       if (scrollBusy || offset === requestedOffset.current || offset >= totalRows) return;
       requestedOffset.current = offset;
       preserveGridFocusAfterScroll.current = false;
@@ -1107,8 +1101,7 @@ export function DataGrid({
     if (busy) return;
     interruptColumnReveal();
     const bounded = Math.max(0, Math.min(offset, Math.max(0, logicalRowExtent - 1)));
-    const desiredBlock = Math.floor(bounded / pageSize) * pageSize;
-    const block = requestedGridPageOffset(desiredBlock, page.offset, pageSize, metadata.backend === "pyspark");
+    const block = Math.floor(bounded / pageSize) * pageSize;
     requestedOffset.current = block;
     if (restoreFocus) {
       preserveGridFocusAfterScroll.current = false;

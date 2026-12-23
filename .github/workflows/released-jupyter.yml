@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   vscode:
-    name: ${{ inputs.target == 'linux-python' && 'Local Python notebooks and files in VS Code; Spark, remote and R omitted' || inputs.target == 'linux-r' && 'R investigation in VS Code and Cursor; Python/file-input checks omitted' || 'Released Jupyter in VS Code and Cursor' }}
+    name: ${{ inputs.target == 'linux-python' && 'Local Python notebooks and files in VS Code; remote and R omitted' || inputs.target == 'linux-r' && 'R investigation in VS Code and Cursor; Python/file-input checks omitted' || 'Released Jupyter in VS Code and Cursor' }}
     if: ${{ inputs.target == 'linux-all' || (github.event_name == 'workflow_dispatch' && (inputs.target == 'linux-python' || inputs.target == 'linux-r')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -44,12 +44,6 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.target != 'linux-python' }}
-        with:
-          distribution: temurin
-          java-version: "17"
-          verify-signature: true
       - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
         if: ${{ inputs.target == 'linux-all' || (github.event_name == 'workflow_dispatch' && inputs.target == 'linux-r') }}
         with:

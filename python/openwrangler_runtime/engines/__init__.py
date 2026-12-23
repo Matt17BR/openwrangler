@@ -8,13 +8,11 @@ if TYPE_CHECKING:
     from .duckdb_engine import DuckDBEngine
     from .pandas_engine import PandasEngine
     from .polars_engine import PolarsEngine
-    from .pyspark_engine import PySparkEngine
 
 _IMPLEMENTATION_EXPORTS = {
     "DuckDBEngine": (".duckdb_engine", "DuckDBEngine"),
     "PandasEngine": (".pandas_engine", "PandasEngine"),
     "PolarsEngine": (".polars_engine", "PolarsEngine"),
-    "PySparkEngine": (".pyspark_engine", "PySparkEngine"),
 }
 
 
@@ -41,7 +39,6 @@ __all__ = [
     "EngineRegistry",
     "PandasEngine",
     "PolarsEngine",
-    "PySparkEngine",
     "SessionDataShape",
     "UnsupportedDataFrameError",
     "default_engine_registry",

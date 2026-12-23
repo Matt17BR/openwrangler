@@ -1043,7 +1043,7 @@ describe("native state and presentation commands", () => {
   });
 
   it.each([
-    ["pyspark", false, "Live PySpark dataframes are viewing only in Open Wrangler; cleaning steps are not available."],
+    ["polars", false, "Reopen this dataframe in Editing mode to add cleaning steps."],
     ["polars", true, "Switch to Editing in the dataframe toolbar to add cleaning steps."]
   ] as const)(
     "explains why a Viewing %s session cannot edit its latest step",
@@ -1747,7 +1747,7 @@ describe("native state and presentation commands", () => {
     liveViewing.code = "";
     liveViewing.metadata = {
       ...liveViewing.metadata,
-      backend: "pyspark",
+      backend: "polars",
       mode: "viewing",
       steps: [],
       source: {
@@ -1766,9 +1766,7 @@ describe("native state and presentation commands", () => {
       }
     };
     registered.setActiveSession(liveViewing);
-    expect(previewText()).toBe(
-      "# live_frame\n# Live PySpark dataframes are viewing only in Open Wrangler; cleaning steps are not available."
-    );
+    expect(previewText()).toBe("# live_frame\n# Reopen this dataframe in Editing mode to add cleaning steps.");
 
     const { env } = await import("vscode");
     const clipboardWrites = vi.mocked(env.clipboard.writeText).mock.calls.length;
@@ -1786,7 +1784,7 @@ describe("native state and presentation commands", () => {
     expect(previewText()).toBe("# live_frame\n# Switch to Editing in the dataframe toolbar to add cleaning steps.");
     await expect(missingCopy).resolves.toBe(false);
     expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
-      "Live PySpark dataframes are viewing only in Open Wrangler; cleaning steps are not available."
+      "Reopen this dataframe in Editing mode to add cleaning steps."
     );
     expect(env.clipboard.writeText).toHaveBeenCalledTimes(clipboardWrites);
 

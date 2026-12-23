@@ -275,7 +275,7 @@ describe("protocol-v5 request validation", () => {
       check({ ...request, source: { ...source, importOptions } }, false);
     for (const path of [undefined, ""]) check({ ...request, source: { ...source, path } }, false);
     check({ ...request, source: { ...source, kind: "notebookVariable" } }, false);
-    for (const backend of [undefined, "pandas", "polars", "pyspark", "r"]) check({ ...request, backend }, false);
+    for (const backend of [undefined, "pandas", "polars", "r"]) check({ ...request, backend }, false);
   });
 
   it("admits only viewing state and capabilities for a DuckDB database table", () => {
@@ -319,54 +319,6 @@ describe("protocol-v5 request validation", () => {
         ...databaseMetadata,
         capabilities: { ...databaseMetadata.capabilities, supportedOperations: ["renameColumn"] }
       },
-      false
-    );
-  });
-
-  it("accepts PySpark only for live notebook variables", () => {
-    const source = {
-      kind: "notebookVariable" as const,
-      label: "spark_frame",
-      variableName: "spark_frame",
-      uri: "file:///workspace/notebook.ipynb"
-    };
-    const request = {
-      kind: "openSession" as const,
-      source,
-      backend: "pyspark" as const,
-      mode: "viewing" as const,
-      pageSize: 200,
-      columnOffset: 0,
-      columnLimit: 16
-    };
-    const sparkMetadata = {
-      ...metadata,
-      backend: "pyspark" as const,
-      mode: "viewing" as const,
-      source,
-      capabilities: {
-        editable: false,
-        lazy: true,
-        cancel: false,
-        exportCsv: false,
-        exportParquet: false,
-        notebookInsert: false
-      },
-      steps: []
-    };
-
-    expect(isOpenWranglerRequest(request)).toBe(true);
-    expect(isOpenWranglerRequest({ ...request, mode: "editing" })).toBe(false);
-    expect(isOpenWranglerResponse({ ...responses[1], metadata: sparkMetadata })).toBe(true);
-    expect(isOpenWranglerResponse({ ...responses[1], metadata: { ...sparkMetadata, mode: "editing" } })).toBe(false);
-    expect(isOpenWranglerRequest({ ...request, source: metadata.source })).toBe(false);
-    expect(
-      isOpenWranglerRequest({
-        ...request,
-        source: { kind: "notebookOutput", label: "saved Spark output" }
-      })
-    ).toBe(false);
-    expect(isOpenWranglerResponse({ ...responses[1], metadata: { ...sparkMetadata, source: metadata.source } })).toBe(
       false
     );
   });
@@ -498,7 +450,7 @@ describe("protocol-v5 request validation", () => {
       })
     ).toBe(false);
     const { backend: _backend, ...withoutBackend } = request;
-    for (const backend of [undefined, "pandas", "polars", "duckdb", "pyspark"]) {
+    for (const backend of [undefined, "pandas", "polars", "duckdb"]) {
       const nonRRequest = { ...withoutBackend, ...(backend === undefined ? {} : { backend }), rLibrary: "base" };
       expect(isOpenWranglerRequest(nonRRequest)).toBe(false);
       expect(
@@ -679,19 +631,6 @@ describe("protocol-v5 request validation", () => {
         validateTransportSchema({ protocolVersion: 5, requestId: "invalid-r-document-opened", response: invalidOpened })
       ).toBe(false);
     }
-
-    const sparkRequest = { ...request, backend: "pyspark" as const, mode: "viewing" as const };
-    expect(isOpenWranglerRequest(sparkRequest)).toBe(false);
-    expect(validateTransportSchema(requestEnvelope(sparkRequest))).toBe(false);
-    const { rDataframeFlavor: _rDataframeFlavor, rLibrary: _rLibrary, ...metadataWithoutRIdentity } = rMetadata;
-    const sparkOpened = {
-      ...opened,
-      metadata: { ...metadataWithoutRIdentity, backend: "pyspark" as const, mode: "viewing" as const }
-    };
-    expect(isOpenWranglerResponse(sparkOpened)).toBe(false);
-    expect(
-      validateTransportSchema({ protocolVersion: 5, requestId: "spark-document-opened", response: sparkOpened })
-    ).toBe(false);
   });
 
   it("accepts an active R-session variable without notebook or document provenance", () => {
@@ -742,7 +681,7 @@ describe("protocol-v5 request validation", () => {
     const { backend: _rBackend, ...missingBackend } = request;
     for (const candidate of [
       missingBackend,
-      ...(["pandas", "polars", "duckdb", "pyspark"] as const).map((backend) => ({ ...request, backend }))
+      ...(["pandas", "polars", "duckdb"] as const).map((backend) => ({ ...request, backend }))
     ]) {
       expect(isOpenWranglerRequest(candidate)).toBe(false);
       expect(validateTransportSchema({ ...envelope, request: candidate })).toBe(false);

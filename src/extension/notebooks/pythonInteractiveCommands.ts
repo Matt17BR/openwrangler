@@ -674,7 +674,7 @@ class NotebookInteractiveCoordinator implements NotebookLiveVariableProvider, Li
             this.publishDiscovery(notebook, discovery);
             if (currentRefreshShowsEmptyMessage && discovery.variables.length === 0) {
               void vscode.window.showInformationMessage(
-                "No live Pandas, Polars, DuckDB, PySpark, or R dataframe was found in this kernel."
+                "No live Pandas, Polars, DuckDB, or R dataframe was found in this kernel."
               );
             }
           } finally {
@@ -808,7 +808,7 @@ class NotebookInteractiveCoordinator implements NotebookLiveVariableProvider, Li
       if (this.activeTarget === notebook) this.publishDiscovery(notebook, discovery);
       if (discovery.variables.length === 0) {
         void vscode.window.showInformationMessage(
-          "No live Pandas, Polars, DuckDB, or PySpark dataframe was found. Run the cell that creates it, then try again."
+          "No live Pandas, Polars, or DuckDB dataframe was found. Run the cell that creates it, then try again."
         );
         return false;
       }
@@ -902,7 +902,7 @@ function variablePickItem(descriptor: NotebookVariableDescriptor): VariablePickI
   return {
     label: descriptor.name,
     description: `${presentation.family} · ${presentation.kind}`,
-    detail: descriptor.backend === "pyspark" ? "Live viewing-only session" : "Live notebook session",
+    detail: "Live notebook session",
     descriptor
   };
 }

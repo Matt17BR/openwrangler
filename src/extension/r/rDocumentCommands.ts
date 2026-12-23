@@ -52,7 +52,7 @@ export function registerRDocumentCommands(
         }
         if (!supportsRscriptExecution()) {
           void vscode.window.showWarningMessage(
-            "Running R documents in Open Wrangler currently requires macOS or Linux. Open the dataframe from an IRkernel notebook instead."
+            "Running R documents in Open Wrangler requires Linux, macOS, or Windows. Open the dataframe from an IRkernel notebook instead."
           );
           return false;
         }

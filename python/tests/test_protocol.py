@@ -121,7 +121,7 @@ def test_open_session_clone_source_is_exact_and_requires_a_host_session_identity
         decode_envelope(envelope)
 
 
-def test_open_session_accepts_supported_backends_and_scopes_pyspark_to_live_notebooks() -> None:
+def test_open_session_accepts_supported_backends_and_rejects_unknown() -> None:
     envelope = {
         "protocolVersion": 5,
         "requestId": "open-duckdb",
@@ -137,30 +137,18 @@ def test_open_session_accepts_supported_backends_and_scopes_pyspark_to_live_note
     }
 
     assert decode_envelope(envelope)[2]["backend"] == "duckdb"
-    envelope["request"]["backend"] = "pyspark"
-    with pytest.raises(ProtocolError, match="only live notebookVariable sources"):
-        decode_envelope(envelope)
-
-    envelope["request"]["source"] = {
-        "kind": "notebookVariable",
-        "label": "spark_frame",
-        "variableName": "spark_frame",
-    }
-    assert decode_envelope(envelope)[2]["backend"] == "pyspark"
-    envelope["request"]["mode"] = "editing"
-    with pytest.raises(ProtocolError, match="only viewing mode"):
-        decode_envelope(envelope)
-    envelope["request"]["mode"] = "viewing"
-    assert decode_envelope(envelope)[2]["mode"] == "viewing"
+    for backend in ["pandas", "polars"]:
+        envelope["request"]["backend"] = backend
+        assert decode_envelope(envelope)[2]["backend"] == backend
 
     envelope["request"]["backend"] = "sqlite"
-    with pytest.raises(ProtocolError, match="pandas, polars, duckdb, or pyspark"):
+    with pytest.raises(ProtocolError, match="pandas, polars, or duckdb"):
         decode_envelope(envelope)
 
     envelope["request"]["backend"] = "r"
-    with pytest.raises(ProtocolError, match="pandas, polars, duckdb, or pyspark"):
+    with pytest.raises(ProtocolError, match="pandas, polars, or duckdb"):
         decode_envelope(envelope)
-    for backend in ["pandas", "polars", "duckdb", "pyspark", "r"]:
+    for backend in ["pandas", "polars", "duckdb", "r"]:
         envelope["request"]["backend"] = backend
         for library in ["base", "dplyr", "data.table", "collapse"]:
             envelope["request"]["rLibrary"] = library
@@ -181,9 +169,6 @@ def test_open_session_accepts_supported_backends_and_scopes_pyspark_to_live_note
         ("mode", []),
         ("mode", {}),
         ("mode", None),
-        ("pyspark-mode", []),
-        ("pyspark-mode", {}),
-        ("pyspark-mode", None),
         ("cloneFrom", None),
         ("cloneFrom-with-id", None),
     ],
@@ -207,9 +192,6 @@ def test_request_session_options_reject_containers_and_explicit_null(field: str,
         envelope["priority"] = value
     elif field == "source.kind":
         source["kind"] = value
-    elif field == "pyspark-mode":
-        request.update(backend="pyspark", mode=value)
-        request["source"] = {"kind": "notebookVariable", "label": "frame", "variableName": "frame"}
     elif field == "cloneFrom-with-id":
         request.update(cloneFrom=value, requestedSessionId="candidate-session")
     else:
@@ -218,7 +200,7 @@ def test_request_session_options_reject_containers_and_explicit_null(field: str,
         decode_envelope(envelope)
 
 
-@pytest.mark.parametrize("backend", [None, "pandas", "polars", "duckdb", "pyspark"])
+@pytest.mark.parametrize("backend", [None, "pandas", "polars", "duckdb"])
 @pytest.mark.parametrize("mode", [None, "viewing", "editing"])
 def test_request_session_options_preserve_omission_and_supported_values(backend: str | None, mode: str | None) -> None:
     request: dict[str, Any] = {
@@ -233,11 +215,7 @@ def test_request_session_options_preserve_omission_and_supported_values(backend:
     if mode is not None:
         request["mode"] = mode
     envelope = {"protocolVersion": 5, "requestId": "valid-options", "priority": "background", "request": request}
-    if backend == "pyspark" and mode == "editing":
-        with pytest.raises(ProtocolError, match="only viewing mode"):
-            decode_envelope(envelope)
-    else:
-        assert decode_envelope(envelope) == ("valid-options", "background", request, None)
+    assert decode_envelope(envelope) == ("valid-options", "background", request, None)
 
 
 def _open_session_envelope_with_import_options(
@@ -325,7 +303,7 @@ def test_open_session_rejects_malformed_duckdb_table_sources(change: dict[str, A
         decode_envelope(envelope)
 
 
-@pytest.mark.parametrize("backend", [None, "pandas", "polars", "pyspark"])
+@pytest.mark.parametrize("backend", [None, "pandas", "polars"])
 def test_open_session_requires_explicit_duckdb_backend_for_database_table(backend: str | None) -> None:
     envelope = _open_session_envelope_with_import_options({"duckdbSchema": "main", "duckdbTable": "orders"}, "database")
     request = envelope["request"]

@@ -440,70 +440,6 @@ describe("SessionRuntimeStateRestorer", () => {
     });
   });
 
-  it("rebuilds nearby PySpark page anchors progressively", async () => {
-    const offsets: number[] = [];
-    const sparkMetadata = metadata({
-      backend: "pyspark",
-      mode: "viewing",
-      shape: { rows: null, columns: 1 },
-      filteredShape: { rows: null, columns: 1 }
-    });
-    const delegate = bridge(async (request) => {
-      if (request.kind !== "getPage") throw new Error(`Unexpected restore request: ${request.kind}`);
-      offsets.push(request.offset);
-      return pageResponse(request, sparkMetadata, null);
-    });
-    const session = runtimeSession(delegate, sparkMetadata);
-
-    await new SessionRuntimeStateRestorer().restoreOneViewingState(
-      session,
-      {
-        filterModel: emptyFilter,
-        columnWidths: new Map([["c:value", 200]]),
-        viewport: { firstVisibleRow: 250, scrollLeft: 7 }
-      },
-      100,
-      0,
-      1,
-      "saved"
-    );
-
-    expect(offsets).toEqual([0, 100, 200]);
-    expect(session.viewState.viewport).toEqual({ firstVisibleRow: 250, scrollLeft: 7 });
-  });
-
-  it("bounds distant PySpark viewport replay to one page", async () => {
-    const offsets: number[] = [];
-    const sparkMetadata = metadata({
-      backend: "pyspark",
-      mode: "viewing",
-      shape: { rows: null, columns: 1 },
-      filteredShape: { rows: null, columns: 1 }
-    });
-    const delegate = bridge(async (request) => {
-      if (request.kind !== "getPage") throw new Error(`Unexpected restore request: ${request.kind}`);
-      offsets.push(request.offset);
-      return pageResponse(request, sparkMetadata, null);
-    });
-    const session = runtimeSession(delegate, sparkMetadata);
-
-    await new SessionRuntimeStateRestorer().restoreOneViewingState(
-      session,
-      {
-        filterModel: emptyFilter,
-        columnWidths: new Map(),
-        viewport: { firstVisibleRow: 2_000, scrollLeft: 11 }
-      },
-      100,
-      0,
-      1,
-      "saved"
-    );
-
-    expect(offsets).toEqual([0]);
-    expect(session.viewState.viewport).toEqual({ firstVisibleRow: 0, scrollLeft: 11 });
-  });
-
   it("requires an exact view when recovery cannot safely fall back", async () => {
     const delegate = bridge(vi.fn());
     const session = runtimeSession(delegate);
@@ -633,11 +569,11 @@ function metadata(overrides: Partial<SessionMetadata> = {}): SessionMetadata {
     mode: overrides.mode ?? "editing",
     source: { kind: "file", label: "sample.csv", path: "/workspace/sample.csv" },
     capabilities: {
-      editable: backend !== "pyspark",
-      lazy: backend !== "pyspark",
-      cancel: backend !== "pyspark",
-      exportCsv: backend !== "pyspark",
-      exportParquet: backend !== "pyspark",
+      editable: true,
+      lazy: true,
+      cancel: true,
+      exportCsv: true,
+      exportParquet: true,
       notebookInsert: false
     },
     shape: { rows: 10, columns: 1 },

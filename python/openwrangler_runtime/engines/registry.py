@@ -97,7 +97,6 @@ def default_engine_registry() -> EngineRegistry:
     return EngineRegistry(
         (
             ("polars", _create_polars_engine),
-            ("pyspark", _create_pyspark_engine),
             ("duckdb", _create_duckdb_engine),
             ("pandas", _create_pandas_engine),
         )
@@ -108,12 +107,6 @@ def _create_polars_engine() -> DataFrameEngine:
     from .polars_engine import PolarsEngine
 
     return PolarsEngine()
-
-
-def _create_pyspark_engine() -> DataFrameEngine:
-    from .pyspark_engine import PySparkEngine
-
-    return PySparkEngine()
 
 
 def _create_duckdb_engine() -> DataFrameEngine:

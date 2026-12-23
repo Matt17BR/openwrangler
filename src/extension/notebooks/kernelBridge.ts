@@ -39,11 +39,7 @@ import { getSetting, runtimeRequestTimeoutMs } from "../configuration";
 import { formatQuickPickName } from "../quickPickName";
 import { restoreEditorGroupAfterQuickPick } from "../webviewPanel";
 import { isSoleOpenNotebookDocument } from "./notebookProvenance";
-import {
-  assertSupportedPySparkNotebookPreflight,
-  discoverDuckDBNotebookConnections,
-  executePySparkNotebookPreflight
-} from "./notebookVariableDiscovery";
+import { discoverDuckDBNotebookConnections } from "./notebookVariableDiscovery";
 import {
   copySessionSource,
   exportPythonDataSafely,
@@ -61,7 +57,7 @@ class KernelBootstrapRefusedError extends Error {}
 class KernelOutputLimitError extends Error {}
 
 export interface CapturedNotebookCellResult {
-  readonly backend: "pandas" | "polars" | "duckdb" | "pyspark";
+  readonly backend: "pandas" | "polars" | "duckdb";
   readonly label: string;
   readonly variableName: string;
   readonly payload?: NotebookOutputPayload;
@@ -651,10 +647,9 @@ export class KernelBridge implements OpenWranglerBridge {
             });
           },
           beforeDispatch: async (acquired) => {
-            // Qualification belongs only to this exact observed kernel. A
-            // superseded attempt may have narrowed an automatic open to
-            // PySpark, so always restore the caller's original framing before
-            // inspecting the replacement generation.
+            // Qualification belongs only to this exact observed kernel.
+            // Restore the caller's original framing before inspecting the
+            // replacement generation.
             framed = frameKernelRequest(
               runtimeRequest,
               requestPriority(runtimeRequest, options),
@@ -666,45 +661,23 @@ export class KernelBridge implements OpenWranglerBridge {
             requestObservation = observation;
             if (hostDetachReason) throw new KernelRequestCancelledError();
             if (!isCleanup) this.assertNotebookProvenance();
-            if (this.requiredKernelBinding) {
+            if (this.requiredKernelBinding || requiredKernel) {
               await assertKernelStillSelectedForRequest(acquired, observation);
             }
             if (reportsNotebookOpenProgress && runtimeRequest.kind === "openSession") {
-              let isPySpark = runtimeRequest.backend === "pyspark";
-              if (runtimeRequest.backend === undefined || runtimeRequest.backend === "pyspark") {
-                const variableName = runtimeRequest.source.variableName;
-                if (!variableName) {
-                  throw new Error("Open Wrangler received a notebook-variable source without a variable name.");
-                }
-                await assertKernelStillSelectedForRequest(acquired, observation);
-                const preflight = await executePySparkNotebookPreflight(
-                  acquired.kernel,
-                  this.notebookDocument,
-                  variableName,
-                  runtimeRequest.backend
-                );
-                this.requireKernelObservation(acquired);
-                await assertKernelStillSelectedForRequest(acquired, observation);
-                isPySpark = assertSupportedPySparkNotebookPreflight(preflight, runtimeRequest.backend);
-                if (isPySpark && runtimeRequest.backend === undefined) {
-                  framed = frameKernelRequest(
-                    { ...runtimeRequest, backend: "pyspark" },
-                    requestPriority(runtimeRequest, options),
-                    options.confirmedView
-                  );
-                }
+              if (runtimeRequest.backend === undefined && !runtimeRequest.source.variableName) {
+                throw new Error("Open Wrangler received a notebook-variable source without a variable name.");
               }
-              reportOpenProgress(options, isPySpark ? "preparingSparkView" : "openingNotebookVariable");
+              reportOpenProgress(options, "openingNotebookVariable");
             }
           }
         }
       );
-      // Jupyter cancellation interrupts the whole Python kernel. If PySpark
-      // has installed its default SIGINT handler, that interrupt calls
-      // SparkContext.cancelAllJobs() even when this request targets Pandas or
-      // Polars. Host deadlines and cancellation therefore detach only the host
-      // waiter; they never cancel the executeCode token or masquerade as
-      // transport loss. A detached open is closed on its exact kernel below.
+      // Jupyter cancellation interrupts the whole Python kernel and can disturb
+      // unrelated user work. Host deadlines and cancellation therefore detach
+      // only the host waiter; they never cancel the executeCode token or
+      // masquerade as transport loss. A detached open is closed on its exact
+      // kernel below.
       const response = await withKernelTimeout(
         operation,
         timeoutMs,
@@ -899,7 +872,7 @@ export class KernelBridge implements OpenWranglerBridge {
   ): Promise<OpenWranglerResponse> {
     const framed = frameKernelRequest(request, requestPriority(request, options));
     // Exact-kernel close is the cleanup path for a detached or failed live
-    // open. Interrupting this execution can target unrelated user Spark jobs,
+    // open. Interrupting this execution can disturb unrelated kernel work,
     // so it is allowed to settle naturally on the already-mapped kernel.
     return this.executeFramedRequest(kernel, framed);
   }
@@ -999,10 +972,8 @@ del __ow_bootstrap_runtime, __ow_bootstrap_status, __ow_bootstrap_json
   ): Promise<string> {
     const tokenSource = new vscode.CancellationTokenSource();
     try {
-      // Jupyter maps cancellation to a whole-kernel SIGINT. With PySpark's
-      // default handler installed, that may call SparkContext.cancelAllJobs()
-      // and stop unrelated user work even when this request targets Pandas,
-      // Polars, or DuckDB. Every execution therefore owns a fresh token that
+      // Jupyter maps cancellation to a whole-kernel SIGINT, which can stop
+      // unrelated user work. Every execution therefore owns a fresh token that
       // is never cancelled and remains alive until its output settles.
       const stream = kernel.executeCode(code, tokenSource.token);
       return await (output.kind === "framed"
@@ -1723,11 +1694,6 @@ else:
         __ow_cell_probe_backend = "polars"
     elif __ow_cell_probe_isinstance(__ow_cell_probe_value, "duckdb", ("DuckDBPyRelation",)):
         __ow_cell_probe_backend = "duckdb"
-    elif any(
-        __ow_cell_probe_isinstance(__ow_cell_probe_value, _mod, ("DataFrame",))
-        for _mod in ("pyspark.sql", "pyspark.sql.dataframe", "pyspark.sql.classic.dataframe", "pyspark.sql.connect.dataframe")
-    ):
-        __ow_cell_probe_backend = "pyspark"
     __ow_cell_probe_result = {
         "ok": __ow_cell_probe_backend is not None,
         "protocolVersion": ${NOTEBOOK_CELL_RESULT_PROTOCOL_VERSION},
@@ -1764,10 +1730,7 @@ export function parseNotebookCellResultProbe(
   if (parsed.ok === false) return undefined;
   if (
     parsed.ok !== true ||
-    (parsed.backend !== "pandas" &&
-      parsed.backend !== "polars" &&
-      parsed.backend !== "duckdb" &&
-      parsed.backend !== "pyspark")
+    (parsed.backend !== "pandas" && parsed.backend !== "polars" && parsed.backend !== "duckdb")
   ) {
     throw new Error("Open Wrangler received a malformed notebook result inspection.");
   }
@@ -1881,14 +1844,11 @@ export function parseNotebookCellResult(output: string, marker: string): Capture
     if (parsed.reason === "missing") {
       throw new Error("This cell's executed result is no longer available in the selected kernel.");
     }
-    throw new Error("This cell did not return a supported Pandas, Polars, DuckDB, or PySpark dataframe.");
+    throw new Error("This cell did not return a supported Pandas, Polars, or DuckDB dataframe.");
   }
   if (
     parsed.ok !== true ||
-    (parsed.backend !== "pandas" &&
-      parsed.backend !== "polars" &&
-      parsed.backend !== "duckdb" &&
-      parsed.backend !== "pyspark") ||
+    (parsed.backend !== "pandas" && parsed.backend !== "polars" && parsed.backend !== "duckdb") ||
     !isBoundedText(parsed.label) ||
     !isBoundedText(parsed.variableName) ||
     !/^[A-Za-z_][A-Za-z0-9_]*$/.test(parsed.variableName)

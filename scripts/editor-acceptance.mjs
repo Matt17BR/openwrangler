@@ -69,7 +69,6 @@ const TEMP_ROOT_ENV = "OPEN_WRANGLER_EDITOR_TEMP_ROOT";
 const PYTHON_EXTENSION_VSIX_ENV = "OPEN_WRANGLER_PYTHON_EXTENSION_VSIX";
 const DAILY_CORE_SELECTOR = "daily-core";
 const PUBLIC_MEDIA_SELECTOR = "public-media";
-const PYSPARK_PRERELEASE_DENIAL_SELECTOR = "pyspark-prerelease-denial";
 export const REAL_JUPYTER_EXTENSION_ENV = "OPEN_WRANGLER_REAL_JUPYTER_EXTENSION";
 export const JUPYTER_EXTENSION_VSIX_ENV = "OPEN_WRANGLER_JUPYTER_EXTENSION_VSIX";
 const XVFB_START_TIMEOUT_MS = 10_000;
@@ -1987,7 +1986,6 @@ export async function runEditorAcceptancePhase(
   }
   if (
     testSelector !== undefined &&
-    testSelector !== PYSPARK_PRERELEASE_DENIAL_SELECTOR &&
     testSelector !== "core-operations" &&
     testSelector !== "categorical-operations" &&
     testSelector !== "value-operations" &&
@@ -2000,7 +1998,7 @@ export async function runEditorAcceptancePhase(
     testSelector !== PUBLIC_MEDIA_SELECTOR
   ) {
     throw new Error(
-      'An editor acceptance test selector must be unset, "pyspark-prerelease-denial", "core-operations", "categorical-operations", "value-operations", "pivot-wider", "kernel-restart", "native-frames", "interactive-terminal", "literate-documents", "daily-core", or "public-media".'
+      'An editor acceptance test selector must be unset, "core-operations", "categorical-operations", "value-operations", "pivot-wider", "kernel-restart", "native-frames", "interactive-terminal", "literate-documents", "daily-core", or "public-media".'
     );
   }
   if ((testSelector === DAILY_CORE_SELECTOR || testSelector === PUBLIC_MEDIA_SELECTOR) && phase !== "platform-smoke") {
@@ -2015,16 +2013,9 @@ export async function runEditorAcceptancePhase(
     );
   }
   if (
-    testSelector === PYSPARK_PRERELEASE_DENIAL_SELECTOR &&
-    (phase !== "jupyter-pyspark" || editor?.key !== "vscode")
-  ) {
-    throw new Error('The PySpark prerelease-denial selector requires the "jupyter-pyspark" phase in VS Code.');
-  }
-  if (
     testSelector !== undefined &&
     testSelector !== DAILY_CORE_SELECTOR &&
     testSelector !== PUBLIC_MEDIA_SELECTOR &&
-    testSelector !== PYSPARK_PRERELEASE_DENIAL_SELECTOR &&
     phase !== "jupyter-r"
   ) {
     throw new Error('An R editor acceptance selector requires the "jupyter-r" phase.');

@@ -9,7 +9,6 @@ import pytest
 import __main__
 from openwrangler_runtime.engines import DataFrameEngine, EngineError
 from openwrangler_runtime.session_source import (
-    LiveSourceInvalidatedError,
     SessionSource,
     SourceChangedError,
     resolve_duckdb_connection,
@@ -18,13 +17,12 @@ from openwrangler_runtime.session_source import (
 from openwrangler_runtime.trusted_pickle_to_parquet import _confirmed_source_path_fingerprint
 
 
-def engine(name: str, *, lazy_extensions: frozenset[str] = frozenset(), stopped: bool = False) -> DataFrameEngine:
+def engine(name: str, *, lazy_extensions: frozenset[str] = frozenset()) -> DataFrameEngine:
     return cast(
         DataFrameEngine,
         SimpleNamespace(
             name=name,
             capabilities=SimpleNamespace(lazy_file_extensions=lazy_extensions),
-            live_source_is_stopped=lambda _value: stopped,
         ),
     )
 
@@ -57,7 +55,6 @@ def test_duckdb_owner_selection_uses_only_the_explicit_kernel_variable(monkeypat
         monkeypatch.setattr(__main__, "selected_duckdb_connection", object())
         with pytest.raises(EngineError, match="no longer available"):
             resolve_duckdb_connection(captured.metadata)
-        captured.release()
         assert connection.execute("SELECT 17").fetchone() == (17,)
 
 
@@ -126,40 +123,6 @@ def test_lazy_version_detects_replacement_and_preserves_backend_failure_as_cause
 
     assert isinstance(caught.value.__cause__, EngineError)
     assert str(caught.value.__cause__) == "backend scan failed"
-
-
-def test_live_source_clone_keeps_exact_identity_and_release_is_per_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = object()
-    replacement = object()
-    monkeypatch.setattr(__main__, "orders", original, raising=False)
-    pyspark = engine("pyspark")
-    source = SessionSource.capture("first", notebook_source(), pyspark)
-    source.bind_loaded_value(pyspark, original)
-    clone = source.clone_for("second")
-
-    source.validate(pyspark)
-    clone.validate(pyspark)
-    source.release()
-
-    monkeypatch.setattr(__main__, "orders", replacement)
-    source.validate(pyspark)
-    with pytest.raises(LiveSourceInvalidatedError, match="was replaced") as invalidated:
-        clone.validate(pyspark)
-    assert invalidated.value.session_id == "second"
-
-
-def test_live_source_reports_stopped_and_missing_kernel_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = object()
-    monkeypatch.setattr(__main__, "orders", original, raising=False)
-    source = SessionSource.capture("spark", notebook_source(), engine("pyspark"))
-    source.bind_loaded_value(engine("pyspark"), original)
-
-    with pytest.raises(LiveSourceInvalidatedError, match="session that has stopped"):
-        source.validate(engine("pyspark", stopped=True))
-
-    monkeypatch.delattr(__main__, "orders")
-    with pytest.raises(LiveSourceInvalidatedError, match="no longer available"):
-        source.validate(engine("pyspark"))
 
 
 def test_source_owns_export_identity_checks_and_notebook_resolution(

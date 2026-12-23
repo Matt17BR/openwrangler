@@ -1522,8 +1522,8 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
           request: {
             kind: "error",
             code: "unsupported_backend",
-            message: "PySpark sessions require a live variable from a Jupyter notebook kernel.",
-            detail: "Open the dataframe from Jupyter's Variables view or use Open Wrangler: Open Notebook Variable.",
+            message: "This Python runtime does not support the selected dataframe backend.",
+            detail: "Choose a supported Python engine or open the dataframe from its native runtime.",
             recoverable: true
           }
         };

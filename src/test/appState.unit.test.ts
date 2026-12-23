@@ -471,12 +471,10 @@ describe("App view-state model", () => {
     expect(["pandas", "polars", "duckdb", "r"].every((backend) => isSwitchableFileBackend(backend as "pandas"))).toBe(
       true
     );
-    expect(isSwitchableFileBackend("pyspark")).toBe(false);
-
     expect(isSessionOpenProgressStage("acquiringKernel")).toBe(true);
-    expect(isSessionOpenProgressStage("preparingSparkView")).toBe(true);
-    expect(isSessionOpenProgressStage("preparing-spark-view")).toBe(false);
+    expect(isSessionOpenProgressStage("openingNotebookVariable")).toBe(true);
+    expect(isSessionOpenProgressStage("unknown-stage")).toBe(false);
     expect(sessionOpenProgressHeading("acquiringKernel")).toBe("Connecting to the notebook kernel…");
-    expect(sessionOpenProgressHeading("preparingSparkView")).toBe("Preparing PySpark 4.2 (viewing only)…");
+    expect(sessionOpenProgressHeading("openingNotebookVariable")).toBe("Opening the live notebook variable…");
   });
 });

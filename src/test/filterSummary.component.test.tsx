@@ -861,7 +861,7 @@ describe("SummaryPanel", () => {
   it("updates missing-value meter domains as counts and the row total become known", () => {
     const unknownRows: SessionMetadata = {
       ...metadata,
-      backend: "pyspark",
+      backend: "polars",
       mode: "viewing",
       source: { kind: "notebookVariable", label: "df", variableName: "df" },
       capabilities: {
