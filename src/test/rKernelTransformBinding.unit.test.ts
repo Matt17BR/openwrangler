@@ -10,6 +10,7 @@ import type {
   FillMissingValuesTransformStep,
   FilterRowsTransformStep,
   FormulaTransformStep,
+  JoinTablesTransformStep,
   RoundNumberTransformStep,
   SortRowsTransformStep
 } from "../shared/protocol";
@@ -65,6 +66,97 @@ describe("R kernel transform binding", () => {
       rTransformStep({ ...fileStep, params: { file: { path: "/data/extra.txt", format: "csv" } } }, schema)
     ).toThrow("malformed");
     expect(() => rTransformStep({ ...variableStep, params: { variable: "line\nbreak" } }, schema)).toThrow("malformed");
+  });
+
+  it("retains join tables with validated keys, output collisions, and live variables", () => {
+    const fileStep: JoinTablesTransformStep = {
+      id: "join-file",
+      kind: "joinTables",
+      params: {
+        joinType: "left",
+        file: { path: "/data/regions.parquet", format: "parquet" },
+        keys: [{ column: reference(2), rightColumn: "region" }],
+        columns: [{ rightColumn: "label", newColumn: "region_label" }]
+      }
+    };
+    const variableStep: JoinTablesTransformStep = {
+      id: "join-variable",
+      kind: "joinTables",
+      params: {
+        joinType: "semi",
+        variable: "other_df",
+        keys: [{ column: reference(1), rightColumn: "id" }],
+        columns: []
+      }
+    };
+    expect(rTransformStep(fileStep, schema)).toEqual(fileStep);
+    expect(rTransformStep(variableStep, schema)).toEqual(variableStep);
+    expect(rTransformStep(fileStep, schema).params).not.toBe(fileStep.params);
+    expect(copyRetainedStep(fileStep)).toEqual(fileStep);
+    expect(copyRTransformStep(fileStep)).toEqual(fileStep);
+    expect(() =>
+      rTransformStep(
+        {
+          ...fileStep,
+          params: { ...fileStep.params, keys: [{ column: reference(0), rightColumn: "region" }] }
+        } as JoinTablesTransformStep,
+        schema
+      )
+    ).toThrow("Join tables can match only text, integer, Boolean, or date keys");
+    expect(() =>
+      rTransformStep(
+        {
+          ...fileStep,
+          params: {
+            ...fileStep.params,
+            keys: [
+              { column: reference(2), rightColumn: "region" },
+              { column: reference(2), rightColumn: "day" }
+            ]
+          }
+        } as JoinTablesTransformStep,
+        schema
+      )
+    ).toThrow("malformed");
+    expect(() =>
+      rTransformStep(
+        { ...fileStep, params: { ...fileStep.params, columns: [{ rightColumn: "label", newColumn: "value" }] } },
+        schema
+      )
+    ).toThrow("already has a column named");
+    expect(() =>
+      rTransformStep(
+        {
+          ...fileStep,
+          params: { ...fileStep.params, columns: [{ rightColumn: "label", newColumn: "Straße" }] }
+        },
+        schema.map((column) => (column.id === "r:c:0" ? { ...column, name: "strasse" } : column))
+      )
+    ).toThrow("already has a column named");
+    expect(() =>
+      rTransformStep(
+        {
+          ...fileStep,
+          params: {
+            ...fileStep.params,
+            columns: [{ rightColumn: "label", newColumn: "__open_wrangler_internal_row_id_x" }]
+          }
+        },
+        schema
+      )
+    ).toThrow("private row-identity prefix");
+    expect(() =>
+      rTransformStep(
+        {
+          ...fileStep,
+          params: { ...fileStep.params, joinType: "semi", columns: [{ rightColumn: "label", newColumn: "x" }] }
+        } as JoinTablesTransformStep,
+        schema
+      )
+    ).toThrow("malformed");
+    expect(() =>
+      rTransformStep({ ...variableStep, params: { ...variableStep.params, variable: "line\nbreak" } }, schema)
+    ).toThrow("malformed");
   });
 
   it("binds and retains one exact conditional predicate and all typed arms", () => {

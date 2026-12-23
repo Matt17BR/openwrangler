@@ -106,7 +106,8 @@ export type TransformStep =
   | CustomCodeTransformStep
   | SliceRowsTransformStep
   | CombineColumnsTransformStep
-  | AppendFileTransformStep;
+  | AppendFileTransformStep
+  | JoinTablesTransformStep;
 export type SortRowsTransformStep = TransformStepTemplate & {
   kind: "sortRows";
   params: SortRowsParams;
@@ -154,7 +155,8 @@ export type OperationKind =
   | "customCode"
   | "sliceRows"
   | "combineColumns"
-  | "appendFile";
+  | "appendFile"
+  | "joinTables";
 export type FilterRowsTransformStep = TransformStepTemplate & {
   kind: "filterRows";
   params: FilterRowsParams;
@@ -563,6 +565,15 @@ export type AppendFileTransformStep = TransformStepTemplate & {
   params: AppendFileParams;
   [k: string]: unknown;
 };
+export type JoinTablesTransformStep = TransformStepTemplate & {
+  kind: "joinTables";
+  params: JoinTablesParams;
+  [k: string]: unknown;
+};
+/**
+ * Inner keeps matched pairs, left keeps unmatched left rows, right keeps unmatched right rows, full keeps both, and semi or anti keep left rows with or without a matching right key.
+ */
+export type JoinType = "inner" | "left" | "right" | "full" | "semi" | "anti";
 /**
  * One format-discriminated export serialization contract.
  */
@@ -1742,6 +1753,69 @@ export interface LookupFile1 {
    * Read as UTF-8 with a header row for CSV and TSV, using each engine's usual reader for the format.
    */
   format: "csv" | "tsv" | "parquet" | "jsonl";
+}
+/**
+ * Provide exactly one of file or variable. Output columns follow left-side order, with matching key pairs coalesced into the left key columns for right and full joins, followed by selected right columns under new names.
+ */
+export interface JoinTablesParams {
+  joinType: JoinType;
+  file?: LookupFile2;
+  /**
+   * An exact column name of at most 1024 UTF-8 bytes, without NUL, CR or LF.
+   */
+  variable?: string;
+  /**
+   * Every pair must match and null keys never match. Duplicate right keys emit one output row per match.
+   *
+   * @minItems 1
+   * @maxItems 8
+   */
+  keys:
+    | [JoinKey]
+    | [JoinKey, JoinKey]
+    | [JoinKey, JoinKey, JoinKey]
+    | [JoinKey, JoinKey, JoinKey, JoinKey]
+    | [JoinKey, JoinKey, JoinKey, JoinKey, JoinKey]
+    | [JoinKey, JoinKey, JoinKey, JoinKey, JoinKey, JoinKey]
+    | [JoinKey, JoinKey, JoinKey, JoinKey, JoinKey, JoinKey, JoinKey]
+    | [JoinKey, JoinKey, JoinKey, JoinKey, JoinKey, JoinKey, JoinKey, JoinKey];
+  /**
+   * Ordered right-table columns appended under new names. Must be empty for semi and anti joins.
+   *
+   * @maxItems 64
+   */
+  columns: JoinOutput[];
+}
+/**
+ * A CSV, TSV, Parquet, or JSON Lines file to join with the current rows.
+ */
+export interface LookupFile2 {
+  /**
+   * The absolute path of the lookup file as the session's runtime sees it.
+   */
+  path: string;
+  /**
+   * Read as UTF-8 with a header row for CSV and TSV, using each engine's usual reader for the format.
+   */
+  format: "csv" | "tsv" | "parquet" | "jsonl";
+}
+export interface JoinKey {
+  column: ColumnReference5;
+  /**
+   * An exact column name of at most 1024 UTF-8 bytes, without NUL, CR or LF.
+   */
+  rightColumn: string;
+}
+/**
+ * A text, integer, Boolean or date column of the current data.
+ */
+export interface ColumnReference5 {
+  id: string;
+  name: string;
+}
+export interface JoinOutput {
+  rightColumn: LookupColumnName;
+  newColumn: LookupColumnName;
 }
 export interface InspectStepRequest {
   kind: "inspectStep";

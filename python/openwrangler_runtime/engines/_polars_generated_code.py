@@ -459,6 +459,22 @@ def _compile_polars_step(
     if kind == "lookupColumns":
         return _compile_lookup_columns(script, params)
 
+    if kind == "joinTables":
+        _add_polars_join_helper(script)
+        if "file" in params:
+            file_info = params["file"]
+            _add_polars_read_lookup_helper(script, str(file_info["format"]))
+            right_line = f"right = read_lookup({file_info['path']!r})"
+        else:
+            _add_live_dataframe_helper(script)
+            right_line = f"right = live_dataframe({str(params['variable'])!r})"
+        keys = [(bound_column_name(key["column"], kind), str(key["rightColumn"])) for key in params["keys"]]
+        outputs = [(str(column["rightColumn"]), str(column["newColumn"])) for column in params["columns"]]
+        return [
+            right_line,
+            f"df = join_rows(df, right, {str(params['joinType'])!r}, {keys!r}, {outputs!r})",
+        ]
+
     if kind == "appendFile":
         _add_polars_append_helper(script)
         if "file" in params:
@@ -3346,6 +3362,15 @@ def _compile_lookup_columns(script: GeneratedScript, params: Mapping[str, Any]) 
     file_info = params["file"]
     _add_lookup_helpers(script, file_info["format"])
     return [f"df = lookup_columns(df, read_lookup({file_info['path']!r}), {keys!r}, {outputs!r})"]
+
+
+def _add_polars_join_helper(script: GeneratedScript) -> None:
+    if "join_rows" in script.helpers:
+        return
+    from . import _polars_join_helpers
+
+    source = inspect.getsource(_polars_join_helpers.join_rows)
+    script.add_helper("join_rows", textwrap.dedent(source).splitlines())
 
 
 def _add_polars_append_helper(script: GeneratedScript) -> None:

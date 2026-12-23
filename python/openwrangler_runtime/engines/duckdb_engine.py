@@ -665,6 +665,84 @@ class DuckDBEngine(DataFrameEngine):
             path, (path, file_format, names), lambda: self._copy_lookup(path, reader, names)
         )
 
+    def _join_tables(self, frame: Any, params: Mapping[str, Any]) -> Any:
+        """Join a lookup-style file or live DuckDB relation by typed keys with a row-explosion guard."""
+        from ..join_tables import format_join_warning, resolve_join_variable
+        from ._duckdb_join_helpers import (
+            join_apply_summary,
+            join_columns_plan,
+            join_main_query,
+            join_summary_query,
+        )
+
+        if "file" in params:
+            path = str(params["file"]["path"])
+            file_format = str(params["file"]["format"])
+            right_query = f"SELECT * FROM {_duckdb_lookup_reader(path, file_format)}"
+            label = f"file {path!r}"
+        else:
+            resolved = resolve_join_variable(self.active_session_source, str(params["variable"]))
+            if isinstance(resolved, (DuckDBSqlPlan, DuckDBNotebookPlan)):
+                right_query = resolved.sql_query()
+            else:
+                try:
+                    right_query = self.normalize(resolved).sql
+                except EngineError as error:
+                    raise EngineError(
+                        "Joining another live dataframe to a DuckDB session requires a DuckDB relation variable."
+                    ) from error
+            label = "joined live dataframe"
+        source = self.normalize(frame)
+        private_prefix = INTERNAL_ROW_ID_PREFIX.casefold()
+        left_names = [str(name) for name in source.columns if not str(name).casefold().startswith(private_prefix)]
+        left_types = [
+            str(kind)
+            for name, kind in zip(source.columns, source.types, strict=True)
+            if not str(name).casefold().startswith(private_prefix)
+        ]
+        try:
+            probe = self._relation(frame, f"SELECT * FROM ({right_query}) AS ow_join_probe LIMIT 0")
+        except EngineError as error:
+            raise EngineError(f"Couldn't read the {label}: {error}") from error
+        right_names = [str(name) for name in probe.columns]
+        right_types = [str(kind) for kind in probe.types]
+        keys = [(bound_column_name(key["column"], "joinTables"), str(key["rightColumn"])) for key in params["keys"]]
+        outputs = [(str(column["rightColumn"]), str(column["newColumn"])) for column in params["columns"]]
+        try:
+            plan = join_columns_plan(left_names, left_types, right_names, right_types, keys, outputs)
+        except ValueError as error:
+            raise EngineError(str(error)) from error
+        summary: dict[str, int] = {}
+        try:
+            row = self._terminal_rows(frame, join_summary_query(plan, right_query))[0]
+            join_apply_summary(
+                str(params["joinType"]),
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[4],
+                row[5],
+                summary,
+            )
+            query = join_main_query(plan, right_query, str(params["joinType"]), row[0])
+        except ValueError as error:
+            raise EngineError(str(error)) from error
+        if summary:
+            self._last_transform_warnings = [
+                format_join_warning(
+                    str(params["joinType"]),
+                    summary["left_rows"],
+                    summary["right_rows"],
+                    summary["matched_left"],
+                    summary["unmatched_left"],
+                    summary["unmatched_right"],
+                    summary["matched_pairs"],
+                    summary["duplicate_right_rows"],
+                )
+            ]
+        return self._relation(frame, query)
+
     def _append_file(self, frame: Any, params: Mapping[str, Any]) -> Any:
         """Append a lookup-style file or live DuckDB relation after the current rows."""
         from ..append_file import resolve_append_variable
@@ -1692,6 +1770,8 @@ class DuckDBEngine(DataFrameEngine):
             return self._slice_rows(frame, params)
         if kind == "combineColumns":
             return self._combine_columns(frame, params)
+        if kind == "joinTables":
+            return self._join_tables(frame, params)
         if kind == "appendFile":
             return self._append_file(frame, params)
         if kind == "filterRows":
@@ -2253,6 +2333,11 @@ class DuckDBEngine(DataFrameEngine):
         if any(types[name] != types[selected[0]] for name in selected[1:]):
             raise EngineError("Pivot-longer columns must have one exactly compatible DuckDB type.")
 
+    def transform_warnings(self, step: Mapping[str, Any]) -> list[str]:
+        if str(step.get("kind")) != "joinTables":
+            return []
+        return list(vars(self).get("_last_transform_warnings", []))
+
     def compile_plan(self, steps: Iterable[Mapping[str, Any]], *, function_name: str = "clean_data") -> str:
         from ._duckdb_generated_code import compile_duckdb_plan
 
@@ -2289,8 +2374,10 @@ class DuckDBEngine(DataFrameEngine):
         del row_axis_policy
         plan = list(steps)
         from ..append_file import validate_runnable_append_steps
+        from ..join_tables import validate_runnable_join_steps
 
         validate_runnable_append_steps(plan)
+        validate_runnable_join_steps(plan)
         clean_code = self.compile_plan(plan)
         self._assert_cleaning_supported()
         format_name = runnable_source_format(source)

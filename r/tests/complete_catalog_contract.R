@@ -137,6 +137,8 @@ real_capture_pivot_wider_at <- recording_contract$capture_pivot_wider_at
 recording_contract$capture_pivot_wider_at <- function(...) {
   record_capture(real_capture_pivot_wider_at(...))
 }
+real_capture_join_result <- recording_contract$capture_join_result
+recording_contract$capture_join_result <- function(...) record_capture(real_capture_join_result(...))
 
 agent <- openwrangler_r_kernel_agent$new_agent(recording_contract, source_environment)
 
@@ -278,7 +280,7 @@ catalog_kinds <- c(
   "textLength", "oneHotEncode", "multiLabelBinarize", "findReplace", "replaceMatches", "stripText", "splitText", "splitTextColumns",
   "extractRegexGroup", "capitalizeText", "lowerText", "upperText", "denseRank", "minMaxScale", "roundNumber", "floorNumber",
   "ceilNumber", "formatDatetime", "pivotLonger", "pivotWider", "lookupColumns", "groupBy", "byExample", "customCode",
-  "sliceRows", "combineColumns", "appendFile"
+  "sliceRows", "combineColumns", "appendFile", "joinTables"
 )
 
 catalog_cases <- list(
@@ -739,6 +741,23 @@ catalog_cases <- list(
       assert_identical(output$group, c(input$group, "a", "b"), "Append rows changed the left rows or row order")
       assert_identical(output$label, c(rep.int(NA_character_, 6L), "Alpha", "Beta"), "Append rows filled or matched the wrong labels")
       assert_identical(output$rank, c(rep.int(NA_integer_, 6L), 1L, 2L), "Append rows filled or matched the wrong ranks")
+    }
+  ),
+  joinTables = list(
+    step = function(frame, id) step_with(id, "joinTables", list(
+      joinType = "left",
+      file = list(path = catalog_lookup_file, format = "csv"),
+      keys = I(list(list(column = column_reference(frame, "group"), rightColumn = "group"))),
+      columns = I(list(
+        list(rightColumn = "label", newColumn = "group label"),
+        list(rightColumn = "rank", newColumn = "group rank")
+      ))
+    )),
+    verify = function(output, input) {
+      assert_identical(names(output), c(names(input), "group label", "group rank"), "Join tables returned the wrong schema")
+      assert_identical(nrow(output), 6L, "Join tables returned the wrong row count")
+      assert_identical(output[["group label"]], c("Beta", "Alpha", "Alpha", "Beta", NA, NA), "Join tables matched the wrong rows")
+      assert_identical(output[["group rank"]], c(2L, 1L, 1L, 2L, NA, NA), "Join tables changed integer values")
     }
   )
 )
@@ -2833,6 +2852,337 @@ local({
   assert_true(grepl("incompatible types", refused$message, fixed = TRUE),
     sprintf("append type refusal did not explain the mismatch: %s", refused$message))
   assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed", "append refusal session did not close")
+})
+
+
+# Join tables matches live and generated execution for all six join types, key types, output types,
+# diagnostics, guard rails, and empty lookup files across all four libraries.
+local({
+  directory <- tempfile("openwrangler-join-")
+  dir.create(directory)
+  on.exit({
+    unlink(directory, recursive = TRUE)
+    remove(list = intersect(c("join_left", "join_right", "join_header_file"), ls(source_environment, all.names = TRUE)),
+      envir = source_environment)
+  }, add = TRUE)
+  libraries <- c("base", "dplyr", "data.table", "collapse")
+  source_environment$join_left <- data.frame(
+    id = 1:5,
+    key = c("a", "b", "b", NA_character_, "c"),
+    value = c(10L, 20L, 30L, 40L, 50L),
+    note = c("l1", "l2", "l3", "l4", "l5"),
+    stringsAsFactors = FALSE
+  )
+  source_environment$join_right <- data.frame(
+    key = c("a", "b", "b", "d", NA_character_, "c"),
+    amount = c(7L, 8L, 9L, 11L, 12L, 13L),
+    tag = c("ra", "rb1", "rb2", "rd", "r-null", "rc"),
+    stringsAsFactors = FALSE
+  )
+  expected <- list(
+    inner = list(
+      id = c(1L, 2L, 2L, 3L, 3L, 5L),
+      key = c("a", "b", "b", "b", "b", "c"),
+      value = c(10L, 20L, 20L, 30L, 30L, 50L),
+      note = c("l1", "l2", "l2", "l3", "l3", "l5"),
+      right_amount = c(7L, 8L, 9L, 8L, 9L, 13L),
+      right_tag = c("ra", "rb1", "rb2", "rb1", "rb2", "rc")
+    ),
+    left = list(
+      id = c(1L, 2L, 2L, 3L, 3L, 4L, 5L),
+      key = c("a", "b", "b", "b", "b", NA_character_, "c"),
+      value = c(10L, 20L, 20L, 30L, 30L, 40L, 50L),
+      note = c("l1", "l2", "l2", "l3", "l3", "l4", "l5"),
+      right_amount = c(7L, 8L, 9L, 8L, 9L, NA_integer_, 13L),
+      right_tag = c("ra", "rb1", "rb2", "rb1", "rb2", NA_character_, "rc")
+    ),
+    right = list(
+      id = c(1L, 2L, 2L, 3L, 3L, 5L, NA_integer_, NA_integer_),
+      key = c("a", "b", "b", "b", "b", "c", "d", NA_character_),
+      value = c(10L, 20L, 20L, 30L, 30L, 50L, NA_integer_, NA_integer_),
+      note = c("l1", "l2", "l2", "l3", "l3", "l5", NA_character_, NA_character_),
+      right_amount = c(7L, 8L, 9L, 8L, 9L, 13L, 11L, 12L),
+      right_tag = c("ra", "rb1", "rb2", "rb1", "rb2", "rc", "rd", "r-null")
+    ),
+    full = list(
+      id = c(1L, 2L, 2L, 3L, 3L, 4L, 5L, NA_integer_, NA_integer_),
+      key = c("a", "b", "b", "b", "b", NA_character_, "c", "d", NA_character_),
+      value = c(10L, 20L, 20L, 30L, 30L, 40L, 50L, NA_integer_, NA_integer_),
+      note = c("l1", "l2", "l2", "l3", "l3", "l4", "l5", NA_character_, NA_character_),
+      right_amount = c(7L, 8L, 9L, 8L, 9L, NA_integer_, 13L, 11L, 12L),
+      right_tag = c("ra", "rb1", "rb2", "rb1", "rb2", NA_character_, "rc", "rd", "r-null")
+    ),
+    semi = list(
+      id = c(1L, 2L, 3L, 5L),
+      key = c("a", "b", "b", "c"),
+      value = c(10L, 20L, 30L, 50L),
+      note = c("l1", "l2", "l3", "l5")
+    ),
+    anti = list(
+      id = 4L,
+      key = NA_character_,
+      value = 40L,
+      note = "l4"
+    )
+  )
+  for (library in libraries) {
+    for (join_type in names(expected)) {
+      current <- session_id(6600L + match(library, libraries) * 10L + match(join_type, names(expected)))
+      opened <- dispatch("openSession", list(
+        sessionId = current, variableName = "join_left", library = library, page = page_window()
+      ))
+      assert_identical(opened$kind, "page", sprintf("the %s join source did not open", library))
+      outputs <- if (join_type %in% c("semi", "anti")) list() else list(
+        list(rightColumn = "amount", newColumn = "right_amount"),
+        list(rightColumn = "tag", newColumn = "right_tag")
+      )
+      step <- step_with("join-live", "joinTables", list(
+        joinType = join_type,
+        variable = "join_right",
+        keys = I(list(list(column = column_reference(source_environment$join_left, "key"), rightColumn = "key"))),
+        columns = I(outputs)
+      ))
+      preview <- dispatch("previewStep", list(
+        sessionId = current, revision = 0L, step = step, page = page_window()
+      ))
+      assert_identical(
+        preview$kind, "stepPreview",
+        sprintf("%s %s join did not preview: %s", library, join_type,
+          if (is.null(preview$message)) "no diagnostic" else preview$message)
+      )
+      assert_true(length(preview$warnings) == 1L, sprintf("%s %s join omitted its preview diagnostic", library, join_type))
+      if (identical(join_type, "left")) {
+        assert_identical(
+          as.character(preview$warnings[[1L]]),
+          paste0(
+            "Join preview: match rate 80.0% (4 of 5 left rows matched), unmatched left 1, ",
+            "unmatched right 2, fan-out 1.50x, duplicate right key rows 33.3%, output 7 rows."
+          ),
+          sprintf("%s join preview diagnostic changed", library)
+        )
+      }
+      live <- snapshot_from_latest_capture(sprintf("%s %s join", library, join_type))
+      assert_identical(names(live), names(expected[[join_type]]), sprintf("%s %s join returned the wrong schema", library, join_type))
+      assert_identical(nrow(live), length(expected[[join_type]]$id), sprintf("%s %s join returned the wrong row count", library, join_type))
+      for (name in names(expected[[join_type]])) {
+        assert_identical(
+          unname(live[[name]]), expected[[join_type]][[name]],
+          sprintf("%s %s join changed column %s", library, join_type, name)
+        )
+      }
+      generated <- new.env(parent = baseenv())
+      generated$join_left <- source_environment$join_left
+      generated$join_right <- source_environment$join_right
+      eval(parse(text = preview$code, keep.source = FALSE), envir = generated)
+      assert_frame_identical(
+        generated$open_wrangler_result, live,
+        sprintf("%s generated %s join diverged from live", library, join_type)
+      )
+      assert_identical(
+        unname(source_environment$join_left$key), c("a", "b", "b", NA_character_, "c"),
+        sprintf("%s %s join mutated its source", library, join_type)
+      )
+      assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed",
+        sprintf("%s %s join session did not close", library, join_type))
+    }
+  }
+
+  # All portable key families and output types stay typed, including null keys.
+  key_cases <- list(
+    string = list(
+      left = data.frame(key = c("A", "a", "e"), id = 1:3, stringsAsFactors = FALSE),
+      right = data.frame(key = c("a"), hit = "lower a", stringsAsFactors = FALSE),
+      expected = c(NA_character_, "lower a", NA_character_)
+    ),
+    integer = list(
+      left = data.frame(key = c(1L, 7L, NA_integer_), id = 1:3, stringsAsFactors = FALSE),
+      right = data.frame(key = 7L, hit = "seven", stringsAsFactors = FALSE),
+      expected = c(NA_character_, "seven", NA_character_)
+    ),
+    boolean = list(
+      left = data.frame(key = c(TRUE, FALSE, NA), id = 1:3, stringsAsFactors = FALSE),
+      right = data.frame(key = FALSE, hit = "no", stringsAsFactors = FALSE),
+      expected = c(NA_character_, "no", NA_character_)
+    ),
+    date = list(
+      left = data.frame(key = as.Date(c("2026-01-03", "2026-01-02", NA)), id = 1:3, stringsAsFactors = FALSE),
+      right = data.frame(key = as.Date("2026-01-02"), hit = "second", stringsAsFactors = FALSE),
+      expected = c(NA_character_, "second", NA_character_)
+    )
+  )
+  for (library in libraries) {
+    for (case_name in names(key_cases)) {
+      case <- key_cases[[case_name]]
+      right_name <- paste0("join_key_right_", case_name)
+      left_name <- paste0("join_key_left_", case_name)
+      assign(right_name, case$right, envir = source_environment)
+      assign(left_name, case$left, envir = source_environment)
+      current <- session_id(6700L + match(library, libraries) * 10L + match(case_name, names(key_cases)))
+      opened <- dispatch("openSession", list(
+        sessionId = current, variableName = left_name, library = library, page = page_window()
+      ))
+      assert_identical(opened$kind, "page", sprintf("the %s %s join key source did not open", library, case_name))
+      step <- step_with("join-key", "joinTables", list(
+        joinType = "left",
+        variable = right_name,
+        keys = I(list(list(column = column_reference(case$left, "key"), rightColumn = "key"))),
+        columns = I(list(list(rightColumn = "hit", newColumn = "hit")))
+      ))
+      preview <- dispatch("previewStep", list(sessionId = current, revision = 0L, step = step, page = page_window()))
+      assert_identical(preview$kind, "stepPreview", sprintf("%s %s join key did not preview: %s",
+        library, case_name, if (is.null(preview$message)) "no diagnostic" else preview$message))
+      live <- snapshot_from_latest_capture(sprintf("%s %s join key", library, case_name))
+      assert_identical(unname(live$hit), case$expected, sprintf("%s %s join key matched wrongly", library, case_name))
+      assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed",
+        sprintf("%s %s join key session did not close", library, case_name))
+      rm(list = c(right_name, left_name), envir = source_environment)
+    }
+  }
+
+  source_environment$join_types_left <- data.frame(key = c("a", "b"), id = 1:2, stringsAsFactors = FALSE)
+  source_environment$join_types_right <- data.frame(
+    key = c("a", "b"),
+    label = c("one", "two"),
+    count = c(10L, 20L),
+    ratio = c(1.5, NaN),
+    flag = c(TRUE, FALSE),
+    day = as.Date(c("2026-01-02", "2026-01-03")),
+    at = as.POSIXct(c("2026-01-02 03:04:05", "2026-01-03 03:04:05"), tz = "UTC"),
+    elapsed = as.difftime(c(5, 6), units = "secs"),
+    stringsAsFactors = FALSE
+  )
+  on.exit(remove(list = c("join_types_left", "join_types_right"), envir = source_environment), add = TRUE)
+  for (library in libraries) {
+    current <- session_id(6800L + match(library, libraries))
+    opened <- dispatch("openSession", list(
+      sessionId = current, variableName = "join_types_left", library = library, page = page_window()
+    ))
+    assert_identical(opened$kind, "page", sprintf("the %s join output-type source did not open", library))
+    outputs <- lapply(c("label", "count", "ratio", "flag", "day", "at", "elapsed"), function(name) {
+      list(rightColumn = name, newColumn = name)
+    })
+    step <- step_with("join-types", "joinTables", list(
+      joinType = "left",
+      variable = "join_types_right",
+      keys = I(list(list(column = column_reference(source_environment$join_types_left, "key"), rightColumn = "key"))),
+      columns = I(outputs)
+    ))
+    preview <- dispatch("previewStep", list(sessionId = current, revision = 0L, step = step, page = page_window()))
+    assert_identical(preview$kind, "stepPreview", sprintf("%s join output types did not preview: %s",
+      library, if (is.null(preview$message)) "no diagnostic" else preview$message))
+    live <- snapshot_from_latest_capture(sprintf("%s join output types", library))
+    assert_identical(names(live), c("key", "id", "label", "count", "ratio", "flag", "day", "at", "elapsed"),
+      sprintf("%s join output types returned the wrong schema", library))
+    assert_identical(unname(live$label), c("one", "two"), sprintf("%s join output text changed", library))
+    assert_identical(unname(live$count), c(10L, 20L), sprintf("%s join output integer changed", library))
+    assert_identical(unname(live$ratio), c(1.5, NaN), sprintf("%s join output float changed", library))
+    assert_identical(unname(live$flag), c(TRUE, FALSE), sprintf("%s join output Boolean changed", library))
+    assert_identical(unname(live$day), as.Date(c("2026-01-02", "2026-01-03")), sprintf("%s join output date changed", library))
+    assert_identical(as.double(unname(live$at)), as.double(as.POSIXct(c("2026-01-02 03:04:05", "2026-01-03 03:04:05"), tz = "UTC")),
+      sprintf("%s join output datetime changed", library))
+    assert_identical(as.double(unname(live$elapsed), units = "secs"), c(5, 6), sprintf("%s join output duration changed", library))
+    generated <- new.env(parent = baseenv())
+    generated$join_types_left <- source_environment$join_types_left
+    generated$join_types_right <- source_environment$join_types_right
+    eval(parse(text = preview$code, keep.source = FALSE), envir = generated)
+    assert_frame_identical(generated$open_wrangler_result, live, sprintf("%s generated join output types diverged", library))
+    assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed",
+      sprintf("%s join output-type session did not close", library))
+  }
+
+  # Empty right tables keep the left schema; header-only CSV files behave like empty typed inputs.
+  header_only <- file.path(directory, "header-only.csv")
+  writeLines("key,amount,tag", header_only, useBytes = TRUE)
+  for (library in libraries) {
+    current <- session_id(6850L + match(library, libraries))
+    opened <- dispatch("openSession", list(
+      sessionId = current, variableName = "join_left", library = library, page = page_window()
+    ))
+    assert_identical(opened$kind, "page", sprintf("the %s empty join source did not open", library))
+    step <- step_with("join-header", "joinTables", list(
+      joinType = "left",
+      file = list(path = header_only, format = "csv"),
+      keys = I(list(list(column = column_reference(source_environment$join_left, "key"), rightColumn = "key"))),
+      columns = I(list(
+        list(rightColumn = "amount", newColumn = "right_amount"),
+        list(rightColumn = "tag", newColumn = "right_tag")
+      ))
+    ))
+    preview <- dispatch("previewStep", list(sessionId = current, revision = 0L, step = step, page = page_window()))
+    assert_identical(preview$kind, "stepPreview", sprintf("%s header-only join did not preview: %s",
+      library, if (is.null(preview$message)) "no diagnostic" else preview$message))
+    live <- snapshot_from_latest_capture(sprintf("%s header-only join", library))
+    assert_identical(names(live), c("id", "key", "value", "note", "right_amount", "right_tag"),
+      sprintf("%s header-only join returned the wrong schema", library))
+    assert_identical(nrow(live), 5L, sprintf("%s header-only join changed the left row count", library))
+    assert_true(all(is.na(live$right_amount)) && all(is.na(live$right_tag)),
+      sprintf("%s header-only join did not fill missing right values", library))
+    generated <- new.env(parent = baseenv())
+    generated$join_left <- source_environment$join_left
+    eval(parse(text = preview$code, keep.source = FALSE), envir = generated)
+    assert_frame_identical(generated$open_wrangler_result, live,
+      sprintf("%s generated header-only join diverged", library))
+    assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed",
+      sprintf("%s header-only join session did not close", library))
+  }
+
+  # Type mismatches, collisions, and oversized predictions refuse with actionable messages.
+  source_environment$join_bad_key <- data.frame(key = 1:2, amount = c(7L, 8L), stringsAsFactors = FALSE)
+  on.exit(remove(list = "join_bad_key", envir = source_environment), add = TRUE)
+  current <- session_id(6890L)
+  opened <- dispatch("openSession", list(sessionId = current, variableName = "join_left", page = page_window()))
+  assert_identical(opened$kind, "page", "the join refusal source did not open")
+  mismatch <- dispatch("previewStep", list(
+    sessionId = current, revision = 0L,
+    step = step_with("join-mismatch", "joinTables", list(
+      joinType = "left",
+      variable = "join_bad_key",
+      keys = I(list(list(column = column_reference(source_environment$join_left, "key"), rightColumn = "key"))),
+      columns = I(list())
+    )),
+    page = page_window()
+  ))
+  assert_identical(mismatch$kind, "error", "Join tables accepted mismatched key types")
+  assert_true(grepl("Key columns must have the same type", mismatch$message, fixed = TRUE),
+    sprintf("join key mismatch did not explain itself: %s", mismatch$message))
+  collision <- dispatch("previewStep", list(
+    sessionId = current, revision = 0L,
+    step = step_with("join-collision", "joinTables", list(
+      joinType = "left",
+      variable = "join_right",
+      keys = I(list(list(column = column_reference(source_environment$join_left, "key"), rightColumn = "key"))),
+      columns = I(list(list(rightColumn = "amount", newColumn = "note")))
+    )),
+    page = page_window()
+  ))
+  assert_identical(collision$kind, "error", "Join tables accepted a colliding output name")
+  assert_true(grepl("collides with an existing column", collision$message, fixed = TRUE),
+    sprintf("join output collision did not explain itself: %s", collision$message))
+  source_environment$join_oom_left <- data.frame(key = rep.int("k", 2500L), stringsAsFactors = FALSE)
+  source_environment$join_oom_right <- data.frame(
+    key = rep.int("k", 2001L), amount = rep.int(1L, 2001L), stringsAsFactors = FALSE
+  )
+  on.exit(remove(list = c("join_oom_left", "join_oom_right"), envir = source_environment), add = TRUE)
+  current_oom <- session_id(6891L)
+  opened_oom <- dispatch("openSession", list(
+    sessionId = current_oom, variableName = "join_oom_left", page = page_window()
+  ))
+  assert_identical(opened_oom$kind, "page", "the join OOM source did not open")
+  oversized <- dispatch("previewStep", list(
+    sessionId = current_oom, revision = 0L,
+    step = step_with("join-oom", "joinTables", list(
+      joinType = "inner",
+      variable = "join_oom_right",
+      keys = I(list(list(column = column_reference(source_environment$join_oom_left, "key"), rightColumn = "key"))),
+      columns = I(list(list(rightColumn = "amount", newColumn = "right_amount")))
+    )),
+    page = page_window()
+  ))
+  assert_identical(oversized$kind, "error", "Join tables accepted an oversized predicted output")
+  assert_true(grepl("exceeding the limit of 5,000,000", oversized$message, fixed = TRUE),
+    sprintf("join OOM guard did not explain itself: %s", oversized$message))
+  assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed", "join refusal session did not close")
+  assert_identical(dispatch("closeSession", list(sessionId = current_oom))$kind, "closed", "join OOM session did not close")
 })
 
 agent$dispose()

@@ -6,6 +6,7 @@ import { hasActiveViewQuery, isActiveColumnFilter } from "../../shared/filterMod
 import type {
   AppendFileParams,
   ColumnSchema,
+  JoinTablesParams,
   OperationKind,
   SessionMetadata,
   TransformStep
@@ -16,6 +17,7 @@ import type { ByExampleSampleRow } from "./byExampleModel";
 import { ConditionalColumnFields } from "./ConditionalColumnFields";
 import { FormulaFields } from "./FormulaFields";
 import { FillMissingFields } from "./FillMissingFields";
+import { JoinTablesFields } from "./JoinTablesFields";
 import { LookupColumnsFields } from "./LookupColumnsFields";
 import {
   aggregationOperations,
@@ -1002,6 +1004,15 @@ export function OperationFields({
     return (
       <AppendFileFields
         initial={(initialStep?.kind === kind ? initialStep.params : initialParams) as AppendFileParams | undefined}
+        onValidityChange={onValidityChange}
+      />
+    );
+  }
+  if (kind === "joinTables") {
+    return (
+      <JoinTablesFields
+        columns={columns}
+        initial={(initialStep?.kind === kind ? initialStep.params : initialParams) as JoinTablesParams | undefined}
         onValidityChange={onValidityChange}
       />
     );

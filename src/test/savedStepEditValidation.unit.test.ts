@@ -173,6 +173,15 @@ const validSteps = {
     newColumn: "combined"
   }),
   appendFile: step("appendFile", { file: { path: "/data/extra.parquet", format: "parquet" } }),
+  joinTables: step("joinTables", {
+    joinType: "left",
+    file: { path: "/data/other.parquet", format: "parquet" },
+    keys: [
+      { column: text, rightColumn: "text" },
+      { column: date, rightColumn: "day" }
+    ],
+    columns: [{ rightColumn: "region", newColumn: "region_name" }]
+  }),
   customCode: step("customCode", { code: "result = df" })
 } satisfies StepByKind;
 
@@ -328,6 +337,38 @@ describe("savedStepEditError", () => {
   it("accepts saved append steps with file or live variable sources", () => {
     expect(savedStepEditError(validSteps.appendFile, schema)).toBeUndefined();
     expect(savedStepEditError(step("appendFile", { variable: "other_df" }), schema)).toBeUndefined();
+  });
+
+  it("validates saved join steps, key types, output names, and live variable sources", () => {
+    const saved = validSteps.joinTables;
+    expect(savedStepEditError(saved, schema)).toBeUndefined();
+    expect(
+      savedStepEditError(
+        step("joinTables", {
+          joinType: "inner",
+          variable: "other_df",
+          keys: [{ column: text, rightColumn: "k" }],
+          columns: []
+        }),
+        schema
+      )
+    ).toBeUndefined();
+    const changed = schema.map((column) =>
+      column.id === date.id ? { ...column, type: "datetime" as const, rawType: "Datetime" } : column
+    );
+    expect(savedStepEditError(saved, changed)).toContain("join key 2 uses a recorded datetime column");
+    expect(
+      savedStepEditError(
+        { ...saved, params: { ...saved.params, columns: [{ rightColumn: "a", newColumn: "TEXT" }] } },
+        schema
+      )
+    ).toContain("colliding output names");
+    expect(
+      savedStepEditError(
+        { ...saved, params: { ...saved.params, columns: [{ rightColumn: "a", newColumn: "line\nbreak" }] } },
+        schema
+      )
+    ).toContain("not portable");
   });
 
   it("requires the recorded schema and rejects duplicate schema identities", () => {

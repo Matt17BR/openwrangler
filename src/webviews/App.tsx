@@ -585,7 +585,8 @@ export function App() {
         ...(selectedInputSchema === undefined ? {} : { editingStepInputSchema: selectedInputSchema }),
         ...(intent.action === "open" && intent.initialParams !== undefined
           ? { initialParams: intent.initialParams }
-          : {})
+          : {}),
+        ...(intent.action === "open" && intent.allowedKinds !== undefined ? { allowedKinds: intent.allowedKinds } : {})
       });
     },
     [
@@ -608,22 +609,25 @@ export function App() {
         setForegroundError({
           message:
             files.length === 0
-              ? "Drop a CSV, TSV, Parquet, or JSON Lines file onto the grid to append rows."
-              : "Drop one file at a time to append rows."
+              ? "Drop a CSV, TSV, Parquet, or JSON Lines file onto the grid to append or join rows."
+              : "Drop one file at a time to append or join rows."
         });
         return;
       }
       if (currentMetadata.mode !== "editing") {
-        setForegroundError({ message: "Switch to Editing before dropping a file to append rows." });
+        setForegroundError({ message: "Switch to Editing before dropping a file to append or join rows." });
         return;
       }
-      if (!supportsOperation(currentMetadata.capabilities, "appendFile")) {
-        setForegroundError({ message: "This data source cannot append rows." });
+      const availableKinds = (["appendFile", "joinTables"] as const).filter((kind) =>
+        supportsOperation(currentMetadata.capabilities, kind)
+      );
+      if (availableKinds.length === 0) {
+        setForegroundError({ message: "This data source cannot append or join rows." });
         return;
       }
       requestOperationIntent({
         action: "open",
-        operationKind: "appendFile",
+        ...(availableKinds.length === 1 ? { operationKind: availableKinds[0] } : { allowedKinds: availableKinds }),
         initialParams: { file: files[0] }
       });
     },
@@ -1933,6 +1937,7 @@ export function App() {
           initialKind={operationDialog.kind}
           initialStep={operationDialog.editingStep}
           initialParams={operationDialog.initialParams}
+          allowedKinds={operationDialog.allowedKinds}
           editInputSchema={operationDialog.editingStepInputSchema}
           sampleRows={operationDialog.editingStep === undefined ? byExampleSampleRows : undefined}
           busy={loading || mutationPending || projectionLoading || importOptionsPending}

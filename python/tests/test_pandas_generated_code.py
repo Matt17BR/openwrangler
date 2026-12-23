@@ -72,6 +72,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "sliceRows": 128,
     "appendFile": 248,
     "combineColumns": 38,
+    "joinTables": 355,
 }
 
 MULTI_STEP_LINE_LIMITS: dict[str, int] = {

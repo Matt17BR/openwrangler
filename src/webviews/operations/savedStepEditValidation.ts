@@ -306,6 +306,13 @@ function savedOperationTypeError(
         operationColumnTypes(step.kind),
         "combining columns requires text columns"
       );
+    case "joinTables":
+      return incompatibleReferenceType(
+        step.params.keys.map((key, index) => ({ label: `join key ${index + 1}`, reference: key.column })),
+        columnsById,
+        LOOKUP_KEY_TYPES,
+        "join keys must be text, integer, Boolean, or date columns"
+      );
     case "sortRows":
     case "filterRows":
     case "dropMissingRows":
@@ -394,6 +401,23 @@ export function savedStepEditError(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return `This saved pivot-longer step is not portable: ${message} ${recovery}`;
+    }
+  }
+  if (step.kind === "joinTables") {
+    const existing = new Map(inputSchema.map((column) => [portablePivotLongerNameKey(column.name), column.name]));
+    const added = new Set<string>();
+    try {
+      for (const [index, output] of step.params.columns.entries()) {
+        validatePivotLongerOutputName(output.newColumn, `Join output ${index + 1} name`);
+        const key = portablePivotLongerNameKey(output.newColumn);
+        if (existing.has(key) || added.has(key)) {
+          return `This saved join step has colliding output names. ${recovery}`;
+        }
+        added.add(key);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return `This saved join step is not portable: ${message} ${recovery}`;
     }
   }
   if (step.kind === "pivotWider") {

@@ -210,11 +210,13 @@ class _BindingContext:
                 f"Python and R show {column.name!r} differently where this Replace matches, so it can't be portable."
             )
 
-    def require_lookup_key(self, reference: Mapping[str, Any], label: str) -> None:
+    def require_lookup_key(
+        self, reference: Mapping[str, Any], label: str, *, operation: str = "Look up columns"
+    ) -> None:
         column = self._column_for(reference, label)
         if column.semantic_type not in LOOKUP_KEY_TYPES:
             raise ColumnBindingError(
-                f"Look up columns can match text, integer, Boolean or date keys, not {column.semantic_type} "
+                f"{operation} can match text, integer, Boolean or date keys, not {column.semantic_type} "
                 f"column {column.name!r}."
             )
 
@@ -641,6 +643,7 @@ def bind_step(
         "sliceRows",
         "combineColumns",
         "appendFile",
+        "joinTables",
     }:
         return bound
 
@@ -668,6 +671,30 @@ def _bind_step_body(
             raise ColumnBindingError(
                 f"Can't append rows because the current data has more than one column named {duplicate!r}."
             )
+        return bound
+
+    if kind == "joinTables":
+        if context.duplicate_names:
+            duplicate = sorted(context.duplicate_names)[0]
+            raise ColumnBindingError(
+                f"Can't join rows because the current data has more than one column named {duplicate!r}."
+            )
+        keys = params.get("keys")
+        if not isinstance(keys, list):
+            raise ColumnBindingError("joinTables.keys must be an array.")
+        references = context.bind_many(_member_references(keys, "joinTables.keys"), "joinTables.keys")
+        for index, reference in enumerate(references):
+            context.require_lookup_key(reference, f"joinTables.keys[{index}].column", operation="Join tables")
+        params["keys"] = [{**key, "column": reference} for key, reference in zip(keys, references, strict=True)]
+        outputs = params.get("columns")
+        if not isinstance(outputs, list):
+            raise ColumnBindingError("joinTables.columns must be an array.")
+        context.reject_casefold_output_collisions(
+            [
+                (column.get("newColumn"), f"joinTables.columns[{index}].newColumn")
+                for index, column in enumerate(outputs)
+            ]
+        )
         return bound
 
     if kind == "sortRows":

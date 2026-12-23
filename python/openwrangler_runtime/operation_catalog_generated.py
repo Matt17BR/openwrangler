@@ -813,5 +813,24 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
             OperationParameterDefinition(name="variable", required=False, kind="string", min_length=1, max_length=1024),
         ),
     ),
+    OperationDefinition(
+        kind="joinTables",
+        title="Join tables",
+        description="Join rows from a CSV, TSV, Parquet, or JSON Lines file, or another live dataframe, by matching typed keys with inner, left, right, full, semi, or anti joins.",
+        group="Reshape",
+        icon="git-compare",
+        required=("joinType", "keys", "columns"),
+        optional=("file", "variable"),
+        reference_fields=(),
+        reference_list_fields=(),
+        column_types=(),
+        parameter_specs=(
+            OperationParameterDefinition(name="joinType", required=True, kind="enum", values=("inner", "left", "right", "full", "semi", "anti")),
+            OperationParameterDefinition(name="file", required=False, kind="object"),
+            OperationParameterDefinition(name="variable", required=False, kind="string", min_length=1, max_length=1024),
+            OperationParameterDefinition(name="keys", required=True, kind="array", min_items=1, max_items=8),
+            OperationParameterDefinition(name="columns", required=True, kind="array", max_items=64),
+        ),
+    ),
 )
 # fmt: on

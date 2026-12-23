@@ -3603,6 +3603,172 @@ describe("OperationBuilder", () => {
     expect(screen.getByRole("button", { name: "Preview changes" })).toBeEnabled();
   });
 
+  it("configures join tables from a chosen file, suggests portable names, and supports filtering joins", () => {
+    const post = vi.spyOn(vscode, "postMessage").mockImplementation(() => undefined);
+    const onPreview = vi.fn();
+    const joinMetadata: SessionMetadata = {
+      ...metadata,
+      schema: [
+        ...metadata.schema,
+        { id: "c:2", name: "region", position: 2, rawType: "String", type: "string", nullable: true },
+        { id: "c:3", name: "units", position: 3, rawType: "Int64", type: "integer", nullable: true }
+      ]
+    };
+    render(
+      <OperationBuilder
+        metadata={joinMetadata}
+        filterModel={metadata.filterModel}
+        initialKind="joinTables"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
+    const request = post.mock.lastCall?.[0] as { kind: string; requestId: string };
+    expect(request).toEqual({ kind: "lookupFile", requestId: expect.any(String) });
+    const file = { path: "/data/regions.parquet", format: "parquet" } as const;
+    const described: LookupFileState = {
+      status: "described",
+      file,
+      columns: [
+        { name: "region", rawType: "String", type: "string" },
+        { name: "sales", rawType: "Float64", type: "float" },
+        { name: "label", rawType: "String", type: "string" }
+      ],
+      rowCount: 3
+    };
+    act(() => publishLookupFileState(request.requestId, described));
+    expect(screen.getByRole("combobox", { name: "Key 1" })).toHaveValue("c:2");
+    expect(screen.getByRole("combobox", { name: "Right key 1" })).toHaveValue("region");
+    expect(screen.getByRole("combobox", { name: "Right column 1" })).toHaveValue("sales");
+    expect(screen.getByRole("textbox", { name: "New column 1" })).toHaveValue("sales_lookup");
+    expect(screen.getByRole("combobox", { name: "Right column 2" })).toHaveValue("label");
+    expect(screen.getByRole("textbox", { name: "New column 2" })).toHaveValue("label");
+    fireEvent.change(screen.getByRole("combobox", { name: "Join type" }), { target: { value: "full" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(
+      {
+        id: expect.any(String),
+        kind: "joinTables",
+        params: {
+          joinType: "full",
+          file,
+          keys: [{ column: { id: "c:2", name: "region" }, rightColumn: "region" }],
+          columns: [
+            { rightColumn: "sales", newColumn: "sales_lookup" },
+            { rightColumn: "label", newColumn: "label" }
+          ]
+        }
+      },
+      undefined
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Join type" }), { target: { value: "semi" } });
+    expect(screen.queryByRole("group", { name: "Columns to add" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(
+      {
+        id: expect.any(String),
+        kind: "joinTables",
+        params: {
+          joinType: "semi",
+          file,
+          keys: [{ column: { id: "c:2", name: "region" }, rightColumn: "region" }],
+          columns: []
+        }
+      },
+      undefined
+    );
+  });
+
+  it("configures join tables from a live dataframe variable", () => {
+    const onPreview = vi.fn();
+    render(
+      <OperationBuilder
+        metadata={metadata}
+        filterModel={metadata.filterModel}
+        initialKind="joinTables"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Live dataframe" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Live dataframe variable" }), {
+      target: { value: "other_df" }
+    });
+    expect(screen.getByRole("combobox", { name: "Key 1" })).toHaveValue("c:0");
+    fireEvent.change(screen.getByRole("textbox", { name: "Right key 1" }), { target: { value: "region_id" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add column" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Right column 1" }), { target: { value: "region_label" } });
+    expect(screen.getByRole("textbox", { name: "New column 1" })).toHaveValue("region_label");
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(
+      {
+        id: expect.any(String),
+        kind: "joinTables",
+        params: {
+          joinType: "inner",
+          variable: "other_df",
+          keys: [{ column: { id: "c:0", name: "city" }, rightColumn: "region_id" }],
+          columns: [{ rightColumn: "region_label", newColumn: "region_label" }]
+        }
+      },
+      undefined
+    );
+  });
+
+  it("restores a saved join step after its lookup file columns load", () => {
+    const post = vi.spyOn(vscode, "postMessage").mockImplementation(() => undefined);
+    const onPreview = vi.fn();
+    const joinMetadata: SessionMetadata = {
+      ...metadata,
+      schema: [
+        ...metadata.schema,
+        { id: "c:2", name: "region", position: 2, rawType: "String", type: "string", nullable: true }
+      ]
+    };
+    const file = { path: "/data/regions.parquet", format: "parquet" } as const;
+    const initialStep: TransformStep = {
+      id: "saved-join",
+      kind: "joinTables",
+      params: {
+        joinType: "left",
+        file,
+        keys: [{ column: { id: "c:2", name: "region" }, rightColumn: "code" }],
+        columns: [{ rightColumn: "label", newColumn: "region_label" }]
+      }
+    };
+    render(
+      <OperationBuilder
+        metadata={joinMetadata}
+        filterModel={metadata.filterModel}
+        initialStep={initialStep}
+        editInputSchema={joinMetadata.schema}
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    const request = post.mock.lastCall?.[0] as { kind: string; requestId: string; file: unknown };
+    expect(request).toEqual({ kind: "lookupFile", requestId: expect.any(String), file });
+    const described: LookupFileState = {
+      status: "described",
+      file,
+      columns: [
+        { name: "code", rawType: "String", type: "string" },
+        { name: "label", rawType: "String", type: "string" }
+      ],
+      rowCount: 2
+    };
+    act(() => publishLookupFileState("another-request", described));
+    expect(screen.queryByRole("combobox", { name: "Key 1" })).not.toBeInTheDocument();
+    act(() => publishLookupFileState(request.requestId, described));
+    expect(screen.getByRole("combobox", { name: "Key 1" })).toHaveValue("c:2");
+    expect(screen.getByRole("combobox", { name: "Right key 1" })).toHaveValue("code");
+    expect(screen.getByRole("combobox", { name: "Right column 1" })).toHaveValue("label");
+    expect(screen.getByRole("textbox", { name: "New column 1" })).toHaveValue("region_label");
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(initialStep, "saved-join");
+  });
+
   it("rereads a saved lookup step's file and restores its rows only from the matching reply", () => {
     const post = vi.spyOn(vscode, "postMessage").mockImplementation(() => undefined);
     const file = { path: "/data/cities.parquet", format: "parquet" } as const;

@@ -2326,6 +2326,87 @@ describe("native R kernel protocol", () => {
     ).toThrow("response.code");
   });
 
+  it("validates R join table requests and decodes bounded preview warnings", () => {
+    const request = {
+      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      requestId: previewRequestId,
+      kind: "previewStep",
+      payload: {
+        sessionId,
+        revision: 0,
+        step: {
+          id: "join-step",
+          kind: "joinTables",
+          params: {
+            joinType: "full",
+            file: { path: "/data/regions.parquet", format: "parquet" },
+            keys: [{ column: { id: "r:c:0", name: "value" }, rightColumn: "region" }],
+            columns: [{ rightColumn: "label", newColumn: "region_label" }]
+          }
+        },
+        page: pageWindow()
+      }
+    } as const;
+    expect(legacyParsedRequest(request)).toEqual(request);
+    expect(() =>
+      encodeRKernelRequest({
+        ...request,
+        payload: {
+          ...request.payload,
+          step: {
+            ...request.payload.step,
+            params: { ...request.payload.step.params, joinType: "cross" }
+          }
+        }
+      } as unknown as RKernelRequest)
+    ).toThrow();
+    expect(() =>
+      encodeRKernelRequest({
+        ...request,
+        payload: {
+          ...request.payload,
+          step: {
+            ...request.payload.step,
+            params: {
+              ...request.payload.step.params,
+              joinType: "semi",
+              columns: [{ rightColumn: "label", newColumn: "region_label" }]
+            }
+          }
+        }
+      } as unknown as RKernelRequest)
+    ).toThrow();
+
+    const previewResponse = {
+      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      requestId: previewRequestId,
+      kind: "stepPreview",
+      sessionId,
+      revision: 1,
+      page: minimalFramePage(),
+      diff: minimalRenameDiff(),
+      code: "open_wrangler_result <- frame\n",
+      warnings: [
+        "Join preview: match rate 80.0% (4 of 5 left rows matched), unmatched left 1, unmatched right 2, fan-out 1.50x, duplicate right key rows 33.3%, output 7 rows."
+      ]
+    };
+    expect(
+      decodeRKernelResponseJson(JSON.stringify(previewResponse), previewRequestId, {
+        inputSchema: minimalFramePage().schema
+      })
+    ).toMatchObject({
+      kind: "stepPreview",
+      warnings: [expect.stringContaining("Join preview: match rate 80.0%")]
+    });
+    for (const warnings of ["not an array", ["bad\u0000warning"], Array.from({ length: 65 }, () => "warning")]) {
+      expect(() =>
+        decodeRKernelResponseJson(JSON.stringify({ ...previewResponse, warnings }), previewRequestId, {
+          inputSchema: minimalFramePage().schema
+        })
+      ).toThrow();
+    }
+  });
+
   it("strictly validates every native R Fill Missing Values replacement", () => {
     const replacements = [
       { kind: "mean" },

@@ -3107,10 +3107,10 @@ describe("DataGrid", () => {
       getData: (type: string) => (type === "text/uri-list" ? "file:///tmp/extra%20rows.csv\r\n# comment\r\n" : "")
     };
     fireEvent.dragOver(root, { dataTransfer });
-    expect(screen.getByText("Drop to append rows")).toBeInTheDocument();
+    expect(screen.getByText("Drop to append or join rows")).toBeInTheDocument();
     fireEvent.drop(root, { dataTransfer });
     expect(onLookupFilesDropped).toHaveBeenCalledWith([{ path: "/tmp/extra rows.csv", format: "csv" }]);
-    expect(screen.queryByText("Drop to append rows")).not.toBeInTheDocument();
+    expect(screen.queryByText("Drop to append or join rows")).not.toBeInTheDocument();
   });
 
   it("ignores unsupported dropped files without launching an operation", () => {
@@ -3177,7 +3177,7 @@ describe("App toolbar", () => {
       );
   });
 
-  it("launches Append rows when a supported file is dropped onto the grid", async () => {
+  it("launches Append rows or Join tables when a supported file is dropped onto the grid", async () => {
     render(<App />);
     dispatchAppMessage({ kind: "sessionOpened", page, summaries: [], metadata });
     await screen.findByRole("cell", { name: "Milan" });
@@ -3192,6 +3192,11 @@ describe("App toolbar", () => {
       }
     });
     const dialog = await screen.findByRole("dialog", { name: "Add cleaning step" });
+    expect(within(dialog).getByRole("heading", { name: "Choose an operation" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^Append rows/u })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^Join tables/u })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /^Sort rows/u })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Append rows/u }));
     expect(within(dialog).getByRole("heading", { name: "Append rows" })).toBeInTheDocument();
     const lookupRequest = webviewPostMessage.mock.calls
       .map(([message]) => message)
@@ -3215,6 +3220,59 @@ describe("App toolbar", () => {
     expect(previewRequest).toMatchObject({
       kind: "previewStep",
       step: { kind: "appendFile", params: { file } }
+    });
+  });
+
+  it("launches Join tables with the dropped file selected and previews the join", async () => {
+    render(<App />);
+    dispatchAppMessage({ kind: "sessionOpened", page, summaries: [], metadata });
+    await screen.findByRole("cell", { name: "Milan" });
+    const root = screen.getByTestId("data-grid-scroller").closest(".dataGrid")!;
+    const file = { path: "/tmp/regions.csv", format: "csv" as const };
+    webviewPostMessage.mockClear();
+    fireEvent.drop(root, {
+      dataTransfer: {
+        types: ["text/uri-list"],
+        files: [],
+        getData: (type: string) => (type === "text/uri-list" ? "file:///tmp/regions.csv" : "")
+      }
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Add cleaning step" });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Join tables/u }));
+    expect(within(dialog).getByRole("heading", { name: "Join tables" })).toBeInTheDocument();
+    const lookupRequest = webviewPostMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message?.kind === "lookupFile");
+    expect(lookupRequest).toEqual({ kind: "lookupFile", requestId: expect.any(String), file });
+    dispatchAppMessage({
+      kind: "lookupFileState",
+      requestId: lookupRequest.requestId,
+      status: "described",
+      file,
+      columns: [
+        { name: "city", rawType: "large_string", type: "string" },
+        { name: "region", rawType: "large_string", type: "string" }
+      ],
+      rowCount: 1
+    });
+    const preview = within(dialog).getByRole("button", { name: "Preview changes" });
+    await waitFor(() => expect(preview).toBeEnabled());
+    webviewPostMessage.mockClear();
+    fireEvent.click(preview);
+    const previewRequest = webviewPostMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message?.kind === "runtimeRequest" && message.request?.kind === "previewStep")?.request;
+    expect(previewRequest).toMatchObject({
+      kind: "previewStep",
+      step: {
+        kind: "joinTables",
+        params: {
+          joinType: "inner",
+          file,
+          keys: [{ column: { id: "c:0", name: "city" }, rightColumn: "city" }],
+          columns: [{ rightColumn: "region", newColumn: "region" }]
+        }
+      }
     });
   });
 

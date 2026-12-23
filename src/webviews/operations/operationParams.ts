@@ -21,7 +21,13 @@ import { buildFillMissingParams } from "./fillMissingModel";
 import { portableRegexContract, validatePortableRegexOutputName } from "../../shared/portableRegex";
 import { portablePivotLongerNameKey, validatePivotLongerOutputName } from "../../shared/pivotLonger";
 import { orderedColumnTypes, textColumnTypes } from "./operationFieldCompatibility";
-import { isLookupFilePath, LOOKUP_FILE_FORMATS, MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "../../shared/lookupColumns";
+import {
+  isLookupFilePath,
+  LOOKUP_FILE_FORMATS,
+  LOOKUP_KEY_TYPES,
+  MAX_LOOKUP_KEYS,
+  MAX_LOOKUP_OUTPUTS
+} from "../../shared/lookupColumns";
 import {
   MAX_PIVOT_WIDER_COLUMNS,
   pivotWiderKeyValue,
@@ -385,6 +391,100 @@ export function buildParams(
         throw new TypeError("Append rows requires a CSV, TSV, Parquet, or JSON Lines file with a matching extension.");
       }
       return { file: { path, format } };
+    }
+    case "joinTables": {
+      const joinType = value("joinType");
+      if (
+        joinType !== "inner" &&
+        joinType !== "left" &&
+        joinType !== "right" &&
+        joinType !== "full" &&
+        joinType !== "semi" &&
+        joinType !== "anti"
+      ) {
+        throw new TypeError("Choose a join type.");
+      }
+      const source = value("joinSource");
+      let sourceParams: { file: { path: string; format: (typeof LOOKUP_FILE_FORMATS)[number] } } | { variable: string };
+      if (source === "variable") {
+        const variable = value("joinVariable");
+        if (!variable) throw new TypeError("Enter the name of a live dataframe to join.");
+        validatePivotLongerOutputName(variable, "Live dataframe variable name");
+        sourceParams = { variable };
+      } else if (source === "file") {
+        const path = value("joinFilePath");
+        const format = LOOKUP_FILE_FORMATS.find((candidate) => candidate === value("joinFileFormat"));
+        if (!path || !format) throw new TypeError("Choose a file to join first.");
+        if (!isLookupFilePath(path, format)) {
+          throw new TypeError(
+            "Join tables requires a CSV, TSV, Parquet, or JSON Lines file with a matching extension."
+          );
+        }
+        sourceParams = { file: { path, format } };
+      } else {
+        throw new TypeError("Choose a file or live dataframe to join.");
+      }
+      const keyIds = form.getAll("joinKeyColumn").map(String);
+      const rightKeyNames = form.getAll("joinKeyRightColumn").map(String);
+      if (keyIds.length < 1 || keyIds.length > MAX_LOOKUP_KEYS || rightKeyNames.length !== keyIds.length) {
+        throw new TypeError(`Join tables requires 1 to ${MAX_LOOKUP_KEYS} key pairs.`);
+      }
+      if (rightKeyNames.some((name) => name === "")) throw new TypeError("Choose a right column for every join key.");
+      const keys = keyIds.map((id, index) => {
+        const sourceColumn = availableColumns.find((candidate) => candidate.id === id);
+        if (!sourceColumn) throw new TypeError("Choose a column to use as a join key.");
+        if (!LOOKUP_KEY_TYPES.has(sourceColumn.type)) {
+          throw new TypeError(
+            `Join tables can match text, integer, Boolean, or date keys, not ${sourceColumn.type} column ${sourceColumn.name}.`
+          );
+        }
+        validatePivotLongerOutputName(rightKeyNames[index]!, `Right key ${index + 1}`);
+        return { column: referenceForId(id, availableColumns), rightColumn: rightKeyNames[index]! };
+      });
+      if (new Set(keys.map((key) => key.column.id)).size !== keys.length) {
+        throw new TypeError("Join tables requires distinct key columns.");
+      }
+      if (new Set(keys.map((key) => key.rightColumn)).size !== keys.length) {
+        throw new TypeError("Join tables requires distinct right key columns.");
+      }
+      if (joinType === "semi" || joinType === "anti") {
+        return { joinType, ...sourceParams, keys, columns: [] };
+      }
+      const outputRightNames = form.getAll("joinOutputColumn").map(String);
+      const newColumnNames = form.getAll("joinOutputName").map(String);
+      if (
+        outputRightNames.length > MAX_LOOKUP_OUTPUTS ||
+        outputRightNames.length !== newColumnNames.length ||
+        outputRightNames.some((name) => name === "")
+      ) {
+        throw new TypeError(`Join tables can add up to ${MAX_LOOKUP_OUTPUTS} complete outputs.`);
+      }
+      if (new Set(outputRightNames).size !== outputRightNames.length) {
+        throw new TypeError("Join tables can add each right column only once.");
+      }
+      const existing = new Map(
+        availableColumns.map((column) => [portablePivotLongerNameKey(column.name), column.name])
+      );
+      const added = new Set<string>();
+      const columns = outputRightNames.map((rightColumn, index) => {
+        const newColumn = newColumnNames[index]!;
+        validatePivotLongerOutputName(rightColumn, `Right column ${index + 1}`);
+        validatePivotLongerOutputName(newColumn, `New column ${index + 1}`);
+        if (newColumn.toLowerCase().startsWith("__open_wrangler_internal_row_id_")) {
+          throw new TypeError(
+            "Open Wrangler's reserved private row-identity prefix may not be used as an output name."
+          );
+        }
+        const nameKey = portablePivotLongerNameKey(newColumn);
+        const taken = existing.get(nameKey);
+        if (taken !== undefined) {
+          throw new TypeError(`The data already has a column named ${taken}. Rename new column ${index + 1}.`);
+        }
+        if (added.has(nameKey)) throw new TypeError("Give each new joined column a different name.");
+        added.add(nameKey);
+        return { rightColumn, newColumn };
+      });
+      return { joinType, ...sourceParams, keys, columns };
     }
     case "pivotWider": {
       const namesFrom = columnReference("namesFrom");

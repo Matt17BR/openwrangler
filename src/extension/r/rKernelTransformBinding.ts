@@ -10,6 +10,7 @@ import type {
   TransformStep
 } from "../../shared/protocol";
 import { isTransformStep } from "../../shared/protocolValidation";
+import { LOOKUP_KEY_TYPES } from "../../shared/lookupColumns";
 import { portablePivotLongerNameKey, validatePivotLongerOutputName } from "../../shared/pivotLonger";
 import { pivotWiderKeyValue, portablePivotWiderNameKey, validatePivotWiderOutputName } from "../../shared/pivotWider";
 import { R_FRAME_CONTRACT_LIMITS } from "./rFrameContract";
@@ -574,6 +575,50 @@ export function rTransformStep(
   if (step.kind === "appendFile") {
     if (!isTransformStep(step)) throw new TypeError("Append rows parameters are malformed.");
     return deepFreeze(structuredClone(step)) as RKernelTransformStep;
+  }
+  if (step.kind === "joinTables") {
+    if (!isTransformStep(step)) throw new TypeError("Join tables parameters are malformed.");
+    const keyIds = new Set<string>();
+    const keys = step.params.keys.map((key) => {
+      const column = requireTransformColumn(key.column, inputSchema, "Join tables");
+      if (!LOOKUP_KEY_TYPES.has(column.type)) {
+        throw new TypeError(
+          `Join tables can match only text, integer, Boolean, or date keys; ${JSON.stringify(column.name)} is ${column.type}.`
+        );
+      }
+      if (keyIds.has(column.id)) throw new TypeError("Join tables requires distinct key columns.");
+      keyIds.add(column.id);
+      return { column: { id: column.id, name: column.name }, rightColumn: key.rightColumn };
+    });
+    const existing = new Map(inputSchema.map((column) => [portablePivotLongerNameKey(column.name), column.name]));
+    const added = new Set<string>();
+    const columns = step.params.columns.map((output, index) => {
+      validatePivotLongerOutputName(output.newColumn, `Join tables output ${index + 1}`);
+      const key = portablePivotLongerNameKey(output.newColumn);
+      if (key.startsWith(R_PRIVATE_ROW_ID_PREFIX)) {
+        throw new TypeError("Open Wrangler's reserved private row-identity prefix may not be used as an output name.");
+      }
+      const taken = existing.get(key);
+      if (taken !== undefined) {
+        throw new TypeError(
+          `Join tables would add ${JSON.stringify(output.newColumn)}, but the data already has a column named ${JSON.stringify(taken)}.`
+        );
+      }
+      if (added.has(key)) throw new TypeError("Join tables output names must be unique, ignoring case.");
+      added.add(key);
+      return { rightColumn: output.rightColumn, newColumn: output.newColumn };
+    });
+    return deepFreeze({
+      id: step.id,
+      kind: "joinTables" as const,
+      params: {
+        joinType: step.params.joinType,
+        ...(step.params.file === undefined ? {} : { file: step.params.file }),
+        ...(step.params.variable === undefined ? {} : { variable: step.params.variable }),
+        keys,
+        columns
+      }
+    }) as RKernelTransformStep;
   }
   if (step.kind === "markDuplicates") {
     const columns = resolveRowReductionColumns(step.params.columns, inputSchema, "Mark duplicates", false);

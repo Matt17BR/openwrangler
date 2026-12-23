@@ -3486,6 +3486,80 @@ openwrangler_r_kernel_agent <- local({
       variable <- validate_pivot_longer_output_name(params$variable, "request.payload.step.params.variable")
       return(list(id = step_id, kind = kind, params = list(variable = variable)))
     }
+    if (identical(kind, "joinTables")) {
+      params <- exact_record(
+        step$params,
+        c("joinType", "keys", "columns"),
+        "request.payload.step.params",
+        optional_fields = c("file", "variable")
+      )
+      join_type <- bounded_text(params$joinType, "request.payload.step.params.joinType", 16L)
+      if (!join_type %in% c("inner", "left", "right", "full", "semi", "anti")) {
+        abort("invalid_request", "joinTables.joinType must be inner, left, right, full, semi, or anti.")
+      }
+      has_file <- "file" %in% names(params)
+      has_variable <- "variable" %in% names(params)
+      if (identical(has_file, has_variable)) {
+        abort("invalid_request", "joinTables requires exactly one of file or variable.")
+      }
+      if (
+        !is.list(params$keys) || is.object(params$keys) || !is.null(names(params$keys)) ||
+          length(params$keys) < 1L || length(params$keys) > 8L
+      ) {
+        abort("invalid_request", "joinTables.keys must contain between 1 and 8 key pairs.")
+      }
+      keys <- lapply(seq_along(params$keys), function(index) {
+        label <- sprintf("joinTables.keys[%d]", index - 1L)
+        key <- exact_record(params$keys[[index]], c("column", "rightColumn"), label)
+        list(
+          column = decode_column_reference(key$column, paste0(label, ".column"), limits$columnIdBytes),
+          rightColumn = validate_pivot_longer_output_name(key$rightColumn, paste0(label, ".rightColumn"))
+        )
+      })
+      if (anyDuplicated(vapply(keys, function(key) key$column$id, character(1L), USE.NAMES = FALSE))) {
+        abort("invalid_request", "joinTables.keys must reference distinct columns.")
+      }
+      if (anyDuplicated(vapply(keys, `[[`, character(1L), "rightColumn", USE.NAMES = FALSE))) {
+        abort("invalid_request", "joinTables.keys rightColumn names must be unique.")
+      }
+      if (
+        !is.list(params$columns) || is.object(params$columns) || !is.null(names(params$columns)) ||
+          length(params$columns) > 64L
+      ) {
+        abort("invalid_request", "joinTables.columns must contain at most 64 columns.")
+      }
+      if (join_type %in% c("semi", "anti") && length(params$columns) > 0L) {
+        abort("invalid_request", "Semi and anti joins return only left columns; joinTables.columns must be empty.")
+      }
+      columns <- lapply(seq_along(params$columns), function(index) {
+        label <- sprintf("joinTables.columns[%d]", index - 1L)
+        column <- exact_record(params$columns[[index]], c("rightColumn", "newColumn"), label)
+        list(
+          rightColumn = validate_pivot_longer_output_name(column$rightColumn, paste0(label, ".rightColumn")),
+          newColumn = validate_pivot_longer_output_name(column$newColumn, paste0(label, ".newColumn"))
+        )
+      })
+      if (anyDuplicated(vapply(columns, `[[`, character(1L), "rightColumn", USE.NAMES = FALSE))) {
+        abort("invalid_request", "joinTables.columns rightColumn names must be unique.")
+      }
+      column_names <- vapply(columns, `[[`, character(1L), "newColumn", USE.NAMES = FALSE)
+      if (anyDuplicated(vapply(column_names, portable_pivot_longer_name_key, character(1L), USE.NAMES = FALSE))) {
+        abort("invalid_request", "joinTables.columns newColumn names must be unique, ignoring case.")
+      }
+      source <- if (has_file) {
+        list(file = decode_lookup_file(params$file, "request.payload.step.params.file"))
+      } else {
+        list(variable = validate_pivot_longer_output_name(params$variable, "request.payload.step.params.variable"))
+      }
+      return(list(
+        id = step_id,
+        kind = kind,
+        params = c(list(joinType = join_type), source, list(keys = keys, columns = columns)),
+        outputIds = vapply(seq_along(columns), function(index) {
+          bounded_text(paste0("c:step:", step_id, ":", index - 1L), "the joined column identity", limits$columnIdBytes)
+        }, character(1L))
+      ))
+    }
     if (identical(kind, "markDuplicates")) {
       params <- exact_record(step$params, c("columns", "newColumn"), "request.payload.step.params")
       if (!is.list(params$columns) || is.object(params$columns) || !is.null(names(params$columns)) ||
@@ -4715,6 +4789,115 @@ openwrangler_r_kernel_agent <- local({
     list(id = step$id, kind = step$kind, params = step$params, variable = step$params$variable)
   }
 
+  format_join_preview_warning <- function(join_type, summary) {
+    count_text <- function(value) {
+      format(as.double(value), big.mark = ",", scientific = FALSE, trim = TRUE)
+    }
+    left_rows <- as.double(summary$left_rows)
+    right_rows <- as.double(summary$right_rows)
+    matched_left <- as.double(summary$matched_left)
+    unmatched_left <- as.double(summary$unmatched_left)
+    unmatched_right <- as.double(summary$unmatched_right)
+    matched_pairs <- as.double(summary$matched_pairs)
+    duplicate_right_rows <- as.double(summary$duplicate_right_rows)
+    output_rows <- if (identical(join_type, "semi")) {
+      matched_left
+    } else if (identical(join_type, "anti")) {
+      left_rows - matched_left
+    } else {
+      value <- matched_pairs
+      if (join_type %in% c("left", "full")) value <- value + unmatched_left
+      if (join_type %in% c("right", "full")) value <- value + unmatched_right
+      value
+    }
+    match_rate <- if (left_rows > 0) 100 * matched_left / left_rows else 0
+    fanout <- if (matched_left > 0) matched_pairs / matched_left else 0
+    duplicate_rate <- if (right_rows > 0) 100 * duplicate_right_rows / right_rows else 0
+    sprintf(
+      "Join preview: match rate %.1f%% (%s of %s left rows matched), unmatched left %s, unmatched right %s, fan-out %.2fx, duplicate right key rows %.1f%%, output %s rows.",
+      match_rate,
+      count_text(matched_left),
+      count_text(left_rows),
+      count_text(unmatched_left),
+      count_text(unmatched_right),
+      fanout,
+      duplicate_rate,
+      count_text(output_rows)
+    )
+  }
+
+  bind_join_tables_step <- function(frame_contract, capture, step, file_source) {
+    schema <- unclass(capture$descriptor$schema)
+    attributes(schema) <- NULL
+    left_names <- vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    if (anyDuplicated(left_names)) {
+      duplicate <- left_names[[which(duplicated(left_names))[[1L]]]]
+      abort(
+        "invalid_request",
+        sprintf("Can't join rows because the current data has more than one column named '%s'.", duplicate),
+        TRUE
+      )
+    }
+    source <- if ("file" %in% names(step$params)) {
+      list(file = step$params$file)
+    } else {
+      if (!is.null(file_source)) {
+        abort(
+          "invalid_request",
+          "Joining another live dataframe requires a session opened from a notebook dataframe. Join a file instead, or open the live dataframe first.",
+          TRUE
+        )
+      }
+      list(variable = step$params$variable)
+    }
+    schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    quote <- frame_contract$replace_matches_helpers$replace_matches_quote
+    keys <- lapply(step$params$keys, function(key) {
+      matches <- which(schema_ids == key$column$id)
+      if (length(matches) != 1L || !identical(schema[[matches[[1L]]]]$name, key$column$name)) {
+        abort("stale_column", "A join key column reference no longer matches the active R dataframe", TRUE)
+      }
+      position <- as.integer(matches[[1L]])
+      type <- schema[[position]]$type
+      if (!type %in% c("string", "integer", "boolean", "date")) {
+        abort("invalid_request", sprintf(
+          "Join tables can match text, integer, Boolean or date keys, not %s column %s.",
+          type, quote(key$column$name)
+        ), TRUE)
+      }
+      list(position = position, name = key$column$name, rightColumn = key$rightColumn)
+    })
+    existing <- list()
+    for (name in left_names) existing[[portable_pivot_longer_name_key(name)]] <- name
+    outputs <- lapply(seq_along(step$params$columns), function(index) {
+      column <- step$params$columns[[index]]
+      label <- sprintf("joinTables.columns[%d].newColumn", index - 1L)
+      name_key <- portable_pivot_longer_name_key(column$newColumn)
+      if (startsWith(name_key, "__open_wrangler_internal_row_id_")) {
+        abort("invalid_request", sprintf("%s uses Open Wrangler's reserved private row-identity prefix.", label), TRUE)
+      }
+      if (!is.null(existing[[name_key]])) {
+        abort(
+          "invalid_request",
+          sprintf("%s collides with an existing column: %s", label, existing[[name_key]]),
+          TRUE
+        )
+      }
+      existing[[name_key]] <<- column$newColumn
+      list(rightColumn = column$rightColumn, newName = column$newColumn)
+    })
+    if (any(step$outputIds %in% schema_ids)) abort("invalid_request", "A joined column identity already exists", TRUE)
+    c(list(
+      id = step$id,
+      kind = step$kind,
+      joinType = step$params$joinType,
+      keys = keys,
+      outputs = outputs,
+      newNames = vapply(outputs, `[[`, character(1L), "newName", USE.NAMES = FALSE),
+      outputIds = step$outputIds
+    ), source)
+  }
+
   bind_lookup_columns_step <- function(frame_contract, capture, step) {
     schema <- capture$descriptor$schema
     schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
@@ -5820,6 +6003,65 @@ openwrangler_r_kernel_agent <- local({
         bound = bound
       ))
     }
+    if (identical(step$kind, "joinTables")) {
+      bound <- bind_join_tables_step(frame_contract, capture, step, file_source)
+      if ("file" %in% names(bound)) {
+        right <- read_lookup_file(bound$file, frame_contract)
+        if (bound$file$format %in% c("csv", "tsv") && nrow(right) == 0L) {
+          for (index in seq_along(right)) if (is.logical(right[[index]])) right[[index]] <- character(0)
+        }
+      } else {
+        name <- bound$variable
+        if (!exists(name, envir = source_environment, inherits = FALSE) || bindingIsActive(name, source_environment)) {
+          abort(
+            "invalid_request",
+            sprintf(
+              "Live dataframe '%s' is not available in the selected R kernel. Run the cell that defines it, then try again.",
+              name
+            ),
+            TRUE
+          )
+        }
+        right <- get(name, envir = source_environment, inherits = FALSE)
+        if (!is.data.frame(right)) {
+          abort("invalid_request", sprintf("Joining another live dataframe requires '%s' to be a dataframe.", name), TRUE)
+        }
+      }
+      key_pairs <- lapply(bound$keys, function(key) c(key$name, key$rightColumn))
+      output_pairs <- lapply(bound$outputs, function(output) c(output$rightColumn, output$newName))
+      summary <- new.env(parent = emptyenv())
+      result <- frame_contract$join_rows_at(
+        source, right, bound$joinType, key_pairs, output_pairs,
+        library = library, summary = summary
+      )
+      schema <- unclass(capture$descriptor$schema)
+      attributes(schema) <- NULL
+      all_names <- vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+      all_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+      folded <- vapply(all_names, portable_pivot_longer_name_key, character(1L), USE.NAMES = FALSE)
+      left_positions <- which(!startsWith(folded, "__open_wrangler_internal_row_id_"))
+      visible_left_names <- all_names[left_positions]
+      output_ids <- c(all_ids[left_positions], bound$outputIds)
+      coalesced_positions <- if (bound$joinType %in% c("right", "full")) {
+        key_left_names <- vapply(bound$keys, `[[`, character(1L), "name", USE.NAMES = FALSE)
+        which(visible_left_names %in% key_left_names)
+      } else {
+        integer()
+      }
+      joined <- frame_contract$capture_join_result(
+        result,
+        capture,
+        left_positions,
+        output_ids,
+        bound$newNames,
+        coalesced_positions
+      )
+      return(list(
+        capture = joined,
+        bound = bound,
+        warnings = if (summary$left_rows >= 0) format_join_preview_warning(bound$joinType, summary) else character()
+      ))
+    }
     if (identical(step$kind, "customCode")) {
       return(evaluate_custom_code(frame_contract, capture, step, source_environment, variable_name))
     }
@@ -6815,7 +7057,7 @@ openwrangler_r_kernel_agent <- local({
       bound$generatedNames
     } else if (bound$kind %in% c("splitTextColumns", "extractStructFields", "lookupColumns")) {
       bound$newNames
-    } else if (identical(bound$kind, "appendFile")) {
+    } else if (bound$kind %in% c("appendFile", "joinTables")) {
       bound$newNames
     } else if (
       bound$kind %in% c(
@@ -6888,7 +7130,7 @@ openwrangler_r_kernel_agent <- local({
           after_page$page$totalRows == after_rows &&
           length(after_page$page$rows) == after_rows
       truncated <- !(before_complete && after_complete)
-    } else if (bound$kind %in% c("groupBy", "pivotLonger", "pivotWider", "explodeList")) {
+    } else if (bound$kind %in% c("groupBy", "pivotLonger", "pivotWider", "explodeList", "joinTables")) {
       if (is.null(frame_contract) || is.null(before) || is.null(after) || is.null(page)) {
         abort("runtime_error", "The R row-expanding diff is missing its bounded page context")
       }
@@ -7978,6 +8220,9 @@ openwrangler_r_kernel_agent <- local({
           retained_step <- list(id = step$id, kind = step$kind, params = step$params)
           retained_step$params$warnings <- I(step$params$warnings)
           response$retainedStep <- retained_step
+        }
+        if (!is.null(applied$warnings)) {
+          response$warnings <- I(as.character(applied$warnings))
         }
         if (is_redo) {
           candidate$plan <- c(retained_plan, list(step))

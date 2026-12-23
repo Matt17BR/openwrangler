@@ -49,8 +49,8 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
 - **Create labels and flags:** build Text or Boolean results with **Conditional column**.
 - **Reshape and summarize:** pivot between long and wide tables, or group rows and aggregate values.
 - **Combine files:** add columns from another CSV, TSV, Parquet or JSON Lines file by matching keys with **Look up
-  columns**, or stack rows from a file or another live dataframe with **Append rows**. Drop a supported file onto the
-  grid to start **Append rows** with that file selected.
+  columns**, join another file or live dataframe with **Join tables**, or stack rows with **Append rows**. Drop a
+  supported file onto the grid to choose **Append rows** or **Join tables** with that file selected.
 
 **Transform by Example** learns a rule from your input and output examples. Enter examples in a table, with inputs
 typed from each source column and a Text, Number, or Boolean output selector, and use Null when a value is missing.

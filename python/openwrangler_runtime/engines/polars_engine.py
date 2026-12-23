@@ -41,6 +41,7 @@ from ._polars_exact_columns import _ow_polars_col, _ow_polars_columns
 from ._polars_interpolation_helpers import (
     _ow_polars_fill_missing_linear_interpolation as _polars_fill_missing_linear_interpolation,
 )
+from ._polars_join_helpers import join_rows as _polars_join_rows
 from ._polars_min_max_helpers import _ow_polars_min_max_scale as _polars_min_max_scale
 from ._polars_round_helpers import _open_wrangler_round_exact as _polars_round_exact
 from .base import (
@@ -2389,6 +2390,40 @@ class PolarsEngine(DataFrameEngine):
                     ignore_nulls=False,
                 )
             return df.with_columns(expression.alias(target))
+        if kind == "joinTables":
+            from ..join_tables import format_join_warning, resolve_join_variable
+
+            if "file" in params:
+                right = self._lookup_frame(params["file"]["path"], params["file"]["format"])
+            else:
+                resolved = resolve_join_variable(self.active_session_source, str(params["variable"]))
+                right = self.normalize(resolved)
+                if not isinstance(right, (pl.DataFrame, pl.LazyFrame)):
+                    raise EngineError(
+                        "Joining another live dataframe to a Polars session requires a Polars DataFrame or "
+                        "LazyFrame variable."
+                    )
+            keys = [(bound_column_name(key["column"], kind), str(key["rightColumn"])) for key in params["keys"]]
+            outputs = [(str(column["rightColumn"]), str(column["newColumn"])) for column in params["columns"]]
+            summary: dict[str, int] = {}
+            try:
+                result = _polars_join_rows(df, right, params["joinType"], keys, outputs, summary)
+            except ValueError as error:
+                raise EngineError(str(error)) from error
+            if summary:
+                self._last_transform_warnings = [
+                    format_join_warning(
+                        params["joinType"],
+                        summary["left_rows"],
+                        summary["right_rows"],
+                        summary["matched_left"],
+                        summary["unmatched_left"],
+                        summary["unmatched_right"],
+                        summary["matched_pairs"],
+                        summary["duplicate_right_rows"],
+                    )
+                ]
+            return result
         if kind == "appendFile":
             from ..append_file import resolve_append_variable
 
@@ -2975,6 +3010,11 @@ class PolarsEngine(DataFrameEngine):
         columns = frame.collect_schema().names() if isinstance(frame, pl.LazyFrame) else frame.columns
         return [name for name in columns if not name.startswith(INTERNAL_ROW_ID_PREFIX)]
 
+    def transform_warnings(self, step: Mapping[str, Any]) -> list[str]:
+        if str(step.get("kind")) != "joinTables":
+            return []
+        return list(vars(self).get("_last_transform_warnings", []))
+
     def compile_plan(self, steps: Iterable[Mapping[str, Any]], *, function_name: str = "clean_data") -> str:
         from ._polars_generated_code import compile_polars_plan
 
@@ -3006,8 +3046,10 @@ class PolarsEngine(DataFrameEngine):
         del row_axis_policy
         plan = list(steps)
         from ..append_file import validate_runnable_append_steps
+        from ..join_tables import validate_runnable_join_steps
 
         validate_runnable_append_steps(plan)
+        validate_runnable_join_steps(plan)
         clean_code = self.compile_plan(plan)
         format_name = runnable_source_format(source)
         source_options = runnable_source_options(source)

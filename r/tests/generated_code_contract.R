@@ -78,7 +78,8 @@ STEP_TITLES <- c(
   customCode = "Custom code",
   sliceRows = "Slice rows",
   combineColumns = "Combine columns",
-  appendFile = "Append rows"
+  appendFile = "Append rows",
+  joinTables = "Join tables"
 )
 
 assert_readable_r <- function(code, step_kinds, label, max_lines = NULL) {
@@ -289,7 +290,8 @@ ONE_STEP_LINE_LIMITS <- c(
   customCode = 86L,
   sliceRows = 202L,
   combineColumns = 192L,
-  appendFile = 300L
+  appendFile = 300L,
+  joinTables = 470L
 )
 
 MULTI_STEP_LINE_LIMITS <- c(

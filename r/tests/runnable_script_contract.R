@@ -469,6 +469,25 @@ assert_identical(append_refused$kind, "error", "A file session accepted live-var
 assert_identical(append_refused$code, "invalid_request", "Live-variable append on a file session changed its error code")
 assert_true(grepl("session opened from a notebook dataframe", append_refused$message, fixed = TRUE),
   "Live-variable append on a file session did not explain the source requirement")
+join_refused <- cli_send("previewStep", list(
+  sessionId = cli_session_id,
+  revision = 0L,
+  step = list(
+    id = "join-live-variable",
+    kind = "joinTables",
+    params = list(
+      joinType = "inner",
+      variable = "frame",
+      keys = I(list(list(column = columns$id, rightColumn = "id"))),
+      columns = I(list())
+    )
+  ),
+  page = page
+))
+assert_identical(join_refused$kind, "error", "A file session accepted live-variable join")
+assert_identical(join_refused$code, "invalid_request", "Live-variable join on a file session changed its error code")
+assert_true(grepl("session opened from a notebook dataframe", join_refused$message, fixed = TRUE),
+  "Live-variable join on a file session did not explain the source requirement")
 cli_step <- list(
   id = "cli-sort",
   kind = "sortRows",

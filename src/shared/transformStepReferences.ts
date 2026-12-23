@@ -265,6 +265,17 @@ export function savedReferencePolicy(step: TransformStep): SavedReferencePolicy 
           rejectRepeatedIds: true
         }
       ];
+    case "joinTables":
+      return [
+        {
+          label: "join keys",
+          references: step.params.keys.map((key, index) => ({
+            label: `join key ${index + 1}`,
+            reference: key.column
+          })),
+          rejectRepeatedIds: true
+        }
+      ];
     case "groupBy":
       return [
         {

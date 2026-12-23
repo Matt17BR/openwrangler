@@ -709,6 +709,25 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
         "file" = list(name = "file", required = FALSE, kind = "object", values = character(), uniqueItems = FALSE),
         "variable" = list(name = "variable", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 1024L)
       )
+    ),
+    "joinTables" = list(
+      kind = "joinTables",
+      title = "Join tables",
+      description = "Join rows from a CSV, TSV, Parquet, or JSON Lines file, or another live dataframe, by matching typed keys with inner, left, right, full, semi, or anti joins.",
+      group = "Reshape",
+      icon = "git-compare",
+      required = c("joinType", "keys", "columns"),
+      optional = c("file", "variable"),
+      referenceFields = character(),
+      referenceListFields = character(),
+      columnTypes = character(),
+      parameterSpecs = list(
+        "joinType" = list(name = "joinType", required = TRUE, kind = "enum", values = c("inner", "left", "right", "full", "semi", "anti"), uniqueItems = FALSE),
+        "file" = list(name = "file", required = FALSE, kind = "object", values = character(), uniqueItems = FALSE),
+        "variable" = list(name = "variable", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 1024L),
+        "keys" = list(name = "keys", required = TRUE, kind = "array", values = character(), minItems = 1L, maxItems = 8L, uniqueItems = FALSE),
+        "columns" = list(name = "columns", required = TRUE, kind = "array", values = character(), maxItems = 64L, uniqueItems = FALSE)
+      )
     )
   )
   envir$openwrangler_operation_catalog <- catalog
