@@ -22,7 +22,7 @@ from ..custom_code_scope import (
 from ..export_target import ExportWriterPath
 from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
 from ..lookup import check_lookup_columns, lookup_duplicate_message
-from ..operations import formula_scalar_value
+from ..operations import formula_scalar_value, formula_terms
 from ..pivot_longer import (
     PivotLongerContractError,
     checked_pivot_longer_row_count,
@@ -2591,6 +2591,8 @@ class PolarsEngine(DataFrameEngine):
                     raise EngineError(str(error)) from error
             return df.with_columns(expression)
         if kind == "formula":
+            if "terms" in params:
+                return _apply_polars_formula_chain(df, params)
             left_column = bound_column_name(params["leftColumn"], kind)
             left = _ow_polars_col(df, left_column)
             if not params.get("rightColumn") and isinstance(params.get("value"), str):
@@ -3606,6 +3608,22 @@ def _polars_formula_integer_operands(
         raise error_type("Formula literal exceeds Polars native integer capacity.")
     dtype = (frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema)[column]
     left = _ow_polars_col(frame, column)
+    return _polars_formula_integer_operands_expression(frame, left, dtype, value, operator, error_type=error_type)
+
+
+def _polars_formula_integer_operands_expression(
+    frame: Any,
+    left: Any,
+    dtype: Any,
+    value: Any,
+    operator: str,
+    *,
+    error_type: "type[Exception]" = ValueError,  # noqa: UP037 - Avoid caller globals in emitted annotations.
+) -> "tuple[Any, Any]":  # noqa: UP037 - Avoid caller globals in emitted annotations.
+    import polars as pl
+
+    if not -(2**127) <= value < 2**128:
+        raise error_type("Formula literal exceeds Polars native integer capacity.")
     if not dtype.is_integer():
         literal_type = pl.Int64 if -(2**63) <= value < 2**63 else pl.Int128 if value < 2**127 else pl.UInt128
         return left, pl.lit(str(value)).cast(literal_type, strict=True)
@@ -3794,6 +3812,64 @@ def _ow_polars_check_formula(
         invalid = invalid.collect(engine="streaming")
     if invalid.item():
         raise error_type("Formula exceeds native integer capacity or loses precision.")
+
+
+def _polars_formula_dtype(frame: Any, expression: Any) -> Any:
+    import polars as pl
+
+    query = frame if isinstance(frame, pl.LazyFrame) else frame.lazy()
+    return query.select(expression.alias("value")).collect_schema()["value"]
+
+
+def _polars_formula_chain_step(
+    frame: Any,
+    left: Any,
+    left_dtype: Any,
+    term: Mapping[str, Any],
+    *,
+    error_type: "type[Exception]" = ValueError,  # noqa: UP037 - Avoid caller globals in emitted annotations.
+) -> "tuple[Any, Any]":  # noqa: UP037 - Avoid caller globals in emitted annotations.
+    import polars as pl
+
+    operator = str(term["operator"])
+    right_ref = term.get("rightColumn")
+    raw_value = term.get("value")
+    if right_ref is not None:
+        right = _ow_polars_col(frame, bound_column_name(right_ref, "formula"))
+        right_is_column = True
+    elif isinstance(raw_value, str):
+        value = formula_scalar_value(raw_value)
+        left, right = _polars_formula_integer_operands_expression(
+            frame, left, left_dtype, value, operator, error_type=error_type
+        )
+        right_is_column = False
+    else:
+        right = pl.lit(formula_scalar_value(raw_value))
+        right_is_column = False
+    expression = _polars_formula(left, right, operator)
+    if operator != "divide":
+        _ow_polars_check_formula(
+            frame,
+            left,
+            right,
+            operator,
+            expression,
+            right_is_column=right_is_column,
+            error_type=error_type,
+        )
+    return expression, _polars_formula_dtype(frame, expression)
+
+
+def _apply_polars_formula_chain(frame: Any, params: Mapping[str, Any]) -> Any:
+    import polars as pl
+
+    left_column = bound_column_name(params["leftColumn"], "formula")
+    left = _ow_polars_col(frame, left_column)
+    schema = frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema
+    left_dtype = schema[left_column]
+    for term in formula_terms(params):
+        left, left_dtype = _polars_formula_chain_step(frame, left, left_dtype, term, error_type=EngineError)
+    return frame.with_columns(left.alias(params["newColumn"]))
 
 
 def _polars_formula(left: Any, right: Any, operator: str) -> Any:

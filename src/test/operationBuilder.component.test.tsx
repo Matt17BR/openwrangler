@@ -1936,6 +1936,108 @@ describe("OperationBuilder", () => {
     expect(onPreview).toHaveBeenCalledOnce();
   });
 
+  it("authors, reorders, and previews chained Formula terms", () => {
+    const onPreview = vi.fn();
+    const numericMetadata = {
+      ...metadata,
+      schema: [
+        { ...metadata.schema[0], id: "c:0", name: "units", rawType: "Int64", type: "integer" as const },
+        { ...metadata.schema[1], id: "c:1", name: "sales", rawType: "Float64", type: "float" as const }
+      ]
+    };
+    render(
+      <OperationBuilder
+        metadata={numericMetadata}
+        filterModel={{ filters: [], sort: [] }}
+        initialKind="formula"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+
+    expect(screen.getByLabelText("Left column")).toHaveValue("c:0");
+    expect(screen.getByLabelText("Operator")).toHaveValue("add");
+    expect(screen.getByLabelText("Formula preview")).toHaveTextContent("(units + 0)");
+    expect(screen.getByRole("button", { name: "Remove formula term 1" })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Operator"), { target: { value: "multiply" } });
+    fireEvent.change(screen.getByLabelText("Numeric value"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("New column"), { target: { value: "score" } });
+    expect(screen.getByLabelText("Formula preview")).toHaveTextContent("score = (units * 2)");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add term" }));
+    expect(screen.getByLabelText("Operator 2")).toHaveValue("add");
+    expect(screen.getByLabelText("Numeric value 2")).toHaveValue(0);
+    fireEvent.change(screen.getByLabelText("Operator 2"), { target: { value: "subtract" } });
+    fireEvent.change(screen.getByLabelText("Right operand 2"), { target: { value: "column" } });
+    expect(screen.queryByLabelText("Numeric value 2")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Right column 2"), { target: { value: "c:1" } });
+    expect(screen.getByLabelText("Formula preview")).toHaveTextContent("score = ((units * 2) - sales)");
+
+    fireEvent.click(screen.getByRole("button", { name: "Move formula term 2 up" }));
+    expect(screen.getByLabelText("Formula preview")).toHaveTextContent("score = ((units - sales) * 2)");
+    expect(screen.getByLabelText("Operator")).toHaveValue("subtract");
+    expect(screen.getByLabelText("Right column")).toHaveValue("c:1");
+    expect(screen.getByLabelText("Operator 2")).toHaveValue("multiply");
+    expect(screen.getByLabelText("Numeric value 2")).toHaveValue(2);
+    fireEvent.click(screen.getByRole("button", { name: "Move formula term 1 down" }));
+    expect(screen.getByLabelText("Formula preview")).toHaveTextContent("score = ((units * 2) - sales)");
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        kind: "formula",
+        params: {
+          leftColumn: { id: "c:0", name: "units" },
+          newColumn: "score",
+          terms: [
+            { operator: "multiply", value: 2 },
+            { operator: "subtract", rightColumn: { id: "c:1", name: "sales" } }
+          ]
+        }
+      }),
+      undefined
+    );
+  });
+
+  it("bounds chained Formula terms to eight and returns to the legacy shape when one remains", () => {
+    const onPreview = vi.fn();
+    render(
+      <OperationBuilder
+        metadata={metadata}
+        filterModel={{ filters: [], sort: [] }}
+        initialKind="formula"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    for (let index = 0; index < 7; index += 1) {
+      fireEvent.click(screen.getByRole("button", { name: "Add term" }));
+    }
+    expect(screen.getByLabelText("Operator 8")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add term" })).toBeDisabled();
+    for (let index = 8; index > 1; index -= 1) {
+      fireEvent.click(screen.getByRole("button", { name: `Remove formula term ${index}` }));
+    }
+    expect(screen.queryByLabelText("Operator 2")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Operator"), { target: { value: "divide" } });
+    fireEvent.change(screen.getByLabelText("Numeric value"), { target: { value: "4" } });
+    fireEvent.change(screen.getByLabelText("New column"), { target: { value: "ratio" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        kind: "formula",
+        params: {
+          leftColumn: { id: "c:1", name: "sales" },
+          operator: "divide",
+          newColumn: "ratio",
+          value: 4
+        }
+      }),
+      undefined
+    );
+  });
+
   it.each([
     ["9007199254740993", "9007199254740993", "9007199254740993"],
     [2 ** 60, "1152921504606846976", "1152921504606846976"],

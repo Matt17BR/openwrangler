@@ -284,7 +284,8 @@ MULTI_STEP_LINE_LIMITS <- c(
   `tidy-customer-order` = 291L,
   `active-region-summary` = 263L,
   `tag-features` = 245L,
-  `reshape-prices` = 314L
+  `reshape-prices` = 314L,
+  `chained-formula` = 270L
 )
 
 cat("=== Testing all one-step plans across 4 R libraries ===\n")

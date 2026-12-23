@@ -105,7 +105,7 @@
     {
       "kind": "formula",
       "title": "Formula column",
-      "description": "Create a numeric column from a column and value or column.",
+      "description": "Create a numeric column from 1 to 8 ordered arithmetic terms.",
       "group": "Columns / types",
       "icon": "symbol-operator"
     },
@@ -1394,6 +1394,7 @@
       },
       "dependencies": { "inputFormat": { "properties": { "dtype": { "const": "datetime" } } } }
     },
+    "FormulaOperator": { "type": "string", "enum": ["add", "subtract", "multiply", "divide", "modulo", "power"] },
     "FormulaLiteral": {
       "description": "A finite legacy number or a canonical exact integer string with at most 309 digits whose numeric conversion remains finite. Native engine capacity limits still apply.",
       "anyOf": [
@@ -1401,18 +1402,59 @@
         { "type": "string", "maxLength": 310, "pattern": "^(?:0|-?[1-9][0-9]{0,308})(?![\\s\\S])" }
       ]
     },
+    "FormulaTerm": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["operator", "rightColumn"],
+          "properties": {
+            "operator": { "$ref": "#/definitions/FormulaOperator" },
+            "rightColumn": { "$ref": "#/definitions/ColumnReference" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["operator", "value"],
+          "properties": {
+            "operator": { "$ref": "#/definitions/FormulaOperator" },
+            "value": { "$ref": "#/definitions/FormulaLiteral" }
+          }
+        }
+      ]
+    },
     "FormulaParams": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["leftColumn", "operator", "newColumn"],
+      "required": ["leftColumn", "newColumn"],
       "properties": {
         "leftColumn": { "$ref": "#/definitions/ColumnReference" },
-        "operator": { "type": "string", "enum": ["add", "subtract", "multiply", "divide", "modulo", "power"] },
+        "operator": { "$ref": "#/definitions/FormulaOperator" },
         "newColumn": { "type": "string", "minLength": 1 },
         "rightColumn": { "$ref": "#/definitions/ColumnReference" },
-        "value": { "$ref": "#/definitions/FormulaLiteral" }
+        "value": { "$ref": "#/definitions/FormulaLiteral" },
+        "terms": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "$ref": "#/definitions/FormulaTerm" }
+        }
       },
-      "oneOf": [{ "required": ["rightColumn"] }, { "required": ["value"] }]
+      "allOf": [
+        {
+          "if": { "required": ["terms"] },
+          "then": {
+            "not": {
+              "anyOf": [{ "required": ["operator"] }, { "required": ["rightColumn"] }, { "required": ["value"] }]
+            }
+          },
+          "else": {
+            "required": ["operator"],
+            "oneOf": [{ "required": ["rightColumn"] }, { "required": ["value"] }]
+          }
+        }
+      ]
     },
     "ConditionalColumnParams": {
       "type": "object",

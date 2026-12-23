@@ -29,7 +29,7 @@ from ..duckdb_tables import (
 from ..export_target import ExportWriterPath
 from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
 from ..lookup import check_lookup_columns, lookup_duplicate_message
-from ..operations import formula_scalar_value
+from ..operations import formula_scalar_value, formula_terms
 from ..parquet_durations import (
     ARROW_BINARY,
     ARROW_BOOL,
@@ -1740,12 +1740,35 @@ class DuckDBEngine(DataFrameEngine):
                 raise EngineError(str(error)) from error
             return self._assign(frame, column, expression)
         if kind == "formula":
+            left = bound_column_name(params["leftColumn"], kind)
+            if "terms" in params:
+                expression = "ow." + _quote_ident(left)
+                for term in formula_terms(params):
+                    operator = term["operator"]
+                    if "rightColumn" in term:
+                        right = "ow." + _quote_ident(bound_column_name(term["rightColumn"], kind))
+                    else:
+                        right = _sql_literal(_duckdb_formula_scalar(term["value"]))
+                    combined = _formula_expression(expression, right, operator)
+                    if operator in {"add", "subtract", "multiply", "modulo"}:
+                        types = self._relation(
+                            frame,
+                            f"SELECT {expression} AS l, {right} AS r, {combined} AS actual FROM ow",
+                        ).types
+                        combined = _guard_duckdb_integer_formula(
+                            expression,
+                            right,
+                            operator,
+                            types,
+                            combined,
+                        )
+                    expression = combined
+                return self._assign(frame, params["newColumn"], expression)
             right = (
                 _quote_ident(bound_column_name(params["rightColumn"], kind))
                 if params.get("rightColumn")
                 else _sql_literal(_duckdb_formula_scalar(params["value"]))
             )
-            left = bound_column_name(params["leftColumn"], kind)
             expression = _formula_expression(_quote_ident(left), right, params["operator"])
             if params["operator"] in {"add", "subtract", "multiply", "modulo"}:
                 types = self._relation(

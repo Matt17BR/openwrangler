@@ -1503,12 +1503,13 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       value,
       left_position,
       left_name,
-      operator,
-      new_name,
+      operator = NULL,
+      new_name = NULL,
       right_position = NULL,
       right_name = NULL,
       right_value = NULL,
-      library = "base"
+      library = "base",
+      terms = NULL
     ) {
       inspected <- inspect_frame(
         value,
@@ -1533,11 +1534,6 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (!left_column$semantics$kind %in% c("integer", "double", "integer64")) {
         abort("invalid-view-query", "formula requires numeric R columns")
       }
-
-      operator <- bounded_utf8(operator, "operator", maximum_name_bytes)
-      if (!operator %in% c("add", "subtract", "multiply", "divide", "modulo", "power")) {
-        abort("invalid-view-query", "formula.operator is not supported")
-      }
       new_name <- bounded_utf8(new_name, "new_name", maximum_name_bytes)
       if (identical(new_name, "")) {
         abort("invalid-column-name", "new_name must not be empty")
@@ -1552,160 +1548,240 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         abort("invalid-view-query", "formula exceeds the supported R column limit")
       }
 
-      has_right_column <- !is.null(right_position) || !is.null(right_name)
-      has_right_value <- !is.null(right_value)
-      if (has_right_column == has_right_value) {
-        abort("invalid-view-query", "formula requires exactly one of a right column or numeric value")
+      raw_terms <- if (is.null(terms)) {
+        if (is.null(operator) && is.null(right_position) && is.null(right_name) && is.null(right_value)) {
+          abort("invalid-view-query", "formula requires exactly one of a right column or numeric value")
+        }
+        list(list(
+          operator = operator,
+          right_position = right_position,
+          right_name = right_name,
+          right_value = right_value
+        ))
+      } else {
+        if (
+          !is.null(operator) || !is.null(right_position) || !is.null(right_name) || !is.null(right_value)
+        ) {
+          abort("invalid-view-query", "formula terms cannot be combined with single-operation arguments")
+        }
+        if (!is.list(terms) || is.object(terms) || length(terms) < 1L || length(terms) > 8L) {
+          abort("invalid-view-query", "formula requires between 1 and 8 terms")
+        }
+        terms
       }
 
-      right_column <- NULL
-      if (has_right_column) {
-        if (is.null(right_position) || is.null(right_name)) {
-          abort("invalid-view-query", "formula right-column position and name must be provided together")
+      parsed_terms <- vector("list", length(raw_terms))
+      for (term_index in seq_along(raw_terms)) {
+        term <- raw_terms[[term_index]]
+        if (!is.list(term) || is.object(term)) {
+          abort("invalid-view-query", "formula terms must be objects")
         }
-        right_position <- whole_number(right_position, "right column position", column_count)
-        if (right_position < 1L || right_position > column_count) {
-          abort("stale-column", "the formula right-column position no longer matches the R dataframe")
+        term_names <- names(term)
+        if (
+          is.null(term_names) ||
+            anyNA(term_names) ||
+            anyDuplicated(term_names) ||
+            !"operator" %in% term_names ||
+            any(!term_names %in% c("operator", "right_position", "right_name", "right_value"))
+        ) {
+          abort("invalid-view-query", "formula term fields are invalid")
         }
-        right_position <- as.integer(right_position)
-        right_name <- bounded_utf8(right_name, "right_name", maximum_name_bytes)
-        right_column <- inspected$descriptor$schema[[right_position]]
-        if (!identical(right_column$name, right_name)) {
-          abort("stale-column", "the formula right-column name no longer matches the R dataframe")
+        term_operator <- bounded_utf8(term$operator, "operator", maximum_name_bytes)
+        if (!term_operator %in% c("add", "subtract", "multiply", "divide", "modulo", "power")) {
+          abort("invalid-view-query", "formula.operator is not supported")
         }
-        if (is_private_column_name(right_name)) {
-          abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+        has_right_column <- !is.null(term$right_position) || !is.null(term$right_name)
+        has_right_value <- !is.null(term$right_value)
+        if (has_right_column == has_right_value) {
+          abort("invalid-view-query", "formula requires exactly one of a right column or numeric value")
         }
-        if (!right_column$semantics$kind %in% c("integer", "double", "integer64")) {
-          abort("invalid-view-query", "formula requires numeric R columns")
+        term_right_column <- NULL
+        term_right_position <- NULL
+        term_right_name <- NULL
+        term_right_value <- NULL
+        if (has_right_column) {
+          if (is.null(term$right_position) || is.null(term$right_name)) {
+            abort("invalid-view-query", "formula right-column position and name must be provided together")
+          }
+          term_right_position <- whole_number(term$right_position, "right column position", column_count)
+          if (
+            term_right_position < 1L ||
+              term_right_position > column_count
+          ) {
+            abort("stale-column", "the formula right-column position no longer matches the R dataframe")
+          }
+          term_right_position <- as.integer(term_right_position)
+          term_right_name <- bounded_utf8(term$right_name, "right_name", maximum_name_bytes)
+          term_right_column <- inspected$descriptor$schema[[term_right_position]]
+          if (!identical(term_right_column$name, term_right_name)) {
+            abort("stale-column", "the formula right-column name no longer matches the R dataframe")
+          }
+          if (is_private_column_name(term_right_name)) {
+            abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+          }
+          if (!term_right_column$semantics$kind %in% c("integer", "double", "integer64")) {
+            abort("invalid-view-query", "formula requires numeric R columns")
+          }
+        } else if (
+          !is.numeric(term$right_value) ||
+            is.object(term$right_value) ||
+            length(term$right_value) != 1L ||
+            is.na(term$right_value) ||
+            !is.finite(term$right_value)
+        ) {
+          abort("invalid-view-query", "formula numeric value must be one finite scalar")
+        } else {
+          term_right_value <- term$right_value
         }
-      } else if (
-        !is.numeric(right_value) ||
-          is.object(right_value) ||
-          length(right_value) != 1L ||
-          is.na(right_value) ||
-          !is.finite(right_value)
-      ) {
-        abort("invalid-view-query", "formula numeric value must be one finite scalar")
+        parsed_terms[[term_index]] <- list(
+          operator = term_operator,
+          right_position = term_right_position,
+          right_name = term_right_name,
+          right_column = term_right_column,
+          right_value = term_right_value
+        )
       }
 
       result <- structural_snapshot(value, inspected$flavor, library)
-      left_values <- result[[left_position]]
-      right_values <- if (has_right_column) result[[right_position]] else right_value
-      left_length <- storage_length(left_values)
-      left_nan <- if (inherits(left_values, "integer64")) rep.int(FALSE, left_length) else is.nan(left_values)
-      left_infinite <- if (inherits(left_values, "integer64")) {
-        rep.int(FALSE, left_length)
-      } else {
-        is.infinite(left_values)
-      }
-      integer64_bindings <- if (identical(left_column$semantics$kind, "integer64") ||
-        (!is.null(right_column) && identical(right_column$semantics$kind, "integer64"))) {
-        ensure_integer64_bindings()
-      } else {
-        NULL
-      }
-      left_missing <- if (inherits(left_values, "integer64")) {
-        integer64_missing_mask(left_values, integer64_bindings)
-      } else {
-        is.na(left_values) & !left_nan
-      }
-      right_nan <- if (!has_right_column || inherits(right_values, "integer64")) {
-        rep.int(FALSE, left_length)
-      } else {
-        is.nan(right_values)
-      }
-      right_infinite <- if (!has_right_column || inherits(right_values, "integer64")) {
-        rep.int(FALSE, left_length)
-      } else {
-        is.infinite(right_values)
-      }
-      right_missing <- if (has_right_column) {
-        if (inherits(right_values, "integer64")) {
-          integer64_missing_mask(right_values, integer64_bindings)
+      integer64_bindings <- NULL
+
+      formula_binary_step <- function(left_values, left_kind, right_values, right_kind, has_right_column, term_operator) {
+        if (identical(left_kind, "integer64") || identical(right_kind, "integer64")) {
+          if (is.null(integer64_bindings)) integer64_bindings <<- ensure_integer64_bindings()
+        }
+        left_length <- storage_length(left_values)
+        left_nan <- if (inherits(left_values, "integer64")) rep.int(FALSE, left_length) else is.nan(left_values)
+        left_infinite <- if (inherits(left_values, "integer64")) {
+          rep.int(FALSE, left_length)
         } else {
-          is.na(right_values) & !right_nan
+          is.infinite(left_values)
         }
-      } else {
-        rep.int(FALSE, left_length)
-      }
-      left_kind <- left_column$semantics$kind
-      right_kind <- if (has_right_column) {
-        right_column$semantics$kind
-      } else if (is.integer(right_value)) {
-        "integer"
-      } else {
-        "double"
-      }
-      has_integer64 <- identical(left_kind, "integer64") || identical(right_kind, "integer64")
-      has_double <- identical(left_kind, "double") || identical(right_kind, "double")
-      force_double <- operator %in% c("divide", "power") || (has_integer64 && has_double)
-      if (force_double) {
-        if (identical(left_kind, "integer64")) {
-          left_values <- suppressWarnings(integer64_as_double(left_values, integer64_bindings))
+        left_missing <- if (inherits(left_values, "integer64")) {
+          integer64_missing_mask(left_values, integer64_bindings)
+        } else {
+          is.na(left_values) & !left_nan
         }
-        if (identical(right_kind, "integer64")) {
-          right_values <- suppressWarnings(integer64_as_double(right_values, integer64_bindings))
+        right_nan <- if (!has_right_column || inherits(right_values, "integer64")) {
+          rep.int(FALSE, left_length)
+        } else {
+          is.nan(right_values)
         }
+        right_infinite <- if (!has_right_column || inherits(right_values, "integer64")) {
+          rep.int(FALSE, left_length)
+        } else {
+          is.infinite(right_values)
+        }
+        right_missing <- if (has_right_column) {
+          if (inherits(right_values, "integer64")) {
+            integer64_missing_mask(right_values, integer64_bindings)
+          } else {
+            is.na(right_values) & !right_nan
+          }
+        } else {
+          rep.int(FALSE, left_length)
+        }
+        has_integer64 <- identical(left_kind, "integer64") || identical(right_kind, "integer64")
+        has_double <- identical(left_kind, "double") || identical(right_kind, "double")
+        force_double <- term_operator %in% c("divide", "power") || (has_integer64 && has_double)
+        if (force_double) {
+          if (identical(left_kind, "integer64")) {
+            left_values <- suppressWarnings(integer64_as_double(left_values, integer64_bindings))
+          }
+          if (identical(right_kind, "integer64")) {
+            right_values <- suppressWarnings(integer64_as_double(right_values, integer64_bindings))
+          }
+        }
+        transformed <- tryCatch(
+          withCallingHandlers(
+            if (has_integer64 && !force_double) {
+              integer64_binary(term_operator, left_values, right_values, integer64_bindings)
+            } else switch(
+              term_operator,
+              add = left_values + right_values,
+              subtract = left_values - right_values,
+              multiply = left_values * right_values,
+              divide = left_values / right_values,
+              modulo = left_values %% right_values,
+              power = left_values ^ right_values
+            ),
+            warning = function(warning) invokeRestart("muffleWarning")
+          ),
+          error = function(error) {
+            abort("invalid-view-query", "formula could not apply the requested numeric operation")
+          }
+        )
+        input_missing <- left_missing | right_missing
+        if (any(input_missing)) {
+          if (inherits(transformed, "integer64")) {
+            transformed <- integer64_force_missing(transformed, input_missing, integer64_bindings)
+          } else if (is.integer(transformed)) {
+            transformed[input_missing] <- NA_integer_
+          } else {
+            transformed[input_missing] <- NA_real_
+          }
+        }
+        if (
+          storage_length(transformed) != inspected$descriptor$shape$rows ||
+            !(is.integer(transformed) || is.double(transformed) || inherits(transformed, "integer64"))
+        ) {
+          abort("internal-error", "formula returned an invalid R numeric result")
+        }
+        output_nan <- if (inherits(transformed, "integer64")) {
+          rep.int(FALSE, storage_length(transformed))
+        } else {
+          is.nan(transformed)
+        }
+        output_infinite <- if (inherits(transformed, "integer64")) {
+          rep.int(FALSE, storage_length(transformed))
+        } else {
+          is.infinite(transformed)
+        }
+        output_missing <- if (inherits(transformed, "integer64")) {
+          integer64_missing_mask(transformed, integer64_bindings)
+        } else {
+          is.na(transformed) & !output_nan
+        }
+        if (
+          any(output_nan & !(left_nan | right_nan)) ||
+            any(output_infinite & !(left_infinite | right_infinite)) ||
+            any(output_missing & !(left_missing | right_missing))
+        ) {
+          abort("operation-output-too-large", "formula produced a non-finite or overflowing numeric result")
+        }
+        output_kind <- if (inherits(transformed, "integer64")) {
+          "integer64"
+        } else if (is.integer(transformed)) {
+          "integer"
+        } else {
+          "double"
+        }
+        list(values = transformed, kind = output_kind)
       }
 
-      transformed <- tryCatch(
-        withCallingHandlers(
-          if (has_integer64 && !force_double) {
-            integer64_binary(operator, left_values, right_values, integer64_bindings)
-          } else switch(
-            operator,
-            add = left_values + right_values,
-            subtract = left_values - right_values,
-            multiply = left_values * right_values,
-            divide = left_values / right_values,
-            modulo = left_values %% right_values,
-            power = left_values ^ right_values
-          ),
-          warning = function(warning) invokeRestart("muffleWarning")
-        ),
-        error = function(error) {
-          abort("invalid-view-query", "formula could not apply the requested numeric operation")
-        }
-      )
-      input_missing <- left_missing | right_missing
-      if (any(input_missing)) {
-        if (inherits(transformed, "integer64")) {
-          transformed <- integer64_force_missing(transformed, input_missing, integer64_bindings)
-        } else if (is.integer(transformed)) {
-          transformed[input_missing] <- NA_integer_
+      left_values <- result[[left_position]]
+      left_kind <- left_column$semantics$kind
+      for (term in parsed_terms) {
+        has_right_column <- !is.null(term$right_position)
+        right_values <- if (has_right_column) result[[term$right_position]] else term$right_value
+        right_kind <- if (has_right_column) {
+          term$right_column$semantics$kind
+        } else if (is.integer(term$right_value)) {
+          "integer"
         } else {
-          transformed[input_missing] <- NA_real_
+          "double"
         }
+        step <- formula_binary_step(
+          left_values,
+          left_kind,
+          right_values,
+          right_kind,
+          has_right_column,
+          term$operator
+        )
+        left_values <- step$values
+        left_kind <- step$kind
       }
-      if (
-        storage_length(transformed) != inspected$descriptor$shape$rows ||
-          !(is.integer(transformed) || is.double(transformed) || inherits(transformed, "integer64"))
-      ) {
-        abort("internal-error", "formula returned an invalid R numeric result")
-      }
-      output_nan <- if (inherits(transformed, "integer64")) {
-        rep.int(FALSE, storage_length(transformed))
-      } else {
-        is.nan(transformed)
-      }
-      output_infinite <- if (inherits(transformed, "integer64")) {
-        rep.int(FALSE, storage_length(transformed))
-      } else {
-        is.infinite(transformed)
-      }
-      output_missing <- if (inherits(transformed, "integer64")) {
-        integer64_missing_mask(transformed, integer64_bindings)
-      } else {
-        is.na(transformed) & !output_nan
-      }
-      if (
-        any(output_nan & !(left_nan | right_nan)) ||
-          any(output_infinite & !(left_infinite | right_infinite)) ||
-          any(output_missing & !(left_missing | right_missing))
-      ) {
-        abort("operation-output-too-large", "formula produced a non-finite or overflowing numeric result")
-      }
+      transformed <- left_values
 
       transformed_names <- attr(transformed, "names", exact = TRUE)
       if (!identical(library, "base")) {

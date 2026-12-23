@@ -1,6 +1,8 @@
 import type { FormulaLiteral } from "./protocol.generated";
 import { MAX_FORMULA_INPUT_CHARACTERS, MAX_FORMULA_INTEGER_DIGITS } from "./protocolLimits.generated";
 
+export const MAX_FORMULA_TERMS = 8;
+
 const canonicalInteger = /^(?:0|-?[1-9][0-9]*)(?![\s\S])/u;
 const enteredInteger = /^[+-]?[0-9]+(?![\s\S])/u;
 

@@ -18,6 +18,7 @@ openwrangler_r_kernel_agent <- local({
   column_fixed_bytes <- 512L
   maximum_fill_directional_gap <- 1000000L
   maximum_formula_integer_digits <- 309L
+  maximum_formula_terms <- 8L
   maximum_by_example_sources <- 16L
   maximum_by_example_examples <- 64L
   maximum_by_example_program_nodes <- 256L
@@ -2803,6 +2804,113 @@ openwrangler_r_kernel_agent <- local({
       ))
     }
     if (identical(kind, "formula")) {
+      if (!is.list(step$params) || is.object(step$params) || is.null(names(step$params))) {
+        abort("invalid_request", "request.payload.step.params has invalid fields")
+      }
+      decode_formula_value <- function(value_operand, label) {
+        if (is.character(value_operand)) {
+          if (
+            is.object(value_operand) || length(value_operand) != 1L || is.na(value_operand) ||
+              nchar(value_operand, type = "bytes") - as.integer(startsWith(value_operand, "-")) > maximum_formula_integer_digits ||
+              !grepl("\\A(?:0|-?[1-9][0-9]*)\\z", value_operand, perl = TRUE)
+          ) {
+            abort("invalid_request", paste0(label, " must be finite canonical integer text"))
+          }
+          parse_finite_number(value_operand, label)
+          value_operand
+        } else if (
+          length(value_operand) != 1L ||
+            !is.numeric(value_operand) ||
+            is.na(value_operand) ||
+            !is.finite(value_operand)
+        ) {
+          abort("invalid_request", paste0(label, " must be finite"))
+        } else {
+          value_operand
+        }
+      }
+      decode_formula_operator <- function(operator_value, label) {
+        operator_value <- bounded_text(operator_value, label, 16L)
+        if (!operator_value %in% c("add", "subtract", "multiply", "divide", "modulo", "power")) {
+          abort("invalid_request", paste0(label, " is unsupported"))
+        }
+        operator_value
+      }
+      if ("terms" %in% names(step$params)) {
+        params <- exact_record(
+          step$params,
+          c("leftColumn", "newColumn", "terms"),
+          "request.payload.step.params"
+        )
+        terms <- params$terms
+        if (
+          !is.list(terms) || is.object(terms) || !is.null(names(terms)) ||
+            length(terms) < 1L || length(terms) > maximum_formula_terms
+        ) {
+          abort(
+            "invalid_request",
+            sprintf("request.payload.step.params.terms must contain 1 to %d terms", maximum_formula_terms)
+          )
+        }
+        new_column <- bounded_text(
+          params$newColumn,
+          "request.payload.step.params.newColumn",
+          maximum_variable_name_bytes
+        )
+        if (identical(new_column, "")) {
+          abort("invalid_request", "request.payload.step.params.newColumn may not be empty")
+        }
+        decoded_terms <- lapply(seq_along(terms), function(index) {
+          label <- sprintf("request.payload.step.params.terms[[%d]]", index)
+          term <- exact_record(
+            terms[[index]],
+            "operator",
+            label,
+            optional_fields = c("rightColumn", "value")
+          )
+          operator <- decode_formula_operator(term$operator, paste0(label, ".operator"))
+          has_right_column <- "rightColumn" %in% names(term)
+          has_value <- "value" %in% names(term)
+          if (identical(has_right_column, has_value)) {
+            abort("invalid_request", paste0(label, " requires exactly one rightColumn or value"))
+          }
+          if (has_right_column) {
+            list(
+              operator = operator,
+              rightColumn = decode_column_reference(
+                term$rightColumn,
+                paste0(label, ".rightColumn"),
+                limits$columnIdBytes
+              ),
+              value = NULL
+            )
+          } else {
+            list(
+              operator = operator,
+              rightColumn = NULL,
+              value = decode_formula_value(term$value, paste0(label, ".value"))
+            )
+          }
+        })
+        return(list(
+          id = step_id,
+          kind = kind,
+          params = list(
+            leftColumn = decode_column_reference(
+              params$leftColumn,
+              "request.payload.step.params.leftColumn",
+              limits$columnIdBytes
+            ),
+            newColumn = new_column,
+            terms = decoded_terms
+          ),
+          outputId = bounded_text(
+            paste0("c:step:", step_id, ":0"),
+            "the derived R formula column identity",
+            limits$columnIdBytes
+          )
+        ))
+      }
       params <- exact_record(
         step$params,
         c("leftColumn", "operator", "newColumn"),
@@ -2814,10 +2922,7 @@ openwrangler_r_kernel_agent <- local({
       if (identical(has_right_column, has_value)) {
         abort("invalid_request", "request.payload.step.params requires exactly one rightColumn or value")
       }
-      operator <- bounded_text(params$operator, "request.payload.step.params.operator", 16L)
-      if (!operator %in% c("add", "subtract", "multiply", "divide", "modulo", "power")) {
-        abort("invalid_request", "request.payload.step.params.operator is unsupported")
-      }
+      operator <- decode_formula_operator(params$operator, "request.payload.step.params.operator")
       new_column <- bounded_text(
         params$newColumn,
         "request.payload.step.params.newColumn",
@@ -2835,24 +2940,7 @@ openwrangler_r_kernel_agent <- local({
           limits$columnIdBytes
         )
       } else {
-        value_operand <- params$value
-        if (is.character(value_operand)) {
-          if (
-            is.object(value_operand) || length(value_operand) != 1L || is.na(value_operand) ||
-              nchar(value_operand, type = "bytes") - as.integer(startsWith(value_operand, "-")) > maximum_formula_integer_digits ||
-              !grepl("\\A(?:0|-?[1-9][0-9]*)\\z", value_operand, perl = TRUE)
-          ) {
-            abort("invalid_request", "request.payload.step.params.value must be finite canonical integer text")
-          }
-          parse_finite_number(value_operand, "request.payload.step.params.value")
-        } else if (
-          length(value_operand) != 1L ||
-            !is.numeric(value_operand) ||
-            is.na(value_operand) ||
-            !is.finite(value_operand)
-        ) {
-          abort("invalid_request", "request.payload.step.params.value must be finite")
-        }
+        value_operand <- decode_formula_value(params$value, "request.payload.step.params.value")
       }
       return(list(
         id = step_id,
@@ -3857,21 +3945,49 @@ openwrangler_r_kernel_agent <- local({
       }
       list(position = position, name = column$name, id = column$id, semanticKind = column$semantics$kind)
     }
+    bind_value <- function(value, label) {
+      if (is.character(value)) {
+        parsed <- frame_contract$parse_finite_number(value, label)
+        if (!formula_integer_matches(value, parsed)) {
+          abort("invalid_request", "The Formula integer literal cannot be represented exactly as an R numeric scalar", TRUE)
+        }
+        return(if (parsed >= -.Machine$integer.max && parsed <= .Machine$integer.max) as.integer(parsed) else parsed)
+      }
+      value
+    }
+    bind_term <- function(term, label) {
+      right <- if (is.null(term$rightColumn)) NULL else resolve_operand(term$rightColumn, paste(label, "right"))
+      value <- if (is.null(term$value)) NULL else bind_value(term$value, paste0("request.payload.step.params.", label, ".value"))
+      if (is.null(right) == is.null(value)) {
+        abort("invalid_request", sprintf("The %s formula term requires exactly one right column or value", label), TRUE)
+      }
+      list(operator = term$operator, right = right, value = value)
+    }
     left <- resolve_operand(step$params$leftColumn, "left")
-    right <- if (is.null(step$params$rightColumn)) NULL else resolve_operand(step$params$rightColumn, "right")
     names <- vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
     ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
     if (step$params$newColumn %in% names || step$outputId %in% ids) {
       abort("invalid_request", "The Formula output column already exists", TRUE)
     }
-    value <- step$params$value
-    if (is.character(value)) {
-      parsed <- frame_contract$parse_finite_number(value, "request.payload.step.params.value")
-      if (!formula_integer_matches(value, parsed)) {
-        abort("invalid_request", "The Formula integer literal cannot be represented exactly as an R numeric scalar", TRUE)
-      }
-      value <- if (parsed >= -.Machine$integer.max && parsed <= .Machine$integer.max) as.integer(parsed) else parsed
+    if (!is.null(step$params$terms)) {
+      terms <- lapply(seq_along(step$params$terms), function(index) {
+        bind_term(step$params$terms[[index]], sprintf("terms[[%d]]", index))
+      })
+      return(list(
+        id = step$id,
+        kind = step$kind,
+        left = left,
+        terms = terms,
+        newName = step$params$newColumn,
+        outputId = step$outputId
+      ))
     }
+    right <- if (is.null(step$params$rightColumn)) NULL else resolve_operand(step$params$rightColumn, "right")
+    value <- if (is.null(step$params$value)) NULL else bind_value(step$params$value, "request.payload.step.params.value")
+    if (is.null(right) == is.null(value)) {
+      abort("invalid_request", "The Formula requires exactly one right column or value", TRUE)
+    }
+    term <- list(operator = step$params$operator, right = right, value = value)
     list(
       id = step$id,
       kind = step$kind,
@@ -3879,6 +3995,7 @@ openwrangler_r_kernel_agent <- local({
       right = right,
       value = value,
       operator = step$params$operator,
+      terms = list(term),
       newName = step$params$newColumn,
       outputId = step$outputId
     )
@@ -5814,21 +5931,33 @@ openwrangler_r_kernel_agent <- local({
     }
     if (identical(step$kind, "formula")) {
       bound <- bind_formula_step(frame_contract, capture, step)
+      formula_terms <- lapply(bound$terms, function(term) {
+        list(
+          operator = term$operator,
+          right_position = if (is.null(term$right)) NULL else term$right$position,
+          right_name = if (is.null(term$right)) NULL else term$right$name,
+          right_value = term$value
+        )
+      })
       result <- frame_contract$formula_column_at(
         source,
         bound$left$position,
         bound$left$name,
-        bound$operator,
+        NULL,
         bound$newName,
-        if (is.null(bound$right)) NULL else bound$right$position,
-        if (is.null(bound$right)) NULL else bound$right$name,
-        bound$value,
-        library = library
+        library = library,
+        terms = formula_terms
       )
       source_positions <- c(seq_along(capture$descriptor$schema), bound$left$position)
       output_ids <- c(
         vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE),
         bound$outputId
+      )
+      term_positions <- vapply(
+        bound$terms,
+        function(term) if (is.null(term$right)) 0L else term$right$position,
+        integer(1L),
+        USE.NAMES = FALSE
       )
       return(list(
         capture = capture_result(
@@ -5837,7 +5966,8 @@ openwrangler_r_kernel_agent <- local({
           source_positions = source_positions,
           output_ids = output_ids,
           formula_positions = length(output_ids),
-          formula_right_source_positions = if (is.null(bound$right)) 0L else bound$right$position
+          formula_right_source_positions = term_positions[[1L]],
+          formula_operand_source_positions = list(term_positions)
         ),
         bound = bound
       ))

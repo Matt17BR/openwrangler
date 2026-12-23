@@ -1,4 +1,3 @@
-import { formatFormulaLiteral, isFormulaLiteral } from "../../shared/formulaLiteral";
 import { MAX_FIND_QUERY_CODE_POINTS } from "../../shared/find";
 import { CONVERT_TYPE_LABELS, CONVERTIBLE_COLUMN_TYPES, convertTypeTargets } from "../../shared/convertType";
 import { useId, useRef, useState } from "react";
@@ -8,6 +7,7 @@ import type { ColumnSchema, OperationKind, SessionMetadata, TransformStep } from
 import { ByExampleFields } from "./ByExampleFields";
 import type { ByExampleSampleRow } from "./byExampleModel";
 import { ConditionalColumnFields } from "./ConditionalColumnFields";
+import { FormulaFields } from "./FormulaFields";
 import { FillMissingFields } from "./FillMissingFields";
 import { LookupColumnsFields } from "./LookupColumnsFields";
 import {
@@ -31,8 +31,6 @@ import {
   TextField
 } from "./operationFormControls";
 import { columnReferenceId } from "./operationParams";
-
-const formulaOperators = ["add", "subtract", "multiply", "divide", "modulo", "power"] as const;
 
 interface OperationFieldsProps {
   kind: OperationKind;
@@ -88,7 +86,6 @@ export function OperationFields({
   const [pivotWiderOutputRowIds, setPivotWiderOutputRowIds] = useState(() =>
     Array.from({ length: Math.max(2, initialPivotWiderOutputs.length) }, (_, index) => `pivot-wider-output-${index}`)
   );
-  const [formulaOperandMode, setFormulaOperandMode] = useState(params.rightColumn ? "column" : "value");
   const [multiLabelPrefixMode, setMultiLabelPrefixMode] = useState(
     Object.prototype.hasOwnProperty.call(params, "prefix") ? "custom" : "default"
   );
@@ -392,51 +389,10 @@ export function OperationFields({
   if (kind === "formula") {
     const numericColumns = compatibleColumns(columns, operationColumnTypes(kind));
     return (
-      <>
-        <ColumnReferenceSelect
-          name="leftColumn"
-          label="Left column"
-          columns={numericColumns}
-          defaultValue={initialColumnReference("leftColumn", numericColumns[0]?.id)}
-          emptyMessage="No numeric columns are available. Cast a column to a numeric type first."
-        />
-        <SelectField
-          name="operator"
-          label="Operator"
-          defaultValue={param("operator", "add")}
-          options={formulaOperators.map((value) => [value, value])}
-        />
-        <label className="formField">
-          <span>Right operand</span>
-          <select
-            name="operandMode"
-            value={formulaOperandMode}
-            onChange={(event) => setFormulaOperandMode(event.target.value)}
-          >
-            <option value="value">Numeric value</option>
-            <option value="column">Column</option>
-          </select>
-        </label>
-        {formulaOperandMode === "value" ? (
-          <TextField
-            name="value"
-            label="Numeric value"
-            type="number"
-            step="any"
-            defaultValue={isFormulaLiteral(params.value) ? formatFormulaLiteral(params.value) : param("value", "0")}
-            required
-          />
-        ) : (
-          <ColumnReferenceSelect
-            name="rightColumn"
-            label="Right column"
-            columns={numericColumns}
-            defaultValue={initialColumnReference("rightColumn", numericColumns[0]?.id)}
-            emptyMessage="No numeric columns are available. Cast a column to a numeric type first."
-          />
-        )}
-        <TextField name="newColumn" label="New column" defaultValue={param("newColumn")} required />
-      </>
+      <FormulaFields
+        columns={numericColumns}
+        initial={initialStep?.kind === "formula" ? initialStep.params : undefined}
+      />
     );
   }
   if (kind === "textLength") {

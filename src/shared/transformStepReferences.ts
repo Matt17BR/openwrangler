@@ -1,3 +1,4 @@
+import { formulaOperandReferences } from "./formulaTerms";
 import type {
   ByExampleProgram,
   ColumnReference,
@@ -176,10 +177,7 @@ export function savedReferencePolicy(step: TransformStep): SavedReferencePolicy 
       return [
         {
           label: "formula operands",
-          references: [
-            { label: "left formula column", reference: step.params.leftColumn },
-            ...(step.params.rightColumn ? [{ label: "right formula column", reference: step.params.rightColumn }] : [])
-          ],
+          references: formulaOperandReferences(step.params),
           rejectRepeatedIds: false
         }
       ];

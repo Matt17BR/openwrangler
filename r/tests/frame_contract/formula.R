@@ -98,6 +98,84 @@ for (operator in names(formula_operator_cases)) {
   )
 }
 
+formula_chain_source <- data.frame(
+  units = c(12L, 8L, NA_integer_, 15L, 20L, 5L, 12L, 9L),
+  order_id = c(1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L),
+  check.names = FALSE
+)
+formula_chain_terms <- list(
+  list(operator = "subtract", right_value = 4L),
+  list(operator = "multiply", right_position = 2L, right_name = "order_id"),
+  list(operator = "add", right_value = 10L),
+  list(operator = "modulo", right_value = 17L),
+  list(operator = "divide", right_value = 2L),
+  list(operator = "power", right_value = 2L)
+)
+formula_chain_result <- openwrangler_r_frame_contract$formula_column_at(
+  formula_chain_source,
+  1L,
+  "units",
+  new_name = "adjusted_score",
+  terms = formula_chain_terms
+)
+assert_identical(
+  formula_chain_result$adjusted_score,
+  c(30.25, 9, NA_real_, 4, 16, 42.25, 16, 0.25),
+  "chained formula did not evaluate terms left to right"
+)
+formula_chain_single_result <- openwrangler_r_frame_contract$formula_column_at(
+  formula_chain_source,
+  1L,
+  "units",
+  new_name = "single_term",
+  terms = list(list(operator = "subtract", right_value = 4L))
+)
+assert_identical(
+  formula_chain_single_result$single_term,
+  formula_chain_source$units - 4L,
+  "single-term formula terms differed from legacy binary evaluation"
+)
+formula_chain_nullable_source <- data.frame(left = 1:3, right = c(2L, NA_integer_, 4L), check.names = FALSE)
+formula_chain_nullable_live <- openwrangler_r_frame_contract$capture_live_frame(
+  function() formula_chain_nullable_source
+)
+formula_chain_nullable_result <- openwrangler_r_frame_contract$formula_column_at(
+  formula_chain_nullable_source,
+  1L,
+  "left",
+  new_name = "chained",
+  terms = list(
+    list(operator = "add", right_position = 2L, right_name = "right"),
+    list(operator = "multiply", right_value = 2L)
+  )
+)
+formula_chain_nullable_capture <- openwrangler_r_frame_contract$capture_frame(
+  formula_chain_nullable_result,
+  nullability_source = formula_chain_nullable_live,
+  source_positions = c(1L, 2L, 1L),
+  output_ids = c("r:c:0", "r:c:1", "c:step:formula-chain-nullability:0"),
+  formula_positions = 3L,
+  formula_operand_source_positions = list(c(2L))
+)
+assert_identical(
+  formula_chain_nullable_capture$descriptor$schema[[3L]]$nullable,
+  TRUE,
+  "chained formula lost the conservative nullability of a later right operand"
+)
+formula_chain_max_terms <- lapply(seq_len(8L), function(index) list(operator = "add", right_value = 1L))
+formula_chain_max_result <- openwrangler_r_frame_contract$formula_column_at(
+  data.frame(value = c(1L, NA_integer_), check.names = FALSE),
+  1L,
+  "value",
+  new_name = "bounded",
+  terms = formula_chain_max_terms
+)
+assert_identical(
+  formula_chain_max_result$bounded,
+  c(9L, NA_integer_),
+  "formula did not accept the maximum eight terms"
+)
+
 formula_nonfinite_source <- data.frame(value = c(NaN, Inf, -Inf, 1), check.names = FALSE)
 formula_nonfinite_capture <- openwrangler_r_frame_contract$capture_frame(formula_nonfinite_source)
 formula_nonfinite_result <- openwrangler_r_frame_contract$formula_column_at(
@@ -425,6 +503,37 @@ assert_error(
     data.frame(value = 1), 1L, "value", "add", "result", right_value = Inf
   ),
   "finite scalar"
+)
+assert_error(
+  openwrangler_r_frame_contract$formula_column_at(
+    data.frame(value = 1L, label = "a", check.names = FALSE),
+    1L,
+    "value",
+    new_name = "bad",
+    terms = list(list(operator = "add", right_position = 2L, right_name = "label"))
+  ),
+  "numeric R columns"
+)
+assert_error(
+  openwrangler_r_frame_contract$formula_column_at(
+    data.frame(value = 1L, check.names = FALSE),
+    1L,
+    "value",
+    new_name = "too many",
+    terms = lapply(seq_len(9L), function(index) list(operator = "add", right_value = 1L))
+  ),
+  "between 1 and 8 terms"
+)
+assert_error(
+  openwrangler_r_frame_contract$formula_column_at(
+    data.frame(value = 1L, check.names = FALSE),
+    1L,
+    "value",
+    operator = "add",
+    new_name = "mixed",
+    terms = list(list(operator = "add", right_value = 1L))
+  ),
+  "cannot be combined"
 )
 assert_error(
   openwrangler_r_frame_contract$formula_column_at(

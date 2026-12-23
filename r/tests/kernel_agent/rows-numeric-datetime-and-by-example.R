@@ -480,6 +480,119 @@ formula_open <- dispatch(
 )
 assert_identical(formula_open$kind, "page", "the R Formula session did not open")
 
+formula_chain_step <- function(id, terms, left_position = 1L, left_name = "left", new_column = "chain result") {
+  list(
+    id = id,
+    kind = "formula",
+    params = list(
+      leftColumn = list(id = sprintf("r:c:%d", left_position - 1L), name = left_name),
+      newColumn = new_column,
+      terms = terms
+    )
+  )
+}
+formula_chain_terms <- list(
+  list(operator = "add", rightColumn = list(id = "r:c:2", name = "whole")),
+  list(operator = "multiply", value = 2)
+)
+formula_chain_missing_terms <- dispatch(
+  "previewStep",
+  list(
+    sessionId = formula_session_id,
+    revision = 0L,
+    step = formula_chain_step("formula-chain-empty", list()),
+    page = page_window()
+  )
+)
+assert_identical(formula_chain_missing_terms$kind, "error", "R Formula accepted an empty term chain")
+assert_identical(formula_chain_missing_terms$code, "invalid_request", "the empty R Formula chain diagnostic changed")
+
+formula_chain_too_many <- dispatch(
+  "previewStep",
+  list(
+    sessionId = formula_session_id,
+    revision = 0L,
+    step = formula_chain_step(
+      "formula-chain-long",
+      lapply(seq_len(9L), function(index) list(operator = "add", value = 1))
+    ),
+    page = page_window()
+  )
+)
+assert_identical(formula_chain_too_many$kind, "error", "R Formula accepted more than eight terms")
+assert_identical(formula_chain_too_many$code, "invalid_request", "the long R Formula chain diagnostic changed")
+
+formula_chain_mixed <- formula_chain_step("formula-chain-mixed", formula_chain_terms)
+formula_chain_mixed$params$operator <- "add"
+formula_chain_mixed_result <- dispatch(
+  "previewStep",
+  list(
+    sessionId = formula_session_id,
+    revision = 0L,
+    step = formula_chain_mixed,
+    page = page_window()
+  )
+)
+assert_identical(formula_chain_mixed_result$kind, "error", "R Formula accepted legacy fields beside terms")
+assert_identical(formula_chain_mixed_result$code, "invalid_request", "the mixed R Formula chain diagnostic changed")
+
+formula_chain_missing_operator <- dispatch(
+  "previewStep",
+  list(
+    sessionId = formula_session_id,
+    revision = 0L,
+    step = formula_chain_step("formula-chain-operator", list(list(value = 2))),
+    page = page_window()
+  )
+)
+assert_identical(formula_chain_missing_operator$kind, "error", "R Formula accepted a term without an operator")
+assert_identical(formula_chain_missing_operator$code, "invalid_request", "the operatorless R Formula term diagnostic changed")
+
+formula_chain_both_operands <- dispatch(
+  "previewStep",
+  list(
+    sessionId = formula_session_id,
+    revision = 0L,
+    step = formula_chain_step(
+      "formula-chain-both",
+      list(list(operator = "add", rightColumn = list(id = "r:c:2", name = "whole"), value = 2))
+    ),
+    page = page_window()
+  )
+)
+assert_identical(formula_chain_both_operands$kind, "error", "R Formula accepted both operands in a term")
+assert_identical(formula_chain_both_operands$code, "invalid_request", "the ambiguous R Formula term diagnostic changed")
+
+formula_chain_bad_operator <- dispatch(
+  "previewStep",
+  list(
+    sessionId = formula_session_id,
+    revision = 0L,
+    step = formula_chain_step(
+      "formula-chain-unsupported",
+      list(list(operator = "log", value = 2))
+    ),
+    page = page_window()
+  )
+)
+assert_identical(formula_chain_bad_operator$kind, "error", "R Formula accepted an unsupported term operator")
+assert_identical(formula_chain_bad_operator$code, "invalid_request", "the R Formula term operator diagnostic changed")
+
+formula_chain_bad_scalar <- dispatch(
+  "previewStep",
+  list(
+    sessionId = formula_session_id,
+    revision = 0L,
+    step = formula_chain_step(
+      "formula-chain-scalar",
+      list(list(operator = "add", value = "2.5"))
+    ),
+    page = page_window()
+  )
+)
+assert_identical(formula_chain_bad_scalar$kind, "error", "R Formula accepted a fractional text term")
+assert_identical(formula_chain_bad_scalar$code, "invalid_request", "the R Formula term scalar diagnostic changed")
+
 formula_extra_step <- formula_step("formula-extra", "add", "extra", right_position = 2L, right_name = "right")
 formula_extra_step$params$extra <- TRUE
 formula_extra <- dispatch(
@@ -1245,6 +1358,26 @@ assert_identical(
   TRUE,
   "undo removed more than the latest R Formula step"
 )
+formula_chain_preview <- dispatch(
+  "previewStep",
+  list(
+    sessionId = formula_session_id,
+    revision = formula_undo$revision,
+    step = formula_chain_step("formula-chain", formula_chain_terms),
+    page = page_window()
+  )
+)
+assert_identical(formula_chain_preview$kind, "stepPreview", "the chained R Formula did not preview")
+assert_identical(
+  numeric_page_values(formula_chain_preview, "chain result"),
+  c(24, -24, 30, NA_real_, 8),
+  "the chained R Formula values changed"
+)
+formula_chain_discard <- dispatch(
+  "discardDraft",
+  list(sessionId = formula_session_id, revision = formula_chain_preview$revision, page = page_window())
+)
+assert_identical(formula_chain_discard$action, "discard", "the chained R Formula draft did not discard")
 invisible(dispatch("closeSession", list(sessionId = formula_session_id)))
 
 source_environment$formula_integer64_frame <- data.frame(

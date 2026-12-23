@@ -13,7 +13,7 @@ from ..custom_code_scope import (
     custom_code_definition_lines,
     custom_code_step_lines,
 )
-from ..operations import formula_scalar_value
+from ..operations import formula_scalar_value, formula_terms
 from ..pivot_wider import pivot_wider_key_value
 from ..portable_regex import (
     MAX_PORTABLE_REGEX_TEXT_CODE_POINTS,
@@ -2336,7 +2336,55 @@ def _add_cast_scalar_helper(script: GeneratedScript) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _compile_formula_chain(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
+    script.add_import("import polars as pl")
+    left_column = bound_column_name(params["leftColumn"], "formula")
+    target = params["newColumn"]
+    lines = [f"formula_expression = {_col_expr(script, left_column)}"]
+    for term in formula_terms(params):
+        operator = str(term["operator"])
+        symbol = {
+            "add": "+",
+            "subtract": "-",
+            "multiply": "*",
+            "divide": "/",
+            "modulo": "%",
+            "power": "**",
+        }[operator]
+        right_ref = term.get("rightColumn")
+        raw_value = term.get("value")
+        if right_ref is None and isinstance(raw_value, str):
+            _add_formula_integer_operands_helper(script)
+            value = formula_scalar_value(raw_value)
+            right_is_column = False
+            lines.append(
+                f"formula_left, formula_right = integer_formula_operands("
+                f"df, formula_expression, {value!r}, {operator!r})"
+            )
+            lines.append(f"formula_expression = formula_left {symbol} formula_right")
+        else:
+            if right_ref is not None:
+                right_expr = _col_expr(script, bound_column_name(right_ref, "formula"))
+                right_is_column = True
+            else:
+                right_expr = f"pl.lit({raw_value!r})"
+                right_is_column = False
+            lines.append("formula_left = formula_expression")
+            lines.append(f"formula_right = {right_expr}")
+            lines.append(f"formula_expression = formula_left {symbol} formula_right")
+        if operator != "divide":
+            _add_check_integer_formula_helper(script)
+            lines.append(
+                f"check_integer_formula(df, formula_left, formula_right, {operator!r}, "
+                f"formula_expression, right_is_column={right_is_column!r})"
+            )
+    lines.append(f"df = df.with_columns(formula_expression.alias({target!r}))")
+    return lines
+
+
 def _compile_formula(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
+    if "terms" in params:
+        return _compile_formula_chain(script, params)
     script.add_import("import polars as pl")
     left_column = bound_column_name(params["leftColumn"], "formula")
     left_family, _ = _ref_family(params["leftColumn"])
@@ -2399,12 +2447,16 @@ def _add_formula_integer_operands_helper(script: GeneratedScript) -> None:
     script.add_helper(
         "integer_formula_operands",
         [
-            "def integer_formula_operands(frame, column, value, operator):",
+            "def integer_formula_operands(frame, left, value, operator):",
             '    """Widen integer operands to the smallest Polars integer width that holds the result."""',
             "    if not -(2**127) <= value < 2**128:",
             "        raise ValueError('Formula literal exceeds Polars native integer capacity.')",
-            "    dtype = frame.collect_schema()[column]",
-            "    left = exact_column(frame, column)",
+            "    if isinstance(left, str):",
+            "        dtype = frame.collect_schema()[left]",
+            "        left = exact_column(frame, left)",
+            "    else:",
+            "        query = frame if isinstance(frame, pl.LazyFrame) else frame.lazy()",
+            "        dtype = query.select(left.alias('value')).collect_schema()['value']",
             "    if not dtype.is_integer():",
             (
                 "        literal_type = pl.Int64 if -(2**63) <= value < 2**63 else pl.Int128 if value < 2**127 "

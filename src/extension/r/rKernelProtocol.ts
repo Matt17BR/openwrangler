@@ -1665,7 +1665,15 @@ function validateTransformStep(value: unknown): void {
       return;
     case "formula":
       validateColumnReference(value.params.leftColumn, "request.payload.step.params.leftColumn");
-      if (value.params.rightColumn !== undefined) {
+      if (value.params.terms !== undefined) {
+        value.params.terms.forEach((term, index) => {
+          if ("rightColumn" in term) {
+            validateColumnReference(term.rightColumn, `request.payload.step.params.terms[${index}].rightColumn`);
+          } else if (!isFormulaLiteral(term.value)) {
+            fail("R kernel formula value must be finite or canonical integer text.");
+          }
+        });
+      } else if (value.params.rightColumn !== undefined) {
         validateColumnReference(value.params.rightColumn, "request.payload.step.params.rightColumn");
       } else if (!isFormulaLiteral(value.params.value)) {
         fail("R kernel formula value must be finite or canonical integer text.");

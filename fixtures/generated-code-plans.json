@@ -1197,6 +1197,93 @@
           }
         }
       ]
+    },
+    {
+      "name": "chained-formula",
+      "summary": "Evaluate a six-term left-to-right formula chain, round the result, sort it, and select columns.",
+      "steps": [
+        {
+          "kind": "formula",
+          "params": {
+            "leftColumn": {
+              "$column": "units"
+            },
+            "newColumn": "adjusted_score",
+            "terms": [
+              {
+                "operator": "subtract",
+                "value": 4
+              },
+              {
+                "operator": "multiply",
+                "rightColumn": {
+                  "$column": "order_id"
+                }
+              },
+              {
+                "operator": "add",
+                "value": 10
+              },
+              {
+                "operator": "modulo",
+                "value": 17
+              },
+              {
+                "operator": "divide",
+                "value": 2
+              },
+              {
+                "operator": "power",
+                "value": 2
+              }
+            ]
+          }
+        },
+        {
+          "kind": "roundNumber",
+          "params": {
+            "column": {
+              "$column": "adjusted_score"
+            },
+            "decimals": 2,
+            "newColumn": "rounded_score"
+          }
+        },
+        {
+          "kind": "sortRows",
+          "params": {
+            "rules": [
+              {
+                "column": {
+                  "$column": "rounded_score"
+                },
+                "direction": "desc",
+                "nulls": "last"
+              },
+              {
+                "column": {
+                  "$column": "order_id"
+                },
+                "direction": "asc",
+                "nulls": "last"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "selectColumns",
+          "params": {
+            "columns": [
+              {
+                "$column": "order_id"
+              },
+              {
+                "$column": "rounded_score"
+              }
+            ]
+          }
+        }
+      ]
     }
   ]
 }

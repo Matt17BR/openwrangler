@@ -965,6 +965,17 @@ def _bind_step_body(
         params["leftColumn"] = context.bind(params.get("leftColumn"), "formula.leftColumn")
         if "rightColumn" in params:
             params["rightColumn"] = context.bind(params.get("rightColumn"), "formula.rightColumn")
+        if "terms" in params:
+            bound_terms = []
+            for index, term in enumerate(params["terms"]):
+                term = dict(term)
+                if "rightColumn" in term:
+                    term["rightColumn"] = context.bind(
+                        term.get("rightColumn"),
+                        f"formula.terms[{index}].rightColumn",
+                    )
+                bound_terms.append(term)
+            params["terms"] = bound_terms
     elif kind == "conditionalColumn":
         context.require_type(params["column"], params.get("columnType"), "conditionalColumn.columnType")
     elif kind == "extractStructFields":

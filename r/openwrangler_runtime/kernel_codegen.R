@@ -3946,8 +3946,31 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         r_add_checked_formula_helper(script)
         r_add_assign_column_helper(script, library)
         left_expr <- r_col_expr(step$left$name, step$left$position, positional)
-        right_expr <- if (is.null(step$right)) r_number(step$value) else r_col_expr(step$right$name, step$right$position, positional)
-        step_lines <- sprintf("df <- assign_column(df, %s, checked_formula(%s, %s, %s))", r_string(step$newName), left_expr, right_expr, r_string(step$operator))
+        term_right_expr <- function(term) {
+          if (is.null(term$right)) r_number(term$value) else r_col_expr(term$right$name, term$right$position, positional)
+        }
+        if (!is.null(step$operator)) {
+          right_expr <- if (is.null(step$right)) r_number(step$value) else r_col_expr(step$right$name, step$right$position, positional)
+          step_lines <- sprintf("df <- assign_column(df, %s, checked_formula(%s, %s, %s))", r_string(step$newName), left_expr, right_expr, r_string(step$operator))
+        } else if (length(step$terms) == 1L) {
+          term <- step$terms[[1L]]
+          step_lines <- sprintf(
+            "df <- assign_column(df, %s, checked_formula(%s, %s, %s))",
+            r_string(step$newName),
+            left_expr,
+            term_right_expr(term),
+            r_string(term$operator)
+          )
+        } else {
+          step_lines <- c(sprintf("formula_value <- %s", left_expr))
+          for (term in step$terms) {
+            step_lines <- c(
+              step_lines,
+              sprintf("formula_value <- checked_formula(formula_value, %s, %s)", term_right_expr(term), r_string(term$operator))
+            )
+          }
+          step_lines <- c(step_lines, sprintf("df <- assign_column(df, %s, formula_value)", r_string(step$newName)))
+        }
       } else if (identical(kind, "textLength")) {
         r_add_assign_column_helper(script, library)
         src_expr <- r_col_expr(step$oldName, step$position, positional)

@@ -12,6 +12,7 @@ from ..custom_code_scope import (
     custom_code_definition_lines,
     custom_code_step_lines,
 )
+from ..operations import formula_terms
 from ..pivot_wider import pivot_wider_key_value
 from ..portable_regex import (
     MAX_PORTABLE_REGEX_TEXT_CODE_POINTS,
@@ -1120,6 +1121,56 @@ def _compile_dense_rank(params: Mapping[str, Any], column: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def _compile_formula_chain(
+    script: GeneratedScript,
+    params: Mapping[str, Any],
+    *,
+    formula_scalar: Any,
+    has_custom_code: bool,
+) -> list[str]:
+    left = bound_column_name(params["leftColumn"], "formula")
+    target = str(params["newColumn"])
+    lines = [f"formula_sql = {'ow.' + _quote_ident(left)!r}"]
+    needs_validation = False
+    for term in formula_terms(params):
+        operator = str(term["operator"])
+        if "rightColumn" in term:
+            right = "ow." + _quote_ident(bound_column_name(term["rightColumn"], "formula"))
+        else:
+            right = _sql_literal(formula_scalar(term["value"]))
+        lines.append(f"formula_right = {right!r}")
+        if operator in {"add", "subtract", "multiply", "modulo"}:
+            _add_checked_integer_formula_helper(script)
+            needs_validation = True
+            lines.append(
+                f"formula_sql = checked_integer_formula(df, formula_sql, formula_right, "
+                f"{operator!r}, False, left_is_column=False)"
+            )
+        elif operator == "power":
+            lines.append("formula_sql = f'power({formula_sql}, {formula_right})'")
+        else:
+            symbol = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/", "modulo": "%"}[operator]
+            lines.append(f"formula_sql = f'({{formula_sql}} {symbol} {{formula_right}})'")
+    if needs_validation:
+        _add_validate_result_helper(script, has_custom_code=has_custom_code)
+    if len(target) > 256:
+        lines.extend(
+            [
+                f"output_name = {target!r}",
+                "if output_name.casefold() in {name.casefold() for name in df.columns}:",
+                "    raise ValueError('Output column collides with an existing column.')",
+                "quoted_output = '\"' + output_name.replace('\"', '\"\"') + '\"'",
+                "df = df.set_alias('ow').project('*, ' + formula_sql + ' AS ' + quoted_output)",
+            ]
+        )
+    else:
+        suffix = " AS " + _quote_ident(target)
+        lines.append(f"df = df.set_alias('ow').project('*, ' + formula_sql + {suffix!r})")
+    if needs_validation:
+        lines.append("validate_result(df)")
+    return lines
+
+
 def _compile_formula(
     script: GeneratedScript,
     params: Mapping[str, Any],
@@ -1127,6 +1178,8 @@ def _compile_formula(
     formula_scalar: Any,
     has_custom_code: bool,
 ) -> list[str]:
+    if "terms" in params:
+        return _compile_formula_chain(script, params, formula_scalar=formula_scalar, has_custom_code=has_custom_code)
     left = bound_column_name(params["leftColumn"], "formula")
     left_family, _ = _ref_family(params["leftColumn"])
     right_ref = params.get("rightColumn")
@@ -1793,11 +1846,13 @@ def _add_checked_integer_formula_helper(script: GeneratedScript) -> None:
     script.add_helper(
         "checked_integer_formula",
         [
-            "def checked_integer_formula(frame, left, right, operator, right_is_column):",
+            "def checked_integer_formula(frame, left, right, operator, right_is_column, left_is_column=True):",
             '    """Guard integer arithmetic that DuckDB widens to DOUBLE against silent rounding."""',
             "    symbol = {'add': '+', 'subtract': '-', 'multiply': '*', 'modulo': '%'}[operator]",
             "    expression = f'({left} {symbol} {right})'",
-            "    types = frame.project(f'{left} AS l, {right} AS r, {expression} AS actual').types",
+            "    lref = 'ow.' + left if left_is_column else left",
+            "    rref = 'ow.' + right if right_is_column else right",
+            "    types = frame.set_alias('ow').project(f'{lref} AS l, {rref} AS r, {expression} AS actual').types",
             "    left_type, right_type, result_type = map(str, types)",
             f"    int_types = set({_DUCKDB_INT_TYPES!r})",
             "    bignum = operator in {'multiply', 'modulo'} and 'BIGNUM' in {left_type, right_type}",
@@ -1808,7 +1863,6 @@ def _add_checked_integer_formula_helper(script: GeneratedScript) -> None:
             "    def native(fn, *args):",
             '        """Format a system.main builtin call expression."""',
             "        return f'system.main.\"{fn}\"(' + ', '.join(args) + ')'",
-            "    lref, rref = 'ow.' + left, ('ow.' + right if right_is_column else right)",
             (
                 "    query = f'WITH operands AS (SELECT l, r, (l {symbol} r) AS actual FROM (SELECT {lref} AS l, "
                 "{rref} AS r) AS selected)'"

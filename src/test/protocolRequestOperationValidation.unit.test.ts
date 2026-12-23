@@ -366,6 +366,58 @@ describe("protocol-v4 operation request validation", () => {
     }
   });
 
+  it("validates bounded ordered Formula term chains without mixing legacy fields", () => {
+    const terms = [
+      { operator: "subtract", value: 4 },
+      { operator: "multiply", rightColumn: otherReference },
+      { operator: "add", value: "9007199254740993" }
+    ];
+    const step = (params: unknown) => ({
+      id: "chain",
+      kind: "formula",
+      params
+    });
+    const envelope = (params: unknown) => ({
+      protocolVersion: 4,
+      requestId: "formula-chain",
+      priority: "interactive",
+      request: {
+        kind: "previewStep",
+        sessionId: "session",
+        revision: 0,
+        offset: 0,
+        limit: 1,
+        columnOffset: 0,
+        columnLimit: 1,
+        step: step(params)
+      }
+    });
+    const base = { leftColumn: valueReference, newColumn: "result" };
+    const admission = (params: unknown) => [isTransformStep(step(params)), validateTransportSchema(envelope(params))];
+
+    expect(admission({ ...base, terms })).toEqual([true, true]);
+    expect(
+      admission({ ...base, terms: Array.from({ length: 8 }, (_, index) => ({ operator: "add", value: index })) })
+    ).toEqual([true, true]);
+    expect(admission({ ...base, operator: "divide", terms: [{ operator: "add", value: 1 }] })).toEqual([false, false]);
+    for (const params of [
+      { ...base, terms: [] },
+      { ...base, terms: Array.from({ length: 9 }, () => ({ operator: "add", value: 1 })) },
+      { ...base, terms: [{ value: 1 }] },
+      { ...base, terms: [{ operator: "log", value: 1 }] },
+      { ...base, terms: [{ operator: "add" }] },
+      { ...base, terms: [{ operator: "add", value: 1, rightColumn: otherReference }] },
+      { ...base, terms: [{ operator: "add", value: 1, extra: true }] },
+      { ...base, terms: [{ operator: "add", value: "01" }] },
+      { ...base, terms: [{ operator: "add", rightColumn: { id: "", name: "other" } }] },
+      { ...base, operator: "add", value: 2, terms: [{ operator: "add", value: 1 }] },
+      { ...base, rightColumn: otherReference, terms: [{ operator: "add", value: 1 }] },
+      { ...base, value: 2, terms: [{ operator: "add", value: 1 }] }
+    ]) {
+      expect(admission(params), JSON.stringify(params)).toEqual([false, false]);
+    }
+  });
+
   it("enforces the schema-owned Python Custom Code UTF-8 byte limit", () => {
     const preview = requests.find((candidate) => candidate.kind === "previewStep");
     expect(preview?.kind).toBe("previewStep");
