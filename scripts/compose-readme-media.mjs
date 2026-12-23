@@ -22,9 +22,9 @@ if (unexpectedArguments.length > 0) {
 }
 
 const assets = [
-  nativeAsset("explore.png", "vscode-explore-dark.png", 1_440, 870),
-  nativeAsset("filter-result.png", "vscode-filter-result-dark.png", 1_440, 854),
-  nativeAsset("workflow.png", "vscode-workflow-dark.png", 1_440, 870),
+  nativeAsset("explore.png", "vscode-explore-dark.png", 1_440, 874),
+  nativeAsset("filter-result.png", "vscode-filter-result-dark.png", 1_440, 848),
+  nativeAsset("workflow.png", "vscode-workflow-dark.png", 1_440, 874),
   nativeCrop("notebook-pandas.png", "vscode-notebook-pandas-dark.png", 1_280, 600, {
     x: 45,
     y: 25,
@@ -33,7 +33,7 @@ const assets = [
   }),
   nativeAsset("gallery/column-search-wide.png", "vscode-column-search-wide-dark.png", 1_440, 865),
   nativeAsset("gallery/file-explorer-action.png", "vscode-file-explorer-action-dark.png", 1_440, 870),
-  nativeAsset("gallery/high-contrast-explore.png", "vscode-high-contrast-explore-high-contrast.png", 1_440, 860),
+  nativeAsset("gallery/high-contrast-explore.png", "vscode-high-contrast-explore-high-contrast.png", 1_440, 864),
   nativeAsset("gallery/import-options.png", "vscode-import-options-dark.png", 1_440, 870),
   nativeAsset("gallery/export-script.png", "vscode-export-code-dark.png", 1_440, 870),
   nativeAsset("gallery/export-data.png", "vscode-export-data-dark.png", 1_440, 870),
@@ -56,9 +56,9 @@ const assets = [
   nativeAsset("gallery/sidebar-overview.png", "vscode-sidebar-overview-dark.png", 1_440, 874),
   nativeAsset("gallery/operation-catalog.png", "vscode-operation-catalog-dark.png", 1_280, 874),
   nativeAsset("gallery/operation-configuration.png", "vscode-operation-configuration-dark.png", 1_280, 874),
-  nativeAsset("gallery/applied-step-inspection.png", "vscode-applied-step-inspection-dark.png", 1_440, 870),
-  nativeAsset("gallery/latest-step-edited.png", "vscode-latest-step-edited-dark.png", 1_440, 848),
-  nativeAsset("gallery/latest-step-undone.png", "vscode-latest-step-undone-dark.png", 1_440, 848),
+  nativeAsset("gallery/applied-step-inspection.png", "vscode-applied-step-inspection-dark.png", 1_440, 874),
+  nativeAsset("gallery/latest-step-edited.png", "vscode-latest-step-edited-dark.png", 1_440, 855),
+  nativeAsset("gallery/latest-step-undone.png", "vscode-latest-step-undone-dark.png", 1_440, 851),
   nativeCrop("gallery/file-explorer-action-detail.png", "vscode-file-explorer-action-dark.png", 1_440, 870, {
     x: 48,
     y: 0,
@@ -71,13 +71,13 @@ const assets = [
     width: 540,
     height: 420
   }),
-  nativeCrop("gallery/latest-step-edited-detail.png", "vscode-latest-step-edited-dark.png", 1_440, 848, {
+  nativeCrop("gallery/latest-step-edited-detail.png", "vscode-latest-step-edited-dark.png", 1_440, 855, {
     x: 0,
     y: 0,
     width: 448,
     height: 440
   }),
-  nativeCrop("gallery/latest-step-undone-detail.png", "vscode-latest-step-undone-dark.png", 1_440, 848, {
+  nativeCrop("gallery/latest-step-undone-detail.png", "vscode-latest-step-undone-dark.png", 1_440, 851, {
     x: 0,
     y: 0,
     width: 448,
@@ -95,11 +95,11 @@ const assets = [
     width: 1_440,
     height: 700
   }),
-  nativeCrop("gallery/applied-step-inspection-detail.png", "vscode-applied-step-inspection-dark.png", 1_440, 870, {
-    x: 445,
-    y: 28,
-    width: 995,
-    height: 810
+  nativeCrop("gallery/applied-step-inspection-detail.png", "vscode-applied-step-inspection-dark.png", 1_440, 874, {
+    x: 0,
+    y: 0,
+    width: 735,
+    height: 874
   }),
   nativeCrop("gallery/export-script-detail.png", "vscode-export-code-dark.png", 1_440, 870, {
     x: 445,
@@ -143,7 +143,7 @@ const assets = [
     width: 448,
     height: 510
   }),
-  nativeCrop("gallery/sort-priority.png", "vscode-sort-priority-dark.png", 1_440, 870, {
+  nativeCrop("gallery/sort-priority.png", "vscode-sort-priority-dark.png", 1_440, 874, {
     x: 0,
     y: 60,
     width: 448,
@@ -173,6 +173,26 @@ const assets = [
     width: 700,
     height: 525
   }),
+  browserCrop("gallery/by-example-table.png", "by-example-table.png", 1_280, 960, {
+    x: 100,
+    y: 110,
+    width: 1_080,
+    height: 760
+  }),
+  browserCrop("gallery/join-tables.png", "join-tables.png", 1_280, 960, {
+    x: 100,
+    y: 110,
+    width: 1_080,
+    height: 737
+  }),
+  browserCrop("gallery/sql-scratchpad.png", "sql-scratchpad.png", 1_280, 960, {
+    x: 100,
+    y: 108,
+    width: 1_080,
+    height: 746
+  }),
+  browserAsset("gallery/compare-columns.png", "compare-columns.png", 1_280, 760),
+  browserAsset("gallery/data-health.png", "data-health.png", 1_280, 760),
   nativeCrop("gallery/file-title-action.png", "vscode-file-title-action.png", 1_440, 865, {
     x: 0,
     y: 0,

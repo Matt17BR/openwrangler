@@ -1948,7 +1948,7 @@ export function createReleasedJupyterHelpers(deps: ReleasedJupyterHelpersDepende
       const textEditor = vscode.window.activeTextEditor;
       assert.equal(textEditor?.document, insertedDocument);
       assert.ok(textEditor);
-      const operationText = options.languageId === "python" ? "    df = pd.concat(" : "    df <- rename_column(";
+      const operationText = options.languageId === "python" ? "    df['" : "    df <- rename_column(";
       const operationOffset = code.lastIndexOf(operationText);
       assert.notEqual(
         operationOffset,

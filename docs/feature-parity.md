@@ -109,7 +109,7 @@ Native R executes directly in R without routing through Python; see [Architectur
 
 ### Stable R scope
 
-- **Stable:** Live IRkernel notebook dataframes (ordinary `data.frame`, `tibble`, `data.table`, and `data.frame` subclasses), local managed R files (CSV, TSV, Parquet, JSONL/NDJSON, Excel), and direct `.R`, `.Rmd`, and `.qmd` document runs on Linux, macOS, and Windows in VS Code. `.qmd` and `.Rmd` chunk execution and R code insertion support simple scalar `params` front matter alongside `.R` scripts. Live notebook coverage includes viewing, exact profiling, cleaning, history, generated R code copy/save/insertion, CSV/Parquet export, and restart recovery.
+- **Stable:** Live IRkernel notebook dataframes (ordinary `data.frame`, `tibble`, `data.table`, and `data.frame` subclasses), local managed R files (CSV, TSV, Parquet, JSONL/NDJSON, Excel, RDS/RData, SPSS, Stata, SAS), and direct `.R`, `.Rmd`, and `.qmd` document runs on Linux, macOS, and Windows in VS Code. `.qmd` and `.Rmd` chunk execution and R code insertion support simple scalar `params` front matter alongside `.R` scripts. Live notebook coverage includes viewing, exact profiling, cleaning, history, generated R code copy/save/insertion, CSV/Parquet export, and restart recovery.
 - **Preview:** R terminal dataframe sessions.
 
 ### R cleaning libraries

@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { Locator, Page } from "playwright-core";
 import type { ColumnReference, SessionMetadata } from "../../shared/protocol";
-import { ensureCodePreviewHeight, revealCodePreviewOperationLine, waitForCodePreview } from "./codePreview";
+import { revealCodePreviewOperationLine, waitForCodePreview } from "./codePreview";
 import { captureNotebookWorkbenchScreenshot } from "./evidenceSceneCapture";
 import { packagedScreenshotFileName } from "./evidenceScenes";
 import type { TestApi } from "./extensionHostTestApi";
@@ -198,21 +198,8 @@ export function createReleasedREditingMediaCapture({
       const firstColumns = active.metadata.schema;
       const firstColumn = firstColumns[0];
       assert.ok(firstColumn, "The R editing screenshot requires at least one visible column.");
-      await testing.updateViewState(sessionId, {
-        ...active.viewState,
-        columnWidths: new Map([
-          ...active.viewState.columnWidths,
-          ...firstColumns.map((column) => [column.id, column.name === "total_revenue" ? 240 : 190] as const)
-        ]),
-        selectedColumnId: firstColumn.id,
-        viewport: { firstVisibleRow: 0, scrollLeft: 0 }
-      });
-      assert.equal(await testing.synchronizePanel(sessionId), true);
-
-      await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
-      const codePreview = await waitForCodePreview(workbench, "clean_data <- function(df)", "R");
       const generatedCode = active.code ?? "";
-      assert.match(generatedCode, /\bgroup_by\b/u);
+      assert.match(generatedCode, /\bgroup_by_summary\(/u);
       assert.match(generatedCode, /total_revenue/u);
       assert.doesNotMatch(generatedCode, /\b(?:pandas|polars|python)\b/iu);
       const sidebar = await arrangePackagedProductSidebar(workbench, "workflow");
@@ -220,8 +207,44 @@ export function createReleasedREditingMediaCapture({
         .getByRole("tree", { name: /Cleaning Steps/u })
         .getByRole("treeitem", { name: /^Draft · Group and aggregate/u })
         .waitFor({ state: "visible", timeout: 10_000 });
-      const exactCodePreview = await ensureCodePreviewHeight(workbench, codePreview, 180);
-      await revealCodePreviewOperationLine(exactCodePreview, "df <- group_by(", "total_revenue");
+      await closeVisibleWorkbenchPart(workbench, ".part.sidebar", [
+        "workbench.action.closeSidebar",
+        "workbench.action.toggleSidebarVisibility"
+      ]);
+      await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
+      const codePreview = await waitForCodePreview(workbench, "clean_data <- function(df)", "R");
+      app = await releasedRSessionApp(workbench, testing, sessionId, "the R editing screenshot before fitting columns");
+      const scroller = app.locator(".tableScroller").first();
+      await scroller.waitFor({ state: "visible", timeout: 10_000 });
+      const geometry = await scroller.evaluate((element) => {
+        const target = element as unknown as {
+          clientWidth: number;
+          querySelector(selector: string): { getBoundingClientRect(): { width: number } } | null;
+        };
+        const rowHeader = target.querySelector("th.rowHeader");
+        if (!rowHeader) throw new Error("The R editing grid has no row header.");
+        return { clientWidth: target.clientWidth, rowHeaderWidth: rowHeader.getBoundingClientRect().width };
+      });
+      const trailingWidth = Math.max(
+        160,
+        Math.min(240, Math.floor(geometry.clientWidth - geometry.rowHeaderWidth - 155 * 2))
+      );
+      const check = testing.activeSession();
+      assert.equal(check?.sessionId, sessionId, "The R editing column fit requires the exact active session.");
+      assert.ok(check);
+      const fittedWidths = new Map(check.viewState.columnWidths);
+      for (const [index, column] of firstColumns.entries()) {
+        fittedWidths.set(column.id, column.name === "total_revenue" ? trailingWidth : 155);
+        assert.ok(index < 3, "The R editing screenshot must expose exactly three columns.");
+      }
+      await testing.updateViewState(sessionId, {
+        ...check.viewState,
+        columnWidths: fittedWidths,
+        selectedColumnId: firstColumn.id,
+        viewport: { firstVisibleRow: 0, scrollLeft: 0 }
+      });
+      assert.equal(await testing.synchronizePanel(sessionId), true);
+      await revealCodePreviewOperationLine(codePreview, "df <- group_by_summary(", "total_revenue");
 
       app = await releasedRSessionApp(workbench, testing, sessionId, "the R editing screenshot");
       assert.equal((await app.locator('[data-session-badge="backend"]').innerText()).trim(), "R · base");
@@ -257,6 +280,13 @@ export function createReleasedREditingMediaCapture({
         "discarding the representative R Group By draft after capture"
       );
     } finally {
+      const generatedCodeTab = workbench.locator(".editor-group-container .tab:visible").filter({
+        hasText: "Generated Code.R"
+      });
+      if ((await generatedCodeTab.count()) > 0) {
+        await vscode.commands.executeCommand("workbench.action.closeEditorsInOtherGroups");
+        await generatedCodeTab.first().waitFor({ state: "hidden", timeout: 10_000 });
+      }
       await closeVisibleWorkbenchPart(workbench, ".part.panel", [
         "workbench.action.closePanel",
         "workbench.action.togglePanel"

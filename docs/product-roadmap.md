@@ -10,6 +10,18 @@ Open Wrangler 2.8.0 shipped the redesigned workbench ([issue #1830](https://gith
 bars, fitted density curves, resizable categorical profiles, inline numeric value bars, the Column profiles inspector,
 and the Floating Draft Action Dock.
 
+Open Wrangler 2.9.0 broadened the workbench across 52 operations and more data sources. It added the **Transform by
+Example** editable examples table and plain-language inferred-rule review, the read-only **SQL query** scratchpad,
+**Join tables** and **Append rows**, boundedly sampled multi-column **Compare** charts, **Data Health** findings with
+draft staging, per-column conditional grid formatting and direct cell actions, the pipeline row-count waterfall in
+applied-step inspection, parameterized `.owplan.json` recipes, workspace recipes, **Edit in Open Wrangler** CodeLens,
+cleaning reports, column pinning and reordering, and viewing query promotion. New sources cover **Database Explorer**
+for local DuckDB and SQLite databases, read-only SQLite tables, Arrow IPC and Feather files, read-only local Delta
+Lake and Apache Iceberg tables, opt-in read-only remote URLs, dataset folders and portable globs, and native R input
+from RDS, RDA/RData, SPSS, Stata, and SAS files. PySpark support was removed. R local files and `.R`, `.Rmd`, and
+`.qmd` documents are Stable on Linux, macOS, and Windows; R terminal dataframe sessions remain Preview. The
+[feature parity guide](feature-parity.md) is the capability ledger for every source and engine.
+
 After 2.8.0, [issue #1877](https://github.com/Matt17BR/openwrangler/issues/1877) completed ten simplification tracks
 across PRs [#1878](https://github.com/Matt17BR/openwrangler/pull/1878) to
 [#1891](https://github.com/Matt17BR/openwrangler/pull/1891). The tracker and the earlier
@@ -31,19 +43,11 @@ shipped in [Open Wrangler 2.7.0](https://github.com/Matt17BR/openwrangler/releas
 **Look up columns**, **Go to row**, **Find**, and **Replace**, DuckDB relation editing, and cross-engine performance
 improvements.
 
-The next work focuses on authoring and multi-file workflows:
-
-- Make **Transform by Example** a visual authoring surface with an example table and a plain-language rule summary.
-- Export a complete runnable Python or R script for file sessions, in addition to the reusable cleaning function.
-- Save confirmed cleaning plans as workspace recipes and apply them to new or active files, with recipe renaming and duplicate-name handling.
-- Extend formula authoring to chained arithmetic while keeping generated code readable across every engine.
-- Add keyed inner or left joins against a second CSV, TSV, Parquet, or JSON Lines file. The
-  closed [issue #1388](https://github.com/Matt17BR/openwrangler/issues/1388) selected Lookup Columns as the first
-  two-input workflow; joins build on Append rows and Lookup Columns with explicit schema, row-growth, and safety rules.
-
-Deferred work includes unifying the remaining R transport wire version, further trimming packaged end-to-end test
-surfaces, and support for right or full joins. Each deferred item needs a concrete workflow and evidence before it
-enters a release milestone.
+The next priorities are practical validation of the expanded source and cleaning surfaces on real datasets, and review
+of the unscheduled proposals below. Deferred work includes unifying the remaining R transport wire version and further
+trimming packaged end-to-end test surfaces. Broader backend coverage, additional engines and remote or browser hosts
+need a concrete user job before selection. Each deferred item needs a concrete workflow and evidence before it enters a
+release milestone.
 
 ## Earlier releases
 

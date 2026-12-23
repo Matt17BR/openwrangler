@@ -167,15 +167,42 @@ export function createReleasedRMediaWorkbench({
     const commands = new Set(await vscode.commands.getCommands(true));
     if (commands.has("notifications.clearAll")) await vscode.commands.executeCommand("notifications.clearAll");
     if (commands.has("notifications.hideList")) await vscode.commands.executeCommand("notifications.hideList");
-    await workbench.keyboard.press("Escape");
-    await workbench.mouse.move(Math.floor(PACKAGED_SCREENSHOT_VIEWPORT.width * 0.75), 40);
+    await workbench.mouse.move(
+      Math.floor(PACKAGED_SCREENSHOT_VIEWPORT.width * 0.5),
+      PACKAGED_SCREENSHOT_VIEWPORT.height - 24
+    );
+    await workbench.evaluate(() => {
+      type EventDocument = {
+        readonly body: { dispatchEvent(event: unknown): boolean };
+        readonly defaultView: {
+          readonly MouseEvent: new (type: string, init: Record<string, unknown>) => unknown;
+          readonly KeyboardEvent: new (type: string, init: Record<string, unknown>) => unknown;
+        };
+      };
+      const eventDocument = (globalThis as unknown as { readonly document: EventDocument }).document;
+      eventDocument.body.dispatchEvent(
+        new eventDocument.defaultView.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })
+      );
+      eventDocument.body.dispatchEvent(
+        new eventDocument.defaultView.KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          keyCode: 27,
+          which: 27,
+          bubbles: true,
+          cancelable: true
+        })
+      );
+    });
+    const hoversDismissed = await pollAcceptanceCondition(
+      async () => (await workbench.locator(".monaco-hover:visible").count()) === 0,
+      { timeoutMs: 3_000, intervalMs: 50 }
+    );
+    const remainingHovers = await workbench.locator(".monaco-hover:visible").allInnerTexts();
     assert.equal(
-      await pollAcceptanceCondition(async () => (await workbench.locator(".monaco-hover:visible").count()) === 0, {
-        timeoutMs: 3_000,
-        intervalMs: 50
-      }),
+      hoversDismissed,
       true,
-      "Notebook screenshot capture must dismiss every workbench hover."
+      `Notebook screenshot capture must dismiss every workbench hover: ${JSON.stringify(remainingHovers)}`
     );
     const transientUi = workbench.locator(
       ".quick-input-widget:visible, .monaco-dialog-box:visible, .context-view.monaco-menu-container:visible, " +

@@ -421,6 +421,72 @@ duckdb_rich["metadata"]["stats"] = duckdb_manager.get_dataset_stats(
     {"logic": "and", "filters": [], "sort": []},
 )["stats"]
 
+analytics_path = root / "tmp" / "screenshots" / "analytics-health.csv"
+analytics_lines = ["customer_email,order_date,revenue,margin,market,region,order_id,discount_pct"]
+analytics_markets = ["DACH", "Nordics", "Benelux", "UK & Ireland", "France", "Italy", "Iberia"]
+for index in range(600):
+    if index % 17 == 0:
+        email = f'"  Customer{index // 3}@Example.com  "'
+    elif index % 17 == 1:
+        email = f'"customer{index // 3}@example.com"'
+    elif index % 17 == 2:
+        email = f'"Customer{index // 3}@Example.com"'
+    else:
+        email = f'"customer{index}@example.com"'
+    if index % 3 == 0:
+        order_date = f"2026-01-{(index % 28) + 1:02d}"
+    elif index % 3 == 1:
+        order_date = f"2026/02/{(index % 28) + 1:02d}"
+    else:
+        order_date = f"{(index % 28) + 1:02d}.03.2026"
+    revenue = round(500 + ((index * 431) % 4000) + (index % 17) * 9.5, 2)
+    margin = round(80 + revenue * 0.18 + ((index * 37) % 600) * 0.6, 2)
+    if index in (51, 173):
+        revenue = round(revenue + 9000, 2)
+        margin = round(margin + 2800, 2)
+    market = analytics_markets[index % len(analytics_markets)]
+    discount = "" if index % 50 else f"{round((index % 9) * 1.5 + 2, 1)}"
+    analytics_lines.append(
+        f"{email},{order_date},{revenue},{margin},{market},EMEA,{2400001 + index},{discount}"
+    )
+analytics_path.write_text("\n".join(analytics_lines) + "\n", encoding="utf-8")
+
+analytics_manager = SessionManager()
+analytics_empty_filter = {"logic": "and", "filters": [], "sort": []}
+analytics = analytics_manager.open_session(
+    {"kind": "file", "label": "analytics-health.csv", "path": str(analytics_path)},
+    backend="polars",
+    page_size=200,
+    column_offset=0,
+    column_limit=16,
+)
+analytics_id = analytics["metadata"]["sessionId"]
+analytics_summary = analytics_manager.get_summary(analytics_id, 0, analytics_empty_filter)
+analytics["harnessSummaries"] = analytics_summary["summaries"]
+analytics["metadata"]["stats"] = analytics_manager.get_dataset_stats(
+    analytics_id, 0, analytics_empty_filter
+)["stats"]
+analytics_columns = {column["name"]: column for column in analytics["metadata"]["schema"]}
+analytics_pair = analytics_manager.get_column_pair_analysis(
+    analytics_id,
+    0,
+    analytics_empty_filter,
+    [analytics_columns["revenue"]["id"], analytics_columns["margin"]["id"]],
+)
+analytics_pair_default = analytics_manager.get_column_pair_analysis(
+    analytics_id,
+    0,
+    analytics_empty_filter,
+    [analytics_columns["customer_email"]["id"], analytics_columns["order_date"]["id"]],
+)
+analytics_pair_revenue_date = analytics_manager.get_column_pair_analysis(
+    analytics_id,
+    0,
+    analytics_empty_filter,
+    [analytics_columns["revenue"]["id"], analytics_columns["order_date"]["id"]],
+)
+analytics_health = analytics_manager.scan_data_health(analytics_id, 0, analytics_empty_filter)
+
 notebook = nbformat.read(root / "fixtures" / "example.ipynb", as_version=4)
 client = NotebookClient(notebook, timeout=60, kernel_name="python3", resources={"metadata": {"path": str(root)}})
 client.execute()
@@ -459,6 +525,12 @@ print(json.dumps({
     "summaryFamilies": summary_families,
     "summaryExtrema": summary_extrema,
     "duckdbRich": duckdb_rich,
+    "analytics": analytics,
+    "analyticsPair": analytics_pair,
+    "analyticsPairDefault": analytics_pair_default,
+    "analyticsPairRevenueDate": analytics_pair_revenue_date,
+    "analyticsHealth": analytics_health,
+    "analyticsColumns": {name: column["id"] for name, column in analytics_columns.items()},
     "notebook": mime_payload,
 }))
 `
@@ -472,6 +544,43 @@ print(json.dumps({
   )
 );
 
+const analyticsPairResponses = {
+  [`${payloads.analyticsColumns.customer_email}|${payloads.analyticsColumns.order_date}`]:
+    payloads.analyticsPairDefault,
+  [`${payloads.analyticsColumns.revenue}|${payloads.analyticsColumns.order_date}`]: payloads.analyticsPairRevenueDate,
+  [`${payloads.analyticsColumns.revenue}|${payloads.analyticsColumns.margin}`]: payloads.analyticsPair
+};
+const byExampleTableReadiness = createSceneTextReadiness("by-example examples table", [
+  { selector: ".byExampleTable", minCount: 1 },
+  { selector: 'input[aria-label="New column"]', value: "country_code" },
+  { selector: 'input[aria-label="Example 1 output"]', value: "DE" },
+  { selector: 'input[aria-label="Example 2 output"]', value: "SE" }
+]);
+const joinTablesReadiness = createSceneTextReadiness("Join tables form", [
+  { selector: ".operationDialog", text: "Join tables" },
+  { selector: 'input[aria-label="Live dataframe variable"]', value: "customer_directory" },
+  { selector: 'input[aria-label="Right key 1"]', value: "market" },
+  { selector: 'input[aria-label="Right column 1"]', value: "account_manager" },
+  { selector: 'input[aria-label="New column 1"]', value: "account_manager" }
+]);
+const sqlScratchpadQuery =
+  "SELECT market, count(*) AS orders, round(avg(revenue), 2) AS avg_revenue\nFROM df\nGROUP BY market\nORDER BY avg_revenue DESC";
+const sqlScratchpadReadiness = createSceneTextReadiness("SQL query scratchpad", [
+  { selector: "textarea[aria-label='SQL query']", value: sqlScratchpadQuery }
+]);
+const compareColumnsReadiness = createSceneTextReadiness("Compare columns", [
+  { selector: ".compareView", text: "revenue vs margin" },
+  { selector: ".pairStatGrid", text: "Pearson r" },
+  { selector: ".pairScatterCell", minCount: 1 },
+  { selector: 'select[aria-label="First comparison column"]', value: payloads.analyticsColumns.revenue },
+  { selector: 'select[aria-label="Second comparison column"]', value: payloads.analyticsColumns.margin }
+]);
+const dataHealthReadiness = createSceneTextReadiness("Data Health findings", [
+  { selector: ".healthView", text: "findings across" },
+  { selector: ".healthFindingCard", minCount: 3 },
+  { selector: ".healthFindingCard[data-health-kind='mixedDateFormats']", minCount: 1 },
+  { selector: ".healthFindingCard[data-health-kind='leadingTrailingWhitespace']", minCount: 1 }
+]);
 const byExampleHeaderCount = payloads.exampleDraft.page.columnIds.length;
 if (byExampleHeaderCount !== 2) {
   throw new Error("The by-example preview fixture must expose exactly two projected columns.");
@@ -506,6 +615,88 @@ const byExamplePreviewHarness = writeWebviewHarness(
 void byExampleDialogHarness;
 void byExamplePreviewHarness;
 writeWebviewHarness(
+  "by-example-table.html",
+  payloads.exampleOpened,
+  {},
+  "public-media-source/browser/by-example-table.png",
+  {},
+  {
+    height: 960,
+    pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO,
+    editorAction: { kind: "editorAction", action: "openOperation", operationKind: "byExample" },
+    drive: "byExampleTable",
+    driveConfig: { newColumn: "country_code", outputs: ["DE", "SE"] },
+    readiness: byExampleTableReadiness
+  }
+);
+writeWebviewHarness(
+  "join-tables.html",
+  payloads.analytics,
+  {},
+  "public-media-source/browser/join-tables.png",
+  {},
+  {
+    height: 960,
+    pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO,
+    editorAction: { kind: "editorAction", action: "openOperation", operationKind: "joinTables" },
+    drive: "joinTables",
+    driveConfig: {
+      variable: "customer_directory",
+      marketColumnId: payloads.analyticsColumns.market,
+      rightColumn: "account_manager",
+      newColumn: "account_manager"
+    },
+    readiness: joinTablesReadiness
+  }
+);
+writeWebviewHarness(
+  "sql-scratchpad.html",
+  payloads.analytics,
+  {},
+  "public-media-source/browser/sql-scratchpad.png",
+  {},
+  {
+    height: 960,
+    pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO,
+    editorAction: { kind: "editorAction", action: "openOperation", operationKind: "sqlQuery" },
+    drive: "sqlScratchpad",
+    driveConfig: { query: sqlScratchpadQuery },
+    readiness: sqlScratchpadReadiness
+  }
+);
+writeWebviewHarness(
+  "compare-columns.html",
+  payloads.analytics,
+  {},
+  "public-media-source/browser/compare-columns.png",
+  {},
+  {
+    pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO,
+    openInsights: true,
+    drive: "compare",
+    driveConfig: {
+      leftColumnId: payloads.analyticsColumns.revenue,
+      rightColumnId: payloads.analyticsColumns.margin
+    },
+    pairAnalysisResponses: analyticsPairResponses,
+    readiness: compareColumnsReadiness
+  }
+);
+writeWebviewHarness(
+  "data-health.html",
+  payloads.analytics,
+  {},
+  "public-media-source/browser/data-health.png",
+  {},
+  {
+    pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO,
+    openInsights: true,
+    drive: "health",
+    dataHealthResponse: payloads.analyticsHealth,
+    readiness: dataHealthReadiness
+  }
+);
+writeWebviewHarness(
   "filter-panel.html",
   payloads.filtered,
   { [payloads.values.column]: payloads.values },
@@ -538,6 +729,199 @@ if (visualMismatches.length > 0) {
   throw new Error(`Screenshot comparison failed:\n${visualMismatches.join("\n")}`);
 }
 
+function createSceneTextReadiness(description, checks) {
+  return Object.freeze({
+    description,
+    predicate: sceneTextReadinessSatisfied,
+    argument: Object.freeze({ checks: checks.map((check) => Object.freeze({ ...check })) })
+  });
+}
+
+function sceneTextReadinessSatisfied({ checks }, scope = globalThis) {
+  const pageGlobal = scope.window ?? scope;
+  const pageDocument = pageGlobal.document ?? scope.document;
+  const errors = pageGlobal.openWranglerHarnessErrors;
+  if (!Array.isArray(errors) || errors.length !== 0) return false;
+  if (!pageDocument) return false;
+  return checks.every(({ selector, text, value, minCount }) => {
+    const elements = Array.from(pageDocument.querySelectorAll(selector));
+    if (minCount !== undefined && elements.length < minCount) return false;
+    if (elements.length === 0) return false;
+    if (text !== undefined && !elements.some((element) => (element.textContent ?? "").includes(text))) return false;
+    if (value !== undefined && !elements.some((element) => element.value === value)) return false;
+    return true;
+  });
+}
+
+function harnessDriveScript(appearance) {
+  const drive = appearance.drive;
+  if (!drive) return "";
+  const config = appearance.driveConfig ?? {};
+  const helpers = `
+    const setHarnessInput = (element, value) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      setter.call(element, value);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const setHarnessTextarea = (element, value) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      setter.call(element, value);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const setHarnessSelect = (element, value) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+      setter.call(element, value);
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const runHarnessSteps = (steps) => {
+      let index = 0;
+      const timer = setInterval(() => {
+        if (index >= steps.length) {
+          clearInterval(timer);
+          return;
+        }
+        if (steps[index]()) index += 1;
+      }, 35);
+    };
+  `;
+  if (drive === "byExampleTable") {
+    const outputs = config.outputs ?? ["DE", "SE"];
+    return `${helpers}
+      runHarnessSteps([
+        () => {
+          const input = document.querySelector('input[aria-label="New column"]');
+          if (!input) return false;
+          setHarnessInput(input, ${JSON.stringify(config.newColumn ?? "country_code")});
+          return true;
+        },
+        () => {
+          const input = document.querySelector('input[aria-label="Example 1 output"]');
+          if (!input) return false;
+          setHarnessInput(input, ${JSON.stringify(outputs[0])});
+          return true;
+        },
+        () => {
+          const input = document.querySelector('input[aria-label="Example 2 output"]');
+          if (!input) return false;
+          setHarnessInput(input, ${JSON.stringify(outputs[1])});
+          return true;
+        }
+      ]);
+    `;
+  }
+  if (drive === "sqlScratchpad") {
+    return `${helpers}
+      runHarnessSteps([
+        () => {
+          const textarea = document.querySelector('textarea[aria-label="SQL query"]');
+          if (!textarea) return false;
+          setHarnessTextarea(textarea, ${JSON.stringify(config.query ?? "")});
+          textarea.blur();
+          return true;
+        }
+      ]);
+    `;
+  }
+  if (drive === "joinTables") {
+    return `${helpers}
+      runHarnessSteps([
+        () => {
+          const radio = document.querySelector('input[name="joinSource"][value="variable"]');
+          if (!radio) return false;
+          radio.click();
+          return true;
+        },
+        () => {
+          const select = document.querySelector('select[aria-label="Join type"]');
+          if (!select) return false;
+          setHarnessSelect(select, "left");
+          return true;
+        },
+        () => {
+          const input = document.querySelector('input[aria-label="Live dataframe variable"]');
+          if (!input) return false;
+          setHarnessInput(input, ${JSON.stringify(config.variable ?? "customer_directory")});
+          return true;
+        },
+        () => {
+          const select = document.querySelector('select[aria-label="Key 1"]');
+          if (!select) return false;
+          setHarnessSelect(select, ${JSON.stringify(config.marketColumnId ?? "")});
+          return true;
+        },
+        () => {
+          const input = document.querySelector('input[aria-label="Right key 1"]');
+          if (!input) return false;
+          setHarnessInput(input, "market");
+          return true;
+        },
+        () => {
+          const button = Array.from(document.querySelectorAll("button")).find(
+            (candidate) => candidate.textContent?.trim() === "Add column" && !candidate.disabled
+          );
+          if (!button) return false;
+          button.click();
+          return true;
+        },
+        () => {
+          const input = document.querySelector('input[aria-label="Right column 1"]');
+          if (!input) return false;
+          setHarnessInput(input, ${JSON.stringify(config.rightColumn ?? "account_manager")});
+          return true;
+        },
+        () => {
+          const input = document.querySelector('input[aria-label="New column 1"]');
+          if (!input) return false;
+          setHarnessInput(input, ${JSON.stringify(config.newColumn ?? "account_manager")});
+          return true;
+        }
+      ]);
+    `;
+  }
+  if (drive === "compare") {
+    const leftColumnId = config.leftColumnId ?? "";
+    const rightColumnId = config.rightColumnId ?? "";
+    return `${helpers}
+      runHarnessSteps([
+        () => {
+          const tab = document.querySelector('button[data-summary-view="compare"]');
+          if (!tab) return false;
+          if (tab.getAttribute("aria-selected") === "true") return true;
+          tab.click();
+          return false;
+        },
+        () => {
+          const select = document.querySelector('select[aria-label="First comparison column"]');
+          if (!select || select.disabled) return false;
+          if (select.value === ${JSON.stringify(leftColumnId)}) return true;
+          setHarnessSelect(select, ${JSON.stringify(leftColumnId)});
+          return false;
+        },
+        () => {
+          const select = document.querySelector('select[aria-label="Second comparison column"]');
+          if (!select || select.disabled) return false;
+          if (select.value === ${JSON.stringify(rightColumnId)}) return true;
+          setHarnessSelect(select, ${JSON.stringify(rightColumnId)});
+          return false;
+        }
+      ]);
+    `;
+  }
+  if (drive === "health") {
+    return `${helpers}
+      runHarnessSteps([
+        () => {
+          const tab = document.querySelector('button[data-summary-view="health"]');
+          if (!tab) return false;
+          tab.click();
+          return true;
+        }
+      ]);
+    `;
+  }
+  throw new Error(`Unknown webview screenshot drive: ${drive}`);
+}
+
 function writeWebviewHarness(fileName, sessionPayload, columnValues, outputName, suppliedPages = {}, appearance = {}) {
   const htmlPath = resolve(tmpDir, fileName);
   const outputPath = screenshotOutput(outputName);
@@ -557,6 +941,9 @@ function writeWebviewHarness(fileName, sessionPayload, columnValues, outputName,
   const pixelRatio = appearance.pixelRatio ?? 1;
   const strictProjectedPages = appearance.strictProjectedPages === true;
   const findFixture = appearance.findFixture ?? null;
+  const pairAnalysisResponses = appearance.pairAnalysisResponses ?? {};
+  const dataHealthResponse = appearance.dataHealthResponse ?? null;
+  const driveScript = harnessDriveScript(appearance);
   const zoomViewportStyles =
     zoom === 1
       ? ""
@@ -596,6 +983,8 @@ function writeWebviewHarness(fileName, sessionPayload, columnValues, outputName,
     const strictProjectedPages = ${stringifyForInlineScript(strictProjectedPages)};
     const clipboardColumnFixture = ${stringifyForInlineScript(clipboardColumnFixture)};
     const findFixture = ${stringifyForInlineScript(findFixture)};
+    const pairAnalysisResponses = ${stringifyForInlineScript(pairAnalysisResponses)};
+    const dataHealthResponse = ${stringifyForInlineScript(dataHealthResponse)};
     window.openWranglerMessages = [];
     window.openWranglerHarnessErrors = [];
     window.openWranglerProjectedResponses = [];
@@ -663,14 +1052,22 @@ function writeWebviewHarness(fileName, sessionPayload, columnValues, outputName,
           }
           ${
             openInsights
-              ? `setTimeout(() => {
-            const insights = document.querySelector('button[aria-label="Column profiles and filters"]');
-            if (insights instanceof HTMLButtonElement && insights.getAttribute("aria-expanded") !== "true") {
-              insights.click();
-            }
-          }, 180);`
+              ? `{
+            let attempts = 0;
+            const openInsightsTimer = setInterval(() => {
+              attempts += 1;
+              const insights = document.querySelector('button[aria-label="Column profiles and filters"]');
+              if (insights instanceof HTMLButtonElement) {
+                if (insights.getAttribute("aria-expanded") !== "true") insights.click();
+                clearInterval(openInsightsTimer);
+              } else if (attempts > 200) {
+                clearInterval(openInsightsTimer);
+              }
+            }, 35);
+          }`
               : ""
           }
+          ${driveScript}
           ${
             openColumnFilter
               ? `{
@@ -784,6 +1181,21 @@ function writeWebviewHarness(fileName, sessionPayload, columnValues, outputName,
         if (message.kind === "runtimeRequest" && message.request.kind === "getDatasetStats") {
           setTimeout(() => window.dispatchEvent(new MessageEvent("message", {
             data: { kind: "datasetStats", revision: sessionPayload.metadata.revision, viewRequestId: message.request.viewRequestId, stats: sessionPayload.metadata.stats },
+            origin: window.location.origin
+          })), 20);
+        }
+        if (message.kind === "runtimeRequest" && message.request.kind === "getColumnPairAnalysis") {
+          const response = pairAnalysisResponses[message.request.columnIds.join("|")];
+          if (response) {
+            setTimeout(() => window.dispatchEvent(new MessageEvent("message", {
+              data: { ...response, viewRequestId: message.request.viewRequestId },
+              origin: window.location.origin
+            })), 20);
+          }
+        }
+        if (message.kind === "runtimeRequest" && message.request.kind === "scanDataHealth" && dataHealthResponse) {
+          setTimeout(() => window.dispatchEvent(new MessageEvent("message", {
+            data: { ...dataHealthResponse, viewRequestId: message.request.viewRequestId },
             origin: window.location.origin
           })), 20);
         }

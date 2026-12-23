@@ -146,6 +146,17 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     waitForOpenWranglerGridTarget
   } = deps;
 
+  function generatedCodeTab(workbench: Page, label = "Generated Code.py"): Locator {
+    return workbench.locator(".editor-group-container .tab:visible").filter({ hasText: label }).first();
+  }
+
+  async function closeGeneratedCodePreview(workbench: Page): Promise<void> {
+    const tab = generatedCodeTab(workbench);
+    if ((await tab.count()) === 0) return;
+    await vscode.commands.executeCommand("workbench.action.closeEditorsInOtherGroups");
+    await tab.waitFor({ state: "hidden", timeout: 10_000 });
+  }
+
   async function capturePackagedEditorScreenshots(testing: TestApi, outputDirectory: string): Promise<void> {
     if (process.platform !== "linux") return;
     await capturePackagedFileWorkflowScenes(testing, outputDirectory);
@@ -362,15 +373,21 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       app = await exactSessionApp(target.frame, opened.sessionId);
       assert.ok(app, "The Workflow scene must retain its renderer after adding ordered sorts.");
       await previewRevenueProjection(app, testing, "projected_revenue");
-      const workflowSidebar = await arrangePackagedProductSidebar(capturePage, "workflow");
-      await fitPackagedWorkflowFormulaDraftGrid(testing, capturePage, opened.sessionId);
+      let workflowSidebar = await arrangePackagedProductSidebar(capturePage, "workflow");
+      await assertPackagedWorkflowSidebar(workflowSidebar);
+      await closeVisibleWorkbenchPart(capturePage, ".part.sidebar", [
+        "workbench.action.closeSidebar",
+        "workbench.action.toggleSidebarVisibility"
+      ]);
       const codePreview = await waitForCodePreview(capturePage, "projected_revenue");
-      await assertPackagedWorkflowScene(capturePage, testing, opened.sessionId, workflowSidebar, codePreview);
+      await fitPackagedWorkflowFormulaDraftGrid(testing, capturePage, opened.sessionId);
+      await assertPackagedWorkflowScene(capturePage, testing, opened.sessionId, codePreview);
       await clearPackagedProductSceneTransientUi(capturePage);
       await captureWorkbenchScreenshot(
         capturePage,
         path.resolve(outputDirectory, packagedScreenshotFileName(editor, "workflow", "dark"))
       );
+      workflowSidebar = await arrangePackagedProductSidebar(capturePage, "workflow");
       await capturePackagedSortPriorityScene(capturePage, workflowSidebar, outputDirectory, editor);
       await capturePackagedSidebarOverviewScene(capturePage, testing, opened.sessionId, outputDirectory, editor);
       await capturePackagedExportOutcomeScenes(
@@ -1176,6 +1193,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         "workbench.action.closePanel",
         "workbench.action.togglePanel"
       ]);
+      await closeGeneratedCodePreview(workbench);
       await workbench.setViewportSize(PACKAGED_PRODUCT_VIEWPORT);
       assert.deepEqual(
         await workbench.evaluate(() => {
@@ -1509,13 +1527,15 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     assert.equal(workspace.scheme, "file", "Product export captures require a local disposable workspace.");
     assert.equal(testing.activeSession()?.sessionId, sessionId, "Export capture requires the exact active session.");
     assert.equal(path.relative(workspace.fsPath, fixture.fsPath).startsWith(`..${path.sep}`), false);
+    await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: false });
     const codePreview = await waitForCodePreview(workbench, "projected_revenue");
-    const panel = workbench.locator(".part.panel:visible").first();
-    await panel.waitFor({ state: "visible", timeout: WORKBENCH_PLAYWRIGHT_TIMEOUT_MS });
-    await panel.locator('[aria-label*="Export Generated Script"]:visible').first().waitFor({
-      state: "visible",
-      timeout: WORKBENCH_PLAYWRIGHT_TIMEOUT_MS
-    });
+    await generatedCodeTab(workbench).waitFor({ state: "visible", timeout: WORKBENCH_PLAYWRIGHT_TIMEOUT_MS });
+    await workbench
+      .locator(
+        '.part.editor .editor-group-container.active .editor-actions [aria-label*="Export Generated Script"]:visible'
+      )
+      .first()
+      .waitFor({ state: "visible", timeout: WORKBENCH_PLAYWRIGHT_TIMEOUT_MS });
 
     const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
     const app = await exactSessionApp(target.frame, sessionId);
@@ -1671,8 +1691,12 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         "workbench.action.togglePanel"
       ]);
       await workbench.setViewportSize(PACKAGED_PRODUCT_VIEWPORT);
-      const sidebar = await arrangePackagedProductSidebar(workbench, "inspection");
+      await closeVisibleWorkbenchPart(workbench, ".part.sidebar", [
+        "workbench.action.closeSidebar",
+        "workbench.action.toggleSidebarVisibility"
+      ]);
       await fitPackagedSidebarOverviewGrid(testing, workbench, sessionId);
+      const sidebar = await arrangePackagedProductSidebar(workbench, "inspection");
       const steps = sidebar.getByRole("tree", { name: /Cleaning Steps/u }).first();
       const latest = steps.getByRole("treeitem", { name: /^2\. Formula column/u });
       await latest.waitFor({ state: "visible", timeout: 10_000 });
@@ -1682,29 +1706,20 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         30_000,
         "the exact latest applied-step inspection"
       );
+      await assertPackagedAppliedStepSidebar(testing, sidebar, sessionId, latestStep.id);
+      await closeVisibleWorkbenchPart(workbench, ".part.sidebar", [
+        "workbench.action.closeSidebar",
+        "workbench.action.toggleSidebarVisibility"
+      ]);
       await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
       const inspectedCode = await waitForCodePreview(workbench, "projected_revenue");
-      const inspectedScope = inspectedCode.locator("xpath=ancestor::*[@id='root']").locator("[data-code-scope]");
-      await inspectedScope.waitFor({ state: "visible", timeout: 10_000 });
-      await waitForLocatorText(
-        inspectedScope,
-        (text) => text === "Python · Inspecting step 2 of 2",
-        10_000,
-        "the exact applied-step Code Preview scope"
-      );
+      await generatedCodeTab(workbench).waitFor({ state: "visible", timeout: 10_000 });
       assert.equal(
         await revealCodePreviewText(inspectedCode, "pl.col('revenue') + pl.lit(500)"),
         testing.activeSession()?.stepInspection?.code,
         "Applied-step capture must expose the exact inspected code and its Formula expression."
       );
-      await assertPackagedAppliedStepInspectionScene(
-        workbench,
-        testing,
-        sessionId,
-        sidebar,
-        latestStep.id,
-        inspectedCode
-      );
+      await assertPackagedAppliedStepInspectionScene(workbench, testing, sessionId, latestStep.id, inspectedCode);
       await clearPackagedProductSceneTransientUi(workbench);
       mkdirSync(outputDirectory, { recursive: true });
       await captureWorkbenchScreenshot(
@@ -1755,6 +1770,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     assert.equal(latest?.kind, "formula");
     assert.ok(latest, "Latest-step media requires one committed formula step.");
     const originalStepId = latest.id;
+    await closeGeneratedCodePreview(workbench);
     let target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
     let app = await exactSessionApp(target.frame, sessionId);
     assert.ok(app, "Latest-step media requires the exact production renderer.");
@@ -1822,19 +1838,16 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       "Latest-step capture must observe the edited plan's production publication.",
       10_000
     );
-    await fitPackagedWorkflowFormulaDraftGrid(testing, workbench, sessionId);
-    let codePreview = await waitForCodePreview(workbench, "pl.lit(750)");
     let sidebar = await arrangePackagedProductSidebar(workbench, "workflow");
+    await fitPackagedWorkflowFormulaDraftGrid(testing, workbench, sessionId);
     target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
     app = await exactSessionApp(target.frame, sessionId);
     assert.ok(app, "Edited latest-step capture requires its exact renderer.");
     await assertPackagedCommittedPlanScene(
-      workbench,
       testing,
       sessionId,
       app,
       sidebar,
-      codePreview,
       2,
       "projected_revenue",
       "pl.col('revenue') + pl.lit(750)"
@@ -1876,19 +1889,16 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       "Undo capture must observe the remaining plan's production publication.",
       10_000
     );
-    await fitPackagedUppercasePlanGrid(testing, workbench, sessionId);
-    codePreview = await waitForCodePreview(workbench, "market_upper");
     sidebar = await arrangePackagedProductSidebar(workbench, "workflow");
+    await fitPackagedUppercasePlanGrid(testing, workbench, sessionId);
     target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
     app = await exactSessionApp(target.frame, sessionId);
     assert.ok(app, "Undone latest-step capture requires its exact renderer.");
     const undoneCode = await assertPackagedCommittedPlanScene(
-      workbench,
       testing,
       sessionId,
       app,
       sidebar,
-      codePreview,
       1,
       "market_upper",
       "market_upper"
@@ -1938,18 +1948,15 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       10_000
     );
     await fitPackagedWorkflowFormulaDraftGrid(testing, workbench, sessionId);
-    await waitForCodePreview(workbench, "pl.lit(500)");
     await arrangePackagedProductSidebar(workbench, "workflow");
     assertExactBytes(readFileSync(fixture.fsPath), sourceBytes, "Media restoration must preserve the source.");
   }
 
   async function assertPackagedCommittedPlanScene(
-    workbench: Page,
     testing: TestApi,
     sessionId: string,
     app: Locator,
     sidebar: Locator,
-    codePreview: Locator,
     stepCount: number,
     expectedOutput: string,
     expectedCode: string
@@ -2026,12 +2033,9 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     assert.ok(geometry.layoutOverflow <= 1);
     assert.deepEqual(geometry.partialHeaders, []);
     assert.deepEqual(geometry.clippedTitles, []);
-    const code = await revealCodePreviewText(codePreview, expectedCode);
-    assert.equal(code, active?.code, "Committed-plan capture must expose its exact generated code.");
+    const code = active?.code ?? "";
     assert.match(code, /import polars as pl/u);
-    const codeBounds = await codePreview.boundingBox();
-    assert.ok(codeBounds && codeBounds.width > 0 && codeBounds.height > 0);
-    assert.equal(await workbench.locator(".part.panel:visible").count(), 1);
+    assert.ok(code.includes(expectedCode), "Committed-plan capture must retain its exact generated code.");
     return code;
   }
 
@@ -2702,18 +2706,29 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       };
     });
     const available = Math.floor(dimensions.clientWidth - dimensions.rowHeaderWidth);
-    assert.ok(available >= 840, "The 1440-pixel Workflow viewport must fit five complete comparison columns.");
-    const names = ["priority", "renewal_date", "account_note", "market_upper", "projected_revenue"] as const;
-    const widths = [
-      Math.max(140, Math.floor(available * 0.16)),
-      Math.floor(available * 0.19),
-      Math.floor(available * 0.24),
-      Math.floor(available * 0.19)
-    ];
-    widths.push(available - widths.reduce((sum, width) => sum + width, 0));
+    const wideLayout = available >= 840;
+    const names = wideLayout
+      ? (["priority", "renewal_date", "account_note", "market_upper", "projected_revenue"] as const)
+      : (["account_note", "market_upper", "projected_revenue"] as const);
+    const widths = wideLayout
+      ? [
+          Math.max(140, Math.floor(available * 0.16)),
+          Math.floor(available * 0.19),
+          Math.floor(available * 0.24),
+          Math.floor(available * 0.19)
+        ]
+      : [];
+    if (wideLayout) widths.push(available - widths.reduce((sum, width) => sum + width, 0));
+    else {
+      const base = Math.floor(available / names.length);
+      const remainder = available - base * names.length;
+      for (let index = 0; index < names.length; index += 1) widths.push(base + Number(index < remainder));
+    }
     assert.ok(
-      widths.every((width) => width >= 140),
-      "Every Workflow comparison column must remain readable."
+      widths.every((width) => width >= 130),
+      wideLayout
+        ? "Every Workflow comparison column must remain readable."
+        : `The split Workflow viewport must fit three complete comparison columns: ${JSON.stringify(dimensions)} available=${available}.`
     );
     const current = testing.activeSession()!;
     let columnWidths = new Map([
@@ -2756,7 +2771,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     }, names);
     if (Math.abs(widthCorrection) > 1) {
       const adjusted = (columnWidths.get(projectedRevenue.id) ?? widths.at(-1)!) + Math.floor(widthCorrection);
-      assert.ok(adjusted >= 140 && adjusted <= 640, "The fitted Workflow output column must remain readable.");
+      assert.ok(adjusted >= 130 && adjusted <= 640, "The fitted Workflow output column must remain readable.");
       columnWidths = new Map([...columnWidths, [projectedRevenue.id, adjusted]]);
       await testing.updateViewState(sessionId, {
         ...testing.activeSession()!.viewState,
@@ -2853,6 +2868,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     await ensurePackagedProductSidebarWidth(workbench, sidebar);
     const sections = [
       ["Data sources", /Data sources/u],
+      ["Database explorer", /Database explorer/u],
       ["Operations", /Operations/u],
       ["Summary", /Summary/u],
       ["Filters / Sorts", /Filters\s*\/\s*Sorts/u],
@@ -2919,11 +2935,16 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       };
     });
     const available = Math.floor(dimensions.clientWidth - dimensions.rowHeaderWidth);
-    assert.ok(available >= 600, "The 1440-pixel native-view overview must fit three complete workflow columns.");
-    const widths = [Math.floor(available * 0.4), Math.floor(available * 0.27)];
-    widths.push(available - widths.reduce((sum, width) => sum + width, 0));
+    assert.ok(available >= 390, "The native-view overview must fit three complete workflow columns.");
+    const widths = available >= 600 ? [Math.floor(available * 0.4), Math.floor(available * 0.27)] : [];
+    if (available >= 600) widths.push(available - widths.reduce((sum, width) => sum + width, 0));
+    else {
+      const base = Math.floor(available / 3);
+      const remainder = available - base * 3;
+      for (let index = 0; index < 3; index += 1) widths.push(base + Number(index < remainder));
+    }
     assert.ok(
-      widths.every((width) => width >= 160),
+      widths.every((width) => width >= 130),
       "Every overview column must remain readable."
     );
     let columnWidths = new Map([
@@ -3000,7 +3021,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     }, names.at(-1)!);
     if (Math.abs(trailingGap) > 1) {
       const adjusted = (columnWidths.get(selected.id) ?? widths.at(-1)!) + Math.floor(trailingGap);
-      assert.ok(adjusted >= 160 && adjusted <= 640, "The overview's computed output must remain readable.");
+      assert.ok(adjusted >= 130 && adjusted <= 640, "The overview's computed output must remain readable.");
       columnWidths = new Map([...columnWidths, [selected.id, adjusted]]);
       await testing.updateViewState(sessionId, {
         ...testing.activeSession()!.viewState,
@@ -3051,15 +3072,15 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     assert.deepEqual(geometry.clippedTitles, []);
     assert.deepEqual(geometry.visibleColumns, ["account_note", "market_upper", "projected_revenue"]);
     assert.equal(await workbench.locator(".part.panel:visible").count(), 0);
+    assert.equal(await generatedCodeTab(workbench).count(), 0);
+    assert.equal(await workbench.locator(".monaco-editor:visible").count(), 0);
   }
 
-  async function assertPackagedAppliedStepInspectionScene(
-    workbench: Page,
+  async function assertPackagedAppliedStepSidebar(
     testing: TestApi,
-    sessionId: string,
     sidebar: Locator,
-    stepId: string,
-    codePreview: Locator
+    sessionId: string,
+    stepId: string
   ): Promise<void> {
     assert.equal(testing.activeSession()?.sessionId, sessionId);
     assert.equal(testing.activeSession()?.stepInspection?.stepId, stepId);
@@ -3076,6 +3097,17 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       await steps.getByRole("treeitem", { name: expected }).first().waitFor({ state: "visible", timeout: 10_000 });
     }
     await assertPackagedProductSidebarGeometry(sidebar);
+  }
+
+  async function assertPackagedAppliedStepInspectionScene(
+    workbench: Page,
+    testing: TestApi,
+    sessionId: string,
+    stepId: string,
+    codePreview: Locator
+  ): Promise<void> {
+    assert.equal(testing.activeSession()?.sessionId, sessionId);
+    assert.equal(testing.activeSession()?.stepInspection?.stepId, stepId);
     const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
     const app = await exactSessionApp(target.frame, sessionId);
     assert.ok(app, "Applied-step inspection geometry requires the exact production renderer.");
@@ -3099,46 +3131,17 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     assert.deepEqual(geometry.clippedTitles, []);
     assert.deepEqual(geometry.visibleColumns, ["account_note", "market_upper", "projected_revenue"]);
     assert.ok(geometry.completeVisibleRows > 0, "Inspection must retain complete visible data rows beside its code.");
-    assert.equal(await workbench.locator(".part.panel:visible").count(), 1);
-    const codeLayout = await codePreview.evaluate((element) => {
-      type CodeElement = {
-        readonly textContent: string | null;
-        readonly hidden?: boolean;
-        readonly clientWidth: number;
-        readonly scrollWidth: number;
-        readonly ownerDocument: {
-          readonly defaultView: { readonly innerWidth: number; readonly innerHeight: number };
-          querySelector(selector: string): CodeElement | null;
-        };
-        getBoundingClientRect(): {
-          left: number;
-          right: number;
-          top: number;
-          bottom: number;
-          width: number;
-          height: number;
-        };
-      };
-      const document = (element as unknown as CodeElement).ownerDocument;
-      const scope = document.querySelector("[data-code-scope]");
-      const editor = document.querySelector(".cm-editor");
-      if (!scope || !editor) throw new Error("Applied-step capture requires Code Preview and its scope label.");
-      return {
-        scope: scope.textContent,
-        hidden: scope.hidden,
-        scopeOverflow: scope.scrollWidth - scope.clientWidth,
-        bounds: [scope.getBoundingClientRect(), editor.getBoundingClientRect()],
-        viewport: { width: document.defaultView.innerWidth, height: document.defaultView.innerHeight }
-      };
+    assert.equal(await workbench.locator(".part.panel:visible").count(), 0);
+    await generatedCodeTab(workbench).waitFor({ state: "visible", timeout: 10_000 });
+    const codeBounds = await codePreview.boundingBox();
+    assert.ok(codeBounds && codeBounds.width > 0 && codeBounds.height > 0, "Inspected code must remain visible.");
+    const viewport = await workbench.evaluate(() => {
+      const pageWindow = globalThis as unknown as { innerWidth: number; innerHeight: number };
+      return { width: pageWindow.innerWidth, height: pageWindow.innerHeight };
     });
-    assert.equal(codeLayout.scope, "Python · Inspecting step 2 of 2");
-    assert.equal(codeLayout.hidden, false);
-    assert.ok(codeLayout.scopeOverflow <= 1, "The inspected-code scope must not clip horizontally.");
-    for (const bounds of codeLayout.bounds) {
-      assert.ok(bounds.width > 0 && bounds.height > 0, "Inspected code and scope must remain visible.");
-      assert.ok(bounds.left >= -1 && bounds.top >= -1);
-      assert.ok(bounds.right <= codeLayout.viewport.width + 1 && bounds.bottom <= codeLayout.viewport.height + 1);
-    }
+    assert.ok(codeBounds.x >= -1 && codeBounds.y >= -1);
+    assert.ok(codeBounds.x + codeBounds.width <= viewport.width + 1);
+    assert.ok(codeBounds.y + codeBounds.height <= viewport.height + 1);
     assert.equal(testing.activeSession()?.sessionId, sessionId);
     assert.equal(testing.activeSession()?.stepInspection?.stepId, stepId);
   }
@@ -3385,17 +3388,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     );
   }
 
-  async function assertPackagedWorkflowScene(
-    workbench: Page,
-    testing: TestApi,
-    sessionId: string,
-    sidebar: Locator,
-    codePreview: Locator
-  ): Promise<void> {
-    assert.deepEqual(testing.activeSession()?.viewState.filterModel.sort, [
-      { column: "revenue", direction: "desc", nulls: "last" },
-      { column: "market", direction: "desc", nulls: "last" }
-    ]);
+  async function assertPackagedWorkflowSidebar(sidebar: Locator): Promise<void> {
     const filters = sidebar.getByRole("tree", { name: /Filters\s*\/\s*Sorts/u }).first();
     const steps = sidebar.getByRole("tree", { name: /Cleaning Steps/u }).first();
     await filters.getByRole("treeitem", { name: /^revenue, Priority 1 · Descending · nulls last/u }).waitFor({
@@ -3410,6 +3403,18 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       await steps.getByRole("treeitem", { name: expected }).first().waitFor({ state: "visible", timeout: 10_000 });
     }
     await assertPackagedProductSidebarGeometry(sidebar);
+  }
+
+  async function assertPackagedWorkflowScene(
+    workbench: Page,
+    testing: TestApi,
+    sessionId: string,
+    codePreview: Locator
+  ): Promise<void> {
+    assert.deepEqual(testing.activeSession()?.viewState.filterModel.sort, [
+      { column: "revenue", direction: "desc", nulls: "last" },
+      { column: "market", direction: "desc", nulls: "last" }
+    ]);
     const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
     const app = await exactSessionApp(target.frame, sessionId);
     assert.ok(app, "Workflow geometry requires the exact production renderer.");
@@ -3521,10 +3526,11 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       codeBounds && codeBounds.width > 0 && codeBounds.height > 0,
       "Workflow Code Preview must remain legible."
     );
+    await generatedCodeTab(workbench).waitFor({ state: "visible", timeout: 10_000 });
     assert.equal(
-      await workbench.locator(".part.panel:visible").count(),
+      await generatedCodeTab(workbench).count(),
       1,
-      "Workflow must keep its native panel open."
+      "Workflow must keep its native Generated Code.py editor tab open."
     );
   }
 

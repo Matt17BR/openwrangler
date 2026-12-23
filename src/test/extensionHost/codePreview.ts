@@ -28,6 +28,15 @@ async function readNativeCodePreview(language: "Python" | "R" = "Python"): Promi
   return openDoc?.getText();
 }
 
+function generatedCodePreviewEditor(workbench: Page, language: "Python" | "R"): Locator {
+  const label = language === "R" ? "Generated Code.R" : "Generated Code.py";
+  const tab = workbench.locator(".editor-group-container .tab:visible").filter({ hasText: label }).first();
+  return tab
+    .locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' editor-group-container ')][1]")
+    .locator(".monaco-editor:visible")
+    .first();
+}
+
 export async function waitForCodePreview(
   workbench: Page,
   expectedCode: string | undefined,
@@ -37,7 +46,8 @@ export async function waitForCodePreview(
   do {
     const text = await readNativeCodePreview(language);
     if (text !== undefined && (expectedCode === undefined || text.includes(expectedCode))) {
-      return workbench.locator(".monaco-editor").first();
+      const editor = generatedCodePreviewEditor(workbench, language);
+      if ((await editor.count()) > 0 && (await editor.isVisible().catch(() => false))) return editor;
     }
     await workbench.waitForTimeout(50);
   } while (Date.now() < deadline);
@@ -58,7 +68,8 @@ export async function acquireCurrentExactCodePreviewGeneration(
     const text = await readNativeCodePreview(language);
     if (text !== undefined) {
       if (!expectedCodeReceipt || codePreviewDocumentReceipt(text).sha256 === expectedCodeReceipt.sha256) {
-        return workbench.locator(".monaco-editor").first();
+        const editor = generatedCodePreviewEditor(workbench, language);
+        if ((await editor.count()) > 0 && (await editor.isVisible().catch(() => false))) return editor;
       }
     }
     await workbench.waitForTimeout(50);
