@@ -104,7 +104,7 @@ describe("App confirmed viewing-filter history", () => {
     const cell = screen.getByRole("cell", { name: "Milan" });
     fireEvent.contextMenu(cell);
     const menu = await screen.findByRole("menu");
-    const keep = within(menu).getByRole("menuitem", { name: "Keep only this value" });
+    const keep = within(menu).getByRole("menuitem", { name: "Filter to value" });
     expect(keep).toBeDisabled();
     fireEvent.click(keep);
     fireEvent.keyDown(menu, { key: "Escape" });
@@ -154,7 +154,7 @@ describe("App confirmed viewing-filter history", () => {
     render(<App />);
     dispatchAppMessage({ kind: "sessionOpened", metadata: sourceMetadata, page, summaries: [] });
     fireEvent.contextMenu(screen.getByRole("cell", { name: "Milan" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Keep only this value" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Filter to value" }));
     const message = webviewPostMessage.mock.calls
       .map(([item]) => item)
       .filter((item) => item.kind === "runtimeRequest" && item.request.kind === "getPage")
@@ -179,7 +179,7 @@ describe("App confirmed viewing-filter history", () => {
     expect(within(bar).getByRole("button", { name: "Promote filters" })).toBeDisabled();
     expect(within(bar).getByRole("button", { name: "Promote sort" })).toBeEnabled();
 
-    await applyCellFilter("Milan", "Keep only this value");
+    await applyCellFilter("Milan", "Filter to value");
     bar = await screen.findByRole("region", { name: "Viewing filters" });
     const failedFilter = lastPageRequest();
     expect(failedFilter.filterModel.sort).toEqual(metadata.filterModel.sort);
@@ -248,10 +248,10 @@ describe("App confirmed viewing-filter history", () => {
     dispatchAppMessage({ kind: "sessionOpened", metadata, page, summaries: [] });
     webviewPostMessage.mockClear();
 
-    await applyCellFilter("Milan", "Keep only this value");
+    await applyCellFilter("Milan", "Filter to value");
     const bar = await screen.findByRole("region", { name: "Viewing filters" });
     const first = lastPageRequest();
-    await applyCellFilter("Paris", "Exclude this value");
+    await applyCellFilter("Paris", "Exclude value");
     const second = lastPageRequest();
     expect(second.viewRequestId).not.toBe(first.viewRequestId);
 
@@ -276,7 +276,7 @@ describe("App confirmed viewing-filter history", () => {
     async (change) => {
       render(<App />);
       dispatchAppMessage({ kind: "sessionOpened", metadata, page, summaries: [] });
-      await applyCellFilter("Milan", "Keep only this value");
+      await applyCellFilter("Milan", "Filter to value");
       const originalFilter = lastPageRequest();
       confirmPage(originalFilter);
 
@@ -440,7 +440,7 @@ describe("App confirmed viewing-filter history", () => {
     render(<App />);
     dispatchAppMessage({ kind: "sessionOpened", metadata: withStep, page, summaries: [] });
 
-    await applyCellFilter("Milan", "Keep only this value");
+    await applyCellFilter("Milan", "Filter to value");
     const bar = await screen.findByRole("region", { name: "Viewing filters" });
     const filter = lastPageRequest();
     confirmPage(filter, withStep);
@@ -476,7 +476,7 @@ describe("App confirmed viewing-filter history", () => {
 
       fireEvent.contextMenu(screen.getByRole("cell", { name: "Milan" }));
       const menu = screen.getByRole("menu", { name: "Filter city by this cell" });
-      const cellActions = ["Keep only this value", "Exclude this value"].map((name) =>
+      const cellActions = ["Filter to value", "Exclude value"].map((name) =>
         within(menu).getByRole("menuitem", { name })
       );
       for (const action of cellActions) {
@@ -507,14 +507,14 @@ describe("App confirmed viewing-filter history", () => {
       for (const action of headerActions) expect(action).toBeEnabled();
       fireEvent.contextMenu(screen.getByRole("cell", { name: "Milan" }));
       const recoveredMenu = screen.getByRole("menu", { name: "Filter city by this cell" });
-      for (const name of ["Keep only this value", "Exclude this value"]) {
+      for (const name of ["Filter to value", "Exclude value"]) {
         expect(within(recoveredMenu).getByRole("menuitem", { name })).toBeEnabled();
       }
       fireEvent.keyDown(recoveredMenu, { key: "Escape" });
     }
     expect(within(bar).getByRole("button", { name: "Undo latest filter" })).toBeDisabled();
 
-    await applyCellFilter("Milan", "Exclude this value");
+    await applyCellFilter("Milan", "Exclude value");
     const recoveredFilter = lastPageRequest();
     expect(recoveredFilter.filterModel.filters[0].predicates).toEqual([
       expect.objectContaining({ operator: "notEquals" })
@@ -537,7 +537,7 @@ describe("App confirmed viewing-filter history", () => {
   });
 });
 
-async function applyCellFilter(value: "Milan" | "Paris", action: "Keep only this value" | "Exclude this value") {
+async function applyCellFilter(value: "Milan" | "Paris", action: "Filter to value" | "Exclude value") {
   const cell = screen.getByRole("cell", { name: value });
   fireEvent.click(within(cell).getByRole("button", { name: "Filter city by this cell" }));
   fireEvent.click(

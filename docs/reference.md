@@ -192,6 +192,8 @@ Canonical schema: `protocol/openwrangler.v5.schema.json`. Protocol version: `5`.
 | Request   | `SummaryRequest`                | `getSummary`             |
 | Request   | `DatasetStatsRequest`           | `getDatasetStats`        |
 | Request   | `ValuesRequest`                 | `getColumnValues`        |
+| Request   | `ColumnPairAnalysisRequest`     | `getColumnPairAnalysis`  |
+| Request   | `ScanDataHealthRequest`         | `scanDataHealth`         |
 | Request   | `FindRequest`                   | `findCells`              |
 | Request   | `DescribeLookupFileRequest`     | `describeLookupFile`     |
 | Request   | `PreviewStepRequest`            | `previewStep`            |
@@ -210,6 +212,8 @@ Canonical schema: `protocol/openwrangler.v5.schema.json`. Protocol version: `5`.
 | Response  | `SummaryResponse`               | `summary`                |
 | Response  | `DatasetStatsResponse`          | `datasetStats`           |
 | Response  | `ValuesResponse`                | `columnValues`           |
+| Response  | `ColumnPairAnalysisResponse`    | `columnPairAnalysis`     |
+| Response  | `DataHealthResponse`            | `dataHealth`             |
 | Response  | `FindResponse`                  | `cellsFound`             |
 | Response  | `LookupFileDescribedResponse`   | `lookupFileDescribed`    |
 | Response  | `StepPreviewResponse`           | `stepPreview`            |

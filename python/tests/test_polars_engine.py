@@ -2721,6 +2721,8 @@ def test_lazy_polars_numeric_summary_is_exact_with_only_bounded_collections(monk
         "max": 1_000_000.0,
         "mean": pytest.approx(eager.mean()),
         "median": pytest.approx(eager.median()),
+        "q1": pytest.approx(eager.quantile(0.25, interpolation="linear")),
+        "q3": pytest.approx(eager.quantile(0.75, interpolation="linear")),
         "std": pytest.approx(eager.std()),
         "sum": pytest.approx(eager.sum()),
         "exactSum": {
@@ -3238,6 +3240,8 @@ def test_polars_summary_excludes_null_and_nan_from_values_and_numeric_metrics(la
         "max": 1.0,
         "mean": 1.0,
         "median": 1.0,
+        "q1": 1.0,
+        "q3": 1.0,
         "std": 0.0,
         "sum": 2.0,
     }

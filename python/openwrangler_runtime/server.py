@@ -216,6 +216,26 @@ def _dispatch(
             ),
             request,
         )
+    if kind == "getColumnPairAnalysis":
+        return _with_view_request_id(
+            manager.get_column_pair_analysis(
+                request["sessionId"],
+                int(request["revision"]),
+                request.get("filterModel", {"filters": [], "sort": []}),
+                request["columnIds"],
+            ),
+            request,
+        )
+    if kind == "scanDataHealth":
+        return _with_view_request_id(
+            manager.scan_data_health(
+                request["sessionId"],
+                int(request["revision"]),
+                request.get("filterModel", {"filters": [], "sort": []}),
+                request.get("columnIds"),
+            ),
+            request,
+        )
     if kind == "findCells":
         return _with_view_request_id(
             manager.find_cells(
@@ -731,6 +751,8 @@ def _cancel_running_request(
         "getSummary",
         "getDatasetStats",
         "getColumnValues",
+        "getColumnPairAnalysis",
+        "scanDataHealth",
         "findCells",
         "describeLookupFile",
     }:

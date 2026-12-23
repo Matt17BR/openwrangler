@@ -986,6 +986,8 @@
         "profile": { "type": "boolean" },
         "columnValues": { "type": "boolean" },
         "find": { "type": "boolean" },
+        "pairAnalysis": { "type": "boolean" },
+        "dataHealth": { "type": "boolean" },
         "supportedOperations": {
           "type": "array",
           "uniqueItems": true,
@@ -1187,6 +1189,8 @@
         "max": { "type": "number" },
         "mean": { "type": "number" },
         "median": { "type": "number" },
+        "q1": { "type": "number" },
+        "q3": { "type": "number" },
         "std": { "type": "number" },
         "sum": { "type": "number" },
         "exactMin": { "$ref": "#/definitions/CellValue" },
@@ -1331,6 +1335,171 @@
             }
           }
         }
+      }
+    },
+    "PairNumericAxis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columnId", "column", "min", "max", "validCount"],
+      "properties": {
+        "columnId": { "type": "string", "minLength": 1 },
+        "column": { "type": "string" },
+        "min": { "type": ["number", "null"] },
+        "max": { "type": ["number", "null"] },
+        "validCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PairCategoryCount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "count"],
+      "properties": {
+        "value": { "type": "string" },
+        "count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "PairCategoryAxis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columnId", "column", "categories", "otherCount", "missingCount"],
+      "properties": {
+        "columnId": { "type": "string", "minLength": 1 },
+        "column": { "type": "string" },
+        "categories": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/definitions/PairCategoryCount" }
+        },
+        "otherCount": { "type": "integer", "minimum": 0 },
+        "missingCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PairNumericGridCell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "count"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 0 },
+        "y": { "type": "integer", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "PairNumericNumericAnalysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "x", "y", "gridBins", "cells", "pairCount", "pearson", "spearman"],
+      "properties": {
+        "kind": { "const": "numericNumeric" },
+        "x": { "$ref": "#/definitions/PairNumericAxis" },
+        "y": { "$ref": "#/definitions/PairNumericAxis" },
+        "gridBins": { "type": "integer", "minimum": 1, "maximum": 32 },
+        "cells": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": { "$ref": "#/definitions/PairNumericGridCell" }
+        },
+        "pairCount": { "type": "integer", "minimum": 0 },
+        "pearson": { "type": ["number", "null"], "minimum": -1, "maximum": 1 },
+        "spearman": { "type": ["number", "null"], "minimum": -1, "maximum": 1 }
+      }
+    },
+    "PairBoxGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "count", "min", "q1", "median", "q3", "max", "mean"],
+      "properties": {
+        "value": { "type": "string" },
+        "count": { "type": "integer", "minimum": 1 },
+        "min": { "type": "number" },
+        "q1": { "type": "number" },
+        "median": { "type": "number" },
+        "q3": { "type": "number" },
+        "max": { "type": "number" },
+        "mean": { "type": "number" }
+      }
+    },
+    "PairCategoricalNumericAnalysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "category", "numeric", "groups", "otherCount", "missingCount"],
+      "properties": {
+        "kind": { "const": "categoricalNumeric" },
+        "category": { "$ref": "#/definitions/PairCategoryAxis" },
+        "numeric": { "$ref": "#/definitions/PairNumericAxis" },
+        "groups": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/definitions/PairBoxGroup" }
+        },
+        "otherCount": { "type": "integer", "minimum": 0 },
+        "missingCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PairContingencyCell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "count"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 0 },
+        "y": { "type": "integer", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "PairCategoricalCategoricalAnalysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "x", "y", "cells", "otherCount", "missingCount"],
+      "properties": {
+        "kind": { "const": "categoricalCategorical" },
+        "x": { "$ref": "#/definitions/PairCategoryAxis" },
+        "y": { "$ref": "#/definitions/PairCategoryAxis" },
+        "cells": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/definitions/PairContingencyCell" }
+        },
+        "otherCount": { "type": "integer", "minimum": 0 },
+        "missingCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ColumnPairAnalysis": {
+      "oneOf": [
+        { "$ref": "#/definitions/PairNumericNumericAnalysis" },
+        { "$ref": "#/definitions/PairCategoricalNumericAnalysis" },
+        { "$ref": "#/definitions/PairCategoricalCategoricalAnalysis" }
+      ]
+    },
+    "DataHealthFindingKind": {
+      "type": "string",
+      "enum": [
+        "mixedDateFormats",
+        "leadingTrailingWhitespace",
+        "caseInconsistency",
+        "constantColumn",
+        "nearAllNull",
+        "extremeOutliers",
+        "candidatePrimaryKey"
+      ]
+    },
+    "DataHealthSeverity": { "type": "string", "enum": ["info", "warning"] },
+    "DataHealthFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "severity", "columnId", "column", "message", "count", "examples"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "kind": { "$ref": "#/definitions/DataHealthFindingKind" },
+        "severity": { "$ref": "#/definitions/DataHealthSeverity" },
+        "columnId": { "type": "string", "minLength": 1 },
+        "column": { "type": "string" },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "count": { "type": "integer", "minimum": 0 },
+        "examples": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "type": "string", "maxLength": 1024 }
+        },
+        "suggestedStep": { "$ref": "#/definitions/TransformStep" }
       }
     },
     "PredicateFilter": {
@@ -3950,6 +4119,43 @@
         "limit": { "type": "integer", "minimum": 1, "maximum": 10000 }
       }
     },
+    "ColumnPairAnalysisRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "viewRequestId", "filterModel", "columnIds"],
+      "properties": {
+        "kind": { "const": "getColumnPairAnalysis" },
+        "sessionId": { "type": "string" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "viewRequestId": { "type": "string", "minLength": 1 },
+        "filterModel": { "$ref": "#/definitions/FilterModel" },
+        "columnIds": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "ScanDataHealthRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sessionId", "revision", "viewRequestId", "filterModel"],
+      "properties": {
+        "kind": { "const": "scanDataHealth" },
+        "sessionId": { "type": "string" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "viewRequestId": { "type": "string", "minLength": 1 },
+        "filterModel": { "$ref": "#/definitions/FilterModel" },
+        "columnIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "GridCell": {
       "type": "object",
       "additionalProperties": false,
@@ -4276,6 +4482,8 @@
         { "$ref": "#/definitions/SummaryRequest" },
         { "$ref": "#/definitions/DatasetStatsRequest" },
         { "$ref": "#/definitions/ValuesRequest" },
+        { "$ref": "#/definitions/ColumnPairAnalysisRequest" },
+        { "$ref": "#/definitions/ScanDataHealthRequest" },
         { "$ref": "#/definitions/FindRequest" },
         { "$ref": "#/definitions/DescribeLookupFileRequest" },
         { "$ref": "#/definitions/PreviewStepRequest" },
@@ -4359,6 +4567,41 @@
         "hasMore": { "type": "boolean" }
       }
     },
+    "ColumnPairAnalysisResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "revision", "viewRequestId", "columnIds", "analysis"],
+      "properties": {
+        "kind": { "const": "columnPairAnalysis" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "viewRequestId": { "type": "string", "minLength": 1 },
+        "columnIds": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "analysis": { "$ref": "#/definitions/ColumnPairAnalysis" }
+      }
+    },
+    "DataHealthResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "revision", "viewRequestId", "findings", "scannedRows", "sampled"],
+      "properties": {
+        "kind": { "const": "dataHealth" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "viewRequestId": { "type": "string", "minLength": 1 },
+        "findings": {
+          "type": "array",
+          "maxItems": 256,
+          "items": { "$ref": "#/definitions/DataHealthFinding" }
+        },
+        "scannedRows": { "type": "integer", "minimum": 0 },
+        "sampled": { "type": "boolean" }
+      }
+    },
     "FoundCell": {
       "type": "object",
       "additionalProperties": false,
@@ -4413,6 +4656,57 @@
         "warnings": { "type": "array", "items": { "type": "string" } }
       }
     },
+    "PipelineWaterfallStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stepId", "stepIndex", "kind", "inputRows", "outputRows"],
+      "properties": {
+        "stepId": { "type": "string", "minLength": 1 },
+        "stepIndex": { "type": "integer", "minimum": 0 },
+        "kind": { "$ref": "#/definitions/OperationKind" },
+        "inputRows": { "type": "integer", "minimum": 0 },
+        "outputRows": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PipelineWaterfall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceRows", "steps"],
+      "properties": {
+        "sourceRows": { "type": "integer", "minimum": 0 },
+        "steps": {
+          "type": "array",
+          "maxItems": 512,
+          "items": { "$ref": "#/definitions/PipelineWaterfallStep" }
+        }
+      }
+    },
+    "ColumnShift": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "columnId",
+        "column",
+        "type",
+        "inputCount",
+        "outputCount",
+        "inputNullRate",
+        "outputNullRate",
+        "nullRateDelta"
+      ],
+      "properties": {
+        "columnId": { "type": "string", "minLength": 1 },
+        "column": { "type": "string" },
+        "type": { "$ref": "#/definitions/ColumnType" },
+        "inputCount": { "type": "integer", "minimum": 0 },
+        "outputCount": { "type": "integer", "minimum": 0 },
+        "inputNullRate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "outputNullRate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "nullRateDelta": { "type": "number", "minimum": -1, "maximum": 1 },
+        "inputDistribution": { "$ref": "#/definitions/ColumnVisualization" },
+        "outputDistribution": { "$ref": "#/definitions/ColumnVisualization" }
+      }
+    },
     "StepInspectionResponse": {
       "type": "object",
       "additionalProperties": false,
@@ -4442,7 +4736,13 @@
         "inputRowAxis": { "$ref": "#/definitions/RowAxis" },
         "outputRowAxis": { "$ref": "#/definitions/RowAxis" },
         "diff": { "$ref": "#/definitions/DataDiff" },
-        "code": { "type": "string" }
+        "code": { "type": "string" },
+        "pipeline": { "$ref": "#/definitions/PipelineWaterfall" },
+        "shifts": {
+          "type": "array",
+          "maxItems": 12,
+          "items": { "$ref": "#/definitions/ColumnShift" }
+        }
       }
     },
     "PlanUpdatedResponse": {
@@ -4540,6 +4840,8 @@
         { "$ref": "#/definitions/SummaryResponse" },
         { "$ref": "#/definitions/DatasetStatsResponse" },
         { "$ref": "#/definitions/ValuesResponse" },
+        { "$ref": "#/definitions/ColumnPairAnalysisResponse" },
+        { "$ref": "#/definitions/DataHealthResponse" },
         { "$ref": "#/definitions/FindResponse" },
         { "$ref": "#/definitions/LookupFileDescribedResponse" },
         { "$ref": "#/definitions/StepPreviewResponse" },

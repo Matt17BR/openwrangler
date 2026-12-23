@@ -30,6 +30,8 @@ _RECOVERABLE_RESPONSE_ENCODING_KINDS = {
     "getSummary",
     "getDatasetStats",
     "getColumnValues",
+    "getColumnPairAnalysis",
+    "scanDataHealth",
     "findCells",
     "describeLookupFile",
     "generateRunnableScript",

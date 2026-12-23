@@ -316,6 +316,8 @@ export function engineAdvisorTargetsFor(input: EngineAdvisorOfferInput): ("polar
     "getSummary",
     "getDatasetStats",
     "getColumnValues",
+    "getColumnPairAnalysis",
+    "scanDataHealth",
     "findCells",
     "inspectStep"
   ]);

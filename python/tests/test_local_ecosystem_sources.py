@@ -347,6 +347,8 @@ def test_pandas_sqlite_table_sessions_are_read_only_and_source_guarded(tmp_path:
         assert opened["metadata"]["mode"] == "viewing"
         assert opened["metadata"]["capabilities"] == {
             "editable": False,
+            "pairAnalysis": True,
+            "dataHealth": True,
             "lazy": False,
             "cancel": False,
             "find": True,

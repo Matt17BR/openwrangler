@@ -54,6 +54,8 @@ REQUEST_FIELDS: dict[str, tuple[str, ...]] = {
     "getSummary": ("sessionId", "revision", "viewRequestId", "filterModel"),
     "getDatasetStats": ("sessionId", "revision", "viewRequestId", "filterModel"),
     "getColumnValues": ("sessionId", "revision", "viewRequestId", "column", "filterModel", "limit"),
+    "getColumnPairAnalysis": ("sessionId", "revision", "viewRequestId", "filterModel", "columnIds"),
+    "scanDataHealth": ("sessionId", "revision", "viewRequestId", "filterModel"),
     "findCells": (
         "sessionId",
         "revision",
@@ -111,6 +113,22 @@ REQUEST_ALLOWED_FIELDS: dict[str, set[str]] = {
         "filterModel",
         "search",
         "limit",
+    },
+    "getColumnPairAnalysis": {
+        "kind",
+        "sessionId",
+        "revision",
+        "viewRequestId",
+        "filterModel",
+        "columnIds",
+    },
+    "scanDataHealth": {
+        "kind",
+        "sessionId",
+        "revision",
+        "viewRequestId",
+        "filterModel",
+        "columnIds",
     },
     "findCells": {
         "kind",
@@ -325,7 +343,7 @@ def decode_request(value: Any) -> dict[str, Any]:
             validate_lookup_file(request["file"], "file")
         except LookupContractError as error:
             raise ProtocolError(str(error)) from error
-    if kind in {"getSummary", "findCells"} and "columnIds" in request:
+    if kind in {"getSummary", "findCells", "scanDataHealth"} and "columnIds" in request:
         column_ids = request["columnIds"]
         if (
             not isinstance(column_ids, list)
@@ -334,6 +352,15 @@ def decode_request(value: Any) -> dict[str, Any]:
             or len(set(column_ids)) != len(column_ids)
         ):
             raise ProtocolError("columnIds must be a non-empty array of unique non-empty strings.")
+    if kind == "getColumnPairAnalysis":
+        column_ids = request["columnIds"]
+        if (
+            not isinstance(column_ids, list)
+            or len(column_ids) != 2
+            or any(not isinstance(column_id, str) or not column_id for column_id in column_ids)
+            or len(set(column_ids)) != 2
+        ):
+            raise ProtocolError("columnIds must contain exactly two unique non-empty strings.")
     if kind == "openSession":
         source = _mapping(request["source"], "source")
         unexpected_source_fields = set(source) - SOURCE_ALLOWED_FIELDS

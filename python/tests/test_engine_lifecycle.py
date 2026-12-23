@@ -728,6 +728,8 @@ def test_capabilities_remain_exact_for_current_engines(tmp_path, monkeypatch) ->
     ]
     assert pandas["metadata"]["capabilities"] == {
         "editable": True,
+        "pairAnalysis": True,
+        "dataHealth": True,
         "supportedOperations": pandas_operations,
         "lazy": False,
         "cancel": False,
@@ -745,6 +747,8 @@ def test_capabilities_remain_exact_for_current_engines(tmp_path, monkeypatch) ->
     assert polars_excel["metadata"]["capabilities"]["lazy"] is False
     assert viewing["metadata"]["capabilities"] == {
         "editable": False,
+        "pairAnalysis": True,
+        "dataHealth": True,
         "supportedOperations": pandas_operations,
         "lazy": False,
         "cancel": False,
@@ -758,6 +762,8 @@ def test_capabilities_remain_exact_for_current_engines(tmp_path, monkeypatch) ->
     }
     assert notebook_variable["metadata"]["capabilities"] == {
         "editable": False,
+        "pairAnalysis": True,
+        "dataHealth": True,
         "supportedOperations": pandas_operations,
         "lazy": False,
         "cancel": False,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { DataDiff, LiveGridPage, LookupFile, SessionMetadata, TransformStep } from "../shared/protocol";
-import { dataBackendLabel, supportsViewingCapability } from "../shared/protocol";
+import { dataBackendLabel, supportsAnalyticsCapability, supportsViewingCapability } from "../shared/protocol";
 import {
   compactFilterModel,
   emptyFilterModel,
@@ -122,6 +122,10 @@ export function App() {
   const [metadata, storeMetadata, metadataRef] = useRefState<SessionMetadata | undefined>(undefined);
   const [page, storePage, pageRef] = useRefState<LiveGridPage | undefined>(undefined);
   const [profileValueMode, setProfileValueMode] = useState<ProfileValueMode>("count");
+  const [compareColumnSelection, setCompareColumnSelection] = useState<{
+    sessionId: string;
+    columnIds: [string, string];
+  }>();
   const [filterModel, storeFilterModel, filterModelRef] = useRefState<FilterModel>(emptyFilterModel);
   const [confirmedFilterHistory, storeConfirmedFilterHistory, confirmedFilterHistoryRef] =
     useRefState<ConfirmedFilterHistory>(emptyConfirmedFilterHistory);
@@ -376,12 +380,36 @@ export function App() {
     return metadata?.schema[0]?.id;
   }, [gridViewState.selectedColumnId, metadata?.schema, schemaById]);
 
+  const compareColumnPair = useMemo<[string, string] | undefined>(() => {
+    const columns = metadata?.schema ?? [];
+    if (columns.length < 2) return undefined;
+    const selected =
+      compareColumnSelection && compareColumnSelection.sessionId === metadata?.sessionId
+        ? compareColumnSelection.columnIds
+        : undefined;
+    if (
+      selected &&
+      selected[0] !== selected[1] &&
+      columns.some((column) => column.id === selected[0]) &&
+      columns.some((column) => column.id === selected[1])
+    ) {
+      return selected;
+    }
+    return [columns[0].id, columns[1].id];
+  }, [compareColumnSelection, metadata?.schema, metadata?.sessionId]);
+
   const {
     backgroundDiagnostics,
     datasetStatsPending,
     captureProfileState,
     columnValues,
+    pairAnalysis,
+    pairAnalysisPending,
+    dataHealth,
+    dataHealthPending,
     releaseDrawerProfiling,
+    requestDataHealth,
+    requestPairAnalysis,
     requestStatsForConfirmedView,
     requestValues,
     resetViewProfiling,
@@ -400,6 +428,7 @@ export function App() {
       open: sidePanelOpen,
       view: summaryPanelView,
       selectedColumnId: selectedSummaryColumnId,
+      compareColumnIds: compareColumnPair,
       suspended: importOptionsPending,
       viewContextId: activeViewContextId
     }
@@ -800,6 +829,26 @@ export function App() {
     [beginMutation, metadataRef, operationDialog]
   );
 
+  const stageHealthStep = useCallback(
+    (step: TransformStep): void => {
+      const current = metadataRef.current;
+      if (!current) return;
+      if (!canStartOperation(current, step.kind)) {
+        setForegroundError({
+          message:
+            current.draftStep !== undefined
+              ? "Apply or discard the current draft before staging another step."
+              : current.mode !== "editing"
+                ? "Switch to editing mode to stage a draft step."
+                : "That cleaning operation is not available for this dataframe."
+        });
+        return;
+      }
+      previewStep(step);
+    },
+    [metadataRef, previewStep]
+  );
+
   const promoteViewQuery = (kind: PromotedViewKind, expectedSessionId?: string, expectedRevision?: number): void => {
     const currentMetadata = metadataRef.current;
     if (!currentMetadata || copiedPlanPendingRef.current) return;
@@ -1141,6 +1190,14 @@ export function App() {
   const filterSupported = metadata ? supportsViewingCapability(metadata.capabilities, "filter") : true;
   const sortSupported = metadata ? supportsViewingCapability(metadata.capabilities, "sort") : true;
   const profileSupported = metadata ? supportsViewingCapability(metadata.capabilities, "profile") : true;
+  const pairAnalysisSupported =
+    profileSupported && metadata !== undefined
+      ? supportsAnalyticsCapability(metadata.capabilities, "pairAnalysis")
+      : false;
+  const dataHealthSupported =
+    profileSupported && metadata !== undefined
+      ? supportsAnalyticsCapability(metadata.capabilities, "dataHealth")
+      : false;
   const columnValuesSupported = metadata ? supportsViewingCapability(metadata.capabilities, "columnValues") : true;
   const filterPanelSupported = filterSupported || sortSupported;
   const filterPanelLabel = filterSupported ? (sortSupported ? "Filters / Sorts" : "Filters") : "Sorts";
@@ -1151,6 +1208,23 @@ export function App() {
         ? "Column profiles and sorts"
         : "Column profiles"
     : filterPanelLabel;
+
+  useEffect(() => {
+    if (summaryPanelView === "compare" && !pairAnalysisSupported) selectSidePanelView("column");
+    else if (summaryPanelView === "health" && !dataHealthSupported) selectSidePanelView("column");
+  }, [dataHealthSupported, pairAnalysisSupported, selectSidePanelView, summaryPanelView]);
+
+  const healthStagingDisabledReason = !metadata
+    ? "Loading dataframe..."
+    : metadata.mode !== "editing"
+      ? "Switch to editing mode to stage a draft step."
+      : copiedPlanPending
+        ? "Keep or discard the copied plan before changing steps."
+        : loading || mutationPending || projectionLoading || importOptionsPending
+          ? "Wait for the current request to finish before staging a draft step."
+          : metadata.draftStep !== undefined
+            ? "Apply or discard the current draft before staging another step."
+            : undefined;
 
   const requestPage = (
     offset: number,
@@ -1409,7 +1483,9 @@ export function App() {
       (view === "filters" &&
         !supportsViewingCapability(currentMetadata.capabilities, "filter") &&
         !supportsViewingCapability(currentMetadata.capabilities, "sort")) ||
-      (view !== "filters" && !supportsViewingCapability(currentMetadata.capabilities, "profile"))
+      (view !== "filters" && !supportsViewingCapability(currentMetadata.capabilities, "profile")) ||
+      (view === "compare" && !supportsAnalyticsCapability(currentMetadata.capabilities, "pairAnalysis")) ||
+      (view === "health" && !supportsAnalyticsCapability(currentMetadata.capabilities, "dataHealth"))
     ) {
       return;
     }
@@ -1512,7 +1588,11 @@ export function App() {
     });
   };
 
-  const backgroundDiagnosticMessages = [...backgroundDiagnostics.values()].map((diagnostic) => diagnostic.message);
+  const backgroundDiagnosticMessages = [...backgroundDiagnostics.entries()]
+    .filter(([key]) => key !== "pair" && key !== "health")
+    .map(([, diagnostic]) => diagnostic.message);
+  const pairAnalysisError = backgroundDiagnostics.get("pair")?.message;
+  const dataHealthError = backgroundDiagnostics.get("health")?.message;
   const projectionStatusId = projectionLoading ? "column-projection-status" : undefined;
   const projectionActionTitle = projectionLoading ? "Wait for the visible columns to finish loading." : undefined;
   const importOptionsDisabled =
@@ -1689,6 +1769,9 @@ export function App() {
             pageSize={pageSize}
             error={stepInspectionError}
             diff={stepInspection?.diff}
+            pipeline={stepInspection?.pipeline}
+            shifts={stepInspection?.shifts}
+            activeStepIndex={stepInspection?.stepIndex}
             canModify={Boolean(
               selectedInspectionStep &&
               stepInspection &&
@@ -1925,9 +2008,25 @@ export function App() {
               defaultAdvancedFilter={webviewConfig.filterMode === "advanced"}
               filtersDisabled={mutationPending || importOptionsPending}
               profileValueMode={profileValueMode}
+              compareColumnIds={compareColumnPair}
+              pairAnalysis={pairAnalysis}
+              pairAnalysisPending={pairAnalysisPending}
+              pairAnalysisError={pairAnalysisError}
+              dataHealth={dataHealth}
+              dataHealthPending={dataHealthPending}
+              dataHealthError={dataHealthError}
+              healthStagingDisabledReason={healthStagingDisabledReason}
               onClose={closeSidePanel}
               onRequestStats={() => requestStatsForConfirmedView()}
               onSelectView={selectSummaryPanelView}
+              onCompareColumnIdsChange={(columnIds) => {
+                if (metadata) setCompareColumnSelection({ sessionId: metadata.sessionId, columnIds });
+              }}
+              onRequestPairAnalysis={() => {
+                if (compareColumnPair) requestPairAnalysis(compareColumnPair, 1);
+              }}
+              onScanDataHealth={() => requestDataHealth(1)}
+              onStageHealthStep={stageHealthStep}
               onProfileValueModeChange={setProfileValueMode}
               onShowMoreValues={
                 filterSupported && columnValuesSupported && !mutationPending && !importOptionsPending

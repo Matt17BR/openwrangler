@@ -1676,6 +1676,8 @@ class DuckDBEngine(DataFrameEngine):
                             ("maximum", f"system.main.max({identifier}) FILTER (WHERE {valid})"),
                             ("mean", f"system.main.avg({identifier}) FILTER (WHERE {valid})"),
                             ("median", f"system.main.median({identifier}) FILTER (WHERE {valid})"),
+                            ("q1", f"system.main.quantile_cont({identifier}, 0.25) FILTER (WHERE {valid})"),
+                            ("q3", f"system.main.quantile_cont({identifier}, 0.75) FILTER (WHERE {valid})"),
                             ("std", f"system.main.stddev_samp({identifier}) FILTER (WHERE {std_input})"),
                             ("std_excluded", f"system.main.count(*) FILTER (WHERE {valid} AND NOT ({std_input}))"),
                             ("sum", f"system.main.sum({identifier}) FILTER (WHERE {valid})"),
@@ -1776,6 +1778,8 @@ class DuckDBEngine(DataFrameEngine):
                         "max": _finite_float(metrics["maximum"]),
                         "mean": _finite_float(metrics["mean"]),
                         "median": _finite_float(metrics["median"]),
+                        "q1": _finite_float(metrics["q1"]),
+                        "q3": _finite_float(metrics["q3"]),
                         "std": _finite_float(metrics["std"]),
                     }
                     finite_count = int(metrics["finite_count"] or 0)
@@ -1854,6 +1858,65 @@ class DuckDBEngine(DataFrameEngine):
                     )
                     histogram_offset = histogram_end
         return summaries
+
+    def analytics_values(
+        self,
+        frame: Any,
+        projection: Sequence[tuple[int, str]],
+    ) -> dict[str, list[Any]]:
+        frame = _unordered_rows(self.normalize(frame))
+        visible = self._visible_columns(frame)
+        selected: list[tuple[str, str]] = []
+        for visible_position, column_id in projection:
+            if (
+                not isinstance(visible_position, int)
+                or isinstance(visible_position, bool)
+                or visible_position < 0
+                or visible_position >= len(visible)
+            ):
+                raise EngineError("The selected column is unavailable for analysis.")
+            selected.append((visible[visible_position], column_id))
+        if not selected:
+            return {}
+        query = f"SELECT {', '.join(_quote_ident(name) for name, _column_id in selected)} FROM ow"
+        with self._terminal_connection(frame) as (connection, source_sql):
+            rows = _execute_rows(connection, source_sql, query)
+        columns: dict[str, list[Any]] = {column_id: [] for _name, column_id in selected}
+        for row in rows:
+            for index, (_name, column_id) in enumerate(selected):
+                columns[column_id].append(row[index])
+        return columns
+
+    def health_samples(
+        self,
+        frame: Any,
+        projection: Sequence[tuple[int, str]],
+        limit: int,
+    ) -> dict[str, list[Any]]:
+        frame = _unordered_rows(self.normalize(frame))
+        visible = self._visible_columns(frame)
+        types = dict(zip(self._columns(frame), (str(item) for item in frame.types), strict=True))
+        bounded_limit = max(0, int(limit))
+        samples: dict[str, list[Any]] = {}
+        with self._terminal_connection(frame) as (connection, source_sql):
+            for visible_position, column_id in projection:
+                if (
+                    not isinstance(visible_position, int)
+                    or isinstance(visible_position, bool)
+                    or visible_position < 0
+                    or visible_position >= len(visible)
+                ):
+                    raise EngineError("The selected column is unavailable for analysis.")
+                column = visible[visible_position]
+                identifier = _quote_ident(column)
+                valid = _valid_predicate(identifier, types[column])
+                rows = _execute_rows(
+                    connection,
+                    source_sql,
+                    f"SELECT {identifier} FROM ow WHERE {valid} LIMIT {bounded_limit}",
+                )
+                samples[column_id] = [row[0] for row in rows]
+        return samples
 
     def missing_count(self, frame: Any, column_position: int) -> int:
         columns = self._visible_columns(frame)

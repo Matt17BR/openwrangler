@@ -5,6 +5,7 @@ import type { FilterModel } from "../../shared/filterModel";
 import { hasActiveViewQuery, isActiveColumnFilter } from "../../shared/filterModel";
 import type {
   AppendFileParams,
+  ByExampleParams,
   ColumnSchema,
   ColumnSummary,
   JoinTablesParams,
@@ -1112,7 +1113,7 @@ export function OperationFields({
     return (
       <ByExampleFields
         columns={sourceColumns}
-        initial={initialStep?.kind === kind ? initialStep.params : undefined}
+        initial={initialStep?.kind === kind ? initialStep.params : (initialParams as ByExampleParams | undefined)}
         sampleRows={sampleRows}
         onValidityChange={onValidityChange}
       />

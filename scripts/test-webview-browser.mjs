@@ -85,7 +85,9 @@ function buildFixture(scenario) {
   const wide = scenario === "wide";
   const nested = scenario === "nested";
   const sql = scenario === "sql";
-  const columnCount = wide ? 36 : nested ? 6 : 4;
+  const analytics = scenario === "analytics";
+  const inspection = scenario === "inspection";
+  const columnCount = wide ? 36 : nested ? 6 : analytics ? 5 : 4;
   const rowCount = wide ? 40 : 6;
   const schema = wide
     ? Array.from({ length: columnCount }, (_, index) => ({
@@ -101,6 +103,9 @@ function buildFixture(scenario) {
         { id: "c:1", name: "sales", position: 1, rawType: "Float64", type: "float", nullable: true },
         { id: "c:2", name: "region", position: 2, rawType: "String", type: "string", nullable: false },
         { id: "c:3", name: "active", position: 3, rawType: "Boolean", type: "boolean", nullable: false },
+        ...(analytics
+          ? [{ id: "c:4", name: "profit", position: 4, rawType: "Float64", type: "float", nullable: true }]
+          : []),
         ...(nested
           ? [
               {
@@ -159,7 +164,10 @@ function buildFixture(scenario) {
       if (rowIndex === 2 && colIndex === 1) {
         return { kind: "null", raw: null, display: "", isNull: true, isNaN: false };
       }
-      const value = Number(((rowIndex + 1) * 12.5 + colIndex).toFixed(1));
+      const value =
+        analytics && rowIndex === rowCount - 1 && colIndex === 1
+          ? 500.0
+          : Number(((rowIndex + 1) * 12.5 + colIndex).toFixed(1));
       return { kind: "number", raw: value, display: String(value), isNull: false, isNaN: false };
     })
   }));
@@ -175,7 +183,9 @@ function buildFixture(scenario) {
           nullCount: 1,
           nanCount: 0,
           distinctCount: rowCount - 1,
-          numeric: { min: 12.5, max: 75.0, mean: 43.8, std: 21.4 },
+          numeric: analytics
+            ? { min: 12.5, max: 500.0, mean: 114.6, std: 187.2, q1: 23.4, q3: 46.9 }
+            : { min: 12.5, max: 75.0, mean: 43.8, std: 21.4, q1: 25.0, q3: 62.5 },
           topValues: []
         }
       : {
@@ -218,6 +228,7 @@ function buildFixture(scenario) {
       exportCsv: true,
       exportParquet: true,
       notebookInsert: false,
+      ...(analytics || inspection ? { pairAnalysis: true, dataHealth: true } : {}),
       ...(nested ? { supportedOperations: ["extractStructFields", "explodeList"] } : {}),
       ...(sql ? { supportedOperations: ["sqlQuery"] } : {})
     },
@@ -238,7 +249,32 @@ function buildFixture(scenario) {
             sort: [{ column: "sales", direction: "desc", nulls: "last" }]
           }
         : { filters: [], sort: [] },
-    steps: [],
+    steps: inspection
+      ? [
+          {
+            id: "filter-step",
+            kind: "filterRows",
+            params: {
+              filterModel: {
+                filters: [
+                  {
+                    column: { id: "c:0", name: "city" },
+                    type: "string",
+                    logic: "and",
+                    predicates: [{ kind: "predicate", operator: "notEquals", value: "Paris" }]
+                  }
+                ],
+                sort: []
+              }
+            }
+          },
+          {
+            id: "fill-step",
+            kind: "fillMissingValues",
+            params: { column: { id: "c:1", name: "sales" }, replacement: { kind: "float", value: "0" } }
+          }
+        ]
+      : [],
     schema,
     stats: {
       totalRows: rowCount,
@@ -420,6 +456,43 @@ function renderHarnessHtml(themeName, scenario) {
           "    return df"
         ].join(newline);
       }
+      if (step.kind === "dropColumns") {
+        return [
+          "def clean_data(df):",
+          "    # Drop columns",
+          "    df = df.drop([" + step.params.columns.map((column) => JSON.stringify(column.name)).join(", ") + "])",
+          "",
+          "    return df"
+        ].join(newline);
+      }
+      if (step.kind === "lowerText") {
+        return [
+          "def clean_data(df):",
+          "    # Lowercase text",
+          "    return df"
+        ].join(newline);
+      }
+      if (step.kind === "findReplace") {
+        return [
+          "def clean_data(df):",
+          "    # Find and replace",
+          "    return df"
+        ].join(newline);
+      }
+      if (step.kind === "splitTextColumns") {
+        return [
+          "def clean_data(df):",
+          "    # Split text into columns",
+          "    return df"
+        ].join(newline);
+      }
+      if (step.kind === "byExample") {
+        return [
+          "def clean_data(df):",
+          "    # Transform by example",
+          "    return df"
+        ].join(newline);
+      }
       if (step.kind === "filterRows") {
         const conditions = step.params.filterModel.filters.map((filter) => {
           const predicate = filter.predicates[0];
@@ -528,6 +601,11 @@ function renderHarnessHtml(themeName, scenario) {
           (req.step.kind === "filterRows" ||
             req.step.kind === "sortRows" ||
             req.step.kind === "selectColumns" ||
+            req.step.kind === "dropColumns" ||
+            req.step.kind === "lowerText" ||
+            req.step.kind === "findReplace" ||
+            req.step.kind === "splitTextColumns" ||
+            req.step.kind === "byExample" ||
             req.step.kind === "formula" ||
             req.step.kind === "expression" ||
             req.step.kind === "extractStructFields" ||
@@ -606,6 +684,177 @@ function renderHarnessHtml(themeName, scenario) {
             totalDistinct: 3,
             hasMore: false
           });
+        } else if (req.kind === "getColumnPairAnalysis") {
+          const schema = FIXTURE.metadata.schema;
+          const rowCount = FIXTURE.rows.length;
+          const [leftId, rightId] = req.columnIds;
+          const byId = new Map(schema.map((column) => [column.id, column]));
+          const left = byId.get(leftId);
+          const right = byId.get(rightId);
+          const numeric = (column) => column && ["integer", "float", "decimal"].includes(column.type);
+          let analysis;
+          if (numeric(left) && numeric(right)) {
+            analysis = {
+              kind: "numericNumeric",
+              x: { columnId: left.id, column: left.name, min: 12.5, max: 500, validCount: rowCount - 1 },
+              y: { columnId: right.id, column: right.name, min: 12.5, max: 75, validCount: rowCount - 1 },
+              gridBins: 12,
+              cells: [
+                { x: 0, y: 0, count: 2 },
+                { x: 4, y: 5, count: 2 },
+                { x: 11, y: 11, count: 1 }
+              ],
+              pairCount: rowCount - 1,
+              pearson: 0.92,
+              spearman: 0.87
+            };
+          } else if (numeric(left) || numeric(right)) {
+            const category = numeric(left) ? right : left;
+            const measure = numeric(left) ? left : right;
+            analysis = {
+              kind: "categoricalNumeric",
+              category: {
+                columnId: category.id,
+                column: category.name,
+                categories: [
+                  { value: "Milan", count: 2 },
+                  { value: "Berlin", count: 2 },
+                  { value: "Paris", count: 1 }
+                ],
+                otherCount: 0,
+                missingCount: 1
+              },
+              numeric: { columnId: measure.id, column: measure.name, min: 12.5, max: 75, validCount: 5 },
+              groups: [
+                { value: "Milan", count: 2, min: 13.5, q1: 20, median: 32.5, q3: 45, max: 51, mean: 32.25 },
+                { value: "Berlin", count: 2, min: 26, q1: 32, median: 42, q3: 52, max: 63.5, mean: 44.75 },
+                { value: "Paris", count: 1, min: 38.5, q1: 38.5, median: 38.5, q3: 38.5, max: 38.5, mean: 38.5 }
+              ],
+              otherCount: 0,
+              missingCount: 1
+            };
+          } else {
+            analysis = {
+              kind: "categoricalCategorical",
+              x: {
+                columnId: left.id,
+                column: left.name,
+                categories: [{ value: "Milan", count: 2 }, { value: "Berlin", count: 2 }],
+                otherCount: 1,
+                missingCount: 0
+              },
+              y: {
+                columnId: right.id,
+                column: right.name,
+                categories: [{ value: "EMEA", count: 4 }, { value: "APAC", count: 1 }],
+                otherCount: 0,
+                missingCount: 0
+              },
+              cells: [
+                { x: 0, y: 0, count: 2 },
+                { x: 1, y: 0, count: 2 }
+              ],
+              otherCount: 1,
+              missingCount: 0
+            };
+          }
+          reply({
+            kind: "columnPairAnalysis",
+            revision: currentMetadata.revision,
+            viewRequestId: req.viewRequestId,
+            columnIds: req.columnIds,
+            analysis
+          });
+        } else if (req.kind === "scanDataHealth") {
+          const rowCount = FIXTURE.rows.length;
+          reply({
+            kind: "dataHealth",
+            revision: currentMetadata.revision,
+            viewRequestId: req.viewRequestId,
+            findings: [
+              {
+                id: "health-case-city",
+                kind: "caseInconsistency",
+                severity: "warning",
+                columnId: "c:0",
+                column: "city",
+                message: 'Column "city" contains values that differ only by letter case.',
+                count: 2,
+                examples: ["Milan", "milan"],
+                suggestedStep: {
+                  id: "health-case-city",
+                  kind: "lowerText",
+                  params: { columns: [{ id: "c:0", name: "city" }] }
+                }
+              },
+              {
+                id: "health-const-region",
+                kind: "constantColumn",
+                severity: "warning",
+                columnId: "c:2",
+                column: "region",
+                message: 'All 6 non-missing values in "region" are identical.',
+                count: 6,
+                examples: ["EMEA"],
+                suggestedStep: {
+                  id: "health-const-region",
+                  kind: "dropColumns",
+                  params: { columns: [{ id: "c:2", name: "region" }] }
+                }
+              }
+            ],
+            scannedRows: rowCount,
+            sampled: false
+          });
+        } else if (req.kind === "inspectStep") {
+          const schema = FIXTURE.metadata.schema;
+          const rowCount = FIXTURE.rows.length;
+          const step = currentMetadata.steps.find((candidate) => candidate.id === req.stepId) ?? currentMetadata.steps[0];
+          const stepIndex = currentMetadata.steps.findIndex((candidate) => candidate.id === step.id);
+          const pageSlice = slicePage(req.offset ?? 0, req.limit ?? 200, req.columnOffset ?? 0, req.columnLimit ?? 16);
+          reply({
+            kind: "stepInspectionResult",
+            stepId: req.stepId,
+            offset: req.offset,
+            limit: req.limit,
+            columnOffset: req.columnOffset,
+            columnLimit: req.columnLimit,
+            response: {
+              kind: "stepInspection",
+              revision: currentMetadata.revision,
+              stepId: step.id,
+              stepIndex,
+              inputPage: pageSlice,
+              outputPage: pageSlice,
+              inputSchema: schema,
+              outputSchema: schema,
+              inputRowAxis: { kind: "positional", levelNames: [] },
+              outputRowAxis: { kind: "positional", levelNames: [] },
+              diff: { ...emptyPromotionDiff, changedCells: 1 },
+              code: "df = df.with_columns(pl.col('sales').fill_null(0))",
+              pipeline: {
+                sourceRows: rowCount,
+                steps: [
+                  { stepId: "filter-step", stepIndex: 0, kind: "filterRows", inputRows: rowCount, outputRows: rowCount - 1 },
+                  { stepId: "fill-step", stepIndex: 1, kind: "fillMissingValues", inputRows: rowCount - 1, outputRows: rowCount - 1 }
+                ]
+              },
+              shifts: [
+                {
+                  columnId: "c:1",
+                  column: "sales",
+                  type: "float",
+                  inputCount: rowCount - 1,
+                  outputCount: rowCount - 1,
+                  inputNullRate: 0.2,
+                  outputNullRate: 0,
+                  nullRateDelta: -0.2,
+                  inputDistribution: { kind: "numeric", bins: [{ min: 12.5, max: 50, count: 3 }, { min: 50, max: 75, count: 2 }] },
+                  outputDistribution: { kind: "numeric", bins: [{ min: 12.5, max: 50, count: 4 }, { min: 50, max: 500, count: 1 }] }
+                }
+              ]
+            }
+          });
         } else if (req.kind === "findCells") {
           reply({
             kind: "cellsFound",
@@ -674,7 +923,14 @@ async function runAxeAudit(page, label) {
   );
   if (result.violations.length > 0) {
     const details = result.violations
-      .map((v) => `  - [${v.impact ?? "unknown"}] ${v.id}: ${v.help} (${v.nodes.length} node(s))`)
+      .map(
+        (v) =>
+          `  - [${v.impact ?? "unknown"}] ${v.id}: ${v.help} (${v.nodes.length} node(s))\n` +
+          v.nodes
+            .slice(0, 3)
+            .map((node) => `      ${node.target.join(" ")} :: ${node.html.slice(0, 240)}`)
+            .join("\n")
+      )
       .join("\n");
     throw new Error(`Accessibility violations in ${label}:\n${details}`);
   }
@@ -1693,6 +1949,139 @@ try {
     console.log(
       "PASS browser SQL workbench: toolbar entry, schema-aware completion, read-only validation, exact wire shape, axe"
     );
+  }
+  // 9. Visual analytics, data health, conditional formatting, direct cell actions, and waterfall debugger
+  {
+    for (const theme of ["dark", "light"]) {
+      const page = await browser.newPage();
+      page.on("pageerror", (error) => {
+        throw new Error(`Uncaught page error in analytics ${theme}: ${error.message}`);
+      });
+      page.setDefaultTimeout(15_000);
+      await page.setViewportSize({ width: 1280, height: 760 });
+      await page.goto(`${baseUrl}/harness?theme=${theme}&scenario=analytics`, { waitUntil: "networkidle" });
+      await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+      const drawerToggle = page.getByRole("button", { name: /Column profiles/i }).first();
+      if ((await drawerToggle.getAttribute("aria-expanded")) !== "true") {
+        await drawerToggle.click();
+      }
+
+      await page.getByRole("tab", { name: "Compare" }).click();
+      const boxplot = page.getByRole("img", { name: /Grouped boxplot/ });
+      await boxplot.waitFor();
+      assert.equal(await page.getByRole("table", { name: /Grouped numeric summary/ }).isVisible(), true);
+      await runAxeAudit(page, `compare categorical boxplot (${theme}, 1280x760)`);
+      await page.getByLabel("First comparison column").selectOption("c:1");
+      await page.getByLabel("Second comparison column").selectOption("c:4");
+      const scatter = page.getByRole("img", { name: /Binned scatter/ });
+      await scatter.waitFor();
+      assert.match(await page.locator(".compareView").textContent(), /Pearson r/);
+      assert.match(await page.locator(".compareView").textContent(), /0\.920/);
+      await runAxeAudit(page, `compare numeric scatter (${theme}, 1280x760)`);
+
+      await page.getByRole("tab", { name: "Health" }).click();
+      await page.getByRole("heading", { name: "Data health" }).waitFor();
+      await page.getByText(/contains values that differ only by letter case/).waitFor();
+      await runAxeAudit(page, `data health view (${theme}, 1280x760)`);
+      await page
+        .locator('article[data-health-kind="caseInconsistency"]')
+        .getByRole("button", { name: "Stage draft step" })
+        .click();
+      await page.waitForFunction(() =>
+        window.__OW_POSTED__.some(
+          (message) => message.request?.kind === "previewStep" && message.request.step?.kind === "lowerText"
+        )
+      );
+      await page.locator("[data-cleaning-plan-draft-action]").filter({ hasText: "Discard" }).click();
+      await page.waitForFunction(() =>
+        window.__OW_POSTED__.some((message) => message.request?.kind === "discardDraft")
+      );
+      await page.locator("[data-cleaning-plan-draft-action]").filter({ hasText: "Discard" }).waitFor({
+        state: "detached"
+      });
+
+      // Conditional formatting toggles on a numeric column
+      const salesMenu = page.locator('th[data-column="sales"] details.columnMenu');
+      await salesMenu.locator("summary").click();
+      await salesMenu.getByRole("button", { name: "Numeric heatmap" }).click();
+      await page.waitForFunction(
+        () => document.querySelectorAll('td[data-grid-column="1"][data-heatmap="true"]').length > 0
+      );
+      const heatedIntensity = await page
+        .locator('td[data-grid-row="5"][data-grid-column="1"]')
+        .evaluate((element) => getComputedStyle(element).getPropertyValue("--ow-heat-intensity"));
+      assert.notEqual(heatedIntensity.trim(), "");
+      await salesMenu.locator("summary").click();
+      await salesMenu.getByRole("button", { name: "Highlight outliers" }).click();
+      assert.equal(
+        await page.locator('td[data-grid-row="5"][data-grid-column="1"]').getAttribute("data-outlier"),
+        "true"
+      );
+      assert.equal(
+        await page.locator('td[data-grid-row="0"][data-grid-column="1"]').getAttribute("data-outlier"),
+        null
+      );
+      await runAxeAudit(page, `conditional formatting (${theme}, 1280x760)`);
+
+      // Direct cell actions in the cell context menu
+      const cityCell = page.locator('td[data-grid-row="0"][data-grid-column="0"]');
+      await cityCell.click({ button: "right" });
+      const cellMenu = page.getByRole("menu", { name: "Filter city by this cell" });
+      await cellMenu.waitFor();
+      for (const label of [
+        "Filter to value",
+        "Exclude value",
+        "Replace all occurrences",
+        "Split column on delimiter",
+        "Use value in Transform by Example"
+      ]) {
+        assert.equal(await cellMenu.getByRole("menuitem", { name: label, exact: true }).isEnabled(), true);
+      }
+      await runAxeAudit(page, `cell actions menu (${theme}, 1280x760)`);
+      await cellMenu.getByRole("menuitem", { name: "Use value in Transform by Example" }).click();
+      const byExampleDialog = page.getByRole("dialog", { name: "Add cleaning step" });
+      await byExampleDialog.waitFor();
+      assert.equal(await byExampleDialog.getByRole("heading", { name: "Transform by example" }).isVisible(), true);
+      assert.equal(await byExampleDialog.getByLabel("Example 1 input city", { exact: true }).inputValue(), "Milan");
+      await runAxeAudit(page, `cell by-example dialog (${theme}, 1280x760)`);
+      await byExampleDialog.getByRole("button", { name: "Close operation picker" }).click();
+      await byExampleDialog.waitFor({ state: "detached" });
+      await page.close();
+      console.log(`PASS browser analytics: compare, health, formatting, direct actions (${theme})`);
+    }
+  }
+
+  // 10. Pipeline waterfall and distribution shift debugger in step inspection
+  {
+    for (const theme of ["dark", "light"]) {
+      const page = await browser.newPage();
+      page.on("pageerror", (error) => {
+        throw new Error(`Uncaught page error in inspection ${theme}: ${error.message}`);
+      });
+      page.setDefaultTimeout(15_000);
+      await page.setViewportSize({ width: 1280, height: 760 });
+      await page.goto(`${baseUrl}/harness?theme=${theme}&scenario=inspection`, { waitUntil: "networkidle" });
+      await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+      await page.evaluate(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            data: {
+              kind: "editorAction",
+              action: "selectStep",
+              stepId: "fill-step"
+            },
+            origin: window.location.origin
+          })
+        );
+      });
+      await page.getByRole("heading", { name: "Pipeline row-count waterfall" }).waitFor();
+      await page.getByText("20.0% → 0%", { exact: true }).waitFor();
+      await page.getByText("-20 pp", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("img", { name: /Before and after distribution of sales/ }).isVisible(), true);
+      await runAxeAudit(page, `step inspection waterfall (${theme}, 1280x760)`);
+      await page.close();
+      console.log(`PASS browser inspection: waterfall, null-rate shifts, overlaid histograms (${theme})`);
+    }
   }
 } finally {
   try {

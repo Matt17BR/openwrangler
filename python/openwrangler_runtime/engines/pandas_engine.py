@@ -2015,6 +2015,13 @@ class PandasEngine(DataFrameEngine):
                         if name == "mean" and type(numeric_sum) is int and len(numeric):
                             with suppress(OverflowError):
                                 numeric_summary[name] = _maybe_float(float(numeric_sum) / len(numeric))
+                for name, fraction in (("q1", 0.25), ("q3", 0.75)):
+                    try:
+                        numeric_summary[name] = _maybe_float(
+                            statistics[name] if statistics is not None else numeric.quantile(fraction)
+                        )
+                    except (OverflowError, TypeError):
+                        continue
                 numeric_summary.update(normalized_numeric_sum(numeric_sum, semantic_type))
                 if semantic_type in {"integer", "decimal"} and not numeric.empty:
                     numeric_summary.update(_pandas_exact_numeric_extrema(minimum, maximum, semantic_type))
@@ -2060,6 +2067,50 @@ class PandasEngine(DataFrameEngine):
                 )
             summaries.append(summary)
         return summaries
+
+    def _analytics_series(self, frame: Any, visible_position: int) -> tuple[Any, Any, Any]:
+        view = frame if isinstance(frame, _PandasRowView) else None
+        df = view.source if view is not None else self.normalize(frame)
+        visible_positions = self._visible_positions(df)
+        if (
+            not isinstance(visible_position, int)
+            or isinstance(visible_position, bool)
+            or visible_position < 0
+            or visible_position >= len(visible_positions)
+        ):
+            raise EngineError("The selected column is unavailable for analysis.")
+        frame_position = visible_positions[visible_position]
+        series = df.iloc[:, frame_position] if view is None else view.column(frame_position)
+        return df, frame_position, series
+
+    def analytics_values(
+        self,
+        frame: Any,
+        projection: Sequence[tuple[int, str]],
+    ) -> dict[str, list[Any]]:
+        values_by_column: dict[str, list[Any]] = {}
+        for visible_position, column_id in projection:
+            _df, _position, series = self._analytics_series(frame, visible_position)
+            series = _pandas_scalar_values(series)
+            missing = series.isna().tolist()
+            raw_values = series.tolist()
+            values_by_column[column_id] = [
+                None if is_missing else value for value, is_missing in zip(raw_values, missing, strict=True)
+            ]
+        return values_by_column
+
+    def health_samples(
+        self,
+        frame: Any,
+        projection: Sequence[tuple[int, str]],
+        limit: int,
+    ) -> dict[str, list[Any]]:
+        samples: dict[str, list[Any]] = {}
+        for visible_position, column_id in projection:
+            _df, _position, series = self._analytics_series(frame, visible_position)
+            series = _pandas_scalar_values(series)
+            samples[column_id] = series.dropna().head(max(0, limit)).tolist()
+        return samples
 
     def missing_count(self, frame: Any, column_position: int) -> int:
         view = frame if isinstance(frame, _PandasRowView) else None
@@ -5990,7 +6041,7 @@ def _pandas_exact_numeric_extrema(minimum: Any, maximum: Any, semantic_type: str
 def _pandas_decimal_profile_statistics(series: Any) -> dict[str, Decimal | None]:
     values = [item for item in series.array if not _pandas_is_missing_scalar(item)]
     if not values:
-        return {"mean": None, "median": None, "std": None}
+        return {"mean": None, "median": None, "q1": None, "q3": None, "std": None}
     if not all(isinstance(item, Decimal) for item in values):
         raise EngineError("Pandas decimal profiling received a non-decimal value.")
 
@@ -6025,6 +6076,16 @@ def _pandas_decimal_profile_statistics(series: Any) -> dict[str, Decimal | None]
             return ordered[middle]
         return (ordered[middle - 1] + ordered[middle]) / Decimal(2)
 
+    def quantile(fraction: Decimal) -> Decimal:
+        ordered = sorted(values)
+        if len(ordered) == 1:
+            return ordered[0]
+        position = Decimal(len(ordered) - 1) * fraction
+        lower = int(position)
+        upper = min(lower + 1, len(ordered) - 1)
+        weight = position - Decimal(lower)
+        return ordered[lower] + (ordered[upper] - ordered[lower]) * weight
+
     def standard_deviation() -> Decimal | None:
         if len(values) < 2:
             return None
@@ -6035,6 +6096,8 @@ def _pandas_decimal_profile_statistics(series: Any) -> dict[str, Decimal | None]
     return {
         "mean": aggregate(mean),
         "median": aggregate(median),
+        "q1": aggregate(lambda: quantile(Decimal("0.25"))),
+        "q3": aggregate(lambda: quantile(Decimal("0.75"))),
         "std": aggregate(standard_deviation),
     }
 

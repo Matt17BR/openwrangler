@@ -1870,6 +1870,8 @@ export class OpenWranglerPanel {
           request.kind === "getSummary" ||
           request.kind === "getDatasetStats" ||
           request.kind === "getColumnValues" ||
+          request.kind === "getColumnPairAnalysis" ||
+          request.kind === "scanDataHealth" ||
           request.kind === "findCells" ||
           request.kind === "inspectStep";
     const reportsProgress = cancellableKind && requestOptions?.ephemeralPage !== true;
@@ -1995,6 +1997,8 @@ export class OpenWranglerPanel {
           response.kind === "summary" ||
           response.kind === "datasetStats" ||
           response.kind === "columnValues" ||
+          response.kind === "columnPairAnalysis" ||
+          response.kind === "dataHealth" ||
           response.kind === "cellsFound"
         ) {
           return;

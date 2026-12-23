@@ -273,12 +273,19 @@ export class SessionRequestScheduler {
   }
 }
 
+const backgroundScanRequestKinds: ReadonlySet<SessionBoundRequest["kind"]> = new Set([
+  "getSummary",
+  "getDatasetStats",
+  "getColumnPairAnalysis",
+  "scanDataHealth"
+]);
+
 export function sessionRequestPriority(
   request: SessionBoundRequest,
   options?: BridgeRequestOptions
 ): NonNullable<BridgeRequestOptions["priority"]> {
   if (options?.priority) return options.priority;
-  return request.kind === "getSummary" || request.kind === "getDatasetStats" ? "background" : "interactive";
+  return backgroundScanRequestKinds.has(request.kind) ? "background" : "interactive";
 }
 
 export function requestViewId(request: OpenWranglerRequest): string | undefined {
@@ -286,7 +293,7 @@ export function requestViewId(request: OpenWranglerRequest): string | undefined 
 }
 
 function isInteractiveScan(request: SessionBoundRequest): boolean {
-  return request.kind === "getSummary" || request.kind === "getDatasetStats" || request.kind === "findCells";
+  return backgroundScanRequestKinds.has(request.kind) || request.kind === "findCells";
 }
 
 function canRunAlongsideBackground(
@@ -294,7 +301,7 @@ function canRunAlongsideBackground(
   options: BridgeRequestOptions | undefined,
   activeBackgroundRequest: SessionBoundRequest
 ): boolean {
-  if (activeBackgroundRequest.kind !== "getSummary" && activeBackgroundRequest.kind !== "getDatasetStats") {
+  if (!backgroundScanRequestKinds.has(activeBackgroundRequest.kind)) {
     return false;
   }
   return (
@@ -303,14 +310,13 @@ function canRunAlongsideBackground(
     request.kind === "findCells" ||
     request.kind === "describeLookupFile" ||
     request.kind === "generateRunnableScript" ||
-    (request.kind === "getSummary" && options?.priority === "interactive")
+    (backgroundScanRequestKinds.has(request.kind) && options?.priority === "interactive")
   );
 }
 
 function isCancellableViewRequest(request: SessionBoundRequest, options?: BridgeRequestOptions): boolean {
   return (
-    request.kind === "getSummary" ||
-    request.kind === "getDatasetStats" ||
+    backgroundScanRequestKinds.has(request.kind) ||
     request.kind === "getColumnValues" ||
     request.kind === "findCells" ||
     (request.kind === "getPage" && options?.ephemeralPage === true)

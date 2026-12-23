@@ -93,7 +93,12 @@ export class PythonRuntimeTransport<Runtime extends PythonRuntimeTransportSlot> 
       requestId,
       priority:
         options.priority ??
-        (request.kind === "getSummary" || request.kind === "getDatasetStats" ? "background" : "interactive"),
+        (request.kind === "getSummary" ||
+        request.kind === "getDatasetStats" ||
+        request.kind === "getColumnPairAnalysis" ||
+        request.kind === "scanDataHealth"
+          ? "background"
+          : "interactive"),
       request,
       ...(options.confirmedView === undefined ? {} : { confirmedView: options.confirmedView })
     };

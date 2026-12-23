@@ -75,6 +75,44 @@ export function responseMismatch(
       return response.revision === request.revision
         ? undefined
         : `column-values revision ${response.revision} did not match ${request.revision}`;
+    case "getColumnPairAnalysis":
+      if (response.kind !== "columnPairAnalysis") return `runtime returned ${response.kind}`;
+      if (response.viewRequestId !== request.viewRequestId) return "pair-analysis correlation did not match";
+      if (
+        response.columnIds.length !== 2 ||
+        response.columnIds[0] !== request.columnIds[0] ||
+        response.columnIds[1] !== request.columnIds[1]
+      ) {
+        return `runtime returned pair analysis for ${response.columnIds.join(", ")}`;
+      }
+      return response.revision === request.revision
+        ? undefined
+        : `pair-analysis revision ${response.revision} did not match ${request.revision}`;
+    case "scanDataHealth": {
+      if (response.kind !== "dataHealth") return `runtime returned ${response.kind}`;
+      if (response.viewRequestId !== request.viewRequestId) return "data-health correlation did not match";
+      if (response.revision !== request.revision) {
+        return `data-health revision ${response.revision} did not match ${request.revision}`;
+      }
+      const allowed = request.columnIds
+        ? new Set(request.columnIds)
+        : confirmedPageSchema
+          ? new Set(confirmedPageSchema.map((column) => column.id))
+          : undefined;
+      if (allowed) {
+        const mismatched = response.findings.find((finding) => !allowed.has(finding.columnId));
+        if (mismatched) return `data-health finding named unrequested column ${mismatched.columnId}`;
+      }
+      if (confirmedPageSchema) {
+        for (const finding of response.findings) {
+          const column = confirmedPageSchema.find((candidate) => candidate.id === finding.columnId);
+          if (!column || column.name !== finding.column) {
+            return `data-health finding named unknown column ${finding.columnId}`;
+          }
+        }
+      }
+      return undefined;
+    }
     case "findCells":
       if (response.kind !== "cellsFound") return `runtime returned ${response.kind}`;
       if (response.viewRequestId !== request.viewRequestId) return "find correlation did not match";

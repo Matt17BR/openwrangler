@@ -131,6 +131,7 @@ class Session:
     undone_steps: list[dict[str, Any]]
     bound_plan: list[dict[str, Any]]
     plan_input_schemas: list[list[dict[str, Any]]]
+    plan_input_shapes: list[SessionDataShape]
     committed_lineage: list[dict[str, str]]
     committed_shape: SessionDataShape
     committed_schema: list[dict[str, Any]]
@@ -141,6 +142,7 @@ class Session:
     draft_base_view_change_epoch: int | None
     draft_base_lineage: list[dict[str, str]] | None
     draft_base_schema: list[dict[str, Any]] | None
+    draft_base_shape: SessionDataShape | None
     draft_lineage: list[dict[str, str]] | None
     draft_shape: SessionDataShape | None
     draft_schema: list[dict[str, Any]] | None
@@ -158,6 +160,7 @@ class Session:
     disposed: bool = False
     inspection_boundary: _StepInspectionBoundary | None = None
     find_cache: _FindCache | None = None
+    inspection_pipeline: tuple[tuple[int, tuple[str, ...]], dict[str, Any]] | None = None
 
     @property
     def display_frame(self) -> Any:
@@ -184,6 +187,7 @@ class Session:
             return
         self.disposed = True
         self.inspection_boundary = None
+        self.inspection_pipeline = None
         self.view_generation += 1
         self.clear_page_cache()
         try:
@@ -201,6 +205,7 @@ class Session:
     def invalidate_source_view(self) -> None:
         with self.access.invalidation():
             self.inspection_boundary = None
+            self.inspection_pipeline = None
             self.clear_page_cache()
 
 
@@ -216,6 +221,7 @@ class _SessionMutationSnapshot:
     undone_steps: list[dict[str, Any]]
     bound_plan: list[dict[str, Any]]
     plan_input_schemas: list[list[dict[str, Any]]]
+    plan_input_shapes: list[SessionDataShape]
     committed_lineage: list[dict[str, str]]
     committed_shape: SessionDataShape
     committed_schema: list[dict[str, Any]]
@@ -226,6 +232,7 @@ class _SessionMutationSnapshot:
     draft_base_view_change_epoch: int | None
     draft_base_lineage: list[dict[str, str]] | None
     draft_base_schema: list[dict[str, Any]] | None
+    draft_base_shape: SessionDataShape | None
     draft_lineage: list[dict[str, str]] | None
     draft_shape: SessionDataShape | None
     draft_schema: list[dict[str, Any]] | None
@@ -251,6 +258,7 @@ class _SessionMutationSnapshot:
             undone_steps=deepcopy(session.undone_steps),
             bound_plan=deepcopy(session.bound_plan),
             plan_input_schemas=deepcopy(session.plan_input_schemas),
+            plan_input_shapes=deepcopy(session.plan_input_shapes),
             committed_lineage=deepcopy(session.committed_lineage),
             committed_shape=deepcopy(session.committed_shape),
             committed_schema=deepcopy(session.committed_schema),
@@ -261,6 +269,7 @@ class _SessionMutationSnapshot:
             draft_base_view_change_epoch=session.draft_base_view_change_epoch,
             draft_base_lineage=deepcopy(session.draft_base_lineage),
             draft_base_schema=deepcopy(session.draft_base_schema),
+            draft_base_shape=deepcopy(session.draft_base_shape),
             draft_lineage=deepcopy(session.draft_lineage),
             draft_shape=deepcopy(session.draft_shape),
             draft_schema=deepcopy(session.draft_schema),
@@ -287,6 +296,7 @@ class _SessionMutationSnapshot:
         session.undone_steps = self.undone_steps
         session.bound_plan = self.bound_plan
         session.plan_input_schemas = self.plan_input_schemas
+        session.plan_input_shapes = self.plan_input_shapes
         session.committed_lineage = self.committed_lineage
         session.committed_shape = self.committed_shape
         session.committed_schema = self.committed_schema
@@ -297,6 +307,7 @@ class _SessionMutationSnapshot:
         session.draft_base_view_change_epoch = self.draft_base_view_change_epoch
         session.draft_base_lineage = self.draft_base_lineage
         session.draft_base_schema = self.draft_base_schema
+        session.draft_base_shape = self.draft_base_shape
         session.draft_lineage = self.draft_lineage
         session.draft_shape = self.draft_shape
         session.draft_schema = self.draft_schema
@@ -516,6 +527,7 @@ class SessionManager:
                 undone_steps=[],
                 bound_plan=[],
                 plan_input_schemas=[],
+                plan_input_shapes=[],
                 committed_lineage=initial_lineage,
                 committed_shape=source_shape,
                 committed_schema=source_schema,
@@ -526,6 +538,7 @@ class SessionManager:
                 draft_base_view_change_epoch=None,
                 draft_base_lineage=None,
                 draft_base_schema=None,
+                draft_base_shape=None,
                 draft_lineage=None,
                 draft_shape=None,
                 draft_schema=None,
@@ -678,6 +691,97 @@ class SessionManager:
                 "revision": revision,
                 "summaries": summaries,
             }
+
+    def get_column_pair_analysis(
+        self,
+        session_id: str,
+        revision: int,
+        filter_model: Mapping[str, Any],
+        column_ids: Sequence[str],
+    ) -> dict[str, Any]:
+        session = self._session(session_id)
+        if (
+            not isinstance(column_ids, (list, tuple))
+            or len(column_ids) != 2
+            or any(not isinstance(column_id, str) or not column_id for column_id in column_ids)
+            or len(set(column_ids)) != 2
+        ):
+            raise EngineError("Pair analysis requires exactly two distinct column identities.")
+        with self._profile_view(session, revision, filter_model) as filtered:
+            schema = self._active_schema(session)
+            schema_by_id = {str(column["id"]): column for column in schema}
+            selected: list[dict[str, Any]] = []
+            for column_id in column_ids:
+                column = schema_by_id.get(column_id)
+                if column is None:
+                    raise EngineError(f"Unknown pair-analysis column identity: {column_id}")
+                selected.append(column)
+            left, right = selected
+            left_meta = {
+                "position": int(left["position"]),
+                "id": str(left["id"]),
+                "name": str(left["name"]),
+                "type": str(left["type"]),
+            }
+            right_meta = {
+                "position": int(right["position"]),
+                "id": str(right["id"]),
+                "name": str(right["name"]),
+                "type": str(right["type"]),
+            }
+            analysis = session.engine.pair_analysis(filtered, left_meta, right_meta)
+            response = {
+                "kind": "columnPairAnalysis",
+                "revision": revision,
+                "columnIds": list(column_ids),
+                "analysis": analysis,
+            }
+            strict_response_payload_size(
+                response,
+                "pair-analysis result",
+                "Select another column pair.",
+                maximum_size=MAX_STRICT_RESPONSE_PAYLOAD_BYTES,
+            )
+            return response
+
+    def scan_data_health(
+        self,
+        session_id: str,
+        revision: int,
+        filter_model: Mapping[str, Any],
+        column_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        from .analytics import HEALTH_SAMPLE_LIMIT, build_data_health_findings
+
+        session = self._session(session_id)
+        with self._profile_view(session, revision, filter_model) as filtered:
+            schema = self._active_schema(session)
+            projection = summary_projection(schema, column_ids)
+            summaries = session.engine.summaries(filtered, projection)
+            validate_summary_projection(summaries, schema, projection)
+            samples = session.engine.health_samples(filtered, projection, HEALTH_SAMPLE_LIMIT)
+            findings = build_data_health_findings(schema, summaries, samples)
+            for finding in findings:
+                suggested_step = finding.get("suggestedStep")
+                if suggested_step is not None:
+                    try:
+                        finding["suggestedStep"] = validate_step(suggested_step)
+                    except OperationError as error:
+                        raise EngineError(f"Data health produced an invalid draft step: {error}") from error
+            response = {
+                "kind": "dataHealth",
+                "revision": revision,
+                "findings": findings,
+                "scannedRows": max((int(summary["totalCount"]) for summary in summaries), default=0),
+                "sampled": any(int(summary["totalCount"]) > HEALTH_SAMPLE_LIMIT for summary in summaries),
+            }
+            strict_response_payload_size(
+                response,
+                "data-health scan result",
+                "Select fewer columns.",
+                maximum_size=MAX_STRICT_RESPONSE_PAYLOAD_BYTES,
+            )
+            return response
 
     def get_column_values(
         self,
@@ -907,6 +1011,7 @@ class SessionManager:
             session.draft_base_view_change_epoch = session.view_change_epoch
             session.draft_base_lineage = base_lineage
             session.draft_base_schema = base_schema
+            session.draft_base_shape = deepcopy(base_shape)
             session.draft_lineage = draft_lineage
             session.draft_shape = draft_shape
             session.draft_schema = draft_schema
@@ -1101,6 +1206,12 @@ class SessionManager:
                 ),
                 "code": generated_code,
             }
+            pipeline = self._inspection_pipeline(session)
+            if pipeline is not None:
+                response["pipeline"] = pipeline
+            shifts = self._inspection_shifts(session, before, after, input_schema, output_schema)
+            if shifts:
+                response["shifts"] = shifts
             strict_response_payload_size(
                 response,
                 "step-inspection result",
@@ -1137,6 +1248,7 @@ class SessionManager:
                 or session.draft_base_view_change_epoch is None
                 or session.draft_base_lineage is None
                 or session.draft_base_schema is None
+                or session.draft_base_shape is None
                 or session.draft_lineage is None
                 or session.draft_shape is None
                 or session.draft_schema is None
@@ -1169,12 +1281,14 @@ class SessionManager:
                 session.plan_input_schemas.append(
                     schema_with_lineage(session.draft_base_schema, session.draft_base_lineage)
                 )
+                session.plan_input_shapes.append(deepcopy(session.draft_base_shape))
             else:
                 session.plan[-1] = session.draft_step
                 session.bound_plan[-1] = session.draft_bound_step
                 session.plan_input_schemas[-1] = schema_with_lineage(
                     session.draft_base_schema, session.draft_base_lineage
                 )
+                session.plan_input_shapes[-1] = deepcopy(session.draft_base_shape)
             session.committed = session.draft_frame
             session.committed_lineage = session.draft_lineage
             session.committed_shape = session.draft_shape
@@ -1298,6 +1412,7 @@ class SessionManager:
             session.undone_steps.append(session.plan.pop())
             session.bound_plan.pop()
             session.plan_input_schemas.pop()
+            session.plan_input_shapes.pop()
             (
                 session.committed,
                 session.committed_lineage,
@@ -1354,6 +1469,7 @@ class SessionManager:
             )
             previous_schema = session.committed_schema
             filter_model_before = deepcopy(session.filter_model)
+            input_shape = deepcopy(session.committed_shape)
             frame = self._apply_transform_with_row_ids(session, session.committed, bound_step, session.committed_shape)
             schema = self._schema_after_transform(session.engine.schema(frame), bound_step)
             lineage = derive_lineage(session.committed_lineage, schema, bound_step)
@@ -1361,6 +1477,7 @@ class SessionManager:
             session.plan.append(session.undone_steps.pop())
             session.bound_plan.append(bound_step)
             session.plan_input_schemas.append(input_schema)
+            session.plan_input_shapes.append(input_shape)
             session.committed = frame
             session.committed_schema = schema
             session.committed_lineage = lineage
@@ -1806,6 +1923,91 @@ class SessionManager:
             "code": generated_code,
         }
 
+    def _inspection_pipeline(self, session: Session) -> dict[str, Any] | None:
+        key = (session.revision, tuple(str(step["id"]) for step in session.plan))
+        cached = session.inspection_pipeline
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        source_rows = session.source_shape["rows"]
+        if source_rows is None or len(session.plan_input_shapes) != len(session.plan):
+            return None
+        steps: list[dict[str, Any]] = []
+        for index, (step, input_shape) in enumerate(zip(session.plan, session.plan_input_shapes, strict=True)):
+            input_rows = input_shape["rows"]
+            output_rows = (
+                session.plan_input_shapes[index + 1]["rows"]
+                if index + 1 < len(session.plan_input_shapes)
+                else session.committed_shape["rows"]
+            )
+            if input_rows is None or output_rows is None:
+                return None
+            steps.append(
+                {
+                    "stepId": str(step["id"]),
+                    "stepIndex": index,
+                    "kind": str(step["kind"]),
+                    "inputRows": int(input_rows),
+                    "outputRows": int(output_rows),
+                }
+            )
+        pipeline = {"sourceRows": int(source_rows), "steps": steps}
+        session.inspection_pipeline = (key, pipeline)
+        return pipeline
+
+    def _inspection_shifts(
+        self,
+        session: Session,
+        before: Any,
+        after: Any,
+        input_schema: Sequence[Mapping[str, Any]],
+        output_schema: Sequence[Mapping[str, Any]],
+    ) -> list[dict[str, Any]]:
+        input_by_id = {str(column["id"]): column for column in input_schema}
+        common = [
+            column
+            for column in output_schema
+            if str(column["id"]) in input_by_id and str(column.get("type", "unknown")) != "unknown"
+        ][:12]
+        if not common:
+            return []
+        input_projection = [(int(input_by_id[str(column["id"])]["position"]), str(column["id"])) for column in common]
+        output_projection = [(int(column["position"]), str(column["id"])) for column in common]
+        before_summaries = session.engine.summaries(before, input_projection)
+        after_summaries = session.engine.summaries(after, output_projection)
+        validate_summary_projection(before_summaries, [dict(column) for column in input_schema], input_projection)
+        validate_summary_projection(after_summaries, [dict(column) for column in output_schema], output_projection)
+        before_by_id = {str(summary["columnId"]): summary for summary in before_summaries}
+        after_by_id = {str(summary["columnId"]): summary for summary in after_summaries}
+        shifts: list[dict[str, Any]] = []
+        for column in common:
+            column_id = str(column["id"])
+            input_summary = before_by_id.get(column_id)
+            output_summary = after_by_id.get(column_id)
+            if input_summary is None or output_summary is None:
+                continue
+            input_count = int(input_summary["totalCount"])
+            output_count = int(output_summary["totalCount"])
+            input_missing = int(input_summary["nullCount"]) + int(input_summary["nanCount"])
+            output_missing = int(output_summary["nullCount"]) + int(output_summary["nanCount"])
+            input_rate = input_missing / input_count if input_count > 0 else 0.0
+            output_rate = output_missing / output_count if output_count > 0 else 0.0
+            shift: dict[str, Any] = {
+                "columnId": column_id,
+                "column": str(column["name"]),
+                "type": str(column["type"]),
+                "inputCount": input_count,
+                "outputCount": output_count,
+                "inputNullRate": input_rate,
+                "outputNullRate": output_rate,
+                "nullRateDelta": output_rate - input_rate,
+            }
+            if "visualization" in input_summary:
+                shift["inputDistribution"] = deepcopy(input_summary["visualization"])
+            if "visualization" in output_summary:
+                shift["outputDistribution"] = deepcopy(output_summary["visualization"])
+            shifts.append(shift)
+        return shifts
+
     def _replay(
         self,
         session: Session,
@@ -1923,6 +2125,7 @@ class SessionManager:
         session.draft_base_view_change_epoch = None
         session.draft_base_lineage = None
         session.draft_base_schema = None
+        session.draft_base_shape = None
         session.draft_lineage = None
         session.draft_shape = None
         session.draft_schema = None
@@ -2083,6 +2286,8 @@ class SessionManager:
         editable = session.mode == "editing" and engine_capabilities.supports_editing and source_supports_editing
         return {
             "editable": editable,
+            "pairAnalysis": True,
+            "dataHealth": True,
             "supportedOperations": [
                 definition.kind
                 for definition in OPERATION_DEFINITIONS

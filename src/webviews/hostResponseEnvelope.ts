@@ -8,6 +8,8 @@ const HOST_RESPONSE_KINDS = new Set<OpenWranglerResponse["kind"]>([
   "datasetStats",
   "summary",
   "columnValues",
+  "columnPairAnalysis",
+  "dataHealth",
   "cellsFound",
   "lookupFileDescribed",
   "stepPreview",

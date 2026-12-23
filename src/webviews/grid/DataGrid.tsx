@@ -73,6 +73,7 @@ import {
 } from "./gridVirtualWindow";
 import { createGridDiffPresentation } from "./gridDiffPresentation";
 import { droppedLookupFiles } from "./gridFileDrop";
+import { directCellActions } from "./cellOperations";
 
 export type { VisibleColumnRange } from "./gridVirtualWindow";
 
@@ -218,6 +219,8 @@ export function DataGrid({
   const [nestedExplorer, setNestedExplorer] = useState<
     { sessionId: string; column: ColumnSchema; cell: CellValue; rowNumber: number } | undefined
   >();
+  const [heatmapColumnIds, setHeatmapColumnIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [outlierColumnIds, setOutlierColumnIds] = useState<ReadonlySet<string>>(() => new Set());
   const handleFileDragOver = useCallback(
     (event: ReactDragEvent<HTMLDivElement>) => {
       if (!onLookupFilesDropped || !hasFileDragPayload(event.dataTransfer)) return;
@@ -251,6 +254,23 @@ export function DataGrid({
     addressableRowCount
   );
   const viewColumnNameCounts = useMemo(() => countViewColumnNames(metadata.schema), [metadata.schema]);
+  const existingColumnNames = useMemo(() => new Set(metadata.schema.map((column) => column.name)), [metadata.schema]);
+  const toggleHeatmapColumn = useCallback((columnId: string) => {
+    setHeatmapColumnIds((current) => {
+      const next = new Set(current);
+      if (next.has(columnId)) next.delete(columnId);
+      else next.add(columnId);
+      return next;
+    });
+  }, []);
+  const toggleOutlierColumn = useCallback((columnId: string) => {
+    setOutlierColumnIds((current) => {
+      const next = new Set(current);
+      if (next.has(columnId)) next.delete(columnId);
+      else next.add(columnId);
+      return next;
+    });
+  }, []);
   const diffPresentation = useMemo(
     () => createGridDiffPresentation(diff, page, metadata.schema, beforePage, beforeSchema),
     [beforePage, beforeSchema, diff, metadata.schema, page]
@@ -1315,6 +1335,80 @@ export function DataGrid({
     return Number.isFinite(min) && Number.isFinite(max) && max > min ? { columnId: selectedId, min, max } : undefined;
   }, [metadata.schema, page.rows, pageColumnPositionById, summaries, viewState.selectedColumnId]);
 
+  const conditionalFormattingByColumn = useMemo(() => {
+    type FormattingStats = { min: number; max: number; lower?: number; upper?: number };
+    const formatting = new Map<string, FormattingStats>();
+    for (const column of metadata.schema) {
+      if (
+        (column.type !== "integer" && column.type !== "float" && column.type !== "decimal") ||
+        (!heatmapColumnIds.has(column.id) && !outlierColumnIds.has(column.id))
+      ) {
+        continue;
+      }
+      const numeric = summaries.find((candidate) => candidate.columnId === column.id)?.numeric;
+      let min = numeric?.min;
+      let max = numeric?.max;
+      let lower: number | undefined;
+      let upper: number | undefined;
+      const q1 = numeric?.q1;
+      const q3 = numeric?.q3;
+      if (typeof q1 === "number" && typeof q3 === "number" && Number.isFinite(q1) && Number.isFinite(q3) && q3 > q1) {
+        const iqr = q3 - q1;
+        lower = q1 - 1.5 * iqr;
+        upper = q3 + 1.5 * iqr;
+      } else if (
+        typeof numeric?.mean === "number" &&
+        typeof numeric?.std === "number" &&
+        Number.isFinite(numeric.mean) &&
+        Number.isFinite(numeric.std) &&
+        numeric.std > 0
+      ) {
+        lower = numeric.mean - 3 * numeric.std;
+        upper = numeric.mean + 3 * numeric.std;
+      }
+      if (typeof min !== "number" || typeof max !== "number" || !Number.isFinite(min) || !Number.isFinite(max)) {
+        const localPosition = pageColumnPositionById.get(column.id);
+        if (localPosition !== undefined) {
+          let scannedMin = Infinity;
+          let scannedMax = -Infinity;
+          const localValues: number[] = [];
+          for (const row of page.rows) {
+            const value = row.values[localPosition];
+            if (value && !value.isNull && !value.isNaN && typeof value.raw === "number" && Number.isFinite(value.raw)) {
+              localValues.push(value.raw);
+              if (value.raw < scannedMin) scannedMin = value.raw;
+              if (value.raw > scannedMax) scannedMax = value.raw;
+            }
+          }
+          if (Number.isFinite(scannedMin) && Number.isFinite(scannedMax)) {
+            min = scannedMin;
+            max = scannedMax;
+          }
+          if (lower === undefined && localValues.length >= 2) {
+            const mean = localValues.reduce((total, value) => total + value, 0) / localValues.length;
+            const variance =
+              localValues.reduce((total, value) => total + (value - mean) ** 2, 0) / (localValues.length - 1);
+            const std = Math.sqrt(variance);
+            if (std > 0) {
+              lower = mean - 3 * std;
+              upper = mean + 3 * std;
+            }
+          }
+        }
+      }
+      if (typeof min !== "number" || typeof max !== "number" || !Number.isFinite(min) || !Number.isFinite(max)) {
+        continue;
+      }
+      formatting.set(column.id, {
+        min,
+        max,
+        ...(lower === undefined ? {} : { lower }),
+        ...(upper === undefined ? {} : { upper })
+      });
+    }
+    return formatting;
+  }, [heatmapColumnIds, metadata.schema, outlierColumnIds, page.rows, pageColumnPositionById, summaries]);
+
   const reportColumnPresentation = (
     columnOrder: readonly string[] | undefined,
     nextPinnedColumnIds: readonly string[] | undefined
@@ -1384,6 +1478,16 @@ export function DataGrid({
         onSortColumn={onSortColumn}
         onClearSortColumn={onClearSortColumn}
         onTogglePin={() => toggleColumnPin(column.id)}
+        conditionalFormatting={
+          column.type === "integer" || column.type === "float" || column.type === "decimal"
+            ? {
+                heatmapEnabled: heatmapColumnIds.has(column.id),
+                outliersEnabled: outlierColumnIds.has(column.id),
+                onToggleHeatmap: () => toggleHeatmapColumn(column.id),
+                onToggleOutliers: () => toggleOutlierColumn(column.id)
+              }
+            : undefined
+        }
         canMoveLeft={moveAvailability.canMoveLeft}
         canMoveRight={moveAvailability.canMoveRight}
         onMoveColumn={(delta) => moveColumn(column.id, delta)}
@@ -1434,6 +1538,36 @@ export function DataGrid({
     const cellMenuOpen = cellFilterMenuTarget?.row === row.rowNumber && cellFilterMenuTarget.columnId === column.id;
     const cellMenuOpensAbove =
       row.rowNumber >= viewport.firstVisibleRow + Math.max(2, Math.floor(viewport.height / gridRowHeight) - 4);
+    const formatting = conditionalFormattingByColumn.get(column.id);
+    const numericValue =
+      cell && !cell.isNull && !cell.isNaN && typeof cell.raw === "number" && Number.isFinite(cell.raw)
+        ? cell.raw
+        : undefined;
+    const heatmapIntensity =
+      formatting && numericValue !== undefined && heatmapColumnIds.has(column.id)
+        ? formatting.max > formatting.min
+          ? Math.max(0, Math.min(1, (numericValue - formatting.min) / (formatting.max - formatting.min)))
+          : 0.5
+        : undefined;
+    const outlier =
+      formatting !== undefined &&
+      numericValue !== undefined &&
+      outlierColumnIds.has(column.id) &&
+      ((formatting.lower !== undefined && numericValue < formatting.lower) ||
+        (formatting.upper !== undefined && numericValue > formatting.upper));
+    const directActions = onRequestOperationIntent
+      ? directCellActions(
+          metadata,
+          column,
+          cell,
+          existingColumnNames,
+          viewControlsDisabled
+            ? viewControlsDisabledReason
+            : busy
+              ? "Wait for the current request to finish before applying a cleaning operation."
+              : undefined
+        )
+      : undefined;
     const inlineBarRatio =
       selectedNumericRange &&
       selectedNumericRange.columnId === column.id &&
@@ -1459,6 +1593,9 @@ export function DataGrid({
         pinnedLeft={pinned ? pinnedLeftByIndex.get(columnIndex) : undefined}
         pinnedLast={pinned && columnIndex === pinnedColumnCount - 1}
         inlineBarRatio={inlineBarRatio}
+        heatmapIntensity={heatmapIntensity}
+        outlier={outlier}
+        directActions={directActions}
         clipboardSelected={clipboardSelected}
         clipboardMenuSelection={clipboardMenuSelection}
         findCurrent={findCurrent}
@@ -1479,6 +1616,7 @@ export function DataGrid({
         gridClipboard={gridClipboard}
         cellActionMenu={cellActionMenu}
         onApplyCellFilter={onApplyCellFilter}
+        onRequestOperationIntent={onRequestOperationIntent}
         onExploreNestedCell={(column, cell, rowNumber) =>
           setNestedExplorer({ sessionId: metadata.sessionId, column, cell, rowNumber })
         }

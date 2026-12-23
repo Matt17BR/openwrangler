@@ -37,6 +37,7 @@ function GridColumnHeaderComponent({
   onSortColumn,
   onClearSortColumn,
   onTogglePin,
+  conditionalFormatting,
   canMoveLeft,
   canMoveRight,
   onMoveColumn,
@@ -79,6 +80,12 @@ function GridColumnHeaderComponent({
   onSortColumn(column: string, direction: SortDirection): void;
   onClearSortColumn(column: string): void;
   onTogglePin(): void;
+  conditionalFormatting?: {
+    heatmapEnabled: boolean;
+    outliersEnabled: boolean;
+    onToggleHeatmap(): void;
+    onToggleOutliers(): void;
+  };
   canMoveLeft: boolean;
   canMoveRight: boolean;
   onMoveColumn(delta: -1 | 1): void;
@@ -364,6 +371,42 @@ function GridColumnHeaderComponent({
                 >
                   {clipboardAction.menuLabel}
                 </button>
+                {conditionalFormatting && (
+                  <>
+                    <button
+                      type="button"
+                      aria-pressed={conditionalFormatting.heatmapEnabled}
+                      disabled={viewControlsDisabled}
+                      aria-describedby={viewControlsDisabled ? disabledDescriptionId : undefined}
+                      title={
+                        viewControlsDisabled
+                          ? viewControlsDisabledReason
+                          : conditionalFormatting.heatmapEnabled
+                            ? "Hide the numeric heatmap for this column."
+                            : "Color cells by this column's numeric value."
+                      }
+                      onClick={() => runMenuAction(conditionalFormatting.onToggleHeatmap)}
+                    >
+                      Numeric heatmap
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={conditionalFormatting.outliersEnabled}
+                      disabled={viewControlsDisabled}
+                      aria-describedby={viewControlsDisabled ? disabledDescriptionId : undefined}
+                      title={
+                        viewControlsDisabled
+                          ? viewControlsDisabledReason
+                          : conditionalFormatting.outliersEnabled
+                            ? "Stop highlighting outliers in this column."
+                            : "Highlight values outside 1.5 x IQR or 3 standard deviations."
+                      }
+                      onClick={() => runMenuAction(conditionalFormatting.onToggleOutliers)}
+                    >
+                      Highlight outliers
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   aria-pressed={pinned}
