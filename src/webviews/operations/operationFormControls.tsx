@@ -92,7 +92,9 @@ export function ColumnReferenceSelect({
   defaultValue,
   value,
   onChange,
-  emptyMessage
+  emptyMessage,
+  allowEmpty = false,
+  emptyOptionLabel = "None"
 }: {
   name: string;
   label: string;
@@ -101,16 +103,24 @@ export function ColumnReferenceSelect({
   value?: string;
   onChange?(value: string): void;
   emptyMessage?: string;
+  allowEmpty?: boolean;
+  emptyOptionLabel?: string;
 }) {
-  const fallbackValue =
-    defaultValue && columns.some((column) => column.id === defaultValue) ? defaultValue : columns[0]?.id;
+  const defaultAvailable = defaultValue !== undefined && columns.some((column) => column.id === defaultValue);
+  const fallbackValue = allowEmpty
+    ? defaultValue && defaultAvailable
+      ? defaultValue
+      : undefined
+    : defaultValue && defaultAvailable
+      ? defaultValue
+      : columns[0]?.id;
   const controlled = value !== undefined;
   const [internalValue, setInternalValue] = useState(fallbackValue);
   if (!controlled && internalValue === undefined && fallbackValue !== undefined) {
     setInternalValue(fallbackValue);
   }
   const selectedValue = value ?? internalValue ?? "";
-  const available = columns.some((column) => column.id === selectedValue);
+  const available = selectedValue === "" && allowEmpty ? true : columns.some((column) => column.id === selectedValue);
   const optionLabels = useMemo(() => columnOptionLabels(columns), [columns]);
   return (
     <label className="formField">
@@ -119,13 +129,14 @@ export function ColumnReferenceSelect({
         aria-label={label}
         name={name}
         value={available ? selectedValue : ""}
-        required
+        required={!allowEmpty}
         disabled={columns.length === 0}
         onChange={(event) => {
           if (!controlled) setInternalValue(event.target.value);
           onChange?.(event.target.value);
         }}
       >
+        {allowEmpty && selectedValue === "" && <option value="">{emptyOptionLabel}</option>}
         {!available && (
           <option value="">
             {columns.length === 0
@@ -135,6 +146,7 @@ export function ColumnReferenceSelect({
                 : "Choose a column"}
           </option>
         )}
+        {allowEmpty && !available && selectedValue !== "" && <option value="">{emptyOptionLabel}</option>}
         {columns.map((column) => (
           <option key={column.id} value={column.id}>
             {optionLabels.get(column.id)}
@@ -294,19 +306,34 @@ export function SelectField({
   name,
   label,
   defaultValue,
-  options
+  options,
+  value,
+  onChange
 }: {
   name: string;
   label: string;
   defaultValue: string;
   options: (readonly [string, string])[];
+  value?: string;
+  onChange?(value: string): void;
 }) {
+  const controlled = value !== undefined;
+  const [internalValue, setInternalValue] = useState(defaultValue);
+  const selectedValue = value ?? internalValue;
   return (
     <label className="formField">
       <span>{label}</span>
-      <select aria-label={label} name={name} defaultValue={defaultValue}>
-        {options.map(([value, title]) => (
-          <option key={value} value={value}>
+      <select
+        aria-label={label}
+        name={name}
+        value={selectedValue}
+        onChange={(event) => {
+          if (!controlled) setInternalValue(event.target.value);
+          onChange?.(event.target.value);
+        }}
+      >
+        {options.map(([optionValue, title]) => (
+          <option key={optionValue} value={optionValue}>
             {title}
           </option>
         ))}

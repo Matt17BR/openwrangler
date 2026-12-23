@@ -1559,7 +1559,9 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     lookupColumns = "Look up columns",
     groupBy = "Group and aggregate",
     byExample = "Transform by example",
-    customCode = "Custom code"
+    customCode = "Custom code",
+    sliceRows = "Slice rows",
+    combineColumns = "Combine columns"
   )
 
   r_strip_two_spaces <- function(lines) {
@@ -4021,6 +4023,52 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           "if (any(out_names %in% names(df))) stop(\"Open Wrangler split output names already exist\", call. = FALSE)",
           sprintf("src <- %s", src_expr),
           sprintf("for (i in seq_along(out_names)) df <- assign_column(df, out_names[[i]], split_text_part(src, %s, i - 1L))", r_string(step$delimiter))
+        )
+      } else if (identical(kind, "sliceRows")) {
+        r_add_slice_rows_helper(script, library)
+        script$add_raw_helper(
+          "slice_row_positions",
+          r_deparse_helper_lines(
+            frame_contract$slice_row_positions,
+            "slice_row_positions",
+            "Compute first, last, or deterministic random row positions."
+          )
+        )
+        args <- r_string(step$mode)
+        if (!is.null(step$count)) args <- c(args, sprintf("count = %.0f", step$count))
+        if (!is.null(step$percentage)) args <- c(args, sprintf("percentage = %s", r_number(step$percentage)))
+        if (!is.null(step$seed)) args <- c(args, sprintf("seed = %.0f", step$seed))
+        if (!is.null(step$stratify)) {
+          args <- c(args, sprintf("strata = %s", r_col_expr(step$stratify$name, step$stratify$position, positional)))
+        }
+        step_lines <- c(
+          sprintf("rows <- slice_row_positions(nrow(df), %s)", paste(args, collapse = ", ")),
+          "df <- slice_rows(df, rows)"
+        )
+      } else if (identical(kind, "combineColumns")) {
+        r_add_assign_column_helper(script, library)
+        script$add_raw_helper(
+          "combine_text",
+          r_deparse_helper_lines(
+            frame_contract$combine_text_values,
+            "combine_text",
+            "Join text columns with an explicit missing-value rule."
+          )
+        )
+        source_list <- sprintf(
+          "list(%s)",
+          paste(
+            vapply(step$columns, function(column) r_col_expr(column$name, column$position, positional), character(1L)),
+            collapse = ", "
+          )
+        )
+        step_lines <- c(
+          sprintf(
+            "if (%s %%in%% names(df)) stop(\"Open Wrangler combine output name already exists\", call. = FALSE)",
+            r_string(step$newName)
+          ),
+          sprintf("values <- combine_text(%s, %s, %s)", source_list, r_string(step$delimiter), r_string(step$nullHandling)),
+          sprintf("df <- assign_column(df, %s, values)", r_string(step$newName))
         )
       } else if (identical(kind, "extractRegexGroup")) {
         r_add_assign_column_helper(script, library)

@@ -262,6 +262,40 @@ def _compile_duckdb_step(
             ")",
         ]
 
+    if kind == "sliceRows":
+        _add_slice_rows_helper(script)
+        stratify = None
+        if "stratifyColumn" in params:
+            _add_sql_literal_helper(script)
+            stratify = bound_column_name(params["stratifyColumn"], kind)
+        return [
+            f"df = slice_rows(df, {params['mode']!r}, count={params.get('count')!r}, "
+            f"percentage={params.get('percentage')!r}, seed={params.get('seed')!r}, "
+            f"stratify_column={stratify!r})"
+        ]
+
+    if kind == "combineColumns":
+        columns = [bound_column_name(reference, kind) for reference in params["columns"]]
+        expressions = [f"CAST({_quote_ident(column)} AS VARCHAR)" for column in columns]
+        delimiter = _sql_literal(params["delimiter"])
+        joined = f"concat_ws({delimiter}, {', '.join(expressions)})"
+        if params["nullHandling"] == "skipNulls":
+            expression = f"coalesce({joined}, '')"
+        elif params["nullHandling"] == "propagateNull":
+            missing = " OR ".join(f"{expression} IS NULL" for expression in expressions)
+            expression = f"CASE WHEN {missing} THEN NULL ELSE {joined} END"
+        else:
+            filled = ", ".join(f"coalesce({expression}, '')" for expression in expressions)
+            expression = f"concat_ws({delimiter}, {filled})"
+        target = str(params["newColumn"])
+        projection = f"*, {expression} AS {_quote_ident(target)}"
+        return [
+            f"output_name = {target!r}",
+            "if output_name.casefold() in {name.casefold() for name in df.columns}:",
+            "    raise ValueError('Combine columns output collides with an existing column.')",
+            f"df = df.set_alias('ow').project({projection!r})",
+        ]
+
     if kind == "filterRows":
         return _compile_filter_rows(params["filterModel"])
 
@@ -1855,6 +1889,76 @@ def _add_checked_integer_formula_helper(script: GeneratedScript) -> None:
                 "    return f'({query} SELECT CASE WHEN {bypass} THEN actual WHEN ({valid}) THEN actual ELSE "
                 "{refusal} END FROM {rel})'"
             ),
+        ],
+    )
+
+
+def _add_slice_rows_helper(script: GeneratedScript) -> None:
+    script.add_import("import math")
+    script.add_helper(
+        "slice_rows",
+        [
+            "def slice_rows(frame, mode, count=None, percentage=None, seed=None, stratify_column=None):",
+            '    """Keep the first or last rows, or a deterministic seeded random sample."""',
+            "    if mode == 'first':",
+            "        return frame.limit(int(count))",
+            "    used = {name.casefold() for name in frame.columns}",
+            "    def unique(base):",
+            '        """Return a case-insensitively unique temporary column name."""',
+            "        candidate = base",
+            "        while candidate.casefold() in used:",
+            "            candidate += '_'",
+            "        used.add(candidate.casefold())",
+            "        return candidate",
+            "    size = int(frame.aggregate('count(*)').fetchall()[0][0])",
+            "    if mode == 'last':",
+            "        offset = max(0, size - int(count))",
+            "        return frame.limit(size - offset, offset)",
+            "    if count is not None:",
+            "        target = min(int(count), size)",
+            "    else:",
+            "        target = min(size, math.ceil(size * percentage / 100))",
+            "    if target <= 0:",
+            "        return frame.filter('FALSE')",
+            "    if target >= size:",
+            "        return frame",
+            "    pos = unique('__ow_slice_pos')",
+            "    qpos = '\"' + pos.replace('\"', '\"\"') + '\"'",
+            "    seed = int(seed)",
+            "    indexed = frame.project(f'*, row_number() OVER () AS {qpos}')",
+            "    x_sql = f'((((CAST({qpos} AS BIGINT) + {seed}) % 94906249) * 48271) % 94906249)'",
+            "    key_sql = f'(({x_sql} * {x_sql}) % 94906249)'",
+            "    if stratify_column is None:",
+            "        key = unique('__ow_slice_key')",
+            "        qkey = '\"' + key.replace('\"', '\"\"') + '\"'",
+            "        keyed = indexed.project(f'*, {key_sql} AS {qkey}')",
+            "        return (keyed.order(f'{qkey}, {qpos}').limit(target).order(qpos)"
+            ".project(f'* EXCLUDE ({qkey}, {qpos})'))",
+            "    qstrat = '\"' + stratify_column.replace('\"', '\"\"') + '\"'",
+            "    groups_sql = f'{qstrat} AS group_value, count(*) AS group_size, min({qpos}) AS first_pos'",
+            "    groups = indexed.aggregate(groups_sql, qstrat).fetchall()",
+            "    sizes = [int(row[1]) for row in groups]",
+            "    firsts = [int(row[2]) for row in groups]",
+            "    quotas = [0] * len(sizes)",
+            "    remainders = [0] * len(sizes)",
+            "    assigned = 0",
+            "    for group, group_size in enumerate(sizes):",
+            "        share = target * group_size",
+            "        quotas[group] = share // size",
+            "        remainders[group] = share % size",
+            "        assigned += quotas[group]",
+            "    order = sorted(range(len(sizes)), key=lambda group: (-remainders[group], firsts[group]))",
+            "    for group in order[: target - assigned]:",
+            "        quotas[group] += 1",
+            "    clauses = ' '.join("
+            "f'WHEN {qstrat} IS NOT DISTINCT FROM {sql_literal(row[0])} THEN {int(quota)}' "
+            "for row, quota in zip(groups, quotas))",
+            "    rank = unique('__ow_slice_rank')",
+            "    qrank = '\"' + rank.replace('\"', '\"\"') + '\"'",
+            "    ranked = indexed.project("
+            "f'*, row_number() OVER (PARTITION BY {qstrat} ORDER BY {key_sql}, {qpos}) AS {qrank}')",
+            "    return (ranked.filter(f'{qrank} <= CASE {clauses} ELSE 0 END').order(qpos)"
+            ".project(f'* EXCLUDE ({qpos}, {qrank})'))",
         ],
     )
 

@@ -160,6 +160,18 @@ const validSteps = {
     ],
     program: { kind: "case", style: "upper", input: { kind: "column", column: text } }
   }),
+  sliceRows: step("sliceRows", {
+    mode: "random",
+    percentage: 50,
+    seed: 7,
+    stratifyColumn: date
+  }),
+  combineColumns: step("combineColumns", {
+    columns: [text, otherText],
+    delimiter: " | ",
+    nullHandling: "skipNulls",
+    newColumn: "combined"
+  }),
   customCode: step("customCode", { code: "result = df" })
 } satisfies StepByKind;
 
@@ -286,6 +298,29 @@ describe("savedStepEditError", () => {
       expect(savedStepEditError({ ...saved, params: { ...saved.params, predicate } }, schema)).toContain(
         "cannot preserve"
       );
+    }
+  });
+
+  it("requires saved slice stratification and combine inputs to keep compatible recorded types", () => {
+    const slice = validSteps.sliceRows;
+    expect(savedStepEditError(slice, schema)).toBeUndefined();
+    const nonOrderable = schema.map((column) =>
+      column.id === date.id ? { ...column, type: "list" as const, rawType: "List(Date)" } : column
+    );
+    expect(savedStepEditError(slice, nonOrderable)).toContain("orderable scalar column");
+    const unknownOrderable = schema.map((column) =>
+      column.id === date.id ? { ...column, type: "unknown" as const, rawType: "Null" } : column
+    );
+    expect(savedStepEditError(slice, unknownOrderable)).toContain("orderable scalar column");
+    expect(savedStepEditError(step("sliceRows", { mode: "last", count: 2 }), schema)).toBeUndefined();
+
+    const combine = validSteps.combineColumns;
+    expect(savedStepEditError(combine, schema)).toBeUndefined();
+    for (const target of [text.id, otherText.id]) {
+      const nonText = schema.map((column) =>
+        column.id === target ? { ...column, type: "integer" as const, rawType: "Int64" } : column
+      );
+      expect(savedStepEditError(combine, nonText)).toContain("combining columns requires text columns");
     }
   });
 

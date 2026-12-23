@@ -489,6 +489,95 @@ def _pandas_object_values_key(series: Any) -> tuple[Any, tuple[int, ...]]:
     return owner, (id(owner), values.__array_interface__["data"][0], len(values), values.strides[0])
 
 
+def _pandas_slice_positions(
+    size: int,
+    mode: str,
+    count: Any = None,
+    percentage: Any = None,
+    seed: Any = None,
+    strata: Any = None,
+) -> Any:
+    import math
+
+    import numpy as np
+
+    if mode == "first":
+        return np.arange(min(int(count), size), dtype=np.intp)
+    if mode == "last":
+        return np.arange(max(0, size - int(count)), size, dtype=np.intp)
+    target = min(size, int(count)) if count is not None else min(size, math.ceil(size * percentage / 100))
+    if size == 0 or target <= 0:
+        return np.empty(0, dtype=np.intp)
+    if target >= size:
+        return np.arange(size, dtype=np.intp)
+    positions = np.arange(size, dtype=np.int64)
+    x = (((positions + 1 + int(seed)) % 94906249) * 48271) % 94906249
+    keys = (x * x) % 94906249
+    if strata is None:
+        order = np.lexsort((positions, keys))
+        return np.sort(order[:target]).astype(np.intp)
+    import pandas as pd
+
+    codes, uniques = pd.factorize(strata, sort=False)
+    codes = np.asarray(codes, dtype=np.int64)
+    group_count = len(uniques)
+    if np.any(codes < 0):
+        codes = np.where(codes < 0, group_count, codes)
+        group_count += 1
+    sizes = np.bincount(codes, minlength=group_count).astype(np.int64)
+    first = np.full(group_count, size, dtype=np.int64)
+    np.minimum.at(first, codes, positions)
+    quotas = [0] * group_count
+    remainders = [0] * group_count
+    assigned = 0
+    for group in range(group_count):
+        share = target * int(sizes[group])
+        quotas[group] = share // size
+        remainders[group] = share % size
+        assigned += quotas[group]
+    order = sorted(range(group_count), key=lambda group: (-remainders[group], int(first[group])))
+    for group in order[: target - assigned]:
+        quotas[group] += 1
+    quota_array = np.asarray(quotas, dtype=np.int64)
+    ordered = np.lexsort((positions, keys, codes))
+    sorted_groups = codes[ordered]
+    offsets = np.zeros(group_count, dtype=np.int64)
+    if group_count > 1:
+        offsets[1:] = np.cumsum(sizes[:-1])
+    rank = np.arange(size, dtype=np.int64) - offsets[sorted_groups]
+    selected = ordered[rank < quota_array[sorted_groups]]
+    return np.sort(selected).astype(np.intp)
+
+
+def _pandas_combine_text(parts, delimiter, null_handling):
+    import pandas as pd
+
+    normalized = [part.astype("string") for part in parts]
+    index = normalized[0].index
+    if null_handling == "emptyString":
+        result = normalized[0].fillna("")
+        for part in normalized[1:]:
+            result = result + delimiter + part.fillna("")
+        return result.astype("string")
+    if null_handling == "propagateNull":
+        missing = normalized[0].isna()
+        result = normalized[0].fillna("")
+        for part in normalized[1:]:
+            missing = missing | part.isna()
+            result = result + delimiter + part.fillna("")
+        return result.mask(missing, pd.NA).astype("string")
+    result = pd.Series("", index=index, dtype="string")
+    has_value = pd.Series(False, index=index, dtype=bool)
+    for part in normalized:
+        present = part.notna()
+        values = part.fillna("")
+        combined = result + delimiter + values
+        result = result.where(~present, values)
+        result = result.where(~(present & has_value), combined)
+        has_value = has_value | present
+    return result.astype("string")
+
+
 def _pandas_take_rows(frame: Any, positions: Any) -> Any:
     import pandas as pd
 
@@ -2204,6 +2293,29 @@ class PandasEngine(DataFrameEngine):
         params = step["params"]
         if kind == "sortRows":
             return self._apply_bound_sort_rules(df, params["rules"], kind)
+        if kind == "sliceRows":
+            strata = None
+            if "stratifyColumn" in params:
+                strata_position = self._bound_frame_position(df, params["stratifyColumn"], kind)
+                strata = df.iloc[:, strata_position]
+            positions = _pandas_slice_positions(
+                len(df),
+                params["mode"],
+                params.get("count"),
+                params.get("percentage"),
+                params.get("seed"),
+                strata,
+            )
+            return _pandas_take_rows(df, positions)
+        if kind == "combineColumns":
+            if params["newColumn"] in {str(name) for name in df.columns}:
+                raise EngineError("Combine columns output collides with an existing column.")
+            parts = [
+                _pandas_string_values(df.iloc[:, self._bound_frame_position(df, reference, kind)])
+                for reference in params["columns"]
+            ]
+            df[params["newColumn"]] = _pandas_combine_text(parts, params["delimiter"], params["nullHandling"])
+            return df
         if kind == "filterRows":
             return self._apply_bound_filter_model(df, params["filterModel"])
         if kind == "conditionalColumn":

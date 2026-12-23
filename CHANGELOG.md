@@ -6,6 +6,7 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ### Added
 
+- **Slice rows** keeps the first or last rows, or takes a deterministic seeded random sample by row count or percentage, optionally proportional across a stratify column. **Combine columns** joins 2 to 16 text columns into a new text column with a configurable delimiter and explicit missing-value handling (skip missing values, propagate missing, or treat missing values as empty text). Both work in Pandas, Polars, DuckDB, and every R library with live-vs-generated parity and accessible forms.
 - Cleaned-data export adds Excel (`.xlsx`), JSON Lines (`.jsonl`), and Arrow IPC (`.feather` and `.ipc`) formats alongside CSV and Parquet in Pandas, Polars, DuckDB, and local R sessions. Save dialogs filter by the selected format, Parquet export offers `snappy`, `zstd`, or `gzip` compression, and missing Python or R export packages report install guidance.
 - **Open Wrangler: Open Table from Clipboard** parses clipboard CSV or TSV into a private CSV file under workspace storage, opens it immediately in Open Wrangler, and removes the temporary file when the editor closes. Malformed input, ragged rows, unbalanced quotes, and oversized clipboards are rejected without touching user files.
 - Grid **Copy as** menu formats the selected cells as a **Markdown Table**, **JSON**, **CSV**, **R `tribble()`**, or **Python dict**. Formatted copies are bounded to 500 rows, 50 columns, 10,000 cells, and 4 MiB, and show a visible truncation notice naming the copied and selected counts.

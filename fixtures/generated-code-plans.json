@@ -886,6 +886,41 @@
           }
         }
       ]
+    },
+    "sliceRows": {
+      "steps": [
+        {
+          "kind": "sliceRows",
+          "params": {
+            "mode": "random",
+            "percentage": 62.5,
+            "seed": 7,
+            "stratifyColumn": {
+              "$column": "region"
+            }
+          }
+        }
+      ]
+    },
+    "combineColumns": {
+      "steps": [
+        {
+          "kind": "combineColumns",
+          "params": {
+            "columns": [
+              {
+                "$column": "customer"
+              },
+              {
+                "$column": "region"
+              }
+            ],
+            "delimiter": " | ",
+            "nullHandling": "skipNulls",
+            "newColumn": "customer_region"
+          }
+        }
+      ]
     }
   },
   "multiStep": [

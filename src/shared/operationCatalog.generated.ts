@@ -398,6 +398,24 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     icon: "code",
     required: Object.freeze(["code"]),
     optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "sliceRows",
+    title: "Slice rows",
+    description: "Keep the first or last rows, or a deterministic seeded random sample with optional stratification.",
+    group: "Rows / order",
+    icon: "list-ordered",
+    required: Object.freeze(["mode"]),
+    optional: Object.freeze(["count", "percentage", "seed", "stratifyColumn"])
+  }),
+  Object.freeze({
+    kind: "combineColumns",
+    title: "Combine columns",
+    description: "Join 2 to 16 text columns into a new text column with explicit missing-value handling.",
+    group: "Categorical / text",
+    icon: "list-selection",
+    required: Object.freeze(["columns", "delimiter", "nullHandling", "newColumn"]),
+    optional: Object.freeze([])
   })
 ]);
 

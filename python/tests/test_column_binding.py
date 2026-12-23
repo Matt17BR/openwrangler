@@ -1238,3 +1238,82 @@ def test_fill_missing_binding_rejects_incompatible_grouped_statistic_targets(tar
             schema,
             lineage,
         )
+
+
+@pytest.mark.parametrize(
+    "semantic_type", ["string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"]
+)
+def test_slice_rows_binds_an_orderable_scalar_stratify_column(semantic_type: str) -> None:
+    reference = ref("c:region", "region")
+    schema = [{"name": "value", "type": "integer"}, {"name": "region", "type": semantic_type}]
+    lineage = [ref("c:value", "value"), reference]
+    bound = bind_step(step("sliceRows", mode="random", count=2, seed=7, stratifyColumn=reference), schema, lineage)
+    assert bound["params"]["stratifyColumn"] == {"id": "c:region", "name": "region", "position": 1}
+    assert (
+        step("sliceRows", mode="random", count=2, seed=7, stratifyColumn=reference)["params"]["stratifyColumn"]
+        == reference
+    )
+
+
+@pytest.mark.parametrize("semantic_type", ["binary", "list", "struct", "unknown"])
+def test_slice_rows_rejects_non_orderable_stratify_columns(semantic_type: str) -> None:
+    reference = ref("c:region", "region")
+    schema = [{"name": "region", "type": semantic_type}]
+    with pytest.raises(ColumnBindingError, match="orderable scalar column"):
+        bind_step(step("sliceRows", mode="random", count=2, seed=7, stratifyColumn=reference), schema, [reference])
+
+
+def test_combine_columns_binds_text_inputs_and_rejects_collisions_or_non_text() -> None:
+    first = ref("c:first", "first")
+    second = ref("c:second", "second")
+    number = ref("c:number", "number")
+    schema = [
+        {"name": "first", "type": "string"},
+        {"name": "second", "type": "string"},
+        {"name": "number", "type": "integer"},
+    ]
+    lineage = [first, second, number]
+    public = step(
+        "combineColumns",
+        columns=[first, second],
+        delimiter=" | ",
+        nullHandling="skipNulls",
+        newColumn="joined",
+    )
+    bound = bind_step(public, schema, lineage)
+    assert bound["params"]["columns"] == [
+        {"id": "c:first", "name": "first", "position": 0},
+        {"id": "c:second", "name": "second", "position": 1},
+    ]
+    assert public["params"]["columns"] == [first, second]
+
+    for overrides, message in (
+        ({"columns": [first, number]}, "only text columns"),
+        ({"newColumn": "number"}, "collides with an existing column"),
+        ({"newColumn": "first"}, "collides with an existing column"),
+        ({"newColumn": "__OPEN_WRANGLER_INTERNAL_ROW_ID_bad"}, "reserved private row-identity prefix"),
+    ):
+        with pytest.raises(ColumnBindingError, match=message):
+            bind_step({**public, "params": {**public["params"], **overrides}}, schema, lineage)
+
+
+@pytest.mark.parametrize("raw_type", ["binary", "large_binary"])
+def test_combine_columns_rejects_binary_backed_text_types(raw_type: str) -> None:
+    first = ref("c:first", "first")
+    second = ref("c:second", "second")
+    schema = [
+        {"name": "first", "type": "string", "rawType": raw_type},
+        {"name": "second", "type": "string", "rawType": "String"},
+    ]
+    with pytest.raises(ColumnBindingError, match="only text columns"):
+        bind_step(
+            step(
+                "combineColumns",
+                columns=[first, second],
+                delimiter=",",
+                nullHandling="skipNulls",
+                newColumn="joined",
+            ),
+            schema,
+            [first, second],
+        )

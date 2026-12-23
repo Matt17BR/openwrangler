@@ -552,6 +552,7 @@ def step_output_collision_checks(
         "byExample",
         "extractRegexGroup",
         "markDuplicates",
+        "combineColumns",
     }:
         yield params.get("newColumn"), f"{kind}.newColumn", None
     elif kind == "splitTextColumns":
@@ -637,6 +638,8 @@ def bind_step(
         "pivotWider",
         "replaceMatches",
         "lookupColumns",
+        "sliceRows",
+        "combineColumns",
     }:
         return bound
 
@@ -664,6 +667,40 @@ def _bind_step_body(
             raise ColumnBindingError("sortRows.rules must be an array.")
         references = context.bind_many(_member_references(rules, "sortRows.rules"), "sortRows.rules")
         params["rules"] = [{**rule, "column": reference} for rule, reference in zip(rules, references, strict=True)]
+        return bound
+
+    if kind == "sliceRows":
+        if "stratifyColumn" in params:
+            reference = context.bind(params.get("stratifyColumn"), "sliceRows.stratifyColumn")
+            column = context._column_for(reference, "sliceRows.stratifyColumn")
+            if column.semantic_type not in {
+                "string",
+                "integer",
+                "float",
+                "decimal",
+                "boolean",
+                "datetime",
+                "date",
+                "duration",
+            }:
+                raise ColumnBindingError(
+                    f"Slice rows can stratify only by an orderable scalar column, not {column.semantic_type!r}."
+                )
+            params["stratifyColumn"] = reference
+        return bound
+
+    if kind == "combineColumns":
+        params["columns"] = context.bind_many(params.get("columns"), "combineColumns.columns")
+        for index, reference in enumerate(params["columns"]):
+            column = context._column_for(reference, f"combineColumns.columns[{index}]")
+            if column.semantic_type != "string":
+                raise ColumnBindingError(
+                    f"Combine columns can join only text columns; {column.name!r} is {column.semantic_type!r}."
+                )
+            if column.raw_type in {"binary", "large_binary"}:
+                raise ColumnBindingError(f"Combine columns can join only text columns; {column.name!r} is binary.")
+        for output_name, label, replacing in step_output_collision_checks(bound):
+            context.reject_output_collision(output_name, label, replacing=replacing)
         return bound
 
     if kind == "filterRows":

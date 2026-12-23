@@ -2744,6 +2744,12 @@ def test_duckdb_notebook_session_operations_match_generated_code(
                 columns=[{"lookupColumn": "label", "newColumn": "group_label"}],
             )
         ],
+        [
+            step("sliceRows", mode="last", count=2),
+            step(
+                "combineColumns", columns=[text, group], delimiter="-", nullHandling="skipNulls", newColumn="text_group"
+            ),
+        ],
     ]
     covered = {operation["kind"] for plan in plans for operation in plan}
     assert covered == {item["kind"] for item in operation_catalog()} - {"customCode", "explodeList"}

@@ -130,6 +130,82 @@ def _cols_expr(script: GeneratedScript, names: Sequence[str], frame: str = "df")
     return repr(list(names))
 
 
+def _add_polars_slice_helper(script: GeneratedScript) -> None:
+    script.add_import("import math")
+    script.add_import("import polars as pl")
+    script.add_helper(
+        "slice_rows",
+        [
+            "def slice_rows(frame, mode, count=None, percentage=None, seed=None, stratify_column=None):",
+            '    """Keep first or last rows, or a deterministic seeded random sample."""',
+            "    if mode == 'first':",
+            "        return frame.head(int(count))",
+            "    if mode == 'last':",
+            "        return frame.tail(int(count))",
+            "    schema = frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema",
+            "    size = int(frame.select(pl.len()).collect(engine='streaming').item()) "
+            "if isinstance(frame, pl.LazyFrame) else frame.height",
+            "    if count is not None:",
+            "        target = min(int(count), size)",
+            "    else:",
+            "        target = min(size, math.ceil(size * percentage / 100))",
+            "    if target <= 0:",
+            "        return frame.head(0)",
+            "    if target >= size:",
+            "        return frame",
+            "    used = {name.casefold() for name in schema.names()}",
+            "    def unique(base):",
+            '        """Return a case-insensitively unique temporary column name."""',
+            "        candidate = base",
+            "        while candidate.casefold() in used:",
+            "            candidate += '_'",
+            "        used.add(candidate.casefold())",
+            "        return candidate",
+            "    position = unique('__ow_slice_pos')",
+            "    key = unique('__ow_slice_key')",
+            "    indexed = frame.with_columns(pl.int_range(pl.len()).alias(position))",
+            "    x_expression = (((pl.col(position) + 1 + int(seed)) % 94906249) * 48271) % 94906249",
+            "    key_expression = (x_expression * x_expression) % 94906249",
+            "    if stratify_column is None:",
+            "        return indexed.with_columns(key_expression.alias(key)).sort([key, position])"
+            ".head(target).sort(position).drop([key, position])",
+            "    quota_name = unique('__ow_slice_quota')",
+            "    size_name = unique('__ow_slice_size')",
+            "    first_name = unique('__ow_slice_first')",
+            "    counts = indexed.group_by(stratify_column, maintain_order=True).agg(",
+            "        pl.len().alias(size_name), pl.col(position).min().alias(first_name)",
+            "    )",
+            "    counts = counts.collect(engine='streaming') if isinstance(counts, pl.LazyFrame) else counts",
+            "    sizes = [int(value) for value in counts[size_name].to_list()]",
+            "    firsts = [int(value) for value in counts[first_name].to_list()]",
+            "    quotas = [0] * len(sizes)",
+            "    remainders = [0] * len(sizes)",
+            "    assigned = 0",
+            "    for group, group_size in enumerate(sizes):",
+            "        share = target * group_size",
+            "        quotas[group] = share // size",
+            "        remainders[group] = share % size",
+            "        assigned += quotas[group]",
+            "    order = sorted(range(len(sizes)), key=lambda group: (-remainders[group], firsts[group]))",
+            "    for group in order[: target - assigned]:",
+            "        quotas[group] += 1",
+            "    quota_frame = pl.DataFrame({stratify_column: counts[stratify_column], "
+            "quota_name: pl.Series(quotas, dtype=pl.Int64)})",
+            "    if isinstance(indexed, pl.LazyFrame):",
+            "        quota_frame = quota_frame.lazy()",
+            "    joined = indexed.join(quota_frame, on=stratify_column, how='left', nulls_equal=True)",
+            "    rank_name = unique('__ow_slice_rank')",
+            "    sort_name = unique('__ow_slice_sort')",
+            "    joined = joined.with_columns(key_expression.alias(key))",
+            "    joined = joined.with_columns((pl.col(key) * (size + 1) + pl.col(position)).alias(sort_name))",
+            "    joined = joined.with_columns("
+            "pl.col(sort_name).rank(method='ordinal').over(stratify_column).alias(rank_name))",
+            "    return joined.filter(pl.col(rank_name) <= pl.col(quota_name)).sort(position)"
+            ".drop([key, sort_name, rank_name, quota_name, position])",
+        ],
+    )
+
+
 def _compile_polars_step(
     script: GeneratedScript,
     step: Mapping[str, Any],
@@ -149,6 +225,35 @@ def _compile_polars_step(
             f"    descending={[rule.get('direction', 'asc') == 'desc' for rule in rules]!r},",
             f"    nulls_last={[rule.get('nulls', 'last') == 'last' for rule in rules]!r},",
             "    maintain_order=True)",
+        ]
+
+    if kind == "sliceRows":
+        _add_polars_slice_helper(script)
+        stratify = bound_column_name(params["stratifyColumn"], kind) if "stratifyColumn" in params else None
+        return [
+            f"df = slice_rows(df, {params['mode']!r}, {params.get('count')!r}, "
+            f"{params.get('percentage')!r}, {params.get('seed')!r}, {stratify!r})"
+        ]
+
+    if kind == "combineColumns":
+        script.add_import("import polars as pl")
+        target = str(params["newColumn"])
+        delimiter = params["delimiter"]
+        exprs = [
+            f"{_col_expr(script, bound_column_name(reference, kind))}.cast(pl.String)"
+            for reference in params["columns"]
+        ]
+        if params["nullHandling"] == "skipNulls":
+            combined = f"pl.concat_str([{', '.join(exprs)}], separator={delimiter!r}, ignore_nulls=True).fill_null('')"
+        elif params["nullHandling"] == "propagateNull":
+            combined = f"pl.concat_str([{', '.join(exprs)}], separator={delimiter!r}, ignore_nulls=False)"
+        else:
+            filled = [f"{expr}.fill_null('')" for expr in exprs]
+            combined = f"pl.concat_str([{', '.join(filled)}], separator={delimiter!r}, ignore_nulls=False)"
+        return [
+            f"if {target!r} in df.collect_schema():",
+            "    raise ValueError('Combine columns output collides with an existing column.')",
+            f"df = df.with_columns({combined}.alias({target!r}))",
         ]
 
     if kind == "selectColumns":

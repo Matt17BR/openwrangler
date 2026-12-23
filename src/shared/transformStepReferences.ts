@@ -309,6 +309,27 @@ export function savedReferencePolicy(step: TransformStep): SavedReferencePolicy 
           ]
         : "This saved by-example step uses an unsupported program kind.";
     }
+    case "sliceRows":
+      return step.params.stratifyColumn
+        ? [
+            {
+              label: "stratify column",
+              references: [{ label: "stratify column", reference: step.params.stratifyColumn }],
+              rejectRepeatedIds: false
+            }
+          ]
+        : [];
+    case "combineColumns":
+      return [
+        {
+          label: "column list",
+          references: step.params.columns.map((reference, index) => ({
+            label: `column ${index + 1}`,
+            reference
+          })),
+          rejectRepeatedIds: true
+        }
+      ];
     case "customCode":
       return [];
     default:

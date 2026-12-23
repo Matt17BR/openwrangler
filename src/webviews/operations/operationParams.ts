@@ -19,6 +19,7 @@ import { hasAtMostViewValueTextCodePoints } from "../../shared/viewValueLimits";
 import { buildFillMissingParams } from "./fillMissingModel";
 import { portableRegexContract, validatePortableRegexOutputName } from "../../shared/portableRegex";
 import { portablePivotLongerNameKey, validatePivotLongerOutputName } from "../../shared/pivotLonger";
+import { orderedColumnTypes, textColumnTypes } from "./operationFieldCompatibility";
 import { LOOKUP_FILE_FORMATS, MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "../../shared/lookupColumns";
 import {
   MAX_PIVOT_WIDER_COLUMNS,
@@ -466,6 +467,76 @@ export function buildParams(
         }
       }
       return { sourceColumns, newColumn: value("newColumn"), examples };
+    }
+    case "sliceRows": {
+      const mode = value("mode");
+      if (mode !== "first" && mode !== "last" && mode !== "random") {
+        throw new TypeError("Slice rows requires a first, last, or random mode.");
+      }
+      const parseCount = () => {
+        const raw = value("count");
+        const count = Number(raw);
+        if (raw === "" || !Number.isSafeInteger(count) || count < 0) {
+          throw new TypeError("Slice rows requires a non-negative whole-row count.");
+        }
+        return count;
+      };
+      if (mode !== "random") {
+        return { mode, count: parseCount() };
+      }
+      const sampleBy = value("sampleBy") || (form.has("percentage") ? "percentage" : "count");
+      if (sampleBy !== "count" && sampleBy !== "percentage") {
+        throw new TypeError("Choose whether to sample by row count or percentage.");
+      }
+      const rawSeed = value("seed");
+      const seed = Number(rawSeed);
+      if (rawSeed === "" || !Number.isInteger(seed) || seed < 0 || seed > 2147483647) {
+        throw new TypeError("Slice rows requires a seed from 0 to 2147483647.");
+      }
+      const params: Record<string, unknown> = { mode, seed };
+      if (sampleBy === "percentage") {
+        const percentage = Number(value("percentage"));
+        if (!Number.isFinite(percentage) || percentage <= 0 || percentage > 100) {
+          throw new TypeError("Slice rows percentage must be greater than 0 and at most 100.");
+        }
+        params.percentage = percentage;
+      } else {
+        params.count = parseCount();
+      }
+      const stratifyId = value("stratifyColumn");
+      if (stratifyId !== "") {
+        const stratifyColumn = referenceForId(stratifyId, availableColumns);
+        const column = availableColumns.find((candidate) => candidate.id === stratifyColumn.id);
+        if (!column || !orderedColumnTypes.has(column.type)) {
+          throw new TypeError("Choose an orderable scalar column to stratify the sample.");
+        }
+        params.stratifyColumn = stratifyColumn;
+      }
+      return params;
+    }
+    case "combineColumns": {
+      const columns = columnReferences("columns");
+      if (columns.length < 2 || columns.length > 16) {
+        throw new TypeError("Combine columns requires 2 to 16 text columns.");
+      }
+      if (new Set(columns.map((column) => column.id)).size !== columns.length) {
+        throw new TypeError("Combine columns requires distinct input columns.");
+      }
+      for (const reference of columns) {
+        const column = availableColumns.find((candidate) => candidate.id === reference.id);
+        if (!column || !textColumnTypes.has(column.type)) {
+          throw new TypeError("Combine columns can join only text columns.");
+        }
+      }
+      const delimiter = value("delimiter");
+      if (delimiter.length === 0) throw new TypeError("Combine columns requires a delimiter.");
+      const nullHandling = value("nullHandling");
+      if (nullHandling !== "skipNulls" && nullHandling !== "propagateNull" && nullHandling !== "emptyString") {
+        throw new TypeError("Choose how combine columns handles missing values.");
+      }
+      const newColumn = value("newColumn");
+      if (newColumn.length === 0) throw new TypeError("Combine columns requires a new column name.");
+      return { columns, delimiter, nullHandling, newColumn };
     }
     case "customCode":
       return { code: value("code") };

@@ -70,6 +70,10 @@ _MAX_FILL_FALLBACK_COLUMNS = 64
 _MAX_DIRECTIONAL_FILL_GAP = 1_000_000
 _MAX_LINEAR_INTERPOLATION_GAP = 1_000_000
 _PORTABLE_FILL_INTEGER_LIMIT = 10**38 - 1
+_SLICE_ROW_MODES = {"first", "last", "random"}
+_SLICE_ROW_MAX_COUNT = 9_007_199_254_740_991
+_SLICE_ROW_MAX_SEED = 2_147_483_647
+_COMBINE_NULL_HANDLINGS = {"skipNulls", "propagateNull", "emptyString"}
 _COLUMN_REFERENCE_FIELDS: dict[str, tuple[str, ...]] = {
     "renameColumn": ("column",),
     "cloneColumn": ("column",),
@@ -96,6 +100,7 @@ _COLUMN_REFERENCE_FIELDS: dict[str, tuple[str, ...]] = {
     "ceilNumber": ("column",),
     "formatDatetime": ("column",),
     "pivotWider": ("namesFrom", "valuesFrom"),
+    "sliceRows": ("stratifyColumn",),
 }
 _COLUMN_REFERENCE_LIST_FIELDS: dict[str, tuple[str, ...]] = {
     "selectColumns": ("columns",),
@@ -106,6 +111,7 @@ _COLUMN_REFERENCE_LIST_FIELDS: dict[str, tuple[str, ...]] = {
     "byExample": ("sourceColumns",),
     "pivotLonger": ("columns",),
     "replaceMatches": ("columns",),
+    "combineColumns": ("columns",),
 }
 
 
@@ -416,6 +422,58 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
             validate_custom_code_scope(code)
         except CustomCodeScopeError as error:
             raise OperationError(str(error)) from error
+    elif kind == "sliceRows":
+        _validate_slice_rows_params(params)
+    elif kind == "combineColumns":
+        columns = params.get("columns")
+        if not isinstance(columns, list) or not 2 <= len(columns) <= 16:
+            raise OperationError("combineColumns.columns must contain between 2 and 16 column references.")
+        if not isinstance(params.get("delimiter"), str) or not params["delimiter"]:
+            raise OperationError("combineColumns.delimiter must be a non-empty string.")
+        if not _is_string_choice(params.get("nullHandling"), _COMBINE_NULL_HANDLINGS):
+            raise OperationError("combineColumns.nullHandling must be skipNulls, propagateNull, or emptyString.")
+
+
+def _validate_slice_rows_params(params: Mapping[str, Any]) -> None:
+    mode = params.get("mode")
+    if not _is_string_choice(mode, _SLICE_ROW_MODES):
+        raise OperationError("sliceRows.mode must be first, last, or random.")
+    if mode in {"first", "last"}:
+        if "count" not in params:
+            raise OperationError(f"sliceRows.mode {mode} requires count.")
+        _validate_slice_count(params["count"])
+        for key in ("percentage", "seed", "stratifyColumn"):
+            if key in params:
+                raise OperationError(f"sliceRows.mode {mode} does not accept {key}.")
+        return
+    if "seed" not in params:
+        raise OperationError("sliceRows.mode random requires seed.")
+    _validate_slice_seed(params["seed"])
+    has_count = "count" in params
+    has_percentage = "percentage" in params
+    if has_count == has_percentage:
+        raise OperationError("sliceRows.mode random requires exactly one of count or percentage.")
+    if has_count:
+        _validate_slice_count(params["count"])
+    else:
+        percentage = params["percentage"]
+        if (
+            isinstance(percentage, bool)
+            or not isinstance(percentage, (int, float))
+            or not isfinite(percentage)
+            or not 0 < percentage <= 100
+        ):
+            raise OperationError("sliceRows.percentage must be a finite number greater than 0 and at most 100.")
+
+
+def _validate_slice_count(value: Any) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= _SLICE_ROW_MAX_COUNT:
+        raise OperationError("sliceRows.count must be a non-negative safe integer.")
+
+
+def _validate_slice_seed(value: Any) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= _SLICE_ROW_MAX_SEED:
+        raise OperationError("sliceRows.seed must be an integer from 0 to 2147483647.")
 
 
 def _normalize_fill_missing_replacement(value: Any) -> dict[str, Any]:
@@ -794,8 +852,18 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
         )
     elif kind in {"dropMissingRows", "dropDuplicates"}:
         references.extend(("columns.name", item.get("name")) for item in params.get("columns", []))
-    elif kind in {"selectColumns", "dropColumns", "oneHotEncode", "markDuplicates", "pivotLonger", "replaceMatches"}:
+    elif kind in {
+        "selectColumns",
+        "dropColumns",
+        "oneHotEncode",
+        "markDuplicates",
+        "pivotLonger",
+        "replaceMatches",
+        "combineColumns",
+    }:
         references.extend(("columns.name", item.get("name")) for item in params["columns"])
+    elif kind == "sliceRows" and "stratifyColumn" in params:
+        references.append(("stratifyColumn.name", params["stratifyColumn"].get("name")))
     elif kind in {
         "renameColumn",
         "cloneColumn",

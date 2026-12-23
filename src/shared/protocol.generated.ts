@@ -102,7 +102,9 @@ export type TransformStep =
   | LookupColumnsTransformStep
   | GroupByTransformStep
   | ByExampleTransformStep
-  | CustomCodeTransformStep;
+  | CustomCodeTransformStep
+  | SliceRowsTransformStep
+  | CombineColumnsTransformStep;
 export type SortRowsTransformStep = TransformStepTemplate & {
   kind: "sortRows";
   params: SortRowsParams;
@@ -147,7 +149,9 @@ export type OperationKind =
   | "lookupColumns"
   | "groupBy"
   | "byExample"
-  | "customCode";
+  | "customCode"
+  | "sliceRows"
+  | "combineColumns";
 export type FilterRowsTransformStep = TransformStepTemplate & {
   kind: "filterRows";
   params: FilterRowsParams;
@@ -517,6 +521,16 @@ export type ByExampleProgram =
 export type CustomCodeTransformStep = TransformStepTemplate & {
   kind: "customCode";
   params: CustomCodeParams;
+  [k: string]: unknown;
+};
+export type SliceRowsTransformStep = TransformStepTemplate & {
+  kind: "sliceRows";
+  params: SliceRowsParams;
+  [k: string]: unknown;
+};
+export type CombineColumnsTransformStep = TransformStepTemplate & {
+  kind: "combineColumns";
+  params: CombineColumnsParams;
   [k: string]: unknown;
 };
 /**
@@ -1355,6 +1369,185 @@ export interface ByExampleItem {
 }
 export interface CustomCodeParams {
   code: string;
+}
+export interface SliceRowsParams {
+  /**
+   * Keep the first rows, keep the last rows, or take a deterministic seeded random sample.
+   */
+  mode: "first" | "last" | "random";
+  /**
+   * Number of rows to keep. Required for first and last; alternative to percentage for random.
+   */
+  count?: number;
+  /**
+   * Percentage of rows to sample for a random sample. Used instead of count.
+   */
+  percentage?: number;
+  /**
+   * Deterministic random seed. Required for random mode.
+   */
+  seed?: number;
+  stratifyColumn?: ColumnReference4;
+}
+/**
+ * Optional column used to allocate a random sample proportionally across its distinct values.
+ */
+export interface ColumnReference4 {
+  id: string;
+  name: string;
+}
+export interface CombineColumnsParams {
+  /**
+   * @minItems 2
+   * @maxItems 16
+   */
+  columns:
+    | [ColumnReference, ColumnReference]
+    | [ColumnReference, ColumnReference, ColumnReference]
+    | [ColumnReference, ColumnReference, ColumnReference, ColumnReference]
+    | [ColumnReference, ColumnReference, ColumnReference, ColumnReference, ColumnReference]
+    | [ColumnReference, ColumnReference, ColumnReference, ColumnReference, ColumnReference, ColumnReference]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ];
+  delimiter: string;
+  /**
+   * Skip missing values, return missing when any value is missing, or render each missing value as empty text.
+   */
+  nullHandling: "skipNulls" | "propagateNull" | "emptyString";
+  newColumn: string;
 }
 export interface InspectStepRequest {
   kind: "inspectStep";

@@ -13,6 +13,7 @@ import type {
   LowerTextTransformStep,
   MinMaxScaleTransformStep,
   RoundNumberTransformStep,
+  SliceRowsTransformStep,
   SplitTextTransformStep,
   StripTextTransformStep,
   UpperTextTransformStep
@@ -45,8 +46,14 @@ export function isRNumericRoundingInPlace(
 
 export function isRRowReductionStep(
   step: RPreviewTransformStep
-): step is FilterRowsTransformStep | DropMissingRowsTransformStep | DropDuplicatesTransformStep {
-  return step.kind === "filterRows" || step.kind === "dropMissingRows" || step.kind === "dropDuplicates";
+): step is
+  FilterRowsTransformStep | DropMissingRowsTransformStep | DropDuplicatesTransformStep | SliceRowsTransformStep {
+  return (
+    step.kind === "filterRows" ||
+    step.kind === "dropMissingRows" ||
+    step.kind === "dropDuplicates" ||
+    step.kind === "sliceRows"
+  );
 }
 
 function isRTextTransformStep(step: RTransformStep): step is RTextTransformStep {

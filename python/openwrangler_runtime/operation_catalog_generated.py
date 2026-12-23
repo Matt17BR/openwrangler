@@ -296,4 +296,18 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         required=("code",),
         optional=(),
     ),
+    OperationDefinition(
+        kind="sliceRows",
+        title="Slice rows",
+        group="Rows / order",
+        required=("mode",),
+        optional=("count", "percentage", "seed", "stratifyColumn"),
+    ),
+    OperationDefinition(
+        kind="combineColumns",
+        title="Combine columns",
+        group="Categorical / text",
+        required=("columns", "delimiter", "nullHandling", "newColumn"),
+        optional=(),
+    ),
 )

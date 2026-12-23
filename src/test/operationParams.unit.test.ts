@@ -11,6 +11,7 @@ const units = { id: "c:units", name: "units" } as const;
 const profit = { id: "c:profit", name: "profit" } as const;
 const address = { id: "c:address", name: "address" } as const;
 const items = { id: "c:items", name: " ^a.*$ 城市 " } as const;
+const country = { id: "c:country", name: "country" } as const;
 
 const schema = [
   column(city, 0, "string", "String"),
@@ -19,7 +20,8 @@ const schema = [
   column(units, 3, "integer", "Int64"),
   column(profit, 4, "float", "Float64"),
   column(address, 5, "struct", "Struct"),
-  column(items, 6, "list", "List(Int64)")
+  column(items, 6, "list", "List(Int64)"),
+  column(country, 7, "string", "String")
 ] satisfies ColumnSchema[];
 
 const emptyFilterModel: FilterModel = { filters: [], sort: [] };
@@ -442,6 +444,33 @@ const validCases: ParamsCases = {
         { inputs: ["Milan", 2], output: "Milan-2" },
         { inputs: ["Rome", 3], output: "Rome-3" }
       ]
+    }
+  },
+  sliceRows: {
+    kind: "sliceRows",
+    fields: [
+      ["mode", "random"],
+      ["sampleBy", "percentage"],
+      ["percentage", "62.5"],
+      ["seed", "7"],
+      ["stratifyColumn", "c:city"]
+    ],
+    expected: { mode: "random", percentage: 62.5, seed: 7, stratifyColumn: city }
+  },
+  combineColumns: {
+    kind: "combineColumns",
+    fields: [
+      ["columns", "c:city"],
+      ["columns", "c:country"],
+      ["delimiter", " | "],
+      ["nullHandling", "propagateNull"],
+      ["newColumn", "location"]
+    ],
+    expected: {
+      columns: [city, country],
+      delimiter: " | ",
+      nullHandling: "propagateNull",
+      newColumn: "location"
     }
   },
   customCode: {
@@ -945,6 +974,263 @@ describe("buildParams", () => {
         schema
       )
     ).toEqual({ sourceColumns: [city], newColumn: "example", examples });
+  });
+
+  it("builds slice row modes with strict count, percentage, seed and stratify arguments", () => {
+    const slice = (fields: FieldEntries) => buildParams("sliceRows", form(fields), emptyFilterModel, schema);
+    expect(
+      slice([
+        ["mode", "first"],
+        ["count", "5"]
+      ])
+    ).toEqual({ mode: "first", count: 5 });
+    expect(
+      slice([
+        ["mode", "last"],
+        ["count", "0"]
+      ])
+    ).toEqual({ mode: "last", count: 0 });
+    expect(
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "count"],
+        ["count", "3"],
+        ["seed", "7"]
+      ])
+    ).toEqual({
+      mode: "random",
+      count: 3,
+      seed: 7
+    });
+    expect(
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "percentage"],
+        ["percentage", "62.5"],
+        ["seed", "2147483647"],
+        ["stratifyColumn", "c:city"]
+      ])
+    ).toEqual({ mode: "random", percentage: 62.5, seed: 2147483647, stratifyColumn: city });
+    expect(
+      slice([
+        ["mode", "random"],
+        ["percentage", "50"],
+        ["seed", "0"],
+        ["stratifyColumn", ""]
+      ])
+    ).toEqual({
+      mode: "random",
+      percentage: 50,
+      seed: 0
+    });
+
+    expect(() => slice([["count", "1"]])).toThrow("first, last, or random mode");
+    expect(() =>
+      slice([
+        ["mode", "middle"],
+        ["count", "1"]
+      ])
+    ).toThrow("first, last, or random mode");
+    expect(() =>
+      slice([
+        ["mode", "first"],
+        ["count", ""]
+      ])
+    ).toThrow("non-negative whole-row count");
+    expect(() =>
+      slice([
+        ["mode", "last"],
+        ["count", "-1"]
+      ])
+    ).toThrow("non-negative whole-row count");
+    expect(() =>
+      slice([
+        ["mode", "first"],
+        ["count", "1.5"]
+      ])
+    ).toThrow("non-negative whole-row count");
+    expect(() =>
+      slice([
+        ["mode", "first"],
+        ["count", "9007199254740992"]
+      ])
+    ).toThrow("non-negative whole-row count");
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "count"],
+        ["count", "3"]
+      ])
+    ).toThrow("seed from 0 to 2147483647");
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "count"],
+        ["count", "3"],
+        ["seed", "-1"]
+      ])
+    ).toThrow("seed from 0 to 2147483647");
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "count"],
+        ["count", "3"],
+        ["seed", "2147483648"]
+      ])
+    ).toThrow("seed from 0 to 2147483647");
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "count"],
+        ["count", "3"],
+        ["seed", "1.5"]
+      ])
+    ).toThrow("seed from 0 to 2147483647");
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "other"],
+        ["seed", "1"]
+      ])
+    ).toThrow("row count or percentage");
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "percentage"],
+        ["percentage", "0"],
+        ["seed", "1"]
+      ])
+    ).toThrow("greater than 0 and at most 100");
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "percentage"],
+        ["percentage", "101"],
+        ["seed", "1"]
+      ])
+    ).toThrow("greater than 0 and at most 100");
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "percentage"],
+        ["seed", "1"],
+        ["percentage", "abc"]
+      ])
+    ).toThrow("greater than 0 and at most 100");
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "percentage"],
+        ["percentage", "50"],
+        ["seed", "1"]
+      ])
+    ).not.toThrow();
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "count"],
+        ["count", "2"],
+        ["seed", "1"],
+        ["stratifyColumn", "c:address"]
+      ])
+    ).toThrow("orderable scalar column");
+    expect(() =>
+      slice([
+        ["mode", "random"],
+        ["sampleBy", "count"],
+        ["count", "2"],
+        ["seed", "1"],
+        ["stratifyColumn", "c:stale"]
+      ])
+    ).toThrow("no longer available");
+  });
+
+  it("builds combine columns and rejects counts, duplicates, non-text columns and missing names", () => {
+    const combine = (fields: FieldEntries) => buildParams("combineColumns", form(fields), emptyFilterModel, schema);
+    expect(
+      combine([
+        ["columns", "c:city"],
+        ["columns", "c:country"],
+        ["delimiter", " | "],
+        ["nullHandling", "propagateNull"],
+        ["newColumn", "location"]
+      ])
+    ).toEqual({
+      columns: [city, country],
+      delimiter: " | ",
+      nullHandling: "propagateNull",
+      newColumn: "location"
+    });
+    expect(() =>
+      combine([
+        ["columns", "c:city"],
+        ["delimiter", ","],
+        ["nullHandling", "skipNulls"],
+        ["newColumn", "x"]
+      ])
+    ).toThrow("2 to 16 text columns");
+    expect(() =>
+      combine([
+        ...Array.from({ length: 17 }, () => ["columns", "c:city"] as const),
+        ["delimiter", ","],
+        ["nullHandling", "skipNulls"],
+        ["newColumn", "x"]
+      ])
+    ).toThrow("2 to 16 text columns");
+    expect(() =>
+      combine([
+        ["columns", "c:city"],
+        ["columns", "c:city"],
+        ["delimiter", ","],
+        ["nullHandling", "skipNulls"],
+        ["newColumn", "x"]
+      ])
+    ).toThrow("distinct input columns");
+    expect(() =>
+      combine([
+        ["columns", "c:city"],
+        ["columns", "c:sales"],
+        ["delimiter", ","],
+        ["nullHandling", "skipNulls"],
+        ["newColumn", "x"]
+      ])
+    ).toThrow("only text columns");
+    expect(() =>
+      combine([
+        ["columns", "c:city"],
+        ["columns", "c:country"],
+        ["delimiter", ""],
+        ["nullHandling", "skipNulls"],
+        ["newColumn", "x"]
+      ])
+    ).toThrow("requires a delimiter");
+    expect(() =>
+      combine([
+        ["columns", "c:city"],
+        ["columns", "c:country"],
+        ["delimiter", ","],
+        ["nullHandling", "other"],
+        ["newColumn", "x"]
+      ])
+    ).toThrow("how combine columns handles missing values");
+    expect(() =>
+      combine([
+        ["columns", "c:city"],
+        ["columns", "c:country"],
+        ["delimiter", ","],
+        ["nullHandling", "skipNulls"],
+        ["newColumn", ""]
+      ])
+    ).toThrow("requires a new column name");
+    expect(() =>
+      combine([
+        ["columns", "c:city"],
+        ["columns", "c:stale"],
+        ["delimiter", ","],
+        ["nullHandling", "skipNulls"],
+        ["newColumn", "x"]
+      ])
+    ).toThrow("no longer available");
   });
 
   it("extracts saved reference IDs and fails closed for a future operation kind", () => {

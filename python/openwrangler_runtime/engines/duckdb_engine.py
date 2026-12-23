@@ -138,10 +138,12 @@ _ROW_ORDER_KINDS = frozenset(
         "replaceMatches",
         "roundNumber",
         "selectColumns",
+        "sliceRows",
         "splitText",
         "splitTextColumns",
         "stripText",
         "textLength",
+        "combineColumns",
         "upperText",
     }
 )
@@ -1642,6 +1644,10 @@ class DuckDBEngine(DataFrameEngine):
                 return plan
             # Profiles still read the sorted rows, where the new order breaks ties between equal counts.
             return replace(plan, unordered_rows_sql=_unordered_rows(frame).sql)
+        if kind == "sliceRows":
+            return self._slice_rows(frame, params)
+        if kind == "combineColumns":
+            return self._combine_columns(frame, params)
         if kind == "filterRows":
             return self.apply_filter_model(frame, _bound_duckdb_filter_model(params["filterModel"]))
         if kind == "conditionalColumn":
@@ -2723,6 +2729,97 @@ def literal_file_path(path):
             return frame
         return self._relation(frame, f"SELECT * EXCLUDE ({_quote_ident(row_id)}) FROM ow")
 
+    def _slice_rows(self, frame: Any, params: Mapping[str, Any]) -> Any:
+        mode = str(params["mode"])
+        if mode == "first":
+            return self._relation(frame, f"SELECT * FROM ow LIMIT {int(params['count'])}")
+        size = int(self._terminal_scalar(frame, "SELECT count(*) FROM ow") or 0)
+        if mode == "last":
+            count = int(params["count"])
+            offset = max(0, size - count)
+            return self._relation(frame, f"SELECT * FROM ow LIMIT {size - offset} OFFSET {offset}")
+        import math
+
+        count = params.get("count")
+        if count is not None:
+            target = min(int(count), size)
+        else:
+            target = min(size, math.ceil(size * float(params["percentage"]) / 100))
+        if target <= 0:
+            return self._relation(frame, "SELECT * FROM ow WHERE FALSE")
+        if target >= size:
+            return frame
+        used = {name.casefold() for name in self._columns(frame)}
+
+        def unique(base: str) -> str:
+            candidate = base
+            while candidate.casefold() in used:
+                candidate += "_"
+            used.add(candidate.casefold())
+            return candidate
+
+        position = unique("__ow_slice_pos")
+        position_sql = _quote_ident(position)
+        seed = int(params["seed"])
+        key_expression = _duckdb_slice_key_expression(position_sql, seed)
+        if "stratifyColumn" not in params:
+            key = unique("__ow_slice_key")
+            key_sql = _quote_ident(key)
+            query = (
+                f"WITH indexed AS (SELECT *, row_number() OVER () AS {position_sql} FROM ow), "
+                f"keyed AS (SELECT *, {key_expression} AS {key_sql} FROM indexed) "
+                f"SELECT * EXCLUDE ({position_sql}, {key_sql}) FROM ("
+                f"SELECT * FROM keyed ORDER BY {key_sql}, {position_sql} LIMIT {target}) "
+                f"ORDER BY {position_sql}"
+            )
+            return self._relation(frame, query)
+        stratify = bound_column_name(params["stratifyColumn"], "sliceRows")
+        stratify_sql = _quote_ident(stratify)
+        groups = self._terminal_rows(
+            frame,
+            f"SELECT {stratify_sql}, count(*), min({position_sql}) FROM "
+            f"(SELECT *, row_number() OVER () AS {position_sql} FROM ow) AS indexed "
+            f"GROUP BY {stratify_sql}",
+        )
+        sizes = [int(row[1]) for row in groups]
+        firsts = [int(row[2]) for row in groups]
+        quotas = _slice_row_quotas(sizes, firsts, target, size)
+        clauses = " ".join(
+            f"WHEN {stratify_sql} IS NOT DISTINCT FROM {_sql_literal(row[0])} THEN {quota}"
+            for row, quota in zip(groups, quotas, strict=True)
+        )
+        rank = unique("__ow_slice_rank")
+        rank_sql = _quote_ident(rank)
+        query = (
+            f"WITH indexed AS (SELECT *, row_number() OVER () AS {position_sql} FROM ow), "
+            f"ranked AS (SELECT *, row_number() OVER (PARTITION BY {stratify_sql} "
+            f"ORDER BY {key_expression}, {position_sql}) AS {rank_sql} FROM indexed) "
+            f"SELECT * EXCLUDE ({position_sql}, {rank_sql}) FROM ranked "
+            f"WHERE {rank_sql} <= CASE {clauses} ELSE 0 END ORDER BY {position_sql}"
+        )
+        return self._relation(frame, query)
+
+    def _combine_columns(self, frame: Any, params: Mapping[str, Any]) -> Any:
+        target = str(params["newColumn"])
+        if any(name.casefold() == target.casefold() for name in self._columns(frame)):
+            raise EngineError("Combine columns output collides with an existing column.")
+        expressions = [
+            f"CAST({_quote_ident(bound_column_name(reference, 'combineColumns'))} AS VARCHAR)"
+            for reference in params["columns"]
+        ]
+        delimiter_sql = _sql_literal(str(params["delimiter"]))
+        joined = f"concat_ws({delimiter_sql}, {', '.join(expressions)})"
+        null_handling = params["nullHandling"]
+        if null_handling == "skipNulls":
+            expression = f"coalesce({joined}, '')"
+        elif null_handling == "propagateNull":
+            missing = " OR ".join(f"{expression} IS NULL" for expression in expressions)
+            expression = f"CASE WHEN {missing} THEN NULL ELSE {joined} END"
+        else:
+            filled = ", ".join(f"coalesce({expression}, '')" for expression in expressions)
+            expression = f"concat_ws({delimiter_sql}, {filled})"
+        return self._relation(frame, f"SELECT *, {expression} AS {_quote_ident(target)} FROM ow")
+
     def _assign(self, frame: Any, target: str, expression: str) -> Any:
         modifier = (
             f"* REPLACE ({expression} AS {_quote_ident(target)})"
@@ -3800,6 +3897,26 @@ def literal_file_path(path):
             f"ORDER BY min({_quote_ident(order_name)})"
         )
         return self._relation(frame, query)
+
+
+def _duckdb_slice_key_expression(position_sql: str, seed: int) -> str:
+    x = f"((((CAST({position_sql} AS BIGINT) + {seed}) % 94906249) * 48271) % 94906249)"
+    return f"(({x} * {x}) % 94906249)"
+
+
+def _slice_row_quotas(sizes: list[int], firsts: list[int], target: int, size: int) -> list[int]:
+    quotas = [0] * len(sizes)
+    remainders = [0] * len(sizes)
+    assigned = 0
+    for group, group_size in enumerate(sizes):
+        share = target * group_size
+        quotas[group] = share // size
+        remainders[group] = share % size
+        assigned += quotas[group]
+    order = sorted(range(len(sizes)), key=lambda group: (-remainders[group], firsts[group]))
+    for group in order[: target - assigned]:
+        quotas[group] += 1
+    return quotas
 
 
 def _compose_sql(source_sql: str, query: str) -> str:
