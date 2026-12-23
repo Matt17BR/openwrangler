@@ -896,6 +896,160 @@ export function OperationFields({
       </>
     );
   }
+  if (kind === "extractDatetimePart") {
+    const datetimeColumns = compatibleColumns(columns, operationColumnTypes(kind));
+    return (
+      <>
+        <ColumnReferenceSelect
+          name="column"
+          label="Date or datetime column"
+          columns={datetimeColumns}
+          defaultValue={initialColumnReference("column", datetimeColumns[0]?.id)}
+          emptyMessage="No date or datetime columns are available. Cast a column first."
+        />
+        <SelectField
+          name="part"
+          label="Datetime part"
+          defaultValue={param("part", "year")}
+          options={[
+            ["year", "Year"],
+            ["quarter", "Quarter"],
+            ["month", "Month"],
+            ["week", "ISO week"],
+            ["day", "Day of month"],
+            ["weekday", "ISO weekday (Monday is 1)"],
+            ["hour", "Hour"],
+            ["minute", "Minute"],
+            ["second", "Second"]
+          ]}
+        />
+        <TextField name="newColumn" label="Output column (blank replaces in place)" defaultValue={param("newColumn")} />
+      </>
+    );
+  }
+  if (kind === "truncateDatetime") {
+    const datetimeColumns = compatibleColumns(columns, operationColumnTypes(kind));
+    return (
+      <>
+        <ColumnReferenceSelect
+          name="column"
+          label="Date or datetime column"
+          columns={datetimeColumns}
+          defaultValue={initialColumnReference("column", datetimeColumns[0]?.id)}
+          emptyMessage="No date or datetime columns are available. Cast a column first."
+        />
+        <SelectField
+          name="part"
+          label="Truncate to"
+          defaultValue={param("part", "day")}
+          options={[
+            ["year", "Year"],
+            ["month", "Month"],
+            ["week", "ISO week (Monday)"],
+            ["day", "Day"],
+            ["hour", "Hour"],
+            ["minute", "Minute"]
+          ]}
+        />
+        <TextField name="newColumn" label="Output column (blank replaces in place)" defaultValue={param("newColumn")} />
+      </>
+    );
+  }
+  if (kind === "dateDiff") {
+    const datetimeColumns = compatibleColumns(columns, operationColumnTypes(kind));
+    return (
+      <>
+        <ColumnReferenceSelect
+          name="startColumn"
+          label="Start column"
+          columns={datetimeColumns}
+          defaultValue={initialColumnReference("startColumn", datetimeColumns[0]?.id)}
+          emptyMessage="No date or datetime columns are available. Cast a column first."
+        />
+        <ColumnReferenceSelect
+          name="endColumn"
+          label="End column"
+          columns={datetimeColumns}
+          defaultValue={initialColumnReference("endColumn", datetimeColumns[0]?.id)}
+          emptyMessage="No date or datetime columns are available. Cast a column first."
+        />
+        <SelectField
+          name="unit"
+          label="Difference unit"
+          defaultValue={param("unit", "day")}
+          options={[
+            ["day", "Days"],
+            ["hour", "Hours"],
+            ["second", "Seconds"]
+          ]}
+        />
+        <TextField name="newColumn" label="New column" defaultValue={param("newColumn", "date_difference")} required />
+      </>
+    );
+  }
+  if (kind === "dateAdd") {
+    const datetimeColumns = compatibleColumns(columns, operationColumnTypes(kind));
+    return (
+      <>
+        <ColumnReferenceSelect
+          name="column"
+          label="Date or datetime column"
+          columns={datetimeColumns}
+          defaultValue={initialColumnReference("column", datetimeColumns[0]?.id)}
+          emptyMessage="No date or datetime columns are available. Cast a column first."
+        />
+        <TextField
+          name="amount"
+          label="Amount"
+          type="number"
+          step={1}
+          min={-1_000_000}
+          max={1_000_000}
+          defaultValue={param("amount", "1")}
+          required
+        />
+        <SelectField
+          name="unit"
+          label="Unit"
+          defaultValue={param("unit", "day")}
+          options={[
+            ["year", "Years"],
+            ["quarter", "Quarters"],
+            ["month", "Months"],
+            ["week", "Weeks"],
+            ["day", "Days"],
+            ["hour", "Hours"],
+            ["minute", "Minutes"],
+            ["second", "Seconds"]
+          ]}
+        />
+        <TextField name="newColumn" label="Output column (blank replaces in place)" defaultValue={param("newColumn")} />
+      </>
+    );
+  }
+  if (kind === "convertTimezone") {
+    const datetimeColumns = compatibleColumns(columns, operationColumnTypes(kind));
+    return (
+      <>
+        <ColumnReferenceSelect
+          name="column"
+          label="Datetime column"
+          columns={datetimeColumns}
+          defaultValue={initialColumnReference("column", datetimeColumns[0]?.id)}
+          emptyMessage="No datetime columns are available. Cast a column to Datetime first."
+        />
+        <TextField
+          name="timezone"
+          label="Timezone"
+          defaultValue={param("timezone", "UTC")}
+          required
+          maxLength={255}
+          description="Enter an IANA timezone such as UTC, Europe/Paris, or America/New_York."
+        />
+        <TextField name="newColumn" label="Output column (blank replaces in place)" defaultValue={param("newColumn")} />
+      </>
+    );
+  }
   if (kind === "formatDatetime") {
     const datetimeColumns = compatibleColumns(columns, operationColumnTypes(kind));
     return (

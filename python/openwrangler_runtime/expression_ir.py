@@ -301,6 +301,21 @@ def text_clause(kind: str, params: Mapping[str, Any]) -> dict[str, Any]:
 def datetime_clause(operation: str, params: Mapping[str, Any]) -> dict[str, Any]:
     if operation not in _DATETIME_OPERATIONS:
         raise ExpressionIrError(f"Datetime operation {operation!r} is not supported by the shared clause IR.")
+    if operation == "dateDiff":
+        clause: dict[str, Any] = {
+            "kind": "datetime",
+            "version": EXPRESSION_IR_VERSION,
+            "operation": operation,
+            "input": column_expression(params.get("startColumn"), f"{operation}.startColumn"),
+            "endInput": column_expression(params.get("endColumn"), f"{operation}.endColumn"),
+        }
+        new_column = params.get("newColumn")
+        if isinstance(new_column, str) and new_column:
+            clause["output"] = new_column
+        for key, value in params.items():
+            if key not in {"startColumn", "endColumn", "newColumn"}:
+                clause[key] = value
+        return clause
     clause = _output_clause(operation, params)
     clause["kind"] = "datetime"
     clause["operation"] = operation

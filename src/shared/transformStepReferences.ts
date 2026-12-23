@@ -227,11 +227,26 @@ export function savedReferencePolicy(step: TransformStep): SavedReferencePolicy 
     case "floorNumber":
     case "ceilNumber":
     case "formatDatetime":
+    case "extractDatetimePart":
+    case "truncateDatetime":
+    case "dateAdd":
+    case "convertTimezone":
       return [
         {
           label: "input column",
           references: [{ label: "input column", reference: step.params.column }],
           rejectRepeatedIds: false
+        }
+      ];
+    case "dateDiff":
+      return [
+        {
+          label: "date difference columns",
+          references: [
+            { label: "start column", reference: step.params.startColumn },
+            { label: "end column", reference: step.params.endColumn }
+          ],
+          rejectRepeatedIds: true
         }
       ];
     case "replaceMatches":
@@ -405,7 +420,11 @@ function followInPlaceOutput(
     case "roundNumber":
     case "floorNumber":
     case "ceilNumber":
-    case "formatDatetime": {
+    case "formatDatetime":
+    case "extractDatetimePart":
+    case "truncateDatetime":
+    case "dateAdd":
+    case "convertTimezone": {
       const target = targetNames.get(step.params.column.id);
       if (target !== undefined && step.params.newColumn === originNames.get(step.params.column.id))
         step.params.newColumn = target;

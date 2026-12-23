@@ -61,6 +61,40 @@ assert_identical(
   list(kind = "predicate", operator = "between", value = 1, secondValue = 3),
   "the R shared expression IR normalizes predicates"
 )
+assert_identical(
+  openwrangler_r_kernel_agent$expression_ir$datetime("extractDatetimePart", list(
+    column = list(id = "c:source:0", name = "ordered_at"),
+    part = "month",
+    newColumn = "month"
+  )),
+  list(
+    kind = "datetime",
+    version = 1L,
+    operation = "extractDatetimePart",
+    input = list(kind = "column", reference = list(id = "c:source:0", name = "ordered_at")),
+    part = "month",
+    output = "month"
+  ),
+  "the R shared expression IR changed datetime clause outputs"
+)
+assert_identical(
+  openwrangler_r_kernel_agent$expression_ir$datetime("dateDiff", list(
+    startColumn = list(id = "c:source:0", name = "ordered_at"),
+    endColumn = list(id = "c:source:1", name = "shipped_at"),
+    unit = "hour",
+    newColumn = "gap"
+  )),
+  list(
+    kind = "datetime",
+    version = 1L,
+    operation = "dateDiff",
+    input = list(kind = "column", reference = list(id = "c:source:0", name = "ordered_at")),
+    endInput = list(kind = "column", reference = list(id = "c:source:1", name = "shipped_at")),
+    unit = "hour",
+    output = "gap"
+  ),
+  "the R shared expression IR changed dateDiff clause inputs"
+)
 openwrangler_r_expression_ir_fixture <- openwrangler_r_kernel_agent$expression_ir$expression(list(
   newColumn = "score",
   resultType = "float",
@@ -467,7 +501,8 @@ catalog_kinds <- c(
   "expression", "textLength", "oneHotEncode", "multiLabelBinarize", "findReplace", "replaceMatches", "stripText", "splitText", "splitTextColumns",
   "extractRegexGroup", "capitalizeText", "lowerText", "upperText", "denseRank", "minMaxScale", "roundNumber", "floorNumber",
   "ceilNumber", "formatDatetime", "pivotLonger", "pivotWider", "lookupColumns", "groupBy", "byExample", "customCode",
-  "sliceRows", "combineColumns", "appendFile", "joinTables"
+  "sliceRows", "combineColumns", "appendFile", "joinTables",
+  "extractDatetimePart", "truncateDatetime", "dateDiff", "dateAdd", "convertTimezone"
 )
 
 catalog_cases <- list(
@@ -1027,6 +1062,72 @@ catalog_cases <- list(
       assert_identical(nrow(output), 6L, "Join tables returned the wrong row count")
       assert_identical(output[["group label"]], c("Beta", "Alpha", "Alpha", "Beta", NA, NA), "Join tables matched the wrong rows")
       assert_identical(output[["group rank"]], c(2L, 1L, 1L, 2L, NA, NA), "Join tables changed integer values")
+    }
+  ),
+  extractDatetimePart = list(
+    step = function(frame, id) step_with(id, "extractDatetimePart", list(
+      column = column_reference(frame, "day"), part = "week", newColumn = "iso week"
+    )),
+    verify = function(output, input) {
+      assert_identical(unname(output[["iso week"]]), c(1L, 1L, 1L, 1L, 2L, 2L), "Extract datetime part changed ISO weeks")
+      assert_identical(names(output), c(names(input), "iso week"), "Extract datetime part returned the wrong schema")
+    }
+  ),
+  truncateDatetime = list(
+    step = function(frame, id) step_with(id, "truncateDatetime", list(
+      column = column_reference(frame, "moment"), part = "month", newColumn = "month start"
+    )),
+    verify = function(output, input) {
+      assert_identical(
+        format(output[["month start"]], "%Y-%m-%d %H:%M:%S", tz = "UTC"),
+        rep("2026-01-01 00:00:00", nrow(input)),
+        "Truncate datetime changed monthly boundaries"
+      )
+      assert_identical(attr(output[["month start"]], "tzone", exact = TRUE), "UTC", "Truncate datetime lost the timezone")
+    }
+  ),
+  dateDiff = list(
+    source = function() {
+      frame <- catalog_source()
+      frame$later <- frame$day + 1L
+      frame
+    },
+    step = function(frame, id) step_with(id, "dateDiff", list(
+      startColumn = column_reference(frame, "day"),
+      endColumn = column_reference(frame, "later"),
+      unit = "hour",
+      newColumn = "hours later"
+    )),
+    verify = function(output, input) {
+      assert_identical(unname(output[["hours later"]]), rep(24, nrow(input)), "Date difference changed elapsed hours")
+      assert_identical(names(output), c(names(input), "hours later"), "Date difference returned the wrong schema")
+    }
+  ),
+  dateAdd = list(
+    step = function(frame, id) step_with(id, "dateAdd", list(
+      column = column_reference(frame, "moment"), amount = 1L, unit = "month", newColumn = "next month"
+    )),
+    verify = function(output, input) {
+      expected <- as.POSIXct("2026-02-01 12:00:00", tz = "UTC") + (0:5 * 3600)
+      assert_identical(format(output[["next month"]], "%Y-%m-%d %H:%M:%S", tz = "UTC"),
+        format(expected, "%Y-%m-%d %H:%M:%S", tz = "UTC"), "Add to date changed calendar months")
+      assert_identical(attr(output[["next month"]], "tzone", exact = TRUE), "UTC", "Add to date lost the timezone")
+    }
+  ),
+  convertTimezone = list(
+    step = function(frame, id) step_with(id, "convertTimezone", list(
+      column = column_reference(frame, "moment"), timezone = "Asia/Kolkata", newColumn = "kolkata"
+    )),
+    verify = function(output, input) {
+      assert_identical(
+        format(output$kolkata, "%Y-%m-%d %H:%M:%S", tz = "Asia/Kolkata"),
+        c(
+          "2026-01-01 17:30:00", "2026-01-01 18:30:00", "2026-01-01 19:30:00",
+          "2026-01-01 20:30:00", "2026-01-01 21:30:00", "2026-01-01 22:30:00"
+        ),
+        "Convert timezone changed target wall times"
+      )
+      assert_identical(attr(output$kolkata, "tzone", exact = TRUE), "Asia/Kolkata", "Convert timezone lost the target timezone")
     }
   )
 )

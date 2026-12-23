@@ -1429,6 +1429,31 @@ describe("protocol-v5 operation request validation", () => {
     { id: "ceil", kind: "ceilNumber", params: { column: valueReference } },
     { id: "format", kind: "formatDatetime", params: { column: valueReference, format: "%Y-%m-%d" } },
     {
+      id: "extract-part",
+      kind: "extractDatetimePart",
+      params: { column: valueReference, part: "week", newColumn: "week" }
+    },
+    {
+      id: "truncate",
+      kind: "truncateDatetime",
+      params: { column: valueReference, part: "month", newColumn: "month_start" }
+    },
+    {
+      id: "date-diff",
+      kind: "dateDiff",
+      params: { startColumn: valueReference, endColumn: otherReference, unit: "hour", newColumn: "gap" }
+    },
+    {
+      id: "date-add",
+      kind: "dateAdd",
+      params: { column: valueReference, amount: -12, unit: "month", newColumn: "shifted" }
+    },
+    {
+      id: "convert-zone",
+      kind: "convertTimezone",
+      params: { column: valueReference, timezone: "Asia/Tokyo", newColumn: "tokyo" }
+    },
+    {
       id: "group",
       kind: "groupBy",
       params: {
@@ -1616,6 +1641,71 @@ describe("protocol-v5 operation request validation", () => {
     { id: "floor-string", kind: "floorNumber", params: { column: "value" } },
     { id: "ceil-string", kind: "ceilNumber", params: { column: "value" } },
     { id: "format-string", kind: "formatDatetime", params: { column: "value", format: "%Y" } },
+    {
+      id: "extract-part-unsupported",
+      kind: "extractDatetimePart",
+      params: { column: valueReference, part: "century" }
+    },
+    {
+      id: "truncate-unsupported",
+      kind: "truncateDatetime",
+      params: { column: valueReference, part: "second" }
+    },
+    {
+      id: "date-diff-same-column",
+      kind: "dateDiff",
+      params: { startColumn: valueReference, endColumn: valueReference, unit: "day", newColumn: "gap" }
+    },
+    {
+      id: "date-diff-unit",
+      kind: "dateDiff",
+      params: { startColumn: valueReference, endColumn: otherReference, unit: "minute", newColumn: "gap" }
+    },
+    {
+      id: "date-diff-legacy",
+      kind: "dateDiff",
+      params: { startColumn: "value", endColumn: otherReference, unit: "day", newColumn: "gap" }
+    },
+    {
+      id: "date-add-range",
+      kind: "dateAdd",
+      params: { column: valueReference, amount: 1_000_001, unit: "day", newColumn: "shifted" }
+    },
+    {
+      id: "date-add-fraction",
+      kind: "dateAdd",
+      params: { column: valueReference, amount: 1.5, unit: "day", newColumn: "shifted" }
+    },
+    {
+      id: "date-add-boolean",
+      kind: "dateAdd",
+      params: { column: valueReference, amount: true, unit: "day", newColumn: "shifted" }
+    },
+    {
+      id: "date-add-unit",
+      kind: "dateAdd",
+      params: { column: valueReference, amount: 1, unit: "decade", newColumn: "shifted" }
+    },
+    {
+      id: "convert-zone-syntax",
+      kind: "convertTimezone",
+      params: { column: valueReference, timezone: "Bad Zone", newColumn: "converted" }
+    },
+    {
+      id: "convert-zone-offset",
+      kind: "convertTimezone",
+      params: { column: valueReference, timezone: "+02:00", newColumn: "converted" }
+    },
+    {
+      id: "convert-zone-long",
+      kind: "convertTimezone",
+      params: { column: valueReference, timezone: `A${"a".repeat(255)}`, newColumn: "converted" }
+    },
+    {
+      id: "convert-zone-legacy",
+      kind: "convertTimezone",
+      params: { column: "value", timezone: "UTC" }
+    },
     {
       id: "group-legacy",
       kind: "groupBy",

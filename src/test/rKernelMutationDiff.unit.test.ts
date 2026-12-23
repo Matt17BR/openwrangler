@@ -5,6 +5,7 @@ import type { RTransformStep } from "../extension/r/rKernelTransformBinding";
 import {
   copyDiff,
   inspectionDiff,
+  isRDatetimeTransformInPlace,
   isRFormatDatetimeInPlace,
   isRMinMaxScaleInPlace,
   isRNumericRoundingInPlace,
@@ -85,6 +86,71 @@ describe("R kernel mutation diff", () => {
     expect(
       isRFormatDatetimeInPlace({ id: "date", kind: "formatDatetime", params: { column: reference(0), format: "%Y" } })
     ).toBe(true);
+    expect(
+      isRDatetimeTransformInPlace({
+        id: "part",
+        kind: "extractDatetimePart",
+        params: { column: reference(0), part: "month" }
+      })
+    ).toBe(true);
+    expect(
+      isRDatetimeTransformInPlace({
+        id: "truncate",
+        kind: "truncateDatetime",
+        params: { column: reference(0), part: "month", newColumn: "group" }
+      })
+    ).toBe(true);
+    expect(
+      isRDatetimeTransformInPlace({
+        id: "add",
+        kind: "dateAdd",
+        params: { column: reference(0), amount: 1, unit: "day", newColumn: "shifted" }
+      })
+    ).toBe(false);
+    expect(
+      isRDatetimeTransformInPlace({
+        id: "convert",
+        kind: "convertTimezone",
+        params: { column: reference(0), timezone: "UTC" }
+      })
+    ).toBe(true);
+  });
+
+  it("does not scan appended datetime toolbox outputs for in-place mutation", () => {
+    const step: RTransformStep = {
+      id: "part",
+      kind: "extractDatetimePart",
+      params: { column: reference(0), part: "month", newColumn: "month" }
+    };
+    const outputSchema = [
+      ...schema,
+      Object.freeze({
+        id: "c:step:part:0",
+        name: "month",
+        position: 2,
+        rawType: "integer",
+        type: "integer" as const,
+        nullable: true
+      })
+    ];
+    const diff = inspectionDiff(
+      step,
+      schema,
+      outputSchema,
+      pageContract([["alpha", "1"]]),
+      pageContract([["alpha", "1"]]),
+      1,
+      1
+    );
+    expect(diff).toEqual({
+      addedRows: 0,
+      removedRows: 0,
+      addedColumns: ["month"],
+      removedColumns: [],
+      changedCells: 0,
+      cells: [],
+      truncated: false
+    });
   });
 
   it("deep-copies diff arrays and cells", () => {

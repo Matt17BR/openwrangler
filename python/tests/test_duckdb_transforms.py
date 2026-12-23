@@ -1941,6 +1941,42 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
             columns=[{"rightColumn": "label", "newColumn": "group_label"}],
         )
     ]
+    datetime_plan = [
+        bound_step("castColumn", column=bound_ref("c:source:5", "date", 5), dtype="date"),
+        bound_step("cloneColumn", column=bound_ref("c:source:5", "date", 5), newName="later_date"),
+        bound_step(
+            "extractDatetimePart",
+            column=bound_ref("c:source:5", "date", 5),
+            part="weekday",
+            newColumn="weekday",
+        ),
+        bound_step(
+            "truncateDatetime",
+            column=bound_ref("c:source:5", "date", 5),
+            part="month",
+            newColumn="month_start",
+        ),
+        bound_step(
+            "dateAdd",
+            column=bound_ref("c:source:5", "date", 5),
+            amount=2,
+            unit="hour",
+            newColumn="promoted_moment",
+        ),
+        bound_step(
+            "dateDiff",
+            startColumn=bound_ref("c:source:5", "date", 5),
+            endColumn=bound_ref("c:step:duckdb-cloneColumn:0", "later_date", 6),
+            unit="day",
+            newColumn="gap",
+        ),
+        bound_step(
+            "convertTimezone",
+            column=bound_ref("c:step:duckdb-dateAdd:0", "promoted_moment", 9),
+            timezone="Asia/Tokyo",
+            newColumn="tokyo",
+        ),
+    ]
     plans = [
         extraction_plan,
         row_plan,
@@ -1956,6 +1992,7 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
         slice_combine_plan,
         append_plan,
         join_plan,
+        datetime_plan,
     ]
     fresh_row_ids = {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList", "appendFile", "joinTables"}
     covered = {operation["kind"] for plan in plans for operation in plan}

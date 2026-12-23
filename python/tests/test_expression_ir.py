@@ -114,6 +114,20 @@ def test_predicate_filter_text_datetime_and_window_clauses_are_canonical() -> No
         "input": {"kind": "column", "reference": REFERENCE},
         "part": "month",
     }
+    assert datetime_clause(
+        "dateDiff",
+        {"startColumn": REFERENCE, "endColumn": RIGHT_REFERENCE, "unit": "hour", "newColumn": "gap"},
+    ) == {
+        "kind": "datetime",
+        "version": EXPRESSION_IR_VERSION,
+        "operation": "dateDiff",
+        "input": {"kind": "column", "reference": REFERENCE},
+        "endInput": {"kind": "column", "reference": RIGHT_REFERENCE},
+        "unit": "hour",
+        "output": "gap",
+    }
+    with pytest.raises(ExpressionIrError, match="endColumn"):
+        datetime_clause("dateDiff", {"startColumn": REFERENCE, "unit": "hour"})
     assert window_clause(
         {
             "function": "rolling_mean",
@@ -133,7 +147,7 @@ def test_predicate_filter_text_datetime_and_window_clauses_are_canonical() -> No
 
 def test_generated_operation_catalog_carries_shared_parameter_and_type_metadata() -> None:
     catalog = operation_catalog()
-    assert len(catalog) == len(OPERATION_DEFINITIONS) == 44
+    assert len(catalog) == len(OPERATION_DEFINITIONS) == 49
     formula = next(item for item in catalog if item["kind"] == "formula")
     assert formula["referenceFields"] == ["leftColumn", "rightColumn"]
     assert formula["columnTypes"] == list(OPERATION_COLUMN_TYPES["formula"])

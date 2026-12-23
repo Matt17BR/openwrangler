@@ -2904,6 +2904,7 @@ openwrangler_r_frame_contract <- local({
     conditional_output = NULL,
     expression_output = NULL,
     datetime_format_positions = NULL,
+    datetime_transform_specs = NULL,
     fill_missing_positions = NULL,
     fallback_fill_positions = NULL,
     replace_positions = NULL,
@@ -2956,6 +2957,7 @@ openwrangler_r_frame_contract <- local({
             !is.null(conditional_output) ||
             !is.null(expression_output) ||
             !is.null(datetime_format_positions) ||
+            !is.null(datetime_transform_specs) ||
             !is.null(fill_missing_positions) ||
             !is.null(fallback_fill_positions) ||
             !is.null(replace_positions) ||
@@ -3027,6 +3029,9 @@ openwrangler_r_frame_contract <- local({
     }
     if (!is.null(datetime_format_positions) && is.null(source_positions)) {
       abort("internal-error", "R datetime-format outputs require explicit source mappings")
+    }
+    if (!is.null(datetime_transform_specs) && is.null(source_positions)) {
+      abort("internal-error", "R datetime-transform outputs require explicit source mappings")
     }
     if (!is.null(fill_missing_positions) && is.null(source_positions)) {
       abort("internal-error", "R fill-missing outputs require explicit source mappings")
@@ -3450,6 +3455,131 @@ openwrangler_r_frame_contract <- local({
         }
         datetime_format_positions <- as.integer(datetime_format_positions)
       }
+      if (is.null(datetime_transform_specs)) {
+        datetime_transform_specs <- list()
+      } else {
+        if (
+          !is.list(datetime_transform_specs) ||
+            is.object(datetime_transform_specs) ||
+            is.data.frame(datetime_transform_specs)
+        ) {
+          abort("internal-error", "a derived R frame has invalid datetime-transform output metadata")
+        }
+        expected_fields <- c(
+          "position", "operation", "sourcePosition", "sourcePosition2", "parameter", "timezone"
+        )
+        datetime_transform_specs <- lapply(seq_along(datetime_transform_specs), function(index) {
+          spec <- .subset2(datetime_transform_specs, index)
+          label <- sprintf("a derived R frame has invalid datetime-transform output metadata at index %d", index)
+          if (
+            !is.list(spec) ||
+              is.object(spec) ||
+              is.null(names(spec)) ||
+              anyNA(names(spec)) ||
+              any(names(spec) == "") ||
+              anyDuplicated(names(spec)) ||
+              !setequal(names(spec), expected_fields) ||
+              length(spec) != length(expected_fields)
+          ) {
+            abort("internal-error", label)
+          }
+          numeric_field <- function(value, minimum, maximum) {
+            if (
+              !is.numeric(value) ||
+                length(value) != 1L ||
+                is.na(value) ||
+                !is.finite(value) ||
+                value != floor(value) ||
+                value < minimum ||
+                value > maximum
+            ) {
+              abort("internal-error", label)
+            }
+            as.integer(value)
+          }
+          position <- numeric_field(spec$position, 1, length(output_schema))
+          source_position <- numeric_field(spec$sourcePosition, 1, length(source_schema))
+          source_position2 <- numeric_field(spec$sourcePosition2, 0, length(source_schema))
+          operation <- spec$operation
+          if (
+            !is.character(operation) ||
+              length(operation) != 1L ||
+              is.na(operation) ||
+              !operation %in% c(
+                "extractDatetimePart", "truncateDatetime", "dateDiff", "dateAdd", "convertTimezone"
+              )
+          ) {
+            abort("internal-error", label)
+          }
+          parameter <- spec$parameter
+          timezone <- spec$timezone
+          if (
+            !is.character(parameter) ||
+              length(parameter) != 1L ||
+              is.na(parameter) ||
+              nchar(parameter, type = "bytes") > maximum_text_bytes ||
+              !is.character(timezone) ||
+              length(timezone) != 1L ||
+              is.na(timezone) ||
+              nchar(timezone, type = "bytes") > maximum_text_bytes
+          ) {
+            abort("internal-error", label)
+          }
+          if (identical(operation, "dateDiff")) {
+            if (source_position2 == 0L || source_position2 == source_position || !parameter %in% c("day", "hour", "second")) {
+              abort("internal-error", label)
+            }
+          } else if (source_position2 != 0L) {
+            abort("internal-error", label)
+          }
+          if (
+            identical(operation, "extractDatetimePart") &&
+              !parameter %in% c("year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second")
+          ) {
+            abort("internal-error", label)
+          }
+          if (
+            identical(operation, "truncateDatetime") &&
+              !parameter %in% c("year", "month", "week", "day", "hour", "minute")
+          ) {
+            abort("internal-error", label)
+          }
+          if (
+            identical(operation, "dateAdd") &&
+              !parameter %in% c("year", "quarter", "month", "week", "day", "hour", "minute", "second")
+          ) {
+            abort("internal-error", label)
+          }
+          if (
+            identical(operation, "convertTimezone") &&
+              (!nzchar(timezone) ||
+                nchar(timezone, type = "bytes") > 255L ||
+                !grepl("^[A-Za-z][A-Za-z0-9_+./-]*$", timezone, perl = TRUE) ||
+                nzchar(parameter))
+          ) {
+            abort("internal-error", label)
+          }
+          if (!identical(operation, "convertTimezone") && nzchar(timezone)) {
+            abort("internal-error", label)
+          }
+          list(
+            position = position,
+            operation = operation,
+            sourcePosition = source_position,
+            sourcePosition2 = source_position2,
+            parameter = parameter,
+            timezone = timezone
+          )
+        })
+      }
+      datetime_transform_positions <- if (length(datetime_transform_specs) == 0L) {
+        integer()
+      } else {
+        vapply(datetime_transform_specs, `[[`, integer(1L), "position", USE.NAMES = FALSE)
+      }
+      if (anyDuplicated(datetime_transform_positions)) {
+        abort("internal-error", "a derived R frame has duplicate datetime-transform output positions")
+      }
       if (is.null(cast_positions)) {
         cast_positions <- integer()
         cast_dtypes <- character()
@@ -3547,6 +3677,7 @@ openwrangler_r_frame_contract <- local({
         mark_duplicate_positions,
         conditional_position,
         datetime_format_positions,
+        datetime_transform_positions,
         fill_missing_positions,
         fallback_fill_positions,
         replace_positions,
@@ -3805,6 +3936,68 @@ openwrangler_r_frame_contract <- local({
           ) {
             abort("internal-error", "a derived R frame has an invalid datetime-format output")
           }
+        } else if (index %in% datetime_transform_positions) {
+          spec <- datetime_transform_specs[[match(index, datetime_transform_positions)]]
+          source_column <- source_schema[[spec$sourcePosition]]
+          semantics_aware <- function(semantics) {
+            if (identical(semantics$kind, "clock_datetime")) return(identical(semantics$clock, "sys"))
+            if (identical(semantics$kind, "datetime")) {
+              timezone <- semantics$timezone
+              return(!is.null(timezone) && nzchar(timezone[[1L]]))
+            }
+            FALSE
+          }
+          if (identical(spec$operation, "extractDatetimePart")) {
+            if (
+              !source_column$semantics$kind %in% c("date", "datetime", "clock_datetime") ||
+                !identical(output_column$semantics$kind, "integer")
+            ) {
+              abort("internal-error", "a derived R frame has an invalid datetime-part output")
+            }
+          } else if (identical(spec$operation, "truncateDatetime")) {
+            if (
+              !source_column$semantics$kind %in% c("date", "datetime", "clock_datetime") ||
+                !identical(output_column$semantics, source_column$semantics)
+            ) {
+              abort("internal-error", "a derived R frame has an invalid datetime-truncation output")
+            }
+          } else if (identical(spec$operation, "dateDiff")) {
+            source_column2 <- source_schema[[spec$sourcePosition2]]
+            if (
+              !source_column$semantics$kind %in% c("date", "datetime", "clock_datetime") ||
+                !source_column2$semantics$kind %in% c("date", "datetime", "clock_datetime") ||
+                semantics_aware(source_column$semantics) != semantics_aware(source_column2$semantics) ||
+                !identical(output_column$semantics$kind, "double") ||
+                identical(output_ids[[index]], mapped_source_ids[[index]])
+            ) {
+              abort("internal-error", "a derived R frame has an invalid date-difference output")
+            }
+          } else if (identical(spec$operation, "dateAdd")) {
+            promoted <- identical(source_column$semantics$kind, "date") &&
+              spec$parameter %in% c("hour", "minute", "second")
+            expected <- if (promoted) {
+              identical(output_column$semantics$kind, "datetime") &&
+                identical(output_column$semantics$storageMode, "double") &&
+                is.null(output_column$semantics$timezone)
+            } else {
+              identical(output_column$semantics, source_column$semantics)
+            }
+            if (
+              !source_column$semantics$kind %in% c("date", "datetime", "clock_datetime") ||
+                !expected
+            ) {
+              abort("internal-error", "a derived R frame has an invalid date-add output")
+            }
+          } else {
+            if (
+              !source_column$semantics$kind %in% c("datetime", "clock_datetime") ||
+                !identical(output_column$semantics$kind, "datetime") ||
+                !identical(output_column$semantics$storageMode, "double") ||
+                !identical(output_column$semantics$timezone, spec$timezone)
+            ) {
+              abort("internal-error", "a derived R frame has an invalid timezone-conversion output")
+            }
+          }
         } else if (index %in% cast_positions) {
           cast_index <- match(index, cast_positions)
           dtype <- cast_dtypes[[cast_index]]
@@ -3907,6 +4100,13 @@ openwrangler_r_frame_contract <- local({
           TRUE
         } else if (index %in% datetime_format_positions) {
           isTRUE(source_nullable[[index]]) || column_has_missing(snapshot[[index]], output_column$semantics)
+        } else if (index %in% datetime_transform_positions) {
+          spec <- datetime_transform_specs[[match(index, datetime_transform_positions)]]
+          nullable <- isTRUE(source_schema[[spec$sourcePosition]]$nullable)
+          if (identical(spec$operation, "dateDiff")) {
+            nullable <- nullable || isTRUE(source_schema[[spec$sourcePosition2]]$nullable)
+          }
+          nullable || column_has_missing(snapshot[[index]], output_column$semantics)
         } else if (index %in% append_positions) {
           column_has_missing(snapshot[[index]], output_column$semantics)
         } else {
@@ -3957,6 +4157,454 @@ openwrangler_r_frame_contract <- local({
     capture$sortCache <- new_sort_cache()
     finish_capture(capture)
   }
+
+    datetime_days_from_civil <- function(year, month, day) {
+      year <- year - (month <= 2)
+      era <- floor(year / 400)
+      yoe <- year - era * 400
+      doy <- floor((153 * (month + ifelse(month > 2, -3, 9)) + 2) / 5) + day - 1
+      doe <- yoe * 365 + floor(yoe / 4) - floor(yoe / 100) + doy
+      era * 146097 + doe - 719468
+    }
+
+    datetime_civil_from_days <- function(days) {
+      z <- floor(days) + 719468
+      era <- floor(z / 146097)
+      doe <- z - era * 146097
+      yoe <- floor((doe - floor(doe / 1460) + floor(doe / 36524) - floor(doe / 146096)) / 365)
+      year <- yoe + era * 400
+      doy <- doe - (365 * yoe + floor(yoe / 4) - floor(yoe / 100))
+      month_part <- floor((5 * doy + 2) / 153)
+      day <- doy - floor((153 * month_part + 2) / 5) + 1
+      month <- month_part + ifelse(month_part < 10, 3, -9)
+      list(year = year + (month <= 2), month = month, day = day)
+    }
+
+    datetime_zone_offset <- function(seconds, timezone) {
+      offset <- rep(NA_real_, length(seconds))
+      present <- !is.na(seconds)
+      if (!any(present)) return(offset)
+      whole <- floor(seconds[present])
+      parts <- base::as.POSIXlt(whole, origin = "1970-01-01", tz = timezone)
+      local <- datetime_days_from_civil(parts$year + 1900, parts$mon + 1, parts$mday) * 86400 +
+        parts$hour * 3600 + parts$min * 60 + floor(parts$sec)
+      offset[present] <- local - whole
+      offset
+    }
+
+    datetime_localize_wall <- function(wall, timezone) {
+      result <- rep(NA_real_, length(wall))
+      present <- !is.na(wall)
+      if (!any(present)) return(result)
+      values <- wall[present]
+      whole <- floor(values)
+      fraction <- values - whole
+      offsets <- cbind(
+        datetime_zone_offset(whole - 86400, timezone),
+        datetime_zone_offset(whole, timezone),
+        datetime_zone_offset(whole + 86400, timezone),
+        datetime_zone_offset(whole - 21600, timezone),
+        datetime_zone_offset(whole + 21600, timezone)
+      )
+      best <- rep(NA_real_, length(whole))
+      for (index in seq_len(ncol(offsets))) {
+        offset <- offsets[, index]
+        instant <- whole - offset
+        valid <- !is.na(offset) & !is.na(datetime_zone_offset(instant, timezone)) &
+          datetime_zone_offset(instant, timezone) == offset
+        better <- valid & (is.na(best) | instant < best)
+        best[better] <- instant[better]
+      }
+      missing <- is.na(best)
+      if (any(missing)) {
+        best[missing] <- whole[missing] - datetime_zone_offset(whole[missing] - 2 * 86400, timezone)
+      }
+      result[present] <- best + fraction
+      result
+    }
+
+    datetime_clock_precision <- function(value) {
+      base::switch(
+        base::as.character(base::attr(value, "precision", exact = TRUE)),
+        `8` = "millisecond",
+        `9` = "microsecond",
+        `10` = "nanosecond",
+        base::stop("Open Wrangler datetime requires a supported clock precision", call. = FALSE)
+      )
+    }
+
+    datetime_clock_scale <- function(value) {
+      base::switch(
+        base::as.character(base::attr(value, "precision", exact = TRUE)),
+        `8` = 1000,
+        `9` = 1e6,
+        `10` = 1e9,
+        base::stop("Open Wrangler datetime requires a supported clock precision", call. = FALSE)
+      )
+    }
+
+    datetime_clock_subsecond <- function(ymd, precision) {
+      base::switch(
+        precision,
+        millisecond = clock::get_millisecond(ymd),
+        microsecond = clock::get_microsecond(ymd),
+        nanosecond = clock::get_nanosecond(ymd)
+      )
+    }
+
+    datetime_clock_parse <- function(text, precision, sys) {
+      parsed <- clock::naive_time_parse(text, format = "%Y-%m-%dT%H:%M:%S", precision = precision)
+      if (isTRUE(sys)) clock::as_sys_time(parsed) else parsed
+    }
+
+    datetime_fields <- function(seconds) {
+      whole <- floor(seconds)
+      fraction <- seconds - whole
+      day <- floor(whole / 86400)
+      clock_second <- whole - day * 86400
+      civil <- datetime_civil_from_days(day)
+      hour <- floor(clock_second / 3600)
+      minute <- floor((clock_second - hour * 3600) / 60)
+      list(
+        day = day,
+        year = civil$year,
+        month = civil$month,
+        mday = civil$day,
+        hour = hour,
+        minute = minute,
+        second = clock_second - minute * 60 - hour * 3600,
+        fraction = fraction
+      )
+    }
+
+    datetime_part_values <- function(value, part) {
+      if (inherits(value, "clock_time_point")) {
+        missing <- vctrs::vec_detect_missing(value)
+        if (all(missing)) return(rep.int(NA_integer_, length(missing)))
+        ymd <- clock::as_year_month_day(value)
+        if (part == "week" || part == "weekday") {
+          iso <- clock::as_iso_year_week_day(value)
+          result <- if (part == "week") clock::get_week(iso) else clock::get_day(iso)
+        } else {
+          result <- switch(
+            part,
+            year = clock::get_year(ymd),
+            quarter = (clock::get_month(ymd) - 1) %/% 3 + 1,
+            month = clock::get_month(ymd),
+            day = clock::get_day(ymd),
+            hour = clock::get_hour(ymd),
+            minute = clock::get_minute(ymd),
+            second = clock::get_second(ymd),
+            stop("Open Wrangler Extract datetime part received an unknown part", call. = FALSE)
+          )
+        }
+        result <- as.integer(result)
+        result[missing] <- NA_integer_
+        return(result)
+      }
+      if (inherits(value, "Date")) {
+        seconds <- as.double(unclass(value)) * 86400
+      } else if (inherits(value, "POSIXct")) {
+        seconds <- as.double(unclass(value))
+        timezone <- attr(value, "tzone", exact = TRUE)
+        if (!is.null(timezone) && nzchar(timezone[[1L]])) {
+          seconds <- seconds + datetime_zone_offset(floor(seconds), timezone[[1L]])
+        }
+      } else {
+        stop("Open Wrangler datetime operations require a Date, POSIXct, or clock column", call. = FALSE)
+      }
+      missing <- is.na(seconds)
+      result <- rep.int(NA_integer_, length(seconds))
+      if (all(missing)) return(result)
+      fields <- datetime_fields(seconds[!missing])
+      weekday <- as.integer((fields$day + 3) %% 7 + 1)
+      varies <- switch(
+        part,
+        year = as.integer(fields$year),
+        quarter = as.integer(floor((fields$month - 1) / 3) + 1),
+        month = as.integer(fields$month),
+        day = as.integer(fields$mday),
+        weekday = weekday,
+        week = {
+          thursday <- fields$day - (weekday - 4)
+          iso_year <- datetime_civil_from_days(thursday)$year
+          first <- datetime_days_from_civil(iso_year, 1, 1)
+          as.integer(floor((thursday - first) / 7) + 1)
+        },
+        hour = if (inherits(value, "Date")) rep.int(0L, length(fields$day)) else as.integer(fields$hour),
+        minute = if (inherits(value, "Date")) rep.int(0L, length(fields$day)) else as.integer(fields$minute),
+        second = if (inherits(value, "Date")) rep.int(0L, length(fields$day)) else as.integer(floor(fields$second)),
+        stop("Open Wrangler Extract datetime part received an unknown part", call. = FALSE)
+      )
+      result[!missing] <- varies
+      result
+    }
+
+    truncate_datetime_values <- function(value, part) {
+      if (!part %in% c("year", "month", "week", "day", "hour", "minute")) {
+        stop("Open Wrangler Truncate datetime received an unknown part", call. = FALSE)
+      }
+      if (inherits(value, "clock_time_point")) {
+        missing <- vctrs::vec_detect_missing(value)
+        precision <- datetime_clock_precision(value)
+        sys <- identical(attr(value, "clock", exact = TRUE), 0L)
+        ymd <- clock::as_year_month_day(value)
+        year <- clock::get_year(ymd)
+        month <- clock::get_month(ymd)
+        day <- clock::get_day(ymd)
+        hour <- clock::get_hour(ymd)
+        minute <- clock::get_minute(ymd)
+        if (part == "week") {
+          iso <- clock::as_iso_year_week_day(value)
+          civil <- datetime_civil_from_days(
+            datetime_days_from_civil(year, month, day) - (clock::get_day(iso) - 1)
+          )
+          year <- civil$year
+          month <- civil$month
+          day <- civil$day
+        }
+        if (part %in% c("year", "month", "week", "day")) {
+          if (part == "year") {
+            month <- rep.int(1, length(month))
+            day <- rep.int(1, length(day))
+          }
+          if (part == "month") day <- rep.int(1, length(day))
+          hour <- rep.int(0, length(hour))
+          minute <- rep.int(0, length(minute))
+        } else if (part == "hour") {
+          minute <- rep.int(0, length(minute))
+        }
+        text <- ifelse(
+          missing,
+          NA_character_,
+          sprintf("%04.0f-%02.0f-%02.0fT%02.0f:%02.0f:00", year, month, day, hour, minute)
+        )
+        return(datetime_clock_parse(text, precision, sys))
+      }
+      if (inherits(value, "Date")) {
+        if (part %in% c("hour", "minute")) return(value)
+        days <- as.double(unclass(value))
+        fields <- datetime_fields(days * 86400)
+        if (part == "year") {
+          target <- datetime_days_from_civil(fields$year, 1, 1)
+        } else if (part == "month") {
+          target <- datetime_days_from_civil(fields$year, fields$month, 1)
+        } else if (part == "week") {
+          weekday <- (fields$day + 3) %% 7 + 1
+          target <- fields$day - (weekday - 1)
+        } else {
+          target <- fields$day
+        }
+        return(structure(as.double(target), class = "Date"))
+      }
+      if (!inherits(value, "POSIXct")) {
+        stop("Open Wrangler datetime operations require a Date, POSIXct, or clock column", call. = FALSE)
+      }
+      seconds <- as.double(unclass(value))
+      timezone <- attr(value, "tzone", exact = TRUE)
+      aware <- !is.null(timezone) && nzchar(timezone[[1L]])
+      wall <- if (aware) seconds + datetime_zone_offset(floor(seconds), timezone[[1L]]) else seconds
+      missing <- is.na(wall)
+      result <- rep.int(NA_real_, length(wall))
+      if (any(!missing)) {
+        fields <- datetime_fields(wall[!missing])
+        target_day <- fields$day
+        hour <- fields$hour
+        minute <- fields$minute
+        if (part == "year") {
+          target_day <- datetime_days_from_civil(fields$year, 1, 1)
+          hour <- rep.int(0, length(target_day))
+          minute <- rep.int(0, length(target_day))
+        } else if (part == "month") {
+          target_day <- datetime_days_from_civil(fields$year, fields$month, 1)
+          hour <- rep.int(0, length(target_day))
+          minute <- rep.int(0, length(target_day))
+        } else if (part == "week") {
+          weekday <- (fields$day + 3) %% 7 + 1
+          target_day <- fields$day - (weekday - 1)
+          hour <- rep.int(0, length(target_day))
+          minute <- rep.int(0, length(target_day))
+        } else if (part == "day") {
+          hour <- rep.int(0, length(target_day))
+          minute <- rep.int(0, length(target_day))
+        } else if (part == "hour") {
+          minute <- rep.int(0, length(target_day))
+        }
+        target_wall <- target_day * 86400 + hour * 3600 + minute * 60
+        result[!missing] <- if (aware) datetime_localize_wall(target_wall, timezone[[1L]]) else target_wall
+      }
+      output <- structure(result, class = c("POSIXct", "POSIXt"))
+      if (!is.null(timezone)) attr(output, "tzone") <- timezone
+      output
+    }
+
+    datetime_add_values <- function(value, amount, unit) {
+      if (!unit %in% c("year", "quarter", "month", "week", "day", "hour", "minute", "second")) {
+        stop("Open Wrangler Add to date received an unknown unit", call. = FALSE)
+      }
+      if (inherits(value, "clock_time_point")) {
+        missing <- vctrs::vec_detect_missing(value)
+        precision <- datetime_clock_precision(value)
+        sys <- identical(attr(value, "clock", exact = TRUE), 0L)
+        if (unit %in% c("hour", "minute", "second")) {
+          multiplier <- switch(unit, hour = 3600, minute = 60, second = 1)
+          return(value + clock::duration_seconds(amount * multiplier))
+        }
+        ymd <- clock::as_year_month_day(value)
+        year <- clock::get_year(ymd)
+        month <- clock::get_month(ymd)
+        day <- clock::get_day(ymd)
+        hour <- clock::get_hour(ymd)
+        minute <- clock::get_minute(ymd)
+        second <- clock::get_second(ymd)
+        subsecond <- datetime_clock_subsecond(ymd, precision)
+        if (unit %in% c("year", "quarter", "month")) {
+          month_delta <- amount * switch(unit, year = 12, quarter = 3, month = 1)
+          total <- year * 12 + (month - 1) + month_delta
+          new_year <- floor(total / 12)
+          new_month <- total - new_year * 12 + 1
+          days_in_month <- datetime_days_from_civil(new_year, new_month + 1, 1) -
+            datetime_days_from_civil(new_year, new_month, 1)
+          year <- new_year
+          month <- new_month
+          day <- pmin(day, days_in_month)
+        } else {
+          day_delta <- amount * switch(unit, week = 7, day = 1)
+          civil <- datetime_civil_from_days(datetime_days_from_civil(year, month, day) + day_delta)
+          year <- civil$year
+          month <- civil$month
+          day <- civil$day
+        }
+        digits <- switch(precision, millisecond = 3, microsecond = 6, nanosecond = 9)
+        fraction <- if (digits == 3) {
+          sprintf("%03.0f", subsecond)
+        } else if (digits == 6) {
+          sprintf("%06.0f", subsecond)
+        } else {
+          sprintf("%09.0f", subsecond)
+        }
+        text <- ifelse(
+          missing,
+          NA_character_,
+          sprintf(
+            "%04.0f-%02.0f-%02.0fT%02.0f:%02.0f:%02.0f.%s",
+            year, month, day, hour, minute, second, fraction
+          )
+        )
+        return(datetime_clock_parse(text, precision, sys))
+      }
+      if (inherits(value, "Date")) {
+        days <- as.double(unclass(value))
+        if (unit %in% c("year", "quarter", "month", "week", "day")) {
+          if (unit %in% c("week", "day")) {
+            target <- days + amount * if (unit == "week") 7 else 1
+          } else {
+            fields <- datetime_fields(days * 86400)
+            month_delta <- amount * switch(unit, year = 12, quarter = 3, month = 1)
+            total <- fields$year * 12 + (fields$month - 1) + month_delta
+            new_year <- floor(total / 12)
+            new_month <- total - new_year * 12 + 1
+            days_in_month <- datetime_days_from_civil(new_year, new_month + 1, 1) -
+              datetime_days_from_civil(new_year, new_month, 1)
+            target <- datetime_days_from_civil(new_year, new_month, pmin(fields$mday, days_in_month))
+          }
+          return(structure(as.double(target), class = "Date"))
+        }
+        if (any(!is.na(days) & days != floor(days))) {
+          stop("Open Wrangler datetime cannot use a fractional Date", call. = FALSE)
+        }
+        multiplier <- switch(unit, hour = 3600, minute = 60, second = 1)
+        return(structure(days * 86400 + amount * multiplier, class = c("POSIXct", "POSIXt")))
+      }
+      if (!inherits(value, "POSIXct")) {
+        stop("Open Wrangler datetime operations require a Date, POSIXct, or clock column", call. = FALSE)
+      }
+      seconds <- as.double(unclass(value))
+      timezone <- attr(value, "tzone", exact = TRUE)
+      aware <- !is.null(timezone) && nzchar(timezone[[1L]])
+      if (unit %in% c("hour", "minute", "second")) {
+        multiplier <- switch(unit, hour = 3600, minute = 60, second = 1)
+        output <- structure(seconds + amount * multiplier, class = c("POSIXct", "POSIXt"))
+        if (!is.null(timezone)) attr(output, "tzone") <- timezone
+        return(output)
+      }
+      wall <- if (aware) seconds + datetime_zone_offset(floor(seconds), timezone[[1L]]) else seconds
+      missing <- is.na(wall)
+      result <- rep.int(NA_real_, length(wall))
+      if (any(!missing)) {
+        fields <- datetime_fields(wall[!missing])
+        if (unit %in% c("year", "quarter", "month")) {
+          month_delta <- amount * switch(unit, year = 12, quarter = 3, month = 1)
+          total <- fields$year * 12 + (fields$month - 1) + month_delta
+          new_year <- floor(total / 12)
+          new_month <- total - new_year * 12 + 1
+          days_in_month <- datetime_days_from_civil(new_year, new_month + 1, 1) -
+            datetime_days_from_civil(new_year, new_month, 1)
+          target_day <- datetime_days_from_civil(new_year, new_month, pmin(fields$mday, days_in_month))
+        } else {
+          target_day <- fields$day + amount * if (unit == "week") 7 else 1
+        }
+        target_wall <- target_day * 86400 + fields$hour * 3600 + fields$minute * 60 +
+          fields$second + fields$fraction
+        result[!missing] <- if (aware) datetime_localize_wall(target_wall, timezone[[1L]]) else target_wall
+      }
+      output <- structure(result, class = c("POSIXct", "POSIXt"))
+      if (!is.null(timezone)) attr(output, "tzone") <- timezone
+      output
+    }
+
+    datetime_diff_values <- function(start, end, unit) {
+      if (!unit %in% c("day", "hour", "second")) {
+        stop("Open Wrangler Date difference requires day, hour, or second", call. = FALSE)
+      }
+      aware_of <- function(value) {
+        if (inherits(value, "clock_time_point")) return(identical(attr(value, "clock", exact = TRUE), 0L))
+        if (inherits(value, "POSIXct")) {
+          timezone <- attr(value, "tzone", exact = TRUE)
+          return(!is.null(timezone) && nzchar(timezone[[1L]]))
+        }
+        FALSE
+      }
+      if (aware_of(start) != aware_of(end)) {
+        stop(
+          "Date difference requires columns with matching timezone awareness; date and naive values cannot mix with timezone-aware datetimes.",
+          call. = FALSE
+        )
+      }
+      missing <- (if (inherits(start, "clock_time_point")) vctrs::vec_detect_missing(start) else is.na(start)) |
+        (if (inherits(end, "clock_time_point")) vctrs::vec_detect_missing(end) else is.na(end))
+      if (inherits(start, "clock_time_point") && inherits(end, "clock_time_point")) {
+        first <- clock::time_point_cast(start, "nanosecond")
+        second <- clock::time_point_cast(end, "nanosecond")
+        delta <- as.double(clock::as_duration(second) - clock::as_duration(first)) / 1e9
+      } else {
+        seconds_of <- function(value) {
+          if (inherits(value, "Date")) return(as.double(unclass(value)) * 86400)
+          if (inherits(value, "POSIXct")) return(as.double(unclass(value)))
+          if (inherits(value, "clock_time_point")) {
+            return(as.double(clock::as_duration(value)) / datetime_clock_scale(value))
+          }
+          stop("Open Wrangler Date difference requires Date, POSIXct, or clock columns", call. = FALSE)
+        }
+        delta <- seconds_of(end) - seconds_of(start)
+      }
+      divisor <- switch(unit, day = 86400, hour = 3600, second = 1)
+      result <- delta / divisor
+      result[missing] <- NA_real_
+      result
+    }
+
+    convert_timezone_values <- function(value, timezone) {
+      if (inherits(value, "Date")) stop("Timezone conversion requires a datetime column.", call. = FALSE)
+      if (inherits(value, "POSIXct")) {
+        seconds <- as.double(unclass(value))
+      } else if (inherits(value, "clock_time_point")) {
+        seconds <- as.double(clock::as_duration(value)) / datetime_clock_scale(value)
+      } else {
+        stop("Timezone conversion requires a datetime column.", call. = FALSE)
+      }
+      structure(seconds, class = c("POSIXct", "POSIXt"), tzone = timezone)
+    }
 
   load_sibling_module("openwrangler_r_frame_transforms_attach", "frame_transforms.R")(environment())
   validate_native_text_attributes <- function(value, label, allow_asis = FALSE, budget) {
@@ -7519,6 +8167,27 @@ openwrangler_r_frame_contract <- local({
     floor_number_column_at = floor_number_column_at,
     ceil_number_column_at = ceil_number_column_at,
     format_datetime_column_at = format_datetime_column_at,
+    extract_datetime_part_column_at = extract_datetime_part_column_at,
+    truncate_datetime_column_at = truncate_datetime_column_at,
+    add_to_date_column_at = add_to_date_column_at,
+    convert_timezone_column_at = convert_timezone_column_at,
+    date_diff_columns_at = date_diff_columns_at,
+    datetime_helpers = list(
+      datetime_days_from_civil = datetime_days_from_civil,
+      datetime_civil_from_days = datetime_civil_from_days,
+      datetime_zone_offset = datetime_zone_offset,
+      datetime_localize_wall = datetime_localize_wall,
+      datetime_clock_precision = datetime_clock_precision,
+      datetime_clock_scale = datetime_clock_scale,
+      datetime_clock_subsecond = datetime_clock_subsecond,
+      datetime_clock_parse = datetime_clock_parse,
+      datetime_fields = datetime_fields,
+      datetime_part_values = datetime_part_values,
+      truncate_datetime_values = truncate_datetime_values,
+      datetime_add_values = datetime_add_values,
+      datetime_diff_values = datetime_diff_values,
+      convert_timezone_values = convert_timezone_values
+    ),
     parse_finite_number = parse_finite_number,
     fill_missing_column_at = fill_missing_column_at,
     fill_missing_from_fallback_columns_at = fill_missing_from_fallback_columns_at,

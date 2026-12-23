@@ -5,6 +5,7 @@ from collections.abc import Collection, Mapping
 from decimal import Decimal
 from math import isfinite
 from typing import Any, TypeGuard
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .append_file import validate_append_source_params
 from .by_example import SynthesisError, normalize_by_example
@@ -68,6 +69,12 @@ _SLICE_ROW_MODES = {"first", "last", "random"}
 _SLICE_ROW_MAX_COUNT = 9_007_199_254_740_991
 _SLICE_ROW_MAX_SEED = 2_147_483_647
 _COMBINE_NULL_HANDLINGS = {"skipNulls", "propagateNull", "emptyString"}
+_EXTRACT_DATETIME_PARTS = {"year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second"}
+_TRUNCATE_DATETIME_PARTS = {"year", "month", "week", "day", "hour", "minute"}
+_DATE_DIFF_UNITS = {"day", "hour", "second"}
+_DATE_ADD_UNITS = {"year", "quarter", "month", "week", "day", "hour", "minute", "second"}
+_MAX_DATE_ADD_AMOUNT = 1_000_000
+_TIMEZONE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_+./-]*$")
 _COLUMN_REFERENCE_FIELDS: dict[str, tuple[str, ...]] = {
     definition.kind: definition.reference_fields for definition in OPERATION_DEFINITIONS if definition.reference_fields
 }
@@ -399,6 +406,40 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
         raise OperationError("roundNumber.decimals must be an integer.")
     elif kind == "formatDatetime" and (not isinstance(params["format"], str) or not params["format"]):
         raise OperationError("formatDatetime.format must be a non-empty string.")
+    elif kind == "extractDatetimePart" and not _is_string_choice(params.get("part"), _EXTRACT_DATETIME_PARTS):
+        raise OperationError("extractDatetimePart.part is not a supported datetime component.")
+    elif kind == "truncateDatetime" and not _is_string_choice(params.get("part"), _TRUNCATE_DATETIME_PARTS):
+        raise OperationError("truncateDatetime.part is not a supported truncation boundary.")
+    elif kind == "dateDiff":
+        if not _is_string_choice(params.get("unit"), _DATE_DIFF_UNITS):
+            raise OperationError("dateDiff.unit must be day, hour, or second.")
+        if params["startColumn"]["id"] == params["endColumn"]["id"]:
+            raise OperationError("dateDiff.startColumn and endColumn must reference distinct columns.")
+    elif kind == "dateAdd":
+        amount = params.get("amount")
+        if (
+            isinstance(amount, bool)
+            or not isinstance(amount, int)
+            or not -_MAX_DATE_ADD_AMOUNT <= amount <= _MAX_DATE_ADD_AMOUNT
+        ):
+            raise OperationError(
+                f"dateAdd.amount must be an integer from -{_MAX_DATE_ADD_AMOUNT:,} to {_MAX_DATE_ADD_AMOUNT:,}."
+            )
+        if not _is_string_choice(params.get("unit"), _DATE_ADD_UNITS):
+            raise OperationError("dateAdd.unit is not a supported calendar or clock unit.")
+    elif kind == "convertTimezone":
+        timezone = params.get("timezone")
+        if (
+            not isinstance(timezone, str)
+            or not timezone
+            or len(timezone) > 255
+            or _TIMEZONE_NAME.fullmatch(timezone) is None
+        ):
+            raise OperationError("convertTimezone.timezone must be a bounded IANA timezone name.")
+        try:
+            ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise OperationError(f"convertTimezone.timezone is not a recognized IANA timezone: {timezone}.") from error
     elif kind == "groupBy":
         aggregations = params["aggregations"]
         if not isinstance(aggregations, list) or not aggregations:
@@ -943,6 +984,10 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
         "floorNumber",
         "ceilNumber",
         "formatDatetime",
+        "extractDatetimePart",
+        "truncateDatetime",
+        "dateAdd",
+        "convertTimezone",
         "pivotWider",
     }:
         if kind == "pivotWider":
@@ -989,6 +1034,13 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
                 collect_node(node["otherwise"], f"{label}.otherwise")
 
         collect_node(params["expression"], "expression")
+    elif kind == "dateDiff":
+        references.extend(
+            (
+                ("startColumn.name", params["startColumn"].get("name")),
+                ("endColumn.name", params["endColumn"].get("name")),
+            )
+        )
     elif kind == "formula":
         references.append(("leftColumn.name", params["leftColumn"].get("name")))
         if "rightColumn" in params:

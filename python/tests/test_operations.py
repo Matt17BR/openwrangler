@@ -58,7 +58,7 @@ def bound_step(step_id: str, kind: str, **params):
 
 def test_operation_registry_is_complete_and_validation_is_strict():
     catalog = operation_catalog()
-    assert len(catalog) == 44
+    assert len(catalog) == 49
     assert {item["kind"] for item in catalog} >= {
         "sortRows",
         "fillMissingValues",
@@ -579,6 +579,14 @@ def test_fill_missing_validation_rejects_ambiguous_or_out_of_range_values(replac
         ("floorNumber", {"column": "value"}),
         ("ceilNumber", {"column": "value"}),
         ("formatDatetime", {"column": "date", "format": "%Y"}),
+        ("extractDatetimePart", {"column": "date", "part": "year"}),
+        ("truncateDatetime", {"column": "date", "part": "month"}),
+        ("dateAdd", {"column": "date", "amount": 1, "unit": "day"}),
+        ("convertTimezone", {"column": "date", "timezone": "UTC"}),
+        (
+            "dateDiff",
+            {"startColumn": "date", "endColumn": "date", "unit": "day", "newColumn": "gap"},
+        ),
     ],
 )
 def test_value_operations_reject_legacy_name_only_columns(kind: str, params: dict[str, Any]) -> None:

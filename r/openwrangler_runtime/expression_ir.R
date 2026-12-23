@@ -192,6 +192,20 @@ openwrangler_r_expression_ir_attach <- function(envir) {
       ) {
         stop("Datetime operation is not supported by the shared clause IR", call. = FALSE)
       }
+      if (identical(operation, "dateDiff")) {
+        clause <- list(
+          kind = "datetime",
+          version = expression_ir_version,
+          operation = operation,
+          input = expression_ir_column(params$startColumn, sprintf("%s.startColumn", operation)),
+          endInput = expression_ir_column(params$endColumn, sprintf("%s.endColumn", operation))
+        )
+        for (name in setdiff(names(params), c("startColumn", "endColumn", "newColumn"))) {
+          clause[[name]] <- params[[name]]
+        }
+        if (!is.null(params$newColumn)) clause$output <- params$newColumn
+        return(clause)
+      }
       clause <- list(
         kind = "datetime",
         version = expression_ir_version,

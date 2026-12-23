@@ -3191,7 +3191,12 @@ describe("OperationBuilder", () => {
     ["upperText", "Text column", ["c:0"]],
     ["denseRank", "Numeric column", ["c:1"]],
     ["roundNumber", "Numeric column", ["c:1"]],
-    ["formatDatetime", "Date or datetime column", ["c:2"]]
+    ["formatDatetime", "Date or datetime column", ["c:2"]],
+    ["extractDatetimePart", "Date or datetime column", ["c:2"]],
+    ["truncateDatetime", "Date or datetime column", ["c:2"]],
+    ["dateDiff", "Start column", ["c:2"]],
+    ["dateAdd", "Date or datetime column", ["c:2"]],
+    ["convertTimezone", "Datetime column", ["c:2"]]
   ] as const)("shows only compatible columns for %s", (kind, label, expectedIds) => {
     const columns = [
       metadata.schema[0],
@@ -3225,6 +3230,111 @@ describe("OperationBuilder", () => {
 
     const select = screen.getByLabelText(label) as HTMLSelectElement;
     expect(Array.from(select.options, (option) => option.value)).toEqual(expectedIds);
+  });
+
+  it.each([
+    {
+      kind: "extractDatetimePart",
+      fields: [
+        ["Datetime part", "week"],
+        ["Output column (blank replaces in place)", "week"]
+      ],
+      expected: {
+        column: { id: "c:2", name: "start" },
+        part: "week",
+        newColumn: "week"
+      }
+    },
+    {
+      kind: "truncateDatetime",
+      fields: [
+        ["Truncate to", "month"],
+        ["Output column (blank replaces in place)", "month_start"]
+      ],
+      expected: {
+        column: { id: "c:2", name: "start" },
+        part: "month",
+        newColumn: "month_start"
+      }
+    },
+    {
+      kind: "dateDiff",
+      fields: [
+        ["Start column", "c:2"],
+        ["End column", "c:4"],
+        ["Difference unit", "hour"],
+        ["New column", "gap"]
+      ],
+      expected: {
+        startColumn: { id: "c:2", name: "start" },
+        endColumn: { id: "c:4", name: "end" },
+        unit: "hour",
+        newColumn: "gap"
+      }
+    },
+    {
+      kind: "dateAdd",
+      fields: [
+        ["Amount", "2"],
+        ["Unit", "month"],
+        ["Output column (blank replaces in place)", "shifted"]
+      ],
+      expected: {
+        column: { id: "c:2", name: "start" },
+        amount: 2,
+        unit: "month",
+        newColumn: "shifted"
+      }
+    },
+    {
+      kind: "convertTimezone",
+      fields: [
+        ["Timezone", "Asia/Tokyo"],
+        ["Output column (blank replaces in place)", "tokyo"]
+      ],
+      expected: {
+        column: { id: "c:2", name: "start" },
+        timezone: "Asia/Tokyo",
+        newColumn: "tokyo"
+      }
+    }
+  ] as const)("collects $kind fields and previews them", ({ kind, fields, expected }) => {
+    const onPreview = vi.fn();
+    const columns = [
+      metadata.schema[0],
+      metadata.schema[1],
+      {
+        id: "c:2",
+        name: "start",
+        position: 2,
+        rawType: "Datetime",
+        type: "datetime" as const,
+        nullable: false
+      },
+      {
+        id: "c:4",
+        name: "end",
+        position: 3,
+        rawType: "Datetime",
+        type: "datetime" as const,
+        nullable: false
+      }
+    ];
+    render(
+      <OperationBuilder
+        metadata={{ ...metadata, schema: columns, shape: { rows: 2, columns: columns.length } }}
+        filterModel={{ filters: [], sort: [] }}
+        initialKind={kind}
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    for (const [label, value] of fields) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenCalledOnce();
+    expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ kind, params: expected }), undefined);
   });
 
   it("preserves by-example source interaction order and aligned scalar arrays", () => {

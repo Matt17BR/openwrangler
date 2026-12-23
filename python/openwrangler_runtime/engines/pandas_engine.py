@@ -44,6 +44,11 @@ from ..trusted_pickle_to_parquet import _source_fingerprint
 from ._pandas_append_helpers import _open_wrangler_append_rows as _pandas_append_rows
 from ._pandas_arrow_formula_helpers import _open_wrangler_arrow_formula_repair as _pandas_arrow_formula_repair
 from ._pandas_cast_helpers import _open_wrangler_cast_values as _pandas_cast_values
+from ._pandas_datetime_helpers import _open_wrangler_convert_timezone as _pandas_convert_timezone
+from ._pandas_datetime_helpers import _open_wrangler_date_add as _pandas_date_add
+from ._pandas_datetime_helpers import _open_wrangler_date_diff as _pandas_date_diff
+from ._pandas_datetime_helpers import _open_wrangler_extract_datetime_part as _pandas_extract_datetime_part
+from ._pandas_datetime_helpers import _open_wrangler_truncate_datetime as _pandas_truncate_datetime
 from ._pandas_directional_fill_helpers import _open_wrangler_fill_directional_gaps
 from ._pandas_duration_helpers import _open_wrangler_duration_keys as _pandas_duration_keys
 from ._pandas_duration_helpers import _open_wrangler_duration_operand as _pandas_duration_operand
@@ -2856,6 +2861,38 @@ class PandasEngine(DataFrameEngine):
                 _pandas_dictionary_values(df.iloc[:, position]),
                 lambda values: _open_wrangler_datetime_result(values, "format", params["format"]),
             )
+            if target is None or target == column:
+                df.isetitem(position, result)
+                return df
+            return _pandas_concat_columns([df, result.rename(target)])
+        if kind in {
+            "extractDatetimePart",
+            "truncateDatetime",
+            "dateDiff",
+            "dateAdd",
+            "convertTimezone",
+        }:
+            try:
+                if kind == "dateDiff":
+                    start_position = self._bound_frame_position(df, params["startColumn"], kind)
+                    end_position = self._bound_frame_position(df, params["endColumn"], kind)
+                    result = _pandas_date_diff(df.iloc[:, start_position], df.iloc[:, end_position], params["unit"])
+                    target = str(params["newColumn"])
+                    return _pandas_concat_columns([df, result.rename(target)])
+                position = self._bound_frame_position(df, params["column"], kind)
+                column = bound_column_name(params["column"], kind)
+                series = df.iloc[:, position]
+                if kind == "extractDatetimePart":
+                    result = _pandas_extract_datetime_part(series, params["part"])
+                elif kind == "truncateDatetime":
+                    result = _pandas_truncate_datetime(series, params["part"])
+                elif kind == "dateAdd":
+                    result = _pandas_date_add(series, int(params["amount"]), params["unit"])
+                else:
+                    result = _pandas_convert_timezone(series, params["timezone"])
+            except ValueError as error:
+                raise EngineError(str(error)) from error
+            target = params.get("newColumn")
             if target is None or target == column:
                 df.isetitem(position, result)
                 return df

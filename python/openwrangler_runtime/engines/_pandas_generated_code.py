@@ -101,6 +101,11 @@ _PANDAS_SUPPORTED_OPERATIONS = frozenset(
         "pivotLonger",
         "pivotWider",
         "formatDatetime",
+        "extractDatetimePart",
+        "truncateDatetime",
+        "dateDiff",
+        "dateAdd",
+        "convertTimezone",
         "groupBy",
         "byExample",
         "sliceRows",
@@ -527,6 +532,15 @@ _LIVE_RENAMES: dict[str, str] = {
     "_pandas_min_max_scale": "min_max_scale",
     "_open_wrangler_min_max_scale": "min_max_scale",
     "_open_wrangler_datetime_result": "datetime_result",
+    "_open_wrangler_zone_info": "zone_info",
+    "_open_wrangler_localize_wall": "localize_wall",
+    "_open_wrangler_temporal_read": "temporal_read",
+    "_open_wrangler_temporal_build": "temporal_build",
+    "_open_wrangler_extract_datetime_part": "extract_datetime_part",
+    "_open_wrangler_truncate_datetime": "truncate_datetime",
+    "_open_wrangler_date_diff": "date_difference",
+    "_open_wrangler_date_add": "add_datetime",
+    "_open_wrangler_convert_timezone": "convert_timezone",
     "is_internal_row_id_label": "is_reserved_row_id",
     "infer_semantic_type": "infer_semantic_name",
     "portable_pivot_longer_name_key": "pivot_longer_name_key",
@@ -812,6 +826,15 @@ def _compile_pandas_step(
 
     if kind == "formatDatetime":
         return _compile_format_datetime(script, params, positional=positional)
+
+    if kind in {
+        "extractDatetimePart",
+        "truncateDatetime",
+        "dateDiff",
+        "dateAdd",
+        "convertTimezone",
+    }:
+        return _compile_datetime_operation(script, kind, params, positional=positional)
 
     if kind == "pivotLonger":
         return _compile_pivot_longer(script, params, positional=positional)
@@ -3642,6 +3665,127 @@ def _add_datetime_result_helper(script: GeneratedScript) -> None:
         "datetime_result",
         "Convert or format date and datetime columns across NumPy, Arrow, and object storage.",
     )
+
+
+def _add_pandas_datetime_helpers(script: GeneratedScript, kind: str) -> None:
+    from . import _pandas_datetime_helpers as helpers
+
+    common = [
+        (
+            "_open_wrangler_temporal_read",
+            "temporal_read",
+            "Read date and datetime values and their storage metadata from a Series.",
+        ),
+        (
+            "_open_wrangler_temporal_build",
+            "temporal_build",
+            "Rebuild a date or datetime Series in its original Pandas storage.",
+        ),
+        (
+            "_open_wrangler_zone_info",
+            "zone_info",
+            "Resolve an IANA timezone name with an optional fallback timezone.",
+        ),
+        (
+            "_open_wrangler_localize_wall",
+            "localize_wall",
+            "Resolve a wall-clock datetime in a timezone, shifting gaps forward and picking early folds.",
+        ),
+    ]
+    operations = {
+        "extractDatetimePart": (
+            "_open_wrangler_extract_datetime_part",
+            "extract_datetime_part",
+            "Extract one calendar or clock component from a date or datetime Series.",
+            {"_open_wrangler_temporal_read"},
+        ),
+        "truncateDatetime": (
+            "_open_wrangler_truncate_datetime",
+            "truncate_datetime",
+            "Floor a date or datetime Series to a calendar or clock boundary.",
+            {
+                "_open_wrangler_temporal_read",
+                "_open_wrangler_temporal_build",
+                "_open_wrangler_zone_info",
+                "_open_wrangler_localize_wall",
+            },
+        ),
+        "dateDiff": (
+            "_open_wrangler_date_diff",
+            "date_difference",
+            "Return the elapsed difference between two date or datetime Series.",
+            {"_open_wrangler_temporal_read"},
+        ),
+        "dateAdd": (
+            "_open_wrangler_date_add",
+            "add_datetime",
+            "Shift a date or datetime Series by a calendar or clock interval.",
+            {
+                "_open_wrangler_temporal_read",
+                "_open_wrangler_temporal_build",
+                "_open_wrangler_zone_info",
+                "_open_wrangler_localize_wall",
+            },
+        ),
+        "convertTimezone": (
+            "_open_wrangler_convert_timezone",
+            "convert_timezone",
+            "Convert a datetime Series to a target IANA timezone, reading naive values as UTC.",
+            {"_open_wrangler_temporal_read", "_open_wrangler_temporal_build"},
+        ),
+    }
+    func_name, public_name, docstring, dependencies = operations[kind]
+    for dependency, name, doc in common:
+        if dependency in dependencies:
+            _add_live_helper(script, helpers, dependency, name, doc)
+    _add_live_helper(script, helpers, func_name, public_name, docstring)
+
+
+def _compile_datetime_operation(
+    script: GeneratedScript,
+    kind: str,
+    params: Mapping[str, Any],
+    *,
+    positional: bool,
+) -> list[str]:
+    _add_pandas_datetime_helpers(script, kind)
+    if kind == "extractDatetimePart":
+        ref = params["column"]
+        expr = f"extract_datetime_part({_series_expr(ref, kind, positional=positional)}, {str(params['part'])!r})"
+        target = params.get("newColumn")
+        in_place = target is None or target == bound_column_name(ref, kind)
+    elif kind == "truncateDatetime":
+        ref = params["column"]
+        expr = f"truncate_datetime({_series_expr(ref, kind, positional=positional)}, {str(params['part'])!r})"
+        target = params.get("newColumn")
+        in_place = target is None or target == bound_column_name(ref, kind)
+    elif kind == "dateAdd":
+        ref = params["column"]
+        expr = (
+            f"add_datetime({_series_expr(ref, kind, positional=positional)}, "
+            f"{int(params['amount'])!r}, {str(params['unit'])!r})"
+        )
+        target = params.get("newColumn")
+        in_place = target is None or target == bound_column_name(ref, kind)
+    elif kind == "convertTimezone":
+        ref = params["column"]
+        expr = f"convert_timezone({_series_expr(ref, kind, positional=positional)}, {str(params['timezone'])!r})"
+        target = params.get("newColumn")
+        in_place = target is None or target == bound_column_name(ref, kind)
+    else:
+        start = params["startColumn"]
+        end = params["endColumn"]
+        expr = (
+            f"date_difference({_series_expr(start, kind, positional=positional)}, "
+            f"{_series_expr(end, kind, positional=positional)}, {str(params['unit'])!r})"
+        )
+        target = str(params["newColumn"])
+        in_place = False
+
+    if in_place:
+        return [_assign_in_place(params["column"], kind, expr, positional=positional)]
+    prefix_lines, name_expr = _long_output_guard(str(target), positional=positional)
+    return [*prefix_lines, _assign_new_column(str(target), expr, positional=positional, name_expr=name_expr)]
 
 
 def _add_cast_values_helper(script: GeneratedScript) -> None:

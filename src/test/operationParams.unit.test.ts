@@ -12,6 +12,7 @@ const profit = { id: "c:profit", name: "profit" } as const;
 const address = { id: "c:address", name: "address" } as const;
 const items = { id: "c:items", name: " ^a.*$ 城市 " } as const;
 const country = { id: "c:country", name: "country" } as const;
+const later = { id: "c:later", name: "later" } as const;
 
 const schema = [
   column(city, 0, "string", "String"),
@@ -21,7 +22,8 @@ const schema = [
   column(profit, 4, "float", "Float64"),
   column(address, 5, "struct", "Struct"),
   column(items, 6, "list", "List(Int64)"),
-  column(country, 7, "string", "String")
+  column(country, 7, "string", "String"),
+  column(later, 8, "datetime", "Datetime")
 ] satisfies ColumnSchema[];
 
 const emptyFilterModel: FilterModel = { filters: [], sort: [] };
@@ -408,6 +410,53 @@ const validCases: ParamsCases = {
     ],
     expected: { column: when, format: "%Y-%m-%d", newColumn: "day" }
   },
+  extractDatetimePart: {
+    kind: "extractDatetimePart",
+    fields: [
+      ["column", "c:when"],
+      ["part", "week"],
+      ["newColumn", "week"]
+    ],
+    expected: { column: when, part: "week", newColumn: "week" }
+  },
+  truncateDatetime: {
+    kind: "truncateDatetime",
+    fields: [
+      ["column", "c:when"],
+      ["part", "month"],
+      ["newColumn", "month_start"]
+    ],
+    expected: { column: when, part: "month", newColumn: "month_start" }
+  },
+  dateDiff: {
+    kind: "dateDiff",
+    fields: [
+      ["startColumn", "c:when"],
+      ["endColumn", "c:later"],
+      ["unit", "hour"],
+      ["newColumn", "gap"]
+    ],
+    expected: { startColumn: when, endColumn: later, unit: "hour", newColumn: "gap" }
+  },
+  dateAdd: {
+    kind: "dateAdd",
+    fields: [
+      ["column", "c:when"],
+      ["amount", "2"],
+      ["unit", "month"],
+      ["newColumn", "shifted"]
+    ],
+    expected: { column: when, amount: 2, unit: "month", newColumn: "shifted" }
+  },
+  convertTimezone: {
+    kind: "convertTimezone",
+    fields: [
+      ["column", "c:when"],
+      ["timezone", "Asia/Tokyo"],
+      ["newColumn", "tokyo"]
+    ],
+    expected: { column: when, timezone: "Asia/Tokyo", newColumn: "tokyo" }
+  },
   lookupColumns: {
     kind: "lookupColumns",
     fields: [
@@ -644,6 +693,65 @@ describe("buildParams", () => {
         testCase.savedFilterModel
       )
     ).toEqual(testCase.expected);
+  });
+
+  it("validates datetime toolbox fields before preview", () => {
+    const build = (kind: OperationKind, fields: FieldEntries) =>
+      buildParams(kind, form(fields), emptyFilterModel, schema);
+    expect(() =>
+      build("extractDatetimePart", [
+        ["column", "c:when"],
+        ["part", "century"]
+      ])
+    ).toThrow("supported datetime part");
+    expect(() =>
+      build("truncateDatetime", [
+        ["column", "c:when"],
+        ["part", "second"]
+      ])
+    ).toThrow("supported truncation boundary");
+    expect(() =>
+      build("dateDiff", [
+        ["startColumn", "c:when"],
+        ["endColumn", "c:when"],
+        ["unit", "day"],
+        ["newColumn", "gap"]
+      ])
+    ).toThrow("distinct date or datetime columns");
+    expect(() =>
+      build("dateDiff", [
+        ["startColumn", "c:when"],
+        ["endColumn", "c:later"],
+        ["unit", "minute"],
+        ["newColumn", "gap"]
+      ])
+    ).toThrow("days, hours, or seconds");
+    expect(() =>
+      build("dateAdd", [
+        ["column", "c:when"],
+        ["amount", "1.5"],
+        ["unit", "day"]
+      ])
+    ).toThrow("whole-number date shift");
+    expect(() =>
+      build("dateAdd", [
+        ["column", "c:when"],
+        ["amount", "1"],
+        ["unit", "decade"]
+      ])
+    ).toThrow("supported date or clock unit");
+    expect(() =>
+      build("convertTimezone", [
+        ["column", "c:when"],
+        ["timezone", "Bad Zone"]
+      ])
+    ).toThrow("valid IANA timezone");
+    expect(() =>
+      build("convertTimezone", [
+        ["column", "c:missing"],
+        ["timezone", "UTC"]
+      ])
+    ).toThrow("no longer available");
   });
 
   it("refuses a non-List column before expansion preview", () => {

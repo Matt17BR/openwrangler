@@ -10,6 +10,8 @@ const value = { id: "c:value", name: "value" } as const;
 const otherValue = { id: "c:other-value", name: "other_value" } as const;
 const order = { id: "c:order", name: "order" } as const;
 const date = { id: "c:date", name: "date" } as const;
+const otherDate = { id: "c:other-date", name: "other_date" } as const;
+const moment = { id: "c:moment", name: "moment" } as const;
 const nested = { id: "c:nested", name: "nested" } as const;
 const mystery = { id: "c:mystery", name: "mystery" } as const;
 const missing = { id: "c:missing", name: "missing" } as const;
@@ -24,7 +26,9 @@ const schema = [
   column(date, 5, "date", "Date"),
   column(nested, 6, "list", "List(String)"),
   column(mystery, 7, "unknown", "Null"),
-  column(record, 8, "struct", "Struct")
+  column(record, 8, "struct", "Struct"),
+  column(otherDate, 9, "date", "Date"),
+  column(moment, 10, "datetime", "Datetime")
 ] satisfies ColumnSchema[];
 
 function column(
@@ -162,6 +166,16 @@ const validSteps = {
   floorNumber: step("floorNumber", { column: value }),
   ceilNumber: step("ceilNumber", { column: value }),
   formatDatetime: step("formatDatetime", { column: date, format: "%Y-%m-%d" }),
+  extractDatetimePart: step("extractDatetimePart", { column: date, part: "month", newColumn: "month" }),
+  truncateDatetime: step("truncateDatetime", { column: date, part: "month", newColumn: "month_start" }),
+  dateDiff: step("dateDiff", {
+    startColumn: date,
+    endColumn: otherDate,
+    unit: "day",
+    newColumn: "gap"
+  }),
+  dateAdd: step("dateAdd", { column: date, amount: 1, unit: "month", newColumn: "shifted" }),
+  convertTimezone: step("convertTimezone", { column: moment, timezone: "Asia/Tokyo", newColumn: "tokyo" }),
   groupBy: step("groupBy", {
     keys: [text],
     aggregations: [{ column: value, operation: "sum", alias: "total" }]
@@ -283,6 +297,42 @@ describe("savedStepEditError", () => {
       )
     ).toBeUndefined();
     expect(savedStep).toEqual(original);
+  });
+
+  it("validates saved datetime toolbox column types and distinct date-difference references", () => {
+    expect(
+      savedStepEditError(
+        validSteps.extractDatetimePart,
+        schema.map((item) => (item.id === date.id ? { ...item, type: "string" as const, rawType: "String" } : item))
+      )
+    ).toContain("date or datetime column");
+    expect(
+      savedStepEditError(
+        validSteps.convertTimezone,
+        schema.map((item) => (item.id === moment.id ? { ...item, type: "date" as const, rawType: "Date" } : item))
+      )
+    ).toContain("datetime column");
+    expect(
+      savedStepEditError(
+        {
+          ...validSteps.dateDiff,
+          params: { ...validSteps.dateDiff.params, endColumn: date }
+        },
+        schema
+      )
+    ).toContain("repeats column ID");
+    expect(
+      savedStepEditError(
+        {
+          ...validSteps.dateDiff,
+          params: {
+            ...validSteps.dateDiff.params,
+            endColumn: { id: missing.id, name: missing.name }
+          }
+        },
+        schema
+      )
+    ).toContain("c:missing");
   });
 
   it("validates saved expression column identities, types, and output collisions", () => {

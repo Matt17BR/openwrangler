@@ -3,9 +3,12 @@ import type {
   CapitalizeTextTransformStep,
   CeilNumberTransformStep,
   ColumnSchema,
+  ConvertTimezoneTransformStep,
   DataDiff,
+  DateAddTransformStep,
   DropDuplicatesTransformStep,
   DropMissingRowsTransformStep,
+  ExtractDatetimePartTransformStep,
   FilterRowsTransformStep,
   FindReplaceTransformStep,
   FloorNumberTransformStep,
@@ -16,6 +19,7 @@ import type {
   SliceRowsTransformStep,
   SplitTextTransformStep,
   StripTextTransformStep,
+  TruncateDatetimeTransformStep,
   UpperTextTransformStep
 } from "../../shared/protocol";
 import type { RFrameCell, RFramePageContract } from "./rFrameContract";
@@ -35,6 +39,16 @@ export function isRMinMaxScaleInPlace(step: MinMaxScaleTransformStep): boolean {
 }
 
 export function isRFormatDatetimeInPlace(step: FormatDatetimeTransformStep): boolean {
+  return step.params.newColumn === undefined || step.params.newColumn === step.params.column.name;
+}
+
+export function isRDatetimeTransformInPlace(
+  step:
+    | ExtractDatetimePartTransformStep
+    | TruncateDatetimeTransformStep
+    | DateAddTransformStep
+    | ConvertTimezoneTransformStep
+): boolean {
   return step.params.newColumn === undefined || step.params.newColumn === step.params.column.name;
 }
 
@@ -152,7 +166,12 @@ export function inspectionDiff(
     (isRTextTransformStep(step) && isRTextTransformInPlace(step)) ||
     (isRNumericRoundingStep(step) && isRNumericRoundingInPlace(step)) ||
     (step.kind === "minMaxScale" && isRMinMaxScaleInPlace(step)) ||
-    (step.kind === "formatDatetime" && isRFormatDatetimeInPlace(step));
+    (step.kind === "formatDatetime" && isRFormatDatetimeInPlace(step)) ||
+    ((step.kind === "extractDatetimePart" ||
+      step.kind === "truncateDatetime" ||
+      step.kind === "dateAdd" ||
+      step.kind === "convertTimezone") &&
+      isRDatetimeTransformInPlace(step));
   if (!changedInPlace) {
     return {
       addedRows: 0,

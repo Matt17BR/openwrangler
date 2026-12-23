@@ -92,6 +92,24 @@ describe("shared expression IR", () => {
       part: "month"
     });
     expect(
+      datetimeClause("dateDiff", {
+        startColumn: reference,
+        endColumn: rightReference,
+        unit: "hour",
+        newColumn: "gap"
+      })
+    ).toMatchObject({
+      kind: "datetime",
+      operation: "dateDiff",
+      input: { kind: "column", reference },
+      endInput: { kind: "column", reference: rightReference },
+      unit: "hour",
+      output: "gap"
+    });
+    expect(() => datetimeClause("dateDiff", { startColumn: reference, unit: "hour", newColumn: "gap" })).toThrow(
+      "start and end column references"
+    );
+    expect(
       windowClause({
         function: "rolling_mean",
         partitionBy: [reference],
@@ -105,7 +123,7 @@ describe("shared expression IR", () => {
   });
 
   it("publishes parameter and column type metadata from the canonical operation catalog", () => {
-    expect(operationCatalog).toHaveLength(44);
+    expect(operationCatalog).toHaveLength(49);
     const formula = operationCatalog.find(({ kind }) => kind === "formula");
     expect(formula).toMatchObject({
       kind: "formula",

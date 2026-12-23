@@ -4229,6 +4229,52 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           "exact_integer64_text <- function(values) bit64::as.character.integer64(values)")
       }
     }
+    datetime_helper_dependencies <- list(
+      datetime_days_from_civil = character(),
+      datetime_civil_from_days = character(),
+      datetime_zone_offset = "datetime_days_from_civil",
+      datetime_localize_wall = "datetime_zone_offset",
+      datetime_clock_precision = character(),
+      datetime_clock_scale = character(),
+      datetime_clock_subsecond = character(),
+      datetime_clock_parse = character(),
+      datetime_fields = c("datetime_days_from_civil", "datetime_civil_from_days"),
+      datetime_part_values = c(
+        "datetime_fields", "datetime_zone_offset", "datetime_days_from_civil", "datetime_civil_from_days"
+      ),
+      truncate_datetime_values = c(
+        "datetime_clock_precision", "datetime_clock_parse", "datetime_civil_from_days",
+        "datetime_days_from_civil", "datetime_fields", "datetime_zone_offset", "datetime_localize_wall"
+      ),
+      datetime_add_values = c(
+        "datetime_clock_precision", "datetime_clock_subsecond", "datetime_clock_parse",
+        "datetime_days_from_civil", "datetime_civil_from_days", "datetime_fields",
+        "datetime_zone_offset", "datetime_localize_wall"
+      ),
+      datetime_diff_values = "datetime_clock_scale",
+      convert_timezone_values = "datetime_clock_scale"
+    )
+    add_datetime_helpers <- function(root_name) {
+      needed <- character()
+      collect <- function(helper_name) {
+        if (helper_name %in% needed) return(invisible(NULL))
+        for (dependency in datetime_helper_dependencies[[helper_name]]) collect(dependency)
+        needed <<- c(needed, helper_name)
+      }
+      collect(root_name)
+      for (helper_name in needed) {
+        if (!is.null(script$helpers[[helper_name]])) next
+        fn <- frame_contract$datetime_helpers[[helper_name]]
+        script$add_raw_helper(
+          helper_name,
+          r_deparse_helper_lines(
+            fn,
+            helper_name,
+            sprintf("Datetime helper: %s.", gsub("_", " ", helper_name, fixed = TRUE))
+          )
+        )
+      }
+    }
     add_storage_length <- function() {
       if (needs_clock) {
         add_clock_helpers()
@@ -4613,6 +4659,76 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         src_expr <- r_col_expr(step$oldName, step$position, positional)
         target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
         step_lines <- sprintf("df <- assign_column(df, %s, format_datetime_values(%s, %s))", target, src_expr, r_string(step$format))
+      } else if (kind %in% c("extractDatetimePart", "truncateDatetime", "dateAdd", "convertTimezone")) {
+        r_add_assign_column_helper(script, library)
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        target <- if (isTRUE(step$inPlace)) {
+          if (positional) sprintf("%dL", step$position) else r_string(step$oldName)
+        } else {
+          r_string(step$newName)
+        }
+        output_label <- switch(
+          kind,
+          extractDatetimePart = "Extract datetime part",
+          truncateDatetime = "Truncate datetime",
+          dateAdd = "Add to date",
+          convertTimezone = "Convert timezone"
+        )
+        if (identical(kind, "extractDatetimePart")) {
+          add_datetime_helpers("datetime_part_values")
+          value_expression <- sprintf("datetime_part_values(%s, %s)", src_expr, r_string(step$part))
+        } else if (identical(kind, "truncateDatetime")) {
+          add_datetime_helpers("truncate_datetime_values")
+          value_expression <- sprintf("truncate_datetime_values(%s, %s)", src_expr, r_string(step$part))
+        } else if (identical(kind, "dateAdd")) {
+          add_datetime_helpers("datetime_add_values")
+          value_expression <- sprintf(
+            "datetime_add_values(%s, %.0f, %s)",
+            src_expr,
+            as.double(step$amount),
+            r_string(step$unit)
+          )
+        } else {
+          add_datetime_helpers("convert_timezone_values")
+          value_expression <- sprintf(
+            "convert_timezone_values(%s, %s)",
+            src_expr,
+            r_string(step$targetTimezone)
+          )
+        }
+        step_lines <- character()
+        if (!isTRUE(step$inPlace)) {
+          step_lines <- c(
+            step_lines,
+            sprintf(
+              "if (%s %%in%% names(df)) stop(%s, call. = FALSE)",
+              r_string(step$newName),
+              r_string(sprintf("Open Wrangler %s output name already exists", output_label))
+            )
+          )
+        }
+        step_lines <- c(
+          step_lines,
+          sprintf("df <- assign_column(df, %s, %s)", target, value_expression)
+        )
+      } else if (identical(kind, "dateDiff")) {
+        r_add_assign_column_helper(script, library)
+        add_datetime_helpers("datetime_diff_values")
+        start_expr <- r_col_expr(step$startName, step$startPosition, positional)
+        end_expr <- r_col_expr(step$endName, step$endPosition, positional)
+        step_lines <- c(
+          sprintf(
+            "if (%s %%in%% names(df)) stop(\"Open Wrangler Date difference output name already exists\", call. = FALSE)",
+            r_string(step$newName)
+          ),
+          sprintf(
+            "values <- datetime_diff_values(%s, %s, %s)",
+            start_expr,
+            end_expr,
+            r_string(step$unit)
+          ),
+          sprintf("df <- assign_column(df, %s, values)", r_string(step$newName))
+        )
       } else if (identical(kind, "fillMissingValues")) {
         r_add_assign_column_helper(script, library)
         src_expr <- r_col_expr(step$oldName, step$position, positional)

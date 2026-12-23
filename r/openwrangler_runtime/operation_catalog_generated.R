@@ -745,6 +745,93 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
         "keys" = list(name = "keys", required = TRUE, kind = "array", values = character(), minItems = 1L, maxItems = 8L, uniqueItems = FALSE),
         "columns" = list(name = "columns", required = TRUE, kind = "array", values = character(), maxItems = 64L, uniqueItems = FALSE)
       )
+    ),
+    "extractDatetimePart" = list(
+      kind = "extractDatetimePart",
+      title = "Extract datetime part",
+      description = "Extract a calendar or clock integer component from date and datetime columns using ISO week and weekday rules.",
+      group = "Numeric / datetime",
+      icon = "calendar",
+      required = c("column", "part"),
+      optional = c("newColumn"),
+      referenceFields = c("column"),
+      referenceListFields = character(),
+      columnTypes = c("date", "datetime"),
+      parameterSpecs = list(
+        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
+        "part" = list(name = "part", required = TRUE, kind = "enum", values = c("year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second"), uniqueItems = FALSE),
+        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
+      )
+    ),
+    "truncateDatetime" = list(
+      kind = "truncateDatetime",
+      title = "Truncate datetime",
+      description = "Floor date and datetime columns to a calendar or clock boundary, with Monday-based weeks.",
+      group = "Numeric / datetime",
+      icon = "calendar",
+      required = c("column", "part"),
+      optional = c("newColumn"),
+      referenceFields = c("column"),
+      referenceListFields = character(),
+      columnTypes = c("date", "datetime"),
+      parameterSpecs = list(
+        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
+        "part" = list(name = "part", required = TRUE, kind = "enum", values = c("year", "month", "week", "day", "hour", "minute"), uniqueItems = FALSE),
+        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
+      )
+    ),
+    "dateDiff" = list(
+      kind = "dateDiff",
+      title = "Date difference",
+      description = "Measure the elapsed difference between two date or datetime columns in days, hours, or seconds.",
+      group = "Numeric / datetime",
+      icon = "calendar",
+      required = c("startColumn", "endColumn", "unit", "newColumn"),
+      optional = character(),
+      referenceFields = c("startColumn", "endColumn"),
+      referenceListFields = character(),
+      columnTypes = c("date", "datetime"),
+      parameterSpecs = list(
+        "startColumn" = list(name = "startColumn", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
+        "endColumn" = list(name = "endColumn", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
+        "unit" = list(name = "unit", required = TRUE, kind = "enum", values = c("day", "hour", "second"), uniqueItems = FALSE),
+        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
+      )
+    ),
+    "dateAdd" = list(
+      kind = "dateAdd",
+      title = "Add to date",
+      description = "Shift date and datetime columns by a fixed calendar or clock interval with end-of-month clamping.",
+      group = "Numeric / datetime",
+      icon = "calendar",
+      required = c("column", "amount", "unit"),
+      optional = c("newColumn"),
+      referenceFields = c("column"),
+      referenceListFields = character(),
+      columnTypes = c("date", "datetime"),
+      parameterSpecs = list(
+        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
+        "amount" = list(name = "amount", required = TRUE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = -1000000, maximum = 1000000),
+        "unit" = list(name = "unit", required = TRUE, kind = "enum", values = c("year", "quarter", "month", "week", "day", "hour", "minute", "second"), uniqueItems = FALSE),
+        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
+      )
+    ),
+    "convertTimezone" = list(
+      kind = "convertTimezone",
+      title = "Convert timezone",
+      description = "Convert date and datetime instants to a target IANA timezone, interpreting naive values as UTC.",
+      group = "Numeric / datetime",
+      icon = "calendar",
+      required = c("column", "timezone"),
+      optional = c("newColumn"),
+      referenceFields = c("column"),
+      referenceListFields = character(),
+      columnTypes = c("datetime"),
+      parameterSpecs = list(
+        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
+        "timezone" = list(name = "timezone", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 255L),
+        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
+      )
     )
   )
   envir$openwrangler_operation_catalog <- catalog
@@ -779,7 +866,12 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
     "groupBy" = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary"),
     "byExample" = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary"),
     "sliceRows" = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"),
-    "combineColumns" = c("string")
+    "combineColumns" = c("string"),
+    "extractDatetimePart" = c("date", "datetime"),
+    "truncateDatetime" = c("date", "datetime"),
+    "dateDiff" = c("date", "datetime"),
+    "dateAdd" = c("date", "datetime"),
+    "convertTimezone" = c("datetime")
   )
   envir$openwrangler_aggregation_column_types <- list(
     "sum" = c("integer", "float", "decimal"),

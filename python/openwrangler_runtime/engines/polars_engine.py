@@ -109,6 +109,105 @@ _POLARS_EXPLODE_MAX_ROWS = 2_147_483_647
 _POLARS_STORED_ORDER_ROWS = 100_000
 
 
+def _polars_localize_wall(values: Any, timezone: str, unit: Literal["ms", "us", "ns"]) -> Any:
+    import polars as pl
+
+    localized = values.dt.replace_time_zone(timezone, ambiguous="earliest", non_existent="null")
+    probe = values.dt.offset_by("-1d").dt.replace_time_zone(timezone, ambiguous="earliest", non_existent="null")
+    offset = probe.dt.base_utc_offset() + probe.dt.dst_offset()
+    shifted = (values - offset.cast(pl.Duration(unit))).dt.replace_time_zone("UTC").dt.convert_time_zone(timezone)
+    return pl.when(values.is_null()).then(None).otherwise(pl.coalesce(localized, shifted))
+
+
+def _polars_extract_datetime_part(values: Any, dtype: Any, part: str) -> Any:
+    import polars as pl
+
+    if part in {"hour", "minute", "second"} and dtype == pl.Date:
+        values = values.cast(pl.Datetime("us"))
+    return getattr(values.dt, part)()
+
+
+def _polars_truncate_datetime(values: Any, dtype: Any, part: str) -> Any:
+    import polars as pl
+
+    if dtype == pl.Date and part in {"hour", "minute"}:
+        return values
+    code = {
+        "year": "1y",
+        "month": "1mo",
+        "week": "1w",
+        "day": "1d",
+        "hour": "1h",
+        "minute": "1m",
+    }[part]
+    return values.dt.truncate(code)
+
+
+def _polars_date_diff(start: Any, start_dtype: Any, end: Any, end_dtype: Any, unit: str) -> Any:
+    import polars as pl
+
+    start_aware = isinstance(start_dtype, pl.Datetime) and start_dtype.time_zone is not None
+    end_aware = isinstance(end_dtype, pl.Datetime) and end_dtype.time_zone is not None
+    if start_aware != end_aware:
+        raise ValueError("Date difference requires matching timezone awareness.")
+    if start_aware:
+        start = start.dt.convert_time_zone("UTC").cast(pl.Datetime("us", "UTC"))
+        end = end.dt.convert_time_zone("UTC").cast(pl.Datetime("us", "UTC"))
+    else:
+        start = start.cast(pl.Datetime("us"))
+        end = end.cast(pl.Datetime("us"))
+    divisor = {"day": 86_400_000_000.0, "hour": 3_600_000_000.0, "second": 1_000_000.0}[unit]
+    return (end - start).dt.total_microseconds().cast(pl.Float64) / divisor
+
+
+def _polars_date_add(values: Any, dtype: Any, amount: int, unit: str) -> Any:
+    import polars as pl
+
+    clock_seconds = {"hour": 3600, "minute": 60, "second": 1}.get(unit)
+    if dtype == pl.Date:
+        if clock_seconds is not None:
+            return values.cast(pl.Datetime("us")) + pl.duration(seconds=amount * clock_seconds, time_unit="us")
+        if amount == 0:
+            return values
+        if unit == "year":
+            return values.dt.offset_by(f"{amount}y")
+        if unit == "quarter":
+            return values.dt.offset_by(f"{amount}q")
+        if unit == "month":
+            return values.dt.offset_by(f"{amount}mo")
+        days = amount * (7 if unit == "week" else 1)
+        return values.dt.offset_by(f"{days}d")
+    unit_name = dtype.time_unit
+    timezone = dtype.time_zone
+    if clock_seconds is not None:
+        return values + pl.duration(seconds=amount * clock_seconds, time_unit=unit_name)
+    if amount == 0:
+        return values
+    wall = values.dt.replace_time_zone(None) if timezone is not None else values
+    if unit == "year":
+        shifted = wall.dt.offset_by(f"{amount}y")
+    elif unit == "quarter":
+        shifted = wall.dt.offset_by(f"{amount}q")
+    elif unit == "month":
+        shifted = wall.dt.offset_by(f"{amount}mo")
+    else:
+        days = amount * (7 if unit == "week" else 1)
+        shifted = wall.dt.offset_by(f"{days}d")
+    if timezone is not None:
+        return _polars_localize_wall(shifted, timezone, unit_name)
+    return shifted
+
+
+def _polars_convert_timezone(values: Any, dtype: Any, target: str) -> Any:
+    import polars as pl
+
+    if not isinstance(dtype, pl.Datetime):
+        raise ValueError("Timezone conversion requires a datetime column.")
+    if dtype.time_zone is None:
+        values = values.dt.replace_time_zone("UTC")
+    return values.dt.convert_time_zone(target)
+
+
 def _polars_slice_rows(
     frame: Any,
     mode: str,
@@ -3138,6 +3237,40 @@ class PolarsEngine(DataFrameEngine):
             if schema[column].base_type() not in {pl.Datetime, pl.Date}:
                 expression = expression.cast(pl.String).str.to_datetime(strict=False)
             return df.with_columns(expression.dt.strftime(params["format"]).alias(params.get("newColumn", column)))
+        if kind in {
+            "extractDatetimePart",
+            "truncateDatetime",
+            "dateDiff",
+            "dateAdd",
+            "convertTimezone",
+        }:
+            try:
+                schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+                if kind == "dateDiff":
+                    start_column = bound_column_name(params["startColumn"], kind)
+                    end_column = bound_column_name(params["endColumn"], kind)
+                    expression = _polars_date_diff(
+                        _ow_polars_col(df, start_column),
+                        schema[start_column],
+                        _ow_polars_col(df, end_column),
+                        schema[end_column],
+                        params["unit"],
+                    )
+                    return df.with_columns(expression.alias(params["newColumn"]))
+                column = bound_column_name(params["column"], kind)
+                dtype = schema[column]
+                values = _ow_polars_col(df, column)
+                if kind == "extractDatetimePart":
+                    expression = _polars_extract_datetime_part(values, dtype, params["part"])
+                elif kind == "truncateDatetime":
+                    expression = _polars_truncate_datetime(values, dtype, params["part"])
+                elif kind == "dateAdd":
+                    expression = _polars_date_add(values, dtype, int(params["amount"]), params["unit"])
+                else:
+                    expression = _polars_convert_timezone(values, dtype, params["timezone"])
+            except ValueError as error:
+                raise EngineError(str(error)) from error
+            return df.with_columns(expression.alias(params.get("newColumn", column)))
         if kind == "groupBy":
             schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
             keys = [bound_column_name(reference, kind) for reference in params["keys"]]

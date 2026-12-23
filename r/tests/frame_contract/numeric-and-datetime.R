@@ -633,4 +633,6 @@ assert_error(
   "invalid datetime-format output"
 )
 
+source("r/tests/frame_contract/datetime-toolbox.R", local = TRUE)
+
 }))

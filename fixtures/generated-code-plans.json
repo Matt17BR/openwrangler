@@ -68,6 +68,20 @@
         ]
       },
       {
+        "name": "shipped_at",
+        "type": "datetime",
+        "values": [
+          "2024-01-18T09:00:00.000000",
+          "2024-02-22T14:30:00.000000",
+          null,
+          "2024-04-03T12:00:00.000000",
+          "2024-05-15T08:00:00.000000",
+          "2024-07-02T18:00:00.000000",
+          "2024-07-08T10:00:00.000000",
+          "2024-08-25T23:00:00.000000"
+        ]
+      },
+      {
         "name": "delivered_on",
         "type": "date",
         "values": [
@@ -1093,6 +1107,80 @@
                 "newColumn": "region_label"
               }
             ]
+          }
+        }
+      ]
+    },
+    "extractDatetimePart": {
+      "steps": [
+        {
+          "kind": "extractDatetimePart",
+          "params": {
+            "column": {
+              "$column": "ordered_at"
+            },
+            "part": "week",
+            "newColumn": "order_week"
+          }
+        }
+      ]
+    },
+    "truncateDatetime": {
+      "steps": [
+        {
+          "kind": "truncateDatetime",
+          "params": {
+            "column": {
+              "$column": "ordered_at"
+            },
+            "part": "month",
+            "newColumn": "order_month_start"
+          }
+        }
+      ]
+    },
+    "dateDiff": {
+      "steps": [
+        {
+          "kind": "dateDiff",
+          "params": {
+            "startColumn": {
+              "$column": "ordered_at"
+            },
+            "endColumn": {
+              "$column": "shipped_at"
+            },
+            "unit": "day",
+            "newColumn": "shipping_days"
+          }
+        }
+      ]
+    },
+    "dateAdd": {
+      "steps": [
+        {
+          "kind": "dateAdd",
+          "params": {
+            "column": {
+              "$column": "ordered_at"
+            },
+            "amount": 1,
+            "unit": "month",
+            "newColumn": "next_month"
+          }
+        }
+      ]
+    },
+    "convertTimezone": {
+      "steps": [
+        {
+          "kind": "convertTimezone",
+          "params": {
+            "column": {
+              "$column": "ordered_at"
+            },
+            "timezone": "Asia/Tokyo",
+            "newColumn": "tokyo_time"
           }
         }
       ]

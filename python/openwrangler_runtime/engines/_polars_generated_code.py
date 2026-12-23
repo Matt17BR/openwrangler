@@ -101,6 +101,19 @@ def _polars_time_zone(raw_type: Any) -> str | None:
     return match.group(1) if match.group(1) is not None else match.group(2)
 
 
+def _polars_time_unit(raw_type: Any) -> str | None:
+    if not isinstance(raw_type, str):
+        return None
+    match = re.search(r"time_unit='(ms|us|ns)'", raw_type)
+    return match.group(1) if match is not None else None
+
+
+def _polars_ref_details(reference: Mapping[str, Any] | None) -> tuple[str | None, Any, str | None]:
+    family, timezone = _ref_family(reference)
+    raw_type = reference.get("rawType") if isinstance(reference, Mapping) else None
+    return family, timezone, _polars_time_unit(raw_type)
+
+
 def _ref_family(reference: Mapping[str, Any] | None) -> tuple[str | None, Any]:
     if not isinstance(reference, Mapping):
         return None, _UNSET_TZ
@@ -426,6 +439,15 @@ def _compile_polars_step(
             "    values = values.cast(pl.String).str.to_datetime(strict=False)",
             f"df = df.with_columns(values.dt.strftime({params['format']!r}).alias({target!r}))",
         ]
+
+    if kind in {
+        "extractDatetimePart",
+        "truncateDatetime",
+        "dateDiff",
+        "dateAdd",
+        "convertTimezone",
+    }:
+        return _compile_datetime_operation(script, kind, params)
 
     if kind in {"floorNumber", "ceilNumber"}:
         return _compile_floor_or_ceil(script, kind, params)
@@ -2092,6 +2114,231 @@ def _add_fill_linear_interpolation_helper(script: GeneratedScript) -> None:
 # ---------------------------------------------------------------------------
 # Rounding, Floor, Ceil, Min-Max Scale
 # ---------------------------------------------------------------------------
+
+
+def _add_localize_wall_helper(script: GeneratedScript) -> None:
+    script.add_import("import polars as pl")
+    script.add_helper(
+        "localize_wall",
+        [
+            "def localize_wall(values, timezone, unit):",
+            '    """Interpret wall-clock values in a timezone, shifting gaps forward and picking early folds."""',
+            "    localized = values.dt.replace_time_zone(timezone, ambiguous='earliest', non_existent='null')",
+            "    probe = values.dt.offset_by('-1d').dt.replace_time_zone("
+            "timezone, ambiguous='earliest', non_existent='null')",
+            "    offset = probe.dt.base_utc_offset() + probe.dt.dst_offset()",
+            "    shifted = (",
+            "        (values - offset.cast(pl.Duration(unit)))",
+            "        .dt.replace_time_zone('UTC')",
+            "        .dt.convert_time_zone(timezone)",
+            "    )",
+            "    return pl.when(values.is_null()).then(None).otherwise(pl.coalesce(localized, shifted))",
+        ],
+    )
+
+
+def _polars_offset_code(unit: str, amount: int) -> str:
+    if unit == "year":
+        return f"{amount}y"
+    if unit == "quarter":
+        return f"{amount}q"
+    if unit == "month":
+        return f"{amount}mo"
+    days = amount * (7 if unit == "week" else 1)
+    return f"{days}d"
+
+
+def _compile_datetime_operation(
+    script: GeneratedScript,
+    kind: str,
+    params: Mapping[str, Any],
+    *,
+    positional: bool = False,
+) -> list[str]:
+    del positional
+    if kind == "extractDatetimePart":
+        ref = params["column"]
+        column = bound_column_name(ref, kind)
+        target = str(params.get("newColumn") or column)
+        family, _, _ = _polars_ref_details(ref)
+        part = str(params["part"])
+        expr = _col_expr(script, column)
+        if part in {"hour", "minute", "second"}:
+            if family == "date":
+                script.add_import("import polars as pl")
+                expr = f"{expr}.cast(pl.Datetime('us'))"
+            elif family != "datetime":
+                script.add_import("import polars as pl")
+                return [
+                    f"values = {expr}",
+                    f"if df.collect_schema()[{column!r}].base_type() == pl.Date:",
+                    "    values = values.cast(pl.Datetime('us'))",
+                    f"df = df.with_columns(values.dt.{part}().alias({target!r}))",
+                ]
+        return [f"df = df.with_columns({expr}.dt.{part}().alias({target!r}))"]
+
+    if kind == "truncateDatetime":
+        ref = params["column"]
+        column = bound_column_name(ref, kind)
+        target = str(params.get("newColumn") or column)
+        family, _, _ = _polars_ref_details(ref)
+        part = str(params["part"])
+        code = {
+            "year": "1y",
+            "month": "1mo",
+            "week": "1w",
+            "day": "1d",
+            "hour": "1h",
+            "minute": "1m",
+        }[part]
+        expr = _col_expr(script, column)
+        if part in {"hour", "minute"}:
+            if family == "date":
+                return [f"df = df.with_columns({expr}.alias({target!r}))"]
+            if family != "datetime":
+                script.add_import("import polars as pl")
+                return [
+                    f"values = {expr}",
+                    f"if df.collect_schema()[{column!r}].base_type() != pl.Date:",
+                    f"    values = values.dt.truncate({code!r})",
+                    f"df = df.with_columns(values.alias({target!r}))",
+                ]
+        return [f"df = df.with_columns({expr}.dt.truncate({code!r}).alias({target!r}))"]
+
+    if kind == "dateDiff":
+        start_ref = params["startColumn"]
+        end_ref = params["endColumn"]
+        start_column = bound_column_name(start_ref, kind)
+        end_column = bound_column_name(end_ref, kind)
+        target = str(params["newColumn"])
+        unit = str(params["unit"])
+        divisor = {"day": 86_400_000_000.0, "hour": 3_600_000_000.0, "second": 1_000_000.0}[unit]
+        start_family, start_tz, _ = _polars_ref_details(start_ref)
+        end_family, end_tz, _ = _polars_ref_details(end_ref)
+        start_expr = _col_expr(script, start_column)
+        end_expr = _col_expr(script, end_column)
+        script.add_import("import polars as pl")
+        start_known = start_family == "date" or (start_family == "datetime" and start_tz is not _UNSET_TZ)
+        end_known = end_family == "date" or (end_family == "datetime" and end_tz is not _UNSET_TZ)
+        if start_known and end_known:
+            aware = (start_family == "datetime" and start_tz is not None) or (
+                end_family == "datetime" and end_tz is not None
+            )
+            if aware:
+                start_cmp = f"{start_expr}.dt.convert_time_zone('UTC').cast(pl.Datetime('us', 'UTC'))"
+                end_cmp = f"{end_expr}.dt.convert_time_zone('UTC').cast(pl.Datetime('us', 'UTC'))"
+            else:
+                start_cmp = f"{start_expr}.cast(pl.Datetime('us'))"
+                end_cmp = f"{end_expr}.cast(pl.Datetime('us'))"
+            return [
+                f"start_values = {start_cmp}",
+                f"end_values = {end_cmp}",
+                "df = df.with_columns(((end_values - start_values).dt.total_microseconds().cast(pl.Float64) / "
+                f"{divisor!r}).alias({target!r}))",
+            ]
+        return [
+            "schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema",
+            f"start_dtype = schema[{start_column!r}]",
+            f"end_dtype = schema[{end_column!r}]",
+            "start_aware = isinstance(start_dtype, pl.Datetime) and start_dtype.time_zone is not None",
+            "end_aware = isinstance(end_dtype, pl.Datetime) and end_dtype.time_zone is not None",
+            "if start_aware != end_aware:",
+            "    raise ValueError('Date difference requires matching timezone awareness.')",
+            f"start_values = {start_expr}",
+            f"end_values = {end_expr}",
+            "if start_aware:",
+            "    start_values = start_values.dt.convert_time_zone('UTC').cast(pl.Datetime('us', 'UTC'))",
+            "    end_values = end_values.dt.convert_time_zone('UTC').cast(pl.Datetime('us', 'UTC'))",
+            "else:",
+            "    start_values = start_values.cast(pl.Datetime('us'))",
+            "    end_values = end_values.cast(pl.Datetime('us'))",
+            "df = df.with_columns(((end_values - start_values).dt.total_microseconds().cast(pl.Float64) / "
+            f"{divisor!r}).alias({target!r}))",
+        ]
+
+    if kind == "dateAdd":
+        ref = params["column"]
+        column = bound_column_name(ref, kind)
+        target = str(params.get("newColumn") or column)
+        family, timezone, unit_name = _polars_ref_details(ref)
+        amount = int(params["amount"])
+        unit = str(params["unit"])
+        clock_seconds = {"hour": 3600, "minute": 60, "second": 1}.get(unit)
+        expr = _col_expr(script, column)
+        if clock_seconds is None and amount == 0:
+            return [f"df = df.with_columns({expr}.alias({target!r}))"]
+        if clock_seconds is not None:
+            seconds = amount * clock_seconds
+            if family == "date":
+                script.add_import("import polars as pl")
+                shifted = f"({expr}.cast(pl.Datetime('us')) + pl.duration(seconds={seconds}, time_unit='us'))"
+                return [f"df = df.with_columns({shifted}.alias({target!r}))"]
+            if family == "datetime" and timezone is not _UNSET_TZ and unit_name is not None:
+                script.add_import("import polars as pl")
+                shifted = f"({expr} + pl.duration(seconds={seconds}, time_unit={unit_name!r}))"
+                return [f"df = df.with_columns({shifted}.alias({target!r}))"]
+            script.add_import("import polars as pl")
+            return [
+                f"dtype = (df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema)[{column!r}]",
+                f"values = {expr}",
+                "time_unit = 'us' if dtype == pl.Date else dtype.time_unit",
+                "values = values.cast(pl.Datetime('us')) if dtype == pl.Date else values",
+                "df = df.with_columns((values + "
+                f"pl.duration(seconds={seconds}, time_unit=time_unit)).alias({target!r}))",
+            ]
+        offset_code = _polars_offset_code(unit, amount)
+        if family == "date":
+            return [f"df = df.with_columns({expr}.dt.offset_by({offset_code!r}).alias({target!r}))"]
+        if family == "datetime" and timezone is not _UNSET_TZ and unit_name is not None:
+            if timezone is None:
+                return [f"df = df.with_columns({expr}.dt.offset_by({offset_code!r}).alias({target!r}))"]
+            _add_localize_wall_helper(script)
+            return [
+                f"wall = {expr}.dt.replace_time_zone(None).dt.offset_by({offset_code!r})",
+                f"df = df.with_columns(localize_wall(wall, {timezone!r}, {unit_name!r}).alias({target!r}))",
+            ]
+        script.add_import("import polars as pl")
+        _add_localize_wall_helper(script)
+        return [
+            f"dtype = (df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema)[{column!r}]",
+            f"values = {expr}",
+            "if dtype == pl.Date:",
+            f"    values = values.dt.offset_by({offset_code!r})",
+            "else:",
+            "    timezone = dtype.time_zone",
+            "    wall = values.dt.replace_time_zone(None) if timezone is not None else values",
+            f"    shifted = wall.dt.offset_by({offset_code!r})",
+            "    values = localize_wall(shifted, timezone, dtype.time_unit) if timezone is not None else shifted",
+            f"df = df.with_columns(values.alias({target!r}))",
+        ]
+
+    if kind == "convertTimezone":
+        ref = params["column"]
+        column = bound_column_name(ref, kind)
+        target = str(params.get("newColumn") or column)
+        family, timezone, _ = _polars_ref_details(ref)
+        expr = _col_expr(script, column)
+        destination = str(params["timezone"])
+        if family == "date":
+            return ["raise ValueError('Timezone conversion requires a datetime column.')"]
+        if family == "datetime" and timezone is not _UNSET_TZ:
+            if timezone is None:
+                return [
+                    f"df = df.with_columns({expr}.dt.replace_time_zone('UTC')"
+                    f".dt.convert_time_zone({destination!r}).alias({target!r}))"
+                ]
+            return [f"df = df.with_columns({expr}.dt.convert_time_zone({destination!r}).alias({target!r}))"]
+        script.add_import("import polars as pl")
+        return [
+            f"dtype = (df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema)[{column!r}]",
+            "if not isinstance(dtype, pl.Datetime):",
+            "    raise ValueError('Timezone conversion requires a datetime column.')",
+            f"values = {expr}",
+            "if dtype.time_zone is None:",
+            "    values = values.dt.replace_time_zone('UTC')",
+            f"df = df.with_columns(values.dt.convert_time_zone({destination!r}).alias({target!r}))",
+        ]
+    raise EngineError(f"Polars cannot compile transformation: {kind}")
 
 
 def _compile_floor_or_ceil(script: GeneratedScript, kind: str, params: Mapping[str, Any]) -> list[str]:
