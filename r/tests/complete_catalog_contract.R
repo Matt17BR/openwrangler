@@ -285,12 +285,18 @@ r_expression_rejected(
 openwrangler_r_window_ir_fixture <- openwrangler_r_kernel_agent$expression_ir$window(list(
   `function` = "rolling_mean",
   partitionBy = list(list(id = "c:source:0", name = "amount")),
-  orderBy = list()
+  orderBy = list(),
+  newColumn = "rolling"
 ))
 assert_identical(
   openwrangler_r_window_ir_fixture$kind,
   "window",
   "the R shared expression IR builds window clauses"
+)
+assert_identical(
+  openwrangler_r_window_ir_fixture$output,
+  "rolling",
+  "the R shared expression IR changed window clause outputs"
 )
 
 page_window <- function(
@@ -502,7 +508,8 @@ catalog_kinds <- c(
   "extractRegexGroup", "capitalizeText", "lowerText", "upperText", "denseRank", "minMaxScale", "roundNumber", "floorNumber",
   "ceilNumber", "formatDatetime", "pivotLonger", "pivotWider", "lookupColumns", "groupBy", "byExample", "customCode",
   "sliceRows", "combineColumns", "appendFile", "joinTables",
-  "extractDatetimePart", "truncateDatetime", "dateDiff", "dateAdd", "convertTimezone"
+  "extractDatetimePart", "truncateDatetime", "dateDiff", "dateAdd", "convertTimezone",
+  "windowFunction"
 )
 
 catalog_cases <- list(
@@ -1128,6 +1135,32 @@ catalog_cases <- list(
         "Convert timezone changed target wall times"
       )
       assert_identical(attr(output$kolkata, "tzone", exact = TRUE), "Asia/Kolkata", "Convert timezone lost the target timezone")
+    }
+  ),
+  windowFunction = list(
+    step = function(frame, id) step_with(id, "windowFunction", list(
+      `function` = "rolling_mean",
+      partitionBy = I(list(column_reference(frame, "group"))),
+      orderBy = I(list(list(
+        column = column_reference(frame, "whole"), direction = "asc", nulls = "last"
+      ))),
+      column = column_reference(frame, "number"),
+      window = 2L,
+      newColumn = "rolling number"
+    )),
+    verify = function(output, input) {
+      assert_identical(
+        names(output),
+        c(names(input), "rolling number"),
+        "Window function returned the wrong schema"
+      )
+      expected <- c(1.25, 2.75, 2.75, 1.25, -1.2, 2.15)
+      actual <- unname(output[["rolling number"]])
+      assert_true(
+        is.double(actual) && length(actual) == length(expected) &&
+          all(is.finite(actual)) && max(abs(actual - expected)) < 1e-12,
+        "Window function changed partitioned rolling means or missing handling"
+      )
     }
   )
 )
@@ -2340,13 +2373,13 @@ for (index in seq_along(flavor_cases)) {
 
 # Ordinary data.table transformations follow native copy semantics for column
 # element names. Clone and Custom Code explicitly preserve that inert metadata.
-run_metadata_plan <- function(input, steps, label, index) {
+run_metadata_plan <- function(input, steps, label, index, library = "base") {
   variable_name <- "metadata_frame"
   current_session <- session_id(3000L + index)
   source_before <- frame_bytes(input)
   assign(variable_name, input, envir = source_environment)
   opened <- dispatch("openSession", list(
-    sessionId = current_session, variableName = variable_name, page = page_window()
+    sessionId = current_session, variableName = variable_name, library = library, page = page_window()
   ))
   assert_identical(opened$kind, "page", paste(label, "did not open"))
   revision <- 0L
@@ -3553,6 +3586,198 @@ local({
     sprintf("join OOM guard did not explain itself: %s", oversized$message))
   assert_identical(dispatch("closeSession", list(sessionId = current))$kind, "closed", "join refusal session did not close")
   assert_identical(dispatch("closeSession", list(sessionId = current_oom))$kind, "closed", "join OOM session did not close")
+})
+
+# Window functions: all functions, deterministic ties and null ordering, type
+# preservation, integer64/factor/date/datetime/duration ordering, and clock values.
+local({
+  window_step <- function(id, name, partition, order, new_column, column = NULL, offset = NULL, window = NULL) {
+    params <- list(
+      `function` = name,
+      partitionBy = I(partition),
+      orderBy = I(order),
+      newColumn = new_column
+    )
+    if (!is.null(column)) params$column <- column
+    if (!is.null(offset)) params$offset <- offset
+    if (!is.null(window)) params$window <- window
+    step_with(id, "windowFunction", params)
+  }
+  sort_rule <- function(frame, name, direction = "asc", nulls = "last") {
+    list(column = column_reference(frame, name), direction = direction, nulls = nulls)
+  }
+  window_input <- data.frame(
+    part = c("A", "A", "A", "A", "B", "B", "B"),
+    ord = c(1, 2, 2, NA, 1, 3, NA),
+    value = c(2, NaN, 4, 6, 1, NA, 3),
+    label = c("a1", "a2", "a3", "a4", "b1", "b2", "b3"),
+    stringsAsFactors = FALSE
+  )
+  part <- list(column_reference(window_input, "part"))
+  asc_order <- list(sort_rule(window_input, "ord"))
+  desc_order <- list(sort_rule(window_input, "ord", "desc", "first"))
+  value_ref <- column_reference(window_input, "value")
+  label_ref <- column_reference(window_input, "label")
+  steps <- list(
+    window_step("win-rn", "row_number", part, asc_order, "rn"),
+    window_step("win-rank", "rank", part, asc_order, "rk"),
+    window_step("win-dense", "dense_rank", part, asc_order, "dr"),
+    window_step("win-rn-desc", "row_number", part, desc_order, "rn_desc"),
+    window_step("win-rank-desc", "rank", part, desc_order, "rk_desc"),
+    window_step("win-dense-desc", "dense_rank", part, desc_order, "dr_desc"),
+    window_step("win-lag", "lag", part, asc_order, "lag1", label_ref),
+    window_step("win-lead", "lead", part, asc_order, "lead2", label_ref, offset = 2L),
+    window_step("win-cumsum", "cumsum", part, asc_order, "cs", value_ref),
+    window_step("win-cummean", "cummean", part, asc_order, "cm", value_ref),
+    window_step("win-cummin", "cummin", part, asc_order, "cmin", value_ref),
+    window_step("win-cummax", "cummax", part, asc_order, "cmax", value_ref),
+    window_step("win-rolling-mean", "rolling_mean", part, asc_order, "rmean", value_ref, window = 2L),
+    window_step("win-rolling-sum", "rolling_sum", part, asc_order, "rsum", value_ref, window = 2L),
+    window_step("win-pct", "pct_change", part, asc_order, "pct", value_ref),
+    window_step("win-share", "percent_of_group", part, list(), "share", value_ref)
+  )
+  expected <- list(
+    rn = c(1L, 2L, 3L, 4L, 1L, 2L, 3L),
+    rk = c(1L, 2L, 2L, 4L, 1L, 2L, 3L),
+    dr = c(1L, 2L, 2L, 3L, 1L, 2L, 3L),
+    rn_desc = c(4L, 2L, 3L, 1L, 3L, 2L, 1L),
+    rk_desc = c(4L, 2L, 2L, 1L, 3L, 2L, 1L),
+    dr_desc = c(3L, 2L, 2L, 1L, 3L, 2L, 1L),
+    lag1 = c(NA_character_, "a1", "a2", "a3", NA_character_, "b1", "b2"),
+    lead2 = c("a3", "a4", NA_character_, NA_character_, "b3", NA_character_, NA_character_),
+    cs = c(2, NA, 6, 12, 1, NA, 4),
+    cm = c(2, NA, 3, 4, 1, NA, 2),
+    cmin = c(2, NA, 2, 2, 1, NA, 1),
+    cmax = c(2, NA, 4, 6, 1, NA, 3),
+    rmean = c(2, 2, 4, 5, 1, 1, 3),
+    rsum = c(2, 2, 4, 10, 1, 1, 3),
+    pct = c(NA, NA, NA, 0.5, NA, NA, NA),
+    share = c(100 * 2 / 12, NA, 100 * 4 / 12, 100 * 6 / 12, 25, NA, 75)
+  )
+  index <- 0L
+  for (library in c("base", "dplyr", "data.table", "collapse")) {
+    index <- index + 1L
+    label <- paste("window functions", library)
+    output <- run_metadata_plan(window_input, steps, label, 8000L + index, library = library)
+    for (column in names(expected)) {
+      actual <- unname(output[[column]])
+      wanted <- expected[[column]]
+      if (is.double(wanted)) {
+        assert_identical(is.na(actual), is.na(wanted), sprintf("%s %s missing mask changed", label, column))
+        keep <- !is.na(wanted)
+        assert_true(
+          max(abs(actual[keep] - wanted[keep])) < 1e-12,
+          sprintf("%s %s changed numeric values", label, column)
+        )
+      } else {
+        assert_identical(actual, wanted, sprintf("%s %s changed values", label, column))
+      }
+    }
+    assert_identical(output$part, window_input$part, paste(label, "changed partition column"))
+    assert_identical(output$label, window_input$label, paste(label, "changed label column"))
+  }
+
+  typed_input <- data.frame(
+    part = c("a", "a", "a", "b", "b"),
+    ord = c(1L, 2L, 3L, 1L, 2L),
+    count = c(5L, NA_integer_, 2L, 4L, 7L),
+    wide = bit64::as.integer64(c("9007199254740993", NA, "-5", "2", "10")),
+    label = c("x", NA_character_, "y", "z", NA_character_),
+    category = factor(c("b", "a", NA, "b", "a"), levels = c("b", "a")),
+    flag = c(TRUE, NA, FALSE, TRUE, FALSE),
+    day = as.Date(c("2024-01-02", NA, "2024-01-04", "2024-02-03", "2024-02-04")),
+    moment = as.POSIXct(c(
+      "2024-01-02 03:04:05", NA, "2024-01-04 05:06:07",
+      "2024-02-03 07:08:09", "2024-02-04 09:10:11"
+    ), tz = "UTC"),
+    elapsed = as.difftime(c(5, NA, 2, 4, 7), units = "secs"),
+    stringsAsFactors = FALSE
+  )
+  typed_part <- list(column_reference(typed_input, "part"))
+  typed_order <- list(sort_rule(typed_input, "ord"))
+  typed_steps <- list(
+    window_step("typed-lag-count", "lag", typed_part, typed_order, "count_lag", column_reference(typed_input, "count")),
+    window_step("typed-lead-count", "lead", typed_part, typed_order, "count_lead", column_reference(typed_input, "count")),
+    window_step("typed-lag-wide", "lag", typed_part, typed_order, "wide_lag", column_reference(typed_input, "wide")),
+    window_step("typed-lag-label", "lag", typed_part, typed_order, "label_lag", column_reference(typed_input, "label")),
+    window_step("typed-lag-category", "lag", typed_part, typed_order, "category_lag", column_reference(typed_input, "category")),
+    window_step("typed-lag-flag", "lag", typed_part, typed_order, "flag_lag", column_reference(typed_input, "flag")),
+    window_step("typed-lag-day", "lag", typed_part, typed_order, "day_lag", column_reference(typed_input, "day")),
+    window_step("typed-lead-moment", "lead", typed_part, typed_order, "moment_lead", column_reference(typed_input, "moment")),
+    window_step("typed-lag-elapsed", "lag", typed_part, typed_order, "elapsed_lag", column_reference(typed_input, "elapsed")),
+    window_step(
+      "typed-rank-wide", "rank", typed_part, list(sort_rule(typed_input, "wide")), "wide_rank"
+    ),
+    window_step(
+      "typed-rank-category", "rank", typed_part, list(sort_rule(typed_input, "category")), "category_rank"
+    ),
+    window_step(
+      "typed-rank-day", "rank", typed_part, list(sort_rule(typed_input, "day")), "day_rank"
+    )
+  )
+  for (library in c("base", "dplyr", "data.table", "collapse")) {
+    index <- index + 1L
+    label <- paste("typed window functions", library)
+    output <- run_metadata_plan(typed_input, typed_steps, label, 8000L + index, library = library)
+    assert_identical(unname(output$count_lag), c(NA_integer_, 5L, NA_integer_, NA_integer_, 4L), paste(label, "integer lag"))
+    assert_identical(unname(output$count_lead), c(NA_integer_, 2L, NA_integer_, 7L, NA_integer_), paste(label, "integer lead"))
+    assert_identical(class(output$wide_lag), "integer64", paste(label, "lost integer64 class"))
+    assert_identical(
+      unname(as.character(output$wide_lag)),
+      c(NA_character_, "9007199254740993", NA_character_, NA_character_, "2"),
+      paste(label, "integer64 lag")
+    )
+    assert_identical(unname(output$label_lag), c(NA_character_, "x", NA_character_, NA_character_, "z"), paste(label, "character lag"))
+    assert_identical(output$category_lag, factor(c(NA, "b", "a", NA, "b"), levels = c("b", "a")), paste(label, "factor lag"))
+    assert_identical(unname(output$flag_lag), c(NA, TRUE, NA, NA, TRUE), paste(label, "logical lag"))
+    assert_identical(
+      unname(output$day_lag),
+      as.Date(c(NA, "2024-01-02", NA, NA, "2024-02-03")),
+      paste(label, "date lag")
+    )
+    assert_identical(
+      as.double(unname(output$moment_lead), tz = "UTC"),
+      as.double(as.POSIXct(c(
+        NA, "2024-01-04 05:06:07", NA, "2024-02-04 09:10:11", NA
+      ), tz = "UTC")),
+      paste(label, "datetime lead")
+    )
+    assert_identical(
+      as.double(unname(output$elapsed_lag), units = "secs"),
+      c(NA, 5, NA, NA, 4),
+      paste(label, "duration lag")
+    )
+    assert_identical(unname(output$wide_rank), c(2L, 3L, 1L, 1L, 2L), paste(label, "integer64 ordering"))
+    assert_identical(unname(output$category_rank), c(1L, 2L, 3L, 1L, 2L), paste(label, "factor ordering"))
+    assert_identical(unname(output$day_rank), c(1L, 3L, 2L, 1L, 2L), paste(label, "date ordering"))
+  }
+
+  clock_input <- data.frame(part = c("a", "a", "b"), ord = c(1L, 2L, 1L))
+  clock_input$precise <- clock::naive_time_parse(
+    c("2026-03-29 02:30:00.000000001", "2026-03-29 02:30:01.999999999", NA),
+    format = "%Y-%m-%d %H:%M:%S",
+    precision = "nanosecond"
+  )
+  clock_part <- list(column_reference(clock_input, "part"))
+  clock_order <- list(sort_rule(clock_input, "ord"))
+  clock_steps <- list(
+    window_step("clock-rank", "rank", list(), list(sort_rule(clock_input, "precise")), "precise_rank"),
+    window_step("clock-lag", "lag", clock_part, clock_order, "precise_lag", column_reference(clock_input, "precise")),
+    window_step("clock-lead", "lead", clock_part, clock_order, "precise_lead", column_reference(clock_input, "precise"))
+  )
+  clock_output <- run_metadata_plan(clock_input, clock_steps, "clock window functions", 8100L, library = "base")
+  assert_identical(unname(clock_output$precise_rank), c(1L, 2L, 3L), "clock ordering rank changed")
+  assert_identical(
+    format(clock_output$precise_lag),
+    c(NA, "2026-03-29T02:30:00.000000001", NA),
+    "clock lag changed exact timestamps"
+  )
+  assert_identical(
+    format(clock_output$precise_lead),
+    c("2026-03-29T02:30:01.999999999", NA, NA),
+    "clock lead changed exact timestamps"
+  )
+  assert_true(inherits(clock_output$precise_lag, "clock_time_point"), "clock lag lost its clock class")
 })
 
 agent$dispose()

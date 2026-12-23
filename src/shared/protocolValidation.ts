@@ -98,6 +98,21 @@ const RESPONSE_SHAPES_BY_KIND: ReadonlyMap<string, (typeof openWranglerResponseS
   openWranglerResponseShapes.map((definition) => [definition.kind, definition] as const)
 );
 const PREDICATE_OPERATORS = new Set(predicateOperators);
+const WINDOW_FUNCTIONS = [
+  "row_number",
+  "rank",
+  "dense_rank",
+  "lag",
+  "lead",
+  "cumsum",
+  "cummean",
+  "cummin",
+  "cummax",
+  "rolling_mean",
+  "rolling_sum",
+  "pct_change",
+  "percent_of_group"
+] as const;
 const CAST_DTYPES = new Set(["string", "integer", "float", "boolean", "date", "datetime"]);
 const FORMULA_OPERATORS = new Set(formulaOperators);
 const AGGREGATIONS = new Set(aggregationOperators);
@@ -1598,6 +1613,8 @@ export function isTransformStep(value: unknown): value is TransformStep {
       return isLookupColumnsParams(params);
     case "joinTables":
       return isJoinTablesParams(params);
+    case "windowFunction":
+      return isWindowFunctionParams(params);
     case "groupBy": {
       if (!isUniqueColumnReferenceArray(params.keys, false) || !Array.isArray(params.aggregations)) {
         return false;
@@ -1657,6 +1674,50 @@ export function isTransformStep(value: unknown): value is TransformStep {
     default:
       return false;
   }
+}
+
+function isWindowFunctionParams(params: UnknownRecord): boolean {
+  const functionName = params.function;
+  if (!isOneOf(functionName, WINDOW_FUNCTIONS)) return false;
+  if (
+    !Array.isArray(params.partitionBy) ||
+    params.partitionBy.length > 8 ||
+    !isUniqueColumnReferenceArray(params.partitionBy, true)
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(params.orderBy) ||
+    params.orderBy.length > 8 ||
+    !isUniqueTransformSortRuleArray(params.orderBy, true)
+  ) {
+    return false;
+  }
+  if (!isNonEmptyString(params.newColumn)) return false;
+  const hasColumn = Object.prototype.hasOwnProperty.call(params, "column");
+  const ranking = functionName === "row_number" || functionName === "rank" || functionName === "dense_rank";
+  if (ranking) {
+    if (hasColumn) return false;
+  } else if (!hasColumn || !isColumnReference(params.column)) {
+    return false;
+  }
+  const hasOffset = Object.prototype.hasOwnProperty.call(params, "offset");
+  if (
+    hasOffset &&
+    ((functionName !== "lag" && functionName !== "lead") ||
+      !isPositiveInteger(params.offset) ||
+      params.offset > 1_000_000)
+  ) {
+    return false;
+  }
+  const rolling = functionName === "rolling_mean" || functionName === "rolling_sum";
+  const hasWindow = Object.prototype.hasOwnProperty.call(params, "window");
+  if (rolling) {
+    if (!hasWindow || !isPositiveInteger(params.window) || params.window > 1_000_000) return false;
+  } else if (hasWindow) {
+    return false;
+  }
+  return true;
 }
 
 function isAppendVariableName(value: unknown): value is string {

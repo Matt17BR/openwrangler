@@ -113,7 +113,8 @@ export type TransformStep =
   | TruncateDatetimeTransformStep
   | DateDiffTransformStep
   | DateAddTransformStep
-  | ConvertTimezoneTransformStep;
+  | ConvertTimezoneTransformStep
+  | WindowFunctionTransformStep;
 export type SortRowsTransformStep = TransformStepTemplate & {
   kind: "sortRows";
   params: SortRowsParams;
@@ -168,7 +169,8 @@ export type OperationKind =
   | "truncateDatetime"
   | "dateDiff"
   | "dateAdd"
-  | "convertTimezone";
+  | "convertTimezone"
+  | "windowFunction";
 export type FilterRowsTransformStep = TransformStepTemplate & {
   kind: "filterRows";
   params: FilterRowsParams;
@@ -623,6 +625,95 @@ export type ConvertTimezoneTransformStep = TransformStepTemplate & {
   kind: "convertTimezone";
   params: ConvertTimezoneParams;
   [k: string]: unknown;
+};
+export type WindowFunctionTransformStep = TransformStepTemplate & {
+  kind: "windowFunction";
+  params: WindowFunctionParams;
+  [k: string]: unknown;
+};
+export type WindowFunctionParams = {
+  [k: string]: unknown;
+} & {
+  function:
+    | "row_number"
+    | "rank"
+    | "dense_rank"
+    | "lag"
+    | "lead"
+    | "cumsum"
+    | "cummean"
+    | "cummin"
+    | "cummax"
+    | "rolling_mean"
+    | "rolling_sum"
+    | "pct_change"
+    | "percent_of_group";
+  /**
+   * @minItems 0
+   * @maxItems 8
+   */
+  partitionBy:
+    | []
+    | [ColumnReference]
+    | [ColumnReference, ColumnReference]
+    | [ColumnReference, ColumnReference, ColumnReference]
+    | [ColumnReference, ColumnReference, ColumnReference, ColumnReference]
+    | [ColumnReference, ColumnReference, ColumnReference, ColumnReference, ColumnReference]
+    | [ColumnReference, ColumnReference, ColumnReference, ColumnReference, ColumnReference, ColumnReference]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ]
+    | [
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference,
+        ColumnReference
+      ];
+  /**
+   * @minItems 0
+   * @maxItems 8
+   */
+  orderBy:
+    | []
+    | [TransformSortRule]
+    | [TransformSortRule, TransformSortRule]
+    | [TransformSortRule, TransformSortRule, TransformSortRule]
+    | [TransformSortRule, TransformSortRule, TransformSortRule, TransformSortRule]
+    | [TransformSortRule, TransformSortRule, TransformSortRule, TransformSortRule, TransformSortRule]
+    | [TransformSortRule, TransformSortRule, TransformSortRule, TransformSortRule, TransformSortRule, TransformSortRule]
+    | [
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule
+      ]
+    | [
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule,
+        TransformSortRule
+      ];
+  column?: ColumnReference;
+  offset?: number;
+  window?: number;
+  newColumn: string;
 };
 /**
  * One format-discriminated export serialization contract.

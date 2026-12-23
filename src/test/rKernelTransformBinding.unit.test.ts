@@ -14,7 +14,8 @@ import type {
   FormulaTransformStep,
   JoinTablesTransformStep,
   RoundNumberTransformStep,
-  SortRowsTransformStep
+  SortRowsTransformStep,
+  WindowFunctionTransformStep
 } from "../shared/protocol";
 import {
   bindRByExampleProgram,
@@ -337,6 +338,83 @@ describe("R kernel transform binding", () => {
     expect(copied.params).not.toBe(step.params);
     expect(Object.isFrozen(bound.params)).toBe(true);
     expect(isRNumericRoundingStep(step)).toBe(false);
+  });
+  it("retains a Window Function command and rejects stale, incompatible, or colliding references", () => {
+    const step: WindowFunctionTransformStep = {
+      id: "window",
+      kind: "windowFunction",
+      params: {
+        function: "rolling_mean",
+        partitionBy: [reference(2)],
+        orderBy: [{ column: reference(1), direction: "asc", nulls: "last" }],
+        column: reference(0),
+        window: 3,
+        newColumn: "rolling"
+      }
+    };
+    const bound = rTransformStep(step, schema);
+    expect(bound).toEqual(step);
+    expect(bound.params).not.toBe(step.params);
+    expect(copyRetainedStep(step)).toEqual(step);
+    expect(copyRTransformStep(step)).toEqual(step);
+    expect(Object.isFrozen(bound.params)).toBe(true);
+    expect(
+      rTransformStep(
+        {
+          id: "lag",
+          kind: "windowFunction",
+          params: {
+            function: "lag",
+            partitionBy: [],
+            orderBy: [],
+            column: reference(2),
+            offset: 1,
+            newColumn: "previous"
+          }
+        },
+        schema
+      )
+    ).toMatchObject({ kind: "windowFunction", params: { column: reference(2), offset: 1 } });
+    expect(() =>
+      rTransformStep(
+        {
+          ...step,
+          params: { ...step.params, column: reference(2) }
+        },
+        schema
+      )
+    ).toThrow("requires a numeric column");
+    expect(() =>
+      rTransformStep(
+        { ...step, params: { ...step.params, partitionBy: [reference(2), { ...reference(2), name: "stale" }] } },
+        schema
+      )
+    ).toThrow();
+    expect(() => rTransformStep({ ...step, params: { ...step.params, newColumn: "group" } }, schema)).toThrow(
+      "already exists"
+    );
+    expect(() =>
+      rTransformStep(
+        { ...step, params: { ...step.params, newColumn: "__open_wrangler_internal_row_id_window" } },
+        schema
+      )
+    ).toThrow("reserved private row-identity prefix");
+    expect(() =>
+      rTransformStep(
+        {
+          id: "ranking",
+          kind: "windowFunction",
+          params: {
+            function: "row_number",
+            partitionBy: [],
+            orderBy: [],
+            column: reference(0),
+            newColumn: "rn"
+          }
+        },
+        schema
+      )
+    ).toThrow("malformed");
   });
   it("retains Formula integer text through binding and public plan copies", () => {
     for (const value of ["1152921504606846976", "1267650600228229401496703205376", 2 ** 60, 0.5]) {

@@ -3672,6 +3672,121 @@ openwrangler_r_kernel_agent <- local({
         params = list(column = column, direction = direction, newColumn = new_column),
         outputId = bounded_text(paste0("c:step:", step_id, ":0"), "the derived R rank column identity", limits$columnIdBytes)))
     }
+    if (identical(kind, "windowFunction")) {
+      params <- exact_record(
+        step$params,
+        c("function", "partitionBy", "orderBy", "newColumn"),
+        "request.payload.step.params",
+        optional_fields = c("column", "offset", "window")
+      )
+      function_name <- bounded_text(params[["function"]], "request.payload.step.params.function", 32L)
+      allowed <- c(
+        "row_number", "rank", "dense_rank", "lag", "lead", "cumsum", "cummean",
+        "cummin", "cummax", "rolling_mean", "rolling_sum", "pct_change", "percent_of_group"
+      )
+      if (!function_name %in% allowed) {
+        abort("invalid_request", "windowFunction.function is not a supported window function.")
+      }
+      if (
+        !is.list(params$partitionBy) || is.object(params$partitionBy) ||
+          !is.null(names(params$partitionBy)) || length(params$partitionBy) > 8L
+      ) {
+        abort("invalid_request", "windowFunction.partitionBy must be a bounded array")
+      }
+      partition_by <- lapply(seq_along(params$partitionBy), function(index) {
+        decode_column_reference(
+          params$partitionBy[[index]],
+          sprintf("request.payload.step.params.partitionBy[%d]", index - 1L),
+          limits$columnIdBytes
+        )
+      })
+      if (anyDuplicated(vapply(partition_by, `[[`, character(1L), "id", USE.NAMES = FALSE))) {
+        abort("invalid_request", "windowFunction.partitionBy contains duplicate column identities.")
+      }
+      if (
+        !is.list(params$orderBy) || is.object(params$orderBy) ||
+          !is.null(names(params$orderBy)) || length(params$orderBy) > 8L
+      ) {
+        abort("invalid_request", "windowFunction.orderBy must be a bounded array")
+      }
+      order_by <- lapply(seq_along(params$orderBy), function(index) {
+        label <- sprintf("request.payload.step.params.orderBy[%d]", index - 1L)
+        rule <- exact_record(params$orderBy[[index]], c("column", "direction", "nulls"), label)
+        list(
+          column = decode_column_reference(rule$column, paste0(label, ".column"), limits$columnIdBytes),
+          direction = bounded_text(rule$direction, paste0(label, ".direction"), 4L),
+          nulls = bounded_text(rule$nulls, paste0(label, ".nulls"), 5L)
+        )
+      })
+      if (anyDuplicated(vapply(order_by, function(rule) rule$column$id, character(1L), USE.NAMES = FALSE))) {
+        abort("invalid_request", "windowFunction.orderBy contains duplicate column identities.")
+      }
+      if (any(vapply(order_by, function(rule) {
+        !rule$direction %in% c("asc", "desc") || !rule$nulls %in% c("first", "last")
+      }, logical(1L)))) {
+        abort("invalid_request", "windowFunction.orderBy directions and null ordering are invalid.")
+      }
+      ranking <- function_name %in% c("row_number", "rank", "dense_rank")
+      has_column <- "column" %in% names(params)
+      column <- NULL
+      if (ranking) {
+        if (has_column) abort("invalid_request", sprintf("windowFunction.column is not used by %s.", function_name))
+      } else {
+        if (!has_column) abort("invalid_request", sprintf("windowFunction.column is required for %s.", function_name))
+        column <- decode_column_reference(params$column, "request.payload.step.params.column", limits$columnIdBytes)
+      }
+      offset <- 1L
+      if ("offset" %in% names(params)) {
+        if (!function_name %in% c("lag", "lead")) {
+          abort("invalid_request", sprintf("windowFunction.offset is only valid for lag and lead, not %s.", function_name))
+        }
+        offset_number <- whole_number(params$offset, "request.payload.step.params.offset", 1000000)
+        if (offset_number < 1) abort("invalid_request", "windowFunction.offset must be an integer from 1 to 1,000,000.")
+        offset <- as.integer(offset_number)
+      }
+      window_size <- NULL
+      if ("window" %in% names(params)) {
+        if (!function_name %in% c("rolling_mean", "rolling_sum")) {
+          abort("invalid_request", sprintf("windowFunction.window is only valid for rolling_mean and rolling_sum, not %s.", function_name))
+        }
+        window_number <- whole_number(params$window, "request.payload.step.params.window", 1000000)
+        if (window_number < 1) abort("invalid_request", "windowFunction.window must be an integer from 1 to 1,000,000.")
+        window_size <- as.integer(window_number)
+      } else if (function_name %in% c("rolling_mean", "rolling_sum")) {
+        abort("invalid_request", sprintf("windowFunction.window is required for %s.", function_name))
+      }
+      new_column <- bounded_text(params$newColumn, "request.payload.step.params.newColumn", maximum_variable_name_bytes)
+      if (identical(new_column, "")) abort("invalid_request", "windowFunction.newColumn may not be empty")
+      reference_names <- c(
+        vapply(partition_by, `[[`, character(1L), "name", USE.NAMES = FALSE),
+        vapply(order_by, function(rule) rule$column$name, character(1L), USE.NAMES = FALSE),
+        if (is.null(column)) character() else column$name
+      )
+      if (
+        any(startsWith(tolower(reference_names), "__open_wrangler_internal_row_id_")) ||
+          startsWith(tolower(new_column), "__open_wrangler_internal_row_id_")
+      ) {
+        abort("invalid_request", "windowFunction uses Open Wrangler's reserved private row-identity prefix.")
+      }
+      return(list(
+        id = step_id,
+        kind = kind,
+        params = list(
+          functionName = function_name,
+          partitionBy = partition_by,
+          orderBy = order_by,
+          column = column,
+          offset = offset,
+          window = window_size,
+          newColumn = new_column
+        ),
+        outputId = bounded_text(
+          paste0("c:step:", step_id, ":0"),
+          "the derived R window column identity",
+          limits$columnIdBytes
+        )
+      ))
+    }
     if (kind %in% c("minMaxScale", "roundNumber", "floorNumber", "ceilNumber")) {
       optional_fields <- if (identical(kind, "roundNumber")) {
         c("decimals", "newColumn")
@@ -5442,6 +5557,75 @@ openwrangler_r_kernel_agent <- local({
     )
   }
 
+  bind_window_function_step <- function(capture, step) {
+    schema <- capture$descriptor$schema
+    schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    supported_kinds <- c(
+      "character", "factor", "integer", "integer64", "double", "logical",
+      "date", "datetime", "clock_datetime", "difftime"
+    )
+    resolve_reference <- function(reference, label) {
+      matches <- which(schema_ids == reference$id)
+      if (length(matches) != 1L || !identical(schema[[matches[[1L]]]]$name, reference$name)) {
+        abort("stale_column", sprintf("The window function %s reference no longer matches the active R dataframe", label), TRUE)
+      }
+      position <- as.integer(matches[[1L]])
+      column <- schema[[position]]
+      if (!column$semantics$kind %in% supported_kinds) {
+        abort("invalid_request", sprintf("The window function %s requires an orderable scalar R column", label), TRUE)
+      }
+      list(
+        id = column$id,
+        position = position,
+        name = column$name,
+        semanticsKind = column$semantics$kind
+      )
+    }
+    partition_by <- lapply(step$params$partitionBy, resolve_reference, label = "partition")
+    order_by <- lapply(step$params$orderBy, function(rule) {
+      c(resolve_reference(rule$column, "order"), list(direction = rule$direction, nulls = rule$nulls))
+    })
+    function_name <- step$params$functionName
+    ranking <- function_name %in% c("row_number", "rank", "dense_rank")
+    numeric_function <- function_name %in% c(
+      "cumsum", "cummean", "cummin", "cummax", "rolling_mean", "rolling_sum",
+      "pct_change", "percent_of_group"
+    )
+    column <- NULL
+    if (ranking) {
+      if (!is.null(step$params$column)) {
+        abort("invalid_request", sprintf("The %s window function does not accept a value column.", function_name), TRUE)
+      }
+    } else {
+      if (is.null(step$params$column)) {
+        abort("invalid_request", sprintf("The %s window function requires a value column.", function_name), TRUE)
+      }
+      column <- resolve_reference(step$params$column, "value")
+      if (numeric_function && !column$semanticsKind %in% c("integer", "integer64", "double")) {
+        abort("invalid_request", sprintf("The %s window function requires a numeric R column.", function_name), TRUE)
+      }
+    }
+    names <- vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    if (step$params$newColumn %in% names || step$outputId %in% schema_ids) {
+      abort("invalid_request", "The window function output column already exists", TRUE)
+    }
+    if (length(schema) == 0L) {
+      abort("invalid_request", "Window function requires at least one source column", TRUE)
+    }
+    list(
+      id = step$id,
+      kind = step$kind,
+      functionName = function_name,
+      partitionBy = partition_by,
+      orderBy = order_by,
+      column = column,
+      offset = step$params$offset,
+      window = step$params$window,
+      newName = step$params$newColumn,
+      outputId = step$outputId
+    )
+  }
+
   bind_by_example_step <- function(capture, step) {
     schema <- capture$descriptor$schema
     schema_ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
@@ -7104,6 +7288,57 @@ openwrangler_r_kernel_agent <- local({
       ), bound = bound))
     }
 
+    if (identical(step$kind, "windowFunction")) {
+      bound <- bind_window_function_step(capture, step)
+      partition_positions <- vapply(bound$partitionBy, `[[`, integer(1L), "position", USE.NAMES = FALSE)
+      partition_names <- vapply(bound$partitionBy, `[[`, character(1L), "name", USE.NAMES = FALSE)
+      order_positions <- vapply(bound$orderBy, `[[`, integer(1L), "position", USE.NAMES = FALSE)
+      order_names <- vapply(bound$orderBy, `[[`, character(1L), "name", USE.NAMES = FALSE)
+      order_directions <- vapply(bound$orderBy, `[[`, character(1L), "direction", USE.NAMES = FALSE)
+      order_nulls <- vapply(bound$orderBy, `[[`, character(1L), "nulls", USE.NAMES = FALSE)
+      result <- frame_contract$window_function_column_at(
+        source,
+        bound$functionName,
+        partition_positions,
+        partition_names,
+        order_positions,
+        order_names,
+        order_directions,
+        order_nulls,
+        if (is.null(bound$column)) NULL else bound$column$position,
+        if (is.null(bound$column)) NULL else bound$column$name,
+        bound$offset,
+        bound$window,
+        bound$newName,
+        library = library
+      )
+      schema_ids <- vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+      mode <- if (bound$functionName %in% c("row_number", "rank", "dense_rank")) {
+        "integer"
+      } else if (bound$functionName %in% c("lag", "lead")) {
+        "source"
+      } else {
+        "double"
+      }
+      source_position <- if (!is.null(bound$column)) {
+        bound$column$position
+      } else if (length(partition_positions) > 0L) {
+        partition_positions[[1L]]
+      } else if (length(order_positions) > 0L) {
+        order_positions[[1L]]
+      } else {
+        scalar_positions <- which(vapply(capture$descriptor$schema, function(column) {
+          !column$semantics$kind %in% c("list", "struct")
+        }, logical(1L)))
+        if (length(scalar_positions) == 0L) 1L else scalar_positions[[1L]]
+      }
+      return(list(capture = capture_result(
+        result, nullability_source = capture,
+        source_positions = c(seq_len(length(schema_ids)), source_position),
+        output_ids = c(schema_ids, bound$outputId),
+        window_output = list(position = length(schema_ids) + 1L, mode = mode)
+      ), bound = bound))
+    }
     if (identical(step$kind, "denseRank")) {
       bound <- bind_numeric_transform_step(capture, step)
       result <- frame_contract$dense_rank_column_at(source, bound$position, bound$oldName, bound$newName, bound$direction, library = library)
@@ -7690,7 +7925,7 @@ openwrangler_r_kernel_agent <- local({
       bound$newNames
     } else if (
       bound$kind %in% c(
-        "cloneColumn", "conditionalColumn", "expression", "denseRank", "markDuplicates", "combineColumns",
+        "cloneColumn", "conditionalColumn", "expression", "denseRank", "windowFunction", "markDuplicates", "combineColumns",
         "formula", "textLength", "byExample", "extractRegexGroup", "dateDiff"
       ) ||
         (

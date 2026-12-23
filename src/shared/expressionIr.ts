@@ -328,8 +328,9 @@ export function windowClause(params: Record<string, unknown>): WindowClauseIr {
     partitionBy: Object.freeze(partitionBy.map((reference) => columnExpression(reference as ColumnReference))),
     orderBy: Object.freeze([...orderBy])
   };
+  if (typeof params.newColumn === "string" && params.newColumn.length > 0) clause.output = params.newColumn;
   for (const [key, value] of Object.entries(params)) {
-    if (key !== "function" && key !== "partitionBy" && key !== "orderBy") clause[key] = value;
+    if (key !== "function" && key !== "partitionBy" && key !== "orderBy" && key !== "newColumn") clause[key] = value;
   }
   return Object.freeze(clause) as unknown as WindowClauseIr;
 }
@@ -347,6 +348,8 @@ export function stepClause(step: TransformStep): unknown {
     case "upperText":
     case "capitalizeText":
       return textClause(step.kind, step.params as unknown as Record<string, unknown>);
+    case "windowFunction":
+      return windowClause(step.params as unknown as Record<string, unknown>);
     default:
       return undefined;
   }

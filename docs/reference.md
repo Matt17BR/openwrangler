@@ -176,6 +176,7 @@ A `default` editor opens matching files unless a `workbench.editorAssociations` 
 | `dateDiff`            | Date difference         | Numeric / datetime | `startColumn`, `endColumn`, `unit`, `newColumn`                                                           | None                                            |
 | `dateAdd`             | Add to date             | Numeric / datetime | `column`, `amount`, `unit`                                                                                | `newColumn`                                     |
 | `convertTimezone`     | Convert timezone        | Numeric / datetime | `column`, `timezone`                                                                                      | `newColumn`                                     |
+| `windowFunction`      | Window function         | Aggregation        | `function`, `partitionBy`, `orderBy`, `newColumn`                                                         | `column`, `offset`, `window`                    |
 
 ## Runtime protocol v5
 

@@ -832,6 +832,27 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
         "timezone" = list(name = "timezone", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 255L),
         "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
       )
+    ),
+    "windowFunction" = list(
+      kind = "windowFunction",
+      title = "Window function",
+      description = "Create a partitioned, ordered window calculation column with ranking, offsets, cumulative, rolling, change, and group-share functions.",
+      group = "Aggregation",
+      icon = "layers",
+      required = c("function", "partitionBy", "orderBy", "newColumn"),
+      optional = c("column", "offset", "window"),
+      referenceFields = c("column"),
+      referenceListFields = c("partitionBy"),
+      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"),
+      parameterSpecs = list(
+        "function" = list(name = "function", required = TRUE, kind = "enum", values = c("row_number", "rank", "dense_rank", "lag", "lead", "cumsum", "cummean", "cummin", "cummax", "rolling_mean", "rolling_sum", "pct_change", "percent_of_group"), uniqueItems = FALSE),
+        "partitionBy" = list(name = "partitionBy", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 0L, maxItems = 8L, uniqueItems = TRUE),
+        "orderBy" = list(name = "orderBy", required = TRUE, kind = "array", values = character(), minItems = 0L, maxItems = 8L, uniqueItems = TRUE),
+        "column" = list(name = "column", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE),
+        "offset" = list(name = "offset", required = FALSE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 1, maximum = 1000000),
+        "window" = list(name = "window", required = FALSE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 1, maximum = 1000000),
+        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
+      )
     )
   )
   envir$openwrangler_operation_catalog <- catalog
@@ -871,7 +892,8 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
     "truncateDatetime" = c("date", "datetime"),
     "dateDiff" = c("date", "datetime"),
     "dateAdd" = c("date", "datetime"),
-    "convertTimezone" = c("datetime")
+    "convertTimezone" = c("datetime"),
+    "windowFunction" = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration")
   )
   envir$openwrangler_aggregation_column_types <- list(
     "sum" = c("integer", "float", "decimal"),

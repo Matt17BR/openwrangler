@@ -1184,6 +1184,35 @@
           }
         }
       ]
+    },
+    "windowFunction": {
+      "steps": [
+        {
+          "kind": "windowFunction",
+          "params": {
+            "function": "rolling_mean",
+            "partitionBy": [
+              {
+                "$column": "region"
+              }
+            ],
+            "orderBy": [
+              {
+                "column": {
+                  "$column": "ordered_at"
+                },
+                "direction": "asc",
+                "nulls": "last"
+              }
+            ],
+            "column": {
+              "$column": "units"
+            },
+            "window": 2,
+            "newColumn": "rolling_units"
+          }
+        }
+      ]
     }
   },
   "multiStep": [
@@ -1544,6 +1573,92 @@
                 "$column": "rounded_score"
               }
             ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "window-analytics",
+      "summary": "Compute partitioned rankings with ties and null ordering, offsets, rolling means, percent change, and group shares.",
+      "columns": ["region", "units", "price", "customer", "ordered_at"],
+      "steps": [
+        {
+          "kind": "windowFunction",
+          "params": {
+            "function": "row_number",
+            "partitionBy": [{ "$column": "region" }],
+            "orderBy": [{ "column": { "$column": "units" }, "direction": "desc", "nulls": "first" }],
+            "newColumn": "rn_order"
+          }
+        },
+        {
+          "kind": "windowFunction",
+          "params": {
+            "function": "rank",
+            "partitionBy": [{ "$column": "region" }],
+            "orderBy": [{ "column": { "$column": "units" }, "direction": "desc", "nulls": "first" }],
+            "newColumn": "rank_order"
+          }
+        },
+        {
+          "kind": "windowFunction",
+          "params": {
+            "function": "dense_rank",
+            "partitionBy": [{ "$column": "region" }],
+            "orderBy": [{ "column": { "$column": "units" }, "direction": "desc", "nulls": "first" }],
+            "newColumn": "dense_order"
+          }
+        },
+        {
+          "kind": "windowFunction",
+          "params": {
+            "function": "lag",
+            "partitionBy": [{ "$column": "region" }],
+            "orderBy": [{ "column": { "$column": "units" }, "direction": "asc", "nulls": "last" }],
+            "column": { "$column": "customer" },
+            "newColumn": "prev_customer"
+          }
+        },
+        {
+          "kind": "windowFunction",
+          "params": {
+            "function": "lead",
+            "partitionBy": [{ "$column": "region" }],
+            "orderBy": [{ "column": { "$column": "ordered_at" }, "direction": "asc", "nulls": "last" }],
+            "column": { "$column": "price" },
+            "offset": 2,
+            "newColumn": "next_price"
+          }
+        },
+        {
+          "kind": "windowFunction",
+          "params": {
+            "function": "rolling_mean",
+            "partitionBy": [{ "$column": "region" }],
+            "orderBy": [{ "column": { "$column": "ordered_at" }, "direction": "asc", "nulls": "last" }],
+            "column": { "$column": "price" },
+            "window": 2,
+            "newColumn": "rolling_price"
+          }
+        },
+        {
+          "kind": "windowFunction",
+          "params": {
+            "function": "pct_change",
+            "partitionBy": [{ "$column": "region" }],
+            "orderBy": [{ "column": { "$column": "ordered_at" }, "direction": "asc", "nulls": "last" }],
+            "column": { "$column": "price" },
+            "newColumn": "pct_price"
+          }
+        },
+        {
+          "kind": "windowFunction",
+          "params": {
+            "function": "percent_of_group",
+            "partitionBy": [{ "$column": "region" }],
+            "orderBy": [],
+            "column": { "$column": "price" },
+            "newColumn": "share_price"
           }
         }
       ]

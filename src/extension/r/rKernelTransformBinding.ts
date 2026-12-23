@@ -699,6 +699,72 @@ export function rTransformStep(
       }
     });
   }
+  if (step.kind === "windowFunction") {
+    if (!isTransformStep(step)) throw new TypeError("Window function parameters are malformed.");
+    const orderedTypes = new Set(["string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"]);
+    const numericTypes = new Set(["integer", "float", "decimal"]);
+    const bindingColumn = (reference: RKernelColumnReference, label: string) => {
+      const column = requireTransformColumn(reference, inputSchema, "Window function");
+      if (!orderedTypes.has(column.type)) {
+        throw new TypeError(`Window function ${label} must be an orderable scalar column.`);
+      }
+      return Object.freeze({ id: column.id, name: column.name });
+    };
+    const partitionBy = step.params.partitionBy.map((reference, index) =>
+      bindingColumn(reference, `partition ${index + 1}`)
+    );
+    const orderBy = step.params.orderBy.map((rule, index) => ({
+      column: bindingColumn(rule.column, `order ${index + 1}`),
+      direction: rule.direction,
+      nulls: rule.nulls
+    }));
+    const ranking = ["row_number", "rank", "dense_rank"].includes(step.params.function);
+    const numeric = [
+      "cumsum",
+      "cummean",
+      "cummin",
+      "cummax",
+      "rolling_mean",
+      "rolling_sum",
+      "pct_change",
+      "percent_of_group"
+    ].includes(step.params.function);
+    let column: { id: string; name: string } | undefined;
+    if (!ranking) {
+      if (!step.params.column) throw new TypeError("Window function requires a value column.");
+      const bound = bindingColumn(step.params.column, "value column");
+      if (numeric) {
+        const source = requireTransformColumn(step.params.column, inputSchema, "Window function");
+        if (!numericTypes.has(source.type)) {
+          throw new TypeError("This window function requires a numeric column.");
+        }
+      }
+      column = bound;
+    }
+    const newColumn = step.params.newColumn;
+    if (newColumn.length === 0 || Buffer.byteLength(newColumn, "utf8") > R_FRAME_CONTRACT_LIMITS.nameBytes) {
+      throw new TypeError("Window function requires a bounded non-empty output name.");
+    }
+    if (newColumn.toLowerCase().startsWith(R_PRIVATE_ROW_ID_PREFIX)) {
+      throw new TypeError("Open Wrangler's reserved private row-identity prefix may not be used as an output name.");
+    }
+    if (inputSchema.some((source) => source.name === newColumn)) {
+      throw new TypeError(`The R column name ${JSON.stringify(newColumn)} already exists.`);
+    }
+    return deepFreeze({
+      id: step.id,
+      kind: "windowFunction" as const,
+      params: {
+        function: step.params.function,
+        partitionBy,
+        orderBy,
+        ...(column === undefined ? {} : { column }),
+        ...(step.params.offset === undefined ? {} : { offset: step.params.offset }),
+        ...(step.params.window === undefined ? {} : { window: step.params.window }),
+        newColumn
+      }
+    }) as RKernelTransformStep;
+  }
   if (step.kind === "groupBy" && (!step.params.keys[0] || !step.params.aggregations[0])) {
     throw new TypeError("Group and aggregate requires a key and an aggregation.");
   }

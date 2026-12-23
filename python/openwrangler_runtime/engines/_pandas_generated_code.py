@@ -106,6 +106,7 @@ _PANDAS_SUPPORTED_OPERATIONS = frozenset(
         "dateDiff",
         "dateAdd",
         "convertTimezone",
+        "windowFunction",
         "groupBy",
         "byExample",
         "sliceRows",
@@ -835,6 +836,9 @@ def _compile_pandas_step(
         "convertTimezone",
     }:
         return _compile_datetime_operation(script, kind, params, positional=positional)
+
+    if kind == "windowFunction":
+        return _compile_window_function(script, params, positional=positional)
 
     if kind == "pivotLonger":
         return _compile_pivot_longer(script, params, positional=positional)
@@ -3786,6 +3790,51 @@ def _compile_datetime_operation(
         return [_assign_in_place(params["column"], kind, expr, positional=positional)]
     prefix_lines, name_expr = _long_output_guard(str(target), positional=positional)
     return [*prefix_lines, _assign_new_column(str(target), expr, positional=positional, name_expr=name_expr)]
+
+
+def _compile_window_function(
+    script: GeneratedScript,
+    params: Mapping[str, Any],
+    *,
+    positional: bool,
+) -> list[str]:
+    from . import _pandas_window_helpers as window_helpers
+
+    _add_live_helper(
+        script,
+        window_helpers,
+        "_open_wrangler_window_function",
+        "window_function",
+        "Calculate a window function within partitions using the requested sort order.",
+    )
+    function = str(params["function"])
+    arguments = ["df.index", repr(function)]
+    if "column" in params:
+        arguments.append(_series_expr(params["column"], "windowFunction", positional=positional))
+    else:
+        arguments.append("None")
+    partition_arguments = [
+        _series_expr(reference, "windowFunction", positional=positional) for reference in params["partitionBy"]
+    ]
+    arguments.append(f"[{', '.join(partition_arguments)}]")
+    order_arguments = []
+    for rule in params["orderBy"]:
+        series = _series_expr(rule["column"], "windowFunction", positional=positional)
+        order_arguments.append(f"({series}, {str(rule['direction'])!r}, {str(rule['nulls'])!r})")
+    arguments.append(f"[{', '.join(order_arguments)}]")
+    if function in {"lag", "lead"} and "offset" in params:
+        arguments.append(f"offset={int(params['offset'])!r}")
+    if function in {"rolling_mean", "rolling_sum"} and "window" in params:
+        arguments.append(f"window={int(params['window'])!r}")
+    call = f"window_function({', '.join(arguments)})"
+    target = str(params["newColumn"])
+    prefix_lines, name_expr = _long_output_guard(target, positional=positional)
+    if positional:
+        script.add_import("import pandas as pd")
+    return [
+        *prefix_lines,
+        _assign_new_column(target, call, positional=positional, name_expr=name_expr),
+    ]
 
 
 def _add_cast_values_helper(script: GeneratedScript) -> None:

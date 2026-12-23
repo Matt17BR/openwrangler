@@ -176,6 +176,14 @@ const validSteps = {
   }),
   dateAdd: step("dateAdd", { column: date, amount: 1, unit: "month", newColumn: "shifted" }),
   convertTimezone: step("convertTimezone", { column: moment, timezone: "Asia/Tokyo", newColumn: "tokyo" }),
+  windowFunction: step("windowFunction", {
+    function: "rolling_mean",
+    partitionBy: [text],
+    orderBy: [{ column: order, direction: "asc", nulls: "last" }],
+    column: value,
+    window: 3,
+    newColumn: "rolling"
+  }),
   groupBy: step("groupBy", {
     keys: [text],
     aggregations: [{ column: value, operation: "sum", alias: "total" }]
@@ -585,6 +593,37 @@ describe("savedStepEditError", () => {
     ["single input columns", step("renameColumn", { column: missing, newName: "renamed" }), "input column"],
     ["rank input", step("denseRank", { column: missing, direction: "asc", newColumn: "rank" }), "input column"],
     [
+      "window partition columns",
+      step("windowFunction", {
+        function: "row_number",
+        partitionBy: [missing],
+        orderBy: [],
+        newColumn: "rn"
+      }),
+      "window partition 1"
+    ],
+    [
+      "window order columns",
+      step("windowFunction", {
+        function: "row_number",
+        partitionBy: [],
+        orderBy: [{ column: missing, direction: "asc", nulls: "last" }],
+        newColumn: "rn"
+      }),
+      "window order 1"
+    ],
+    [
+      "window value column",
+      step("windowFunction", {
+        function: "cumsum",
+        partitionBy: [],
+        orderBy: [],
+        column: missing,
+        newColumn: "total"
+      }),
+      "window value column"
+    ],
+    [
       "group keys",
       step("groupBy", {
         keys: [missing],
@@ -638,6 +677,32 @@ describe("savedStepEditError", () => {
       expect(savedStepEditError(mapped, schema)).toContain(`saved ${message} refers to column ID “c:remapped-missing”`);
     }
   );
+
+  it("rejects saved window function type mismatches and outputs", () => {
+    expect(
+      savedStepEditError(
+        step("windowFunction", {
+          function: "cumsum",
+          partitionBy: [text],
+          orderBy: [{ column: order, direction: "asc", nulls: "last" }],
+          column: text,
+          newColumn: "total"
+        }),
+        schema
+      )
+    ).toContain("this window function requires a numeric column");
+    expect(
+      savedStepEditError(
+        step("windowFunction", {
+          function: "row_number",
+          partitionBy: [nested],
+          orderBy: [],
+          newColumn: "rn"
+        }),
+        schema
+      )
+    ).toContain("window partition columns must be orderable scalar columns");
+  });
 
   it("rejects saved-reference name and filter-type mismatches", () => {
     expect(
@@ -694,6 +759,27 @@ describe("savedStepEditError", () => {
       step("fillMissingValues", {
         column: text,
         replacement: { kind: "fallbackColumns", columns: [text] }
+      })
+    ],
+    [
+      "window partition columns",
+      step("windowFunction", {
+        function: "row_number",
+        partitionBy: [text, text],
+        orderBy: [],
+        newColumn: "rn"
+      })
+    ],
+    [
+      "window order columns",
+      step("windowFunction", {
+        function: "row_number",
+        partitionBy: [],
+        orderBy: [
+          { column: value, direction: "asc", nulls: "last" },
+          { column: value, direction: "desc", nulls: "first" }
+        ],
+        newColumn: "rn"
       })
     ],
     [

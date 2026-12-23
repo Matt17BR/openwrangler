@@ -70,6 +70,7 @@ export type TypeRestrictedOperationKind = Extract<
   | "dateDiff"
   | "dateAdd"
   | "convertTimezone"
+  | "windowFunction"
   | "groupBy"
   | "byExample"
   | "sliceRows"

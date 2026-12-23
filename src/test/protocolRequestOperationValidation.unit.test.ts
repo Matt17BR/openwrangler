@@ -310,6 +310,123 @@ describe("protocol-v5 operation request validation", () => {
     }
   });
 
+  it("admits only the closed Window Function reference, ordering, bounds, and output contract", () => {
+    const valid = {
+      function: "rolling_mean",
+      partitionBy: [valueReference],
+      orderBy: [{ column: otherReference, direction: "asc", nulls: "last" }],
+      column: valueReference,
+      window: 3,
+      newColumn: "rolling"
+    };
+    const admission = (params: unknown) => {
+      const step = { id: "window", kind: "windowFunction", params };
+      const request = {
+        kind: "previewStep",
+        sessionId: "session",
+        revision: 0,
+        offset: 0,
+        limit: 4,
+        columnOffset: 0,
+        columnLimit: 8,
+        step
+      };
+      const envelope = { protocolVersion: 5, requestId: "window-preview", priority: "interactive", request };
+      return [
+        isTransformStep(step),
+        isOpenWranglerRequest(request),
+        isRuntimeRequestEnvelope(envelope),
+        validateTransportSchema(envelope)
+      ];
+    };
+    expect(admission(valid)).toEqual([true, true, true, true]);
+    const eightColumns = Array.from({ length: 8 }, (_, index) => ({ id: `column:${index}`, name: `c${index}` }));
+    for (const params of [
+      { function: "row_number", partitionBy: [], orderBy: [], newColumn: "rn" },
+      {
+        function: "rank",
+        partitionBy: [],
+        orderBy: [{ column: valueReference, direction: "desc", nulls: "first" }],
+        newColumn: "rk"
+      },
+      { function: "dense_rank", partitionBy: [valueReference], orderBy: [], newColumn: "dr" },
+      { function: "lag", partitionBy: [], orderBy: [], column: valueReference, offset: 1, newColumn: "prev" },
+      {
+        function: "lead",
+        partitionBy: [],
+        orderBy: [],
+        column: valueReference,
+        offset: 1_000_000,
+        newColumn: "next"
+      },
+      { function: "cumsum", partitionBy: [], orderBy: [], column: valueReference, newColumn: "total" },
+      {
+        function: "rolling_sum",
+        partitionBy: [],
+        orderBy: [],
+        column: valueReference,
+        window: 1_000_000,
+        newColumn: "sum"
+      },
+      {
+        function: "percent_of_group",
+        partitionBy: eightColumns,
+        orderBy: eightColumns.map((column) => ({ column, direction: "asc", nulls: "last" })),
+        column: valueReference,
+        newColumn: "share"
+      }
+    ]) {
+      expect(admission(params), JSON.stringify(params)).toEqual([true, true, true, true]);
+    }
+    for (const params of [
+      null,
+      [],
+      {},
+      { ...valid, function: "median" },
+      { function: "lag", partitionBy: [], orderBy: [], newColumn: "x" },
+      { function: "row_number", partitionBy: [], orderBy: [], column: valueReference, newColumn: "x" },
+      { ...valid, offset: 1 },
+      { ...valid, window: 0 },
+      { ...valid, window: 1_000_001 },
+      { ...valid, window: 1.5 },
+      { ...valid, window: true },
+      { function: "rolling_mean", partitionBy: [], orderBy: [], column: valueReference, newColumn: "x" },
+      { function: "lag", partitionBy: [], orderBy: [], column: valueReference, offset: 0, newColumn: "x" },
+      { function: "lag", partitionBy: [], orderBy: [], column: valueReference, offset: 1_000_001, newColumn: "x" },
+      { function: "lag", partitionBy: [], orderBy: [], column: valueReference, window: 2, newColumn: "x" },
+      { ...valid, partitionBy: [...eightColumns, { id: "column:8", name: "c8" }] },
+      {
+        ...valid,
+        orderBy: [...eightColumns, { id: "column:8", name: "c8" }].map((column) => ({
+          column,
+          direction: "asc",
+          nulls: "last"
+        }))
+      },
+      { ...valid, newColumn: "" },
+      { ...valid, newColumn: null },
+      { ...valid, extra: true }
+    ]) {
+      expect(admission(params), JSON.stringify(params)).toEqual([false, false, false, false]);
+    }
+    // JSON Schema checks duplicate objects; the decoder also rejects repeated identities with different names.
+    for (const params of [
+      {
+        ...valid,
+        partitionBy: [valueReference, { ...valueReference, name: "renamed" }]
+      },
+      {
+        ...valid,
+        orderBy: [
+          { column: otherReference, direction: "asc", nulls: "last" },
+          { column: { ...otherReference, name: "renamed" }, direction: "desc", nulls: "first" }
+        ]
+      }
+    ]) {
+      expect(admission(params), JSON.stringify(params)).toEqual([false, false, false, true]);
+    }
+  });
+
   it("accepts bounded canonical Formula integers without changing legacy numeric values", () => {
     const step = (value: unknown) => ({
       id: "literal",
@@ -1454,6 +1571,18 @@ describe("protocol-v5 operation request validation", () => {
       params: { column: valueReference, timezone: "Asia/Tokyo", newColumn: "tokyo" }
     },
     {
+      id: "window",
+      kind: "windowFunction",
+      params: {
+        function: "rolling_mean",
+        partitionBy: [valueReference],
+        orderBy: [{ column: otherReference, direction: "asc", nulls: "last" }],
+        column: valueReference,
+        window: 3,
+        newColumn: "rolling"
+      }
+    },
+    {
       id: "group",
       kind: "groupBy",
       params: {
@@ -1705,6 +1834,73 @@ describe("protocol-v5 operation request validation", () => {
       id: "convert-zone-legacy",
       kind: "convertTimezone",
       params: { column: "value", timezone: "UTC" }
+    },
+    {
+      id: "window-ranking-column",
+      kind: "windowFunction",
+      params: {
+        function: "row_number",
+        partitionBy: [],
+        orderBy: [],
+        column: valueReference,
+        newColumn: "rn"
+      }
+    },
+    {
+      id: "window-missing-column",
+      kind: "windowFunction",
+      params: { function: "lag", partitionBy: [], orderBy: [], newColumn: "prev" }
+    },
+    {
+      id: "window-window-required",
+      kind: "windowFunction",
+      params: {
+        function: "rolling_mean",
+        partitionBy: [],
+        orderBy: [],
+        column: valueReference,
+        newColumn: "rolling"
+      }
+    },
+    {
+      id: "window-offset-invalid",
+      kind: "windowFunction",
+      params: {
+        function: "lag",
+        partitionBy: [],
+        orderBy: [],
+        column: valueReference,
+        offset: 0,
+        newColumn: "prev"
+      }
+    },
+    {
+      id: "window-duplicate-partition",
+      kind: "windowFunction",
+      params: {
+        function: "row_number",
+        partitionBy: [valueReference, valueReference],
+        orderBy: [],
+        newColumn: "rn"
+      }
+    },
+    {
+      id: "window-duplicate-order",
+      kind: "windowFunction",
+      params: {
+        function: "row_number",
+        partitionBy: [],
+        orderBy: [
+          { column: valueReference, direction: "asc", nulls: "last" },
+          { column: valueReference, direction: "desc", nulls: "first" }
+        ],
+        newColumn: "rn"
+      }
+    },
+    {
+      id: "window-legacy-reference",
+      kind: "windowFunction",
+      params: { function: "row_number", partitionBy: ["value"], orderBy: [], newColumn: "rn" }
     },
     {
       id: "group-legacy",

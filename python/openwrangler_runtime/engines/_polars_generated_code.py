@@ -501,6 +501,9 @@ def _compile_polars_step(
             f"df = join_rows(df, right, {str(params['joinType'])!r}, {keys!r}, {outputs!r})",
         ]
 
+    if kind == "windowFunction":
+        return _compile_window_function(script, params)
+
     if kind == "appendFile":
         _add_polars_append_helper(script)
         if "file" in params:
@@ -3845,6 +3848,43 @@ def _add_polars_join_helper(script: GeneratedScript) -> None:
 
     source = inspect.getsource(_polars_join_helpers.join_rows)
     script.add_helper("join_rows", textwrap.dedent(source).splitlines())
+
+
+def _compile_window_function(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
+    _add_polars_window_helper(script)
+    function = str(params["function"])
+    partition_by = [bound_column_name(reference, "windowFunction") for reference in params["partitionBy"]]
+    order_by = [
+        (
+            bound_column_name(rule["column"], "windowFunction"),
+            str(rule["direction"]),
+            str(rule["nulls"]),
+        )
+        for rule in params["orderBy"]
+    ]
+    arguments = [
+        "df",
+        repr(function),
+        repr(str(params["newColumn"])),
+        repr(partition_by),
+        repr(order_by),
+    ]
+    if "column" in params:
+        arguments.append(f"column={bound_column_name(params['column'], 'windowFunction')!r}")
+    if function in {"lag", "lead"} and "offset" in params:
+        arguments.append(f"offset={int(params['offset'])!r}")
+    if function in {"rolling_mean", "rolling_sum"} and "window" in params:
+        arguments.append(f"window={int(params['window'])!r}")
+    return [f"df = window_function({', '.join(arguments)})"]
+
+
+def _add_polars_window_helper(script: GeneratedScript) -> None:
+    if "window_function" in script.helpers:
+        return
+    from . import _polars_window_helpers
+
+    source = inspect.getsource(_polars_window_helpers.window_function)
+    script.add_helper("window_function", textwrap.dedent(source).splitlines())
 
 
 def _add_polars_append_helper(script: GeneratedScript) -> None:

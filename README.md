@@ -45,7 +45,7 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
 - **Organize columns:** select, drop, rename, duplicate, and convert column types.
 - **Clean text and categories:** trim spaces, replace text, change case, split, extract with regular expressions, and
   encode categories. Press `Ctrl+H` to replace Find matches in one cell or across the grid.
-- **Calculate values:** write formulas or typed expressions with arithmetic, math and text functions, and multi-branch `CASE WHEN` logic in **Expression column**; rank with ties, scale and round numbers, format dates, extract datetime parts, truncate timestamps, measure date differences, add intervals, and convert timezones.
+- **Calculate values:** write formulas or typed expressions with arithmetic, math and text functions, and multi-branch `CASE WHEN` logic in **Expression column**; rank with ties, scale and round numbers, format dates, extract datetime parts, truncate timestamps, measure date differences, add intervals, and convert timezones; or calculate ordered partition-aware ranking, lag, lead, cumulative, rolling, change, and group-share values in **Window function**.
 - **Create labels and flags:** build Text or Boolean results with **Conditional column**.
 - **Reshape and summarize:** pivot between long and wide tables, or group rows and aggregate values.
 - **Combine files:** add columns from another CSV, TSV, Parquet or JSON Lines file by matching keys with **Look up

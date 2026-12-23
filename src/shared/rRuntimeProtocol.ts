@@ -1297,6 +1297,15 @@ function validateTransformStep(value: unknown): void {
     case "convertTimezone":
       boundedText(value.params.timezone, "request.payload.step.params.timezone", 1_024, false);
       return;
+    case "windowFunction": {
+      value.params.partitionBy.forEach((candidate, index) =>
+        validateColumnReference(candidate, `request.payload.step.params.partitionBy[${index}]`)
+      );
+      value.params.orderBy.forEach((rule, index) =>
+        validateColumnReference(rule.column, `request.payload.step.params.orderBy[${index}].column`)
+      );
+      return;
+    }
     case "groupBy": {
       if (value.params.keys.length > R_FRAME_CONTRACT_LIMITS.columns) {
         fail("R kernel group-by keys must be a bounded non-empty array.");

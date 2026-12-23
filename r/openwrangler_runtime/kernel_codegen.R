@@ -4647,6 +4647,73 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         src_expr <- r_col_expr(step$oldName, step$position, positional)
         target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
         step_lines <- sprintf("df <- assign_column(df, %s, min_max_scale(%s))", target, src_expr)
+      } else if (identical(kind, "windowFunction")) {
+        r_add_assign_column_helper(script, library)
+        script$add_raw_helper(
+          "window_function_values",
+          r_deparse_helper_lines(
+            frame_contract$window_function_values,
+            "window_function_values",
+            "Compute partitioned, ordered window values without changing row order."
+          )
+        )
+        partition_arg <- if (length(step$partitionBy) == 0L) {
+          "list()"
+        } else {
+          sprintf(
+            "list(%s)",
+            paste(
+              vapply(step$partitionBy, function(column) {
+                r_col_expr(column$name, column$position, positional)
+              }, character(1L), USE.NAMES = FALSE),
+              collapse = ", "
+            )
+          )
+        }
+        order_arg <- if (length(step$orderBy) == 0L) {
+          "list()"
+        } else {
+          sprintf(
+            "list(%s)",
+            paste(
+              vapply(step$orderBy, function(rule) {
+                r_col_expr(rule$name, rule$position, positional)
+              }, character(1L), USE.NAMES = FALSE),
+              collapse = ", "
+            )
+          )
+        }
+        directions_arg <- r_bound_value(vapply(
+          step$orderBy, `[[`, character(1L), "direction", USE.NAMES = FALSE
+        ))
+        nulls_arg <- r_bound_value(vapply(
+          step$orderBy, `[[`, character(1L), "nulls", USE.NAMES = FALSE
+        ))
+        value_arg <- if (is.null(step$column)) {
+          "NULL"
+        } else {
+          r_col_expr(step$column$name, step$column$position, positional)
+        }
+        offset_arg <- sprintf("%dL", as.integer(step$offset))
+        window_arg <- if (is.null(step$window)) "NULL" else sprintf("%dL", as.integer(step$window))
+        step_lines <- c(
+          sprintf(
+            "if (%s %%in%% names(df)) stop(\"Open Wrangler Window function output name already exists\", call. = FALSE)",
+            r_string(step$newName)
+          ),
+          sprintf(
+            "values <- window_function_values(%s, nrow(df), %s, %s, %s, %s, %s, %s, %s)",
+            r_string(step$functionName),
+            partition_arg,
+            order_arg,
+            directions_arg,
+            nulls_arg,
+            value_arg,
+            offset_arg,
+            window_arg
+          ),
+          sprintf("df <- assign_column(df, %s, values)", r_string(step$newName))
+        )
       } else if (identical(kind, "denseRank")) {
         r_add_assign_column_helper(script, library)
         script$add_raw_helper("dense_rank_values", r_deparse_helper_lines(frame_contract$dense_rank_values, "dense_rank_values", "Compute dense 1-based integer ranks with missing values preserved."))

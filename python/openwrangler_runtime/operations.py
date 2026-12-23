@@ -74,6 +74,26 @@ _TRUNCATE_DATETIME_PARTS = {"year", "month", "week", "day", "hour", "minute"}
 _DATE_DIFF_UNITS = {"day", "hour", "second"}
 _DATE_ADD_UNITS = {"year", "quarter", "month", "week", "day", "hour", "minute", "second"}
 _MAX_DATE_ADD_AMOUNT = 1_000_000
+_WINDOW_FUNCTIONS = {
+    "row_number",
+    "rank",
+    "dense_rank",
+    "lag",
+    "lead",
+    "cumsum",
+    "cummean",
+    "cummin",
+    "cummax",
+    "rolling_mean",
+    "rolling_sum",
+    "pct_change",
+    "percent_of_group",
+}
+_WINDOW_RANKING_FUNCTIONS = {"row_number", "rank", "dense_rank"}
+_WINDOW_OFFSET_FUNCTIONS = {"lag", "lead"}
+_WINDOW_ROLLING_FUNCTIONS = {"rolling_mean", "rolling_sum"}
+_MAX_WINDOW_COLUMNS = 8
+_MAX_WINDOW_PARAMETER = 1_000_000
 _TIMEZONE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_+./-]*$")
 _COLUMN_REFERENCE_FIELDS: dict[str, tuple[str, ...]] = {
     definition.kind: definition.reference_fields for definition in OPERATION_DEFINITIONS if definition.reference_fields
@@ -198,6 +218,8 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
             params[key] = _normalize_column_reference(params[key], f"{kind}.{key}")
     for key in _COLUMN_REFERENCE_LIST_FIELDS.get(kind, ()):
         if key == "columns" and kind in {"dropMissingRows", "dropDuplicates"}:
+            continue
+        if kind == "windowFunction" and key == "partitionBy":
             continue
         params[key] = _normalize_column_reference_list(params[key], f"{kind}.{key}")
 
@@ -440,6 +462,46 @@ def _validate_common(kind: str, params: dict[str, Any]) -> None:
             ZoneInfo(timezone)
         except (ZoneInfoNotFoundError, ValueError) as error:
             raise OperationError(f"convertTimezone.timezone is not a recognized IANA timezone: {timezone}.") from error
+    elif kind == "windowFunction":
+        function = params.get("function")
+        if not _is_string_choice(function, _WINDOW_FUNCTIONS):
+            raise OperationError("windowFunction.function is not a supported window function.")
+        params["partitionBy"] = _normalize_column_reference_list(
+            params["partitionBy"], "windowFunction.partitionBy", allow_empty=True
+        )
+        if len(params["partitionBy"]) > _MAX_WINDOW_COLUMNS:
+            raise OperationError(f"windowFunction.partitionBy may contain at most {_MAX_WINDOW_COLUMNS} columns.")
+        params["orderBy"] = _normalize_transform_sort_rules(
+            params["orderBy"], "windowFunction.orderBy", allow_empty=True
+        )
+        if len(params["orderBy"]) > _MAX_WINDOW_COLUMNS:
+            raise OperationError(f"windowFunction.orderBy may contain at most {_MAX_WINDOW_COLUMNS} columns.")
+        has_column = "column" in params
+        if function in _WINDOW_RANKING_FUNCTIONS:
+            if has_column:
+                raise OperationError(f"windowFunction.column is not used by {function}.")
+        elif not has_column:
+            raise OperationError(f"windowFunction.column is required for {function}.")
+        if "offset" in params:
+            if function not in _WINDOW_OFFSET_FUNCTIONS:
+                raise OperationError(f"windowFunction.offset is only valid for lag and lead, not {function}.")
+            offset = params["offset"]
+            if isinstance(offset, bool) or not isinstance(offset, int) or not 1 <= offset <= _MAX_WINDOW_PARAMETER:
+                raise OperationError(f"windowFunction.offset must be an integer from 1 to {_MAX_WINDOW_PARAMETER:,}.")
+        if "window" in params:
+            if function not in _WINDOW_ROLLING_FUNCTIONS:
+                raise OperationError(
+                    f"windowFunction.window is only valid for rolling_mean and rolling_sum, not {function}."
+                )
+            window_size = params["window"]
+            if (
+                isinstance(window_size, bool)
+                or not isinstance(window_size, int)
+                or not 1 <= window_size <= _MAX_WINDOW_PARAMETER
+            ):
+                raise OperationError(f"windowFunction.window must be an integer from 1 to {_MAX_WINDOW_PARAMETER:,}.")
+        elif function in _WINDOW_ROLLING_FUNCTIONS:
+            raise OperationError(f"windowFunction.window is required for {function}.")
     elif kind == "groupBy":
         aggregations = params["aggregations"]
         if not isinstance(aggregations, list) or not aggregations:
@@ -1049,6 +1111,11 @@ def _reject_private_column_namespace(kind: str, params: Mapping[str, Any]) -> No
             for index, term in enumerate(params["terms"]):
                 if "rightColumn" in term:
                     references.append((f"terms[{index}].rightColumn.name", term["rightColumn"].get("name")))
+    elif kind == "windowFunction":
+        references.extend(("partitionBy.name", reference.get("name")) for reference in params["partitionBy"])
+        references.extend(("orderBy.column.name", rule["column"].get("name")) for rule in params["orderBy"])
+        if "column" in params:
+            references.append(("column.name", params["column"].get("name")))
     elif kind == "groupBy":
         references.extend(("keys.name", reference.get("name")) for reference in params["keys"])
         for aggregation in params["aggregations"]:

@@ -20,6 +20,7 @@ import { FormulaFields } from "./FormulaFields";
 import { FillMissingFields } from "./FillMissingFields";
 import { JoinTablesFields } from "./JoinTablesFields";
 import { LookupColumnsFields } from "./LookupColumnsFields";
+import { WindowFunctionFields } from "./WindowFunctionFields";
 import {
   aggregationOperations,
   aggregationColumnTypes,
@@ -109,6 +110,11 @@ export function OperationFields({
 
   if (kind === "expression") {
     return <ExpressionFields columns={columns} initial={initialStep?.kind === kind ? initialStep.params : undefined} />;
+  }
+  if (kind === "windowFunction") {
+    return (
+      <WindowFunctionFields columns={columns} initial={initialStep?.kind === kind ? initialStep.params : undefined} />
+    );
   }
   if (kind === "conditionalColumn") {
     return (

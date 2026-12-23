@@ -79,6 +79,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "appendFile": 248,
     "combineColumns": 38,
     "joinTables": 355,
+    "windowFunction": 197,
 }
 
 MULTI_STEP_LINE_LIMITS: dict[str, int] = {
@@ -87,6 +88,7 @@ MULTI_STEP_LINE_LIMITS: dict[str, int] = {
     "tag-features": 66,
     "reshape-prices": 60,
     "chained-formula": 342,
+    "window-analytics": 218,
 }
 
 

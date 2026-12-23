@@ -304,6 +304,34 @@ export function savedReferencePolicy(step: TransformStep): SavedReferencePolicy 
           rejectRepeatedIds: true
         }
       ];
+    case "windowFunction": {
+      const groups: SavedReferenceGroup[] = [
+        {
+          label: "window partition columns",
+          references: step.params.partitionBy.map((reference, index) => ({
+            label: `window partition ${index + 1}`,
+            reference
+          })),
+          rejectRepeatedIds: true
+        },
+        {
+          label: "window order columns",
+          references: step.params.orderBy.map((rule, index) => ({
+            label: `window order ${index + 1}`,
+            reference: rule.column
+          })),
+          rejectRepeatedIds: true
+        }
+      ];
+      if (step.params.column) {
+        groups.push({
+          label: "window value column",
+          references: [{ label: "window value column", reference: step.params.column }],
+          rejectRepeatedIds: false
+        });
+      }
+      return groups;
+    }
     case "groupBy":
       return [
         {

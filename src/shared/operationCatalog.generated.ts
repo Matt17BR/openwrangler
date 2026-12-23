@@ -186,7 +186,17 @@ export const operationColumnTypes: Readonly<Partial<Record<OperationKind, readon
   truncateDatetime: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
   dateDiff: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
   dateAdd: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
-  convertTimezone: Object.freeze(["datetime"]) as readonly ColumnType[]
+  convertTimezone: Object.freeze(["datetime"]) as readonly ColumnType[],
+  windowFunction: Object.freeze([
+    "string",
+    "integer",
+    "float",
+    "decimal",
+    "boolean",
+    "datetime",
+    "date",
+    "duration"
+  ]) as readonly ColumnType[]
 });
 
 export const aggregationColumnTypes: Readonly<Record<string, readonly ColumnType[]>> = Object.freeze({
@@ -1258,6 +1268,63 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
       Object.freeze({ name: "column", required: true, kind: "columnReference" }),
       Object.freeze({ name: "timezone", required: true, kind: "string", minLength: 1, maxLength: 255 }),
       Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
+  }),
+  Object.freeze({
+    kind: "windowFunction",
+    title: "Window function",
+    description:
+      "Create a partitioned, ordered window calculation column with ranking, offsets, cumulative, rolling, change, and group-share functions.",
+    group: "Aggregation",
+    icon: "layers",
+    required: Object.freeze(["function", "partitionBy", "orderBy", "newColumn"]),
+    optional: Object.freeze(["column", "offset", "window"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze(["partitionBy"]),
+    columnTypes: Object.freeze([
+      "string",
+      "integer",
+      "float",
+      "decimal",
+      "boolean",
+      "datetime",
+      "date",
+      "duration"
+    ]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({
+        name: "function",
+        required: true,
+        kind: "enum",
+        values: Object.freeze([
+          "row_number",
+          "rank",
+          "dense_rank",
+          "lag",
+          "lead",
+          "cumsum",
+          "cummean",
+          "cummin",
+          "cummax",
+          "rolling_mean",
+          "rolling_sum",
+          "pct_change",
+          "percent_of_group"
+        ])
+      }),
+      Object.freeze({
+        name: "partitionBy",
+        required: true,
+        kind: "columnReferenceList",
+        minItems: 0,
+        maxItems: 8,
+        uniqueItems: true
+      }),
+      Object.freeze({ name: "orderBy", required: true, kind: "array", minItems: 0, maxItems: 8, uniqueItems: true }),
+      Object.freeze({ name: "column", required: false, kind: "columnReference" }),
+      Object.freeze({ name: "offset", required: false, kind: "integer", minimum: 1, maximum: 1000000 }),
+      Object.freeze({ name: "window", required: false, kind: "integer", minimum: 1, maximum: 1000000 }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 })
     ])
   })
 ]);

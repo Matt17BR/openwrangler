@@ -376,6 +376,61 @@ describe("native R kernel runtime bundle", () => {
       ).toThrow();
     }
   });
+  it("admits only bounded native R Window function payloads", () => {
+    const step = {
+      id: "window",
+      kind: "windowFunction",
+      params: {
+        function: "rolling_mean",
+        partitionBy: [{ id: "r:c:0", name: "value" }],
+        orderBy: [{ column: { id: "r:c:1", name: "count" }, direction: "asc", nulls: "last" }],
+        column: { id: "r:c:0", name: "value" },
+        window: 3,
+        newColumn: "rolling"
+      }
+    } as const;
+    const request = {
+      transportVersion: R_KERNEL_TRANSPORT_VERSION,
+      requestId: previewRequestId,
+      kind: "previewStep",
+      payload: { sessionId, revision: 0, step, page: pageWindow() }
+    } as const;
+    expect(legacyParsedRequest(request).payload.step).toEqual(step);
+    for (const params of [
+      { ...step.params, function: "median" },
+      { ...step.params, column: "value" },
+      { ...step.params, column: undefined },
+      { ...step.params, offset: 1 },
+      { ...step.params, window: 0 },
+      { ...step.params, window: undefined },
+      { ...step.params, newColumn: "" },
+      { ...step.params, extra: true }
+    ]) {
+      expect(() =>
+        encodeRKernelRequest({
+          ...request,
+          payload: { ...request.payload, step: { ...step, params } }
+        } as unknown as RKernelRequest)
+      ).toThrow();
+    }
+    const ranking = {
+      id: "rank",
+      kind: "windowFunction",
+      params: { function: "row_number", partitionBy: [], orderBy: [], newColumn: "rn" }
+    } as const;
+    expect(legacyParsedRequest({ ...request, payload: { ...request.payload, step: ranking } }).payload.step).toEqual(
+      ranking
+    );
+    expect(() =>
+      encodeRKernelRequest({
+        ...request,
+        payload: {
+          ...request.payload,
+          step: { ...ranking, params: { ...ranking.params, column: { id: "r:c:0", name: "value" } } }
+        }
+      } as unknown as RKernelRequest)
+    ).toThrow();
+  });
   it("embeds the pure-R runtime without referencing the extension filesystem", () => {
     const files = testRuntimeFiles();
     const code = buildRKernelBootstrapCode(files, "transport-owner-a");

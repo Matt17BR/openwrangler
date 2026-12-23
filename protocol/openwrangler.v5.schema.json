@@ -353,6 +353,13 @@
       "description": "Convert date and datetime instants to a target IANA timezone, interpreting naive values as UTC.",
       "group": "Numeric / datetime",
       "icon": "calendar"
+    },
+    {
+      "kind": "windowFunction",
+      "title": "Window function",
+      "description": "Create a partitioned, ordered window calculation column with ranking, offsets, cumulative, rolling, change, and group-share functions.",
+      "group": "Aggregation",
+      "icon": "layers"
     }
   ],
   "x-openwrangler-operationColumnTypes": {
@@ -379,6 +386,7 @@
     "dateDiff": ["date", "datetime"],
     "dateAdd": ["date", "datetime"],
     "convertTimezone": ["datetime"],
+    "windowFunction": ["string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"],
     "extractStructFields": ["struct"],
     "explodeList": ["list"],
     "replaceMatches": ["string", "integer", "float", "boolean", "decimal", "date", "datetime"],
@@ -1489,7 +1497,8 @@
         "truncateDatetime",
         "dateDiff",
         "dateAdd",
-        "convertTimezone"
+        "convertTimezone",
+        "windowFunction"
       ]
     },
     "JsonScalar": {
@@ -2252,6 +2261,75 @@
         "newColumn": { "type": "string", "minLength": 1 }
       }
     },
+    "WindowFunctionParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function", "partitionBy", "orderBy", "newColumn"],
+      "properties": {
+        "function": {
+          "type": "string",
+          "enum": [
+            "row_number",
+            "rank",
+            "dense_rank",
+            "lag",
+            "lead",
+            "cumsum",
+            "cummean",
+            "cummin",
+            "cummax",
+            "rolling_mean",
+            "rolling_sum",
+            "pct_change",
+            "percent_of_group"
+          ]
+        },
+        "partitionBy": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "#/definitions/ColumnReference" }
+        },
+        "orderBy": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "#/definitions/TransformSortRule" }
+        },
+        "column": { "$ref": "#/definitions/ColumnReference" },
+        "offset": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "window": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "newColumn": { "type": "string", "minLength": 1 }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["function"],
+            "properties": { "function": { "enum": ["row_number", "rank", "dense_rank"] } }
+          },
+          "then": { "not": { "required": ["column"] } },
+          "else": { "required": ["column"] }
+        },
+        {
+          "if": {
+            "required": ["function"],
+            "properties": { "function": { "enum": ["lag", "lead"] } }
+          },
+          "then": {},
+          "else": { "not": { "required": ["offset"] } }
+        },
+        {
+          "if": {
+            "required": ["function"],
+            "properties": { "function": { "enum": ["rolling_mean", "rolling_sum"] } }
+          },
+          "then": { "required": ["window"] },
+          "else": { "not": { "required": ["window"] } }
+        }
+      ]
+    },
     "PivotLongerParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2766,7 +2844,8 @@
         { "$ref": "#/definitions/TruncateDatetimeTransformStep" },
         { "$ref": "#/definitions/DateDiffTransformStep" },
         { "$ref": "#/definitions/DateAddTransformStep" },
-        { "$ref": "#/definitions/ConvertTimezoneTransformStep" }
+        { "$ref": "#/definitions/ConvertTimezoneTransformStep" },
+        { "$ref": "#/definitions/WindowFunctionTransformStep" }
       ]
     },
     "RetainedTransformStep": {
@@ -3203,6 +3282,18 @@
           "properties": {
             "kind": { "const": "convertTimezone" },
             "params": { "$ref": "#/definitions/ConvertTimezoneParams" }
+          }
+        }
+      ]
+    },
+    "WindowFunctionTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "windowFunction" },
+            "params": { "$ref": "#/definitions/WindowFunctionParams" }
           }
         }
       ]

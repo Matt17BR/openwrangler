@@ -80,6 +80,7 @@ from ._duckdb_datetime_helpers import (
     _duckdb_datetime_part_expression,
     _duckdb_truncate_datetime_expression,
 )
+from ._duckdb_window_helpers import window_function_query as _duckdb_window_function_query
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
     INTERNAL_ROW_ID_PREFIX,
@@ -170,6 +171,7 @@ _ROW_ORDER_KINDS = frozenset(
         "textLength",
         "combineColumns",
         "upperText",
+        "windowFunction",
     }
 )
 _VIEW_SNAPSHOT = '"open_wrangler_view_snapshot"'
@@ -2542,6 +2544,29 @@ class DuckDBEngine(DataFrameEngine):
             except ValueError as error:
                 raise EngineError(str(error)) from error
             return self._assign(frame, params.get("newColumn", column), expression)
+        if kind == "windowFunction":
+            try:
+                query = _duckdb_window_function_query(
+                    self._columns(frame),
+                    [str(item) for item in frame.types],
+                    str(params["function"]),
+                    str(params["newColumn"]),
+                    [bound_column_name(reference, kind) for reference in params["partitionBy"]],
+                    [
+                        (
+                            bound_column_name(rule["column"], kind),
+                            str(rule["direction"]),
+                            str(rule["nulls"]),
+                        )
+                        for rule in params["orderBy"]
+                    ],
+                    column=bound_column_name(params["column"], kind) if "column" in params else None,
+                    offset=int(params.get("offset", 1)),
+                    window=int(params["window"]) if "window" in params else None,
+                )
+            except ValueError as error:
+                raise EngineError(str(error)) from error
+            return self._relation(frame, query)
         if kind == "groupBy":
             return self._group_by(frame, _bound_duckdb_group_params(params))
         if kind == "byExample":
