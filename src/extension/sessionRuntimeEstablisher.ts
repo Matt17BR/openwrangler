@@ -259,7 +259,8 @@ export class SessionRuntimeEstablisher {
     }
 
     session.sourceSchema =
-      request.source.kind === "file" &&
+      (request.source.kind === "file" ||
+        (response.metadata.capabilities.editable && request.source.kind !== "notebookOutput")) &&
       (isFileDataBackend(response.metadata.backend) || response.metadata.backend === "r")
         ? structuredClone(response.metadata.schema)
         : undefined;
@@ -538,7 +539,8 @@ export class SessionRuntimeEstablisher {
         session.publicRevision = clean.metadata.revision;
         session.metadata = clean.metadata;
         session.sourceSchema =
-          request.source.kind === "file" &&
+          (request.source.kind === "file" ||
+            (clean.metadata.capabilities.editable && request.source.kind !== "notebookOutput")) &&
           (isFileDataBackend(clean.metadata.backend) || clean.metadata.backend === "r")
             ? structuredClone(clean.metadata.schema)
             : undefined;

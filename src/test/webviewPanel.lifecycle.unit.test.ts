@@ -500,6 +500,75 @@ describe("OpenWranglerPanel lifecycle and prompts", () => {
     expect(OpenWranglerPanel.activeRecipeTarget()).toBeUndefined();
   });
 
+  it("reopens an already-open file session matching a preferred source URI", async () => {
+    const recipe: RecipePlan = {
+      backend: "polars",
+      sourceSchema: metadata.schema,
+      steps: [
+        {
+          id: "upper-city",
+          kind: "upperText",
+          params: { column: { id: "c:0", name: "city" } }
+        }
+      ]
+    };
+    const source: SessionSource = {
+      kind: "file",
+      label: "sample.csv",
+      path: "/workspace/sample.csv",
+      uri: "file:///workspace/sample.csv"
+    };
+    const opened = responseForSource(source);
+    const applied: SessionOpenedResponse = {
+      ...opened,
+      metadata: { ...opened.metadata, revision: 1, steps: [...recipe.steps] }
+    };
+    const applyRecipeToFileSession = vi.fn(async () => applied);
+    const harness = createPanelHarness(
+      {
+        request: vi.fn(async (request) =>
+          request.kind === "closeSession" ? { kind: "sessionClosed" as const, sessionId: request.sessionId } : opened
+        ),
+        applyRecipeToFileSession,
+        getSessionPresentation: () => ({
+          sessionId: opened.metadata.sessionId,
+          revision: 0,
+          code: "clean_data(df)"
+        })
+      },
+      { openResponse: opened }
+    );
+    await harness.open();
+    await harness.receive({ kind: "ready" });
+    harness.posted.length = 0;
+
+    await expect(
+      OpenWranglerPanel.applyRecipeToMatchingSourceFile(
+        "file:///workspace/sample.csv",
+        recipe,
+        { backend: "polars" },
+        async () => undefined
+      )
+    ).resolves.toEqual({ matched: true });
+
+    expect(applyRecipeToFileSession).toHaveBeenCalledOnce();
+    expect(applyRecipeToFileSession).toHaveBeenCalledWith("session", 0, recipe, {
+      backend: "polars",
+      chooseColumnMapping: expect.any(Function)
+    });
+    expect(harness.reveal).toHaveBeenCalledWith(expect.any(Number), false);
+
+    await expect(
+      OpenWranglerPanel.applyRecipeToMatchingSourceFile(
+        "file:///workspace/other.csv",
+        recipe,
+        { backend: "polars" },
+        async () => undefined
+      )
+    ).resolves.toEqual({ matched: false });
+    expect(applyRecipeToFileSession).toHaveBeenCalledOnce();
+  });
+
   it("reports an unavailable active-file recipe target without changing the panel", async () => {
     const recipe: RecipePlan = {
       backend: "polars",

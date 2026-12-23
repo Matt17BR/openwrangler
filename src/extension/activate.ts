@@ -35,6 +35,9 @@ import {
 } from "./r/rInteractiveCommands";
 import { registerRuntimeCommands } from "./runtimeCommands";
 import { SessionCoordinator } from "./sessionCoordinator";
+import { RecipeCodeLinkStore } from "./recipes/recipeCodeLinks";
+import { registerProductionPipelineCommands } from "./recipes/productionPipelineCommands";
+import { registerRecipeCodeLens } from "./recipes/recipeCodeLens";
 import { trackSideBarViews } from "./sideBarReveal";
 import { OpenWranglerPanel } from "./webviewPanel";
 
@@ -186,7 +189,15 @@ function initializeOwners(context: vscode.ExtensionContext): ExtensionOwners {
 
   const notebookVariables = registerPythonInteractiveCommands(context, coordinator);
   const rVariables = registerRInteractiveCommands(context, coordinator);
-  const nativeViews = registerNativeViews(context, coordinator, notebookVariables, rVariables, coordinatedBridge);
+  const recipeCodeLinks = track(new RecipeCodeLinkStore(context.workspaceState));
+  const nativeViews = registerNativeViews(
+    context,
+    coordinator,
+    notebookVariables,
+    rVariables,
+    coordinatedBridge,
+    recipeCodeLinks
+  );
 
   const customEditorProvider = new OpenWranglerCustomEditorProvider(context, coordinatedBridge, createRBridge);
   for (const id of CUSTOM_EDITOR_IDS) {
@@ -198,7 +209,17 @@ function initializeOwners(context: vscode.ExtensionContext): ExtensionOwners {
     );
   }
 
-  registerFileCommands(context, coordinatedBridge, createRBridge);
+  const fileCommands = registerFileCommands(context, coordinatedBridge, createRBridge);
+  registerProductionPipelineCommands(context, {
+    coordinator,
+    recipeCodeLinks,
+    applyPlan: fileCommands.applyRecipePlan
+  });
+  registerRecipeCodeLens(context, {
+    store: recipeCodeLinks,
+    coordinator,
+    applyPlan: fileCommands.applyRecipePlan
+  });
   registerTrustedPickleConversion(context, pythonBridge, { runWorker: (options) => pickleWorkers.run(options) });
   registerNotebookCommands(context, coordinator);
   registerNotebookCellResultAction(context, coordinator, cellResults);

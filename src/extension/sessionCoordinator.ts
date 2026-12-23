@@ -351,7 +351,19 @@ export class SessionCoordinator implements vscode.Disposable {
     };
   }
 
+  /**
+   * Captures the active editing plan for generated-code tracking and recipe export,
+   * including notebook and document sources that have a validated input schema.
+   */
+  activeRecipePlan(options?: { readonly allowCopiedPlan?: boolean }): RecipePlan | ErrorResponse {
+    return this.captureRecipePlan(true, options?.allowCopiedPlan === true);
+  }
+
   private captureActiveRecipe(): RecipePlan | ErrorResponse {
+    return this.captureRecipePlan(false, false);
+  }
+
+  private captureRecipePlan(allowNonFile: boolean, allowCopiedPlan: boolean): RecipePlan | ErrorResponse {
     const session = this.activeSessionId ? this.sessions.get(this.activeSessionId) : undefined;
     if (!session || !this.isLiveSession(session))
       return protocolError(
@@ -361,9 +373,10 @@ export class SessionCoordinator implements vscode.Disposable {
       );
     const backend = session.metadata.backend;
     const sourceSchema = session.sourceSchema;
+    const source = session.openRequest.source;
     if (
-      session.openRequest.source.kind !== "file" ||
-      isReadOnlySource(session.openRequest.source) ||
+      (!allowNonFile && source.kind !== "file") ||
+      (source.kind === "file" && isReadOnlySource(source)) ||
       !isRecipeBackend(backend) ||
       session.metadata.mode !== "editing" ||
       !session.metadata.capabilities.editable ||
@@ -377,7 +390,7 @@ export class SessionCoordinator implements vscode.Disposable {
         "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code, SQL queries, and notebook plans are not supported.",
         true
       );
-    if (session.copiedPlanPending)
+    if (session.copiedPlanPending && !allowCopiedPlan)
       return protocolError("recipe_unavailable", "Keep the copied plan before saving it as a recipe.", true);
     if (!vscode.workspace.isTrusted)
       return protocolError(
