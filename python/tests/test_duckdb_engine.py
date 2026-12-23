@@ -2813,6 +2813,7 @@ def test_duckdb_notebook_session_operations_match_generated_code(
                 newColumn="rolling_value",
             )
         ],
+        [step("binColumn", column=value, method="equalWidth", binCount=2, newColumn="value_bin")],
         [
             step("castColumn", column=day, dtype="date"),
             step("cloneColumn", column=day, newName="later_date"),

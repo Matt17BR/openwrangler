@@ -134,6 +134,7 @@ _STRUCTURAL_TRANSFORM_KINDS = frozenset({"renameColumn", "selectColumns", "dropC
 _ROW_ORDER_KINDS = frozenset(
     {
         "byExample",
+        "binColumn",
         "capitalizeText",
         "castColumn",
         "ceilNumber",
