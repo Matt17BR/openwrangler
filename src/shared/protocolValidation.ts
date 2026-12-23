@@ -560,13 +560,27 @@ function isColumnPairAnalysisResponse(candidate: UnknownRecord): boolean {
   const axisInPair = (axis: unknown, guard: (axis: unknown, expectedId: string) => boolean): boolean =>
     columnIds.some((id) => guard(axis, id));
   if (analysis.kind === "numericNumeric") {
-    const decoded = exactRecord(analysis, ["kind", "x", "y", "gridBins", "cells", "pairCount", "pearson", "spearman"]);
+    const decoded = exactRecord(analysis, [
+      "kind",
+      "x",
+      "y",
+      "gridBins",
+      "cells",
+      "pairCount",
+      "pearson",
+      "spearman",
+      "sampled",
+      "sampleSize"
+    ]);
     if (
       decoded === undefined ||
       !isNonNegativeInteger(decoded.gridBins) ||
       decoded.gridBins < 1 ||
       decoded.gridBins > 32 ||
       !isNonNegativeInteger(decoded.pairCount) ||
+      !isNonNegativeInteger(decoded.sampleSize) ||
+      (decoded.pairCount as number) > (decoded.sampleSize as number) ||
+      !isBoolean(decoded.sampled) ||
       !(decoded.pearson === null || (isFiniteNumber(decoded.pearson) && Math.abs(decoded.pearson) <= 1)) ||
       !(decoded.spearman === null || (isFiniteNumber(decoded.spearman) && Math.abs(decoded.spearman) <= 1)) ||
       !axisInPair(decoded.x, axisMatches) ||
@@ -600,7 +614,16 @@ function isColumnPairAnalysisResponse(candidate: UnknownRecord): boolean {
     });
   }
   if (analysis.kind === "categoricalNumeric") {
-    const decoded = exactRecord(analysis, ["kind", "category", "numeric", "groups", "otherCount", "missingCount"]);
+    const decoded = exactRecord(analysis, [
+      "kind",
+      "category",
+      "numeric",
+      "groups",
+      "otherCount",
+      "missingCount",
+      "sampled",
+      "sampleSize"
+    ]);
     if (
       decoded === undefined ||
       !axisInPair(decoded.category, categoryAxis) ||
@@ -608,7 +631,10 @@ function isColumnPairAnalysisResponse(candidate: UnknownRecord): boolean {
       !Array.isArray(decoded.groups) ||
       decoded.groups.length > 8 ||
       !isNonNegativeInteger(decoded.otherCount) ||
-      !isNonNegativeInteger(decoded.missingCount)
+      !isNonNegativeInteger(decoded.missingCount) ||
+      !isNonNegativeInteger(decoded.sampleSize) ||
+      (decoded.missingCount as number) > (decoded.sampleSize as number) ||
+      !isBoolean(decoded.sampled)
     ) {
       return false;
     }
@@ -636,7 +662,16 @@ function isColumnPairAnalysisResponse(candidate: UnknownRecord): boolean {
     });
   }
   if (analysis.kind === "categoricalCategorical") {
-    const decoded = exactRecord(analysis, ["kind", "x", "y", "cells", "otherCount", "missingCount"]);
+    const decoded = exactRecord(analysis, [
+      "kind",
+      "x",
+      "y",
+      "cells",
+      "otherCount",
+      "missingCount",
+      "sampled",
+      "sampleSize"
+    ]);
     if (
       decoded === undefined ||
       !axisInPair(decoded.x, categoryAxis) ||
@@ -644,7 +679,10 @@ function isColumnPairAnalysisResponse(candidate: UnknownRecord): boolean {
       !Array.isArray(decoded.cells) ||
       decoded.cells.length > 64 ||
       !isNonNegativeInteger(decoded.otherCount) ||
-      !isNonNegativeInteger(decoded.missingCount)
+      !isNonNegativeInteger(decoded.missingCount) ||
+      !isNonNegativeInteger(decoded.sampleSize) ||
+      (decoded.missingCount as number) > (decoded.sampleSize as number) ||
+      !isBoolean(decoded.sampled)
     ) {
       return false;
     }

@@ -142,13 +142,20 @@ function PairAnalysisDetails({
   leftName: string;
   rightName: string;
 }) {
-  if (analysis.kind === "numericNumeric") {
-    return <NumericNumericChart analysis={analysis} />;
-  }
-  if (analysis.kind === "categoricalNumeric") {
-    return <CategoricalNumericChart analysis={analysis} />;
-  }
-  return <CategoricalCategoricalChart analysis={analysis} xName={leftName} yName={rightName} />;
+  return (
+    <>
+      {analysis.sampled && (
+        <p className="mutedText compareSampleNote" role="note">
+          Pair statistics use a bounded sample of {analysis.sampleSize.toLocaleString()} rows from the current view.
+        </p>
+      )}
+      {analysis.kind === "numericNumeric" && <NumericNumericChart analysis={analysis} />}
+      {analysis.kind === "categoricalNumeric" && <CategoricalNumericChart analysis={analysis} />}
+      {analysis.kind === "categoricalCategorical" && (
+        <CategoricalCategoricalChart analysis={analysis} xName={leftName} yName={rightName} />
+      )}
+    </>
+  );
 }
 
 function NumericNumericChart({ analysis }: { analysis: Extract<ColumnPairAnalysis, { kind: "numericNumeric" }> }) {

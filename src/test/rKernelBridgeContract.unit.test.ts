@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as vscode from "vscode";
-import type { OpenSessionRequest } from "../shared/protocol";
+import { supportsAnalyticsCapability, type OpenSessionRequest } from "../shared/protocol";
 import type { RFramePageContract } from "../extension/r/rFrameContract";
 import {
   R_BRIDGE_CAPABILITIES,
@@ -115,6 +115,12 @@ describe("R kernel bridge contract", () => {
       session.filterModel.filters[0]?.valueFilter?.selectedValues
     );
     expect(R_BRIDGE_CAPABILITIES).toMatchObject({ editable: true, notebookInsert: true, documentInsert: true });
+    expect(R_BRIDGE_CAPABILITIES.pairAnalysis).toBeUndefined();
+    expect(R_BRIDGE_CAPABILITIES.dataHealth).toBeUndefined();
+    expect(supportsAnalyticsCapability(R_BRIDGE_CAPABILITIES, "pairAnalysis")).toBe(false);
+    expect(supportsAnalyticsCapability(R_BRIDGE_CAPABILITIES, "dataHealth")).toBe(false);
+    expect(supportsAnalyticsCapability(metadata.capabilities, "pairAnalysis")).toBe(false);
+    expect(supportsAnalyticsCapability(metadata.capabilities, "dataHealth")).toBe(false);
   });
 
   it("validates projected session page contracts", () => {

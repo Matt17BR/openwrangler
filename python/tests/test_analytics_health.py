@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,7 @@ import pandas as pd
 import polars as pl
 import pytest
 
+from openwrangler_runtime.analytics import PAIR_ANALYSIS_SAMPLE_LIMIT
 from openwrangler_runtime.engines.duckdb_engine import DuckDBEngine
 from openwrangler_runtime.engines.pandas_engine import PandasEngine
 from openwrangler_runtime.engines.polars_engine import PolarsEngine
@@ -95,6 +97,8 @@ def test_pair_analysis_is_bounded_and_consistent_across_engines(backend: str) ->
     assert numeric_numeric["spearman"] == pytest.approx(1.0)
     assert len(numeric_numeric["cells"]) <= numeric_numeric["gridBins"] ** 2
     assert numeric_numeric["pairCount"] == 10
+    assert numeric_numeric["sampled"] is False
+    assert numeric_numeric["sampleSize"] == 10
 
     categorical_numeric = engine.pair_analysis(raw, meta["category"], meta["amount"])
     assert categorical_numeric["kind"] == "categoricalNumeric"
@@ -104,11 +108,15 @@ def test_pair_analysis_is_bounded_and_consistent_across_engines(backend: str) ->
     assert categorical_numeric["groups"][0]["count"] == 3
     assert categorical_numeric["groups"][0]["median"] == pytest.approx(2.0)
     assert categorical_numeric["missingCount"] == 2
+    assert categorical_numeric["sampled"] is False
+    assert categorical_numeric["sampleSize"] == 10
 
     categorical_categorical = engine.pair_analysis(raw, meta["category"], meta["region"])
     assert categorical_categorical["kind"] == "categoricalCategorical"
     assert len(categorical_categorical["cells"]) <= 64
     assert categorical_categorical["missingCount"] == 1
+    assert categorical_categorical["sampled"] is False
+    assert categorical_categorical["sampleSize"] == 10
 
     constant_pair = engine.pair_analysis(raw, meta["constant"], meta["x"])
     assert constant_pair["kind"] == "numericNumeric"
@@ -122,6 +130,38 @@ def test_pair_analysis_is_bounded_and_consistent_across_engines(backend: str) ->
         allow_nan=False,
     )
     assert len(serialized.encode("utf-8")) < 16_000
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars", "duckdb"])
+def test_pair_analysis_caps_large_frames_to_bounded_sample(backend: str) -> None:
+    rows = PAIR_ANALYSIS_SAMPLE_LIMIT + 10_000
+    frame = pd.DataFrame(
+        {
+            "x": pd.Series(range(rows), dtype="float64"),
+            "y": pd.Series((index % 977) * 0.5 for index in range(rows)),
+        }
+    )
+    if backend == "pandas":
+        engine: Any = PandasEngine()
+        raw = frame
+    elif backend == "polars":
+        engine = PolarsEngine()
+        raw = pl.from_pandas(frame)
+    else:
+        engine = DuckDBEngine()
+        path = Path(f"/tmp/opencode/pair-analysis-{backend}-bounded.parquet")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        frame.to_parquet(path, index=False)
+        raw = engine.read_file(str(path))
+
+    meta = {str(column["name"]): dict(column) for column in engine.schema(raw)}
+    started = time.perf_counter()
+    analysis = engine.pair_analysis(raw, meta["x"], meta["y"])
+    elapsed = time.perf_counter() - started
+    assert analysis["pairCount"] == PAIR_ANALYSIS_SAMPLE_LIMIT
+    assert analysis["sampleSize"] == PAIR_ANALYSIS_SAMPLE_LIMIT
+    assert analysis["sampled"] is True
+    assert elapsed < 1.0
 
 
 @pytest.mark.parametrize("backend", ["pandas", "polars", "duckdb"])
@@ -293,9 +333,14 @@ def test_bounded_pair_and_health_payloads_on_million_row_file() -> None:
     try:
         schema = opened["metadata"]["schema"]
         by_name = {column["name"]: column for column in schema}
+        started = time.perf_counter()
         pair = manager.get_column_pair_analysis(session_id, 0, EMPTY_FILTER, [by_name["x"]["id"], by_name["y"]["id"]])
+        pair_elapsed = time.perf_counter() - started
         assert pair["analysis"]["kind"] == "numericNumeric"
-        assert pair["analysis"]["pairCount"] == rows
+        assert pair["analysis"]["pairCount"] == PAIR_ANALYSIS_SAMPLE_LIMIT
+        assert pair["analysis"]["sampleSize"] == PAIR_ANALYSIS_SAMPLE_LIMIT
+        assert pair["analysis"]["sampled"] is True
+        assert pair_elapsed < 1.0
         pair_bytes = len(json.dumps(pair, allow_nan=False).encode("utf-8"))
         assert pair_bytes < 16_000
         assert "rows" not in pair["analysis"]

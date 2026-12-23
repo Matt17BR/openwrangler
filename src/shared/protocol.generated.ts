@@ -2771,6 +2771,8 @@ export interface PairNumericNumericAnalysis {
   pairCount: number;
   pearson: number | null;
   spearman: number | null;
+  sampled: boolean;
+  sampleSize: number;
 }
 export interface PairNumericAxis {
   columnId: string;
@@ -2803,6 +2805,8 @@ export interface PairCategoricalNumericAnalysis {
     | [PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup];
   otherCount: number;
   missingCount: number;
+  sampled: boolean;
+  sampleSize: number;
 }
 export interface PairCategoryAxis {
   columnId: string;
@@ -2864,6 +2868,8 @@ export interface PairCategoricalCategoricalAnalysis {
   cells: PairContingencyCell[];
   otherCount: number;
   missingCount: number;
+  sampled: boolean;
+  sampleSize: number;
 }
 export interface PairContingencyCell {
   x: number;

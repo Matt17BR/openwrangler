@@ -21,7 +21,9 @@ const pairNumericNumeric = {
     ],
     pairCount: 10,
     pearson: 0.9,
-    spearman: 0.8
+    spearman: 0.8,
+    sampled: false,
+    sampleSize: 10
   }
 };
 
@@ -42,7 +44,9 @@ const pairCategoricalNumeric = {
     numeric: { columnId: "c:1", column: "profit", min: 1, max: 2, validCount: 2 },
     groups: [{ value: "Milan", count: 2, min: 1, q1: 1.25, median: 1.5, q3: 1.75, max: 2, mean: 1.5 }],
     otherCount: 0,
-    missingCount: 1
+    missingCount: 1,
+    sampled: false,
+    sampleSize: 10
   }
 };
 
@@ -69,7 +73,9 @@ const pairCategoricalCategorical = {
     },
     cells: [{ x: 0, y: 0, count: 2 }],
     otherCount: 0,
-    missingCount: 0
+    missingCount: 0,
+    sampled: false,
+    sampleSize: 10
   }
 };
 
@@ -97,6 +103,24 @@ describe("analytics protocol validation", () => {
           ...pairNumericNumeric.analysis,
           cells: [{ x: 12, y: 0, count: 1 }]
         }
+      })
+    ).toBe(false);
+    expect(
+      isOpenWranglerResponse({
+        ...pairNumericNumeric,
+        analysis: { ...pairNumericNumeric.analysis, pairCount: 11, sampleSize: 10 }
+      })
+    ).toBe(false);
+    expect(
+      isOpenWranglerResponse({
+        ...pairNumericNumeric,
+        analysis: { ...pairNumericNumeric.analysis, sampled: "yes" }
+      })
+    ).toBe(false);
+    expect(
+      isOpenWranglerResponse({
+        ...pairCategoricalNumeric,
+        analysis: { ...pairCategoricalNumeric.analysis, missingCount: 11, sampleSize: 10 }
       })
     ).toBe(false);
     expect(

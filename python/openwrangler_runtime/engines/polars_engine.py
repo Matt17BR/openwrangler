@@ -2281,10 +2281,12 @@ class PolarsEngine(DataFrameEngine):
         self,
         frame: Any,
         projection: Sequence[tuple[int, str]],
+        limit: int,
     ) -> dict[str, list[Any]]:
         import polars as pl
 
         visible = self._visible_columns(frame)
+        bounded_limit = max(0, int(limit))
         if isinstance(frame, pl.LazyFrame):
             schema = frame.collect_schema()
             expressions = []
@@ -2300,7 +2302,7 @@ class PolarsEngine(DataFrameEngine):
                 alias = f"__ow_analytics_{index}"
                 expressions.append(_ow_polars_col(schema, visible[visible_position]).alias(alias))
                 aliases.append((column_id, alias))
-            collected = frame.select(expressions).collect(engine="streaming")
+            collected = frame.select(expressions).head(bounded_limit).collect(engine="streaming")
             return {column_id: collected.get_column(alias).to_list() for column_id, alias in aliases}
         df = self.normalize(frame)
         values: dict[str, list[Any]] = {}
@@ -2312,7 +2314,7 @@ class PolarsEngine(DataFrameEngine):
                 or visible_position >= len(visible)
             ):
                 raise EngineError("The selected column is unavailable for analysis.")
-            values[column_id] = df[visible[visible_position]].to_list()
+            values[column_id] = df[visible[visible_position]].head(bounded_limit).to_list()
         return values
 
     def health_samples(

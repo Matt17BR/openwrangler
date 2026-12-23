@@ -706,7 +706,9 @@ function renderHarnessHtml(themeName, scenario) {
               ],
               pairCount: rowCount - 1,
               pearson: 0.92,
-              spearman: 0.87
+              spearman: 0.87,
+              sampled: false,
+              sampleSize: rowCount
             };
           } else if (numeric(left) || numeric(right)) {
             const category = numeric(left) ? right : left;
@@ -731,7 +733,9 @@ function renderHarnessHtml(themeName, scenario) {
                 { value: "Paris", count: 1, min: 38.5, q1: 38.5, median: 38.5, q3: 38.5, max: 38.5, mean: 38.5 }
               ],
               otherCount: 0,
-              missingCount: 1
+              missingCount: 1,
+              sampled: false,
+              sampleSize: rowCount
             };
           } else {
             analysis = {
@@ -755,7 +759,9 @@ function renderHarnessHtml(themeName, scenario) {
                 { x: 1, y: 0, count: 2 }
               ],
               otherCount: 1,
-              missingCount: 0
+              missingCount: 0,
+              sampled: false,
+              sampleSize: rowCount
             };
           }
           reply({

@@ -2068,7 +2068,12 @@ class PandasEngine(DataFrameEngine):
             summaries.append(summary)
         return summaries
 
-    def _analytics_series(self, frame: Any, visible_position: int) -> tuple[Any, Any, Any]:
+    def _analytics_series(
+        self,
+        frame: Any,
+        visible_position: int,
+        limit: int | None = None,
+    ) -> tuple[Any, Any, Any]:
         view = frame if isinstance(frame, _PandasRowView) else None
         df = view.source if view is not None else self.normalize(frame)
         visible_positions = self._visible_positions(df)
@@ -2080,17 +2085,27 @@ class PandasEngine(DataFrameEngine):
         ):
             raise EngineError("The selected column is unavailable for analysis.")
         frame_position = visible_positions[visible_position]
-        series = df.iloc[:, frame_position] if view is None else view.column(frame_position)
+        if limit is None:
+            series = df.iloc[:, frame_position] if view is None else view.column(frame_position)
+        elif limit <= 0:
+            series = df.iloc[:0, frame_position]
+        elif view is None:
+            series = df.iloc[:limit, frame_position]
+        else:
+            available = min(limit, view.row_count())
+            series = view.rows(0, available, [frame_position]).iloc[:, 0]
         return df, frame_position, series
 
     def analytics_values(
         self,
         frame: Any,
         projection: Sequence[tuple[int, str]],
+        limit: int,
     ) -> dict[str, list[Any]]:
+        bounded_limit = max(0, int(limit))
         values_by_column: dict[str, list[Any]] = {}
         for visible_position, column_id in projection:
-            _df, _position, series = self._analytics_series(frame, visible_position)
+            _df, _position, series = self._analytics_series(frame, visible_position, bounded_limit)
             series = _pandas_scalar_values(series)
             missing = series.isna().tolist()
             raw_values = series.tolist()

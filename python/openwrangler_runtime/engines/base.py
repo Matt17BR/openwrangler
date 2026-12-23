@@ -1035,8 +1035,9 @@ class DataFrameEngine(ABC):
         self,
         frame: Any,
         projection: Sequence[tuple[int, str]],
+        limit: int,
     ) -> dict[str, list[Any]]:
-        """Read aligned raw column values for one bounded server-side pair analysis."""
+        """Read at most ``limit`` aligned rows for one bounded server-side pair analysis."""
         raise EngineError(f"Pair analysis is unavailable for {self.name} dataframes.")
 
     def health_samples(
@@ -1054,15 +1055,24 @@ class DataFrameEngine(ABC):
         left: Mapping[str, Any],
         right: Mapping[str, Any],
     ) -> dict[str, Any]:
-        from ..analytics import analyze_column_pair
+        from ..analytics import PAIR_ANALYSIS_SAMPLE_LIMIT, analyze_column_pair
 
         if str(left["id"]) == str(right["id"]):
             raise EngineError("Pair analysis requires two distinct columns.")
+        left_id = str(left["id"])
+        right_id = str(right["id"])
         values = self.analytics_values(
             frame,
-            [(int(left["position"]), str(left["id"])), (int(right["position"]), str(right["id"]))],
+            [(int(left["position"]), left_id), (int(right["position"]), right_id)],
+            PAIR_ANALYSIS_SAMPLE_LIMIT + 1,
         )
-        return analyze_column_pair(left, values[str(left["id"])], right, values[str(right["id"])])
+        left_values = values[left_id]
+        right_values = values[right_id]
+        sampled = len(left_values) > PAIR_ANALYSIS_SAMPLE_LIMIT
+        if sampled:
+            left_values = left_values[:PAIR_ANALYSIS_SAMPLE_LIMIT]
+            right_values = right_values[:PAIR_ANALYSIS_SAMPLE_LIMIT]
+        return analyze_column_pair(left, left_values, right, right_values, sampled=sampled)
 
     def missing_count(self, frame: Any, column_position: int) -> int:
         """Return the exact null-plus-NaN count for one visible column."""
