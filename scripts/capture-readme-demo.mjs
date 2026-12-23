@@ -37,9 +37,24 @@ writeSyntheticOrdersCsv(datasetPath);
 
 function writeSyntheticOrdersCsv(path) {
   const markets = ["Benelux", "Nordics", "Iberia", "DACH", "France", "Italy", "UK & Ireland"];
+  const marketCodes = {
+    Benelux: "BEN",
+    Nordics: "NOR",
+    Iberia: "IBE",
+    "UK & Ireland": "UKI",
+    DACH: "DAC",
+    France: "FRA",
+    Italy: "ITA"
+  };
   const marketWeights = [0.22, 0.18, 0.15, 0.14, 0.12, 0.11, 0.08];
   const segments = ["Enterprise", "Mid-Market", "Growth", "Self-Serve"];
-  const rows = ["order_id,market,segment,revenue,margin_pct,active"];
+  const segmentCodes = {
+    Enterprise: "ENT",
+    "Mid-Market": "MID",
+    Growth: "GRO",
+    "Self-Serve": "SELF"
+  };
+  const rows = ["order_id,account_code,market,segment,revenue,margin_pct,active"];
   let seed = 42071;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -57,13 +72,19 @@ function writeSyntheticOrdersCsv(path) {
   for (let i = 0; i < 240; i += 1) {
     const orderId = 2400001 + i;
     const market = pickWeighted(markets, marketWeights);
-    const segment = segments[Math.floor(rand() * segments.length)];
+    const segment = i === 0 ? "Enterprise" : i === 1 ? "Mid-Market" : segments[Math.floor(rand() * segments.length)];
+    const accountCode = `${marketCodes[market]}-${segmentCodes[segment]}-${orderId}`;
+    const accountCell = i >= 6 && i % 47 === 0 ? `"  ${accountCode}  "` : accountCode;
     // Right-skewed revenue distribution so linear vs log histogram scale looks compelling.
     const rawRev = Math.exp(6.1 + rand() * 3.1);
-    const revenue = rand() < 0.11 ? "" : (Math.round(rawRev * 100) / 100).toFixed(2);
-    const margin = (Math.round((14 + rand() * 44) * 10) / 10).toFixed(1);
+    const revenueNumber = Math.round(rawRev * 100) / 100;
+    const revenue = rand() < 0.11 ? "" : revenueNumber.toFixed(2);
+    const marginValue = revenue
+      ? Math.max(5, Math.min(65, 70 - 4.5 * Math.log(revenueNumber) + (rand() - 0.5) * 12))
+      : 14 + rand() * 44;
+    const margin = (Math.round(marginValue * 10) / 10).toFixed(1);
     const active = rand() < 0.81 ? "true" : "false";
-    rows.push(`${orderId},${market},${segment},${revenue},${margin},${active}`);
+    rows.push(`${orderId},${accountCell},${market},${segment},${revenue},${margin},${active}`);
   }
   writeFileSync(path, `${rows.join("\n")}\n`, "utf8");
 }
@@ -154,12 +175,174 @@ function themeCss() {
     font-variant-ligatures: none;
     font-synthesis: none;
   }
-  html, body, #root, .app {
+  html, body {
     height: 100%;
     margin: 0;
     overflow: hidden;
     background: var(--vscode-editor-background);
     color: var(--vscode-foreground);
+  }
+  #ow-demo-shell {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    background: #1e1e1e;
+  }
+  #ow-demo-workbench {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+  #ow-demo-workbench #root,
+  #ow-demo-workbench .app {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: var(--vscode-editor-background);
+    color: var(--vscode-foreground);
+  }
+  #ow-demo-editor {
+    flex: 0 0 430px;
+    width: 430px;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-left: 1px solid #2b2b2b;
+    background: #1e1e1e;
+    transition: flex-basis 220ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease-out;
+  }
+  #ow-demo-editor > * {
+    width: 430px;
+    min-width: 430px;
+  }
+  #ow-demo-shell.code-hidden #ow-demo-editor {
+    flex-basis: 0;
+    width: 0;
+    opacity: 0;
+    border-left: 0;
+    pointer-events: none;
+  }
+  .demo-editor-tabbar {
+    height: 35px;
+    flex: 0 0 35px;
+    display: flex;
+    align-items: stretch;
+    background: #252526;
+    border-bottom: 1px solid #1c1c1c;
+  }
+  .demo-editor-tab {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 35px;
+    padding: 0 10px 0 12px;
+    background: #1e1e1e;
+    border-top: 1px solid #007fd4;
+    color: #ffffff;
+    font: 12px/1.2 "Liberation Sans", Arial, sans-serif;
+    max-width: 260px;
+  }
+  .demo-editor-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 2px;
+    background: #3572a5;
+    color: #ffffff;
+    font: 700 8.5px/1 "Liberation Sans", Arial, sans-serif;
+    letter-spacing: 0.02em;
+  }
+  .demo-editor-tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .demo-editor-tab-close {
+    margin-left: auto;
+    color: #c5c5c5;
+    font-size: 14px;
+    line-height: 1;
+  }
+  .demo-editor-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    color: #969696;
+    font: 14px/1 "Liberation Sans", Arial, sans-serif;
+  }
+  .demo-editor-breadcrumbs {
+    flex: 0 0 22px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 14px;
+    color: #a9a9a9;
+    font: 11px/1 "Liberation Sans", Arial, sans-serif;
+    background: #1e1e1e;
+  }
+  .demo-breadcrumb-sep { color: #6f6f6f; }
+  .demo-editor-body {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    background: #1e1e1e;
+  }
+  .demo-code {
+    height: 100%;
+    padding: 8px 54px 14px 0;
+    overflow: hidden;
+    font: 11.5px/1.62 "Liberation Mono", "DejaVu Sans Mono", monospace;
+    color: #d4d4d4;
+    tab-size: 4;
+  }
+  .demo-code-line {
+    display: flex;
+    align-items: flex-start;
+  }
+  .demo-line-no {
+    flex: 0 0 40px;
+    padding-right: 12px;
+    text-align: right;
+    color: #858585;
+    user-select: none;
+  }
+  .demo-line-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .tok-keyword { color: #569cd6; }
+  .tok-string { color: #ce9178; }
+  .tok-comment { color: #6a9955; }
+  .tok-number { color: #b5cea8; }
+  .tok-function { color: #dcdcaa; }
+  .tok-type { color: #9cdcfe; }
+  .demo-minimap {
+    position: absolute;
+    top: 8px;
+    right: 5px;
+    bottom: 8px;
+    width: 42px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    overflow: hidden;
+    opacity: 0.72;
+    pointer-events: none;
+  }
+  .demo-minimap-line {
+    height: 2px;
+    flex: 0 0 2px;
+    background: #5a5a5a;
+    border-radius: 1px;
   }
   #ow-demo-cursor {
     position: fixed;
@@ -178,57 +361,11 @@ function themeCss() {
     z-index: 99999;
   }
   #ow-demo-cursor.visible { opacity: 1; }
-  #ow-demo-cursor.pressed { transform: translate(-9px, -9px) scale(0.72); background: rgba(55, 148, 255, 0.62); }
-  #ow-demo-code-drawer {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 240px;
-    border-top: 1px solid #3c3c3c;
-    background: #1e1e1e;
-    display: flex;
-    flex-direction: column;
-    transform: translateY(100%);
-    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-    z-index: 40;
-    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45);
-  }
-  #ow-demo-code-drawer.open { transform: translateY(0); }
-  #ow-demo-code-header {
-    height: 28px;
-    padding: 0 12px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-family: "Liberation Sans", Arial, sans-serif;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: #cccccc;
-    background: #252526;
-    border-bottom: 1px solid #3c3c3c;
-  }
-  #ow-demo-code-header .badge {
-    margin-left: auto;
-    color: #3794ff;
-    font-weight: 600;
-    text-transform: none;
-    letter-spacing: 0;
-  }
-  #ow-demo-code-frame {
-    flex: 1 1 auto;
-    border: 0;
-    width: 100%;
-    height: 100%;
-    background: #1e1e1e;
-  }`;
+  #ow-demo-cursor.pressed { transform: translate(-9px, -9px) scale(0.72); background: rgba(55, 148, 255, 0.62); }`;
 }
 
 function writeHarnessFiles() {
   const mainHtml = resolve(tmpDir, "demo.html");
-  const codeHtml = resolve(tmpDir, "code-preview.html");
   writeFileSync(
     mainHtml,
     `<!doctype html>
@@ -254,45 +391,138 @@ function writeHarnessFiles() {
       getState() { return undefined; },
       setState() {}
     });
+    window.__owEscapeCode = function(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    };
+    window.__owHighlightCodeLine = function(line, filename) {
+      const isR = /\\.R$/i.test(filename);
+      const keywordPattern = isR
+        ? /^(?:function|if|else|return|library|require|for|while|in|next|break|TRUE|FALSE|NULL|NA|Inf|NaN)\\b/
+        : /^(?:def|return|if|elif|else|for|while|in|import|from|as|and|or|not|is|None|True|False|lambda|with|try|except|finally|raise|pass|continue|break|yield|class|async|await)\\b/;
+      const modulePattern = /^(?:pl|pd|df|duckdb|dplyr)\\b/;
+      let output = "";
+      let index = 0;
+      while (index < line.length) {
+        const remainder = line.slice(index);
+        const character = line[index];
+        if (character === "#") {
+          output += '<span class="tok-comment">' + window.__owEscapeCode(remainder) + "</span>";
+          break;
+        }
+        if (character === '"' || character === "'") {
+          const quote = character;
+          let cursor = index + 1;
+          while (cursor < line.length) {
+            if (line[cursor] === "\\\\") {
+              cursor += 2;
+              continue;
+            }
+            if (line[cursor] === quote) {
+              cursor += 1;
+              break;
+            }
+            cursor += 1;
+          }
+          output += '<span class="tok-string">' + window.__owEscapeCode(line.slice(index, cursor)) + "</span>";
+          index = cursor;
+          continue;
+        }
+        if (isR && remainder.startsWith("<-")) {
+          output += '<span class="tok-keyword">&lt;-</span>';
+          index += 2;
+          continue;
+        }
+        const numberMatch = /^\\d+(?:\\.\\d+)?/.exec(remainder);
+        if (numberMatch) {
+          output += '<span class="tok-number">' + numberMatch[0] + "</span>";
+          index += numberMatch[0].length;
+          continue;
+        }
+        const wordMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(remainder);
+        if (wordMatch) {
+          const word = wordMatch[0];
+          const after = remainder.slice(word.length);
+          let className = "";
+          if (keywordPattern.test(word)) className = "tok-keyword";
+          else if (modulePattern.test(word)) className = "tok-type";
+          else if (/^\\s*\\(/.test(after)) className = "tok-function";
+          const escaped = window.__owEscapeCode(word);
+          output += className ? '<span class="' + className + '">' + escaped + "</span>" : escaped;
+          index += word.length;
+          continue;
+        }
+        output += window.__owEscapeCode(character);
+        index += 1;
+      }
+      return output;
+    };
+    window.__owSetGeneratedCode = function(code, filename) {
+      const title = filename || "Generated Code.py";
+      const titleNode = document.getElementById("ow-demo-code-tab-title");
+      const iconNode = document.getElementById("ow-demo-code-icon");
+      if (titleNode) titleNode.textContent = title;
+      if (iconNode) iconNode.textContent = /\\.R$/i.test(title) ? "R" : "Py";
+      const lines = String(code || "").split(/\\r?\\n/);
+      const container = document.getElementById("ow-demo-code");
+      const minimap = document.getElementById("ow-demo-minimap");
+      if (container) {
+        container.innerHTML = lines
+          .map(function(line, index) {
+            return (
+              '<div class="demo-code-line"><span class="demo-line-no">' +
+              String(index + 1) +
+              '</span><span class="demo-line-text">' +
+              window.__owHighlightCodeLine(line, title) +
+              "</span></div>"
+            );
+          })
+          .join("");
+      }
+      if (minimap) {
+        minimap.innerHTML = lines
+          .map(function(line) {
+            const width = Math.max(10, Math.min(100, line.trim().length * 1.8));
+            return '<div class="demo-minimap-line" style="width:' + width.toFixed(1) + '%"></div>';
+          })
+          .join("");
+      }
+    };
+    window.__owShowCodePane = function() {
+      document.getElementById("ow-demo-shell")?.classList.remove("code-hidden");
+    };
+    window.__owHideCodePane = function() {
+      document.getElementById("ow-demo-shell")?.classList.add("code-hidden");
+    };
   </script>
 </head>
 <body data-fetch-block-size="200" data-insights-on-open="true" data-default-column-width="155">
-  <div id="root"></div>
-  <div id="ow-demo-code-drawer" aria-hidden="true">
-    <div id="ow-demo-code-header">
-      <span>Open Wrangler Code</span>
-      <span class="badge">Python · Polars</span>
+  <div id="ow-demo-shell" class="code-hidden">
+    <div id="ow-demo-workbench">
+      <div id="root"></div>
     </div>
-    <iframe id="ow-demo-code-frame" src="./code-preview.html" title="Generated code preview"></iframe>
+    <aside id="ow-demo-editor" aria-label="Generated code preview">
+      <div class="demo-editor-tabbar">
+        <div class="demo-editor-tab active">
+          <span class="demo-editor-icon" id="ow-demo-code-icon">Py</span>
+          <span class="demo-editor-tab-label" id="ow-demo-code-tab-title">Generated Code.py</span>
+          <span class="demo-editor-tab-close" aria-hidden="true">&times;</span>
+        </div>
+        <div class="demo-editor-actions" aria-hidden="true">...</div>
+      </div>
+      <div class="demo-editor-breadcrumbs">
+        <span>orders.csv</span><span class="demo-breadcrumb-sep">&rsaquo;</span><span>clean_data</span>
+      </div>
+      <div class="demo-editor-body">
+        <div id="ow-demo-code" class="demo-code"></div>
+        <div id="ow-demo-minimap" class="demo-minimap" aria-hidden="true"></div>
+      </div>
+    </aside>
   </div>
   <div id="ow-demo-cursor"></div>
   <script type="module" src="../../media/webview.js"></script>
-</body>
-</html>`,
-    "utf8"
-  );
-  writeFileSync(
-    codeHtml,
-    `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>Code preview</title>
-  <style>
-    ${themeCss()}
-    pre { margin: 0; padding: 10px 14px; font: 12px/1.55 var(--vscode-editor-font-family, monospace); color: var(--vscode-editor-foreground); white-space: pre-wrap; }
-  </style>
-  <script>
-    window.addEventListener("message", (event) => {
-      if (event.data && event.data.kind === "setDemoCode") {
-        const pre = document.getElementById("code");
-        if (pre) pre.textContent = event.data.code || "";
-      }
-    });
-  </script>
-</head>
-<body>
-  <pre id="code"></pre>
 </body>
 </html>`,
     "utf8"
@@ -410,7 +640,7 @@ class FrameRecorder {
   }
 }
 
-async function openSessionPage(browser, mainHtml, runtime) {
+async function openSessionPage(browser, mainHtml, runtime, options = {}) {
   const page = await browser.newPage();
   await page.setViewportSize({ width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT });
   let latestCode = "";
@@ -451,6 +681,14 @@ async function openSessionPage(browser, mainHtml, runtime) {
           latestCode = result.code;
         }
         await page.evaluate((payload) => window.openWranglerDispatchHost(payload), result);
+        if (typeof result.code === "string" && result.code.trim()) {
+          await page.evaluate((code) => {
+            window.__owSetGeneratedCode?.(code, "Generated Code.py");
+          }, result.code);
+          if (options.revealCodeOnPreview && message.request.kind === "previewStep") {
+            await page.evaluate(() => window.__owShowCodePane?.());
+          }
+        }
       } catch (error) {
         const errPayload = {
           kind: "error",
@@ -479,59 +717,83 @@ async function recordExploreGif(browser, mainHtml) {
   const recorder = new FrameRecorder(page, resolve(tmpDir, "frames-explore"));
   try {
     // 1. Resting workbench hero view
-    await recorder.snap(10);
+    await recorder.snap(9);
 
     // 2. Select revenue in Schema Rail -> subtle inline value bars appear
     await recorder.moveAndClick(page.locator(".schemaRailItem", { hasText: "revenue" }), {
-      moveSteps: 6,
-      holdAfter: 9
+      moveSteps: 5,
+      holdAfter: 6
     });
 
-    // 3. Resize header profile categories vertically from 2 -> 5 rows
-    const slider = page.locator(".headerProfileResizeHandle").first();
-    const sBox = await slider.boundingBox();
-    if (!sBox) throw new Error("Header profile resize handle not found.");
-    await recorder.moveCursorTo(sBox.x + sBox.width / 2, sBox.y + sBox.height / 2, 5);
-    await page.evaluate(() => document.getElementById("ow-demo-cursor")?.classList.add("pressed"));
-    await page.mouse.down();
-    for (const dy of [24, 48, 72]) {
-      await page.mouse.move(sBox.x + sBox.width / 2, sBox.y + sBox.height / 2 + dy);
-      await page.evaluate(
-        ([cx, cy]) => {
-          const el = document.getElementById("ow-demo-cursor");
-          if (el) {
-            el.style.left = `${cx}px`;
-            el.style.top = `${cy}px`;
-          }
-        },
-        [sBox.x + sBox.width / 2, sBox.y + sBox.height / 2 + dy]
-      );
-      await page.waitForTimeout(100);
-      await recorder.snap(2);
+    // 3. Pin revenue left from the Schema Rail row actions
+    const revenueRow = page.locator(".schemaRailRow", { hasText: "revenue" });
+    await revenueRow.hover();
+    await page.waitForTimeout(90);
+    await recorder.moveAndClick(revenueRow.locator('button[aria-label="Pin revenue left"]'), {
+      moveSteps: 4,
+      holdAfter: 8
+    });
+
+    // 4. Open Column profiles
+    await recorder.moveAndClick(page.getByRole("button", { name: /Column profiles/i }).first(), {
+      moveSteps: 5,
+      holdAfter: 7
+    });
+    await page.locator("#openwrangler-insights-panel").waitFor();
+
+    // 5. Compare two numeric columns on demand
+    const compareTab = page.locator('button[data-summary-view="compare"]');
+    await compareTab.waitFor();
+    await recorder.moveAndClick(compareTab, { moveSteps: 5, holdAfter: 2 });
+    const firstSelect = page.locator('select[aria-label="First comparison column"]');
+    const secondSelect = page.locator('select[aria-label="Second comparison column"]');
+    await firstSelect.waitFor();
+    await page.waitForFunction(
+      () => {
+        const select = document.querySelector('select[aria-label="First comparison column"]');
+        return select !== null && !select.disabled;
+      },
+      null,
+      { timeout: 8000 }
+    );
+    await firstSelect.selectOption({ label: "revenue" });
+    await page.waitForTimeout(160);
+    await page.waitForFunction(
+      () => {
+        const select = document.querySelector('select[aria-label="Second comparison column"]');
+        return select !== null && !select.disabled;
+      },
+      null,
+      { timeout: 8000 }
+    );
+    await secondSelect.selectOption({ label: "margin_pct" });
+    await page.locator(".pairScatterChart").waitFor({ timeout: 8000 });
+    await page.waitForTimeout(220);
+    const chartBox = await page.locator(".pairScatterChart").boundingBox();
+    if (chartBox) {
+      await recorder.moveCursorTo(chartBox.x + chartBox.width * 0.52, chartBox.y + chartBox.height * 0.52, 5);
     }
-    await page.mouse.up();
-    await page.evaluate(() => document.getElementById("ow-demo-cursor")?.classList.remove("pressed"));
-    await page.waitForTimeout(200);
-    await recorder.snap(10);
+    await recorder.snap(12);
 
-    // 4. Open Actionable Right Inspector (Column profiles)
-    await recorder.moveAndClick(page.getByRole("button", { name: /Column profiles/i }), {
-      moveSteps: 5,
-      holdAfter: 9
-    });
+    // 6. Open Data Health findings
+    const healthTab = page.locator('button[data-summary-view="health"]');
+    await recorder.moveAndClick(healthTab, { moveSteps: 4, holdAfter: 2 });
+    await page.locator(".healthFindingCard").first().waitFor({ timeout: 10000 });
+    await page.waitForTimeout(220);
+    await recorder.snap(12);
 
-    // 5. Toggle histogram scale Linear -> Log inside right inspector
-    await recorder.moveAndClick(page.locator(".numericHistogramScaleToggle button", { hasText: "Log" }), {
-      moveSteps: 5,
-      holdAfter: 10
-    });
+    // 7. Return to Column, toggle histogram Log scale
+    const columnTab = page.locator('button[data-summary-view="column"]');
+    await recorder.moveAndClick(columnTab, { moveSteps: 4, holdAfter: 2 });
+    const logButton = page.locator(".numericHistogramScaleToggle button", { hasText: "Log" });
+    await logButton.waitFor();
+    await recorder.moveAndClick(logButton, { moveSteps: 5, holdAfter: 8 });
 
-    // 6. Click Benelux category in market header to filter live
-    await recorder.moveAndClick(page.locator("button.categoryMiniRow", { hasText: "Benelux" }).first(), {
-      moveSteps: 6,
-      holdAfter: 4
-    });
-    await page.waitForTimeout(450);
+    // 8. Click Benelux category in market header to filter live
+    const benelux = page.locator("button.categoryMiniRow", { hasText: "Benelux" }).first();
+    await benelux.scrollIntoViewIfNeeded();
+    await recorder.moveAndClick(benelux, { moveSteps: 5, holdAfter: 2 });
+    await page.waitForTimeout(480);
     await recorder.snap(12);
 
     recorder.encodeGif(resolve(outDir, "workbench-explore.gif"));
@@ -543,88 +805,108 @@ async function recordExploreGif(browser, mainHtml) {
 
 async function recordCleanGif(browser, mainHtml) {
   const runtime = startPythonRuntime();
-  const { page, getLatestCode } = await openSessionPage(browser, mainHtml, runtime);
+  const { page } = await openSessionPage(browser, mainHtml, runtime, { revealCodeOnPreview: true });
   const recorder = new FrameRecorder(page, resolve(tmpDir, "frames-clean"));
   try {
-    // Prepare state: select revenue and open Actionable Right Inspector showing Quick Transforms
-    await page.locator(".schemaRailItem", { hasText: "revenue" }).click();
-    await page.getByRole("button", { name: /Column profiles/i }).click();
-    await page.locator(".summaryQuickTransforms").waitFor();
-    await page.waitForTimeout(350);
+    // 1. Start from the resting workbench
+    await recorder.snap(9);
 
-    // 1. Start showing revenue completeness + 1-click Quick Transforms
-    await recorder.snap(10);
-
-    // 2. Click Formula column Quick Transform
-    await recorder.moveAndClick(page.locator(".quickTransformButton", { hasText: "Formula column" }), {
-      moveSteps: 6,
-      holdAfter: 7
+    // 2. Open Add step and choose Transform by example
+    await recorder.moveAndClick(page.getByRole("button", { name: "Add step", exact: true }).first(), {
+      moveSteps: 5,
+      holdAfter: 5
     });
-
-    // 3. Configure Formula column: projected_revenue = revenue * 1.15
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
-    const leftSelect = dialog.getByRole("combobox", { name: "Left column" });
-    if ((await leftSelect.count()) > 0) {
-      const options = await leftSelect
-        .locator("option")
-        .evaluateAll((els) => els.map((el) => ({ value: el.value, text: el.textContent?.trim() ?? "" })));
-      const revenueOpt = options.find((opt) => /revenue/i.test(opt.text));
-      if (revenueOpt) {
-        await leftSelect.selectOption(revenueOpt.value);
-      }
-    }
-    const opSelect = dialog.getByRole("combobox", { name: "Operator" });
-    await opSelect.selectOption("multiply");
-    const valInput = dialog.getByRole("spinbutton", { name: "Numeric value" });
-    await valInput.fill("1.15");
-    const newColInput = dialog.getByRole("textbox", { name: "New column" });
-    await newColInput.fill("projected_revenue");
-    await recorder.snap(4);
+    const choice = dialog.locator("#operation-catalog .operationChoice", { hasText: "Transform by example" });
+    await choice.waitFor();
+    await recorder.moveAndClick(choice, { moveSteps: 5, holdAfter: 6 });
 
-    // 4. Preview changes -> close right inspector so Schema Rail +NEW and Floating Draft Action Dock share the canvas cleanly
-    await recorder.moveAndClick(dialog.getByRole("button", { name: "Preview changes", exact: true }), {
-      moveSteps: 5,
-      holdAfter: 3
-    });
+    // 3. Keep account_code as the single source column and fill the examples table
+    const orderColumnCheckbox = dialog.getByRole("checkbox", { name: "order_id", exact: true });
+    if (await orderColumnCheckbox.isChecked()) {
+      await orderColumnCheckbox.uncheck();
+    }
+    const accountColumnCheckbox = dialog.getByRole("checkbox", { name: "account_code", exact: true });
+    await recorder.moveAndClick(accountColumnCheckbox, { moveSteps: 4, holdAfter: 4 });
+    const newColumn = dialog.getByLabel("New column", { exact: true });
+    const input1 = dialog.locator('input[aria-label="Example 1 input account_code"]');
+    const input2 = dialog.locator('input[aria-label="Example 2 input account_code"]');
+    await input1.waitFor();
+    await input2.waitFor();
+    const firstCode = (await page.locator('td[data-grid-row="0"][data-grid-column="1"]').innerText()).trim();
+    const secondCode = (await page.locator('td[data-grid-row="1"][data-grid-column="1"]').innerText()).trim();
+    const thirdCode = (await page.locator('td[data-grid-row="3"][data-grid-column="1"]').innerText()).trim();
+    const firstOutput = firstCode.split("-")[1] ?? "ENT";
+    const secondOutput = secondCode.split("-")[1] ?? "MID";
+    const thirdOutput = thirdCode.split("-")[1] ?? "SELF";
+
+    await recorder.moveAndClick(newColumn, { moveSteps: 5, holdAfter: 0 });
+    await newColumn.fill("segment_code");
+    await recorder.snap(3);
+
+    await input1.scrollIntoViewIfNeeded();
+    await recorder.moveAndClick(input1, { moveSteps: 4, holdAfter: 0 });
+    await input1.fill(firstCode);
+    await recorder.snap(3);
+    await input2.scrollIntoViewIfNeeded();
+    await recorder.moveAndClick(input2, { moveSteps: 4, holdAfter: 0 });
+    await input2.fill(secondCode);
+    await recorder.snap(3);
+
+    const output1 = dialog.locator('input[aria-label="Example 1 output"]');
+    const output2 = dialog.locator('input[aria-label="Example 2 output"]');
+    await output1.scrollIntoViewIfNeeded();
+    await recorder.moveAndClick(output1, { moveSteps: 4, holdAfter: 0 });
+    await output1.fill(firstOutput);
+    await recorder.snap(3);
+    await output2.scrollIntoViewIfNeeded();
+    await recorder.moveAndClick(output2, { moveSteps: 4, holdAfter: 0 });
+    await output2.fill(secondOutput);
+    await recorder.snap(3);
+
+    const addExample = dialog.getByRole("button", { name: "Add example", exact: true });
+    await addExample.scrollIntoViewIfNeeded();
+    await recorder.moveAndClick(addExample, { moveSteps: 4, holdAfter: 2 });
+    const input3 = dialog.locator('input[aria-label="Example 3 input account_code"]');
+    const output3 = dialog.locator('input[aria-label="Example 3 output"]');
+    await input3.waitFor();
+    await input3.scrollIntoViewIfNeeded();
+    await recorder.moveAndClick(input3, { moveSteps: 4, holdAfter: 0 });
+    await input3.fill(thirdCode);
+    await output3.scrollIntoViewIfNeeded();
+    await recorder.moveAndClick(output3, { moveSteps: 4, holdAfter: 0 });
+    await output3.fill(thirdOutput);
+    await recorder.snap(5);
+
+    // 4. Preview changes -> native Generated Code.py split tab opens with draft dock and +NEW column
+    const previewButton = dialog.getByRole("button", { name: "Preview changes", exact: true });
+    await recorder.moveAndClick(previewButton, { moveSteps: 5, holdAfter: 2 });
     await page.locator(".draftReviewFloatingDock").waitFor();
-    const closePanel = page.getByRole("button", { name: "Close panel" });
-    if (await closePanel.isVisible().catch(() => false)) {
-      await closePanel.click();
-      await page.waitForTimeout(220);
-    }
-    const schemaToggle = page.getByRole("button", { name: "Toggle schema rail", exact: true });
-    if ((await schemaToggle.count()) > 0 && (await schemaToggle.getAttribute("aria-expanded")) === "false") {
-      await schemaToggle.click();
-      await page.waitForTimeout(220);
-    }
+    await page.waitForFunction(
+      () => {
+        const shell = document.getElementById("ow-demo-shell");
+        return shell !== null && !shell.classList.contains("code-hidden");
+      },
+      null,
+      { timeout: 5000 }
+    );
+    await page.waitForTimeout(480);
     await page
-      .waitForFunction(() => !document.body.textContent?.includes("Profiling\u2026"), null, { timeout: 6000 })
+      .waitForFunction(() => !document.body.textContent?.includes("Profiling\u2026"), null, { timeout: 8000 })
       .catch(() => {});
-    await page.waitForTimeout(250);
-    await recorder.snap(16);
+    await recorder.snap(14);
 
-    // 5. Apply step
+    // 5. Apply step and keep generated Polars code visible
     await recorder.moveAndClick(page.getByRole("button", { name: "Apply step", exact: true }), {
       moveSteps: 5,
       holdAfter: 2
     });
     await page
-      .waitForFunction(() => !document.body.textContent?.includes("Profiling\u2026"), null, { timeout: 6000 })
+      .waitForFunction(() => document.querySelector(".draftReviewFloatingDock") === null, null, { timeout: 8000 })
       .catch(() => {});
-    await page.waitForTimeout(250);
-    await recorder.snap(8);
-
-    // 6. Reveal generated readable Polars Python code in split code-preview pane
-    const generatedCode = getLatestCode();
-    if (!generatedCode.trim()) throw new Error("Expected generated Polars code after Apply step.");
-    await page.evaluate((code) => {
-      const iframe = document.getElementById("ow-demo-code-frame");
-      iframe?.contentWindow?.postMessage({ kind: "setDemoCode", code }, window.location.origin);
-      document.getElementById("ow-demo-code-drawer")?.classList.add("open");
-    }, generatedCode);
-    await page.waitForTimeout(700);
-    await recorder.snap(20);
+    await page.waitForTimeout(380);
+    await recorder.snap(13);
 
     recorder.encodeGif(resolve(outDir, "workbench-clean.gif"));
   } finally {

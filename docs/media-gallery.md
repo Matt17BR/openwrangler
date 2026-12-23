@@ -5,38 +5,40 @@ in VS Code, with Cursor as one concrete compatibility example. Dataset sizes in 
 a row or column limit.
 
 [Demos](#interactive-demos) · [Workbench](#grid-and-sidebar) · [Files](#file-entry-points) ·
-[Explore](#filters-profiles-sorts-and-column-search) · [Clean](#cleaning-drafts-and-history) ·
+[Explore](#filters-profiles-sorts-and-column-search) · [Analytics](#compare-and-data-health) ·
+[Clean](#cleaning-drafts-and-history) · [Joins and SQL](#joins-and-sql) ·
 [Export](#export-code-and-cleaned-data) · [Notebooks](#notebook-dataframes) ·
-[R](#r-notebooks-and-documents) ·
-[Editors](#editor-and-theme-support)
+[R](#r-notebooks-and-documents) · [Editors](#editor-and-theme-support)
 
 ## Interactive demos
 
-<a href="images/readme/workbench-explore.gif"><img alt="Animated Open Wrangler demo showing the Schema Rail, completeness bars, fitted density curves, resizable top categories, inline numeric value bars, and actionable Column profiles inspector" src="images/readme/workbench-explore.gif" width="960"></a>
+<a href="images/readme/workbench-explore.gif"><img alt="Animated Open Wrangler demo pinning revenue in the Schema Rail, comparing revenue and margin with a binned scatter, opening Data Health findings, switching a histogram to Log scale, and filtering by market" src="images/readme/workbench-explore.gif" width="960"></a>
 
-Select a numeric column in the Schema Rail to show subtle inline value bars, drag a header profile handle to expand top
-categories from 2 to 5 rows, toggle histogram scale between **Linear** and **Log**, and click a category to filter the
-grid live.
+Select a numeric column in the Schema Rail to show subtle inline value bars, pin it in place while the grid scrolls,
+open **Column profiles** to compare two columns on demand and scan **Health** findings, toggle histogram scale between
+**Linear** and **Log**, and click a category to filter the grid live.
 
-<a href="images/readme/workbench-clean.gif"><img alt="Animated Open Wrangler demo launching Formula column from Quick Transforms, previewing +NEW in the Schema Rail and Floating Draft Action Dock, applying, and viewing generated Polars code" src="images/readme/workbench-clean.gif" width="960"></a>
+<a href="images/readme/workbench-clean.gif"><img alt="Animated Open Wrangler demo teaching Transform by Example in an editable examples table, previewing the new segment_code column in the Schema Rail and Floating Draft Action Dock, applying, and keeping generated Polars code in the native Generated Code.py split editor tab" src="images/readme/workbench-clean.gif" width="960"></a>
 
-Start a **Formula column** from **Quick transforms** in **Column profiles**, preview the new column with its `+NEW`
-Schema Rail badge and **Floating Draft Action Dock**, apply the step, and review the generated Polars Python code.
+Teach **Transform by Example** in the editable examples table, preview the new column with its `+NEW` Schema Rail badge
+and **Floating Draft Action Dock**, apply the step, and review the generated Polars Python code in the native
+**Generated Code.py** split editor tab.
 
 ## Grid and sidebar
 
-<a href="images/readme/explore.png"><img alt="Open Wrangler in VS Code with a Polars dataframe, column summaries, profiles, and native Activity Bar views" src="images/readme/explore.png" width="960"></a>
+<a href="images/readme/explore.png"><img alt="Open Wrangler in VS Code with a Polars dataframe, column summaries, Column profiles with Compare and Health tabs, Quick transforms, and native Activity Bar views" src="images/readme/explore.png" width="960"></a>
 
 The workbench places the collapsible Schema Rail, data grid with completeness bars and fitted density curves,
-actionable **Column profiles** inspector, and native Activity Bar views together.
+actionable **Column profiles** inspector with **Compare**, **Health**, and **Quick transforms**, and native Activity
+Bar views together.
 
 <a href="images/readme/gallery/sidebar-overview.png"><img alt="Operations, Summary, Filters and Sorts, and Cleaning Steps beside a dataframe draft" src="images/readme/gallery/sidebar-overview.png" width="960"></a>
 
 Native views hold operation shortcuts, summary, viewing state, and cleaning history beside the grid. The Schema Rail
 shows column types, search, completeness bars, and `+NEW` draft badges for added columns; it yields
-automatically below 1340px when **Column profiles** opens so the grid stays roomy. Open sidebars and Code Preview reduce
-the data area, so smaller windows require scrolling or panel resizing. Viewing filters and sorts remain separate from
-cleaning steps.
+automatically below 1340px when **Column profiles** opens so the grid stays roomy. Open sidebars and the native
+**Generated Code** split editor reduce the data area, so smaller windows require scrolling or panel resizing. Viewing
+filters and sorts remain separate from cleaning steps.
 
 ## File entry points
 
@@ -88,6 +90,21 @@ list without running the profile again.
 Column search reaches the complete schema and keeps type icons, full names, and keyboard navigation available even
 for very wide dataframes.
 
+## Compare and data health
+
+<a href="images/readme/gallery/compare-columns.png"><img alt="Column profiles Compare tab showing revenue and margin in a binned scatter with 600 pairs, Pearson r 0.910, and Spearman rho 0.919" src="images/readme/gallery/compare-columns.png" width="960"></a>
+
+**Compare** charts two columns over the current view using bounded server-side aggregates. Numeric pairs show a
+12 by 12 binned scatter with Pearson and Spearman correlation, categorical and numeric pairs show grouped boxplots,
+and categorical pairs show a contingency heatmap. Results state when statistics use a bounded sample of up to
+50,000 rows.
+
+<a href="images/readme/gallery/data-health.png"><img alt="Data Health tab listing 10 findings across 600 rows for analytics-health.csv, including leading or trailing whitespace, case inconsistency, and mixed date formats with examples and Stage draft step actions" src="images/readme/gallery/data-health.png" width="960"></a>
+
+**Health** combines findings derived from existing column summaries with on-demand bounded value-pattern checks for
+mixed date formats, whitespace, case inconsistencies, and extreme outliers. Each finding shows examples and can stage
+a draft cleaning step. Python engines provide Compare and Health; native R hides both tabs.
+
 ## Cleaning drafts and history
 
 <a href="images/readme/gallery/operation-catalog.png"><img alt="The grouped Open Wrangler cleaning-operation catalog" src="images/readme/gallery/operation-catalog.png" width="960"></a>
@@ -100,12 +117,12 @@ custom code, and transformations inferred from examples.
 Configure the selected operation at full dialog width. **Choose operation** restores the catalog without clearing
 unfinished fields.
 
-<a href="images/readme/workflow.png"><img alt="A Polars formula draft with ordered viewing sorts, highlighted added values, Apply and Discard, and generated code" src="images/readme/workflow.png" width="960"></a>
+<a href="images/readme/workflow.png"><img alt="A Polars formula draft with ordered viewing sorts, highlighted added values, Apply and Discard, and generated Polars code in a native Generated Code.py split editor tab" src="images/readme/workflow.png" width="960"></a>
 
 Every operation follows draft -> preview -> apply or discard. During preview, the **Floating Draft Action Dock** keeps
 **Apply step** and **Discard** anchored at the bottom of the grid while the Schema Rail marks added columns
-(`+NEW`). The visible result and executable engine-native code are available before a step joins
-the plan.
+(`+NEW`). The visible result and executable engine-native code are available in the native **Generated Code** split
+editor tab before a step joins the plan.
 
 <table>
   <tr>
@@ -118,21 +135,38 @@ the plan.
   </tr>
 </table>
 
-<a href="images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, Edit and Delete controls, and Code Preview labeled Inspecting step 2 of 2" src="images/readme/gallery/applied-step-inspection-detail.png" width="960"></a>
+<a href="images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, a pipeline row-count waterfall, Edit and Delete controls, and generated Polars code in a native Generated Code.py split editor tab" src="images/readme/gallery/applied-step-inspection-detail.png" width="735"></a>
 
-Inspect an applied step’s changes and scoped code, then edit or delete that step or return to confirmed data.
-Copy or save the displayed code; cleaned-data export uses all applied steps and excludes viewing filters and sorts.
+Inspect an applied step's changes, pipeline row-count waterfall, and scoped code in the native **Generated Code.py**
+split tab, then edit or delete that step or return to confirmed data. Copy or save the displayed code; cleaned-data
+export uses all applied steps and excludes viewing filters and sorts. Open the full image to see the workbench and
+generated code side by side.
 
 <table>
   <tr>
-    <td width="50%"><a href="images/readme/gallery/by-example-setup.png"><img alt="Teaching a structured account-code transformation with two examples" src="images/readme/gallery/by-example-setup-detail.png" width="660"></a></td>
-    <td width="50%"><a href="images/readme/gallery/by-example-preview.png"><img alt="Previewing the learned country-code transformation on unseen values" src="images/readme/gallery/by-example-preview-detail.png" width="700"></a></td>
+    <td width="55%"><a href="images/readme/gallery/by-example-table.png"><img alt="Transform by Example editable examples table with account_code inputs and DE and SE outputs, Null toggles, and add, reorder, and remove controls" src="images/readme/gallery/by-example-table.png" width="660"></a></td>
+    <td width="45%"><a href="images/readme/gallery/by-example-preview.png"><img alt="Previewing the learned country-code transformation on unseen values" src="images/readme/gallery/by-example-preview-detail.png" width="540"></a></td>
   </tr>
   <tr>
-    <td>Enter exact input and output examples for the account-code transformation.</td>
+    <td>Enter exact input and output examples in the editable table with typed cells, Null toggles, and add, reorder, and remove controls.</td>
     <td>Preview the inferred transformation on unseen rows before applying it.</td>
   </tr>
 </table>
+
+## Joins and SQL
+
+<a href="images/readme/gallery/join-tables.png"><img alt="Join tables dialog configured for a left join against live dataframe customer_directory on the market key, adding account_manager as a new column" src="images/readme/gallery/join-tables.png" width="960"></a>
+
+**Join tables** matches typed keys with inner, left, right, full, semi, or anti joins against another CSV, TSV,
+Parquet, JSON Lines file, or live dataframe. Up to 8 key pairs and 64 right columns can be configured, and draft
+preview warnings report match rate, unmatched rows, fan-out, and duplicate right keys.
+
+<a href="images/readme/gallery/sql-scratchpad.png"><img alt="SQL query dialog with a read-only Polars SELECT statement grouping analytics by market and ordering by average revenue" src="images/readme/gallery/sql-scratchpad.png" width="960"></a>
+
+**SQL query** opens a first-class read-only SQL scratchpad for DuckDB and Polars sessions. Write one `SELECT` or
+`WITH` statement over `df`, workspace files, or connection tables, complete `df.` column names from the schema, and
+preview the paginated result before applying it as a cleaning step. Write and administrative statements require
+Workspace Trust.
 
 ## Export code and cleaned data
 
@@ -157,11 +191,11 @@ notebook that opened the dataframe.
 <table>
   <tr>
     <td width="50%"><a href="images/readme/notebook-pandas.png"><img alt="A Pandas dataframe previewed inline in a VS Code notebook" src="images/readme/gallery/notebook-pandas-detail.png" width="698"></a></td>
-    <td width="50%"><a href="images/readme/gallery/notebook-polars.png"><img alt="A native Polars notebook session with a formula draft and generated Polars code" src="images/readme/gallery/notebook-polars-detail.png" width="884"></a></td>
+    <td width="50%"><a href="images/readme/gallery/notebook-polars.png"><img alt="A native Polars notebook session with priority, renewal_date, account_status, and double_units columns, a formula draft in the Floating Draft Action Dock, and generated Polars code in a native Generated Code.py split editor tab" src="images/readme/gallery/notebook-polars-detail.png" width="884"></a></td>
   </tr>
   <tr>
     <td>Pandas outputs open as live Pandas dataframes.</td>
-    <td>Polars dataframes stay native and generate Polars code.</td>
+    <td>Polars dataframes stay native and generate Polars code in the native Generated Code.py split editor tab.</td>
   </tr>
   <tr>
     <td width="50%"><a href="images/readme/gallery/notebook-duckdb.png"><img alt="A native DuckDB relation with filtering, paging, profiles, and ordered sorts" src="images/readme/gallery/notebook-duckdb-detail.png" width="872"></a></td>
@@ -198,16 +232,19 @@ changes. It does not replace the cursor-owned path for mixed R and Python docume
 The workbench pages through the R object and supports filters, ordered sorts, value search, and column and dataset
 profiles. Viewing changes do not alter the source object.
 
-<a href="images/readme/gallery/notebook-r-editing.png"><img alt="An R cleaning draft with history, Apply and Discard controls, and generated R" src="images/readme/gallery/notebook-r-editing.png" width="960"></a>
+<a href="images/readme/gallery/notebook-r-editing.png"><img alt="An R Group and aggregate draft with regional totals, draft review chips, cleaning history, and generated R in a native Generated Code.R split editor tab" src="images/readme/gallery/notebook-r-editing.png" width="960"></a>
 
 Editing follows the same draft, preview, code, and apply workflow as the Python engines. This example groups regional
-orders and shows the changed data, cleaning history, and generated R before applying the step.
+orders and shows the changed data, draft review, cleaning history, and generated R in the native **Generated Code.R**
+split editor tab before applying the step.
 
 Generated R can be copied, saved as a script, or inserted into the notebook or R document that opened the dataframe.
 See the [operation and command reference](reference.md) for the current R operation and export support.
 
 Every R dataframe opens, including grouped and indexed dplyr and collapse frames, which open without their grouping or
-index. R notebooks, local files, and direct document runs work on Linux, macOS, and Windows.
+index. R notebooks, local files, and direct document runs work on Linux, macOS, and Windows. Native R also reads
+RDS, RDA/RData, SPSS, Stata, and SAS files into ordinary data frames, and opens SQLite tables read-only when `RSQLite`
+is available.
 
 ## DuckDB nested and temporal values
 

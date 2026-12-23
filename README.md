@@ -15,15 +15,16 @@ make changes visually, and keep the generated Python or R code.
   <a href="https://github.com/Matt17BR/openwrangler/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Matt17BR/openwrangler" alt="MIT license"></a>
 </p>
 
-<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/workbench-explore.gif"><img alt="Animated Open Wrangler demo showing the Schema Rail, completeness bars, fitted density curves, resizable top categories, inline numeric value bars, and actionable Column profiles inspector with Linear and Log histogram scaling and live filtering" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/workbench-explore.gif" width="960"></a>
+<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/workbench-explore.gif"><img alt="Animated Open Wrangler demo pinning revenue in the Schema Rail, comparing revenue and margin with a binned scatter, opening Data Health findings, switching a histogram to Log scale, and filtering by market" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/workbench-explore.gif" width="960"></a>
 
-_Explore your data with the Schema Rail, completeness bars, fitted density curves, inline value bars, and one-click filters._
+_Pin columns from the Schema Rail, compare numeric columns, scan Data Health, switch histogram scaling, and filter live._
 
-Open the Schema Rail to scan column types, search wide schemas, and check missing-value bars. Numeric headers plot
-histograms with fitted density curves, categorical headers resize vertically from 2 to 5 top values, and selecting a
-numeric column reveals subtle inline value bars in the grid. Open **Column profiles** for Linear or Log histogram
-scaling, median and mean markers, and one-click Quick Transforms. Jump to a row with `Ctrl+G`, find cells with `Ctrl+F`,
-combine filters, order sort keys, and copy selections.
+Open the Schema Rail to scan column types, search wide schemas, pin columns in place, and check missing-value bars.
+Numeric headers plot histograms with fitted density curves, categorical headers resize vertically from 2 to 5 top
+values, and selecting a numeric column reveals subtle inline value bars in the grid. Open **Column profiles** for
+Linear or Log histogram scaling, median and mean markers, one-click Quick Transforms, side-by-side **Compare** charts
+over a bounded sample, and **Health** findings with draft staging. Jump to a row with `Ctrl+G`, find cells with
+`Ctrl+F`, combine filters, order sort keys, and copy selections.
 
 ## Install
 
@@ -109,9 +110,9 @@ Files open in Editing unless `openWrangler.fileStartMode` is set to `viewing`. T
 a file between Pandas, Polars, DuckDB and the R libraries in the same tab and replays your steps. If a step can't run with
 the new engine, Open Wrangler asks before leaving it behind.
 
-<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/workbench-clean.gif"><img alt="Animated Open Wrangler demo launching a Formula column from Quick Transforms, previewing the +NEW Schema Rail badge and Floating Draft Action Dock, applying the step, and revealing the generated Polars Python code" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/workbench-clean.gif" width="960"></a>
+<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/workbench-clean.gif"><img alt="Animated Open Wrangler demo teaching Transform by Example in an editable examples table, previewing the new segment_code column in the Schema Rail and Floating Draft Action Dock, applying the step, and keeping generated Polars code in the native Generated Code.py split editor tab" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/workbench-clean.gif" width="960"></a>
 
-_Launch a Quick Transform, review the draft in the Floating Draft Action Dock with +NEW schema indicators, apply it, and keep the generated Polars code._
+_Teach Transform by Example in the editable examples table, review the draft in the Floating Draft Action Dock with +NEW schema indicators, apply it, and keep the generated Polars code in the native split editor tab._
 
 Viewing filters and sorts change only what you see. Use **Promote filters** or **Promote sort** in the viewing query bar,
 or **Open Wrangler: Promote View Filters to Cleaning Step** and **Open Wrangler: Promote View Sort to Cleaning Step**,
@@ -137,9 +138,9 @@ Wrangler: Rename Recipe** renames a saved recipe, and **Open Wrangler: Delete Re
 existing recipe name offers to update that recipe or choose another name. Up to 50 recipes and 256 KiB total are stored
 per workspace, and applying requires Workspace Trust.
 
-<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, Edit and Delete controls, and Code Preview labeled Inspecting step 2 of 2" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/applied-step-inspection-detail.png" width="960"></a>
+<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, a pipeline row-count waterfall, Edit and Delete controls, and generated Polars code in a native Generated Code.py split editor tab" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/applied-step-inspection-detail.png" width="735"></a>
 
-_Inspect an applied step and its code without changing the confirmed data or viewing filters._
+_Inspect an applied step's changes, pipeline row-count waterfall, and scoped code in the native Generated Code.py split tab without changing the confirmed data or viewing filters._
 
 ## Use notebook data
 
@@ -175,9 +176,9 @@ Choose **R · base**, **R · dplyr**, **R · data.table** or **R · collapse** f
 the engine picker or with `openWrangler.defaultRLibrary`. The package must be installed in the R environment that owns the dataframe. Custom
 Code can call any installed package and return a base `data.frame`, tibble or `data.table`.
 
-<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/notebook-r-editing.png"><img alt="An R Group and aggregate draft with regional totals, cleaning history and generated R" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/notebook-r-editing.png" width="960"></a>
+<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/notebook-r-editing.png"><img alt="An R Group and aggregate draft with regional totals, draft review chips, cleaning history, and generated R in a native Generated Code.R split editor tab" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/notebook-r-editing.png" width="960"></a>
 
-_Grouped R results alongside the cleaning history and generated R code._
+_Grouped R results alongside the draft review, cleaning history, and generated R code in the native split editor tab._
 
 **R local files and documents (Stable).** Choose R in the engine picker, or set `openWrangler.defaultBackend` to `r`, to open CSV, TSV, Parquet, JSONL/NDJSON, Excel, RDS, RData, SPSS, Stata, SAS, or SQLite table sources with Rscript alone. Direct `.R`, `.Rmd`, and `.qmd` document runs are Stable on Linux, macOS, and Windows. Auto also uses R when no compatible Python engine is available. R loads the whole file into memory. Parquet and Feather need `arrow` (Parquet also uses `nanoparquet` for metadata and zero-column exports), exact timestamps need `clock`, Excel input needs `readxl`, Excel export needs `writexl`, JSON Lines export needs `jsonlite`, SPSS/Stata/SAS input needs `haven`, and SQLite tables need `RSQLite`. If a package is missing, the file view offers **Install required packages**.
 
@@ -191,17 +192,24 @@ R terminal dataframe sessions on Linux remain Preview, and Cursor support is exp
 
 ## Supported dataframes
 
-| Dataframe or source                               | View | Cleaning and generated code                                               | Data export                                           |
-| ------------------------------------------------- | ---- | ------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Pandas files and live dataframes                  | Yes  | Pandas Python                                                             | CSV, Parquet, JSON Lines, Excel, Feather              |
-| Polars files and live dataframes                  | Yes  | Polars Python                                                             | CSV, Parquet, JSON Lines, Excel, Feather              |
-| DuckDB CSV / TSV / Parquet / JSONL (experimental) | Yes  | Supported operations, DuckDB Python                                       | CSV, Parquet, JSON Lines, Excel, Feather              |
-| DuckDB database tables and views (experimental)   | Yes  | Unavailable                                                               | Unavailable                                           |
-| DuckDB notebook relations                         | Yes  | Supported operations (except Custom Code and Explode List), DuckDB Python | CSV, Parquet, JSON Lines, Excel, Feather              |
-| R files, documents, and live dataframes           | Yes  | Supported operations, native R                                            | CSV, Parquet, JSON Lines, Excel, Feather, with limits |
+| Dataframe or source                                                 | View                   | Cleaning and generated code                                               | Data export                                                  |
+| ------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Pandas files and live dataframes                                    | Yes                    | Pandas Python                                                             | CSV, Parquet, JSON Lines, Excel, Feather                     |
+| Polars files and live dataframes                                    | Yes                    | Polars Python                                                             | CSV, Parquet, JSON Lines, Excel, Feather                     |
+| Arrow IPC and Feather files (`.arrow`, `.feather`)                  | Yes                    | Supported operations, Pandas or Polars Python                             | CSV, Parquet, JSON Lines, Excel, Feather                     |
+| DuckDB CSV / TSV / Parquet / JSONL (experimental)                   | Yes                    | Supported operations, DuckDB Python                                       | CSV, Parquet, JSON Lines, Excel, Feather                     |
+| DuckDB database tables and views (experimental)                     | Yes                    | Unavailable                                                               | Unavailable                                                  |
+| SQLite tables (read-only)                                           | Yes                    | Unavailable                                                               | Unavailable                                                  |
+| DuckDB notebook relations                                           | Yes                    | Supported operations (except Custom Code and Explode List), DuckDB Python | CSV, Parquet, JSON Lines, Excel, Feather                     |
+| R files, documents, live dataframes, and R ecosystem files          | Yes                    | Supported operations, native R                                            | CSV, Parquet, JSON Lines, Excel, Feather, with limits        |
+| Local dataset folders and portable globs (Parquet, CSV, TSV)        | Yes                    | Supported operations in Polars, DuckDB, or native R                       | CSV, Parquet, JSON Lines, Excel, Feather outside the dataset |
+| Local Delta Lake and Apache Iceberg directories (read-only)         | Yes                    | Unavailable                                                               | Unavailable                                                  |
+| Remote `https://`, `s3://`, and `gs://` sources (opt-in, read-only) | Yes (Polars or DuckDB) | Unavailable                                                               | Unavailable                                                  |
 
-**Open Wrangler: Open DuckDB Table** browses the tables and views of a local database. A view runs once when opened,
-and its viewer shows a fixed copy of the rows. Close the viewers before writing to the database.
+**Database Explorer** and **Open Wrangler: Open DuckDB Table** browse local DuckDB and SQLite databases, their
+schemas, tables, views, and row counts. DuckDB tables and views can be natural-joined with another table or view in
+the same database, and a DuckDB view runs once when opened as a fixed copy of its rows. SQLite tables open read-only.
+Close database viewers before writing to the database.
 
 **Open Wrangler: Open Dataset Folder** and **Open Wrangler: Open Dataset by Glob** read a folder or relative pattern
 of Parquet, CSV, or TSV files as one table. Polars scans the files with streaming execution, DuckDB applies the

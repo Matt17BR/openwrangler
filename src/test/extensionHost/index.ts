@@ -1232,11 +1232,16 @@ function assertViewingDuckDbRelationCapabilities(capabilities: SessionMetadata["
     {
       editable: false,
       lazy: false,
-      cancel: false,
+      cancel: true,
       exportCsv: false,
       exportParquet: false,
+      exportJsonl: false,
+      exportExcel: false,
+      exportFeather: false,
       find: true,
-      notebookInsert: true
+      notebookInsert: true,
+      pairAnalysis: true,
+      dataHealth: true
     },
     context
   );
