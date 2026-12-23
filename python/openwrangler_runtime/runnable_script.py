@@ -8,9 +8,12 @@ from typing import Any
 
 from .datasets import DatasetError, resolve_dataset_options
 from .engines import EngineError
+from .local_sources import is_lakehouse_source, is_remote_source, is_sqlite_table_source
 from .session_source import is_duckdb_table_source
 
-RUNNABLE_INPUT_SUFFIXES = frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson", ".xlsx", ".xls"})
+RUNNABLE_INPUT_SUFFIXES = frozenset(
+    {".csv", ".tsv", ".parquet", ".jsonl", ".ndjson", ".xlsx", ".xls", ".arrow", ".feather"}
+)
 RUNNABLE_INPUT_FORMATS = {
     ".csv": "csv",
     ".tsv": "tsv",
@@ -19,6 +22,8 @@ RUNNABLE_INPUT_FORMATS = {
     ".ndjson": "jsonl",
     ".xlsx": "excel",
     ".xls": "excel",
+    ".arrow": "arrow",
+    ".feather": "arrow",
 }
 
 
@@ -52,8 +57,14 @@ def validate_runnable_script_source(source: Mapping[str, Any]) -> str:
     if is_duckdb_table_source(source):
         raise EngineError(
             "Runnable scripts do not support DuckDB database tables. "
-            "Open a CSV, TSV, Parquet, JSON Lines, or Excel file."
+            "Open a CSV, TSV, Parquet, JSON Lines, Excel, or Arrow IPC file."
         )
+    if is_sqlite_table_source(source):
+        raise EngineError("Runnable scripts do not support SQLite tables.")
+    if is_remote_source(source):
+        raise EngineError("Runnable scripts do not support remote URL sources.")
+    if is_lakehouse_source(source):
+        raise EngineError("Runnable scripts do not support local Delta Lake or Apache Iceberg tables.")
     path = source.get("path")
     if not isinstance(path, str) or not path:
         raise EngineError("Runnable scripts require a file source with a path.")
@@ -64,7 +75,7 @@ def validate_runnable_script_source(source: Mapping[str, Any]) -> str:
     if suffix not in RUNNABLE_INPUT_SUFFIXES:
         raise EngineError(
             f"Runnable scripts do not support {suffix or 'pathless'} file inputs. "
-            "Supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel files."
+            "Supported inputs are CSV, TSV, Parquet, JSON Lines, Excel, and Arrow IPC files."
         )
     return path
 

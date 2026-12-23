@@ -1,4 +1,11 @@
-import { isDuckDBTableSource, type SessionMetadata, type SessionMode } from "./protocol";
+import {
+  isDuckDBTableSource,
+  isReadOnlySource,
+  isRemoteSource,
+  isSQLiteTableSource,
+  type SessionMetadata,
+  type SessionMode
+} from "./protocol";
 
 export interface SessionModeAction {
   target: SessionMode;
@@ -51,6 +58,12 @@ export function sessionModeDescription(metadata: SessionMetadata): string {
     const blockedReason = viewingModeBlockedReason(metadata);
     return [editingDescription, blockedReason ?? "Switch to Viewing to return to read-only exploration."].join(" ");
   }
+  if (isRemoteSource(metadata.source)) {
+    return "Remote URL sources are read-only. Cleaning steps, generated code, and data export are not available.";
+  }
+  if (isSQLiteTableSource(metadata.source)) {
+    return "Explore this SQLite table in read-only mode. Cleaning steps, generated code, and data export are not available.";
+  }
   if (isDuckDBTableSource(metadata.source)) {
     return "Explore this DuckDB table through a read-only connection. Close all viewers of this database before writing to it. Cleaning steps, generated code, and data export are not available. Computed columns may change between queries.";
   }
@@ -71,6 +84,12 @@ export function cleaningUnavailableReason(metadata: SessionMetadata): string {
   }
   if (isLiveSessionModeSwitchSource(metadata)) {
     return "Switch to Editing in the dataframe toolbar to add cleaning steps.";
+  }
+  if (isRemoteSource(metadata.source)) {
+    return "Remote URL sources are read-only in Open Wrangler; cleaning steps are not available.";
+  }
+  if (isSQLiteTableSource(metadata.source)) {
+    return "SQLite tables are read-only in Open Wrangler; cleaning steps are not available.";
   }
   if (isDuckDBTableSource(metadata.source)) {
     return "DuckDB database tables are viewing only in Open Wrangler; cleaning steps are not available.";
@@ -95,5 +114,5 @@ function viewingModeBlockedReason(metadata: SessionMetadata): string | undefined
 }
 
 function isPermanentlyReadOnly(metadata: SessionMetadata): boolean {
-  return isDuckDBTableSource(metadata.source) || metadata.source.kind === "notebookOutput";
+  return isReadOnlySource(metadata.source) || metadata.source.kind === "notebookOutput";
 }

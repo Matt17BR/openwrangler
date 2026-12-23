@@ -29,6 +29,14 @@ from ..duckdb_tables import (
 )
 from ..export_target import ExportWriterPath
 from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
+from ..local_sources import (
+    LocalSourceError,
+    lakehouse_format,
+    redact_remote_text,
+    remote_source_options,
+    resolve_lakehouse,
+    validate_sqlite_table_name,
+)
 from ..lookup import check_lookup_columns, lookup_duplicate_message
 from ..operations import formula_scalar_value, formula_terms
 from ..parquet_durations import (
@@ -482,6 +490,9 @@ class DuckDBEngine(DataFrameEngine):
         self._sorted_order: tuple[DuckDBSqlPlan, _DuckDBCheckpoint] | None = None
         self._sorted_order_lock = RLock()
         self._lookup_copies: TemporaryDirectory[str] | None = None
+        self._required_extensions: dict[str, str] = {}
+        self._remote_url: str | None = None
+        self._remote_timeout_seconds: int | None = None
 
     def detect(self, value: Any) -> bool:
         if isinstance(value, (DuckDBSqlPlan, DuckDBNotebookPlan)):
@@ -567,21 +578,51 @@ class DuckDBEngine(DataFrameEngine):
 
     def configure_source(self, source: Mapping[str, Any]) -> None:
         super().configure_source(source)
-        if not is_dataset_source(source):
-            return
         options = source.get("importOptions")
-        if not isinstance(options, Mapping):
-            return
-        try:
-            resolved = resolve_dataset_options(options)
-        except DatasetError as error:
-            raise EngineError(str(error)) from error
         with self._lifecycle_lock:
             if self._closed:
                 raise EngineError("The DuckDB engine is closed.")
-            self._dataset_memory_limit_mb = resolved.memory_limit_mb
-            if self._dataset_spill_directory is None:
-                self._dataset_spill_directory = TemporaryDirectory(prefix="open-wrangler-duckdb-spill-")
+            self._required_extensions = {}
+            self._remote_url = None
+            self._remote_timeout_seconds = None
+        if is_dataset_source(source):
+            if not isinstance(options, Mapping):
+                return
+            try:
+                resolved = resolve_dataset_options(options)
+            except DatasetError as error:
+                raise EngineError(str(error)) from error
+            with self._lifecycle_lock:
+                if self._closed:
+                    raise EngineError("The DuckDB engine is closed.")
+                self._dataset_memory_limit_mb = resolved.memory_limit_mb
+                if self._dataset_spill_directory is None:
+                    self._dataset_spill_directory = TemporaryDirectory(prefix="open-wrangler-duckdb-spill-")
+            return
+        if not isinstance(options, Mapping):
+            return
+        if "sqliteTable" in options:
+            self._require_extension("sqlite_scanner", "SQLite tables")
+        elif "lakehouse" in options:
+            try:
+                format_name = lakehouse_format(options)
+            except LocalSourceError as error:
+                raise EngineError(str(error)) from error
+            if format_name is not None:
+                self._require_extension(
+                    "delta" if format_name == "delta" else "iceberg",
+                    "Delta Lake tables" if format_name == "delta" else "Apache Iceberg tables",
+                )
+        elif "remoteFormat" in options or "remoteTimeoutMs" in options:
+            try:
+                remote = remote_source_options(source)
+            except LocalSourceError as error:
+                raise EngineError(str(error)) from error
+            if remote is not None:
+                with self._lifecycle_lock:
+                    self._remote_url = remote.url
+                    self._remote_timeout_seconds = remote.timeout_ms
+                self._require_extension("httpfs", "remote Parquet and CSV sources")
 
     def capture_notebook_source(self, frame: Any, connection: Any, *, row_id_token: str) -> DuckDBNotebookPlan:
         source = self.normalize_notebook_relation(frame)
@@ -930,36 +971,61 @@ class DuckDBEngine(DataFrameEngine):
             raise
 
     def _read_database_table(self, path: str, options: Mapping[str, Any]) -> DuckDBSqlPlan:
-        if set(options) != {"duckdbSchema", "duckdbTable"}:
-            raise EngineError("DuckDB database input requires only duckdbSchema and duckdbTable.")
+        base_fields = {"duckdbSchema", "duckdbTable"}
+        join_fields = {"duckdbJoinSchema", "duckdbJoinTable"}
+        option_keys = set(options)
+        if option_keys not in (base_fields, base_fields | join_fields):
+            raise EngineError(
+                "DuckDB database input requires duckdbSchema and duckdbTable, "
+                "with optional duckdbJoinSchema and duckdbJoinTable together."
+            )
         try:
             schema = validate_database_name(options["duckdbSchema"])
             table = validate_database_name(options["duckdbTable"])
+            join_schema = validate_database_name(options["duckdbJoinSchema"]) if "duckdbJoinSchema" in options else None
+            join_table = validate_database_name(options["duckdbJoinTable"]) if "duckdbJoinTable" in options else None
         except ValueError as error:
             raise EngineError(str(error)) from error
         import duckdb
 
         self._open_database(path)
-        relation = f"{_quote_ident(schema)}.{_quote_ident(table)}"
-        selected = f"schema_name = {_sql_literal(schema)} AND "
         try:
             with self._tracked_connection() as connection:
-                matches = connection.execute(
-                    "SELECT 'table' FROM system.main.duckdb_tables() WHERE NOT internal AND NOT temporary AND "
-                    f"{selected}table_name = {_sql_literal(table)} "
-                    "UNION ALL SELECT 'view' FROM system.main.duckdb_views() WHERE NOT internal AND NOT temporary AND "
-                    f"{selected}view_name = {_sql_literal(table)} LIMIT 2"
-                ).fetchall()
-                if matches == [("view",)]:
-                    # A view is evaluated once, so volatile or expensive definitions
-                    # cannot change rows or repeat their cost between queries.
+
+                def resolve_relation(target_schema: str, target_table: str, snapshot_name: str) -> str:
+                    relation = f"{_quote_ident(target_schema)}.{_quote_ident(target_table)}"
+                    selected_target = f"schema_name = {_sql_literal(target_schema)} AND "
+                    matches = connection.execute(
+                        "SELECT 'table' FROM system.main.duckdb_tables() "
+                        "WHERE NOT internal AND NOT temporary AND "
+                        f"{selected_target}table_name = {_sql_literal(target_table)} "
+                        "UNION ALL SELECT 'view' FROM system.main.duckdb_views() "
+                        "WHERE NOT internal AND NOT temporary AND "
+                        f"{selected_target}view_name = {_sql_literal(target_table)} LIMIT 2"
+                    ).fetchall()
+                    if matches == [("view",)]:
+                        # A view is evaluated once, so volatile or expensive definitions
+                        # cannot change rows or repeat their cost between queries.
+                        try:
+                            connection.execute(f"CREATE TEMP TABLE {snapshot_name} AS SELECT * FROM {relation}")
+                        except duckdb.Error as error:
+                            raise EngineError(f"DuckDB could not run the selected view: {error}") from error
+                        return f"temp.main.{snapshot_name}"
+                    if matches != [("table",)]:
+                        raise EngineError("The selected DuckDB table or view is no longer available. Choose it again.")
+                    return relation
+
+                relation = resolve_relation(schema, table, _VIEW_SNAPSHOT)
+                if join_schema is not None and join_table is not None:
+                    join_relation = resolve_relation(join_schema, join_table, '"open_wrangler_join_view_snapshot"')
+                    joined_sql = f"SELECT * FROM {relation} NATURAL JOIN {join_relation}"
                     try:
-                        connection.execute(f"CREATE TEMP TABLE {_VIEW_SNAPSHOT} AS SELECT * FROM {relation}")
+                        plan = _snapshot_native_relation(connection.sql(joined_sql))
                     except duckdb.Error as error:
-                        raise EngineError(f"DuckDB could not run the selected view: {error}") from error
-                    relation = f"temp.main.{_VIEW_SNAPSHOT}"
-                elif matches != [("table",)]:
-                    raise EngineError("The selected DuckDB table or view is no longer available. Choose it again.")
+                        raise EngineError(
+                            f"DuckDB could not join {schema}.{table} with {join_schema}.{join_table}: {error}"
+                        ) from error
+                    return plan
             plan = self._relation_from_sql(f"SELECT * FROM {relation}")
             if any(name.casefold() == "rowid" for name in plan.column_names):
                 return plan
@@ -982,8 +1048,22 @@ class DuckDBEngine(DataFrameEngine):
             return self._read_dataset(path, options)
         if "duckdbSchema" in options or "duckdbTable" in options:
             return self._read_database_table(path, options)
+        if "sqliteTable" in options:
+            return self._read_sqlite_table(path, options)
+        if "lakehouse" in options:
+            return self._read_lakehouse(path, options)
+        if "remoteFormat" in options or "remoteTimeoutMs" in options:
+            return self._read_remote(path, options)
         self._assert_cleaning_supported()
         extension = Path(path).suffix.lower()
+        if extension in {".sqlite", ".db"}:
+            raise EngineError(
+                "SQLite databases require an exact table selection. Use Open Wrangler: Open SQLite Table."
+            )
+        if extension in {".arrow", ".feather"}:
+            raise EngineError(
+                "DuckDB does not read Arrow IPC or Feather files natively. Use the Polars or Pandas backend."
+            )
         try:
             with self._tracked_connection() as connection:
                 if extension in {".csv", ".tsv"}:
@@ -1059,6 +1139,124 @@ class DuckDBEngine(DataFrameEngine):
             raise
         except Exception as error:
             raise EngineError(f"DuckDB could not open {path}: {error}") from error
+
+    def _require_extension(self, extension: str, label: str) -> None:
+        with self._lifecycle_lock:
+            self._required_extensions[extension] = label
+
+    def _load_required_extensions(self, connection: Any) -> None:
+        with self._lifecycle_lock:
+            extensions = list(self._required_extensions.items())
+            timeout = self._remote_timeout_seconds
+        for extension, label in extensions:
+            _ensure_duckdb_extension(connection, extension, label)
+        if timeout is not None:
+            seconds = max(1, (timeout + 999) // 1000)
+            try:
+                connection.execute(f"SET http_timeout = {int(seconds)}")
+                with suppress(Exception):
+                    connection.execute("SET http_retries = 0")
+            except Exception as error:
+                raise EngineError(
+                    self._redact(f"DuckDB could not configure the remote network timeout: {error}")
+                ) from error
+
+    def _redact(self, message: str) -> str:
+        url = self._remote_url
+        return redact_remote_text(message, url) if url else message
+
+    def _read_sqlite_table(self, path: str, options: Mapping[str, Any]) -> Any:
+        if set(options) != {"sqliteTable"}:
+            raise EngineError("SQLite table input requires only sqliteTable.")
+        if Path(path).suffix.lower() not in {".sqlite", ".db"}:
+            raise EngineError("SQLite tables require a .sqlite or .db database file.")
+        try:
+            table = validate_sqlite_table_name(options["sqliteTable"])
+        except LocalSourceError as error:
+            raise EngineError(str(error)) from error
+        _validate_sqlite_table(path, table)
+        self._require_extension("sqlite_scanner", "SQLite tables")
+        report_progress("scan", f"Opening SQLite table {table} with DuckDB")
+        try:
+            with self._tracked_connection() as connection:
+                relation = connection.sql(
+                    f"SELECT * FROM sqlite_scan({_sql_literal(_literal_file_path(path))}, {_sql_literal(table)})"
+                )
+                frame = _snapshot_native_relation(relation)
+                relation = None
+            report_progress("scan", f"Opened SQLite table {table} with DuckDB")
+            return frame
+        except EngineError:
+            raise
+        except Exception as error:
+            raise EngineError(f"DuckDB could not open SQLite table {table!r}: {error}") from error
+
+    def _read_lakehouse(self, path: str, options: Mapping[str, Any]) -> Any:
+        try:
+            resolution = resolve_lakehouse(path, options)
+        except LocalSourceError as error:
+            raise EngineError(str(error)) from error
+        if resolution.format == "delta":
+            extension, label, scanner = "delta", "Delta Lake tables", "delta_scan"
+        else:
+            extension, label, scanner = "iceberg", "Apache Iceberg tables", "iceberg_scan"
+        self._require_extension(extension, label)
+        report_progress("scan", f"Opening local {resolution.format} table {resolution.base_path.name} with DuckDB")
+        try:
+            with self._tracked_connection() as connection:
+                relation = connection.sql(
+                    f"SELECT * FROM {scanner}({_sql_literal(_literal_file_path(str(resolution.base_path)))})"
+                )
+                frame = _snapshot_native_relation(relation)
+                relation = None
+            report_progress("scan", f"Opened local {resolution.format} table {resolution.base_path.name} with DuckDB")
+            return frame
+        except EngineError:
+            raise
+        except Exception as error:
+            raise EngineError(
+                f"DuckDB could not open the local {resolution.format} table {resolution.base_path.name}: {error}"
+            ) from error
+
+    def _read_remote(self, path: str, options: Mapping[str, Any]) -> Any:
+        try:
+            remote = remote_source_options({"kind": "file", "path": path, "importOptions": options})
+        except LocalSourceError as error:
+            raise EngineError(str(error)) from error
+        if remote is None:
+            raise EngineError("Remote sources require remoteFormat import options.")
+        with self._lifecycle_lock:
+            self._remote_url = remote.url
+            self._remote_timeout_seconds = remote.timeout_ms
+        self._require_extension("httpfs", "remote Parquet and CSV sources")
+        report_progress(
+            "scan",
+            f"Connecting to remote {remote.format.upper()} source {remote.display_url} with DuckDB",
+        )
+        try:
+            with self._tracked_connection() as connection:
+                literal = _sql_literal(_literal_file_path(remote.url))
+                if remote.format == "parquet":
+                    relation = connection.sql(f"SELECT * FROM read_parquet({literal})")
+                else:
+                    delimiter = _sql_literal("\t" if remote.format == "tsv" else ",")
+                    relation = connection.sql(
+                        f"SELECT * FROM read_csv({literal}, delim = {delimiter}, header = true, "
+                        "quote = '\"', comment = '', skip = 0)"
+                    )
+                frame = _snapshot_native_relation(relation)
+                relation = None
+            report_progress(
+                "scan",
+                f"Opened remote {remote.format.upper()} source {remote.display_url} with DuckDB",
+            )
+            return frame
+        except EngineError:
+            raise
+        except Exception as error:
+            raise EngineError(
+                self._redact(f"DuckDB could not open the remote {remote.format.upper()} source: {error}")
+            ) from error
 
     def _read_dataset(self, path: str, options: Mapping[str, Any]) -> Any:
         try:
@@ -2492,6 +2690,8 @@ class DuckDBEngine(DataFrameEngine):
         if any("TIME WITH TIME ZONE" in raw or raw.endswith(" TIME ZONE") for raw in raw_types):
             special_parquet = True
         has_custom_code = any(step.get("kind") == "customCode" for step in plan)
+        if format_name == "arrow":
+            raise EngineError("DuckDB runnable scripts do not support Arrow IPC input; use Polars or Pandas.")
         format_labels = {
             "csv": "CSV",
             "tsv": "TSV",
@@ -2908,9 +3108,12 @@ def literal_file_path(path):
         connection = _connect()
         try:
             self._configure_connection(connection)
+            self._load_required_extensions(connection)
         except Exception as error:
             connection.close()
-            raise EngineError(f"DuckDB could not configure the connection: {error}") from error
+            if isinstance(error, EngineError):
+                raise
+            raise EngineError(self._redact(f"DuckDB could not configure the connection: {error}")) from error
         with self._lifecycle_lock:
             if self._closed:
                 connection.close()
@@ -2955,7 +3158,7 @@ def literal_file_path(path):
         except EngineError:
             raise
         except Exception as error:
-            raise EngineError(f"DuckDB query failed: {error}") from error
+            raise EngineError(self._redact(f"DuckDB query failed: {error}")) from error
 
     @contextmanager
     def _terminal_connection(self, frame: Any) -> Iterator[tuple[Any, str]]:
@@ -2968,7 +3171,7 @@ def literal_file_path(path):
             except EngineError:
                 raise
             except Exception as error:
-                raise EngineError(f"DuckDB query failed: {error}") from error
+                raise EngineError(self._redact(f"DuckDB query failed: {error}")) from error
         try:
             with self._tracked_connection() as connection:
                 if source.checkpoint is not None:
@@ -2977,7 +3180,7 @@ def literal_file_path(path):
         except EngineError:
             raise
         except Exception as error:
-            raise EngineError(f"DuckDB query failed: {error}") from error
+            raise EngineError(self._redact(f"DuckDB query failed: {error}")) from error
 
     def _report_query_progress(self, message: str, *, completed: int | None = None) -> None:
         if is_dataset_source(self.configured_source):
@@ -4323,6 +4526,56 @@ def _json_reader_is_unavailable(error: Exception) -> bool:
             'invalid input error: failed to load extension "json"',
         )
     )
+
+
+def _ensure_duckdb_extension(connection: Any, extension: str, label: str) -> None:
+    """Explicitly load one user-installed DuckDB extension without network installation."""
+
+    loaded = None
+    with suppress(Exception):
+        loaded = connection.execute(
+            "SELECT loaded FROM system.main.duckdb_extensions() WHERE extension_name = ?", [extension]
+        ).fetchone()
+    if loaded and loaded[0]:
+        return
+    try:
+        connection.execute(f"LOAD {extension}")
+    except Exception as error:
+        raise EngineError(
+            f"DuckDB support for {label} requires the installed {extension} extension in the selected "
+            "Python environment. Install that DuckDB extension with your preferred DuckDB setup, then "
+            "reopen the source. Open Wrangler does not download extensions."
+        ) from error
+
+
+def _validate_sqlite_table(path: str, table: str) -> None:
+    """Check that one exact SQLite table or view exists using a read-only standard-library connection."""
+
+    import sqlite3
+
+    absolute = Path(path).expanduser().absolute()
+    if not absolute.is_file():
+        raise EngineError(f"SQLite database file is not available: {absolute.name}")
+    if table.casefold().startswith("sqlite_"):
+        raise EngineError("SQLite internal tables cannot be opened.")
+    connection = None
+    try:
+        # A read-only SQLite URI verifies the exact table or view without
+        # creating a journal, schema change, or lock write.
+        connection = sqlite3.connect(f"{absolute.as_uri()}?mode=ro", uri=True)
+        connection.execute("PRAGMA query_only = ON")
+        row = connection.execute(
+            "SELECT type FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [table]
+        ).fetchone()
+    except EngineError:
+        raise
+    except Exception as error:
+        raise EngineError(f"DuckDB could not read the SQLite database {absolute.name}: {error}") from error
+    finally:
+        if connection is not None:
+            connection.close()
+    if row is None:
+        raise EngineError(f"SQLite table or view {table!r} is not available in {absolute.name}.")
 
 
 def _connect() -> Any:

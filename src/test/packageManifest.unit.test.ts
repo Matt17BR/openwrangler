@@ -239,7 +239,7 @@ describe("operation command contributions", () => {
 
 describe("file launch contributions", () => {
   const resourcePredicate =
-    "resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls)$/i";
+    "resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls|arrow|feather|rds|rda|rdata|sav|dta|sas7bdat)$/i";
 
   it("uses compact launch commands for supported data files and R sources", () => {
     expect(manifest.contributes?.configurationDefaults?.["cursor.general.pinnedTitleActions"]).toEqual([
@@ -427,7 +427,15 @@ describe("file launch contributions", () => {
       "rows.jsonl",
       "events.NDJSON",
       "book.XLSX",
-      "legacy.xls"
+      "legacy.xls",
+      "table.ARROW",
+      "frame.FEATHER",
+      "values.rds",
+      "dataset.RDA",
+      "dataset.RData",
+      "survey.sav",
+      "survey.DTA",
+      "survey.sas7bdat"
     ]) {
       expect(match.test(file)).toBe(true);
     }
@@ -448,6 +456,15 @@ describe("file launch contributions", () => {
         ["*.parquet", ["openWrangler.viewer", "default"]],
         ["*.xlsx", ["openWrangler.viewer", "default"]],
         ["*.xls", ["openWrangler.viewer", "default"]],
+        ["*.arrow", ["openWrangler.viewer", "default"]],
+        ["*.feather", ["openWrangler.viewer", "default"]],
+        ["*.rds", ["openWrangler.viewer", "default"]],
+        ["*.rda", ["openWrangler.viewer", "default"]],
+        ["*.rdata", ["openWrangler.viewer", "default"]],
+        ["*.RData", ["openWrangler.viewer", "default"]],
+        ["*.sav", ["openWrangler.viewer", "default"]],
+        ["*.dta", ["openWrangler.viewer", "default"]],
+        ["*.sas7bdat", ["openWrangler.viewer", "default"]],
         ["*.csv", ["openWrangler.textDataViewer", "option"]],
         ["*.tsv", ["openWrangler.textDataViewer", "option"]],
         ["*.jsonl", ["openWrangler.textDataViewer", "option"]],
@@ -604,12 +621,16 @@ describe("notebook launch contributions", () => {
     }
     expect(manifest.contributes?.views?.openWrangler).toEqual([
       { id: "openWrangler.dataSources", name: "Data sources" },
+      { id: "openWrangler.databaseExplorer", name: "Database explorer" },
       { id: "openWrangler.operations", name: "Operations" },
       { id: "openWrangler.summary", name: "Summary" },
       { id: "openWrangler.filters", name: "Filters / Sorts" },
       { id: "openWrangler.cleaningSteps", name: "Cleaning Steps" }
     ]);
-    expect(manifest.contributes?.viewsWelcome?.map((entry) => entry.view)).toEqual(["openWrangler.dataSources"]);
+    expect(manifest.contributes?.viewsWelcome?.map((entry) => entry.view)).toEqual([
+      "openWrangler.dataSources",
+      "openWrangler.databaseExplorer"
+    ]);
     expect(manifest.contributes?.menus?.["view/title"]).toContainEqual({
       command: "openWrangler.refreshLiveDataframes",
       when: "view == openWrangler.dataSources",

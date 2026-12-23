@@ -217,7 +217,11 @@ function canonicalImmutableSource(source: SessionSource): SessionSource {
       "sheetName",
       "sheetIndex",
       "duckdbSchema",
-      "duckdbTable"
+      "duckdbTable",
+      "remoteFormat",
+      "remoteTimeoutMs",
+      "lakehouse",
+      "sqliteTable"
     ] as const) {
       if (importOptions[key] === undefined) delete importOptions[key];
     }

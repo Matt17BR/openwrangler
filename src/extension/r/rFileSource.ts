@@ -31,6 +31,16 @@ export function createRFileBridge(context: vscode.ExtensionContext, source: Sess
   const options = source.importOptions ?? {};
   const extension = path.extname(source.path).toLowerCase();
   let fileSource: RProcessFileSource;
+  if (options.remoteFormat !== undefined || options.remoteTimeoutMs !== undefined) {
+    throw new FileBackendUnavailableError(
+      "Native R does not support remote URL sources. Choose the Polars or DuckDB backend."
+    );
+  }
+  if (options.lakehouse !== undefined) {
+    throw new FileBackendUnavailableError(
+      "Native R does not support local Delta Lake or Apache Iceberg tables. Choose the Polars or DuckDB backend."
+    );
+  }
   if (options.glob !== undefined) {
     if (Object.keys(options).some((key) => !["glob", "hivePartitioning", "streaming", "memoryLimitMb"].includes(key))) {
       throw new FileBackendUnavailableError(
@@ -48,10 +58,46 @@ export function createRFileBridge(context: vscode.ExtensionContext, source: Sess
       glob: options.glob,
       hivePartitioning: options.hivePartitioning ?? datasetFormat === "parquet"
     });
+  } else if (options.sqliteTable !== undefined) {
+    if (Object.keys(options).some((key) => key !== "sqliteTable")) {
+      throw new FileBackendUnavailableError("Native R SQLite tables accept only sqliteTable import options.");
+    }
+    if (extension !== ".sqlite" && extension !== ".db") {
+      throw new FileBackendUnavailableError("Native R SQLite tables require a .sqlite or .db database file.");
+    }
+    if (typeof options.sqliteTable !== "string" || !options.sqliteTable) {
+      throw new FileBackendUnavailableError("Native R SQLite tables require an exact table or view name.");
+    }
+    fileSource = Object.freeze({ path: source.path, format: "sqlite", sqliteTable: options.sqliteTable });
+  } else if (extension === ".sqlite" || extension === ".db") {
+    throw new FileBackendUnavailableError(
+      "SQLite databases require an exact table selection. Use Open SQLite Table to choose a table."
+    );
+  } else if (extension === ".arrow" || extension === ".feather" || extension === ".ipc") {
+    throw new FileBackendUnavailableError(
+      "Native R does not support Arrow IPC or Feather files. Choose the Polars or Pandas backend."
+    );
+  } else if (extension === ".rds" || extension === ".rda" || extension === ".rdata") {
+    if (Object.keys(options).length > 0) {
+      throw new FileBackendUnavailableError("Native R RDS and RData files do not accept import options.");
+    }
+    fileSource = Object.freeze({
+      path: source.path,
+      format: extension === ".rds" ? "rds" : "rdata"
+    });
+  } else if (extension === ".sav" || extension === ".dta" || extension === ".sas7bdat") {
+    if (Object.keys(options).length > 0) {
+      throw new FileBackendUnavailableError("Native R SPSS, Stata and SAS files do not accept import options.");
+    }
+    fileSource = Object.freeze({
+      path: source.path,
+      format: "haven",
+      havenFormat: extension.slice(1) as "sav" | "dta" | "sas7bdat"
+    });
   } else {
     if (!/\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls)$/iu.test(source.path))
       throw new FileBackendUnavailableError(
-        "Native R supports CSV, TSV, Parquet, JSONL, NDJSON, XLSX and XLS file sources."
+        "Native R supports CSV, TSV, Parquet, JSONL, NDJSON, XLSX, XLS, RDS, RData, SPSS, Stata, SAS and SQLite table sources."
       );
     if (extension === ".csv" || extension === ".tsv") {
       if (

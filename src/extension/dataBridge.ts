@@ -20,6 +20,7 @@ export type { SessionPresentation } from "../shared/sessionRecovery";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import type { RecipePlan } from "../shared/recipes";
 import type { ExportSourceProtection, SessionSourceProtection } from "./files/safeFileExport";
+import type { DatabaseExplorerObject } from "./files/databaseExplorerDiscovery";
 import type { DuckDBTableName } from "./files/duckdbTableNames";
 
 export interface CancellationTokenLike {
@@ -157,6 +158,11 @@ export interface DuckDBTableDiscovery {
   isCurrent(): boolean;
 }
 
+export interface DatabaseExplorerDiscovery {
+  readonly objects: readonly DatabaseExplorerObject[];
+  isCurrent(): boolean;
+}
+
 /** A completed Python preflight permits native R selection before any file read. */
 export interface FileAutoFallback {
   isCurrent(): boolean;
@@ -197,6 +203,10 @@ export interface OpenWranglerBridge {
     source: SessionSource,
     options?: BridgeRequestOptions
   ): Promise<DuckDBTableDiscovery | ErrorResponse | undefined>;
+  discoverDatabaseObjects?(
+    source: SessionSource,
+    options?: BridgeRequestOptions & { readonly includeRowCounts?: boolean }
+  ): Promise<DatabaseExplorerDiscovery | ErrorResponse | undefined>;
   /** Rechecks a failed file open and confirms any installation for that source. True permits a fresh normal open. */
   installFileDependencies?(
     source: SessionSource,

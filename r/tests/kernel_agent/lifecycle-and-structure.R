@@ -3772,3 +3772,63 @@ removed_closed <- dispatch("closeSession", list(sessionId = second_session_id))
 assert_identical(removed_closed$kind, "closed", "a source-changed session did not close")
 
 agent$dispose()
+
+local({
+  root <- tempfile("ow-ecosystem-loaders-")
+  dir.create(root)
+  on.exit(unlink(root, recursive = TRUE), add = TRUE)
+  load_file <- openwrangler_r_kernel_agent$load_file_source
+  validate_file <- openwrangler_r_kernel_agent$validate_file_source
+  maximum_columns <- openwrangler_r_frame_contract$limits$columns
+
+  rds_path <- file.path(root, "orders.rds")
+  expected <- data.frame(id = c(2L, 1L), label = c("beta", NA_character_), amount = c(1.5, 2.5))
+  saveRDS(expected, rds_path, version = 3L)
+  loaded_rds <- load_file(list(path = rds_path, format = "rds"), maximum_columns = maximum_columns)
+  assert_identical(loaded_rds, expected, "RDS input changed values, types, or nulls")
+
+  rdata_path <- file.path(root, "orders.RData")
+  orders <- expected
+  save(orders, file = rdata_path, version = 3L)
+  loaded_rdata <- load_file(list(path = rdata_path, format = "rdata"), maximum_columns = maximum_columns)
+  assert_identical(loaded_rdata, expected, "RData input changed values, types, or nulls")
+  multiple_path <- file.path(root, "multiple.rda")
+  second <- data.frame(id = 3L)
+  save(orders, second, file = multiple_path, version = 3L)
+  multiple_error <- tryCatch(load_file(list(path = multiple_path, format = "rdata"), maximum_columns = maximum_columns), error = identity)
+  stopifnot(inherits(multiple_error, "error"))
+
+  wrong_rds <- tempfile("wrong-", tmpdir = root, fileext = ".rda")
+  error <- tryCatch(validate_file(list(path = wrong_rds, format = "rds")), error = identity)
+  assert_identical(error$code, "invalid_source", "RDS accepted a non-RDS extension")
+  wrong_haven <- tempfile("wrong-", tmpdir = root, fileext = ".sav")
+  error <- tryCatch(validate_file(list(path = wrong_haven, format = "haven", havenFormat = "dta")), error = identity)
+  assert_identical(error$code, "invalid_source", "Haven accepted a mismatched extension")
+  error <- tryCatch(validate_file(list(path = file.path(root, "orders.txt"), format = "sqlite", sqliteTable = "orders")), error = identity)
+  assert_identical(error$code, "invalid_source", "SQLite accepted a non-database extension")
+  error <- tryCatch(validate_file(list(path = file.path(root, "orders.sqlite"), format = "sqlite", sqliteTable = "bad\nname")), error = identity)
+  assert_identical(error$code, "invalid_source", "SQLite accepted a control character in a table name")
+
+  if (requireNamespace("haven", quietly = TRUE)) {
+    labelled <- data.frame(id = c(1L, 2L), group = haven::labelled(c(1L, 2L), labels = c(low = 1L, high = 2L), label = "Group label"))
+    haven_path <- file.path(root, "labelled.sav")
+    haven::write_sav(labelled, haven_path)
+    loaded_haven <- load_file(list(path = haven_path, format = "haven", havenFormat = "sav"), maximum_columns = maximum_columns)
+    assert_identical(loaded_haven$id, c(1, 2), "SPSS input changed numeric values")
+    assert_identical(as.character(loaded_haven$group), c("low", "high"), "SPSS labels were not converted to plain values")
+    assert_identical(attr(loaded_haven$group, "labels", exact = TRUE), NULL, "SPSS metadata leaked into a plain data frame")
+    assert_identical(attr(loaded_haven$group, "label", exact = TRUE), NULL, "SPSS variable labels leaked into a plain data frame")
+  }
+
+  if (requireNamespace("RSQLite", quietly = TRUE)) {
+    sqlite_path <- file.path(root, "orders.sqlite")
+    connection <- DBI::dbConnect(RSQLite::SQLite(), dbname = sqlite_path)
+    DBI::dbExecute(connection, "CREATE TABLE orders(id INTEGER, label TEXT)")
+    DBI::dbExecute(connection, "INSERT INTO orders VALUES (1, 'alpha'), (2, 'beta')")
+    DBI::dbDisconnect(connection)
+    loaded_sqlite <- load_file(list(path = sqlite_path, format = "sqlite", sqliteTable = "orders"), maximum_columns = maximum_columns)
+    assert_identical(loaded_sqlite$id, c(1L, 2L), "SQLite input changed values")
+    assert_identical(loaded_sqlite$label, c("alpha", "beta"), "SQLite input changed text values")
+    assert_identical(attr(loaded_sqlite$id, "label", exact = TRUE), NULL, "SQLite metadata leaked into a plain data frame")
+  }
+})

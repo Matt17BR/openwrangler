@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Memento } from "vscode";
 import type { DataBackend, RLibrary, SessionSource } from "../shared/protocol";
+import { isRemoteSource } from "../shared/protocol";
 import {
   decodePersistedSession,
   persistenceKey,
@@ -750,6 +751,9 @@ function isPersistenceRoot(value: unknown): value is Record<string, unknown> {
 }
 
 function isPersistentSession(source: SessionSource, backend: DataBackend): boolean {
+  // Remote sources are never written to workspace storage: their URLs can carry
+  // private host names, paths, or signed query parameters.
+  if (isRemoteSource(source)) return false;
   // Saved notebook outputs are bounded value snapshots, not reopenable source
   // data. Live native R frames belong to one exact execution owner. Only
   // native R files can be reacquired for workspace replay.

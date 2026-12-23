@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { DataBackend, SessionSource } from "../shared/protocol";
-import { isDuckDBTableSource } from "../shared/protocol";
+import { isDuckDBTableSource, isLakehouseSource, isRemoteSource, isSQLiteTableSource } from "../shared/protocol";
 
 export type FileDataBackend = Extract<DataBackend, "pandas" | "polars" | "duckdb">;
 
@@ -79,7 +79,18 @@ const PYTHON_RUNTIME_DEPENDENCIES: Readonly<Record<PythonRuntimeDependencyId, Re
 // END GENERATED PYTHON RUNTIME DEPENDENCIES
 
 export interface BackendImportCapabilityFailure {
-  option: "delimiter" | "encoding" | "quoteChar" | "duckdbTable" | "glob";
+  option:
+    | "delimiter"
+    | "encoding"
+    | "quoteChar"
+    | "duckdbTable"
+    | "glob"
+    | "remote"
+    | "lakehouse"
+    | "sqliteTable"
+    | "arrow"
+    | "rOnly"
+    | "sqlite";
   message: string;
   detail: string;
 }
@@ -90,8 +101,14 @@ export function isFileDataBackend(backend: DataBackend): backend is FileDataBack
 
 export function automaticBackends(source: SessionSource): FileDataBackend[] {
   if (isDuckDBTableSource(source)) return ["duckdb"];
+  if (isRemoteSource(source)) return ["polars", "duckdb"];
+  if (isLakehouseSource(source)) return ["polars", "duckdb"];
+  if (isSQLiteTableSource(source)) return ["pandas", "duckdb"];
+  if (source.kind === "file" && isROnlyFormatSource(source)) return [];
   if (source.importOptions?.glob !== undefined) return ["polars", "duckdb"];
-  const extension = source.path?.split(".").pop()?.toLowerCase();
+  const extension = sourceExtension(source);
+  if (extension === "sqlite" || extension === "db") return [];
+  if (extension === "arrow" || extension === "feather") return ["polars", "pandas"];
   const encoding = source.importOptions?.encoding?.toLowerCase();
   if (encoding === "utf8-lossy") return ["pandas"];
   const nativeUtf8 = !encoding || ["utf-8", "utf8"].includes(encoding);
@@ -111,6 +128,50 @@ export function backendImportCapabilityFailure(
       option: "duckdbTable",
       message: "A selected DuckDB database table requires the DuckDB backend.",
       detail: "Use Open Wrangler: Open DuckDB Table to choose a database table for viewing."
+    };
+  if (isRemoteSource(source) && backend === "pandas")
+    return {
+      option: "remote",
+      message: "Pandas does not support remote URL sources natively.",
+      detail: "Choose the Polars or DuckDB backend for remote Parquet, CSV, or TSV sources."
+    };
+  if (isLakehouseSource(source) && backend === "pandas")
+    return {
+      option: "lakehouse",
+      message: "Pandas does not support local Delta Lake or Apache Iceberg tables.",
+      detail: "Choose the Polars or DuckDB backend, or enable the required DuckDB extension."
+    };
+  if (isSQLiteTableSource(source) && backend === "polars")
+    return {
+      option: "sqliteTable",
+      message: "Polars cannot read SQLite databases natively.",
+      detail: "Choose the Pandas or DuckDB backend, or open the SQLite table with native R."
+    };
+  const extension = sourceExtension(source);
+  if (
+    source.kind === "file" &&
+    (extension === "sqlite" || extension === "db") &&
+    !isSQLiteTableSource(source) &&
+    !isRemoteSource(source) &&
+    !isLakehouseSource(source)
+  ) {
+    return {
+      option: "sqlite",
+      message: "SQLite databases require selecting one exact table or view first.",
+      detail: "Use Open Wrangler: Open SQLite Table to choose a table."
+    };
+  }
+  if (source.kind === "file" && isROnlyFormatSource(source))
+    return {
+      option: "rOnly",
+      message: `${backendLabel(backend)} cannot open R ecosystem files (.rds, .rda, .RData, or SPSS, Stata, and SAS data).`,
+      detail: "Use the native R backend to read these files, or convert the data to Parquet or CSV."
+    };
+  if (source.kind === "file" && (extension === "arrow" || extension === "feather") && backend === "duckdb")
+    return {
+      option: "arrow",
+      message: "DuckDB does not read Arrow IPC or Feather files natively.",
+      detail: "Choose the Polars or Pandas backend for Arrow IPC and Feather input."
     };
   if (source.importOptions?.glob !== undefined) {
     if (backend === "pandas") {
@@ -152,7 +213,7 @@ export function backendImportCapabilityFailure(
 }
 
 export function requiredDependencies(backend: FileDataBackend, source: SessionSource): PythonDependency[] {
-  const extension = source.path?.split(".").pop()?.toLowerCase();
+  const extension = sourceExtension(source);
   const dependencies = new Map<string, PythonDependency>();
   const add = (dependency: PythonDependency): void => {
     dependencies.set(dependency.importModule, dependency);
@@ -163,7 +224,7 @@ export function requiredDependencies(backend: FileDataBackend, source: SessionSo
   } else {
     add(runtimeDependency(backend));
   }
-  if (extension === "parquet" && backend === "pandas") {
+  if ((extension === "parquet" || extension === "arrow" || extension === "feather") && backend === "pandas") {
     add(runtimeDependency("pyarrow"));
   }
   if (extension === "xlsx" && backend === "pandas") {
@@ -186,9 +247,25 @@ export function isSupportedPythonVersion(major: number, minor: number): boolean 
   return major === 3 && minor >= 10 && minor <= 14;
 }
 
+const R_ONLY_FORMAT_EXTENSIONS = new Set(["rds", "rda", "rdata", "sav", "dta", "sas7bdat"]);
+
+function sourceExtension(source: SessionSource): string | undefined {
+  const path = source.path;
+  if (typeof path !== "string" || path.length === 0) return undefined;
+  const lastSlash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const baseName = path.slice(lastSlash + 1);
+  const dot = baseName.lastIndexOf(".");
+  return dot > 0 ? baseName.slice(dot + 1).toLowerCase() : undefined;
+}
+
+function isROnlyFormatSource(source: SessionSource): boolean {
+  const extension = sourceExtension(source);
+  return extension !== undefined && R_ONLY_FORMAT_EXTENSIONS.has(extension);
+}
+
 function isDelimitedFile(source: SessionSource): boolean {
   if (source.kind !== "file") return false;
-  const extension = source.path?.split(".").pop()?.toLowerCase();
+  const extension = sourceExtension(source);
   return extension === "csv" || extension === "tsv";
 }
 

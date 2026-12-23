@@ -197,7 +197,11 @@ export function buildRFileDependencyProbeCode(
       ? "check(frame$require_arrow()); check(frame$require_nanoparquet())"
       : target.format === "excel"
         ? "check(frame$require_readxl())"
-        : "";
+        : target.format === "haven"
+          ? `check(frame$require_package("haven", message = ${rStringExpression("SPSS, Stata and SAS input requires haven. Run install.packages('haven') in the selected R runtime, then reopen the file.")}))`
+          : target.format === "sqlite"
+            ? `check(frame$require_package("RSQLite", message = ${rStringExpression("SQLite input requires RSQLite. Run install.packages('RSQLite') in the selected R runtime, then reopen the file.")}))`
+            : "";
   return `local({
 ${buildRDependencyCheckFunctionCode()}
 ${buildRDependencySerializationCode()}

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { ColumnSchema, DataBackend, RLibrary, SessionSource } from "../../shared/protocol";
-import { engineLabel } from "../../shared/protocol";
+import { engineLabel, isLakehouseSource, isRemoteSource } from "../../shared/protocol";
+import { DEFAULT_REMOTE_TIMEOUT_MS, remoteSourceLabel, validateRemoteSourceInput } from "../../shared/remoteSources";
 import { parseClipboardTable } from "../../shared/clipboardTable";
 import { datasetGlobExtension, isValidDatasetGlob, splitDatasetGlobPattern } from "../../shared/datasets";
 import {
@@ -27,6 +28,7 @@ import { escapeHtml } from "../escapeHtml";
 import { configuredRLibrary, getSetting } from "../configuration";
 import { formatQuickPickName } from "../quickPickName";
 import { confirmedFileConfiguration } from "./confirmedFileConfigurations";
+import { explorerDatabaseObjectTarget, rememberExplorerDatabase } from "./databaseExplorerStore";
 import { createClipboardScratchTable } from "./clipboardScratchTable";
 import { CUSTOM_EDITOR_IDS } from "./customEditorIds";
 import { detectImportOptions } from "./importOptions";
@@ -48,7 +50,7 @@ async function selectFileBridge(
 ): Promise<{ bridge: OpenWranglerBridge; backend: FileDataBackend | undefined; isCurrent(): boolean }> {
   const current = (): boolean => vscode.workspace.isTrusted && !cancellation?.isCancellationRequested;
   const preflight =
-    backend === undefined && createRBridge
+    backend === undefined && createRBridge && !isRemoteSource(source) && !isLakehouseSource(source)
       ? await pythonBridge.prepareFileAutoFallback?.(source, { cancellation })
       : undefined;
   const fallback = preflight && !("kind" in preflight) ? preflight : undefined;
@@ -350,6 +352,261 @@ export const registerFileCommands = (
     return value === undefined ? undefined : value.trim();
   };
 
+  const databasePreferenceWithR = (): FileDataBackend | "auto" => {
+    const configured = getConfiguredBackend();
+    return configured === "pandas" || configured === "duckdb" || configured === "r" ? configured : "auto";
+  };
+  const databasePreferencePython = (): FileDataBackend | "auto" => {
+    const configured = getConfiguredBackend();
+    return configured === "polars" || configured === "duckdb" ? configured : "auto";
+  };
+  const runDatabaseProgress = async <T>(
+    title: string,
+    attempt: vscode.CancellationTokenSource,
+    run: (token: vscode.CancellationToken) => Promise<T | undefined>
+  ): Promise<T | undefined> =>
+    vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+      async (_progress, cancellation) => {
+        const subscription = cancellation.onCancellationRequested(() => attempt.cancel());
+        try {
+          return await run(attempt.token);
+        } finally {
+          subscription.dispose();
+        }
+      }
+    );
+
+  const openDuckDBTableFlow = async (
+    selected: vscode.Uri,
+    preset:
+      | {
+          readonly schema: string;
+          readonly name: string;
+          readonly join?: { readonly schema: string; readonly name: string };
+        }
+      | undefined,
+    attempt: vscode.CancellationTokenSource
+  ): Promise<void> => {
+    const token = attempt.token;
+    if (disposed || token.isCancellationRequested) return;
+    if (selected.scheme !== "file") {
+      await vscode.window.showWarningMessage("Choose a local DuckDB database file.");
+      return;
+    }
+    if (!(await validateRegularFileTarget(selected, token))) return;
+    const protection = await captureSessionSourceProtection([selected]);
+    if (!protection.available) {
+      await vscode.window.showWarningMessage("Could not identify this database file. Choose it again.");
+      return;
+    }
+    const source = fileSource(selected);
+    const discovered = await runDatabaseProgress("Reading DuckDB tables", attempt, async (runToken) =>
+      disposed ? undefined : bridge.discoverDuckDBTables?.(source, { cancellation: runToken })
+    );
+    if (disposed || token.isCancellationRequested || !discovered) return;
+    if ("kind" in discovered) {
+      await vscode.window.showErrorMessage(discovered.message);
+      return;
+    }
+    const current = async (): Promise<boolean> => {
+      const confirmed = await confirmSessionSourceProtection(protection);
+      return confirmed.available && discovered.isCurrent() && !disposed && !token.isCancellationRequested;
+    };
+    if (!(await current())) {
+      await vscode.window.showWarningMessage("The database file or Python runtime changed. Choose the database again.");
+      return;
+    }
+    if (discovered.tables.length === 0) {
+      await vscode.window.showInformationMessage("This DuckDB database has no user tables or views.");
+      return;
+    }
+    let chosenTable: (typeof discovered.tables)[number] | undefined;
+    if (preset) {
+      chosenTable = discovered.tables.find((table) => table.schema === preset.schema && table.name === preset.name);
+      if (!chosenTable) {
+        await vscode.window.showWarningMessage(
+          "The selected DuckDB table or view is no longer available. Refresh the database explorer and try again."
+        );
+        return;
+      }
+    } else {
+      const choice = await vscode.window.showQuickPick(
+        discovered.tables.map((table) => ({
+          label: formatQuickPickName(table.name),
+          description: `${table.kind === "view" ? "View" : "Table"} · Schema: ${formatQuickPickName(table.schema)}`,
+          detail: table.kind === "view" ? "Runs the view once and shows a fixed copy of its rows." : undefined,
+          table
+        })),
+        {
+          title: "Open DuckDB Table",
+          placeHolder: "Search shown names (JSON escapes). Database writers are blocked until the viewer closes.",
+          matchOnDescription: true
+        },
+        token
+      );
+      if (!choice || disposed || token.isCancellationRequested) return;
+      chosenTable = choice.table;
+    }
+    if (!(await current())) {
+      await vscode.window.showWarningMessage("The database file or Python runtime changed. Choose the database again.");
+      return;
+    }
+    void rememberExplorerDatabase(context.workspaceState, selected.fsPath).catch(() => undefined);
+    const selectedSource: SessionSource = {
+      ...source,
+      importOptions: {
+        duckdbSchema: chosenTable.schema,
+        duckdbTable: chosenTable.name,
+        ...(preset?.join ? { duckdbJoinSchema: preset.join.schema, duckdbJoinTable: preset.join.name } : {})
+      }
+    };
+    let initialOpenComplete = false;
+    const scopedBridge: OpenWranglerBridge = {
+      ...bridge,
+      request: async (request, options) => {
+        if (request.kind !== "openSession" || initialOpenComplete) return bridge.request(request, options);
+        if (
+          request.source.kind !== "file" ||
+          request.source.path !== selectedSource.path ||
+          request.source.uri !== selectedSource.uri ||
+          request.source.importOptions?.duckdbSchema !== selectedSource.importOptions?.duckdbSchema ||
+          request.source.importOptions?.duckdbTable !== selectedSource.importOptions?.duckdbTable ||
+          request.source.importOptions?.duckdbJoinSchema !== selectedSource.importOptions?.duckdbJoinSchema ||
+          request.source.importOptions?.duckdbJoinTable !== selectedSource.importOptions?.duckdbJoinTable ||
+          !(await current())
+        )
+          return {
+            kind: "error",
+            code: "duckdb_selection_changed",
+            recoverable: true,
+            message: "The database file or Python runtime changed. Choose the database again."
+          };
+        const response = await bridge.request(request, {
+          ...options,
+          requiredSourceProtection: protection,
+          cancellation: {
+            get isCancellationRequested() {
+              return !discovered.isCurrent() || Boolean(options?.cancellation?.isCancellationRequested);
+            },
+            onCancellationRequested: (listener) =>
+              options?.cancellation?.onCancellationRequested(listener) ?? { dispose: () => undefined }
+          }
+        });
+        if (response.kind === "sessionOpened") initialOpenComplete = true;
+        return response;
+      }
+    };
+    OpenWranglerPanel.create(context, scopedBridge, selectedSource, "duckdb", "duckdb", "viewing");
+  };
+
+  const openDuckDBTableAtPath = async (
+    selected: vscode.Uri,
+    preset?: {
+      readonly schema: string;
+      readonly name: string;
+      readonly join?: { readonly schema: string; readonly name: string };
+    }
+  ): Promise<void> => {
+    const attempt = new vscode.CancellationTokenSource();
+    databaseOpens.add(attempt);
+    try {
+      await openDuckDBTableFlow(selected, preset, attempt);
+    } finally {
+      databaseOpens.delete(attempt);
+      attempt.dispose();
+    }
+  };
+
+  const openSQLiteTableFlow = async (
+    selected: vscode.Uri,
+    preset: { readonly schema: string; readonly name: string; readonly kind?: "table" | "view" } | undefined,
+    attempt: vscode.CancellationTokenSource
+  ): Promise<void> => {
+    const token = attempt.token;
+    if (disposed || token.isCancellationRequested) return;
+    if (selected.scheme !== "file") {
+      await vscode.window.showWarningMessage("Choose a local SQLite database file.");
+      return;
+    }
+    if (!(await validateRegularFileTarget(selected, token))) return;
+    const baseSource = fileSource(selected);
+    const discovered = await runDatabaseProgress("Reading SQLite tables", attempt, async (runToken) =>
+      disposed
+        ? undefined
+        : bridge.discoverDatabaseObjects?.(baseSource, { includeRowCounts: false, cancellation: runToken })
+    );
+    if (disposed || token.isCancellationRequested || !discovered) return;
+    if ("kind" in discovered) {
+      await vscode.window.showErrorMessage(discovered.message);
+      return;
+    }
+    const current = (): boolean => !disposed && !token.isCancellationRequested && discovered.isCurrent();
+    if (!current()) {
+      await vscode.window.showWarningMessage("The database file or Python runtime changed. Choose the database again.");
+      return;
+    }
+    if (discovered.objects.length === 0) {
+      await vscode.window.showInformationMessage("This SQLite database has no user tables or views.");
+      return;
+    }
+    let chosen: (typeof discovered.objects)[number] | undefined;
+    if (preset) {
+      chosen = discovered.objects.find(
+        (object) =>
+          object.schema === preset.schema &&
+          object.name === preset.name &&
+          (preset.kind === undefined || object.kind === preset.kind)
+      );
+      if (!chosen) {
+        await vscode.window.showWarningMessage(
+          "The selected SQLite table or view is no longer available. Refresh the database explorer and try again."
+        );
+        return;
+      }
+    } else {
+      const choice = await vscode.window.showQuickPick(
+        discovered.objects.map((object) => ({
+          label: formatQuickPickName(object.name),
+          description: `${object.kind === "view" ? "View" : "Table"} · Schema: ${formatQuickPickName(object.schema)}`,
+          object
+        })),
+        {
+          title: "Open SQLite Table",
+          placeHolder: "Search shown names (JSON escapes). SQLite tables open read-only.",
+          matchOnDescription: true
+        },
+        token
+      );
+      if (!choice || disposed || token.isCancellationRequested) return;
+      chosen = choice.object;
+    }
+    if (!current()) {
+      await vscode.window.showWarningMessage("The database file or Python runtime changed. Choose the database again.");
+      return;
+    }
+    void rememberExplorerDatabase(context.workspaceState, selected.fsPath).catch(() => undefined);
+    const selectedSource: SessionSource = {
+      ...baseSource,
+      importOptions: { sqliteTable: chosen.name }
+    };
+    await openSource(selectedSource, databasePreferenceWithR(), () => current());
+  };
+
+  const openSQLiteTableAtPath = async (
+    selected: vscode.Uri,
+    preset?: { readonly schema: string; readonly name: string; readonly kind?: "table" | "view" }
+  ): Promise<void> => {
+    const attempt = new vscode.CancellationTokenSource();
+    databaseOpens.add(attempt);
+    try {
+      await openSQLiteTableFlow(selected, preset, attempt);
+    } finally {
+      databaseOpens.delete(attempt);
+      attempt.dispose();
+    }
+  };
+
   context.subscriptions.push(
     vscode.commands.registerCommand("openWrangler.openDataset", async () => {
       if (!vscode.workspace.isTrusted) {
@@ -429,128 +686,236 @@ export const registerFileCommands = (
         await vscode.window.showInformationMessage("Trust this workspace before opening a DuckDB database.");
         return;
       }
+      const files = await vscode.window.showOpenDialog({
+        title: "Open DuckDB Table",
+        canSelectMany: false,
+        canSelectFolders: false,
+        canSelectFiles: true
+      });
+      const selected = files?.[0];
+      if (!selected || disposed) return;
+      await openDuckDBTableAtPath(selected);
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand("openWrangler.openSQLiteTable", async () => {
+      if (!vscode.workspace.isTrusted) {
+        await vscode.window.showInformationMessage("Trust this workspace before opening a SQLite database.");
+        return;
+      }
+      const files = await vscode.window.showOpenDialog({
+        title: "Open SQLite Table",
+        canSelectMany: false,
+        canSelectFolders: false,
+        canSelectFiles: true,
+        filters: { "SQLite databases": ["sqlite", "db"] }
+      });
+      const selected = files?.[0];
+      if (!selected || disposed) return;
+      await openSQLiteTableAtPath(selected);
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      "openWrangler.openDatabaseTable",
+      async (databasePath?: unknown, schema?: unknown, tableName?: unknown, kind?: unknown): Promise<void> => {
+        if (!vscode.workspace.isTrusted) {
+          await vscode.window.showInformationMessage("Trust this workspace before opening a database table.");
+          return;
+        }
+        if (
+          typeof databasePath !== "string" ||
+          !path.isAbsolute(databasePath) ||
+          databasePath.length > 4_096 ||
+          databasePath.includes("\0") ||
+          typeof schema !== "string" ||
+          typeof tableName !== "string" ||
+          (kind !== undefined && kind !== "table" && kind !== "view")
+        ) {
+          await vscode.window.showWarningMessage("Select a database table from the Database Explorer.");
+          return;
+        }
+        const uri = vscode.Uri.file(databasePath);
+        const extension = path.extname(databasePath).toLowerCase();
+        if (extension === ".duckdb" || extension === ".ddb") {
+          await openDuckDBTableAtPath(uri, { schema, name: tableName });
+        } else if (extension === ".sqlite" || extension === ".db") {
+          await openSQLiteTableAtPath(uri, { schema, name: tableName, kind });
+        } else {
+          await vscode.window.showWarningMessage("Choose a local DuckDB or SQLite database file.");
+        }
+      }
+    )
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand("openWrangler.joinDatabaseTable", async (node?: unknown) => {
+      if (!vscode.workspace.isTrusted) {
+        await vscode.window.showInformationMessage("Trust this workspace before joining database tables.");
+        return;
+      }
+      const selected = explorerDatabaseObjectTarget(node);
+      const extension = selected ? path.extname(selected.path).toLowerCase() : "";
+      if (!selected || (extension !== ".duckdb" && extension !== ".ddb")) {
+        await vscode.window.showWarningMessage(
+          "Join database tables from a DuckDB table or view in the Database Explorer."
+        );
+        return;
+      }
       const attempt = new vscode.CancellationTokenSource();
-      const token = attempt.token;
       databaseOpens.add(attempt);
       try {
-        const files = await vscode.window.showOpenDialog({
-          title: "Open DuckDB Table",
-          canSelectMany: false,
-          canSelectFolders: false,
-          canSelectFiles: true
-        });
-        const selected = files?.[0];
-        if (!selected || token.isCancellationRequested) return;
-        if (selected.scheme !== "file") {
-          await vscode.window.showWarningMessage("Choose a local DuckDB database file.");
-          return;
-        }
-        if (!(await validateRegularFileTarget(selected, token))) return;
-        const protection = await captureSessionSourceProtection([selected]);
-        if (!protection.available) {
-          await vscode.window.showWarningMessage("Could not identify this database file. Choose it again.");
-          return;
-        }
-        const source = fileSource(selected);
-        const discovered = await vscode.window.withProgress(
-          {
-            location: vscode.ProgressLocation.Notification,
-            title: "Reading DuckDB tables",
-            cancellable: true
-          },
-          async (_progress, cancellation) => {
-            const subscription = cancellation.onCancellationRequested(() => attempt.cancel());
-            try {
-              return await bridge.discoverDuckDBTables?.(source, { cancellation: token });
-            } finally {
-              subscription.dispose();
-            }
-          }
+        const token = attempt.token;
+        const uri = vscode.Uri.file(selected.path);
+        if (!(await validateRegularFileTarget(uri, token))) return;
+        const source = fileSource(uri);
+        const discovered = await runDatabaseProgress("Reading DuckDB tables", attempt, async (runToken) =>
+          disposed
+            ? undefined
+            : bridge.discoverDatabaseObjects?.(source, {
+                includeRowCounts: false,
+                cancellation: runToken
+              })
         );
-        if (token.isCancellationRequested || !discovered) return;
+        if (disposed || token.isCancellationRequested || !discovered) return;
         if ("kind" in discovered) {
           await vscode.window.showErrorMessage(discovered.message);
           return;
         }
-        const current = async (): Promise<boolean> => {
-          const confirmed = await confirmSessionSourceProtection(protection);
-          return confirmed.available && discovered.isCurrent() && !token.isCancellationRequested;
-        };
-        if (!(await current())) {
-          await vscode.window.showWarningMessage(
-            "The database file or Python runtime changed. Choose the database again."
-          );
+        const candidates = discovered.objects.filter(
+          (object) => object.schema !== selected.schema || object.name !== selected.name
+        );
+        if (!discovered.isCurrent()) {
+          await vscode.window.showWarningMessage("The database file or Python runtime changed. Try again.");
           return;
         }
-        if (discovered.tables.length === 0) {
-          await vscode.window.showInformationMessage("This DuckDB database has no user tables or views.");
+        if (candidates.length === 0) {
+          await vscode.window.showInformationMessage("This DuckDB database has no other tables or views to join.");
           return;
         }
-        const choices = discovered.tables.map((table) => ({
-          label: formatQuickPickName(table.name),
-          description: `${table.kind === "view" ? "View" : "Table"} · Schema: ${formatQuickPickName(table.schema)}`,
-          detail: table.kind === "view" ? "Runs the view once and shows a fixed copy of its rows." : undefined,
-          table
-        }));
         const choice = await vscode.window.showQuickPick(
-          choices,
+          candidates.map((object) => ({
+            label: formatQuickPickName(object.name),
+            description: `${object.kind === "view" ? "View" : "Table"} · Schema: ${formatQuickPickName(object.schema)}`,
+            detail: `Join ${selected.schema}.${selected.name} with ${object.schema}.${object.name} on matching column names.`,
+            object
+          })),
           {
-            title: "Open DuckDB Table",
-            placeHolder: "Search shown names (JSON escapes). Database writers are blocked until the viewer closes.",
+            title: "Join DuckDB Table",
+            placeHolder: `Choose a table to join with ${selected.name} on matching column names`,
             matchOnDescription: true
           },
           token
         );
-        if (!choice || token.isCancellationRequested) return;
-        if (!(await current())) {
-          await vscode.window.showWarningMessage(
-            "The database file or Python runtime changed. Choose the database again."
-          );
-          return;
-        }
-        const selectedSource: SessionSource = {
-          ...source,
-          importOptions: { duckdbSchema: choice.table.schema, duckdbTable: choice.table.name }
-        };
-        let initialOpenComplete = false;
-        const scopedBridge: OpenWranglerBridge = {
-          ...bridge,
-          request: async (request, options) => {
-            if (request.kind !== "openSession" || initialOpenComplete) return bridge.request(request, options);
-            if (
-              request.source.kind !== "file" ||
-              request.source.path !== selectedSource.path ||
-              request.source.uri !== selectedSource.uri ||
-              request.source.importOptions?.duckdbSchema !== selectedSource.importOptions?.duckdbSchema ||
-              request.source.importOptions?.duckdbTable !== selectedSource.importOptions?.duckdbTable ||
-              !(await current())
-            )
-              return {
-                kind: "error",
-                code: "duckdb_selection_changed",
-                recoverable: true,
-                message: "The database file or Python runtime changed. Choose the database again."
-              };
-            const response = await bridge.request(request, {
-              ...options,
-              requiredSourceProtection: protection,
-              cancellation: {
-                get isCancellationRequested() {
-                  return !discovered.isCurrent() || Boolean(options?.cancellation?.isCancellationRequested);
-                },
-                onCancellationRequested: (listener) =>
-                  options?.cancellation?.onCancellationRequested(listener) ?? { dispose: () => undefined }
-              }
-            });
-            if (response.kind === "sessionOpened") initialOpenComplete = true;
-            return response;
-          }
-        };
-        OpenWranglerPanel.create(context, scopedBridge, selectedSource, "duckdb", "duckdb", "viewing");
+        if (!choice || disposed || token.isCancellationRequested) return;
+        await openDuckDBTableAtPath(uri, {
+          schema: selected.schema,
+          name: selected.name,
+          join: { schema: choice.object.schema, name: choice.object.name }
+        });
       } finally {
         databaseOpens.delete(attempt);
         attempt.dispose();
       }
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand("openWrangler.openRemoteSource", async () => {
+      if (!vscode.workspace.isTrusted) {
+        await vscode.window.showInformationMessage("Trust this workspace before opening a remote data source.");
+        return;
+      }
+      if (getSetting<unknown>("allowRemoteSources", false) !== true) {
+        await vscode.window.showWarningMessage(
+          "Enable Open Wrangler: Allow Remote Sources in Settings before opening a remote URL."
+        );
+        return;
+      }
+      const value = await vscode.window.showInputBox({
+        title: "Open Remote Data Source",
+        prompt:
+          "Enter a read-only https://, s3://, or gs:// Parquet, CSV, or TSV URL. Credentials are never saved or logged.",
+        placeHolder: "https://example.com/data.parquet",
+        ignoreFocusOut: true,
+        validateInput: (candidate) => {
+          const checked = validateRemoteSourceInput(candidate);
+          return checked.ok ? undefined : checked.reason;
+        }
+      });
+      if (value === undefined || disposed) return;
+      const checked = validateRemoteSourceInput(value);
+      if (!checked.ok) {
+        await vscode.window.showWarningMessage(checked.reason);
+        return;
+      }
+      const source: SessionSource = {
+        kind: "file",
+        label: remoteSourceLabel(checked.format),
+        path: checked.url,
+        importOptions: {
+          remoteFormat: checked.format,
+          remoteTimeoutMs: DEFAULT_REMOTE_TIMEOUT_MS
+        }
+      };
+      await openSource(source, databasePreferencePython());
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand("openWrangler.openLakehouse", async () => {
+      if (!vscode.workspace.isTrusted) {
+        await vscode.window.showInformationMessage("Trust this workspace before opening a lakehouse table.");
+        return;
+      }
+      const formatChoice = await vscode.window.showQuickPick(
+        [
+          {
+            label: "Delta Lake",
+            description: "Local table directory containing a _delta_log directory",
+            format: "delta" as const
+          },
+          {
+            label: "Apache Iceberg",
+            description: "Local table directory containing a metadata directory",
+            format: "iceberg" as const
+          }
+        ],
+        {
+          title: "Open Lakehouse Table",
+          placeHolder: "Choose the local lakehouse format",
+          ignoreFocusOut: true
+        }
+      );
+      if (!formatChoice || disposed) return;
+      const folders = await vscode.window.showOpenDialog({
+        title: `Open ${formatChoice.label} Table Folder`,
+        canSelectFiles: false,
+        canSelectFolders: true,
+        canSelectMany: false,
+        openLabel: "Open Table Folder"
+      });
+      const folder = folders?.[0];
+      if (!folder || disposed) return;
+      if (folder.scheme !== "file") {
+        await vscode.window.showWarningMessage("Choose a local lakehouse table folder.");
+        return;
+      }
+      try {
+        const stat = await vscode.workspace.fs.stat(folder);
+        if ((stat.type & vscode.FileType.Directory) === 0) {
+          await vscode.window.showWarningMessage("Choose a lakehouse table folder, not a data file.");
+          return;
+        }
+      } catch {
+        await vscode.window.showErrorMessage(`Open Wrangler could not access ${folder.toString()}.`);
+        return;
+      }
+      const source: SessionSource = {
+        kind: "file",
+        label: path.basename(folder.fsPath),
+        path: folder.fsPath,
+        uri: folder.toString(),
+        importOptions: { lakehouse: formatChoice.format }
+      };
+      await openSource(source, databasePreferencePython());
     })
   );
   context.subscriptions.push(
@@ -943,6 +1308,11 @@ export const registerFileCommands = (
       }
       const library = configuredRLibrary(target);
       if (!(await validateFileTarget(target))) return;
+      const extension = fileType(target);
+      if (extension === "sqlite" || extension === "db") {
+        await openSQLiteTableAtPath(target);
+        return;
+      }
 
       const configuredBackend = getConfiguredBackend();
       await openSource(fileSource(target, await detectImportOptions(target)), configuredBackend, undefined, library);
@@ -968,6 +1338,11 @@ export const registerFileCommands = (
       }
       const library = configuredRLibrary(selected);
       if (!(await validateFileTarget(selected))) return;
+      const extension = fileType(selected);
+      if (extension === "sqlite" || extension === "db") {
+        await openSQLiteTableAtPath(selected);
+        return;
+      }
 
       const configuredBackend = getConfiguredBackend();
       await openSource(
@@ -1107,7 +1482,24 @@ const getConfiguredBackend = (): FileDataBackend | "auto" => {
 const backendPin = (configured: FileDataBackend | "auto"): FileDataBackend | undefined =>
   configured === "auto" ? undefined : configured;
 
-const allFileTypes = ["csv", "tsv", "parquet", "jsonl", "xlsx", "xls"] as const;
+const allFileTypes = [
+  "csv",
+  "tsv",
+  "parquet",
+  "jsonl",
+  "xlsx",
+  "xls",
+  "arrow",
+  "feather",
+  "rds",
+  "rda",
+  "rdata",
+  "sav",
+  "dta",
+  "sas7bdat",
+  "sqlite",
+  "db"
+] as const;
 const configurableFileTypes = new Set<string>(allFileTypes);
 const supportedFileTypes = new Set<string>([...allFileTypes, "ndjson"]);
 const supportedSchemes = new Set(["file", "vscode-remote"]);
@@ -1162,7 +1554,7 @@ const validateFileTarget = async (
   const extension = fileType(uri);
   if (!supportedFileTypes.has(extension)) {
     await vscode.window.showWarningMessage(
-      "Open Wrangler supports CSV, TSV, Parquet, JSONL/NDJSON, XLSX, and XLS files."
+      "Open Wrangler supports CSV, TSV, Parquet, JSONL/NDJSON, Excel, Arrow IPC/Feather, RDS/RData, SPSS/Stata/SAS, and SQLite files."
     );
     return false;
   }

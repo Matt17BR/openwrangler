@@ -478,6 +478,161 @@
                 "required": ["path"],
                 "properties": { "path": { "type": "string", "minLength": 1 } }
               }
+            },
+            {
+              "if": {
+                "properties": {
+                  "importOptions": {
+                    "type": "object",
+                    "anyOf": [{ "required": ["remoteFormat"] }, { "required": ["remoteTimeoutMs"] }]
+                  }
+                }
+              },
+              "then": {
+                "required": ["path"],
+                "not": { "required": ["uri"] },
+                "properties": { "path": { "type": "string", "minLength": 1 } }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "importOptions": {
+                    "type": "object",
+                    "anyOf": [{ "required": ["lakehouse"] }, { "required": ["sqliteTable"] }]
+                  }
+                }
+              },
+              "then": {
+                "required": ["path"],
+                "properties": { "path": { "type": "string", "minLength": 1 } }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "importOptions": {
+                    "type": "object",
+                    "anyOf": [{ "required": ["remoteFormat"] }, { "required": ["remoteTimeoutMs"] }]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "importOptions": {
+                    "required": ["remoteFormat"],
+                    "maxProperties": 2,
+                    "properties": {
+                      "remoteFormat": { "enum": ["parquet", "csv", "tsv"] },
+                      "remoteTimeoutMs": { "type": "integer", "minimum": 1000, "maximum": 300000 }
+                    },
+                    "not": {
+                      "anyOf": [
+                        { "required": ["delimiter"] },
+                        { "required": ["encoding"] },
+                        { "required": ["quoteChar"] },
+                        { "required": ["hasHeader"] },
+                        { "required": ["lineEnding"] },
+                        { "required": ["sheetName"] },
+                        { "required": ["sheetIndex"] },
+                        { "required": ["duckdbSchema"] },
+                        { "required": ["duckdbTable"] },
+                        { "required": ["glob"] },
+                        { "required": ["hivePartitioning"] },
+                        { "required": ["streaming"] },
+                        { "required": ["memoryLimitMb"] },
+                        { "required": ["lakehouse"] },
+                        { "required": ["sqliteTable"] }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "importOptions": {
+                    "type": "object",
+                    "required": ["lakehouse"]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "importOptions": {
+                    "required": ["lakehouse"],
+                    "maxProperties": 1,
+                    "properties": { "lakehouse": { "enum": ["delta", "iceberg"] } },
+                    "not": {
+                      "anyOf": [
+                        { "required": ["remoteFormat"] },
+                        { "required": ["remoteTimeoutMs"] },
+                        { "required": ["sqliteTable"] },
+                        { "required": ["delimiter"] },
+                        { "required": ["encoding"] },
+                        { "required": ["quoteChar"] },
+                        { "required": ["hasHeader"] },
+                        { "required": ["lineEnding"] },
+                        { "required": ["sheetName"] },
+                        { "required": ["sheetIndex"] },
+                        { "required": ["duckdbSchema"] },
+                        { "required": ["duckdbTable"] },
+                        { "required": ["glob"] },
+                        { "required": ["hivePartitioning"] },
+                        { "required": ["streaming"] },
+                        { "required": ["memoryLimitMb"] }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "importOptions": {
+                    "type": "object",
+                    "required": ["sqliteTable"]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "importOptions": {
+                    "required": ["sqliteTable"],
+                    "maxProperties": 1,
+                    "properties": {
+                      "sqliteTable": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024,
+                        "pattern": "^[^\\u0000-\\u001F\\uD800-\\uDFFF]+$"
+                      }
+                    },
+                    "not": {
+                      "anyOf": [
+                        { "required": ["remoteFormat"] },
+                        { "required": ["remoteTimeoutMs"] },
+                        { "required": ["lakehouse"] },
+                        { "required": ["delimiter"] },
+                        { "required": ["encoding"] },
+                        { "required": ["quoteChar"] },
+                        { "required": ["hasHeader"] },
+                        { "required": ["lineEnding"] },
+                        { "required": ["sheetName"] },
+                        { "required": ["sheetIndex"] },
+                        { "required": ["duckdbSchema"] },
+                        { "required": ["duckdbTable"] },
+                        { "required": ["glob"] },
+                        { "required": ["hivePartitioning"] },
+                        { "required": ["streaming"] },
+                        { "required": ["memoryLimitMb"] }
+                      ]
+                    }
+                  }
+                }
+              }
             }
           ]
         }
@@ -495,8 +650,22 @@
         "importOptions": {
           "type": "object",
           "additionalProperties": false,
-          "if": { "anyOf": [{ "required": ["duckdbSchema"] }, { "required": ["duckdbTable"] }] },
-          "then": { "required": ["duckdbSchema", "duckdbTable"], "maxProperties": 2 },
+          "if": {
+            "anyOf": [
+              { "required": ["duckdbSchema"] },
+              { "required": ["duckdbTable"] },
+              { "required": ["duckdbJoinSchema"] },
+              { "required": ["duckdbJoinTable"] }
+            ]
+          },
+          "then": {
+            "required": ["duckdbSchema", "duckdbTable"],
+            "maxProperties": 4,
+            "dependencies": {
+              "duckdbJoinSchema": ["duckdbJoinTable"],
+              "duckdbJoinTable": ["duckdbJoinSchema"]
+            }
+          },
           "not": {
             "anyOf": [
               { "required": ["sheetName", "sheetIndex"] },
@@ -596,6 +765,20 @@
               "pattern": "^[^\\u0000\\uD800-\\uDFFF]+$",
               "description": "Exact base-table name in duckdbSchema. Views are not supported."
             },
+            "duckdbJoinSchema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^[^\\u0000\\uD800-\\uDFFF]+$",
+              "description": "Exact schema name for a second read-only DuckDB table joined on matching column names. Requires duckdbJoinTable."
+            },
+            "duckdbJoinTable": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^[^\\u0000\\uD800-\\uDFFF]+$",
+              "description": "Exact table or view name in duckdbJoinSchema to natural-join with duckdbSchema.duckdbTable."
+            },
             "glob": {
               "type": "string",
               "minLength": 1,
@@ -615,6 +798,27 @@
               "minimum": 64,
               "maximum": 65536,
               "description": "Explicit memory cap for dataset execution. DuckDB spills to a temporary directory when needed."
+            },
+            "remoteFormat": {
+              "enum": ["parquet", "csv", "tsv"],
+              "description": "Exact format of an explicitly enabled read-only remote https, s3, or gs Parquet or delimited source."
+            },
+            "remoteTimeoutMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 300000,
+              "description": "Bounded network timeout in milliseconds for an explicit remote source. Defaults to 30 seconds."
+            },
+            "lakehouse": {
+              "enum": ["delta", "iceberg"],
+              "description": "Local Delta Lake or Apache Iceberg table directory format."
+            },
+            "sqliteTable": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^[^\\u0000-\\u001F\\uD800-\\uDFFF]+$",
+              "description": "Exact SQLite table or view name to open read-only."
             }
           }
         }

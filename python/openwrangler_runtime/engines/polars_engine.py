@@ -23,6 +23,13 @@ from ..custom_code_scope import (
 from ..datasets import DatasetError, resolve_dataset
 from ..export_target import ExportWriterPath
 from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
+from ..local_sources import (
+    ARROW_IPC_EXTENSIONS,
+    LocalSourceError,
+    redact_remote_text,
+    remote_source_options,
+    resolve_lakehouse,
+)
 from ..lookup import check_lookup_columns, lookup_duplicate_message
 from ..operations import formula_scalar_value, formula_terms
 from ..pivot_longer import (
@@ -1075,7 +1082,7 @@ class PolarsEngine(DataFrameEngine):
     capabilities = EngineCapabilities(
         source_kinds=frozenset({"file", "notebookVariable", "notebookOutput"}),
         supports_editing=True,
-        lazy_file_extensions=frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson"}),
+        lazy_file_extensions=frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson", ".arrow", ".feather"}),
         export_formats=frozenset({"csv", "parquet", "jsonl", "xlsx", "feather"}),
         supports_shutdown_interrupt=False,
         supports_request_cancellation=True,
@@ -1189,7 +1196,28 @@ class PolarsEngine(DataFrameEngine):
         options = options or {}
         if "glob" in options:
             return self._read_dataset(path, options)
+        if "remoteFormat" in options or "remoteTimeoutMs" in options:
+            return self._read_remote(path, options)
+        if "lakehouse" in options:
+            return self._read_lakehouse(path, options)
+        if "sqliteTable" in options:
+            raise EngineError(
+                "Polars cannot read SQLite databases natively. Choose the DuckDB or Pandas backend, "
+                "or open the table with native R."
+            )
         extension = Path(path).suffix.lower()
+        if extension in ARROW_IPC_EXTENSIONS:
+            try:
+                frame = pl.scan_ipc(path, glob=False)
+                frame.collect_schema()
+                return frame
+            except Exception as error:
+                raise EngineError(f"Polars could not open the Arrow IPC file {path}: {error}") from error
+        if extension in {".sqlite", ".db"}:
+            raise EngineError(
+                "SQLite databases require an exact table selection. Use Open Wrangler: Open SQLite Table, "
+                "or choose a DuckDB, Pandas, or R backend with a selected SQLite table."
+            )
         if extension in {".csv", ".tsv"}:
             requested_encoding = str(options.get("encoding", "utf8")).lower()
             if requested_encoding not in {"utf-8", "utf8", "utf8-lossy"}:
@@ -1275,6 +1303,81 @@ class PolarsEngine(DataFrameEngine):
                     return pl.read_excel(source, sheet_id=sheet_selector[1] + 1, engine="calamine")
                 return pl.read_excel(source, sheet_name=sheet_selector[1], engine="calamine")
         raise EngineError(f"Unsupported file extension for Polars backend: {extension}")
+
+    def _read_remote(self, path: str, options: Mapping[str, Any]) -> Any:
+        import polars as pl
+
+        try:
+            remote = remote_source_options({"kind": "file", "path": path, "importOptions": options})
+        except LocalSourceError as error:
+            raise EngineError(str(error)) from error
+        if remote is None:
+            raise EngineError("Remote sources require remoteFormat import options.")
+        report_progress(
+            "scan",
+            f"Connecting to remote {remote.format.upper()} source {remote.display_url} with Polars",
+        )
+        timeout = max(1, (remote.timeout_ms + 999) // 1000)
+        storage_options = {
+            "timeout": f"{timeout}s",
+            "connect_timeout": f"{timeout}s",
+            "max_retries": 0,
+        }
+        try:
+            if remote.format == "parquet":
+                frame = pl.scan_parquet(
+                    remote.url,
+                    glob=False,
+                    storage_options=storage_options,
+                    credential_provider="auto",
+                    low_memory=True,
+                )
+            else:
+                frame = pl.scan_csv(
+                    remote.url,
+                    glob=False,
+                    separator="	" if remote.format == "tsv" else ",",
+                    encoding="utf8",
+                    quote_char='"',
+                    has_header=True,
+                    eol_char="\n",
+                    low_memory=True,
+                    storage_options=storage_options,
+                    credential_provider="auto",
+                )
+            frame.collect_schema()
+        except Exception as error:
+            raise EngineError(
+                redact_remote_text(
+                    f"Polars could not open the remote {remote.format.upper()} source: {error}", remote.url
+                )
+            ) from None
+        report_progress(
+            "scan",
+            f"Opened remote {remote.format.upper()} source {remote.display_url} with Polars",
+        )
+        return frame
+
+    def _read_lakehouse(self, path: str, options: Mapping[str, Any]) -> Any:
+        import polars as pl
+
+        try:
+            resolution = resolve_lakehouse(path, options)
+        except LocalSourceError as error:
+            raise EngineError(str(error)) from error
+        report_progress("scan", f"Opening local {resolution.format} table {resolution.base_path.name} with Polars")
+        try:
+            if resolution.format == "delta":
+                frame = pl.scan_delta(str(resolution.base_path))
+            else:
+                frame = pl.scan_iceberg(str(resolution.base_path))
+            frame.collect_schema()
+        except Exception as error:
+            raise EngineError(
+                f"Polars could not open the local {resolution.format} table {resolution.base_path.name}: {error}"
+            ) from error
+        report_progress("scan", f"Opened local {resolution.format} table {resolution.base_path.name} with Polars")
+        return frame
 
     def _read_dataset(self, path: str, options: Mapping[str, Any]) -> Any:
         import polars as pl
@@ -3169,6 +3272,7 @@ class PolarsEngine(DataFrameEngine):
             "parquet": "Parquet",
             "jsonl": "JSON Lines",
             "excel": "Excel",
+            "arrow": "Arrow IPC",
         }
 
         top_level: list[str] = []
@@ -3261,6 +3365,14 @@ class PolarsEngine(DataFrameEngine):
     if path.suffix.lower() not in {".jsonl", ".ndjson"}:
         raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
     return pl.read_ndjson(str(path))'''
+            )
+        elif dataset_options is None and format_name == "arrow":
+            top_level.append(
+                '''def read_input(path):
+    """Read the Arrow IPC input with Polars."""
+    if path.suffix.lower() not in {".arrow", ".feather"}:
+        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
+    return pl.read_ipc(str(path))'''
             )
         elif dataset_options is None:
             suffix = Path(str(source.get("path") or "")).suffix.lower()

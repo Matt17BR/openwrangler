@@ -464,6 +464,117 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
     base::structure(columns, names = base::names(cells), class = "data.frame", row.names = base::.set_row_names(base::nrow(cells)))
   }
 
+  strip_ecosystem_column_metadata <- function(column) {
+    for (attribute in c("format.spss", "format.stata", "format.sas", "display_width", "width", "label", "format", "na_values", "na_range")) {
+      if (!base::is.null(base::attr(column, attribute, exact = TRUE))) base::attr(column, attribute) <- NULL
+    }
+    if (!base::is.list(column) && !base::is.null(base::names(column))) base::names(column) <- NULL
+    column
+  }
+
+  normalize_ecosystem_frame <- function(value, label, maximum_columns) {
+    if (!base::is.data.frame(value)) {
+      base::stop(base::sprintf("%s did not contain a data frame.", label), call. = FALSE)
+    }
+    frame <- base::as.data.frame(value, stringsAsFactors = FALSE, optional = TRUE)
+    if (base::ncol(frame) > maximum_columns) {
+      base::stop(base::sprintf("%s has %s columns, more than the %s that Open Wrangler reads in R.",
+        label, base::ncol(frame), base::format(maximum_columns, big.mark = ",")), call. = FALSE)
+    }
+    columns <- base::vector("list", base::ncol(frame))
+    base::names(columns) <- base::names(frame)
+    for (index in base::seq_along(frame)) {
+      column <- frame[[index]]
+      if (base::inherits(column, "haven_labelled") || base::inherits(column, "haven_labelled_spss")) {
+        if (!base::requireNamespace("haven", quietly = TRUE)) {
+          base::stop("Labelled input columns require the haven package. Run install.packages('haven') in the selected R runtime, then reopen the file.", call. = FALSE)
+        }
+        labels <- base::attr(column, "labels", exact = TRUE)
+        if (!base::is.null(labels) && base::length(labels) > 0L && !base::anyDuplicated(labels)) {
+          column <- haven::as_factor(column, levels = "labels")
+        } else {
+          column <- haven::zap_labels(column)
+        }
+      }
+      columns[[index]] <- strip_ecosystem_column_metadata(column)
+    }
+    base::structure(
+      columns,
+      class = "data.frame",
+      row.names = base::.set_row_names(base::nrow(frame))
+    )
+  }
+
+  load_rds_source <- function(path, maximum_columns) {
+    value <- tryCatch(base::readRDS(path), error = function(error) {
+      base::stop("R could not read the RDS file.", call. = FALSE)
+    })
+    normalize_ecosystem_frame(value, "RDS input", maximum_columns)
+  }
+
+  load_rdata_source <- function(path, maximum_columns) {
+    environment <- base::new.env(parent = base::baseenv())
+    loaded <- tryCatch(base::load(path, envir = environment), error = function(error) {
+      base::stop("R could not read the RData file.", call. = FALSE)
+    })
+    if (base::length(loaded) != 1L) {
+      base::stop("RData input must contain exactly one data frame. Save the data frame as an RDS file or use an RData file with one object.", call. = FALSE)
+    }
+    normalize_ecosystem_frame(base::get(loaded[[1L]], envir = environment, inherits = FALSE), "RData input", maximum_columns)
+  }
+
+  load_haven_source <- function(path, haven_format, maximum_columns,
+      require_package = openwrangler_r_frame_contract$require_package) {
+    require_package("haven", message = "SPSS, Stata and SAS input requires haven. Run install.packages('haven') in the selected R runtime, then reopen the file.")
+    value <- tryCatch(base::switch(haven_format,
+      sav = haven::read_sav(path),
+      dta = haven::read_dta(path),
+      sas7bdat = haven::read_sas(path)
+    ), error = function(error) {
+      base::stop(base::sprintf("R could not read the %s file.",
+        base::switch(haven_format, sav = "SPSS", dta = "Stata", sas7bdat = "SAS")), call. = FALSE)
+    })
+    normalize_ecosystem_frame(value, "Haven input", maximum_columns)
+  }
+
+  load_sqlite_source <- function(path, sqlite_table, maximum_columns,
+      require_package = openwrangler_r_frame_contract$require_package) {
+    require_package("RSQLite", message = "SQLite input requires RSQLite. Run install.packages('RSQLite') in the selected R runtime, then reopen the file.")
+    if (!base::file.exists(path) || base::dir.exists(path)) {
+      base::stop("The SQLite database file is not available.", call. = FALSE)
+    }
+    if (!base::is.character(sqlite_table) || base::length(sqlite_table) != 1L || base::is.na(sqlite_table) ||
+        !base::nzchar(sqlite_table) || base::nchar(sqlite_table, type = "chars") > 1024L ||
+        base::grepl("[\\x00-\\x1f]", sqlite_table, perl = TRUE)) {
+      base::stop("SQLite table names must be bounded non-empty strings without control characters.", call. = FALSE)
+    }
+    if (base::startsWith(base::tolower(sqlite_table), "sqlite_")) {
+      base::stop("SQLite internal tables cannot be opened.", call. = FALSE)
+    }
+    read_only_flags <- base::tryCatch(
+      base::get("SQLITE_RO", envir = base::asNamespace("RSQLite"), inherits = FALSE),
+      error = function(error) 1L
+    )
+    connection <- tryCatch(DBI::dbConnect(RSQLite::SQLite(), dbname = path, flags = base::as.integer(read_only_flags)),
+      error = function(error) {
+        base::stop("R could not open the SQLite database read-only.", call. = FALSE)
+      })
+    base::on.exit(base::suppressWarnings(DBI::dbDisconnect(connection)), add = TRUE)
+    tryCatch({
+      DBI::dbExecute(connection, "PRAGMA query_only = ON")
+      literal <- DBI::dbQuoteString(connection, sqlite_table)
+      found <- DBI::dbGetQuery(connection,
+        base::paste0("SELECT type FROM sqlite_master WHERE type IN ('table', 'view') AND name = ", literal))
+      if (base::nrow(found) != 1L) {
+        base::stop(base::sprintf("SQLite table or view %s is not available in the selected database.",
+          base::encodeString(sqlite_table, quote = "\"")), call. = FALSE)
+      }
+      value <- DBI::dbGetQuery(connection,
+        base::paste0("SELECT * FROM ", DBI::dbQuoteIdentifier(connection, sqlite_table)))
+    }, openwrangler_sqlite_error = function(error) base::stop(error))
+    normalize_ecosystem_frame(value, "SQLite table input", maximum_columns)
+  }
+
   is_absolute_local_path <- function(path) {
     if (.Platform$OS.type == "windows") {
       grepl("^[A-Za-z]:[/\\\\]", path, perl = TRUE) ||
@@ -477,7 +588,7 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
       source,
       c("path", "format"),
       "file source",
-      c("header", "delimiter", "encoding", "quoteChar", "sheetName", "sheetIndex", "datasetFormat", "glob", "hivePartitioning")
+      c("header", "delimiter", "encoding", "quoteChar", "sheetName", "sheetIndex", "datasetFormat", "glob", "hivePartitioning", "havenFormat", "sqliteTable")
     )
     source$path <- bounded_text(source$path, "file source.path", 65536L)
     if (!is_absolute_local_path(source$path) || grepl("[\r\n]", source$path)) abort("invalid_source", "R files require an absolute local path")
@@ -522,6 +633,25 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
         source <- exact_record(source, c("path", "format", "sheetIndex"), "Excel file source")
         source$sheetIndex <- whole_number(source$sheetIndex, "file source.sheetIndex", 9007199254740991)
       }
+    } else if (source$format %in% c("rds", "rdata")) {
+      source <- exact_record(source, c("path", "format"), "R ecosystem file source")
+      extension <- tolower(sub("^.*\\.", "", basename(source$path)))
+      expected <- if (identical(source$format, "rds")) "rds" else c("rda", "rdata")
+      if (!extension %in% expected) abort("invalid_source", if (identical(source$format, "rds")) "RDS files must end in .rds" else "RData files must end in .rda or .RData")
+    } else if (identical(source$format, "haven")) {
+      source <- exact_record(source, c("path", "format", "havenFormat"), "Haven file source")
+      source$havenFormat <- bounded_text(source$havenFormat, "Haven file source.havenFormat", 16L)
+      if (!source$havenFormat %in% c("sav", "dta", "sas7bdat")) abort("invalid_source", "Haven format must be sav, dta or sas7bdat")
+      extension <- tolower(sub("^.*\\.", "", basename(source$path)))
+      if (!identical(extension, source$havenFormat)) abort("invalid_source", "Haven file extension does not match the selected format")
+    } else if (identical(source$format, "sqlite")) {
+      source <- exact_record(source, c("path", "format", "sqliteTable"), "SQLite file source")
+      source$sqliteTable <- bounded_text(source$sqliteTable, "SQLite file source.sqliteTable", 1024L)
+      if (!nzchar(source$sqliteTable) || grepl("[\\x00-\\x1f]", source$sqliteTable, perl = TRUE)) {
+        abort("invalid_source", "SQLite table names must be non-empty and contain no control characters")
+      }
+      extension <- tolower(sub("^.*\\.", "", basename(source$path)))
+      if (!extension %in% c("sqlite", "db")) abort("invalid_source", "SQLite files must end in .sqlite or .db")
     } else {
       abort("invalid_source", "R file format is unsupported")
     }
@@ -682,7 +812,11 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
       parquet = load_parquet_source(source$path),
       jsonl = load_jsonl_source(source$path),
       excel = load_excel_source(source$path, if ("sheetName" %in% names(source)) source$sheetName else source$sheetIndex + 1),
-      dataset = load_dataset_source(source, maximum_columns)
+      dataset = load_dataset_source(source, maximum_columns),
+      rds = load_rds_source(source$path, maximum_columns),
+      rdata = load_rdata_source(source$path, maximum_columns),
+      haven = load_haven_source(source$path, source$havenFormat, maximum_columns),
+      sqlite = load_sqlite_source(source$path, source$sqliteTable, maximum_columns)
     )
   }
 

@@ -55,8 +55,17 @@ import {
   validatePivotWiderOutputName
 } from "./pivotWider";
 import { portableRegexContract, validatePortableRegexOutputName } from "./portableRegex";
-import { isDuckDBTableSource, isRLibrary, PROTOCOL_VERSION } from "./protocol";
+import {
+  isDuckDBTableSource,
+  isLakehouseSource,
+  isReadOnlySource,
+  isRemoteSource,
+  isRLibrary,
+  isSQLiteTableSource,
+  PROTOCOL_VERSION
+} from "./protocol";
 import { datasetGlobExtension, isValidDatasetGlob, isValidDatasetMemoryLimitMb } from "./datasets";
+import { isAllowedRemoteUrlForFormat, REMOTE_SOURCE_EXTENSIONS } from "./remoteSources";
 import { hasAtMostViewValueTextCodePoints } from "./viewValueLimits";
 import { isFindQuery, isFindReplacement } from "./find";
 import {
@@ -66,7 +75,7 @@ import {
   MAX_LOOKUP_KEYS,
   MAX_LOOKUP_OUTPUTS
 } from "./lookupColumns";
-import { isRecord } from "./runtimeGuards";
+import { hasControlCharacter, isRecord } from "./runtimeGuards";
 import { hasAtMostStrictUtf8Bytes, isExtractStructFieldName } from "./extractStructFields";
 export { hasAtMostStrictUtf8Bytes, isExtractStructFieldName };
 
@@ -147,6 +156,18 @@ export function isOpenWranglerRequest(value: unknown): value is OpenWranglerRequ
       return (
         isSessionSource(candidate.source) &&
         (!isDuckDBTableSource(candidate.source) || candidate.backend === "duckdb") &&
+        (!isSQLiteTableSource(candidate.source) ||
+          candidate.backend === "duckdb" ||
+          candidate.backend === "pandas" ||
+          candidate.backend === "r") &&
+        (!isRemoteSource(candidate.source) ||
+          candidate.backend === undefined ||
+          candidate.backend === "polars" ||
+          candidate.backend === "duckdb") &&
+        (!isLakehouseSource(candidate.source) ||
+          candidate.backend === undefined ||
+          candidate.backend === "polars" ||
+          candidate.backend === "duckdb") &&
         (candidate.source.duckdbConnection === undefined || candidate.backend === "duckdb") &&
         optional(candidate, "requestedSessionId", isNonEmptyString) &&
         optional(candidate, "cloneFrom", isSessionCloneSource) &&
@@ -163,6 +184,8 @@ export function isOpenWranglerRequest(value: unknown): value is OpenWranglerRequ
           candidate.source.kind !== "rInteractiveVariable" ||
           candidate.backend === "r") &&
         optional(candidate, "mode", (mode) => isOneOf(mode, ["viewing", "editing"])) &&
+        ((!isRemoteSource(candidate.source) && !isSQLiteTableSource(candidate.source)) ||
+          candidate.mode !== "editing") &&
         isBoundedPageSize(candidate.pageSize) &&
         isNonNegativeInteger(candidate.columnOffset) &&
         isBoundedColumnLimit(candidate.columnLimit)
@@ -614,11 +637,17 @@ function isSessionMetadata(value: unknown): value is SessionMetadata {
     isOneOf(candidate.mode, ["viewing", "editing"]) &&
     isSessionSource(candidate.source) &&
     (candidate.source.duckdbConnection === undefined || candidate.backend === "duckdb") &&
+    (!isDuckDBTableSource(candidate.source) || candidate.backend === "duckdb") &&
+    (!isSQLiteTableSource(candidate.source) ||
+      candidate.backend === "duckdb" ||
+      candidate.backend === "pandas" ||
+      candidate.backend === "r") &&
+    (!isRemoteSource(candidate.source) || candidate.backend === "polars" || candidate.backend === "duckdb") &&
+    (!isLakehouseSource(candidate.source) || candidate.backend === "polars" || candidate.backend === "duckdb") &&
     isSourceCapabilities(candidate.capabilities) &&
     hasCompatibleInsertionCapabilities(candidate.source, candidate.capabilities) &&
-    (!isDuckDBTableSource(candidate.source) ||
-      (candidate.backend === "duckdb" &&
-        candidate.mode === "viewing" &&
+    (!isReadOnlySource(candidate.source) ||
+      (candidate.mode === "viewing" &&
         isRecord(candidate.capabilities) &&
         candidate.capabilities.editable === false &&
         candidate.capabilities.exportCsv === false &&
@@ -721,7 +750,25 @@ function hasCompatibleImportOptions(source: Record<string, unknown>): boolean {
   const keys = Object.keys(options);
   if (keys.length === 0) return true;
   if (source.kind !== "file") return false;
-  if ("duckdbSchema" in options) return isNonEmptyString(source.path);
+  if ("remoteFormat" in options || "remoteTimeoutMs" in options) {
+    return (
+      isNonEmptyString(source.path) &&
+      !Object.prototype.hasOwnProperty.call(source, "uri") &&
+      typeof options.remoteFormat === "string" &&
+      isAllowedRemoteUrlForFormat(source.path, options.remoteFormat)
+    );
+  }
+  if ("lakehouse" in options) return isNonEmptyString(source.path) && !source.path.includes("://");
+  if ("sqliteTable" in options) {
+    return (
+      isNonEmptyString(source.path) &&
+      !source.path.includes("://") &&
+      /\.(?:sqlite|db)$/iu.test(source.path) &&
+      isSQLiteTableName(options.sqliteTable)
+    );
+  }
+  if ("duckdbSchema" in options || "duckdbJoinSchema" in options || "duckdbJoinTable" in options)
+    return isNonEmptyString(source.path);
   if ("glob" in options) return isNonEmptyString(source.path);
   const extension = sourceExtension(source);
   const excelFields = new Set(["sheetName", "sheetIndex"]);
@@ -729,6 +776,17 @@ function hasCompatibleImportOptions(source: Record<string, unknown>): boolean {
   if (extension === "xlsx" || extension === "xls") return keys.every((key) => excelFields.has(key));
   if (extension === "csv" || extension === "tsv") return keys.every((key) => delimitedFields.has(key));
   return false;
+}
+
+function isSQLiteTableName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 2_048 &&
+    [...value].length <= 1_024 &&
+    !hasControlCharacter(value) &&
+    !/[\uD800-\uDFFF]/u.test(value.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/gu, ""))
+  );
 }
 
 function sourceExtension(source: Record<string, unknown>): string | undefined {
@@ -741,6 +799,17 @@ function sourceExtension(source: Record<string, unknown>): string | undefined {
   const fileName = pathname?.slice((pathname.lastIndexOf("/") ?? -1) + 1);
   const separator = fileName?.lastIndexOf(".") ?? -1;
   return separator > 0 && fileName ? fileName.slice(separator + 1).toLowerCase() : undefined;
+}
+
+function isBoundedDatabaseName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 2048 &&
+    [...value].length <= 1024 &&
+    !value.includes("\0") &&
+    !/[\uD800-\uDFFF]/u.test(value)
+  );
 }
 
 function isImportOptions(value: unknown): boolean {
@@ -757,25 +826,56 @@ function isImportOptions(value: unknown): boolean {
       "sheetIndex",
       "duckdbSchema",
       "duckdbTable",
+      "duckdbJoinSchema",
+      "duckdbJoinTable",
       "glob",
       "hivePartitioning",
       "streaming",
-      "memoryLimitMb"
+      "memoryLimitMb",
+      "remoteFormat",
+      "remoteTimeoutMs",
+      "lakehouse",
+      "sqliteTable"
     ]
   );
   if (candidate === undefined) return false;
-  if ("duckdbSchema" in candidate || "duckdbTable" in candidate) {
+  const hasRemoteFormat = Object.prototype.hasOwnProperty.call(candidate, "remoteFormat");
+  const hasRemoteTimeout = Object.prototype.hasOwnProperty.call(candidate, "remoteTimeoutMs");
+  if (hasRemoteFormat || hasRemoteTimeout) {
     return (
-      Object.keys(candidate).length === 2 &&
-      [candidate.duckdbSchema, candidate.duckdbTable].every(
-        (name) =>
-          typeof name === "string" &&
-          name.length > 0 &&
-          name.length <= 2048 &&
-          [...name].length <= 1024 &&
-          !name.includes("\0") &&
-          !/[\uD800-\uDFFF]/u.test(name)
-      )
+      hasRemoteFormat &&
+      Object.keys(candidate).every((key) => key === "remoteFormat" || key === "remoteTimeoutMs") &&
+      typeof candidate.remoteFormat === "string" &&
+      Object.prototype.hasOwnProperty.call(REMOTE_SOURCE_EXTENSIONS, candidate.remoteFormat) &&
+      optional(
+        candidate,
+        "remoteTimeoutMs",
+        (timeout) => Number.isSafeInteger(timeout) && (timeout as number) >= 1_000 && (timeout as number) <= 300_000
+      ) !== false
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(candidate, "lakehouse")) {
+    return (
+      Object.keys(candidate).length === 1 && (candidate.lakehouse === "delta" || candidate.lakehouse === "iceberg")
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(candidate, "sqliteTable")) {
+    return Object.keys(candidate).length === 1 && isSQLiteTableName(candidate.sqliteTable);
+  }
+  if (
+    "duckdbSchema" in candidate ||
+    "duckdbTable" in candidate ||
+    "duckdbJoinSchema" in candidate ||
+    "duckdbJoinTable" in candidate
+  ) {
+    const names = ["duckdbSchema", "duckdbTable"] as const;
+    const hasJoinSchema = Object.prototype.hasOwnProperty.call(candidate, "duckdbJoinSchema");
+    const hasJoinTable = Object.prototype.hasOwnProperty.call(candidate, "duckdbJoinTable");
+    if (hasJoinSchema !== hasJoinTable) return false;
+    const allNames = hasJoinSchema ? [...names, "duckdbJoinSchema", "duckdbJoinTable"] : [...names];
+    return (
+      Object.keys(candidate).length === allNames.length &&
+      allNames.every((key) => isBoundedDatabaseName(candidate[key]))
     );
   }
   const hasSheetName = Object.prototype.hasOwnProperty.call(candidate, "sheetName");

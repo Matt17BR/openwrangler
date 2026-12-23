@@ -134,6 +134,38 @@ function testExtensionContext(): vscode.ExtensionContext {
   } as vscode.ExtensionContext;
 }
 
+describe("PythonBridge remote source gating", () => {
+  const remote = (): SessionSource => ({
+    kind: "file",
+    label: "Remote Parquet source",
+    path: "https://private.example.test/vault/orders.parquet?signature=top-secret",
+    importOptions: { remoteFormat: "parquet" }
+  });
+
+  it("requires Workspace Trust and explicit opt-in before dispatching remote URLs", async () => {
+    const harness = createHarness();
+    setWorkspaceTrust(false);
+    try {
+      await expect(harness.bridge.request(openSessionRequest(remote()))).resolves.toMatchObject({
+        kind: "error",
+        code: "workspace_untrusted"
+      });
+      expect(harness.ensureProcess).not.toHaveBeenCalled();
+      expect(harness.writes()).toEqual([]);
+
+      setWorkspaceTrust(true);
+      await expect(harness.bridge.request(openSessionRequest(remote()))).resolves.toMatchObject({
+        kind: "error",
+        code: "remote_sources_disabled"
+      });
+      expect(harness.ensureProcess).not.toHaveBeenCalled();
+      expect(harness.writes()).toEqual([]);
+    } finally {
+      setWorkspaceTrust(true);
+    }
+  });
+});
+
 describe("PythonBridge cancellation", () => {
   it("does not start the runtime when cancellation arrives during request preparation", async () => {
     const prepared = deferred<OpenWranglerRequest | ErrorResponse>();

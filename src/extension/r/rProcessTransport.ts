@@ -125,6 +125,9 @@ export type RProcessFileSource = { readonly path: string } & (
     }
   | { readonly format: "excel"; readonly sheetName: string; readonly sheetIndex?: never }
   | { readonly format: "excel"; readonly sheetIndex: number; readonly sheetName?: never }
+  | { readonly format: "rds" | "rdata" }
+  | { readonly format: "haven"; readonly havenFormat: "sav" | "dta" | "sas7bdat" }
+  | { readonly format: "sqlite"; readonly sqliteTable: string }
 );
 
 export type RProcessSessionTransportOptions = {
@@ -261,6 +264,32 @@ export class RProcessSessionTransport implements RKernelBridgeTransport {
               typeof source.sheetIndex === "number" &&
               Number.isSafeInteger(source.sheetIndex) &&
               source.sheetIndex >= 0);
+          break;
+        case "rds":
+          validFormat = keys === "format,path" && typeof source.path === "string" && /\.rds$/iu.test(source.path);
+          break;
+        case "rdata":
+          validFormat =
+            keys === "format,path" && typeof source.path === "string" && /\.(?:rda|rdata)$/iu.test(source.path);
+          break;
+        case "haven":
+          validFormat =
+            keys === "format,havenFormat,path" &&
+            (source.havenFormat === "sav" || source.havenFormat === "dta" || source.havenFormat === "sas7bdat") &&
+            typeof source.path === "string" &&
+            source.path.toLowerCase().endsWith(`.${source.havenFormat}`);
+          break;
+        case "sqlite":
+          validFormat =
+            keys === "format,path,sqliteTable" &&
+            typeof source.path === "string" &&
+            /\.(?:sqlite|db)$/iu.test(source.path) &&
+            typeof source.sqliteTable === "string" &&
+            source.sqliteTable.length > 0 &&
+            source.sqliteTable.length <= 2_048 &&
+            [...source.sqliteTable].length <= 1_024 &&
+            !hasControlCharacter(source.sqliteTable) &&
+            !hasUnpairedSurrogate(source.sqliteTable);
           break;
       }
       if (

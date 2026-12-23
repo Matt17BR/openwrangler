@@ -824,6 +824,14 @@ export interface SessionSource {
      */
     duckdbTable?: string;
     /**
+     * Exact schema name for a second read-only DuckDB table joined on matching column names. Requires duckdbJoinTable.
+     */
+    duckdbJoinSchema?: string;
+    /**
+     * Exact table or view name in duckdbJoinSchema to natural-join with duckdbSchema.duckdbTable.
+     */
+    duckdbJoinTable?: string;
+    /**
      * Relative portable glob pattern selecting dataset files under path, such as recursive Parquet files or Hive-partitioned Parquet paths.
      */
     glob?: string;
@@ -839,6 +847,22 @@ export interface SessionSource {
      * Explicit memory cap for dataset execution. DuckDB spills to a temporary directory when needed.
      */
     memoryLimitMb?: number;
+    /**
+     * Exact format of an explicitly enabled read-only remote https, s3, or gs Parquet or delimited source.
+     */
+    remoteFormat?: "parquet" | "csv" | "tsv";
+    /**
+     * Bounded network timeout in milliseconds for an explicit remote source. Defaults to 30 seconds.
+     */
+    remoteTimeoutMs?: number;
+    /**
+     * Local Delta Lake or Apache Iceberg table directory format.
+     */
+    lakehouse?: "delta" | "iceberg";
+    /**
+     * Exact SQLite table or view name to open read-only.
+     */
+    sqliteTable?: string;
   };
 }
 export interface SessionCloneSource {

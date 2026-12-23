@@ -19,6 +19,7 @@ from .engines.base import (
 from .export_target import ExportTarget, ExportTargetError
 from .find_cells import FindMatches
 from .lineage import derive_lineage, schema_with_lineage, source_lineage
+from .local_sources import is_lakehouse_source, is_remote_source, is_sqlite_table_source, redact_remote_text
 from .lookup import MAX_LOOKUP_DESCRIBED_COLUMNS, validate_lookup_file
 from .operation_catalog_generated import OPERATION_DEFINITIONS
 from .operations import OperationError, validate_step
@@ -427,6 +428,14 @@ class SessionManager:
                 self._attach_opening_engine(session_id, engine)
                 if is_duckdb_table_source(source) and engine.name != "duckdb":
                     raise EngineError("DuckDB database tables require the DuckDB backend.")
+                if is_remote_source(source) and mode == "editing":
+                    raise EngineError("Remote sources are read-only and require viewing mode.")
+                if is_remote_source(source) and engine.name not in {"polars", "duckdb"}:
+                    raise EngineError("Remote sources require the Polars or DuckDB backend.")
+                if is_lakehouse_source(source) and engine.name not in {"polars", "duckdb"}:
+                    raise EngineError("Local Delta Lake and Iceberg sources require the Polars or DuckDB backend.")
+                if is_sqlite_table_source(source) and engine.name not in {"pandas", "duckdb"}:
+                    raise EngineError("SQLite tables require the Pandas or DuckDB backend.")
                 engine.validate_runtime()
                 with self._registered_request_scope(engine, request_id):
                     if source_kind not in engine.capabilities.source_kinds:
@@ -457,6 +466,10 @@ class SessionManager:
                     self._assert_revision(source_session, clone_revision)
                     if is_duckdb_table_source(source_session.source.metadata):
                         raise EngineError("DuckDB database table sessions cannot be cloned for editing.")
+                    if is_remote_source(source_session.source.metadata):
+                        raise EngineError("Remote sources are read-only and cannot be cloned for editing.")
+                    if is_sqlite_table_source(source_session.source.metadata):
+                        raise EngineError("SQLite table sessions are read-only and cannot be cloned for editing.")
                     if not source_session.source.matches_public_source(source):
                         raise EngineError("The clone source no longer matches the confirmed runtime source.")
                     if backend not in {None, source_session.backend}:
@@ -530,6 +543,8 @@ class SessionManager:
                     if (
                         not engine.capabilities.supports_editing
                         or (engine.name == "duckdb" and is_duckdb_table_source(source))
+                        or is_remote_source(source)
+                        or is_sqlite_table_source(source)
                     )
                     else mode or ("editing" if source.get("kind") == "file" else "viewing")
                 ),
@@ -558,6 +573,9 @@ class SessionManager:
         except Exception as error:
             if engine is not None:
                 self._dispose_open_failure(session, engine)
+            if is_remote_source(source):
+                message = redact_remote_text(f"Could not read the remote source: {error}", source.get("path"))
+                raise EngineError(message) from None
             label = source.get("label") or source.get("path") or source.get("variableName") or "source"
             raise EngineError(f"Could not read {label}: {error}") from error
         except BaseException:
@@ -2011,6 +2029,10 @@ class SessionManager:
                 raise EngineError(
                     "DuckDB database table sessions are viewing-only; cleaning and exports are unavailable."
                 )
+            if is_remote_source(session.source.metadata):
+                raise EngineError("Remote sources are read-only; cleaning and exports are unavailable.")
+            if is_sqlite_table_source(session.source.metadata):
+                raise EngineError("SQLite table sessions are read-only; cleaning and exports are unavailable.")
             raise EngineError("This session is in viewing mode. Change it to editing before adding steps.")
         if not session.engine.capabilities.supports_editing:
             raise EngineError(f"The {session.backend} backend does not support editing.")
@@ -2034,7 +2056,11 @@ class SessionManager:
     def _capabilities(self, session: Session) -> dict[str, bool | list[str]]:
         source_kind = session.source.kind
         engine_capabilities = session.engine.capabilities
-        source_supports_editing = not (session.backend == "duckdb" and is_duckdb_table_source(session.source.metadata))
+        source_supports_editing = not (
+            (session.backend == "duckdb" and is_duckdb_table_source(session.source.metadata))
+            or is_remote_source(session.source.metadata)
+            or is_sqlite_table_source(session.source.metadata)
+        )
         editable = session.mode == "editing" and engine_capabilities.supports_editing and source_supports_editing
         return {
             "editable": editable,

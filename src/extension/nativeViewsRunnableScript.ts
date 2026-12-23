@@ -1,11 +1,21 @@
 import * as vscode from "vscode";
-import { isDuckDBTableSource, type SessionMetadata } from "../shared/protocol";
+import { isDuckDBTableSource, isReadOnlySource, type SessionMetadata } from "../shared/protocol";
 import { runtimeIdentityForSessionMetadata } from "../shared/runtimeIdentity";
 import type { ActiveSessionSnapshot, SessionCoordinator } from "./sessionCoordinator";
 import { captureExportSourceProtection, exportFileSafely, type ExportSourceProtection } from "./files/safeFileExport";
 import { sessionSourceFileUris } from "./sessionOrigin";
 
-const RUNNABLE_INPUT_SUFFIXES = new Set([".csv", ".tsv", ".parquet", ".jsonl", ".ndjson", ".xlsx", ".xls"]);
+const RUNNABLE_INPUT_SUFFIXES = new Set([
+  ".csv",
+  ".tsv",
+  ".parquet",
+  ".jsonl",
+  ".ndjson",
+  ".xlsx",
+  ".xls",
+  ".arrow",
+  ".feather"
+]);
 
 export interface NativeRunnableScriptExportDependencies {
   readonly defaultExportUri: (snapshot: ActiveSessionSnapshot, suffix: string) => vscode.Uri;
@@ -18,12 +28,18 @@ export function runnableScriptUnavailableReason(metadata: SessionMetadata): stri
     return "Runnable scripts require a file source. Open a local CSV, TSV, Parquet, JSON Lines, or Excel file before exporting a runnable script.";
   }
   if (isDuckDBTableSource(source)) {
-    return "Runnable scripts do not support DuckDB database tables. Open a CSV, TSV, Parquet, JSON Lines, or Excel file.";
+    return "Runnable scripts do not support DuckDB database tables. Open a CSV, TSV, Parquet, JSON Lines, Excel, or Arrow IPC file.";
+  }
+  if (isReadOnlySource(source)) {
+    return "Runnable scripts are unavailable for read-only sources.";
+  }
+  if (source.importOptions?.lakehouse !== undefined) {
+    return "Runnable scripts do not support local Delta Lake or Apache Iceberg tables.";
   }
   if (!source.path) return "Runnable scripts require a file source with a path.";
   const suffix = fileSuffix(source.path);
   if (!RUNNABLE_INPUT_SUFFIXES.has(suffix)) {
-    return `Runnable scripts do not support ${suffix || "pathless"} file inputs. Supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel files.`;
+    return `Runnable scripts do not support ${suffix || "pathless"} file inputs. Supported inputs are CSV, TSV, Parquet, JSON Lines, Excel, and Arrow IPC files.`;
   }
   if (metadata.mode !== "editing") {
     return "Change this session to Editing mode before exporting a runnable script.";

@@ -41,6 +41,7 @@ import { OpenWranglerPanel } from "./webviewPanel";
 const NOTEBOOK_EDITOR_TITLE_ACTION_CONTEXT = "openWrangler.forceNotebookEditorTitleAction";
 const NATIVE_TREE_VIEW_IDS: readonly NativeTreeViewId[] = [
   "openWrangler.dataSources",
+  "openWrangler.databaseExplorer",
   "openWrangler.operations",
   "openWrangler.summary",
   "openWrangler.filters",
@@ -185,7 +186,7 @@ function initializeOwners(context: vscode.ExtensionContext): ExtensionOwners {
 
   const notebookVariables = registerPythonInteractiveCommands(context, coordinator);
   const rVariables = registerRInteractiveCommands(context, coordinator);
-  const nativeViews = registerNativeViews(context, coordinator, notebookVariables, rVariables);
+  const nativeViews = registerNativeViews(context, coordinator, notebookVariables, rVariables, coordinatedBridge);
 
   const customEditorProvider = new OpenWranglerCustomEditorProvider(context, coordinatedBridge, createRBridge);
   for (const id of CUSTOM_EDITOR_IDS) {

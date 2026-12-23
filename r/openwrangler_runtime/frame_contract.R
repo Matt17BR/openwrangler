@@ -56,7 +56,7 @@ openwrangler_r_frame_contract <- local({
 
   require_package <- function(package_name, minimum_version = NULL, message, load_namespace = TRUE) {
     if (!base::is.character(package_name) || base::length(package_name) != 1L || base::is.na(package_name) ||
-        !package_name %in% c("arrow", "nanoparquet", "clock", "readxl", "bit64", "dplyr", "data.table", "collapse", "writexl")) {
+        !package_name %in% c("arrow", "nanoparquet", "clock", "readxl", "bit64", "dplyr", "data.table", "collapse", "writexl", "haven", "RSQLite")) {
       base::stop("Unknown native R dependency", call. = FALSE)
     }
     namespace_available <- if (base::isTRUE(load_namespace)) {

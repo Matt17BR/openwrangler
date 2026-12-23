@@ -8,10 +8,11 @@ import type {
   ErrorResponse,
   SessionSource
 } from "../shared/protocol";
-import { isSessionBoundRequest, PROTOCOL_VERSION } from "../shared/protocol";
+import { isRemoteSource, isSessionBoundRequest, PROTOCOL_VERSION } from "../shared/protocol";
 import type {
   BridgeRequestOptions,
   CancellationTokenLike,
+  DatabaseExplorerDiscovery,
   DuckDBTableDiscovery,
   FileAutoFallback,
   OpenWranglerBridge
@@ -52,6 +53,7 @@ import { buildPythonProcessEnvironment } from "./pythonProcessEnvironment";
 import { stopChildProcessGracefully } from "./processShutdown";
 import { discoverExcelSheetNames } from "./files/excelSheetNames";
 import { discoverDuckDBTableNames } from "./files/duckdbTableNames";
+import { discoverDatabaseObjects as discoverDatabaseExplorerObjects } from "./files/databaseExplorerDiscovery";
 import { exportPythonDataSafely, type SafePythonDataExportOptions } from "./files/safePythonDataExport";
 import {
   DetachedDependencyProbeError,
@@ -399,8 +401,138 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
     }
   }
 
+  async discoverDatabaseObjects(
+    source: SessionSource,
+    options: BridgeRequestOptions & { readonly includeRowCounts?: boolean } = {}
+  ): Promise<DatabaseExplorerDiscovery | ErrorResponse | undefined> {
+    if (this.disposed || !vscode.workspace.isTrusted || options.cancellation?.isCancellationRequested) return undefined;
+    if (source.kind !== "file" || !source.path || isRemoteSource(source)) return undefined;
+    const extension = path.extname(source.path).toLowerCase();
+    const backend =
+      extension === ".duckdb" || extension === ".ddb"
+        ? "duckdb"
+        : extension === ".sqlite" || extension === ".db"
+          ? "sqlite"
+          : undefined;
+    if (!backend) return undefined;
+    const capturedSource = Object.freeze({ ...source });
+    const selection = this.environmentSelection(sourceResource(capturedSource));
+    const release = this.retainRuntime(this.runtimeSlot(selection.key));
+    const controller = new AbortController();
+    this.duckDBTableReads.add(controller);
+    let packageEnvironmentKey: string | undefined;
+    const cancellation = options.cancellation?.onCancellationRequested(() => {
+      controller.abort();
+      this.abortEnvironmentSelection(selection, new PythonEnvironmentResolutionCancelledError());
+    });
+    const isCurrent = (): boolean =>
+      !this.disposed &&
+      vscode.workspace.isTrusted &&
+      !controller.signal.aborted &&
+      !options.cancellation?.isCancellationRequested &&
+      this.isCurrentEnvironmentSelection(selection) &&
+      (packageEnvironmentKey === undefined || !this.dependencyMutations.has(packageEnvironmentKey));
+    try {
+      let environment: PythonEnvironment;
+      if (backend === "duckdb") {
+        const prepared = await this.prepareRequestForDispatch({
+          kind: "openSession",
+          source: capturedSource,
+          backend: "duckdb",
+          mode: "viewing",
+          pageSize: 1,
+          columnOffset: 0,
+          columnLimit: 1
+        });
+        if (!isCurrent()) return undefined;
+        if (prepared.request.kind === "error") return prepared.request;
+        const processSelection = prepared.processSelection;
+        if (!processSelection || processSelection.selection !== selection) return undefined;
+        environment = processSelection.environment;
+      } else {
+        environment = await selection.promise;
+        if (!isCurrent()) return undefined;
+        const mutation = this.dependencyMutations.get(pythonPackageEnvironmentKey(environment));
+        if (mutation) {
+          return {
+            kind: "error",
+            code: "runtime_selection_changed",
+            message: `Open Wrangler is updating dependencies in ${environment.executable}.`,
+            detail: "Wait for the confirmed install process to exit, then retry the request.",
+            recoverable: true
+          };
+        }
+        const dependencyGuardError = await this.dependencyGuardErrorForEnvironment(environment, selection);
+        if (dependencyGuardError) return dependencyGuardError;
+        if (!isCurrent()) return undefined;
+        if (this.dependencyMutations.has(pythonPackageEnvironmentKey(environment))) {
+          return {
+            kind: "error",
+            code: "runtime_selection_changed",
+            message: "The selected Python runtime changed while its metadata was being checked.",
+            detail: "Retry the request with the current Open Wrangler runtime selection.",
+            recoverable: true
+          };
+        }
+      }
+      packageEnvironmentKey = pythonPackageEnvironmentKey(environment);
+      const objects = await this.withPythonEnvironmentReadLease(environment, () =>
+        discoverDatabaseExplorerObjects({
+          pythonPath: environment.executable,
+          extensionPath: this.context.extensionPath,
+          backend,
+          sourcePath: capturedSource.path!,
+          includeRowCounts: options.includeRowCounts !== false,
+          signal: controller.signal
+        })
+      );
+      if (!isCurrent()) return undefined;
+      return { objects, isCurrent };
+    } catch (error) {
+      if (!controller.signal.aborted && !this.disposed) {
+        this.output.appendLine(
+          `Could not browse ${backend === "sqlite" ? "SQLite" : "DuckDB"} database ${source.label}: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        );
+      }
+      if (!isCurrent()) return undefined;
+      return {
+        kind: "error",
+        code: backend === "sqlite" ? "sqlite_discovery_failed" : "duckdb_discovery_failed",
+        recoverable: true,
+        message:
+          backend === "sqlite"
+            ? "Could not list tables in this SQLite database. Check that the file is a readable SQLite database."
+            : "Could not list tables in this DuckDB database. Close other viewers or writers using it and check that the file is a readable DuckDB database."
+      };
+    } finally {
+      cancellation?.dispose();
+      this.duckDBTableReads.delete(controller);
+      release();
+    }
+  }
+
   async request(request: OpenWranglerRequest, options: BridgeRequestOptions = {}): Promise<OpenWranglerResponse> {
     if (request.kind === "exportData") return this.exportData(request, options);
+    if (request.kind === "openSession" && isRemoteSource(request.source)) {
+      if (!vscode.workspace.isTrusted) {
+        return {
+          kind: "error",
+          code: "workspace_untrusted",
+          message: "Trust this workspace before opening a remote data source.",
+          recoverable: true
+        };
+      }
+      if (getSetting<unknown>("allowRemoteSources", false) !== true) {
+        return {
+          kind: "error",
+          code: "remote_sources_disabled",
+          message: "Remote URL sources are disabled. Enable Open Wrangler: Allow Remote Sources in Settings.",
+          recoverable: true
+        };
+      }
+    }
     return this.requestRuntime(request, options);
   }
 
@@ -711,6 +843,11 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
     if (source.kind !== "file") return undefined;
     if (this.disposed) throw new PythonEnvironmentResolutionDisposedError();
     if (options.cancellation?.isCancellationRequested) throw new PythonEnvironmentResolutionCancelledError();
+    if (automaticBackends(source).length === 0) {
+      return {
+        isCurrent: () => !this.disposed && vscode.workspace.isTrusted && !options.cancellation?.isCancellationRequested
+      };
+    }
     const resource = sourceResource(source);
     const release = this.retainRuntime(this.runtimeSlot(pythonSelectionScope(resource).key));
     const selection = this.environmentSelection(resource);
@@ -1566,6 +1703,17 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
     if (request.source.kind !== "file") return { request, processSelection };
 
     const backends = request.backend ? [request.backend] : automaticBackends(request.source);
+    if (backends.length === 0) {
+      return {
+        request: {
+          kind: "error",
+          code: "unsupported_import_options",
+          message: "No compatible Python backend supports this source.",
+          detail: "Use the native R backend for R ecosystem formats, or choose a supported data source.",
+          recoverable: true
+        }
+      };
+    }
     const failures: Array<{ backend: DataBackend; missing: string[]; dependencies: readonly PythonDependency[] }> = [];
     for (const backend of backends) {
       if (!this.isCurrentEnvironmentSelection(selection)) return { request: this.runtimeSelectionChangedError() };

@@ -69,7 +69,24 @@ const fileMocks = vi.hoisted(() => ({
     | undefined,
   activeTabInput: undefined as unknown,
   activeTextUri: undefined as unknown,
-  enabledFileTypes: ["csv", "tsv", "parquet", "jsonl", "xlsx", "xls"] as unknown,
+  enabledFileTypes: [
+    "csv",
+    "tsv",
+    "parquet",
+    "jsonl",
+    "xlsx",
+    "xls",
+    "arrow",
+    "feather",
+    "rds",
+    "rda",
+    "rdata",
+    "sav",
+    "dta",
+    "sas7bdat",
+    "sqlite",
+    "db"
+  ] as unknown,
   defaultBackend: "auto",
   defaultRLibrary: "base",
   workspaceValues: new Map<string, unknown>()
@@ -279,7 +296,24 @@ describe("file launch command", () => {
     fileMocks.customEditorProvider = undefined;
     fileMocks.activeTabInput = undefined;
     fileMocks.activeTextUri = undefined;
-    fileMocks.enabledFileTypes = ["csv", "tsv", "parquet", "jsonl", "xlsx", "xls"];
+    fileMocks.enabledFileTypes = [
+      "csv",
+      "tsv",
+      "parquet",
+      "jsonl",
+      "xlsx",
+      "xls",
+      "arrow",
+      "feather",
+      "rds",
+      "rda",
+      "rdata",
+      "sav",
+      "dta",
+      "sas7bdat",
+      "sqlite",
+      "db"
+    ];
     fileMocks.defaultBackend = "auto";
     fileMocks.defaultRLibrary = "base";
     fileMocks.workspaceValues.clear();
@@ -908,7 +942,25 @@ describe("file launch command", () => {
     expect(fileMocks.showOpenDialog).toHaveBeenCalledWith({
       canSelectMany: false,
       filters: {
-        "Data files": ["csv", "tsv", "parquet", "jsonl", "ndjson", "xlsx", "xls"]
+        "Data files": [
+          "csv",
+          "tsv",
+          "parquet",
+          "jsonl",
+          "ndjson",
+          "xlsx",
+          "xls",
+          "arrow",
+          "feather",
+          "rds",
+          "rda",
+          "rdata",
+          "sav",
+          "dta",
+          "sas7bdat",
+          "sqlite",
+          "db"
+        ]
       }
     });
     expect(fileMocks.stat).toHaveBeenCalledWith(selected);
@@ -926,7 +978,25 @@ describe("file launch command", () => {
     expect(fileMocks.showOpenDialog).toHaveBeenCalledWith({
       canSelectMany: false,
       filters: {
-        "Data files": ["csv", "tsv", "parquet", "jsonl", "ndjson", "xlsx", "xls"]
+        "Data files": [
+          "csv",
+          "tsv",
+          "parquet",
+          "jsonl",
+          "ndjson",
+          "xlsx",
+          "xls",
+          "arrow",
+          "feather",
+          "rds",
+          "rda",
+          "rdata",
+          "sav",
+          "dta",
+          "sas7bdat",
+          "sqlite",
+          "db"
+        ]
       }
     });
   });
@@ -1693,7 +1763,27 @@ describe("file launch command", () => {
     expect(fileMocks.showOpenDialog).toHaveBeenCalledWith({
       title: "Apply Recipe",
       canSelectMany: false,
-      filters: { "Data files": ["csv", "tsv", "parquet", "jsonl", "ndjson", "xlsx", "xls"] }
+      filters: {
+        "Data files": [
+          "csv",
+          "tsv",
+          "parquet",
+          "jsonl",
+          "ndjson",
+          "xlsx",
+          "xls",
+          "arrow",
+          "feather",
+          "rds",
+          "rda",
+          "rdata",
+          "sav",
+          "dta",
+          "sas7bdat",
+          "sqlite",
+          "db"
+        ]
+      }
     });
     expect(createRecipePlan).toHaveBeenCalledOnce();
     expect(createRecipePlan.mock.calls[0]).toEqual([

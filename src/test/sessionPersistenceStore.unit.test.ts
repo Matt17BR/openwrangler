@@ -12,6 +12,32 @@ import { type SessionPersistenceFailure, SessionPersistenceStore } from "../exte
 const source: SessionSource = { kind: "file", label: "sample.csv", path: "/workspace/sample.csv" };
 
 describe("SessionPersistenceStore", () => {
+  it("never writes remote URL sources or returns saved cleaning for them", async () => {
+    const remoteSource = {
+      kind: "file" as const,
+      label: "Remote Parquet source",
+      path: "https://private.example.test/vault/orders.parquet?signature=top-secret",
+      importOptions: { remoteFormat: "parquet" as const, remoteTimeoutMs: 30_000 }
+    };
+    const storedWithSameKey = serializePersistedSession(state("polars", 4));
+    let stored: Record<string, unknown> = {
+      [persistenceKey(remoteSource, "polars")]: storedWithSameKey
+    };
+    const memory = memento(
+      () => stored,
+      (value) => {
+        stored = value;
+      }
+    );
+    const persistence = new SessionPersistenceStore(memory.value);
+    await expect(persistence.save(remoteSource, "polars", () => state("polars", 9))).resolves.toEqual({
+      kind: "committed"
+    });
+    expect(memory.update).not.toHaveBeenCalled();
+    expect(persistence.load(remoteSource, "polars")).toBeUndefined();
+    expect(persistence.checkAbsent(remoteSource, "polars")).toMatchObject({ kind: "unavailable" });
+    expect(stored[persistenceKey(remoteSource, "polars")]).toEqual(storedWithSameKey);
+  });
   it("commits one R library's current state without changing another library's saved work", async () => {
     let stored: Record<string, unknown> = {};
     const memory = memento(

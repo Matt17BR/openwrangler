@@ -77,7 +77,9 @@ def test_built_in_capabilities_are_immutable_and_match_current_behavior() -> Non
     assert not pandas.supports_request_cancellation
     assert polars.source_kinds == pandas.source_kinds
     assert polars.supports_editing
-    assert polars.lazy_file_extensions == frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson"})
+    assert polars.lazy_file_extensions == frozenset(
+        {".csv", ".tsv", ".parquet", ".jsonl", ".ndjson", ".arrow", ".feather"}
+    )
     assert polars.export_formats == pandas.export_formats
     assert not polars.supports_shutdown_interrupt
     assert polars.supports_request_cancellation

@@ -10,6 +10,13 @@ from typing import Any
 
 from .datasets import DatasetError, is_dataset_source, resolve_dataset
 from .engines import DataFrameEngine, EngineError
+from .local_sources import (
+    LocalSourceError,
+    is_lakehouse_source,
+    is_remote_source,
+    remote_source_options,
+    resolve_lakehouse,
+)
 from .protocol import ProtocolError, validate_duckdb_connection_source
 from .trusted_pickle_to_parquet import _confirmed_source_path_fingerprint
 
@@ -66,6 +73,14 @@ class SessionSource:
             metadata["duckdbConnection"] = dict(metadata["duckdbConnection"])
         if is_dataset_source(metadata):
             return cls(session_id, metadata, None, cls._capture_dataset(metadata))
+        if is_lakehouse_source(metadata):
+            return cls(session_id, metadata, None, cls._capture_lakehouse(metadata))
+        if is_remote_source(metadata):
+            try:
+                remote_source_options(metadata)
+            except LocalSourceError as error:
+                raise EngineError(str(error)) from error
+            return cls(session_id, metadata, None, None)
         return cls(session_id, metadata, cls._capture_fingerprint(metadata, engine), None)
 
     def clone_for(self, session_id: str) -> SessionSource:
@@ -85,16 +100,29 @@ class SessionSource:
         return resolved
 
     def validate(self, engine: DataFrameEngine) -> None:
+        if is_remote_source(self.metadata):
+            try:
+                remote_source_options(self.metadata)
+            except LocalSourceError as error:
+                raise EngineError(str(error)) from error
+            return
         expected = self._dataset
         if expected is not None:
             options = self.metadata.get("importOptions")
             if not isinstance(options, Mapping):
                 raise self._changed_error()
             try:
-                current = resolve_dataset(expected.requested_base, options, emit_progress=False)
-            except (DatasetError, OSError, ValueError) as error:
+                if is_lakehouse_source(self.metadata):
+                    current_base = resolve_lakehouse(expected.requested_base, options)
+                    current_base_path = str(current_base.base_path)
+                    current_signature = current_base.signature
+                else:
+                    current = resolve_dataset(expected.requested_base, options, emit_progress=False)
+                    current_base_path = str(current.base_path)
+                    current_signature = current.signature
+            except (DatasetError, LocalSourceError, OSError, ValueError) as error:
                 raise self._changed_error() from error
-            if str(current.base_path) != expected.resolved_base or current.signature != expected.signature:
+            if current_base_path != expected.resolved_base or current_signature != expected.signature:
                 raise self._changed_error()
             return
         expected = self._fingerprint
@@ -126,6 +154,8 @@ class SessionSource:
 
     def is_same_path(self, path: str) -> bool:
         source_path = self.metadata.get("path")
+        if is_remote_source(self.metadata):
+            return isinstance(source_path, str) and str(path) == source_path
         return bool(source_path) and Path(path).absolute() == Path(str(source_path)).absolute()
 
     def contains_dataset_path(self, path: str | os.PathLike[str]) -> bool:
@@ -150,6 +180,23 @@ class SessionSource:
         label = self.metadata.get("label") or self.metadata.get("path") or "source file"
         return SourceChangedError(
             f"The source file for {label} changed or is no longer available. Reopen the file to refresh this session."
+        )
+
+    @classmethod
+    def _capture_lakehouse(cls, source: Mapping[str, Any]) -> _DatasetFingerprint:
+        path = source.get("path")
+        options = source.get("importOptions")
+        if not isinstance(path, str) or not path or not isinstance(options, Mapping):
+            raise EngineError("Lakehouse sources require a directory path and lakehouse option.")
+        try:
+            resolution = resolve_lakehouse(path, options)
+        except (LocalSourceError, OSError, ValueError) as error:
+            label = source.get("label") or path
+            raise EngineError(f"Could not read {label}: {error}") from error
+        return _DatasetFingerprint(
+            requested_base=str(Path(path).expanduser().absolute()),
+            resolved_base=str(resolution.base_path),
+            signature=resolution.signature,
         )
 
     @classmethod
@@ -180,8 +227,17 @@ class SessionSource:
         path = source.get("path")
         if not path:
             return None
-        if not (engine.name == "duckdb" and is_duckdb_table_source(source)) and (
-            Path(str(path)).suffix.lower() not in engine.capabilities.lazy_file_extensions
+        suffix = Path(str(path)).suffix.lower()
+        fingerprint_format = suffix in {
+            ".sqlite",
+            ".db",
+            ".arrow",
+            ".feather",
+        }
+        if (
+            not fingerprint_format
+            and not (engine.name == "duckdb" and is_duckdb_table_source(source))
+            and (suffix not in engine.capabilities.lazy_file_extensions)
         ):
             return None
         try:
