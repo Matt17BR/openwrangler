@@ -531,6 +531,8 @@ export type PendingBackgroundRequest =
       owners: Set<SummaryRequestOwner>;
     }
   | { kind: "stats"; viewContextId: string; attempt: number }
+  | { kind: "pair"; viewContextId: string; columnIds: [string, string]; attempt: number }
+  | { kind: "health"; viewContextId: string; attempt: number }
   | { kind: "values"; viewContextId: string; column: string };
 
 export interface BackgroundDiagnostic {
@@ -552,6 +554,8 @@ export interface ApplyFilterOptions {
 
 export function backgroundDiagnosticKey(pending: PendingBackgroundRequest): string {
   if (pending.kind === "stats") return "stats";
+  if (pending.kind === "health") return "health";
+  if (pending.kind === "pair") return "pair";
   return `${pending.kind}:${pending.kind === "summary" ? pending.columnId : pending.column}`;
 }
 
@@ -566,7 +570,9 @@ export function cloneBackgroundDiagnostics(
         pending:
           diagnostic.pending.kind === "summary"
             ? { ...diagnostic.pending, owners: new Set(diagnostic.pending.owners) }
-            : { ...diagnostic.pending }
+            : diagnostic.pending.kind === "pair"
+              ? { ...diagnostic.pending, columnIds: [...diagnostic.pending.columnIds] as [string, string] }
+              : { ...diagnostic.pending }
       }
     ])
   );

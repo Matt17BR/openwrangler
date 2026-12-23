@@ -405,6 +405,8 @@ function isIdempotentReadRequest(request: SessionBoundRequest): boolean {
     request.kind === "getSummary" ||
     request.kind === "getDatasetStats" ||
     request.kind === "getColumnValues" ||
+    request.kind === "getColumnPairAnalysis" ||
+    request.kind === "scanDataHealth" ||
     request.kind === "findCells" ||
     request.kind === "describeLookupFile" ||
     request.kind === "generateRunnableScript" ||
@@ -413,7 +415,12 @@ function isIdempotentReadRequest(request: SessionBoundRequest): boolean {
 }
 
 function isRecoverableRendererProfileRead(request: SessionBoundRequest): boolean {
-  return request.kind === "getSummary" || request.kind === "getDatasetStats";
+  return (
+    request.kind === "getSummary" ||
+    request.kind === "getDatasetStats" ||
+    request.kind === "getColumnPairAnalysis" ||
+    request.kind === "scanDataHealth"
+  );
 }
 
 function runtimeValidationRequest(

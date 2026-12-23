@@ -1,6 +1,15 @@
 import { memo, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import type { ColumnSchema, ColumnSummary, OperationKind, SessionMetadata, ValueCount } from "../../shared/protocol";
-import { formatSessionRowCount } from "../../shared/protocol";
+import type {
+  ColumnPairAnalysisResponse,
+  ColumnSchema,
+  ColumnSummary,
+  DataHealthResponse,
+  OperationKind,
+  SessionMetadata,
+  TransformStep,
+  ValueCount
+} from "../../shared/protocol";
+import { formatSessionRowCount, supportsAnalyticsCapability } from "../../shared/protocol";
 import { canStartOperation, supportsOperation } from "../../shared/operations";
 import type { ColumnFilter, FilterModel } from "../../shared/filterModel";
 import {
@@ -19,6 +28,8 @@ import {
 import { formatNumericSummaryNumber, numericExtremumDisplay, numericSumDisplay } from "../numericSummary";
 import { ProfileValueToggle } from "../ProfileValueToggle";
 import { NumericHistogram } from "../visualizations/NumericHistogram";
+import { CompareView } from "./CompareView";
+import { HealthView } from "./HealthView";
 import {
   describeProfileValue,
   formatProfilePercent,
@@ -27,7 +38,7 @@ import {
   type ProfileValueMode
 } from "../profileValueMode";
 
-export type SummaryPanelView = "column" | "dataset" | "filters";
+export type SummaryPanelView = "column" | "dataset" | "compare" | "health" | "filters";
 
 interface SummaryPanelProps {
   metadata: SessionMetadata | undefined;
@@ -46,14 +57,26 @@ interface SummaryPanelProps {
   filtersLabel?: string;
   filterModel?: FilterModel;
   profileValueMode?: ProfileValueMode;
+  compareColumnIds?: readonly [string, string];
+  pairAnalysis?: ColumnPairAnalysisResponse;
+  pairAnalysisPending?: boolean;
+  pairAnalysisError?: string;
+  dataHealth?: DataHealthResponse;
+  dataHealthPending?: boolean;
+  dataHealthError?: string;
+  healthStagingDisabledReason?: string;
   onSelectView(view: SummaryPanelView): void;
+  onCompareColumnIdsChange?(columnIds: [string, string]): void;
+  onRequestPairAnalysis?(): void;
+  onScanDataHealth?(): void;
+  onStageHealthStep?(step: TransformStep): void;
   onProfileValueModeChange?(mode: ProfileValueMode): void;
   onShowMoreValues?(column: string): void;
   onApplyFilterModel?(model: FilterModel): void;
   onQuickTransform?(kind: OperationKind): void;
 }
 
-const summaryViews: readonly SummaryPanelView[] = ["column", "dataset", "filters"];
+const summaryViews: readonly SummaryPanelView[] = ["column", "compare", "health", "dataset", "filters"];
 const MAX_VISIBLE_EXACT_NUMERIC_CHARACTERS = 96;
 
 function SummaryPanelComponent({
@@ -73,7 +96,19 @@ function SummaryPanelComponent({
   filtersLabel = "Filters",
   filterModel,
   profileValueMode = "count",
+  compareColumnIds,
+  pairAnalysis,
+  pairAnalysisPending = false,
+  pairAnalysisError,
+  dataHealth,
+  dataHealthPending = false,
+  dataHealthError,
+  healthStagingDisabledReason,
   onSelectView,
+  onCompareColumnIdsChange,
+  onRequestPairAnalysis,
+  onScanDataHealth,
+  onStageHealthStep,
   onProfileValueModeChange,
   onShowMoreValues,
   onApplyFilterModel,
@@ -85,14 +120,30 @@ function SummaryPanelComponent({
   const selectedSummary = resolvedColumnId
     ? summaries.find((summary) => summary.columnId === resolvedColumnId)
     : undefined;
-  const visibleViews = summaryViews.filter((view) => (view === "filters" ? filtersSupported : profileSupported));
+  const compareSupported = profileSupported && supportsAnalyticsCapability(metadata?.capabilities, "pairAnalysis");
+  const healthSupported = profileSupported && supportsAnalyticsCapability(metadata?.capabilities, "dataHealth");
+  const visibleViews = summaryViews.filter((view) =>
+    view === "filters"
+      ? filtersSupported
+      : view === "compare"
+        ? compareSupported
+        : view === "health"
+          ? healthSupported
+          : profileSupported
+  );
 
   return (
     <section className="panel summaryPanel" data-active-view={activeView}>
       <div
         className="summaryViewTabs"
         role="tablist"
-        aria-label={summaryViewTabsLabel(profileSupported, filtersSupported, filtersLabel)}
+        aria-label={summaryViewTabsLabel(
+          profileSupported,
+          filtersSupported,
+          filtersLabel,
+          compareSupported,
+          healthSupported
+        )}
         style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleViews.length)}, minmax(0, 1fr))` }}
       >
         {visibleViews.map((view) => (
@@ -133,6 +184,46 @@ function SummaryPanelComponent({
             onShowMoreValues={onShowMoreValues}
             onApplyFilterModel={onApplyFilterModel}
             onQuickTransform={onQuickTransform}
+          />
+        </div>
+      )}
+
+      {activeView === "compare" && compareSupported && (
+        <div
+          id={summaryPanelId("compare")}
+          className="summaryViewContent summaryViewContentFlush"
+          role="tabpanel"
+          aria-labelledby={summaryTabId("compare")}
+        >
+          <CompareView
+            schema={metadata?.schema ?? []}
+            columnIds={compareColumnIds}
+            analysis={pairAnalysis}
+            pending={pairAnalysisPending}
+            error={pairAnalysisError}
+            onColumnIdsChange={onCompareColumnIdsChange ?? (() => undefined)}
+            onRetry={onRequestPairAnalysis}
+          />
+        </div>
+      )}
+
+      {activeView === "health" && healthSupported && (
+        <div
+          id={summaryPanelId("health")}
+          className="summaryViewContent summaryViewContentFlush"
+          role="tabpanel"
+          aria-labelledby={summaryTabId("health")}
+        >
+          <HealthView
+            metadata={metadata}
+            schema={metadata?.schema ?? []}
+            summaries={summaries}
+            dataHealth={dataHealth}
+            pending={dataHealthPending}
+            error={dataHealthError}
+            stagingDisabledReason={healthStagingDisabledReason}
+            onRescan={onScanDataHealth ?? (() => undefined)}
+            onStageStep={onStageHealthStep ?? (() => undefined)}
           />
         </div>
       )}
@@ -958,15 +1049,28 @@ function displayFilterValue(value: unknown): string {
 function viewLabel(view: SummaryPanelView, filtersLabel: string): string {
   if (view === "column") return "Column";
   if (view === "dataset") return "Dataset";
+  if (view === "compare") return "Compare";
+  if (view === "health") return "Health";
   return filtersLabel;
 }
 
-function summaryViewTabsLabel(profileSupported: boolean, filtersSupported: boolean, filtersLabel: string): string {
+function summaryViewTabsLabel(
+  profileSupported: boolean,
+  filtersSupported: boolean,
+  filtersLabel: string,
+  compareSupported: boolean,
+  healthSupported: boolean
+): string {
   if (!profileSupported) return `${filtersLabel} view`;
-  if (!filtersSupported) return "Column profiles view";
-  if (filtersLabel === "Sorts") return "Column profiles and sorts view";
-  if (filtersLabel === "Filters / Sorts") return "Column profiles, filters, and sorts view";
-  return "Column profiles and filters view";
+  const analytics = [compareSupported ? "compare" : "", healthSupported ? "health" : ""].filter(Boolean);
+  const profileLabel =
+    analytics.length === 0
+      ? "Column profiles view"
+      : `Column profiles, ${analytics.join(", ")} view${analytics.length === 1 ? "" : "s"}`;
+  if (!filtersSupported) return profileLabel;
+  if (filtersLabel === "Sorts") return `${profileLabel.replace(/ view$/u, "")} and sorts view`;
+  if (filtersLabel === "Filters / Sorts") return `${profileLabel.replace(/ view$/u, "")}, filters, and sorts view`;
+  return `${profileLabel.replace(/ view$/u, "")} and filters view`;
 }
 
 export const SummaryPanel = memo(SummaryPanelComponent);

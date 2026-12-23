@@ -66,6 +66,8 @@ const WEBVIEW_RUNTIME_REQUEST_KINDS = new Set<OpenWranglerRequest["kind"]>([
   "getSummary",
   "getDatasetStats",
   "getColumnValues",
+  "getColumnPairAnalysis",
+  "scanDataHealth",
   "findCells",
   "inspectStep",
   "previewStep",
@@ -237,7 +239,13 @@ export function decodeWebviewMessage(
     revision: context.sessionRevision
   };
   if (!isOpenWranglerRequest(request) || !WEBVIEW_RUNTIME_REQUEST_KINDS.has(request.kind)) return undefined;
-  if (message.priority !== undefined && request.kind !== "getSummary" && request.kind !== "getDatasetStats") {
+  if (
+    message.priority !== undefined &&
+    request.kind !== "getSummary" &&
+    request.kind !== "getDatasetStats" &&
+    request.kind !== "getColumnPairAnalysis" &&
+    request.kind !== "scanDataHealth"
+  ) {
     return undefined;
   }
   if (

@@ -18,6 +18,15 @@ export const PROTOCOL_RECORD_SEPARATOR = "\x1e" as const;
 export type NumericVisualization = Extract<ColumnVisualization, { kind: "numeric" }>;
 export type SessionBoundRequest = Extract<OpenWranglerRequest, { sessionId: string }>;
 export type OptionalViewingCapability = "filter" | "sort" | "profile" | "columnValues" | "find";
+export type AnalyticsCapability = "pairAnalysis" | "dataHealth";
+
+/** Analytics surfaces require explicit support; omitted flags stay hidden, including native R sessions. */
+export function supportsAnalyticsCapability(
+  capabilities: SourceCapabilities | undefined,
+  capability: AnalyticsCapability
+): boolean {
+  return capabilities?.[capability] === true;
+}
 
 export function isDuckDBTableSource(source: SessionSource): boolean {
   return (

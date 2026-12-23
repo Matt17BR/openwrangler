@@ -14,6 +14,8 @@ export type OpenWranglerRequest =
   | SummaryRequest
   | DatasetStatsRequest
   | ValuesRequest
+  | ColumnPairAnalysisRequest
+  | ScanDataHealthRequest
   | FindRequest
   | DescribeLookupFileRequest
   | PreviewStepRequest
@@ -825,6 +827,8 @@ export type OpenWranglerResponse =
   | SummaryResponse
   | DatasetStatsResponse
   | ValuesResponse
+  | ColumnPairAnalysisResponse
+  | DataHealthResponse
   | FindResponse
   | LookupFileDescribedResponse
   | StepPreviewResponse
@@ -864,6 +868,17 @@ export type ColumnVisualization =
       min?: string | null;
       max?: string | null;
     };
+export type ColumnPairAnalysis =
+  PairNumericNumericAnalysis | PairCategoricalNumericAnalysis | PairCategoricalCategoricalAnalysis;
+export type DataHealthFindingKind =
+  | "mixedDateFormats"
+  | "leadingTrailingWhitespace"
+  | "caseInconsistency"
+  | "constantColumn"
+  | "nearAllNull"
+  | "extremeOutliers"
+  | "candidatePrimaryKey";
+export type DataHealthSeverity = "info" | "warning";
 export type RRuntimeRequest =
   | RListExcelSheetsRequest
   | ROpenSessionRequest
@@ -1178,6 +1193,29 @@ export interface ValuesRequest {
   filterModel: FilterModel;
   search?: string;
   limit: number;
+}
+export interface ColumnPairAnalysisRequest {
+  kind: "getColumnPairAnalysis";
+  sessionId: string;
+  revision: number;
+  viewRequestId: string;
+  filterModel: FilterModel;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  columnIds: [string, string];
+}
+export interface ScanDataHealthRequest {
+  kind: "scanDataHealth";
+  sessionId: string;
+  revision: number;
+  viewRequestId: string;
+  filterModel: FilterModel;
+  /**
+   * @minItems 1
+   */
+  columnIds?: [string, ...string[]];
 }
 export interface FindRequest {
   kind: "findCells";
@@ -2524,6 +2562,8 @@ export interface SourceCapabilities {
   profile?: boolean;
   columnValues?: boolean;
   find?: boolean;
+  pairAnalysis?: boolean;
+  dataHealth?: boolean;
   supportedOperations?: OperationKind[];
 }
 export interface SessionOpenedResponse {
@@ -2645,6 +2685,8 @@ export interface NumericSummary {
   max?: number;
   mean?: number;
   median?: number;
+  q1?: number;
+  q3?: number;
   std?: number;
   sum?: number;
   exactMin?: CellValue;
@@ -2705,6 +2747,159 @@ export interface ValuesResponse {
   column: string;
   values: ValueCount[];
   hasMore: boolean;
+}
+export interface ColumnPairAnalysisResponse {
+  kind: "columnPairAnalysis";
+  revision: number;
+  viewRequestId: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  columnIds: [string, string];
+  analysis: ColumnPairAnalysis;
+}
+export interface PairNumericNumericAnalysis {
+  kind: "numericNumeric";
+  x: PairNumericAxis;
+  y: PairNumericAxis;
+  gridBins: number;
+  /**
+   * @maxItems 1024
+   */
+  cells: PairNumericGridCell[];
+  pairCount: number;
+  pearson: number | null;
+  spearman: number | null;
+}
+export interface PairNumericAxis {
+  columnId: string;
+  column: string;
+  min: number | null;
+  max: number | null;
+  validCount: number;
+}
+export interface PairNumericGridCell {
+  x: number;
+  y: number;
+  count: number;
+}
+export interface PairCategoricalNumericAnalysis {
+  kind: "categoricalNumeric";
+  category: PairCategoryAxis;
+  numeric: PairNumericAxis;
+  /**
+   * @maxItems 8
+   */
+  groups:
+    | []
+    | [PairBoxGroup]
+    | [PairBoxGroup, PairBoxGroup]
+    | [PairBoxGroup, PairBoxGroup, PairBoxGroup]
+    | [PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup]
+    | [PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup]
+    | [PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup]
+    | [PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup]
+    | [PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup, PairBoxGroup];
+  otherCount: number;
+  missingCount: number;
+}
+export interface PairCategoryAxis {
+  columnId: string;
+  column: string;
+  /**
+   * @maxItems 8
+   */
+  categories:
+    | []
+    | [PairCategoryCount]
+    | [PairCategoryCount, PairCategoryCount]
+    | [PairCategoryCount, PairCategoryCount, PairCategoryCount]
+    | [PairCategoryCount, PairCategoryCount, PairCategoryCount, PairCategoryCount]
+    | [PairCategoryCount, PairCategoryCount, PairCategoryCount, PairCategoryCount, PairCategoryCount]
+    | [PairCategoryCount, PairCategoryCount, PairCategoryCount, PairCategoryCount, PairCategoryCount, PairCategoryCount]
+    | [
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount
+      ]
+    | [
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount,
+        PairCategoryCount
+      ];
+  otherCount: number;
+  missingCount: number;
+}
+export interface PairCategoryCount {
+  value: string;
+  count: number;
+}
+export interface PairBoxGroup {
+  value: string;
+  count: number;
+  min: number;
+  q1: number;
+  median: number;
+  q3: number;
+  max: number;
+  mean: number;
+}
+export interface PairCategoricalCategoricalAnalysis {
+  kind: "categoricalCategorical";
+  x: PairCategoryAxis;
+  y: PairCategoryAxis;
+  /**
+   * @maxItems 64
+   */
+  cells: PairContingencyCell[];
+  otherCount: number;
+  missingCount: number;
+}
+export interface PairContingencyCell {
+  x: number;
+  y: number;
+  count: number;
+}
+export interface DataHealthResponse {
+  kind: "dataHealth";
+  revision: number;
+  viewRequestId: string;
+  /**
+   * @maxItems 256
+   */
+  findings: DataHealthFinding[];
+  scannedRows: number;
+  sampled: boolean;
+}
+export interface DataHealthFinding {
+  id: string;
+  kind: DataHealthFindingKind;
+  severity: DataHealthSeverity;
+  columnId: string;
+  column: string;
+  message: string;
+  count: number;
+  /**
+   * @maxItems 5
+   */
+  examples:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string];
+  suggestedStep?: TransformStep;
 }
 export interface FindResponse {
   kind: "cellsFound";
@@ -2774,6 +2969,96 @@ export interface StepInspectionResponse {
   outputRowAxis: RowAxis;
   diff: DataDiff;
   code: string;
+  pipeline?: PipelineWaterfall;
+  /**
+   * @maxItems 12
+   */
+  shifts?:
+    | []
+    | [ColumnShift]
+    | [ColumnShift, ColumnShift]
+    | [ColumnShift, ColumnShift, ColumnShift]
+    | [ColumnShift, ColumnShift, ColumnShift, ColumnShift]
+    | [ColumnShift, ColumnShift, ColumnShift, ColumnShift, ColumnShift]
+    | [ColumnShift, ColumnShift, ColumnShift, ColumnShift, ColumnShift, ColumnShift]
+    | [ColumnShift, ColumnShift, ColumnShift, ColumnShift, ColumnShift, ColumnShift, ColumnShift]
+    | [ColumnShift, ColumnShift, ColumnShift, ColumnShift, ColumnShift, ColumnShift, ColumnShift, ColumnShift]
+    | [
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift
+      ]
+    | [
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift
+      ]
+    | [
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift
+      ]
+    | [
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift,
+        ColumnShift
+      ];
+}
+export interface PipelineWaterfall {
+  sourceRows: number;
+  /**
+   * @maxItems 512
+   */
+  steps: PipelineWaterfallStep[];
+}
+export interface PipelineWaterfallStep {
+  stepId: string;
+  stepIndex: number;
+  kind: OperationKind;
+  inputRows: number;
+  outputRows: number;
+}
+export interface ColumnShift {
+  columnId: string;
+  column: string;
+  type: ColumnType;
+  inputCount: number;
+  outputCount: number;
+  inputNullRate: number;
+  outputNullRate: number;
+  nullRateDelta: number;
+  inputDistribution?: ColumnVisualization;
+  outputDistribution?: ColumnVisualization;
 }
 export interface PlanUpdatedResponse {
   kind: "planUpdated";
@@ -3332,6 +3617,16 @@ export const openWranglerRequestShapes = Object.freeze([
     optional: Object.freeze(["search"])
   }),
   Object.freeze({
+    kind: "getColumnPairAnalysis",
+    required: Object.freeze(["kind", "sessionId", "revision", "viewRequestId", "filterModel", "columnIds"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "scanDataHealth",
+    required: Object.freeze(["kind", "sessionId", "revision", "viewRequestId", "filterModel"]),
+    optional: Object.freeze(["columnIds"])
+  }),
+  Object.freeze({
     kind: "findCells",
     required: Object.freeze([
       "kind",
@@ -3468,6 +3763,16 @@ export const openWranglerResponseShapes = Object.freeze([
     optional: Object.freeze([])
   }),
   Object.freeze({
+    kind: "columnPairAnalysis",
+    required: Object.freeze(["kind", "revision", "viewRequestId", "columnIds", "analysis"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
+    kind: "dataHealth",
+    required: Object.freeze(["kind", "revision", "viewRequestId", "findings", "scannedRows", "sampled"]),
+    optional: Object.freeze([])
+  }),
+  Object.freeze({
     kind: "cellsFound",
     required: Object.freeze(["kind", "revision", "viewRequestId", "matchCount"]),
     optional: Object.freeze(["match"])
@@ -3498,7 +3803,7 @@ export const openWranglerResponseShapes = Object.freeze([
       "diff",
       "code"
     ]),
-    optional: Object.freeze([])
+    optional: Object.freeze(["pipeline", "shifts"])
   }),
   Object.freeze({
     kind: "planUpdated",

@@ -163,8 +163,8 @@ describe("DataGrid", () => {
     expect(funnel).toHaveAttribute("tabindex", "-1");
     fireEvent.click(funnel);
     const menu = await screen.findByRole("menu", { name: "Filter city by this cell" });
-    expect(document.activeElement).toBe(within(menu).getByRole("menuitem", { name: "Keep only this value" }));
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Keep only this value" }));
+    expect(document.activeElement).toBe(within(menu).getByRole("menuitem", { name: "Filter to value" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Filter to value" }));
 
     expect(onApplyCellFilter).toHaveBeenCalledWith({
       column: "city",
@@ -237,7 +237,7 @@ describe("DataGrid", () => {
     if (!nanCell) throw new Error("Expected the NaN cell.");
     fireEvent.contextMenu(nanCell);
     menu = await screen.findByRole("menu", { name: "Filter sales by this cell" });
-    expect(within(menu).getByRole("menuitem", { name: "Keep only NaN values" })).toBeEnabled();
+    expect(within(menu).getByRole("menuitem", { name: "Filter to NaN values" })).toBeEnabled();
     fireEvent.keyDown(menu, { key: "Escape" });
     expect(screen.queryByRole("menu", { name: "Filter sales by this cell" })).toBeNull();
     expect(document.activeElement).toBe(nanCell);
@@ -300,7 +300,7 @@ describe("DataGrid", () => {
     fireEvent.contextMenu(cell);
     const menu = await screen.findByRole("menu", { name: /Filter .* by this cell/u });
     expect(menu).toHaveTextContent(reason);
-    expect(within(menu).getByRole("menuitem", { name: /Keep only/u })).toBeDisabled();
+    expect(within(menu).getByRole("menuitem", { name: /Filter to/u })).toBeDisabled();
     expect(within(menu).getByRole("menuitem", { name: /Exclude/u })).toBeDisabled();
   });
 
@@ -787,7 +787,7 @@ describe("DataGrid", () => {
     const cell = rendered.closest("td");
     if (!cell) throw new Error("Expected the formatted number cell.");
     fireEvent.click(within(cell).getByRole("button", { name: "Filter sales by this cell" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Keep only this value" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Filter to value" }));
     expect(onApplyCellFilter).toHaveBeenCalledWith(
       expect.objectContaining({
         valueFilter: expect.objectContaining({
@@ -3863,13 +3863,13 @@ describe("App file import options", () => {
     fireEvent.click(within(milan).getByRole("button", { name: "Filter city by this cell" }));
     fireEvent.click(
       within(await screen.findByRole("menu", { name: "Filter city by this cell" })).getByRole("menuitem", {
-        name: "Keep only this value"
+        name: "Filter to value"
       })
     );
     fireEvent.click(within(paris).getByRole("button", { name: "Filter city by this cell" }));
     fireEvent.click(
       within(await screen.findByRole("menu", { name: "Filter city by this cell" })).getByRole("menuitem", {
-        name: "Exclude this value"
+        name: "Exclude value"
       })
     );
 
@@ -3935,7 +3935,7 @@ describe("App file import options", () => {
     fireEvent.click(within(paris).getByRole("button", { name: "Filter city by this cell" }));
     fireEvent.click(
       within(await screen.findByRole("menu", { name: "Filter city by this cell" })).getByRole("menuitem", {
-        name: "Keep only this value"
+        name: "Filter to value"
       })
     );
     const pending = webviewPostMessage.mock.calls

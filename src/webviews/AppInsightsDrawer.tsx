@@ -1,4 +1,13 @@
-import type { ColumnSchema, ColumnSummary, OperationKind, SessionMetadata, ValuesResponse } from "../shared/protocol";
+import type {
+  ColumnPairAnalysisResponse,
+  ColumnSchema,
+  ColumnSummary,
+  DataHealthResponse,
+  OperationKind,
+  SessionMetadata,
+  TransformStep,
+  ValuesResponse
+} from "../shared/protocol";
 import type { FilterModel, SortRule } from "../shared/filterModel";
 import { FilterPanel } from "./filters/FilterPanel";
 import { SummaryPanel, summaryPanelId, summaryTabId, type SummaryPanelView } from "./summary/SummaryPanel";
@@ -28,9 +37,21 @@ export interface AppInsightsDrawerProps {
   defaultAdvancedFilter: boolean;
   filtersDisabled: boolean;
   profileValueMode: ProfileValueMode;
+  compareColumnIds?: readonly [string, string];
+  pairAnalysis?: ColumnPairAnalysisResponse;
+  pairAnalysisPending?: boolean;
+  pairAnalysisError?: string;
+  dataHealth?: DataHealthResponse;
+  dataHealthPending?: boolean;
+  dataHealthError?: string;
+  healthStagingDisabledReason?: string;
   onClose: () => void;
   onRequestStats: () => void;
   onSelectView: (view: SummaryPanelView) => void;
+  onCompareColumnIdsChange?: (columnIds: [string, string]) => void;
+  onRequestPairAnalysis?: () => void;
+  onScanDataHealth?: () => void;
+  onStageHealthStep?: (step: TransformStep) => void;
   onProfileValueModeChange: (mode: ProfileValueMode) => void;
   onShowMoreValues: ((column: string) => void) | undefined;
   onApplyFilterModel: (model: FilterModel) => void;
@@ -62,9 +83,21 @@ export function AppInsightsDrawer({
   defaultAdvancedFilter,
   filtersDisabled,
   profileValueMode,
+  compareColumnIds,
+  pairAnalysis,
+  pairAnalysisPending,
+  pairAnalysisError,
+  dataHealth,
+  dataHealthPending,
+  dataHealthError,
+  healthStagingDisabledReason,
   onClose,
   onRequestStats,
   onSelectView,
+  onCompareColumnIdsChange,
+  onRequestPairAnalysis,
+  onScanDataHealth,
+  onStageHealthStep,
   onProfileValueModeChange,
   onShowMoreValues,
   onApplyFilterModel,
@@ -94,7 +127,19 @@ export function AppInsightsDrawer({
         filtersLabel={filterPanelLabel}
         filterModel={filterModel}
         profileValueMode={profileValueMode}
+        compareColumnIds={compareColumnIds}
+        pairAnalysis={pairAnalysis}
+        pairAnalysisPending={pairAnalysisPending}
+        pairAnalysisError={pairAnalysisError}
+        dataHealth={dataHealth}
+        dataHealthPending={dataHealthPending}
+        dataHealthError={dataHealthError}
+        healthStagingDisabledReason={healthStagingDisabledReason}
         onSelectView={onSelectView}
+        onCompareColumnIdsChange={onCompareColumnIdsChange}
+        onRequestPairAnalysis={onRequestPairAnalysis}
+        onScanDataHealth={onScanDataHealth}
+        onStageHealthStep={onStageHealthStep}
         onProfileValueModeChange={onProfileValueModeChange}
         onShowMoreValues={onShowMoreValues}
         onApplyFilterModel={onApplyFilterModel}

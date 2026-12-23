@@ -1020,7 +1020,13 @@ export function useAppHostMessageHandler({
         return;
       }
 
-      if (response.kind === "summary" || response.kind === "columnValues" || response.kind === "datasetStats") {
+      if (
+        response.kind === "summary" ||
+        response.kind === "columnValues" ||
+        response.kind === "datasetStats" ||
+        response.kind === "columnPairAnalysis" ||
+        response.kind === "dataHealth"
+      ) {
         const settlement = settleProfileMessage(response);
         const current = metadataRef.current;
         if (settlement.stats && current) storeMetadata({ ...current, stats: settlement.stats });

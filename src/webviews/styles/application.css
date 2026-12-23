@@ -474,3 +474,254 @@
     animation: none;
   }
 }
+
+.inspectionSection {
+  border-top: 1px solid var(--vscode-panel-border);
+  padding: 8px 12px;
+}
+
+.inspectionSection h3 {
+  font-size: var(--ow-font-size-caption);
+  letter-spacing: 0.05em;
+  margin: 0 0 6px;
+  text-transform: uppercase;
+}
+
+.inspectionSectionHeader {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.inspectionSectionHeader h3 {
+  margin: 0;
+}
+
+.waterfallList {
+  display: grid;
+  gap: 5px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.waterfallStep {
+  display: grid;
+  gap: 3px;
+}
+
+.waterfallStep.active .waterfallStepLabel strong {
+  color: var(--vscode-textLink-foreground);
+}
+
+.waterfallStepLabel {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--ow-font-size-small);
+  gap: 4px 8px;
+}
+
+.waterfallStepLabel > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.waterfallStepLabel strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.waterfallStepLabel small {
+  font-size: var(--ow-font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.deltaAdd {
+  color: var(--vscode-inputValidation-infoForeground, var(--vscode-foreground));
+}
+
+.deltaRemove {
+  color: var(--vscode-inputValidation-warningForeground, var(--vscode-foreground));
+}
+
+.deltaSame {
+  color: var(--vscode-descriptionForeground);
+}
+
+.waterfallTrack {
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.14));
+  border-radius: 3px;
+  height: 10px;
+  overflow: hidden;
+  position: relative;
+}
+
+.waterfallInputMark {
+  background: color-mix(in srgb, var(--vscode-descriptionForeground) 18%, transparent);
+  height: 100%;
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.waterfallBar {
+  background: var(--vscode-charts-blue, #3794ff);
+  border-radius: 3px;
+  display: block;
+  height: 100%;
+  position: relative;
+}
+
+.waterfallBar.source {
+  background: var(--vscode-descriptionForeground);
+}
+
+.waterfallStep.active .waterfallBar {
+  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+}
+
+.shiftList {
+  display: grid;
+  gap: 5px;
+}
+
+.shiftRow {
+  align-items: center;
+  display: grid;
+  font-size: var(--ow-font-size-small);
+  gap: 6px;
+  grid-template-columns: minmax(60px, 1fr) minmax(50px, 1.4fr) auto auto;
+}
+
+.shiftColumnName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shiftBars {
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.14));
+  border-radius: 2px;
+  display: grid;
+  gap: 1px;
+  padding: 1px 0;
+}
+
+.shiftBar {
+  display: block;
+  height: 3px;
+  min-width: 0;
+}
+
+.shiftBar.before {
+  background: var(--vscode-charts-blue, #3794ff);
+}
+
+.shiftBar.after {
+  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+}
+
+.shiftRates,
+.shiftDelta {
+  font-size: var(--ow-font-size-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shiftRow.tone-better .shiftDelta {
+  color: var(--vscode-inputValidation-infoForeground, var(--vscode-foreground));
+}
+
+.shiftRow.tone-worse .shiftDelta {
+  color: var(--vscode-inputValidation-warningForeground, var(--vscode-foreground));
+}
+
+.shiftRow.tone-neutral .shiftDelta {
+  color: var(--vscode-descriptionForeground);
+}
+
+.overlayLegend {
+  align-items: center;
+  color: var(--vscode-descriptionForeground);
+  display: inline-flex;
+  font-size: var(--ow-font-size-caption);
+  gap: 8px;
+}
+
+.overlayLegend > span {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.legendSwatch {
+  border-radius: 2px;
+  display: inline-block;
+  height: 8px;
+  width: 8px;
+}
+
+.legendSwatch.before {
+  background: var(--vscode-charts-blue, #3794ff);
+}
+
+.legendSwatch.after {
+  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+}
+
+.overlaidHistogramList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.overlaidHistogramFigure {
+  flex: 1 1 200px;
+  margin: 0;
+  max-width: 280px;
+  min-width: 180px;
+}
+
+.overlaidHistogram {
+  display: block;
+  height: auto;
+  width: 100%;
+}
+
+.overlayBar.before {
+  fill: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 48%, transparent);
+}
+
+.overlayBar.after {
+  fill: color-mix(
+    in srgb,
+    var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700)) 48%,
+    transparent
+  );
+  stroke: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  stroke-width: 0.7;
+}
+
+.overlaidHistogramFigure figcaption {
+  color: var(--vscode-descriptionForeground);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--ow-font-size-caption);
+  gap: 2px 8px;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+
+.overlaidHistogramColumn {
+  color: var(--vscode-foreground);
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

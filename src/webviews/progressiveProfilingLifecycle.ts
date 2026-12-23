@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   CancelledResponse,
+  ColumnPairAnalysisResponse,
   ColumnSchema,
   ColumnSummary,
+  DataHealthResponse,
   DatasetStats,
   DatasetStatsResponse,
   ErrorResponse,
@@ -10,7 +12,7 @@ import type {
   SummaryResponse,
   ValuesResponse
 } from "../shared/protocol";
-import { supportsViewingCapability } from "../shared/protocol";
+import { supportsAnalyticsCapability, supportsViewingCapability } from "../shared/protocol";
 import type { FilterModel } from "../shared/filterModel";
 import {
   backgroundDiagnosticKey,
@@ -37,14 +39,27 @@ export interface ProgressiveProfilingDrawerDemand {
   open: boolean;
   view: SummaryPanelView;
   selectedColumnId?: string;
+  compareColumnIds?: readonly [string, string];
   suspended: boolean;
   viewContextId: string;
 }
 
-export type ProgressiveProfileState = Pick<ConfirmedViewState, "summaries" | "columnValues" | "backgroundDiagnostics">;
+export type ProgressiveProfileState = Pick<
+  ConfirmedViewState,
+  "summaries" | "columnValues" | "backgroundDiagnostics"
+> & {
+  pairAnalysis?: ColumnPairAnalysisResponse;
+  dataHealth?: DataHealthResponse;
+};
 
 export type ProgressiveProfileMessage =
-  SummaryResponse | DatasetStatsResponse | ValuesResponse | ErrorResponse | CancelledResponse;
+  | SummaryResponse
+  | DatasetStatsResponse
+  | ValuesResponse
+  | ColumnPairAnalysisResponse
+  | DataHealthResponse
+  | ErrorResponse
+  | CancelledResponse;
 
 export interface ProgressiveProfileSettlement {
   handled: boolean;
@@ -70,13 +85,21 @@ export function useProgressiveProfilingLifecycle({
   const [backgroundDiagnostics, setBackgroundDiagnostics] = useState<ReadonlyMap<string, BackgroundDiagnostic>>(
     () => new Map()
   );
+  const [pairAnalysis, setPairAnalysis] = useState<ColumnPairAnalysisResponse | undefined>();
+  const [dataHealth, setDataHealth] = useState<DataHealthResponse | undefined>();
+  const [pairAnalysisPending, setPairAnalysisPending] = useState(false);
+  const [dataHealthPending, setDataHealthPending] = useState(false);
   const summariesRef = useRef<ColumnSummary[]>([]);
   const columnValuesRef = useRef<ReadonlyMap<string, ValuesResponse>>(new Map());
   const backgroundDiagnosticsRef = useRef<ReadonlyMap<string, BackgroundDiagnostic>>(new Map());
+  const pairAnalysisRef = useRef<ColumnPairAnalysisResponse | undefined>(undefined);
+  const dataHealthRef = useRef<DataHealthResponse | undefined>(undefined);
   const pendingBackgroundRequests = useRef(new Map<string, PendingBackgroundRequest>());
   const pendingSummaryByColumnId = useRef(new Map<string, string>());
   const summaryOwnersByColumnId = useRef(new Map<string, Set<SummaryRequestOwner>>());
   const pendingStatsRequest = useRef<string | undefined>(undefined);
+  const pendingPairRequest = useRef<string | undefined>(undefined);
+  const pendingHealthRequest = useRef<string | undefined>(undefined);
   const [datasetStatsPending, setDatasetStatsPending] = useState(false);
   const latestValuesByColumn = useRef(new Map<string, string>());
   const retryTimers = useRef(new Map<number, PendingBackgroundRequest>());
@@ -95,6 +118,16 @@ export function useProgressiveProfilingLifecycle({
   const storeColumnValues = useCallback((next: ReadonlyMap<string, ValuesResponse>) => {
     columnValuesRef.current = next;
     setColumnValues(next);
+  }, []);
+
+  const storePairAnalysis = useCallback((next: ColumnPairAnalysisResponse | undefined) => {
+    pairAnalysisRef.current = next;
+    setPairAnalysis(next);
+  }, []);
+
+  const storeDataHealth = useCallback((next: DataHealthResponse | undefined) => {
+    dataHealthRef.current = next;
+    setDataHealth(next);
   }, []);
 
   const storeBackgroundDiagnostics = useCallback(
@@ -130,6 +163,14 @@ export function useProgressiveProfilingLifecycle({
     if (pending.kind === "stats" && pendingStatsRequest.current === viewRequestId) {
       pendingStatsRequest.current = undefined;
       setDatasetStatsPending(false);
+    }
+    if (pending.kind === "pair" && pendingPairRequest.current === viewRequestId) {
+      pendingPairRequest.current = undefined;
+      setPairAnalysisPending(false);
+    }
+    if (pending.kind === "health" && pendingHealthRequest.current === viewRequestId) {
+      pendingHealthRequest.current = undefined;
+      setDataHealthPending(false);
     }
     if (pending.kind === "values" && latestValuesByColumn.current.get(pending.column) === viewRequestId) {
       latestValuesByColumn.current.delete(pending.column);
@@ -210,6 +251,12 @@ export function useProgressiveProfilingLifecycle({
       suspendProfiling();
       if (options.clearOwners) summaryOwnersByColumnId.current.clear();
       storeSummaries(options.initialSummaries ?? []);
+      storePairAnalysis(undefined);
+      storeDataHealth(undefined);
+      pendingPairRequest.current = undefined;
+      pendingHealthRequest.current = undefined;
+      setPairAnalysisPending(false);
+      setDataHealthPending(false);
       const current = readConfirmedView();
       const nextModel = options.preserveColumnValuesFor;
       storeColumnValues(
@@ -231,6 +278,8 @@ export function useProgressiveProfilingLifecycle({
       readConfirmedView,
       storeBackgroundDiagnostics,
       storeColumnValues,
+      storeDataHealth,
+      storePairAnalysis,
       storeSummaries,
       suspendProfiling
     ]
@@ -240,7 +289,9 @@ export function useProgressiveProfilingLifecycle({
     (): ProgressiveProfileState => ({
       summaries: [...summariesRef.current],
       columnValues: new Map(columnValuesRef.current),
-      backgroundDiagnostics: cloneBackgroundDiagnostics(backgroundDiagnosticsRef.current)
+      backgroundDiagnostics: cloneBackgroundDiagnostics(backgroundDiagnosticsRef.current),
+      ...(pairAnalysisRef.current === undefined ? {} : { pairAnalysis: pairAnalysisRef.current }),
+      ...(dataHealthRef.current === undefined ? {} : { dataHealth: dataHealthRef.current })
     }),
     []
   );
@@ -250,8 +301,10 @@ export function useProgressiveProfilingLifecycle({
       storeSummaries([...previous.summaries]);
       storeColumnValues(new Map(previous.columnValues));
       storeBackgroundDiagnostics(cloneBackgroundDiagnostics(previous.backgroundDiagnostics));
+      storePairAnalysis(previous.pairAnalysis);
+      storeDataHealth(previous.dataHealth);
     },
-    [storeBackgroundDiagnostics, storeColumnValues, storeSummaries]
+    [storeBackgroundDiagnostics, storeColumnValues, storeDataHealth, storePairAnalysis, storeSummaries]
   );
 
   const sendSummaryColumn = useCallback(
@@ -385,6 +438,90 @@ export function useProgressiveProfilingLifecycle({
     [canProfileConfirmedView, nextViewRequestId, readConfirmedView]
   );
 
+  const requestPairAnalysis = useCallback(
+    (columnIds: readonly [string, string], attempt = 1) => {
+      const current = readConfirmedView();
+      const [leftColumnId, rightColumnId] = columnIds;
+      if (
+        !current ||
+        leftColumnId === rightColumnId ||
+        !supportsViewingCapability(current.metadata.capabilities, "profile") ||
+        !supportsAnalyticsCapability(current.metadata.capabilities, "pairAnalysis") ||
+        !canProfileConfirmedView(current.view.viewContextId) ||
+        !current.metadata.schema.some((column) => column.id === leftColumnId) ||
+        !current.metadata.schema.some((column) => column.id === rightColumnId)
+      ) {
+        return;
+      }
+      const pendingId = pendingPairRequest.current;
+      if (pendingId) {
+        const pending = pendingBackgroundRequests.current.get(pendingId);
+        if (
+          pending?.kind === "pair" &&
+          pending.columnIds[0] === leftColumnId &&
+          pending.columnIds[1] === rightColumnId
+        ) {
+          return;
+        }
+        cancelBackgroundRequests((candidate) => candidate.kind === "pair");
+      }
+      const viewRequestId = nextViewRequestId();
+      pendingPairRequest.current = viewRequestId;
+      setPairAnalysisPending(true);
+      const normalized: [string, string] = [leftColumnId, rightColumnId];
+      pendingBackgroundRequests.current.set(viewRequestId, {
+        kind: "pair",
+        viewContextId: current.view.viewContextId,
+        columnIds: normalized,
+        attempt
+      });
+      vscode.postMessage({
+        kind: "runtimeRequest",
+        viewContextId: current.view.viewContextId,
+        request: {
+          kind: "getColumnPairAnalysis",
+          viewRequestId,
+          filterModel: current.metadata.filterModel,
+          columnIds: normalized
+        }
+      });
+    },
+    [canProfileConfirmedView, cancelBackgroundRequests, nextViewRequestId, readConfirmedView]
+  );
+
+  const requestDataHealth = useCallback(
+    (attempt = 1) => {
+      const current = readConfirmedView();
+      if (
+        !current ||
+        !supportsViewingCapability(current.metadata.capabilities, "profile") ||
+        !supportsAnalyticsCapability(current.metadata.capabilities, "dataHealth") ||
+        !canProfileConfirmedView(current.view.viewContextId) ||
+        pendingHealthRequest.current
+      ) {
+        return;
+      }
+      const viewRequestId = nextViewRequestId();
+      pendingHealthRequest.current = viewRequestId;
+      setDataHealthPending(true);
+      pendingBackgroundRequests.current.set(viewRequestId, {
+        kind: "health",
+        viewContextId: current.view.viewContextId,
+        attempt
+      });
+      vscode.postMessage({
+        kind: "runtimeRequest",
+        viewContextId: current.view.viewContextId,
+        request: {
+          kind: "scanDataHealth",
+          viewRequestId,
+          filterModel: current.metadata.filterModel
+        }
+      });
+    },
+    [canProfileConfirmedView, nextViewRequestId, readConfirmedView]
+  );
+
   const restartProfilingForConfirmedView = useCallback(() => {
     const demand = drawerDemandRef.current;
     const current = readConfirmedView();
@@ -397,9 +534,22 @@ export function useProgressiveProfilingLifecycle({
     ) {
       sendSummaryColumn(demand.selectedColumnId, 1, "drawer");
     }
+    if (demand.open && demand.view === "compare" && !demand.suspended && demand.compareColumnIds) {
+      requestPairAnalysis(demand.compareColumnIds, 1);
+    }
+    if (demand.open && demand.view === "health" && !demand.suspended) {
+      requestDataHealth(1);
+    }
     restartOwnedSummaryProfiling();
     requestStatsForConfirmedView();
-  }, [readConfirmedView, requestStatsForConfirmedView, restartOwnedSummaryProfiling, sendSummaryColumn]);
+  }, [
+    readConfirmedView,
+    requestDataHealth,
+    requestPairAnalysis,
+    requestStatsForConfirmedView,
+    restartOwnedSummaryProfiling,
+    sendSummaryColumn
+  ]);
 
   const pruneSummaryOwners = useCallback(
     (schema: readonly ColumnSchema[]) => {
@@ -477,12 +627,14 @@ export function useProgressiveProfilingLifecycle({
       const timer = window.setTimeout(() => {
         retryTimers.current.delete(timer);
         if (pending.kind === "summary") sendSummaryColumn(pending.columnId, pending.attempt + 1);
+        else if (pending.kind === "pair") requestPairAnalysis(pending.columnIds, pending.attempt + 1);
+        else if (pending.kind === "health") requestDataHealth(pending.attempt + 1);
         else requestStatsForConfirmedView(pending.attempt + 1);
       }, 0);
       retryTimers.current.set(timer, pending);
       return true;
     },
-    [canProfileConfirmedView, requestStatsForConfirmedView, sendSummaryColumn]
+    [canProfileConfirmedView, requestDataHealth, requestPairAnalysis, requestStatsForConfirmedView, sendSummaryColumn]
   );
 
   const settleProfileMessage = useCallback(
@@ -561,6 +713,46 @@ export function useProgressiveProfilingLifecycle({
         return { handled: true };
       }
 
+      if (response.kind === "columnPairAnalysis") {
+        if (pending.kind !== "pair") return { handled: false };
+        pendingBackgroundRequests.current.delete(response.viewRequestId);
+        releaseBackgroundRequest(response.viewRequestId, pending);
+        const current = readConfirmedView();
+        if (
+          !current ||
+          !supportsViewingCapability(current.metadata.capabilities, "profile") ||
+          !supportsAnalyticsCapability(current.metadata.capabilities, "pairAnalysis") ||
+          !canProfileConfirmedView(pending.viewContextId) ||
+          response.revision !== current.view.revision ||
+          response.columnIds[0] !== pending.columnIds[0] ||
+          response.columnIds[1] !== pending.columnIds[1]
+        ) {
+          return { handled: true };
+        }
+        storePairAnalysis(response);
+        clearBackgroundDiagnostic(pending);
+        return { handled: true };
+      }
+
+      if (response.kind === "dataHealth") {
+        if (pending.kind !== "health") return { handled: false };
+        pendingBackgroundRequests.current.delete(response.viewRequestId);
+        releaseBackgroundRequest(response.viewRequestId, pending);
+        const current = readConfirmedView();
+        if (
+          !current ||
+          !supportsViewingCapability(current.metadata.capabilities, "profile") ||
+          !supportsAnalyticsCapability(current.metadata.capabilities, "dataHealth") ||
+          !canProfileConfirmedView(pending.viewContextId) ||
+          response.revision !== current.view.revision
+        ) {
+          return { handled: true };
+        }
+        storeDataHealth(response);
+        clearBackgroundDiagnostic(pending);
+        return { handled: true };
+      }
+
       if (pending.kind !== "stats") return { handled: false };
       pendingBackgroundRequests.current.delete(response.viewRequestId);
       releaseBackgroundRequest(response.viewRequestId, pending);
@@ -584,6 +776,8 @@ export function useProgressiveProfilingLifecycle({
       scheduleBackgroundRetry,
       storeBackgroundDiagnostics,
       storeColumnValues,
+      storeDataHealth,
+      storePairAnalysis,
       storeSummaries
     ]
   );
@@ -593,6 +787,8 @@ export function useProgressiveProfilingLifecycle({
     cancelBackgroundRequests(
       (pending) =>
         pending.kind === "stats" ||
+        pending.kind === "pair" ||
+        pending.kind === "health" ||
         pending.kind === "values" ||
         (pending.kind === "summary" && !(summaryOwnersByColumnId.current.get(pending.columnId)?.size ?? 0))
     );
@@ -607,15 +803,23 @@ export function useProgressiveProfilingLifecycle({
     if (desiredColumnId) sendSummaryColumn(desiredColumnId, 1, "drawer");
     if (drawerDemand.view === "dataset") requestStatsForConfirmedView();
     else cancelBackgroundRequests((pending) => pending.kind === "stats");
+    if (drawerDemand.view === "compare" && drawerDemand.compareColumnIds) {
+      requestPairAnalysis(drawerDemand.compareColumnIds, 1);
+    } else cancelBackgroundRequests((pending) => pending.kind === "pair");
+    if (drawerDemand.view === "health") requestDataHealth(1);
+    else cancelBackgroundRequests((pending) => pending.kind === "health");
     if (drawerDemand.view !== "filters") cancelBackgroundRequests((pending) => pending.kind === "values");
   }, [
     cancelBackgroundRequests,
+    drawerDemand.compareColumnIds,
     drawerDemand.open,
     drawerDemand.selectedColumnId,
     drawerDemand.suspended,
     drawerDemand.view,
     drawerDemand.viewContextId,
     releaseSummaryOwner,
+    requestDataHealth,
+    requestPairAnalysis,
     requestStatsForConfirmedView,
     sendSummaryColumn
   ]);
@@ -632,10 +836,16 @@ export function useProgressiveProfilingLifecycle({
   return {
     backgroundDiagnostics,
     datasetStatsPending,
+    pairAnalysis,
+    pairAnalysisPending,
+    dataHealth,
+    dataHealthPending,
     cancelPendingProfiling,
     captureProfileState,
     columnValues,
     releaseDrawerProfiling,
+    requestDataHealth,
+    requestPairAnalysis,
     requestStatsForConfirmedView,
     requestValues,
     resetViewProfiling,

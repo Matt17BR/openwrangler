@@ -27,6 +27,10 @@ interface CellActionMenuOperation {
   ownsResult(): boolean;
 }
 
+function cellActionMenuElement(row: number, column: number): HTMLElement | null {
+  return document.getElementById(`cell-filter-menu-${row}-${column}`);
+}
+
 export interface CellActionMenuLifecycle {
   beginOperation(
     expected: CellActionMenuTarget | undefined,
@@ -89,12 +93,8 @@ export function useCellActionMenuLifecycle({
       ) {
         return undefined;
       }
-      const scroller = scrollerRef.current;
       const activeElement = document.activeElement;
-      const activeCell = scroller?.querySelector<HTMLElement>(
-        `[data-grid-row="${owner.row}"][data-grid-column="${owner.column}"]`
-      );
-      const menu = activeCell?.querySelector<HTMLElement>(".cellFilterMenuPopup");
+      const menu = cellActionMenuElement(owner.row, owner.column);
       if (!(activeElement instanceof HTMLElement) || !menu?.contains(activeElement)) return undefined;
       const focusOwner = activeElement;
       operationGenerationRef.current += 1;
@@ -130,8 +130,11 @@ export function useCellActionMenuLifecycle({
     (owner: CellActionMenuTarget | undefined, restoreFocus: boolean, expectedOperationGeneration?: number): boolean => {
       if (!owner) return false;
       const scroller = scrollerRef.current;
-      const gridRetainsFocus =
-        restoreFocus && document.hasFocus() && scroller !== null && scroller.contains(document.activeElement);
+      const menu = cellActionMenuElement(owner.row, owner.column);
+      const retainsFocus = (): boolean =>
+        scroller !== null &&
+        (scroller.contains(document.activeElement) || menu?.contains(document.activeElement) === true);
+      const gridRetainsFocus = restoreFocus && document.hasFocus() && retainsFocus();
       if (
         expectedOperationGeneration !== undefined &&
         (operationGenerationRef.current !== expectedOperationGeneration || targetRef.current !== owner)
@@ -147,7 +150,7 @@ export function useCellActionMenuLifecycle({
       if (
         !focusTarget?.isConnected ||
         !document.hasFocus() ||
-        !scroller.contains(document.activeElement) ||
+        !retainsFocus() ||
         operationGenerationRef.current !== closedGeneration ||
         targetRef.current !== undefined
       ) {
@@ -157,7 +160,7 @@ export function useCellActionMenuLifecycle({
       if (
         !focusTarget.isConnected ||
         !document.hasFocus() ||
-        !scroller.contains(document.activeElement) ||
+        !retainsFocus() ||
         operationGenerationRef.current !== closedGeneration ||
         targetRef.current !== undefined
       ) {
@@ -193,10 +196,7 @@ export function useCellActionMenuLifecycle({
     if (!target || targetRef.current !== target || target.viewContextId !== viewContextRef.current) return;
     const scroller = scrollerRef.current;
     if (!scroller || !document.hasFocus()) return;
-    const cell = scroller.querySelector<HTMLElement>(
-      `[data-grid-row="${target.row}"][data-grid-column="${target.column}"]`
-    );
-    const menu = cell?.querySelector<HTMLElement>(".cellFilterMenuPopup");
+    const menu = cellActionMenuElement(target.row, target.column);
     const action = menu?.querySelector<HTMLButtonElement>("button:not([disabled])");
     if (!document.hasFocus()) return;
     (action ?? menu)?.focus({ preventScroll: true });
@@ -209,7 +209,8 @@ export function useCellActionMenuLifecycle({
       const activeCell = scrollerRef.current?.querySelector<HTMLElement>(
         `[data-grid-row="${target.row}"][data-grid-column="${target.column}"]`
       );
-      if (!activeCell?.contains(event.target)) dismiss(target);
+      const menu = cellActionMenuElement(target.row, target.column);
+      if (!activeCell?.contains(event.target) && !menu?.contains(event.target)) dismiss(target);
     };
     const dismissCurrent = (): void => {
       dismiss(target);

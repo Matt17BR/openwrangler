@@ -1406,7 +1406,12 @@ function requestPriority(
 ): RuntimeRequestEnvelope["priority"] {
   return (
     options.priority ??
-    (request.kind === "getSummary" || request.kind === "getDatasetStats" ? "background" : "interactive")
+    (request.kind === "getSummary" ||
+    request.kind === "getDatasetStats" ||
+    request.kind === "getColumnPairAnalysis" ||
+    request.kind === "scanDataHealth"
+      ? "background"
+      : "interactive")
   );
 }
 
@@ -1446,6 +1451,8 @@ export function isIdempotentKernelReadRequest(request: OpenWranglerRequest): boo
     request.kind === "getSummary" ||
     request.kind === "getDatasetStats" ||
     request.kind === "getColumnValues" ||
+    request.kind === "getColumnPairAnalysis" ||
+    request.kind === "scanDataHealth" ||
     request.kind === "findCells" ||
     request.kind === "describeLookupFile"
   );

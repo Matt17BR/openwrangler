@@ -147,7 +147,7 @@ describe("DataGrid clipboard interactions", () => {
       fireEvent.keyDown(cells[index], { key: "F10", shiftKey: true });
       const menu = await screen.findByRole("menu", { name: "Filter city by this cell" });
       fireEvent.click(
-        within(menu).getByRole("menuitem", { name: value.isNull ? "Keep only null values" : "Keep only this value" })
+        within(menu).getByRole("menuitem", { name: value.isNull ? "Filter to null values" : "Filter to value" })
       );
       expect(onApplyCellFilter).toHaveBeenLastCalledWith({
         column: "city",
@@ -405,8 +405,8 @@ describe("DataGrid clipboard interactions", () => {
     expect(document.querySelectorAll('[data-clipboard-selected="true"]')).toHaveLength(4);
     expect(screen.getByText("2 rows by 2 columns selected")).toBeTruthy();
     const menu = screen.getByRole("menu", { name: "Cell and range actions for city" });
-    expect(within(menu).getByRole("menuitem", { name: "Keep only this value" })).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: "Exclude this value" })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "Filter to value" })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "Exclude value" })).toBeInTheDocument();
     const copySelection = within(menu).getByRole("menuitem", { name: "Copy selection" });
     expect(document.activeElement).toBe(copySelection);
     fireEvent.click(copySelection);
@@ -2088,8 +2088,8 @@ describe("DataGrid clipboard interactions", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent)
     ).toEqual([
-      "Keep only this value",
-      "Exclude this value",
+      "Filter to value",
+      "Exclude value",
       "Copy selection",
       "Copy as Markdown Table",
       "Copy as JSON",

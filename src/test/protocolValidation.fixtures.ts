@@ -129,6 +129,41 @@ const responses: OpenWranglerResponse[] = [
     hasMore: false
   },
   {
+    kind: "columnPairAnalysis",
+    revision: 3,
+    viewRequestId: "pair-1",
+    columnIds: ["column:0", "column:1"],
+    analysis: {
+      kind: "numericNumeric",
+      x: { columnId: "column:0", column: "value", min: 1, max: 1, validCount: 1 },
+      y: { columnId: "column:1", column: "other", min: 2, max: 2, validCount: 1 },
+      gridBins: 12,
+      cells: [{ x: 0, y: 0, count: 1 }],
+      pairCount: 1,
+      pearson: null,
+      spearman: null
+    }
+  },
+  {
+    kind: "dataHealth",
+    revision: 3,
+    viewRequestId: "health-1",
+    findings: [
+      {
+        id: "health-constant-column:0",
+        kind: "constantColumn",
+        severity: "info",
+        columnId: "column:0",
+        column: "value",
+        message: 'All 1 non-missing values in "value" are identical.',
+        count: 1,
+        examples: ["1"]
+      }
+    ],
+    scannedRows: 1,
+    sampled: false
+  },
+  {
     kind: "cellsFound",
     revision: 3,
     viewRequestId: "find-1",
@@ -256,6 +291,22 @@ const requests: OpenWranglerRequest[] = [
     filterModel: metadata.filterModel,
     search: "1",
     limit: 50
+  },
+  {
+    kind: "getColumnPairAnalysis",
+    sessionId: "session-1",
+    revision: 3,
+    viewRequestId: "pair-1",
+    filterModel: metadata.filterModel,
+    columnIds: ["column:0", "column:1"]
+  },
+  {
+    kind: "scanDataHealth",
+    sessionId: "session-1",
+    revision: 3,
+    viewRequestId: "health-1",
+    filterModel: metadata.filterModel,
+    columnIds: ["column:0"]
   },
   {
     kind: "findCells",

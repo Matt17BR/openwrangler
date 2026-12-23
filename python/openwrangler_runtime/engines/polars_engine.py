@@ -2011,6 +2011,8 @@ class PolarsEngine(DataFrameEngine):
                     "max": _maybe_float(maximum),
                     "mean": _maybe_float(statistics_series.mean()),
                     "median": _maybe_float(statistics_series.median()),
+                    "q1": _maybe_float(statistics_series.quantile(0.25, interpolation="linear")),
+                    "q3": _maybe_float(statistics_series.quantile(0.75, interpolation="linear")),
                     "std": _maybe_float(statistics_series.std()),
                 }
                 numeric_summary.update(normalized_numeric_sum(numeric_sum, semantic_type))
@@ -2083,6 +2085,8 @@ class PolarsEngine(DataFrameEngine):
                         valid_expression.max().alias(f"{prefix}max"),
                         statistics_expression.mean().alias(f"{prefix}mean"),
                         statistics_expression.median().alias(f"{prefix}median"),
+                        statistics_expression.quantile(0.25, interpolation="linear").alias(f"{prefix}q1"),
+                        statistics_expression.quantile(0.75, interpolation="linear").alias(f"{prefix}q3"),
                         statistics_expression.std().alias(f"{prefix}std"),
                         _polars_profile_sum_expression(valid_expression, schema[column], semantic_type).alias(
                             f"{prefix}sum"
@@ -2231,6 +2235,8 @@ class PolarsEngine(DataFrameEngine):
                     "max": _maybe_float(metrics[f"{prefix}max"]),
                     "mean": _maybe_float(metrics[f"{prefix}mean"]),
                     "median": _maybe_float(metrics[f"{prefix}median"]),
+                    "q1": _maybe_float(metrics[f"{prefix}q1"]),
+                    "q3": _maybe_float(metrics[f"{prefix}q3"]),
                     "std": _maybe_float(metrics[f"{prefix}std"]),
                 }
                 numeric_summary.update(normalized_numeric_sum(metrics[f"{prefix}sum"], semantic_type))
@@ -2270,6 +2276,86 @@ class PolarsEngine(DataFrameEngine):
                 summary["visualization"] = categorical_visualization(top_values, total_count - null_count - nan_count)
             summaries.append(summary)
         return summaries
+
+    def analytics_values(
+        self,
+        frame: Any,
+        projection: Sequence[tuple[int, str]],
+    ) -> dict[str, list[Any]]:
+        import polars as pl
+
+        visible = self._visible_columns(frame)
+        if isinstance(frame, pl.LazyFrame):
+            schema = frame.collect_schema()
+            expressions = []
+            aliases: list[tuple[str, str]] = []
+            for index, (visible_position, column_id) in enumerate(projection):
+                if (
+                    not isinstance(visible_position, int)
+                    or isinstance(visible_position, bool)
+                    or visible_position < 0
+                    or visible_position >= len(visible)
+                ):
+                    raise EngineError("The selected column is unavailable for analysis.")
+                alias = f"__ow_analytics_{index}"
+                expressions.append(_ow_polars_col(schema, visible[visible_position]).alias(alias))
+                aliases.append((column_id, alias))
+            collected = frame.select(expressions).collect(engine="streaming")
+            return {column_id: collected.get_column(alias).to_list() for column_id, alias in aliases}
+        df = self.normalize(frame)
+        values: dict[str, list[Any]] = {}
+        for visible_position, column_id in projection:
+            if (
+                not isinstance(visible_position, int)
+                or isinstance(visible_position, bool)
+                or visible_position < 0
+                or visible_position >= len(visible)
+            ):
+                raise EngineError("The selected column is unavailable for analysis.")
+            values[column_id] = df[visible[visible_position]].to_list()
+        return values
+
+    def health_samples(
+        self,
+        frame: Any,
+        projection: Sequence[tuple[int, str]],
+        limit: int,
+    ) -> dict[str, list[Any]]:
+        import polars as pl
+
+        visible = self._visible_columns(frame)
+        bounded_limit = max(0, int(limit))
+        samples: dict[str, list[Any]] = {}
+        if isinstance(frame, pl.LazyFrame):
+            schema = frame.collect_schema()
+            for visible_position, column_id in projection:
+                if (
+                    not isinstance(visible_position, int)
+                    or isinstance(visible_position, bool)
+                    or visible_position < 0
+                    or visible_position >= len(visible)
+                ):
+                    raise EngineError("The selected column is unavailable for analysis.")
+                alias = "__ow_health_sample"
+                collected = (
+                    frame.select(_ow_polars_col(schema, visible[visible_position]).alias(alias))
+                    .filter(pl.col(alias).is_not_null())
+                    .head(bounded_limit)
+                    .collect(engine="streaming")
+                )
+                samples[column_id] = collected.get_column(alias).to_list()
+            return samples
+        df = self.normalize(frame)
+        for visible_position, column_id in projection:
+            if (
+                not isinstance(visible_position, int)
+                or isinstance(visible_position, bool)
+                or visible_position < 0
+                or visible_position >= len(visible)
+            ):
+                raise EngineError("The selected column is unavailable for analysis.")
+            samples[column_id] = df[visible[visible_position]].drop_nulls().head(bounded_limit).to_list()
+        return samples
 
     def _collect_lazy_top_results(
         self,

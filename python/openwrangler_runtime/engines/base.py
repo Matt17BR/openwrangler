@@ -1031,6 +1031,39 @@ class DataFrameEngine(ABC):
     ) -> list[dict[str, Any]]:
         raise NotImplementedError
 
+    def analytics_values(
+        self,
+        frame: Any,
+        projection: Sequence[tuple[int, str]],
+    ) -> dict[str, list[Any]]:
+        """Read aligned raw column values for one bounded server-side pair analysis."""
+        raise EngineError(f"Pair analysis is unavailable for {self.name} dataframes.")
+
+    def health_samples(
+        self,
+        frame: Any,
+        projection: Sequence[tuple[int, str]],
+        limit: int,
+    ) -> dict[str, list[Any]]:
+        """Read at most ``limit`` non-missing values per column for on-demand data health checks."""
+        raise EngineError(f"Data health scanning is unavailable for {self.name} dataframes.")
+
+    def pair_analysis(
+        self,
+        frame: Any,
+        left: Mapping[str, Any],
+        right: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        from ..analytics import analyze_column_pair
+
+        if str(left["id"]) == str(right["id"]):
+            raise EngineError("Pair analysis requires two distinct columns.")
+        values = self.analytics_values(
+            frame,
+            [(int(left["position"]), str(left["id"])), (int(right["position"]), str(right["id"]))],
+        )
+        return analyze_column_pair(left, values[str(left["id"])], right, values[str(right["id"])])
+
     def missing_count(self, frame: Any, column_position: int) -> int:
         """Return the exact null-plus-NaN count for one visible column."""
 

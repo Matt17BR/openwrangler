@@ -238,6 +238,22 @@ export function isOpenWranglerRequest(value: unknown): value is OpenWranglerRequ
         optional(candidate, "search", isString) &&
         isBoundedPageSize(candidate.limit)
       );
+    case "getColumnPairAnalysis":
+      return (
+        isSessionRequest(candidate) &&
+        isNonEmptyString(candidate.viewRequestId) &&
+        isFilterModel(candidate.filterModel) &&
+        Array.isArray(candidate.columnIds) &&
+        candidate.columnIds.length === 2 &&
+        isUniqueNonEmptyStringArray(candidate.columnIds)
+      );
+    case "scanDataHealth":
+      return (
+        isSessionRequest(candidate) &&
+        isNonEmptyString(candidate.viewRequestId) &&
+        isFilterModel(candidate.filterModel) &&
+        optional(candidate, "columnIds", (columnIds) => isUniqueNonEmptyStringArray(columnIds) && columnIds.length > 0)
+      );
     case "findCells":
       return (
         isSessionRequest(candidate) &&
@@ -392,6 +408,10 @@ export function isOpenWranglerResponse(value: unknown): value is OpenWranglerRes
       return isDatasetStatsResponse(candidate);
     case "columnValues":
       return isValuesResponse(candidate);
+    case "columnPairAnalysis":
+      return isColumnPairAnalysisResponse(candidate);
+    case "dataHealth":
+      return isDataHealthResponse(candidate);
     case "cellsFound":
       return isFindResponse(candidate);
     case "lookupFileDescribed":
@@ -481,6 +501,275 @@ function isValuesResponse(candidate: UnknownRecord): boolean {
   );
 }
 
+function isColumnPairAnalysisResponse(candidate: UnknownRecord): boolean {
+  if (
+    !isNonNegativeInteger(candidate.revision) ||
+    !isNonEmptyString(candidate.viewRequestId) ||
+    !Array.isArray(candidate.columnIds) ||
+    candidate.columnIds.length !== 2 ||
+    !isUniqueNonEmptyStringArray(candidate.columnIds)
+  ) {
+    return false;
+  }
+  const analysis = candidate.analysis;
+  if (
+    !isRecord(analysis) ||
+    !isOneOf(analysis.kind, ["numericNumeric", "categoricalNumeric", "categoricalCategorical"])
+  ) {
+    return false;
+  }
+  const columnIds = candidate.columnIds as readonly string[];
+  const axisMatches = (axis: unknown, expectedId: string): boolean => {
+    const decoded = exactRecord(axis, ["columnId", "column", "min", "max", "validCount"]);
+    return (
+      decoded !== undefined &&
+      decoded.columnId === expectedId &&
+      isString(decoded.column) &&
+      (decoded.min === null || isFiniteNumber(decoded.min)) &&
+      (decoded.max === null || isFiniteNumber(decoded.max)) &&
+      isNonNegativeInteger(decoded.validCount) &&
+      (decoded.validCount > 0 ||
+        (decoded.min === null && decoded.max === null) ||
+        (isFiniteNumber(decoded.min) && isFiniteNumber(decoded.max))) &&
+      (!isFiniteNumber(decoded.min) || !isFiniteNumber(decoded.max) || decoded.min <= decoded.max)
+    );
+  };
+  const categoryAxis = (axis: unknown, expectedId: string): boolean => {
+    const decoded = exactRecord(axis, ["columnId", "column", "categories", "otherCount", "missingCount"]);
+    return (
+      decoded !== undefined &&
+      decoded.columnId === expectedId &&
+      isString(decoded.column) &&
+      Array.isArray(decoded.categories) &&
+      decoded.categories.length <= 8 &&
+      decoded.categories.every((entry) => {
+        const category = exactRecord(entry, ["value", "count"]);
+        return (
+          category !== undefined &&
+          isString(category.value) &&
+          Array.from(category.value).length <= 512 &&
+          isNonNegativeInteger(category.count) &&
+          category.count >= 1
+        );
+      }) &&
+      isNonNegativeInteger(decoded.otherCount) &&
+      isNonNegativeInteger(decoded.missingCount)
+    );
+  };
+  const idSet = new Set(columnIds);
+  const axisInPair = (axis: unknown, guard: (axis: unknown, expectedId: string) => boolean): boolean =>
+    columnIds.some((id) => guard(axis, id));
+  if (analysis.kind === "numericNumeric") {
+    const decoded = exactRecord(analysis, ["kind", "x", "y", "gridBins", "cells", "pairCount", "pearson", "spearman"]);
+    if (
+      decoded === undefined ||
+      !isNonNegativeInteger(decoded.gridBins) ||
+      decoded.gridBins < 1 ||
+      decoded.gridBins > 32 ||
+      !isNonNegativeInteger(decoded.pairCount) ||
+      !(decoded.pearson === null || (isFiniteNumber(decoded.pearson) && Math.abs(decoded.pearson) <= 1)) ||
+      !(decoded.spearman === null || (isFiniteNumber(decoded.spearman) && Math.abs(decoded.spearman) <= 1)) ||
+      !axisInPair(decoded.x, axisMatches) ||
+      !axisInPair(decoded.y, axisMatches) ||
+      !Array.isArray(decoded.cells) ||
+      decoded.cells.length > 1024
+    ) {
+      return false;
+    }
+    const x = decoded.x as UnknownRecord;
+    const y = decoded.y as UnknownRecord;
+    if (x.columnId === y.columnId) return false;
+    const coordinates = new Set<string>();
+    return decoded.cells.every((cell) => {
+      const entry = exactRecord(cell, ["x", "y", "count"]);
+      if (
+        entry === undefined ||
+        !isNonNegativeInteger(entry.x) ||
+        !isNonNegativeInteger(entry.y) ||
+        (entry.x as number) >= (decoded.gridBins as number) ||
+        (entry.y as number) >= (decoded.gridBins as number) ||
+        !isNonNegativeInteger(entry.count) ||
+        (entry.count as number) < 1
+      ) {
+        return false;
+      }
+      const key = `${entry.x}:${entry.y}`;
+      if (coordinates.has(key)) return false;
+      coordinates.add(key);
+      return true;
+    });
+  }
+  if (analysis.kind === "categoricalNumeric") {
+    const decoded = exactRecord(analysis, ["kind", "category", "numeric", "groups", "otherCount", "missingCount"]);
+    if (
+      decoded === undefined ||
+      !axisInPair(decoded.category, categoryAxis) ||
+      !axisInPair(decoded.numeric, axisMatches) ||
+      !Array.isArray(decoded.groups) ||
+      decoded.groups.length > 8 ||
+      !isNonNegativeInteger(decoded.otherCount) ||
+      !isNonNegativeInteger(decoded.missingCount)
+    ) {
+      return false;
+    }
+    const category = decoded.category as UnknownRecord;
+    const numeric = decoded.numeric as UnknownRecord;
+    if (category.columnId === numeric.columnId || !idSet.has(String(category.columnId))) return false;
+    return decoded.groups.every((group) => {
+      const entry = exactRecord(group, ["value", "count", "min", "q1", "median", "q3", "max", "mean"]);
+      return (
+        entry !== undefined &&
+        isString(entry.value) &&
+        isNonNegativeInteger(entry.count) &&
+        (entry.count as number) >= 1 &&
+        isFiniteNumber(entry.min) &&
+        isFiniteNumber(entry.q1) &&
+        isFiniteNumber(entry.median) &&
+        isFiniteNumber(entry.q3) &&
+        isFiniteNumber(entry.max) &&
+        isFiniteNumber(entry.mean) &&
+        entry.min <= entry.q1 &&
+        entry.q1 <= entry.median &&
+        entry.median <= entry.q3 &&
+        entry.q3 <= entry.max
+      );
+    });
+  }
+  if (analysis.kind === "categoricalCategorical") {
+    const decoded = exactRecord(analysis, ["kind", "x", "y", "cells", "otherCount", "missingCount"]);
+    if (
+      decoded === undefined ||
+      !axisInPair(decoded.x, categoryAxis) ||
+      !axisInPair(decoded.y, categoryAxis) ||
+      !Array.isArray(decoded.cells) ||
+      decoded.cells.length > 64 ||
+      !isNonNegativeInteger(decoded.otherCount) ||
+      !isNonNegativeInteger(decoded.missingCount)
+    ) {
+      return false;
+    }
+    const x = decoded.x as UnknownRecord;
+    const y = decoded.y as UnknownRecord;
+    if (x.columnId === y.columnId) return false;
+    const xCount = Array.isArray(x.categories) ? x.categories.length : 0;
+    const yCount = Array.isArray(y.categories) ? y.categories.length : 0;
+    const coordinates = new Set<string>();
+    return decoded.cells.every((cell) => {
+      const entry = exactRecord(cell, ["x", "y", "count"]);
+      if (
+        entry === undefined ||
+        !isNonNegativeInteger(entry.x) ||
+        !isNonNegativeInteger(entry.y) ||
+        (entry.x as number) >= xCount ||
+        (entry.y as number) >= yCount ||
+        !isNonNegativeInteger(entry.count) ||
+        (entry.count as number) < 1
+      ) {
+        return false;
+      }
+      const key = `${entry.x}:${entry.y}`;
+      if (coordinates.has(key)) return false;
+      coordinates.add(key);
+      return true;
+    });
+  }
+  return false;
+}
+
+const DATA_HEALTH_FINDING_KINDS = new Set([
+  "mixedDateFormats",
+  "leadingTrailingWhitespace",
+  "caseInconsistency",
+  "constantColumn",
+  "nearAllNull",
+  "extremeOutliers",
+  "candidatePrimaryKey"
+]);
+
+function isDataHealthFinding(value: unknown): boolean {
+  const candidate = exactRecord(
+    value,
+    ["id", "kind", "severity", "columnId", "column", "message", "count", "examples"],
+    ["suggestedStep"]
+  );
+  return (
+    candidate !== undefined &&
+    isNonEmptyString(candidate.id) &&
+    Array.from(candidate.id).length <= 256 &&
+    isEnumMember(candidate.kind, DATA_HEALTH_FINDING_KINDS) &&
+    isOneOf(candidate.severity, ["info", "warning"]) &&
+    isNonEmptyString(candidate.columnId) &&
+    isString(candidate.column) &&
+    isNonEmptyString(candidate.message) &&
+    Array.from(candidate.message).length <= 2048 &&
+    isNonNegativeInteger(candidate.count) &&
+    Array.isArray(candidate.examples) &&
+    candidate.examples.length <= 5 &&
+    candidate.examples.every((example) => isString(example) && Array.from(example).length <= 1024) &&
+    optional(candidate, "suggestedStep", isTransformStep)
+  );
+}
+
+function isDataHealthResponse(candidate: UnknownRecord): boolean {
+  return (
+    isNonNegativeInteger(candidate.revision) &&
+    isNonEmptyString(candidate.viewRequestId) &&
+    Array.isArray(candidate.findings) &&
+    candidate.findings.length <= 256 &&
+    candidate.findings.every(isDataHealthFinding) &&
+    isNonNegativeInteger(candidate.scannedRows) &&
+    isBoolean(candidate.sampled)
+  );
+}
+
+function isPipelineWaterfall(value: unknown): boolean {
+  const candidate = exactRecord(value, ["sourceRows", "steps"]);
+  return (
+    candidate !== undefined &&
+    isNonNegativeInteger(candidate.sourceRows) &&
+    Array.isArray(candidate.steps) &&
+    candidate.steps.length <= 512 &&
+    candidate.steps.every((step) => {
+      const entry = exactRecord(step, ["stepId", "stepIndex", "kind", "inputRows", "outputRows"]);
+      return (
+        entry !== undefined &&
+        isNonEmptyString(entry.stepId) &&
+        isNonNegativeInteger(entry.stepIndex) &&
+        typeof entry.kind === "string" &&
+        OPERATION_DEFINITIONS.has(entry.kind) &&
+        isNonNegativeInteger(entry.inputRows) &&
+        isNonNegativeInteger(entry.outputRows)
+      );
+    })
+  );
+}
+
+function isColumnShift(value: unknown): boolean {
+  const candidate = exactRecord(
+    value,
+    ["columnId", "column", "type", "inputCount", "outputCount", "inputNullRate", "outputNullRate", "nullRateDelta"],
+    ["inputDistribution", "outputDistribution"]
+  );
+  return (
+    candidate !== undefined &&
+    isNonEmptyString(candidate.columnId) &&
+    isString(candidate.column) &&
+    isEnumMember(candidate.type, COLUMN_TYPES) &&
+    isNonNegativeInteger(candidate.inputCount) &&
+    isNonNegativeInteger(candidate.outputCount) &&
+    isFiniteNumber(candidate.inputNullRate) &&
+    candidate.inputNullRate >= 0 &&
+    candidate.inputNullRate <= 1 &&
+    isFiniteNumber(candidate.outputNullRate) &&
+    candidate.outputNullRate >= 0 &&
+    candidate.outputNullRate <= 1 &&
+    isFiniteNumber(candidate.nullRateDelta) &&
+    Math.abs(candidate.nullRateDelta - (candidate.outputNullRate - candidate.inputNullRate)) <= 1e-9 &&
+    optional(candidate, "inputDistribution", isColumnVisualization) &&
+    optional(candidate, "outputDistribution", isColumnVisualization)
+  );
+}
+
 function isGridCell(value: unknown): boolean {
   const candidate = exactRecord(value, ["row", "columnId"]);
   return candidate !== undefined && isNonNegativeSafeInteger(candidate.row) && isNonEmptyString(candidate.columnId);
@@ -554,7 +843,13 @@ function isStepInspectionResponse(candidate: UnknownRecord): boolean {
     isGridPageForRowAxis(candidate.inputPage, candidate.inputSchema, candidate.inputRowAxis) &&
     isGridPageForRowAxis(candidate.outputPage, candidate.outputSchema, candidate.outputRowAxis) &&
     isDataDiff(candidate.diff, candidate.outputSchema) &&
-    isString(candidate.code)
+    isString(candidate.code) &&
+    optional(candidate, "pipeline", isPipelineWaterfall) &&
+    optional(
+      candidate,
+      "shifts",
+      (shifts) => Array.isArray(shifts) && shifts.length <= 12 && shifts.every(isColumnShift)
+    )
   );
 }
 
@@ -945,6 +1240,8 @@ function isSourceCapabilities(value: unknown): boolean {
       "profile",
       "columnValues",
       "find",
+      "pairAnalysis",
+      "dataHealth",
       "supportedOperations"
     ]
   );
@@ -965,6 +1262,8 @@ function isSourceCapabilities(value: unknown): boolean {
     optional(candidate, "profile", isBoolean) &&
     optional(candidate, "columnValues", isBoolean) &&
     optional(candidate, "find", isBoolean) &&
+    optional(candidate, "pairAnalysis", isBoolean) &&
+    optional(candidate, "dataHealth", isBoolean) &&
     optional(candidate, "supportedOperations", isUniqueOperationKindArray)
   );
 }
@@ -2309,7 +2608,7 @@ function isNumericSummary(value: unknown, columnType: unknown, valueCount: numbe
   const candidate = exactRecord(
     value,
     [],
-    ["min", "max", "mean", "median", "std", "sum", "exactMin", "exactMax", "exactSum"]
+    ["min", "max", "mean", "median", "q1", "q3", "std", "sum", "exactMin", "exactMax", "exactSum"]
   );
   if (
     candidate === undefined ||
@@ -2319,8 +2618,15 @@ function isNumericSummary(value: unknown, columnType: unknown, valueCount: numbe
     !optional(candidate, "max", isFiniteNumber) ||
     !optional(candidate, "mean", isFiniteNumber) ||
     !optional(candidate, "median", isFiniteNumber) ||
+    !optional(candidate, "q1", isFiniteNumber) ||
+    !optional(candidate, "q3", isFiniteNumber) ||
     !optional(candidate, "std", isFiniteNumber) ||
-    !optional(candidate, "sum", isFiniteNumber)
+    !optional(candidate, "sum", isFiniteNumber) ||
+    (isFiniteNumber(candidate.q1) &&
+      isFiniteNumber(candidate.q3) &&
+      (candidate.q1 > candidate.q3 ||
+        (isFiniteNumber(candidate.min) && candidate.q1 < candidate.min) ||
+        (isFiniteNumber(candidate.max) && candidate.q3 > candidate.max)))
   ) {
     return false;
   }

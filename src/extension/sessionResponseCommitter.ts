@@ -171,7 +171,13 @@ export class SessionResponseCommitter {
         callbacks
       );
     }
-    if (response.kind === "summary" || response.kind === "columnValues" || response.kind === "cellsFound") {
+    if (
+      response.kind === "summary" ||
+      response.kind === "columnValues" ||
+      response.kind === "columnPairAnalysis" ||
+      response.kind === "dataHealth" ||
+      response.kind === "cellsFound"
+    ) {
       if (response.revision < requestRuntimeRevision || !isCurrentLogicalView(session, options)) {
         return protocolError(
           "stale_response",
