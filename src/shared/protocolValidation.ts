@@ -1507,6 +1507,48 @@ export function isTransformStep(value: unknown): value is TransformStep {
         optional(params, "newColumn", isNonEmptyString)
       );
     }
+    case "extractDatetimePart": {
+      return (
+        isColumnReference(params.column) &&
+        isOneOf(params.part, ["year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second"]) &&
+        optional(params, "newColumn", isNonEmptyString)
+      );
+    }
+    case "truncateDatetime": {
+      return (
+        isColumnReference(params.column) &&
+        isOneOf(params.part, ["year", "month", "week", "day", "hour", "minute"]) &&
+        optional(params, "newColumn", isNonEmptyString)
+      );
+    }
+    case "dateDiff": {
+      return (
+        isColumnReference(params.startColumn) &&
+        isColumnReference(params.endColumn) &&
+        params.startColumn.id !== params.endColumn.id &&
+        isOneOf(params.unit, ["day", "hour", "second"]) &&
+        isNonEmptyString(params.newColumn)
+      );
+    }
+    case "dateAdd": {
+      return (
+        isColumnReference(params.column) &&
+        isInteger(params.amount) &&
+        params.amount >= -1_000_000 &&
+        params.amount <= 1_000_000 &&
+        isOneOf(params.unit, ["year", "quarter", "month", "week", "day", "hour", "minute", "second"]) &&
+        optional(params, "newColumn", isNonEmptyString)
+      );
+    }
+    case "convertTimezone": {
+      return (
+        isColumnReference(params.column) &&
+        isNonEmptyString(params.timezone) &&
+        params.timezone.length <= 255 &&
+        /^[A-Za-z][A-Za-z0-9_+./-]*$/u.test(params.timezone) &&
+        optional(params, "newColumn", isNonEmptyString)
+      );
+    }
     case "pivotLonger": {
       if (
         !isUniqueColumnReferenceArray(params.columns, false) ||

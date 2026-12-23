@@ -210,6 +210,32 @@ function savedOperationTypeError(
         operationColumnTypes(step.kind),
         "datetime formatting requires a date or datetime column"
       );
+    case "extractDatetimePart":
+    case "truncateDatetime":
+    case "dateAdd":
+      return incompatibleReferenceType(
+        [{ label: "input column", reference: step.params.column }],
+        columnsById,
+        operationColumnTypes(step.kind),
+        "this datetime operation requires a date or datetime column"
+      );
+    case "dateDiff":
+      return incompatibleReferenceType(
+        [
+          { label: "start column", reference: step.params.startColumn },
+          { label: "end column", reference: step.params.endColumn }
+        ],
+        columnsById,
+        operationColumnTypes(step.kind),
+        "date difference requires date or datetime columns"
+      );
+    case "convertTimezone":
+      return incompatibleReferenceType(
+        [{ label: "input column", reference: step.params.column }],
+        columnsById,
+        operationColumnTypes(step.kind),
+        "timezone conversion requires a datetime column"
+      );
     case "replaceMatches":
       return incompatibleReferenceType(
         step.params.columns.map((reference) => ({ label: "input column", reference })),

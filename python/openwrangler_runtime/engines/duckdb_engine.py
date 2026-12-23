@@ -73,6 +73,13 @@ from ..portable_regex import (
 )
 from ..progress import active_request_id, check_request_cancelled, report_progress
 from ..trusted_pickle_to_parquet import SourceFingerprint, _confirmed_source_path_fingerprint
+from ._duckdb_datetime_helpers import (
+    _duckdb_convert_timezone_expression,
+    _duckdb_date_add_expression,
+    _duckdb_date_diff_expression,
+    _duckdb_datetime_part_expression,
+    _duckdb_truncate_datetime_expression,
+)
 from .base import (
     DEFAULT_STRIP_CHARACTERS,
     INTERNAL_ROW_ID_PREFIX,
@@ -140,6 +147,11 @@ _ROW_ORDER_KINDS = frozenset(
         "findReplace",
         "floorNumber",
         "formatDatetime",
+        "extractDatetimePart",
+        "truncateDatetime",
+        "dateDiff",
+        "dateAdd",
+        "convertTimezone",
         "formula",
         "lookupColumns",
         "lowerText",
@@ -2496,6 +2508,40 @@ class DuckDBEngine(DataFrameEngine):
                 params.get("newColumn", column),
                 _duckdb_datetime_format_expression(_quote_ident(column), raw_type, _sql_literal(params["format"])),
             )
+        if kind in {
+            "extractDatetimePart",
+            "truncateDatetime",
+            "dateDiff",
+            "dateAdd",
+            "convertTimezone",
+        }:
+            try:
+                if kind == "dateDiff":
+                    start = _quote_ident(bound_column_name(params["startColumn"], kind))
+                    end = _quote_ident(bound_column_name(params["endColumn"], kind))
+                    return self._assign(
+                        frame,
+                        str(params["newColumn"]),
+                        _duckdb_date_diff_expression(start, end, params["unit"]),
+                    )
+                column = bound_column_name(params["column"], kind)
+                raw_type = str(frame.types[self._columns(frame).index(column)])
+                identifier = _quote_ident(column)
+                if kind == "extractDatetimePart":
+                    expression = _duckdb_datetime_part_expression(identifier, raw_type, params["part"])
+                elif kind == "truncateDatetime":
+                    expression = _duckdb_truncate_datetime_expression(identifier, raw_type, params["part"])
+                elif kind == "dateAdd":
+                    expression = _duckdb_date_add_expression(
+                        identifier, raw_type, int(params["amount"]), params["unit"]
+                    )
+                else:
+                    expression = _duckdb_convert_timezone_expression(
+                        identifier, raw_type, _sql_literal(params["timezone"])
+                    )
+            except ValueError as error:
+                raise EngineError(str(error)) from error
+            return self._assign(frame, params.get("newColumn", column), expression)
         if kind == "groupBy":
             return self._group_by(frame, _bound_duckdb_group_params(params))
         if kind == "byExample":

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
@@ -337,6 +338,38 @@ class _BindingContext:
                 f"{label} has unsupported {column.semantic_type!r} type; regex extraction requires a text column."
             )
 
+    def require_temporal_source(
+        self,
+        reference: Mapping[str, Any],
+        label: str,
+        *,
+        operation: str,
+        allow_date: bool = True,
+    ) -> _Column:
+        column = self._column_for(reference, label)
+        allowed = {"date", "datetime"} if allow_date else {"datetime"}
+        if column.semantic_type not in allowed:
+            expected = "a date or datetime column" if allow_date else "a datetime column"
+            raise ColumnBindingError(
+                f"{label} has unsupported {column.semantic_type!r} type; {operation} requires {expected}."
+            )
+        return column
+
+    def require_compatible_temporal_pair(
+        self,
+        start: Mapping[str, Any],
+        end: Mapping[str, Any],
+        label: str,
+        operation: str,
+    ) -> None:
+        start_column = self.require_temporal_source(start, f"{label}.startColumn", operation=operation)
+        end_column = self.require_temporal_source(end, f"{label}.endColumn", operation=operation)
+        if _datetime_column_is_aware(start_column) != _datetime_column_is_aware(end_column):
+            raise ColumnBindingError(
+                f"{label} requires columns with matching timezone awareness; date and naive values cannot mix "
+                "with timezone-aware datetimes."
+            )
+
     def require_numeric_source(self, reference: Mapping[str, Any], label: str) -> None:
         column = self._column_for(reference, label)
         if column.semantic_type not in _NUMERIC_AGGREGATION_TYPES:
@@ -536,6 +569,22 @@ class _BindingContext:
             raise ColumnBindingError(f"{label} collides with an existing column: {output_name}")
 
 
+def _datetime_column_is_aware(column: _Column) -> bool:
+    if column.semantic_type != "datetime" or column.raw_type == "object":
+        return False
+    raw = column.raw_type
+    upper = raw.upper().replace("_", " ")
+    if "WITH TIME ZONE" in upper or "TIMESTAMPTZ" in upper:
+        return True
+    match = re.search(r"time[ _]zone\s*=\s*(['\"])(.+?)\1", raw, re.IGNORECASE)
+    if match is not None and match.group(2).strip().lower() not in {"none", ""}:
+        return True
+    match = re.search(r"\btz=([^,\]]+)", raw, re.IGNORECASE)
+    if match is not None and match.group(1).strip().lower() not in {"none", ""}:
+        return True
+    return raw.startswith("datetime64[") and "," in raw
+
+
 def step_output_collision_checks(
     step: Mapping[str, Any],
 ) -> Iterator[tuple[Any, str, Mapping[str, Any] | None]]:
@@ -556,6 +605,7 @@ def step_output_collision_checks(
         "extractRegexGroup",
         "markDuplicates",
         "combineColumns",
+        "dateDiff",
     }:
         yield params.get("newColumn"), f"{kind}.newColumn", None
     elif kind == "splitTextColumns":
@@ -582,6 +632,10 @@ def step_output_collision_checks(
             "floorNumber",
             "ceilNumber",
             "formatDatetime",
+            "extractDatetimePart",
+            "truncateDatetime",
+            "dateAdd",
+            "convertTimezone",
         }
         and "newColumn" in params
     ):
@@ -636,6 +690,11 @@ def bind_step(
         "floorNumber",
         "ceilNumber",
         "formatDatetime",
+        "extractDatetimePart",
+        "truncateDatetime",
+        "dateDiff",
+        "dateAdd",
+        "convertTimezone",
         "groupBy",
         "byExample",
         "pivotLonger",
@@ -934,8 +993,29 @@ def _bind_step_body(
         "floorNumber",
         "ceilNumber",
         "formatDatetime",
+        "extractDatetimePart",
+        "truncateDatetime",
+        "dateAdd",
+        "convertTimezone",
     }:
         params["column"] = context.bind(params.get("column"), f"{kind}.column")
+    if kind == "dateDiff":
+        params["startColumn"] = context.bind(params.get("startColumn"), "dateDiff.startColumn")
+        params["endColumn"] = context.bind(params.get("endColumn"), "dateDiff.endColumn")
+        context.require_compatible_temporal_pair(
+            params["startColumn"], params["endColumn"], "dateDiff", "Date difference"
+        )
+    if kind in {"extractDatetimePart", "truncateDatetime", "dateAdd"}:
+        labels = {
+            "extractDatetimePart": "Extracting a datetime part",
+            "truncateDatetime": "Truncating a datetime",
+            "dateAdd": "Adding to a date",
+        }
+        context.require_temporal_source(params["column"], f"{kind}.column", operation=labels[kind])
+    if kind == "convertTimezone":
+        context.require_temporal_source(
+            params["column"], "convertTimezone.column", operation="Timezone conversion", allow_date=False
+        )
 
     if kind == "castColumn":
         context.require_cast_source(params["column"], params.get("dtype"))

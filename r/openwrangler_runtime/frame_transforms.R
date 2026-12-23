@@ -3636,6 +3636,230 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result
     }
 
+    assign_datetime_column <- function(result, inspected, transformed, position, new_name, in_place, library, operation) {
+      column_count <- inspected$descriptor$shape$columns
+      if (!identical(library, "base")) {
+        if (!identical(inspected$flavor, "r.tibble")) transformed <- unname(transformed)
+        result <- library_assign(
+          result,
+          if (in_place) position else column_count + 1L,
+          list(transformed),
+          if (in_place) names(result) else c(names(result), new_name),
+          library
+        )
+      } else if (in_place) {
+        if (identical(inspected$flavor, "r.data.table")) {
+          data.table::set(result, j = position, value = transformed)
+        } else {
+          result[[position]] <- transformed
+        }
+      } else if (identical(inspected$flavor, "r.data.table")) {
+        result_classes <- class(result)
+        class(result) <- NULL
+        result_names <- attr(result, "names", exact = TRUE)
+        result[[storage_length(result) + 1L]] <- transformed
+        attr(result, "names") <- c(result_names, new_name)
+        class(result) <- result_classes
+        result <- repair_data_table_self_reference(result)
+      } else {
+        original_names <- attr(result, "names", exact = TRUE)
+        result[[storage_length(result) + 1L]] <- transformed
+        attr(result, "names") <- c(original_names, new_name)
+      }
+      result
+    }
+
+    transform_datetime_column_at <- function(
+      value,
+      position,
+      old_name,
+      operation,
+      new_name = NULL,
+      part = NULL,
+      amount = 0,
+      unit = NULL,
+      timezone = NULL,
+      library = "base"
+    ) {
+      inspected <- inspect_frame(
+        value,
+        conservative_nullable = TRUE,
+        validate_values = FALSE,
+        metrics = new_capture_metrics()
+      )
+      column_count <- inspected$descriptor$shape$columns
+      position <- whole_number(position, "column position", column_count)
+      if (position < 1L || position > column_count) {
+        abort("stale-column", sprintf("the %s column position no longer matches the R dataframe", operation))
+      }
+      position <- as.integer(position)
+      old_name <- bounded_utf8(old_name, "old_name", maximum_name_bytes)
+      source_column <- inspected$descriptor$schema[[position]]
+      if (!identical(source_column$name, old_name)) {
+        abort("stale-column", sprintf("the %s column name no longer matches the R dataframe", operation))
+      }
+      allowed_kinds <- if (identical(operation, "convertTimezone")) {
+        c("datetime", "clock_datetime")
+      } else {
+        c("date", "datetime", "clock_datetime")
+      }
+      if (!source_column$semantics$kind %in% allowed_kinds) {
+        abort(
+          "invalid-view-query",
+          if (identical(operation, "convertTimezone")) {
+            "Timezone conversion requires a POSIXct or clock timestamp R column"
+          } else {
+            sprintf("%s requires a Date, POSIXct or clock timestamp R column", operation)
+          }
+        )
+      }
+      if (identical(operation, "extractDatetimePart")) {
+        part <- bounded_utf8(part, "part")
+        if (!part %in% c("year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second")) {
+          abort("invalid-view-query", "extractDatetimePart.part is not a supported datetime component")
+        }
+      } else if (identical(operation, "truncateDatetime")) {
+        part <- bounded_utf8(part, "part")
+        if (!part %in% c("year", "month", "week", "day", "hour", "minute")) {
+          abort("invalid-view-query", "truncateDatetime.part is not a supported truncation boundary")
+        }
+      } else if (identical(operation, "dateAdd")) {
+        amount <- signed_whole_number(amount, "amount", 1000000)
+        unit <- bounded_utf8(unit, "unit")
+        if (!unit %in% c("year", "quarter", "month", "week", "day", "hour", "minute", "second")) {
+          abort("invalid-view-query", "dateAdd.unit is not a supported calendar or clock unit")
+        }
+      } else if (identical(operation, "convertTimezone")) {
+        timezone <- bounded_utf8(timezone, "timezone")
+        if (
+          !nzchar(timezone) ||
+            nchar(timezone, type = "bytes") > 255L ||
+            !grepl("^[A-Za-z][A-Za-z0-9_+./-]*$", timezone, perl = TRUE)
+        ) {
+          abort("invalid-view-query", "convertTimezone.timezone must be a bounded IANA timezone name")
+        }
+        if (!timezone %in% base::OlsonNames()) {
+          abort("invalid-view-query", sprintf("convertTimezone.timezone is not a recognized IANA timezone: %s", timezone))
+        }
+      }
+      if (is_private_column_name(old_name)) {
+        abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+      }
+      if (!is.null(new_name)) {
+        new_name <- bounded_utf8(new_name, "new_name", maximum_name_bytes)
+        if (identical(new_name, "")) abort("invalid-column-name", "new_name must not be empty")
+        if (is_private_column_name(new_name)) {
+          abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+        }
+      }
+      in_place <- is.null(new_name) || identical(new_name, old_name)
+      if (!in_place && any(attr(value, "names", exact = TRUE) == new_name)) {
+        abort("column-name-collision", sprintf("new_name collides with an existing column: %s", new_name))
+      }
+      if (!in_place && column_count >= maximum_columns) {
+        abort("invalid-view-query", sprintf("%s exceeds the supported R column limit", operation))
+      }
+      result <- structural_snapshot(value, inspected$flavor, library)
+      source_values <- result[[position]]
+      transformed <- tryCatch(
+        switch(
+          operation,
+          extractDatetimePart = datetime_part_values(source_values, part),
+          truncateDatetime = truncate_datetime_values(source_values, part),
+          dateAdd = datetime_add_values(source_values, amount, unit),
+          convertTimezone = convert_timezone_values(source_values, timezone)
+        ),
+        error = function(error) abort("invalid-view-query", conditionMessage(error))
+      )
+      if (!identical(length(transformed), storage_length(source_values))) {
+        abort("internal-error", sprintf("%s returned an invalid R result length", operation))
+      }
+      assign_datetime_column(result, inspected, transformed, position, new_name, in_place, library, operation)
+    }
+
+    extract_datetime_part_column_at <- function(value, position, old_name, part, new_name = NULL, library = "base") {
+      transform_datetime_column_at(value, position, old_name, "extractDatetimePart", new_name, part = part, library = library)
+    }
+
+    truncate_datetime_column_at <- function(value, position, old_name, part, new_name = NULL, library = "base") {
+      transform_datetime_column_at(value, position, old_name, "truncateDatetime", new_name, part = part, library = library)
+    }
+
+    add_to_date_column_at <- function(value, position, old_name, amount, unit, new_name = NULL, library = "base") {
+      transform_datetime_column_at(
+        value, position, old_name, "dateAdd", new_name, amount = amount, unit = unit, library = library
+      )
+    }
+
+    convert_timezone_column_at <- function(value, position, old_name, timezone, new_name = NULL, library = "base") {
+      transform_datetime_column_at(
+        value, position, old_name, "convertTimezone", new_name, timezone = timezone, library = library
+      )
+    }
+
+    date_diff_columns_at <- function(
+      value,
+      start_position,
+      start_name,
+      end_position,
+      end_name,
+      unit,
+      new_name,
+      library = "base"
+    ) {
+      inspected <- inspect_frame(
+        value,
+        conservative_nullable = TRUE,
+        validate_values = FALSE,
+        metrics = new_capture_metrics()
+      )
+      column_count <- inspected$descriptor$shape$columns
+      start_position <- whole_number(start_position, "start column position", column_count)
+      end_position <- whole_number(end_position, "end column position", column_count)
+      if (start_position < 1L || start_position > column_count || end_position < 1L || end_position > column_count) {
+        abort("stale-column", "the dateDiff column position no longer matches the R dataframe")
+      }
+      start_position <- as.integer(start_position)
+      end_position <- as.integer(end_position)
+      start_name <- bounded_utf8(start_name, "start_name", maximum_name_bytes)
+      end_name <- bounded_utf8(end_name, "end_name", maximum_name_bytes)
+      source_start <- inspected$descriptor$schema[[start_position]]
+      source_end <- inspected$descriptor$schema[[end_position]]
+      if (!identical(source_start$name, start_name) || !identical(source_end$name, end_name)) {
+        abort("stale-column", "the dateDiff column name no longer matches the R dataframe")
+      }
+      if (identical(start_position, end_position)) {
+        abort("invalid-view-query", "dateDiff.startColumn and endColumn must reference distinct columns")
+      }
+      if (
+        !source_start$semantics$kind %in% c("date", "datetime", "clock_datetime") ||
+          !source_end$semantics$kind %in% c("date", "datetime", "clock_datetime")
+      ) {
+        abort("invalid-view-query", "Date difference requires Date, POSIXct or clock timestamp R columns")
+      }
+      unit <- bounded_utf8(unit, "unit")
+      if (!unit %in% c("day", "hour", "second")) {
+        abort("invalid-view-query", "dateDiff.unit must be day, hour, or second")
+      }
+      new_name <- bounded_utf8(new_name, "new_name", maximum_name_bytes)
+      if (identical(new_name, "")) abort("invalid-column-name", "new_name must not be empty")
+      if (is_private_column_name(new_name)) {
+        abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+      }
+      if (any(attr(value, "names", exact = TRUE) == new_name)) {
+        abort("column-name-collision", sprintf("new_name collides with an existing column: %s", new_name))
+      }
+      if (column_count >= maximum_columns) {
+        abort("invalid-view-query", "dateDiff exceeds the supported R column limit")
+      }
+      result <- structural_snapshot(value, inspected$flavor, library)
+      transformed <- tryCatch(
+        datetime_diff_values(result[[start_position]], result[[end_position]], unit),
+        error = function(error) abort("invalid-view-query", conditionMessage(error))
+      )
+      assign_datetime_column(result, inspected, transformed, 0L, new_name, FALSE, library, "dateDiff")
+    }
+
     integer64_fill_value <- function(text, label) {
       if (!requireNamespace("bit64", quietly = TRUE)) {
         abort("missing-package", "bit64 is required to fill an integer64 column")

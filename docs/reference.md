@@ -171,6 +171,11 @@ A `default` editor opens matching files unless a `workbench.editorAssociations` 
 | `combineColumns`      | Combine columns         | Categorical / text | `columns`, `delimiter`, `nullHandling`, `newColumn`                                                       | None                                            |
 | `appendFile`          | Append rows             | Rows / order       | None                                                                                                      | `file`, `variable`                              |
 | `joinTables`          | Join tables             | Reshape            | `joinType`, `keys`, `columns`                                                                             | `file`, `variable`                              |
+| `extractDatetimePart` | Extract datetime part   | Numeric / datetime | `column`, `part`                                                                                          | `newColumn`                                     |
+| `truncateDatetime`    | Truncate datetime       | Numeric / datetime | `column`, `part`                                                                                          | `newColumn`                                     |
+| `dateDiff`            | Date difference         | Numeric / datetime | `startColumn`, `endColumn`, `unit`, `newColumn`                                                           | None                                            |
+| `dateAdd`             | Add to date             | Numeric / datetime | `column`, `amount`, `unit`                                                                                | `newColumn`                                     |
+| `convertTimezone`     | Convert timezone        | Numeric / datetime | `column`, `timezone`                                                                                      | `newColumn`                                     |
 
 ## Runtime protocol v5
 

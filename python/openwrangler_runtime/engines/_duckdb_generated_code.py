@@ -21,6 +21,14 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
+from ._duckdb_datetime_helpers import (
+    _duckdb_convert_timezone_expression,
+    _duckdb_date_add_expression,
+    _duckdb_date_diff_expression,
+    _duckdb_datetime_part_expression,
+    _duckdb_datetime_shape,
+    _duckdb_truncate_datetime_expression,
+)
 from ._generated_script import (
     GeneratedScript,
     add_custom_code_prelude,
@@ -451,6 +459,15 @@ def _compile_duckdb_step(
 
     if kind == "formatDatetime":
         return _compile_format_datetime(params)
+
+    if kind in {
+        "extractDatetimePart",
+        "truncateDatetime",
+        "dateDiff",
+        "dateAdd",
+        "convertTimezone",
+    }:
+        return _compile_datetime_operation(kind, params)
 
     if kind == "pivotLonger":
         columns = [bound_column_name(col, kind) for col in params["columns"]]
@@ -1068,6 +1085,98 @@ def _compile_format_datetime(params: Mapping[str, Any]) -> list[str]:
         ),
         f"df = df.set_alias('ow').project({modifier!r}.format(expr=expr))",
     ]
+
+
+def _compile_datetime_operation(kind: str, params: Mapping[str, Any]) -> list[str]:
+    if kind == "dateDiff":
+        start = _quote_ident(bound_column_name(params["startColumn"], kind))
+        end = _quote_ident(bound_column_name(params["endColumn"], kind))
+        target = str(params["newColumn"])
+        expression = _duckdb_date_diff_expression(start, end, str(params["unit"]))
+        return _assign_lines(target, expression, in_place=False, long_target=len(target) > 256)
+
+    ref = params["column"]
+    column = bound_column_name(ref, kind)
+    target = str(params.get("newColumn") or column)
+    in_place = target == column
+    ident = _quote_ident(column)
+    raw_type = ref.get("rawType") if isinstance(ref, Mapping) else None
+    shape = _duckdb_datetime_shape(raw_type) if isinstance(raw_type, str) else "unknown"
+    if shape != "unknown":
+        if kind == "extractDatetimePart":
+            expression = _duckdb_datetime_part_expression(ident, raw_type, str(params["part"]))
+        elif kind == "truncateDatetime":
+            expression = _duckdb_truncate_datetime_expression(ident, raw_type, str(params["part"]))
+        elif kind == "dateAdd":
+            expression = _duckdb_date_add_expression(ident, raw_type, int(params["amount"]), str(params["unit"]))
+        else:
+            expression = _duckdb_convert_timezone_expression(ident, raw_type, _sql_literal(str(params["timezone"])))
+        return _assign_lines(target, expression, in_place=in_place, long_target=len(target) > 256)
+
+    lines = [f"raw_type = str(df.types[df.columns.index({column!r})]).upper()"]
+    if kind == "extractDatetimePart":
+        date_expr = _duckdb_datetime_part_expression(ident, "DATE", str(params["part"]))
+        aware_expr = _duckdb_datetime_part_expression(ident, "TIMESTAMP WITH TIME ZONE", str(params["part"]))
+        naive_expr = _duckdb_datetime_part_expression(ident, "TIMESTAMP", str(params["part"]))
+        lines.extend(
+            [
+                "if raw_type == 'DATE':",
+                f"    expr = {date_expr!r}",
+                "elif 'WITH TIME ZONE' in raw_type or 'TIMESTAMPTZ' in raw_type:",
+                f"    expr = {aware_expr!r}",
+                "else:",
+                f"    expr = {naive_expr!r}",
+            ]
+        )
+    elif kind == "truncateDatetime":
+        date_expr = _duckdb_truncate_datetime_expression(ident, "DATE", str(params["part"]))
+        aware_expr = _duckdb_truncate_datetime_expression(ident, "TIMESTAMP WITH TIME ZONE", str(params["part"]))
+        naive_expr = _duckdb_truncate_datetime_expression(ident, "TIMESTAMP", str(params["part"]))
+        lines.extend(
+            [
+                "if raw_type == 'DATE':",
+                f"    expr = {date_expr!r}",
+                "elif 'WITH TIME ZONE' in raw_type or 'TIMESTAMPTZ' in raw_type:",
+                f"    expr = {aware_expr!r}",
+                "else:",
+                f"    expr = {naive_expr!r}",
+            ]
+        )
+    elif kind == "dateAdd":
+        date_expr = _duckdb_date_add_expression(ident, "DATE", int(params["amount"]), str(params["unit"]))
+        aware_expr = _duckdb_date_add_expression(
+            ident, "TIMESTAMP WITH TIME ZONE", int(params["amount"]), str(params["unit"])
+        )
+        naive_expr = _duckdb_date_add_expression(ident, "TIMESTAMP", int(params["amount"]), str(params["unit"]))
+        lines.extend(
+            [
+                "if raw_type == 'DATE':",
+                f"    expr = {date_expr!r}",
+                "elif 'WITH TIME ZONE' in raw_type or 'TIMESTAMPTZ' in raw_type:",
+                f"    expr = {aware_expr!r}",
+                "else:",
+                f"    expr = {naive_expr!r}",
+            ]
+        )
+    else:
+        aware_expr = _duckdb_convert_timezone_expression(
+            ident, "TIMESTAMP WITH TIME ZONE", _sql_literal(str(params["timezone"]))
+        )
+        naive_expr = _duckdb_convert_timezone_expression(ident, "TIMESTAMP", _sql_literal(str(params["timezone"])))
+        lines.extend(
+            [
+                "if raw_type == 'DATE':",
+                "    raise ValueError('Timezone conversion requires a datetime column.')",
+                "elif 'WITH TIME ZONE' in raw_type or 'TIMESTAMPTZ' in raw_type:",
+                f"    expr = {aware_expr!r}",
+                "else:",
+                f"    expr = {naive_expr!r}",
+            ]
+        )
+    quoted = _quote_ident(target)
+    template = f"* REPLACE ({{expr}} AS {quoted})" if in_place else f"*, {{expr}} AS {quoted}"
+    lines.append(f"df = df.set_alias('ow').project({template!r}.format(expr=expr))")
+    return lines
 
 
 def _compile_floor_or_ceil(kind: str, params: Mapping[str, Any]) -> list[str]:

@@ -2802,6 +2802,26 @@ def test_duckdb_notebook_session_operations_match_generated_code(
                 columns=[{"rightColumn": "label", "newColumn": "group_label"}],
             )
         ],
+        [
+            step("castColumn", column=day, dtype="date"),
+            step("cloneColumn", column=day, newName="later_date"),
+            step("extractDatetimePart", column=day, part="weekday", newColumn="weekday"),
+            step("truncateDatetime", column=day, part="month", newColumn="month_start"),
+            step("dateAdd", column=day, amount=2, unit="hour", newColumn="promoted_moment"),
+            step(
+                "dateDiff",
+                startColumn=day,
+                endColumn={"id": "c:step:duckdb-cloneColumn:0", "name": "later_date"},
+                unit="day",
+                newColumn="gap",
+            ),
+            step(
+                "convertTimezone",
+                column={"id": "c:step:duckdb-dateAdd:0", "name": "promoted_moment"},
+                timezone="Asia/Tokyo",
+                newColumn="tokyo",
+            ),
+        ],
     ]
     covered = {operation["kind"] for plan in plans for operation in plan}
     assert covered == {item["kind"] for item in operation_catalog()} - {"customCode", "explodeList"}

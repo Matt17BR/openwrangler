@@ -3768,6 +3768,148 @@ openwrangler_r_kernel_agent <- local({
         }
       ))
     }
+    if (kind %in% c("extractDatetimePart", "truncateDatetime", "dateAdd", "convertTimezone")) {
+      required <- switch(
+        kind,
+        extractDatetimePart = c("column", "part"),
+        truncateDatetime = c("column", "part"),
+        dateAdd = c("column", "amount", "unit"),
+        convertTimezone = c("column", "timezone")
+      )
+      params <- exact_record(
+        step$params,
+        required,
+        "request.payload.step.params",
+        optional_fields = "newColumn"
+      )
+      column <- decode_column_reference(
+        params$column,
+        "request.payload.step.params.column",
+        limits$columnIdBytes
+      )
+      decoded_params <- list(column = column)
+      if (kind %in% c("extractDatetimePart", "truncateDatetime")) {
+        parts <- if (identical(kind, "extractDatetimePart")) {
+          c("year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second")
+        } else {
+          c("year", "month", "week", "day", "hour", "minute")
+        }
+        part <- bounded_text(params$part, "request.payload.step.params.part", 32L)
+        if (!part %in% parts) {
+          abort(
+            "invalid_request",
+            if (identical(kind, "extractDatetimePart")) {
+              "extractDatetimePart.part is not a supported datetime component."
+            } else {
+              "truncateDatetime.part is not a supported truncation boundary."
+            }
+          )
+        }
+        decoded_params$part <- part
+      } else if (identical(kind, "dateAdd")) {
+        amount <- signed_whole_number(
+          params$amount,
+          "request.payload.step.params.amount",
+          1000000
+        )
+        unit <- bounded_text(params$unit, "request.payload.step.params.unit", 16L)
+        if (!unit %in% c("year", "quarter", "month", "week", "day", "hour", "minute", "second")) {
+          abort("invalid_request", "dateAdd.unit is not a supported calendar or clock unit.")
+        }
+        decoded_params$amount <- amount
+        decoded_params$unit <- unit
+      } else {
+        timezone <- bounded_text(params$timezone, "request.payload.step.params.timezone", 255L)
+        if (
+          !nzchar(timezone) ||
+            nchar(timezone, type = "bytes") > 255L ||
+            !grepl("^[A-Za-z][A-Za-z0-9_+./-]*$", timezone, perl = TRUE)
+        ) {
+          abort("invalid_request", "convertTimezone.timezone must be a bounded IANA timezone name.")
+        }
+        if (!timezone %in% base::OlsonNames()) {
+          abort(
+            "invalid_request",
+            sprintf("convertTimezone.timezone is not a recognized IANA timezone: %s.", timezone)
+          )
+        }
+        decoded_params$timezone <- timezone
+      }
+      new_column <- NULL
+      if ("newColumn" %in% names(params)) {
+        new_column <- bounded_text(
+          params$newColumn,
+          "request.payload.step.params.newColumn",
+          maximum_variable_name_bytes
+        )
+        if (identical(new_column, "")) {
+          abort("invalid_request", "request.payload.step.params.newColumn may not be empty")
+        }
+      }
+      decoded_params$newColumn <- new_column
+      in_place <- is.null(new_column) || identical(new_column, column$name)
+      return(list(
+        id = step_id,
+        kind = kind,
+        params = decoded_params,
+        outputId = if (in_place) {
+          column$id
+        } else {
+          bounded_text(
+            paste0("c:step:", step_id, ":0"),
+            sprintf("the derived R %s column identity", kind),
+            limits$columnIdBytes
+          )
+        }
+      ))
+    }
+    if (identical(kind, "dateDiff")) {
+      params <- exact_record(
+        step$params,
+        c("startColumn", "endColumn", "unit", "newColumn"),
+        "request.payload.step.params"
+      )
+      start_column <- decode_column_reference(
+        params$startColumn,
+        "request.payload.step.params.startColumn",
+        limits$columnIdBytes
+      )
+      end_column <- decode_column_reference(
+        params$endColumn,
+        "request.payload.step.params.endColumn",
+        limits$columnIdBytes
+      )
+      unit <- bounded_text(params$unit, "request.payload.step.params.unit", 8L)
+      if (!unit %in% c("day", "hour", "second")) {
+        abort("invalid_request", "dateDiff.unit must be day, hour, or second.")
+      }
+      if (identical(start_column$id, end_column$id)) {
+        abort("invalid_request", "dateDiff.startColumn and endColumn must reference distinct columns.")
+      }
+      new_column <- bounded_text(
+        params$newColumn,
+        "request.payload.step.params.newColumn",
+        maximum_variable_name_bytes
+      )
+      if (identical(new_column, "")) {
+        abort("invalid_request", "request.payload.step.params.newColumn may not be empty")
+      }
+      return(list(
+        id = step_id,
+        kind = kind,
+        params = list(
+          startColumn = start_column,
+          endColumn = end_column,
+          unit = unit,
+          newColumn = new_column
+        ),
+        outputId = bounded_text(
+          paste0("c:step:", step_id, ":0"),
+          "the derived R date-difference column identity",
+          limits$columnIdBytes
+        )
+      ))
+    }
     if (identical(kind, "castColumn")) {
       params <- exact_record(step$params, c("column", "dtype"), "request.payload.step.params", optional_fields = "inputFormat")
       column <- decode_column_reference(
@@ -4215,6 +4357,117 @@ openwrangler_r_kernel_agent <- local({
       clock = column$semantics$clock,
       precision = column$semantics$precision,
       format = step$params$format
+    )
+  }
+
+  datetime_semantics_aware <- function(semantics) {
+    if (identical(semantics$kind, "clock_datetime")) return(identical(semantics$clock, "sys"))
+    if (identical(semantics$kind, "datetime")) {
+      timezone <- semantics$timezone
+      return(!is.null(timezone) && nzchar(timezone[[1L]]))
+    }
+    FALSE
+  }
+
+  bind_datetime_transform_step <- function(capture, step) {
+    schema <- capture$descriptor$schema
+    matches <- which(vapply(schema, function(column) identical(column$id, step$params$column$id), logical(1L)))
+    if (
+      length(matches) != 1L ||
+        !identical(schema[[matches[[1L]]]]$name, step$params$column$name)
+    ) {
+      abort("stale_column", "The datetime column reference no longer matches the active R dataframe", TRUE)
+    }
+    position <- as.integer(matches[[1L]])
+    column <- schema[[position]]
+    allowed_kinds <- if (identical(step$kind, "convertTimezone")) {
+      c("datetime", "clock_datetime")
+    } else {
+      c("date", "datetime", "clock_datetime")
+    }
+    if (!column$semantics$kind %in% allowed_kinds) {
+      abort(
+        "invalid_request",
+        if (identical(step$kind, "convertTimezone")) {
+          "Timezone conversion requires an R POSIXct or clock timestamp column"
+        } else {
+          sprintf("%s requires an R Date, POSIXct or clock timestamp column", step$kind)
+        },
+        TRUE
+      )
+    }
+    in_place <- is.null(step$params$newColumn) || identical(step$params$newColumn, column$name)
+    new_name <- if (in_place) column$name else step$params$newColumn
+    names <- vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    if (!in_place && (new_name %in% names || step$outputId %in% ids)) {
+      abort("invalid_request", sprintf("The %s output column already exists", step$kind), TRUE)
+    }
+    list(
+      id = step$id,
+      kind = step$kind,
+      position = position,
+      oldName = column$name,
+      newName = new_name,
+      inPlace = in_place,
+      outputId = step$outputId,
+      semanticKind = column$semantics$kind,
+      timezone = column$semantics$timezone,
+      clock = column$semantics$clock,
+      precision = column$semantics$precision,
+      part = step$params$part,
+      amount = step$params$amount,
+      unit = step$params$unit,
+      targetTimezone = step$params$timezone
+    )
+  }
+
+  bind_date_diff_step <- function(capture, step) {
+    schema <- capture$descriptor$schema
+    find_column <- function(reference, label) {
+      matches <- which(vapply(schema, function(column) identical(column$id, reference$id), logical(1L)))
+      if (
+        length(matches) != 1L ||
+          !identical(schema[[matches[[1L]]]]$name, reference$name)
+      ) {
+        abort("stale_column", sprintf("The dateDiff %s column reference no longer matches the active R dataframe", label), TRUE)
+      }
+      position <- as.integer(matches[[1L]])
+      list(position = position, column = schema[[position]])
+    }
+    start <- find_column(step$params$startColumn, "start")
+    end <- find_column(step$params$endColumn, "end")
+    if (identical(start$position, end$position)) {
+      abort("invalid_request", "dateDiff.startColumn and endColumn must reference distinct columns.", TRUE)
+    }
+    if (
+      !start$column$semantics$kind %in% c("date", "datetime", "clock_datetime") ||
+        !end$column$semantics$kind %in% c("date", "datetime", "clock_datetime")
+    ) {
+      abort("invalid_request", "Date difference requires R Date, POSIXct or clock timestamp columns", TRUE)
+    }
+    if (datetime_semantics_aware(start$column$semantics) != datetime_semantics_aware(end$column$semantics)) {
+      abort(
+        "invalid_request",
+        "Date difference requires columns with matching timezone awareness; date and naive values cannot mix with timezone-aware datetimes.",
+        TRUE
+      )
+    }
+    names <- vapply(schema, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    ids <- vapply(schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+    if (step$params$newColumn %in% names || step$outputId %in% ids) {
+      abort("invalid_request", "The Date difference output column already exists", TRUE)
+    }
+    list(
+      id = step$id,
+      kind = step$kind,
+      startPosition = start$position,
+      startName = start$column$name,
+      endPosition = end$position,
+      endName = end$column$name,
+      unit = step$params$unit,
+      newName = step$params$newColumn,
+      outputId = step$outputId
     )
   }
 
@@ -6954,6 +7207,118 @@ openwrangler_r_kernel_agent <- local({
         bound = bound
       ))
     }
+    if (step$kind %in% c("extractDatetimePart", "truncateDatetime", "dateAdd", "convertTimezone")) {
+      bound <- bind_datetime_transform_step(capture, step)
+      new_name <- if (isTRUE(bound$inPlace)) NULL else bound$newName
+      result <- switch(
+        step$kind,
+        extractDatetimePart = frame_contract$extract_datetime_part_column_at(
+          source,
+          bound$position,
+          bound$oldName,
+          bound$part,
+          new_name,
+          library = library
+        ),
+        truncateDatetime = frame_contract$truncate_datetime_column_at(
+          source,
+          bound$position,
+          bound$oldName,
+          bound$part,
+          new_name,
+          library = library
+        ),
+        dateAdd = frame_contract$add_to_date_column_at(
+          source,
+          bound$position,
+          bound$oldName,
+          bound$amount,
+          bound$unit,
+          new_name,
+          library = library
+        ),
+        convertTimezone = frame_contract$convert_timezone_column_at(
+          source,
+          bound$position,
+          bound$oldName,
+          bound$targetTimezone,
+          new_name,
+          library = library
+        )
+      )
+      if (isTRUE(bound$inPlace)) {
+        source_positions <- seq_along(capture$descriptor$schema)
+        output_ids <- vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE)
+        transform_position <- bound$position
+      } else {
+        source_positions <- c(seq_along(capture$descriptor$schema), bound$position)
+        output_ids <- c(
+          vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE),
+          bound$outputId
+        )
+        transform_position <- length(output_ids)
+      }
+      parameter <- switch(
+        step$kind,
+        extractDatetimePart = bound$part,
+        truncateDatetime = bound$part,
+        dateAdd = bound$unit,
+        convertTimezone = ""
+      )
+      return(list(
+        capture = capture_result(
+          result,
+          nullability_source = capture,
+          source_positions = source_positions,
+          output_ids = output_ids,
+          datetime_transform_specs = list(list(
+            position = transform_position,
+            operation = step$kind,
+            sourcePosition = bound$position,
+            sourcePosition2 = 0L,
+            parameter = parameter,
+            timezone = if (identical(step$kind, "convertTimezone")) bound$targetTimezone else ""
+          ))
+        ),
+        bound = bound
+      ))
+    }
+    if (identical(step$kind, "dateDiff")) {
+      bound <- bind_date_diff_step(capture, step)
+      result <- frame_contract$date_diff_columns_at(
+        source,
+        bound$startPosition,
+        bound$startName,
+        bound$endPosition,
+        bound$endName,
+        bound$unit,
+        bound$newName,
+        library = library
+      )
+      source_positions <- c(seq_along(capture$descriptor$schema), bound$startPosition)
+      output_ids <- c(
+        vapply(capture$descriptor$schema, `[[`, character(1L), "id", USE.NAMES = FALSE),
+        bound$outputId
+      )
+      transform_position <- length(output_ids)
+      return(list(
+        capture = capture_result(
+          result,
+          nullability_source = capture,
+          source_positions = source_positions,
+          output_ids = output_ids,
+          datetime_transform_specs = list(list(
+            position = transform_position,
+            operation = "dateDiff",
+            sourcePosition = bound$startPosition,
+            sourcePosition2 = bound$endPosition,
+            parameter = bound$unit,
+            timezone = ""
+          ))
+        ),
+        bound = bound
+      ))
+    }
     if (identical(step$kind, "fillMissingValues")) {
       bound <- bind_fill_missing_step(frame_contract, capture, step)
       fallback_fill <- identical(bound$replacement$kind, "fallbackColumns")
@@ -7326,7 +7691,7 @@ openwrangler_r_kernel_agent <- local({
     } else if (
       bound$kind %in% c(
         "cloneColumn", "conditionalColumn", "expression", "denseRank", "markDuplicates", "combineColumns",
-        "formula", "textLength", "byExample", "extractRegexGroup"
+        "formula", "textLength", "byExample", "extractRegexGroup", "dateDiff"
       ) ||
         (
           bound$kind %in% c(
@@ -7340,7 +7705,11 @@ openwrangler_r_kernel_agent <- local({
             "roundNumber",
             "floorNumber",
             "ceilNumber",
-            "formatDatetime"
+            "formatDatetime",
+            "extractDatetimePart",
+            "truncateDatetime",
+            "dateAdd",
+            "convertTimezone"
           ) &&
             !isTRUE(bound$inPlace)
         )
@@ -7443,6 +7812,10 @@ openwrangler_r_kernel_agent <- local({
         "floorNumber",
         "ceilNumber",
         "formatDatetime",
+        "extractDatetimePart",
+        "truncateDatetime",
+        "dateAdd",
+        "convertTimezone",
         "fillMissingValues",
         "castColumn",
         "replaceMatches"

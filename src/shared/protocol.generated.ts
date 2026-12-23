@@ -108,7 +108,12 @@ export type TransformStep =
   | SliceRowsTransformStep
   | CombineColumnsTransformStep
   | AppendFileTransformStep
-  | JoinTablesTransformStep;
+  | JoinTablesTransformStep
+  | ExtractDatetimePartTransformStep
+  | TruncateDatetimeTransformStep
+  | DateDiffTransformStep
+  | DateAddTransformStep
+  | ConvertTimezoneTransformStep;
 export type SortRowsTransformStep = TransformStepTemplate & {
   kind: "sortRows";
   params: SortRowsParams;
@@ -158,7 +163,12 @@ export type OperationKind =
   | "sliceRows"
   | "combineColumns"
   | "appendFile"
-  | "joinTables";
+  | "joinTables"
+  | "extractDatetimePart"
+  | "truncateDatetime"
+  | "dateDiff"
+  | "dateAdd"
+  | "convertTimezone";
 export type FilterRowsTransformStep = TransformStepTemplate & {
   kind: "filterRows";
   params: FilterRowsParams;
@@ -589,6 +599,31 @@ export type JoinTablesTransformStep = TransformStepTemplate & {
  * Inner keeps matched pairs, left keeps unmatched left rows, right keeps unmatched right rows, full keeps both, and semi or anti keep left rows with or without a matching right key.
  */
 export type JoinType = "inner" | "left" | "right" | "full" | "semi" | "anti";
+export type ExtractDatetimePartTransformStep = TransformStepTemplate & {
+  kind: "extractDatetimePart";
+  params: ExtractDatetimePartParams;
+  [k: string]: unknown;
+};
+export type TruncateDatetimeTransformStep = TransformStepTemplate & {
+  kind: "truncateDatetime";
+  params: TruncateDatetimeParams;
+  [k: string]: unknown;
+};
+export type DateDiffTransformStep = TransformStepTemplate & {
+  kind: "dateDiff";
+  params: DateDiffParams;
+  [k: string]: unknown;
+};
+export type DateAddTransformStep = TransformStepTemplate & {
+  kind: "dateAdd";
+  params: DateAddParams;
+  [k: string]: unknown;
+};
+export type ConvertTimezoneTransformStep = TransformStepTemplate & {
+  kind: "convertTimezone";
+  params: ConvertTimezoneParams;
+  [k: string]: unknown;
+};
 /**
  * One format-discriminated export serialization contract.
  */
@@ -2111,6 +2146,33 @@ export interface ColumnReference5 {
 export interface JoinOutput {
   rightColumn: LookupColumnName;
   newColumn: LookupColumnName;
+}
+export interface ExtractDatetimePartParams {
+  column: ColumnReference;
+  part: "year" | "quarter" | "month" | "week" | "day" | "weekday" | "hour" | "minute" | "second";
+  newColumn?: string;
+}
+export interface TruncateDatetimeParams {
+  column: ColumnReference;
+  part: "year" | "month" | "week" | "day" | "hour" | "minute";
+  newColumn?: string;
+}
+export interface DateDiffParams {
+  startColumn: ColumnReference;
+  endColumn: ColumnReference;
+  unit: "day" | "hour" | "second";
+  newColumn: string;
+}
+export interface DateAddParams {
+  column: ColumnReference;
+  amount: number;
+  unit: "year" | "quarter" | "month" | "week" | "day" | "hour" | "minute" | "second";
+  newColumn?: string;
+}
+export interface ConvertTimezoneParams {
+  column: ColumnReference;
+  timezone: string;
+  newColumn?: string;
 }
 export interface InspectStepRequest {
   kind: "inspectStep";

@@ -1286,6 +1286,17 @@ function validateTransformStep(value: unknown): void {
     case "formatDatetime":
       boundedText(value.params.format, "request.payload.step.params.format", R_FRAME_CONTRACT_LIMITS.textBytes, false);
       return;
+    case "extractDatetimePart":
+    case "truncateDatetime":
+    case "dateAdd":
+      return;
+    case "dateDiff":
+      validateColumnReference(value.params.startColumn, "request.payload.step.params.startColumn");
+      validateColumnReference(value.params.endColumn, "request.payload.step.params.endColumn");
+      return;
+    case "convertTimezone":
+      boundedText(value.params.timezone, "request.payload.step.params.timezone", 1_024, false);
+      return;
     case "groupBy": {
       if (value.params.keys.length > R_FRAME_CONTRACT_LIMITS.columns) {
         fail("R kernel group-by keys must be a bounded non-empty array.");

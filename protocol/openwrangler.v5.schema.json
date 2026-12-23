@@ -318,6 +318,41 @@
       "description": "Join rows from a CSV, TSV, Parquet, or JSON Lines file, or another live dataframe, by matching typed keys with inner, left, right, full, semi, or anti joins.",
       "group": "Reshape",
       "icon": "git-compare"
+    },
+    {
+      "kind": "extractDatetimePart",
+      "title": "Extract datetime part",
+      "description": "Extract a calendar or clock integer component from date and datetime columns using ISO week and weekday rules.",
+      "group": "Numeric / datetime",
+      "icon": "calendar"
+    },
+    {
+      "kind": "truncateDatetime",
+      "title": "Truncate datetime",
+      "description": "Floor date and datetime columns to a calendar or clock boundary, with Monday-based weeks.",
+      "group": "Numeric / datetime",
+      "icon": "calendar"
+    },
+    {
+      "kind": "dateDiff",
+      "title": "Date difference",
+      "description": "Measure the elapsed difference between two date or datetime columns in days, hours, or seconds.",
+      "group": "Numeric / datetime",
+      "icon": "calendar"
+    },
+    {
+      "kind": "dateAdd",
+      "title": "Add to date",
+      "description": "Shift date and datetime columns by a fixed calendar or clock interval with end-of-month clamping.",
+      "group": "Numeric / datetime",
+      "icon": "calendar"
+    },
+    {
+      "kind": "convertTimezone",
+      "title": "Convert timezone",
+      "description": "Convert date and datetime instants to a target IANA timezone, interpreting naive values as UTC.",
+      "group": "Numeric / datetime",
+      "icon": "calendar"
     }
   ],
   "x-openwrangler-operationColumnTypes": {
@@ -339,6 +374,11 @@
     "upperText": ["string"],
     "combineColumns": ["string"],
     "formatDatetime": ["date", "datetime"],
+    "extractDatetimePart": ["date", "datetime"],
+    "truncateDatetime": ["date", "datetime"],
+    "dateDiff": ["date", "datetime"],
+    "dateAdd": ["date", "datetime"],
+    "convertTimezone": ["datetime"],
     "extractStructFields": ["struct"],
     "explodeList": ["list"],
     "replaceMatches": ["string", "integer", "float", "boolean", "decimal", "date", "datetime"],
@@ -1444,7 +1484,12 @@
         "sliceRows",
         "combineColumns",
         "appendFile",
-        "joinTables"
+        "joinTables",
+        "extractDatetimePart",
+        "truncateDatetime",
+        "dateDiff",
+        "dateAdd",
+        "convertTimezone"
       ]
     },
     "JsonScalar": {
@@ -2146,6 +2191,67 @@
         "newColumn": { "type": "string", "minLength": 1 }
       }
     },
+    "ExtractDatetimePartParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "part"],
+      "properties": {
+        "column": { "$ref": "#/definitions/ColumnReference" },
+        "part": {
+          "type": "string",
+          "enum": ["year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second"]
+        },
+        "newColumn": { "type": "string", "minLength": 1 }
+      }
+    },
+    "TruncateDatetimeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "part"],
+      "properties": {
+        "column": { "$ref": "#/definitions/ColumnReference" },
+        "part": {
+          "type": "string",
+          "enum": ["year", "month", "week", "day", "hour", "minute"]
+        },
+        "newColumn": { "type": "string", "minLength": 1 }
+      }
+    },
+    "DateDiffParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startColumn", "endColumn", "unit", "newColumn"],
+      "properties": {
+        "startColumn": { "$ref": "#/definitions/ColumnReference" },
+        "endColumn": { "$ref": "#/definitions/ColumnReference" },
+        "unit": { "type": "string", "enum": ["day", "hour", "second"] },
+        "newColumn": { "type": "string", "minLength": 1 }
+      }
+    },
+    "DateAddParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "amount", "unit"],
+      "properties": {
+        "column": { "$ref": "#/definitions/ColumnReference" },
+        "amount": { "type": "integer", "minimum": -1000000, "maximum": 1000000 },
+        "unit": {
+          "type": "string",
+          "enum": ["year", "quarter", "month", "week", "day", "hour", "minute", "second"]
+        },
+        "newColumn": { "type": "string", "minLength": 1 }
+      }
+    },
+    "ConvertTimezoneParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "timezone"],
+      "properties": {
+        "column": { "$ref": "#/definitions/ColumnReference" },
+        "timezone": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "newColumn": { "type": "string", "minLength": 1 }
+      }
+    },
     "PivotLongerParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2655,7 +2761,12 @@
         { "$ref": "#/definitions/SliceRowsTransformStep" },
         { "$ref": "#/definitions/CombineColumnsTransformStep" },
         { "$ref": "#/definitions/AppendFileTransformStep" },
-        { "$ref": "#/definitions/JoinTablesTransformStep" }
+        { "$ref": "#/definitions/JoinTablesTransformStep" },
+        { "$ref": "#/definitions/ExtractDatetimePartTransformStep" },
+        { "$ref": "#/definitions/TruncateDatetimeTransformStep" },
+        { "$ref": "#/definitions/DateDiffTransformStep" },
+        { "$ref": "#/definitions/DateAddTransformStep" },
+        { "$ref": "#/definitions/ConvertTimezoneTransformStep" }
       ]
     },
     "RetainedTransformStep": {
@@ -3032,6 +3143,66 @@
           "properties": {
             "kind": { "const": "formatDatetime" },
             "params": { "$ref": "#/definitions/FormatDatetimeParams" }
+          }
+        }
+      ]
+    },
+    "ExtractDatetimePartTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "extractDatetimePart" },
+            "params": { "$ref": "#/definitions/ExtractDatetimePartParams" }
+          }
+        }
+      ]
+    },
+    "TruncateDatetimeTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "truncateDatetime" },
+            "params": { "$ref": "#/definitions/TruncateDatetimeParams" }
+          }
+        }
+      ]
+    },
+    "DateDiffTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "dateDiff" },
+            "params": { "$ref": "#/definitions/DateDiffParams" }
+          }
+        }
+      ]
+    },
+    "DateAddTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "dateAdd" },
+            "params": { "$ref": "#/definitions/DateAddParams" }
+          }
+        }
+      ]
+    },
+    "ConvertTimezoneTransformStep": {
+      "allOf": [
+        { "$ref": "#/definitions/TransformStepTemplate" },
+        {
+          "required": ["kind", "params"],
+          "properties": {
+            "kind": { "const": "convertTimezone" },
+            "params": { "$ref": "#/definitions/ConvertTimezoneParams" }
           }
         }
       ]

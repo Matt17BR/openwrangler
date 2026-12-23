@@ -592,6 +592,55 @@ export function buildParams(
       optional(params, "newColumn");
       return params;
     }
+    case "extractDatetimePart": {
+      if (!["year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second"].includes(value("part")))
+        throw new Error("Choose a supported datetime part.");
+      const params: Record<string, unknown> = { column: columnReference("column"), part: value("part") };
+      optional(params, "newColumn");
+      return params;
+    }
+    case "truncateDatetime": {
+      if (!["year", "month", "week", "day", "hour", "minute"].includes(value("part")))
+        throw new Error("Choose a supported truncation boundary.");
+      const params: Record<string, unknown> = { column: columnReference("column"), part: value("part") };
+      optional(params, "newColumn");
+      return params;
+    }
+    case "dateDiff": {
+      if (!["day", "hour", "second"].includes(value("unit")))
+        throw new Error("Choose days, hours, or seconds for the difference.");
+      const startColumn = columnReference("startColumn");
+      const endColumn = columnReference("endColumn");
+      if (startColumn.id === endColumn.id) throw new Error("Choose two distinct date or datetime columns.");
+      return {
+        startColumn,
+        endColumn,
+        unit: value("unit"),
+        newColumn: value("newColumn")
+      };
+    }
+    case "dateAdd": {
+      const amount = Number(value("amount"));
+      if (!Number.isInteger(amount) || amount < -1_000_000 || amount > 1_000_000)
+        throw new Error("Enter a whole-number date shift from -1,000,000 to 1,000,000.");
+      if (!["year", "quarter", "month", "week", "day", "hour", "minute", "second"].includes(value("unit")))
+        throw new Error("Choose a supported date or clock unit.");
+      const params: Record<string, unknown> = {
+        column: columnReference("column"),
+        amount,
+        unit: value("unit")
+      };
+      optional(params, "newColumn");
+      return params;
+    }
+    case "convertTimezone": {
+      const timezone = value("timezone");
+      if (!/^[A-Za-z][A-Za-z0-9_+./-]*$/.test(timezone) || timezone.length > 255)
+        throw new Error("Enter a valid IANA timezone name such as UTC or Europe/Paris.");
+      const params: Record<string, unknown> = { column: columnReference("column"), timezone };
+      optional(params, "newColumn");
+      return params;
+    }
     case "groupBy": {
       const columns = form.getAll("aggregationColumn").map(String);
       const operations = form.getAll("aggregationOperation").map(String);

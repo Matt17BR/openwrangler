@@ -88,6 +88,7 @@ export interface DatetimeClauseIr {
   readonly version: typeof EXPRESSION_IR_VERSION;
   readonly operation: DatetimeOperationKind;
   readonly input: { readonly kind: "column"; readonly reference: ColumnReference };
+  readonly endInput?: { readonly kind: "column"; readonly reference: ColumnReference };
   readonly output?: string;
   readonly [option: string]: unknown;
 }
@@ -279,6 +280,25 @@ export function textClause(kind: TextOperationKind, params: Record<string, unkno
 
 export function datetimeClause(operation: DatetimeOperationKind, params: Record<string, unknown>): DatetimeClauseIr {
   if (!datetimeOperations.has(operation)) throw new TypeError(`Unsupported datetime operation: ${operation}`);
+  if (operation === "dateDiff") {
+    const startColumn = params.startColumn;
+    const endColumn = params.endColumn;
+    if (!startColumn || typeof startColumn !== "object" || !endColumn || typeof endColumn !== "object") {
+      throw new TypeError(`${operation} requires start and end column references.`);
+    }
+    const clause: Record<string, unknown> = {
+      kind: "datetime",
+      version: EXPRESSION_IR_VERSION,
+      operation,
+      input: columnExpression(startColumn as ColumnReference),
+      endInput: columnExpression(endColumn as ColumnReference)
+    };
+    if (typeof params.newColumn === "string" && params.newColumn.length > 0) clause.output = params.newColumn;
+    for (const [key, value] of Object.entries(params)) {
+      if (key !== "startColumn" && key !== "endColumn" && key !== "newColumn") clause[key] = value;
+    }
+    return Object.freeze(clause) as unknown as DatetimeClauseIr;
+  }
   const column = params.column;
   if (!column || typeof column !== "object") throw new TypeError(`${operation} requires a column reference.`);
   const clause: Record<string, unknown> = {
@@ -287,8 +307,9 @@ export function datetimeClause(operation: DatetimeOperationKind, params: Record<
     operation,
     input: columnExpression(column as ColumnReference)
   };
+  if (typeof params.newColumn === "string" && params.newColumn.length > 0) clause.output = params.newColumn;
   for (const [key, value] of Object.entries(params)) {
-    if (key !== "column") clause[key] = value;
+    if (key !== "column" && key !== "newColumn") clause[key] = value;
   }
   return Object.freeze(clause) as unknown as DatetimeClauseIr;
 }

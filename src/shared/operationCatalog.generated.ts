@@ -181,7 +181,12 @@ export const operationColumnTypes: Readonly<Partial<Record<OperationKind, readon
     "date",
     "duration"
   ]) as readonly ColumnType[],
-  combineColumns: Object.freeze(["string"]) as readonly ColumnType[]
+  combineColumns: Object.freeze(["string"]) as readonly ColumnType[],
+  extractDatetimePart: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
+  truncateDatetime: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
+  dateDiff: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
+  dateAdd: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
+  convertTimezone: Object.freeze(["datetime"]) as readonly ColumnType[]
 });
 
 export const aggregationColumnTypes: Readonly<Record<string, readonly ColumnType[]>> = Object.freeze({
@@ -1150,6 +1155,109 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
       Object.freeze({ name: "variable", required: false, kind: "string", minLength: 1, maxLength: 1024 }),
       Object.freeze({ name: "keys", required: true, kind: "array", minItems: 1, maxItems: 8 }),
       Object.freeze({ name: "columns", required: true, kind: "array", maxItems: 64 })
+    ])
+  }),
+  Object.freeze({
+    kind: "extractDatetimePart",
+    title: "Extract datetime part",
+    description:
+      "Extract a calendar or clock integer component from date and datetime columns using ISO week and weekday rules.",
+    group: "Numeric / datetime",
+    icon: "calendar",
+    required: Object.freeze(["column", "part"]),
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({
+        name: "part",
+        required: true,
+        kind: "enum",
+        values: Object.freeze(["year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second"])
+      }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
+  }),
+  Object.freeze({
+    kind: "truncateDatetime",
+    title: "Truncate datetime",
+    description: "Floor date and datetime columns to a calendar or clock boundary, with Monday-based weeks.",
+    group: "Numeric / datetime",
+    icon: "calendar",
+    required: Object.freeze(["column", "part"]),
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({
+        name: "part",
+        required: true,
+        kind: "enum",
+        values: Object.freeze(["year", "month", "week", "day", "hour", "minute"])
+      }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
+  }),
+  Object.freeze({
+    kind: "dateDiff",
+    title: "Date difference",
+    description: "Measure the elapsed difference between two date or datetime columns in days, hours, or seconds.",
+    group: "Numeric / datetime",
+    icon: "calendar",
+    required: Object.freeze(["startColumn", "endColumn", "unit", "newColumn"]),
+    optional: Object.freeze([]),
+    referenceFields: Object.freeze(["startColumn", "endColumn"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "startColumn", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "endColumn", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "unit", required: true, kind: "enum", values: Object.freeze(["day", "hour", "second"]) }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 })
+    ])
+  }),
+  Object.freeze({
+    kind: "dateAdd",
+    title: "Add to date",
+    description: "Shift date and datetime columns by a fixed calendar or clock interval with end-of-month clamping.",
+    group: "Numeric / datetime",
+    icon: "calendar",
+    required: Object.freeze(["column", "amount", "unit"]),
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["date", "datetime"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "amount", required: true, kind: "integer", minimum: -1000000, maximum: 1000000 }),
+      Object.freeze({
+        name: "unit",
+        required: true,
+        kind: "enum",
+        values: Object.freeze(["year", "quarter", "month", "week", "day", "hour", "minute", "second"])
+      }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
+    ])
+  }),
+  Object.freeze({
+    kind: "convertTimezone",
+    title: "Convert timezone",
+    description: "Convert date and datetime instants to a target IANA timezone, interpreting naive values as UTC.",
+    group: "Numeric / datetime",
+    icon: "calendar",
+    required: Object.freeze(["column", "timezone"]),
+    optional: Object.freeze(["newColumn"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["datetime"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "timezone", required: true, kind: "string", minLength: 1, maxLength: 255 }),
+      Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
     ])
   })
 ]);

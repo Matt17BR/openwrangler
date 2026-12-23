@@ -2234,6 +2234,227 @@ assert_identical(datetime_undo$page$schema[[2L]]$rawType, "POSIXct", "undo did n
 assert_identical(datetime_undo$page$schema[[2L]]$id, "r:c:1", "undo changed the restored POSIXct identity")
 invisible(dispatch("closeSession", list(sessionId = datetime_session_id)))
 
+datetime_toolbox_session_id <- "93939393-9393-4393-8393-939393939393"
+source_environment$datetime_toolbox_validation_frame <- local({
+  naive <- as.POSIXct(c("2024-01-31 10:30:45", "2024-02-29 12:00:00", NA), tz = "UTC")
+  attr(naive, "tzone") <- NULL
+  data.frame(
+    day = as.Date(c("2024-01-31", "2024-02-29", NA)),
+    moment = as.POSIXct(c("2024-01-31 10:30:45", "2024-02-29 12:00:00", NA), tz = "America/New_York"),
+    naive = naive,
+    count = 1:3,
+    check.names = FALSE,
+    row.names = c("toolbox-a", "toolbox-b", "toolbox-c")
+  )
+})
+datetime_toolbox_open <- dispatch(
+  "openSession",
+  list(
+    sessionId = datetime_toolbox_session_id,
+    variableName = "datetime_toolbox_validation_frame",
+    page = page_window()
+  )
+)
+assert_identical(datetime_toolbox_open$kind, "page", "the R datetime toolbox validation session did not open")
+datetime_toolbox_reference <- function(position, name) {
+  list(id = sprintf("r:c:%d", position - 1L), name = name)
+}
+datetime_toolbox_error <- function(step, pattern, label) {
+  response <- dispatch(
+    "previewStep",
+    list(sessionId = datetime_toolbox_session_id, revision = 0L, step = step, page = page_window())
+  )
+  assert_identical(response$kind, "error", sprintf("R datetime toolbox accepted %s", label))
+  assert_identical(response$code, "invalid_request", sprintf("R datetime toolbox changed the %s error code", label))
+  assert_identical(
+    grepl(pattern, response$message, fixed = TRUE),
+    TRUE,
+    sprintf("R datetime toolbox changed the %s diagnostic: %s", label, response$message)
+  )
+}
+datetime_toolbox_error(
+  list(id = "dt-part-bad", kind = "extractDatetimePart", params = list(
+    column = datetime_toolbox_reference(1L, "day"), part = "century", newColumn = "part"
+  )),
+  "not a supported datetime component",
+  "an unsupported datetime part"
+)
+datetime_toolbox_error(
+  list(id = "dt-part-type", kind = "extractDatetimePart", params = list(
+    column = datetime_toolbox_reference(4L, "count"), part = "year", newColumn = "part"
+  )),
+  "requires an R Date, POSIXct or clock timestamp column",
+  "a numeric datetime part source"
+)
+datetime_toolbox_error(
+  list(id = "dt-truncate-bad", kind = "truncateDatetime", params = list(
+    column = datetime_toolbox_reference(1L, "day"), part = "second", newColumn = "floored"
+  )),
+  "not a supported truncation boundary",
+  "an unsupported truncation boundary"
+)
+datetime_toolbox_error(
+  list(id = "dt-add-range", kind = "dateAdd", params = list(
+    column = datetime_toolbox_reference(1L, "day"), amount = 1000001, unit = "day", newColumn = "added"
+  )),
+  "outside its supported range",
+  "an out-of-range date addition amount"
+)
+datetime_toolbox_error(
+  list(id = "dt-add-unit", kind = "dateAdd", params = list(
+    column = datetime_toolbox_reference(1L, "day"), amount = 1, unit = "decade", newColumn = "added"
+  )),
+  "supported calendar or clock unit",
+  "an unsupported date addition unit"
+)
+datetime_toolbox_error(
+  list(id = "dt-convert-date", kind = "convertTimezone", params = list(
+    column = datetime_toolbox_reference(1L, "day"), timezone = "UTC", newColumn = "converted"
+  )),
+  "requires an R POSIXct or clock timestamp column",
+  "a Date timezone conversion"
+)
+datetime_toolbox_error(
+  list(id = "dt-convert-syntax", kind = "convertTimezone", params = list(
+    column = datetime_toolbox_reference(2L, "moment"), timezone = "Bad Zone", newColumn = "converted"
+  )),
+  "bounded IANA timezone name",
+  "a malformed timezone name"
+)
+datetime_toolbox_error(
+  list(id = "dt-convert-iana", kind = "convertTimezone", params = list(
+    column = datetime_toolbox_reference(2L, "moment"), timezone = "Not/AZone", newColumn = "converted"
+  )),
+  "not a recognized IANA timezone",
+  "an unknown IANA timezone"
+)
+datetime_toolbox_error(
+  list(id = "dt-diff-same", kind = "dateDiff", params = list(
+    startColumn = datetime_toolbox_reference(1L, "day"),
+    endColumn = datetime_toolbox_reference(1L, "day"),
+    unit = "day",
+    newColumn = "gap"
+  )),
+  "distinct columns",
+  "a same-column date difference"
+)
+datetime_toolbox_error(
+  list(id = "dt-diff-mixed", kind = "dateDiff", params = list(
+    startColumn = datetime_toolbox_reference(2L, "moment"),
+    endColumn = datetime_toolbox_reference(3L, "naive"),
+    unit = "day",
+    newColumn = "gap"
+  )),
+  "matching timezone awareness",
+  "a mixed-awareness date difference"
+)
+datetime_toolbox_error(
+  list(id = "dt-diff-date-aware", kind = "dateDiff", params = list(
+    startColumn = datetime_toolbox_reference(1L, "day"),
+    endColumn = datetime_toolbox_reference(2L, "moment"),
+    unit = "day",
+    newColumn = "gap"
+  )),
+  "matching timezone awareness",
+  "a Date and aware datetime difference"
+)
+datetime_toolbox_error(
+  list(id = "dt-diff-collision", kind = "dateDiff", params = list(
+    startColumn = datetime_toolbox_reference(1L, "day"),
+    endColumn = datetime_toolbox_reference(3L, "naive"),
+    unit = "day",
+    newColumn = "count"
+  )),
+  "output column already exists",
+  "a colliding date difference output"
+)
+datetime_toolbox_error(
+  list(id = "dt-diff-unit", kind = "dateDiff", params = list(
+    startColumn = datetime_toolbox_reference(1L, "day"),
+    endColumn = datetime_toolbox_reference(3L, "naive"),
+    unit = "minute",
+    newColumn = "gap"
+  )),
+  "day, hour, or second",
+  "an unsupported date difference unit"
+)
+datetime_toolbox_diff_preview <- dispatch(
+  "previewStep",
+  list(
+    sessionId = datetime_toolbox_session_id,
+    revision = 0L,
+    step = list(id = "dt-diff-valid", kind = "dateDiff", params = list(
+      startColumn = datetime_toolbox_reference(1L, "day"),
+      endColumn = datetime_toolbox_reference(3L, "naive"),
+      unit = "day",
+      newColumn = "gap"
+    )),
+    page = page_window()
+  )
+)
+assert_identical(datetime_toolbox_diff_preview$kind, "stepPreview", "the R valid date difference did not preview")
+assert_identical(
+  datetime_toolbox_diff_preview$diff$addedColumns,
+  list("gap"),
+  "the R date difference preview reported the wrong added columns"
+)
+assert_identical(datetime_toolbox_diff_preview$diff$changedCells, 0L, "the R date difference preview reported changed cells")
+assert_identical(
+  datetime_toolbox_diff_preview$page$schema[[5L]]$type,
+  "float",
+  "the R date difference preview published the wrong output type"
+)
+datetime_toolbox_discard <- dispatch(
+  "discardDraft",
+  list(
+    sessionId = datetime_toolbox_session_id,
+    revision = datetime_toolbox_diff_preview$revision,
+    page = page_window()
+  )
+)
+assert_identical(datetime_toolbox_discard$action, "discard", "the R date difference draft did not discard")
+assert_identical(datetime_toolbox_discard$code, "", "discarding the R date difference retained generated code")
+datetime_toolbox_in_place_preview <- dispatch(
+  "previewStep",
+  list(
+    sessionId = datetime_toolbox_session_id,
+    revision = datetime_toolbox_discard$revision,
+    step = list(id = "dt-part-in-place", kind = "extractDatetimePart", params = list(
+      column = datetime_toolbox_reference(1L, "day"), part = "weekday"
+    )),
+    page = page_window()
+  )
+)
+assert_identical(
+  datetime_toolbox_in_place_preview$kind,
+  "stepPreview",
+  sprintf(
+    "the R in-place datetime part did not preview: %s",
+    if (is.null(datetime_toolbox_in_place_preview$message)) "no diagnostic" else datetime_toolbox_in_place_preview$message
+  )
+)
+assert_identical(
+  datetime_toolbox_in_place_preview$diff$addedColumns,
+  list(),
+  "the R in-place datetime part reported an added column"
+)
+assert_identical(
+  datetime_toolbox_in_place_preview$page$schema[[1L]]$id,
+  "r:c:0",
+  "the R in-place datetime part changed its stable identity"
+)
+assert_identical(
+  datetime_toolbox_in_place_preview$page$schema[[1L]]$type,
+  "integer",
+  "the R in-place datetime part published the wrong output type"
+)
+assert_identical(
+  datetime_toolbox_in_place_preview$diff$changedCells,
+  2L,
+  "the R in-place datetime part reported the wrong changed-cell count"
+)
+invisible(dispatch("closeSession", list(sessionId = datetime_toolbox_session_id)))
+
 source_environment$datetime_replay_frame <- data.frame(
   day = as.Date(c("2024-02-29", "2025-01-02", NA)),
   row.names = c("replay-a", "replay-b", "replay-c"),
