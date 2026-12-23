@@ -163,6 +163,12 @@ const validSteps = {
   denseRank: step("denseRank", { column: value, direction: "desc", newColumn: "rank" }),
   minMaxScale: step("minMaxScale", { column: value }),
   roundNumber: step("roundNumber", { column: value, decimals: 2 }),
+  binColumn: step("binColumn", {
+    column: value,
+    method: "equalWidth",
+    binCount: 4,
+    newColumn: "value_bin"
+  }),
   floorNumber: step("floorNumber", { column: value }),
   ceilNumber: step("ceilNumber", { column: value }),
   formatDatetime: step("formatDatetime", { column: date, format: "%Y-%m-%d" }),

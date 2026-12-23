@@ -43,6 +43,7 @@ export interface GridDataCellProps {
   gridClipboard: ReturnType<typeof useGridClipboard>;
   cellActionMenu: ReturnType<typeof useCellActionMenuLifecycle>;
   onApplyCellFilter?(filter: ColumnFilter): void;
+  onExploreNestedCell?(column: ColumnSchema, cell: CellValue, rowNumber: number): void;
   onCellFocus(row: number, columnPosition: number, columnId: string): void;
   onCellPointerDown(
     event: ReactPointerEvent<HTMLTableCellElement>,
@@ -91,6 +92,7 @@ export function GridDataCell({
   gridClipboard,
   cellActionMenu,
   onApplyCellFilter,
+  onExploreNestedCell,
   onCellFocus,
   onCellPointerDown,
   onCellKeyDown,
@@ -238,6 +240,33 @@ export function GridDataCell({
       <span className="gridCellText" title={displayCell.title ?? renderedCell}>
         {renderedCell}
       </span>
+      {onExploreNestedCell &&
+        cell &&
+        !cell.isNull &&
+        !cellUnavailable &&
+        (column.type === "struct" || column.type === "list") && (
+          <button
+            type="button"
+            className="nestedCellExploreButton"
+            tabIndex={-1}
+            aria-label={
+              column.type === "struct"
+                ? `Explore struct fields in ${column.name} at row ${rowNumber + 1}`
+                : `Explore list items in ${column.name} at row ${rowNumber + 1}`
+            }
+            aria-haspopup="dialog"
+            title={column.type === "struct" ? "Explore struct fields" : "Explore list items"}
+            onClick={(event) => {
+              event.stopPropagation();
+              onExploreNestedCell(column, cell, rowNumber);
+            }}
+          >
+            <span
+              className={`codicon ${column.type === "struct" ? "codicon-symbol-object" : "codicon-symbol-array"}`}
+              aria-hidden="true"
+            />
+          </button>
+        )}
       <button
         type="button"
         className="cellFilterButton codicon codicon-filter"

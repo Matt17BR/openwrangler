@@ -648,6 +648,122 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result
     }
 
+    bin_column_values <- function(values, method, bin_count = NULL, quantile = NULL, thresholds = NULL) {
+      if (!method %in% c("equalWidth", "quantile", "custom")) {
+        stop("Unsupported binning method", call. = FALSE)
+      }
+      if (inherits(values, "integer64")) {
+        if (!requireNamespace("bit64", quietly = TRUE)) {
+          stop("bit64 is required for binning integer64 columns", call. = FALSE)
+        }
+        missing <- bit64::is.na.integer64(values)
+        numeric_values <- suppressWarnings(as.double(values))
+        numeric_values[missing] <- NA_real_
+      } else {
+        numeric_values <- suppressWarnings(as.double(values))
+      }
+      count <- length(numeric_values)
+      if (count == 0L) return(integer())
+      valid <- !is.na(numeric_values) & is.finite(numeric_values)
+      present <- numeric_values[valid]
+      if (length(present) == 0L) return(rep.int(NA_integer_, count))
+      if (identical(method, "custom")) {
+        cuts <- suppressWarnings(as.double(thresholds))
+        if (length(cuts) < 1L || anyNA(cuts) || any(!is.finite(cuts)) || (length(cuts) > 1L && any(diff(cuts) <= 0))) {
+          stop("Custom bin thresholds must be finite and strictly ascending", call. = FALSE)
+        }
+      } else if (identical(method, "equalWidth")) {
+        low <- min(present)
+        high <- max(present)
+        bins <- as.integer(bin_count)
+        if (is.na(bins) || bins < 2L || bins > 64L) stop("Bin count must be between 2 and 64", call. = FALSE)
+        if (identical(low, high)) {
+          cuts <- numeric()
+        } else {
+          cuts <- vapply(seq_len(bins - 1L), function(index) {
+            fraction <- index / bins
+            low * (1 - fraction) + high * fraction
+          }, double(1L), USE.NAMES = FALSE)
+        }
+      } else {
+        bins <- if (identical(quantile, "quartiles")) 4L else if (identical(quantile, "deciles")) 10L else {
+          stop("Quantile bins must use quartiles or deciles", call. = FALSE)
+        }
+        ordered <- sort(present)
+        size <- length(ordered)
+        cuts <- vapply(seq_len(bins - 1L), function(index) {
+          position <- (size - 1) * index / bins
+          lower <- floor(position)
+          remainder <- position - lower
+          first <- ordered[[lower + 1L]]
+          if (remainder == 0) return(first)
+          second <- ordered[[lower + 2L]]
+          first * (1 - remainder) + second * remainder
+        }, double(1L), USE.NAMES = FALSE)
+      }
+      result <- rep.int(NA_integer_, count)
+      present_positions <- which(valid)
+      result[present_positions] <- vapply(numeric_values[present_positions], function(value) {
+        as.integer(1L + sum(cuts < value))
+      }, integer(1L), USE.NAMES = FALSE)
+      result
+    }
+
+    bin_column_at <- function(value, position, old_name, method, new_name, bin_count = NULL, quantile = NULL, thresholds = NULL, library = "base") {
+      inspected <- inspect_frame(
+        value,
+        conservative_nullable = TRUE,
+        validate_values = FALSE,
+        metrics = new_capture_metrics()
+      )
+      column_count <- inspected$descriptor$shape$columns
+      position <- whole_number(position, "column position", column_count)
+      if (position < 1L || position > column_count) {
+        abort("stale-column", "the bin column position no longer matches the R dataframe")
+      }
+      position <- as.integer(position)
+      old_name <- bounded_utf8(old_name, "old_name", maximum_name_bytes)
+      source_column <- inspected$descriptor$schema[[position]]
+      if (!identical(source_column$name, old_name)) {
+        abort("stale-column", "the bin column name no longer matches the R dataframe")
+      }
+      if (!source_column$semantics$kind %in% c("integer", "double", "integer64")) {
+        abort("invalid-view-query", "Bin values requires a numeric R column")
+      }
+      if (is_private_column_name(old_name)) {
+        abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+      }
+      new_name <- bounded_utf8(new_name, "new_name", maximum_name_bytes)
+      if (identical(new_name, "")) abort("invalid-column-name", "new_name must not be empty")
+      if (is_private_column_name(new_name)) {
+        abort("reserved-column-name", "Open Wrangler's private row-identity prefix is reserved")
+      }
+      if (any(attr(value, "names", exact = TRUE) == new_name)) {
+        abort("column-name-collision", sprintf("new_name collides with an existing column: %s", new_name))
+      }
+      if (column_count >= maximum_columns) {
+        abort("invalid-view-query", "Bin values exceeds the supported R column limit")
+      }
+      result <- structural_snapshot(value, inspected$flavor, library)
+      transformed <- bin_column_values(
+        result[[position]],
+        method,
+        bin_count = bin_count,
+        quantile = quantile,
+        thresholds = thresholds
+      )
+      if (!identical(library, "base")) {
+        if (!identical(inspected$flavor, "r.tibble")) transformed <- unname(transformed)
+        result <- library_assign(result, column_count + 1L, list(transformed), c(names(result), new_name), library)
+      } else if (identical(inspected$flavor, "r.data.table")) {
+        data.table::set(result, j = new_name, value = transformed)
+      } else {
+        result[[length(result) + 1L]] <- transformed
+        names(result) <- c(names(result)[seq_len(column_count)], new_name)
+      }
+      result
+    }
+
     window_function_values <- function(
       function_name,
       row_count,

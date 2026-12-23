@@ -78,6 +78,7 @@ import {
 import { hasControlCharacter, isRecord } from "./runtimeGuards";
 import { hasAtMostStrictUtf8Bytes, isExtractStructFieldName } from "./extractStructFields";
 import { expressionParamsError } from "./expressionAst";
+import { hasExclusiveColumnSelection, hasSingleOutputTarget, operationColumnReferences } from "./operationColumnParams";
 export { hasAtMostStrictUtf8Bytes, isExtractStructFieldName };
 
 type UnknownRecord = Record<string, unknown>;
@@ -1294,28 +1295,28 @@ export function isTransformStep(value: unknown): value is TransformStep {
       );
     }
     case "fillMissingValues": {
-      if (!isColumnReference(params.column) || !isFillMissingReplacement(params.replacement)) {
+      if (!isBulkColumnSelection(params) || !isFillMissingReplacement(params.replacement)) {
         return false;
       }
-      const targetColumnId = params.column.id;
+      const targetColumnIds = new Set(operationColumnReferences(params).map((reference) => reference.id));
       const replacement = params.replacement as import("./protocol").FillMissingReplacement;
       if (
         replacement.kind === "fallbackColumns" &&
-        replacement.columns.some((reference) => reference.id === targetColumnId)
+        replacement.columns.some((reference) => targetColumnIds.has(reference.id))
       ) {
         return false;
       }
       if (
         replacement.kind === "groupedStatistic" &&
-        replacement.keys.some((reference) => reference.id === targetColumnId)
+        replacement.keys.some((reference) => targetColumnIds.has(reference.id))
       ) {
         return false;
       }
-      if (replacement.kind === "linearInterpolation" && replacement.coordinate.id === targetColumnId) {
+      if (replacement.kind === "linearInterpolation" && targetColumnIds.has(replacement.coordinate.id)) {
         return false;
       }
       return !(
-        replacement.kind === "directional" && replacement.orderBy.some((rule) => rule.column.id === targetColumnId)
+        replacement.kind === "directional" && replacement.orderBy.some((rule) => targetColumnIds.has(rule.column.id))
       );
     }
     case "dropDuplicates": {
@@ -1356,7 +1357,7 @@ export function isTransformStep(value: unknown): value is TransformStep {
     }
     case "castColumn":
       return (
-        isColumnReference(params.column) &&
+        isBulkColumnSelection(params) &&
         isEnumMember(params.dtype, CAST_DTYPES) &&
         optional(
           params,
@@ -1461,9 +1462,9 @@ export function isTransformStep(value: unknown): value is TransformStep {
     }
     case "stripText": {
       return (
-        isColumnReference(params.column) &&
+        isBulkColumnSelection(params) &&
         optional(params, "characters", (characters) => characters === null || isNonEmptyString(characters)) &&
-        optional(params, "newColumn", isNonEmptyString)
+        optional(params, "newColumn", (newColumn) => isNonEmptyString(newColumn) && hasSingleOutputTarget(params))
       );
     }
     case "splitText": {
@@ -1502,7 +1503,12 @@ export function isTransformStep(value: unknown): value is TransformStep {
     }
     case "capitalizeText":
     case "lowerText":
-    case "upperText":
+    case "upperText": {
+      return (
+        isBulkColumnSelection(params) &&
+        optional(params, "newColumn", (newColumn) => isNonEmptyString(newColumn) && hasSingleOutputTarget(params))
+      );
+    }
     case "minMaxScale":
     case "floorNumber":
     case "ceilNumber": {
@@ -1510,9 +1516,9 @@ export function isTransformStep(value: unknown): value is TransformStep {
     }
     case "roundNumber": {
       return (
-        isColumnReference(params.column) &&
+        isBulkColumnSelection(params) &&
         optional(params, "decimals", isInteger) &&
-        optional(params, "newColumn", isNonEmptyString)
+        optional(params, "newColumn", (newColumn) => isNonEmptyString(newColumn) && hasSingleOutputTarget(params))
       );
     }
     case "formatDatetime": {
@@ -1615,6 +1621,8 @@ export function isTransformStep(value: unknown): value is TransformStep {
       return isJoinTablesParams(params);
     case "windowFunction":
       return isWindowFunctionParams(params);
+    case "binColumn":
+      return isBinColumnParams(params);
     case "groupBy": {
       if (!isUniqueColumnReferenceArray(params.keys, false) || !Array.isArray(params.aggregations)) {
         return false;
@@ -1674,6 +1682,51 @@ export function isTransformStep(value: unknown): value is TransformStep {
     default:
       return false;
   }
+}
+
+function isBulkColumnSelection(params: UnknownRecord): boolean {
+  if (!hasExclusiveColumnSelection(params as { column?: ColumnReference; columns?: readonly ColumnReference[] })) {
+    return false;
+  }
+  if (Object.prototype.hasOwnProperty.call(params, "column")) return isColumnReference(params.column);
+  const columns = params.columns;
+  return (
+    Array.isArray(columns) &&
+    columns.length >= 1 &&
+    columns.length <= 64 &&
+    columns.every(isColumnReference) &&
+    new Set(columns.map((reference) => (reference as ColumnReference).id)).size === columns.length
+  );
+}
+
+function isBinColumnParams(params: UnknownRecord): boolean {
+  if (!isColumnReference(params.column) || !isNonEmptyString(params.newColumn)) return false;
+  const method = params.method;
+  const hasBinCount = Object.prototype.hasOwnProperty.call(params, "binCount");
+  const hasQuantile = Object.prototype.hasOwnProperty.call(params, "quantile");
+  const hasThresholds = Object.prototype.hasOwnProperty.call(params, "thresholds");
+  if (method === "equalWidth") {
+    return (
+      hasBinCount &&
+      !hasQuantile &&
+      !hasThresholds &&
+      isInteger(params.binCount) &&
+      (params.binCount as number) >= 2 &&
+      (params.binCount as number) <= 64
+    );
+  }
+  if (method === "quantile") {
+    return hasQuantile && !hasBinCount && !hasThresholds && isOneOf(params.quantile, ["quartiles", "deciles"]);
+  }
+  if (method === "custom") {
+    if (!hasThresholds || hasBinCount || hasQuantile || !Array.isArray(params.thresholds)) return false;
+    if (params.thresholds.length < 1 || params.thresholds.length > 64) return false;
+    if (!params.thresholds.every(isFiniteNumber)) return false;
+    return (params.thresholds as number[]).every(
+      (threshold, index, thresholds) => index === 0 || (thresholds[index - 1] as number) < threshold
+    );
+  }
+  return false;
 }
 
 function isWindowFunctionParams(params: UnknownRecord): boolean {

@@ -45,6 +45,7 @@ import {
   type RRetainedByExampleStep,
   type RTransformStep
 } from "./rKernelTransformBinding";
+import { operationColumnReferences } from "../../shared/operationColumnParams";
 import { copyDiff, isRRowReductionStep } from "./rKernelMutationDiff";
 import { copyRTransformStep } from "./rKernelTransformState";
 import { reconcileRViewFilterModel, resolveRViewQuery as resolveViewQuery } from "./rKernelViewContract";
@@ -356,10 +357,10 @@ export class RKernelMutationLifecycle {
       confirmed.draftInputRowNames = inputRowNames;
       confirmed.draftBaseFilterModel = draftBaseFilterModel;
       confirmed.draftBaseViewChangeEpoch = draftBaseViewChangeEpoch;
-      const fallbackFillTargetId =
+      const fallbackFillTargetIds =
         step.kind === "fillMissingValues" && step.params.replacement.kind === "fallbackColumns"
-          ? step.params.column.id
-          : undefined;
+          ? new Set(operationColumnReferences(step.params).map((column) => column.id))
+          : new Set<string>();
       return {
         kind: "stepPreview",
         revision: confirmed.revision,
@@ -372,8 +373,8 @@ export class RKernelMutationLifecycle {
           ...(result.warnings ?? []),
           ...(retainedStep.kind === "byExample"
             ? [...retainedStep.params.warnings]
-            : fallbackFillTargetId !== undefined &&
-                result.page.schema.find((column) => column.id === fallbackFillTargetId)?.nullable === true
+            : fallbackFillTargetIds.size > 0 &&
+                result.page.schema.some((column) => fallbackFillTargetIds.has(column.id) && column.nullable === true)
               ? ["Some values are still missing because every selected fallback column is missing in those rows."]
               : [])
         ]

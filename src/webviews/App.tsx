@@ -1864,6 +1864,7 @@ export function App() {
                   if (inspectionMode || !filterSupported) return;
                   applyFilters(replaceViewColumnFilter(filterModelRef.current, filter));
                 }}
+                onRequestOperationIntent={inspectionMode ? undefined : (intent) => requestOperationIntent(intent)}
                 onApplyProfileFilter={(filter) => {
                   if (inspectionMode || !filterSupported) return;
                   setFilterPanelTarget((current) => ({ ...current, column: filter.column }));
@@ -1963,6 +1964,7 @@ export function App() {
           allowedKinds={operationDialog.allowedKinds}
           editInputSchema={operationDialog.editingStepInputSchema}
           sampleRows={operationDialog.editingStep === undefined ? byExampleSampleRows : undefined}
+          summaries={inspectionMode ? [] : summaries}
           busy={loading || mutationPending || projectionLoading || importOptionsPending}
           previewError={
             foregroundError?.form?.dialog === operationDialog

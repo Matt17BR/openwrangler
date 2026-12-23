@@ -211,21 +211,25 @@ describe("OperationBuilder", () => {
     expect(layout).toHaveValue("");
     fireEvent.change(layout, { target: { value: "DD/MM/YYYY" } });
     expect(layout).toHaveAccessibleDescription(/Invalid or out-of-range dates become missing/);
-    fireEvent.change(screen.getByRole("combobox", { name: "Column" }), { target: { value: "c:1" } });
+    const castColumns = () => within(screen.getByRole("group", { name: "Columns" }));
+    fireEvent.click(castColumns().getByRole("checkbox", { name: "city" }));
+    fireEvent.click(castColumns().getByRole("checkbox", { name: "sales" }));
     expect(screen.queryByRole("combobox", { name: "Input date format" })).not.toBeInTheDocument();
     expect(
       within(screen.getByRole("combobox", { name: "Target type" }))
         .getAllByRole("option")
         .map((option) => option.textContent)
     ).toEqual(["Text", "Integer", "Float", "Boolean"]);
-    fireEvent.change(screen.getByRole("combobox", { name: "Column" }), { target: { value: "c:0" } });
+    fireEvent.click(castColumns().getByRole("checkbox", { name: "sales" }));
+    fireEvent.click(castColumns().getByRole("checkbox", { name: "city" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Target type" }), { target: { value: "datetime" } });
     expect(screen.getByRole("combobox", { name: "Input date format" })).toHaveValue("DD/MM/YYYY");
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenLastCalledWith(
       {
         id: expect.any(String),
         kind: "castColumn",
-        params: { column: { id: "c:0", name: "city" }, dtype: "datetime", inputFormat: "DD/MM/YYYY" }
+        params: { columns: [{ id: "c:0", name: "city" }], dtype: "datetime", inputFormat: "DD/MM/YYYY" }
       },
       undefined
     );
@@ -233,11 +237,107 @@ describe("OperationBuilder", () => {
     expect(screen.queryByRole("combobox", { name: "Input date format" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenLastCalledWith(
-      { id: expect.any(String), kind: "castColumn", params: { column: { id: "c:0", name: "city" }, dtype: "date" } },
+      { id: expect.any(String), kind: "castColumn", params: { columns: [{ id: "c:0", name: "city" }], dtype: "date" } },
       undefined
     );
     fireEvent.change(screen.getByRole("combobox", { name: "Target type" }), { target: { value: "datetime" } });
     expect(screen.getByRole("combobox", { name: "Input date format" })).toHaveValue("DD/MM/YYYY");
+  });
+
+  it("applies bulk text transforms across multiple columns in one step", () => {
+    const onPreview = vi.fn();
+    const bulkMetadata: SessionMetadata = {
+      ...metadata,
+      shape: { rows: 2, columns: 3 },
+      filteredShape: { rows: 2, columns: 3 },
+      schema: [
+        ...metadata.schema,
+        { id: "c:2", name: "region", position: 2, rawType: "String", type: "string", nullable: true }
+      ]
+    };
+    render(
+      <OperationBuilder
+        metadata={bulkMetadata}
+        filterModel={metadata.filterModel}
+        initialKind="lowerText"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    const textColumns = () => within(screen.getByRole("group", { name: "Text columns" }));
+    expect(textColumns().getByRole("checkbox", { name: "city" })).toBeChecked();
+    expect(screen.getByLabelText("Output column (blank replaces in place)")).toBeInTheDocument();
+    fireEvent.click(textColumns().getByRole("checkbox", { name: "region" }));
+    expect(screen.queryByLabelText("Output column (blank replaces in place)")).not.toBeInTheDocument();
+    expect(screen.getByText(/Each selected column is updated in place/u)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(
+      {
+        id: expect.any(String),
+        kind: "lowerText",
+        params: {
+          columns: [
+            { id: "c:0", name: "city" },
+            { id: "c:2", name: "region" }
+          ]
+        }
+      },
+      undefined
+    );
+
+    fireEvent.click(textColumns().getByRole("checkbox", { name: "region" }));
+    const output = screen.getByLabelText("Output column (blank replaces in place)");
+    fireEvent.change(output, { target: { value: "city_lower" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(
+      {
+        id: expect.any(String),
+        kind: "lowerText",
+        params: { columns: [{ id: "c:0", name: "city" }], newColumn: "city_lower" }
+      },
+      undefined
+    );
+  });
+
+  it("rounds multiple numeric columns in place in one step", () => {
+    const onPreview = vi.fn();
+    const numericMetadata: SessionMetadata = {
+      ...metadata,
+      shape: { rows: 2, columns: 3 },
+      filteredShape: { rows: 2, columns: 3 },
+      schema: [
+        ...metadata.schema,
+        { id: "c:2", name: "units", position: 2, rawType: "Int64", type: "integer", nullable: true }
+      ]
+    };
+    render(
+      <OperationBuilder
+        metadata={numericMetadata}
+        filterModel={metadata.filterModel}
+        initialKind="roundNumber"
+        onClose={() => undefined}
+        onPreview={onPreview}
+      />
+    );
+    const numericColumns = () => within(screen.getByRole("group", { name: "Numeric columns" }));
+    fireEvent.click(numericColumns().getByRole("checkbox", { name: "units" }));
+    fireEvent.change(screen.getByLabelText("Decimal places"), { target: { value: "2" } });
+    expect(screen.queryByLabelText("Output column (blank replaces in place)")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(onPreview).toHaveBeenLastCalledWith(
+      {
+        id: expect.any(String),
+        kind: "roundNumber",
+        params: {
+          columns: [
+            { id: "c:1", name: "sales" },
+            { id: "c:2", name: "units" }
+          ],
+          decimals: 2
+        }
+      },
+      undefined
+    );
   });
 
   it("restores a saved date layout against the step's text input schema", () => {
@@ -245,7 +345,7 @@ describe("OperationBuilder", () => {
     const initialStep: TransformStep = {
       id: "saved-date",
       kind: "castColumn",
-      params: { column: { id: "c:0", name: "city" }, dtype: "datetime", inputFormat: "MM/DD/YYYY" }
+      params: { columns: [{ id: "c:0", name: "city" }], dtype: "datetime", inputFormat: "MM/DD/YYYY" }
     };
     render(
       <OperationBuilder
@@ -2570,7 +2670,7 @@ describe("OperationBuilder", () => {
       step: {
         id: "strip",
         kind: "stripText",
-        params: { column: { id: "c:1", name: "value" } }
+        params: { columns: [{ id: "c:1", name: "value" }] }
       }
     },
     {
@@ -2598,8 +2698,8 @@ describe("OperationBuilder", () => {
       step: {
         id: kind,
         kind,
-        params: { column: { id: "c:1", name: "value" }, newColumn: `${kind}_result` }
-      }
+        params: { columns: [{ id: "c:1", name: "value" }], newColumn: `${kind}_result` }
+      } as TransformStep
     })),
     ...(["minMaxScale", "floorNumber", "ceilNumber"] as const).map((kind) => ({
       label: "Numeric column",
@@ -2622,7 +2722,7 @@ describe("OperationBuilder", () => {
       step: {
         id: "round",
         kind: "roundNumber",
-        params: { column: { id: "c:1", name: "value" }, decimals: 2, newColumn: "rounded" }
+        params: { columns: [{ id: "c:1", name: "value" }], decimals: 2, newColumn: "rounded" }
       }
     },
     {
@@ -2671,9 +2771,24 @@ describe("OperationBuilder", () => {
         />
       );
 
-      const columnSelect = screen.getByLabelText(label) as HTMLSelectElement;
-      expect(columnSelect.value).toBe("c:1");
-      expect(Array.from(columnSelect.options, (option) => option.text)).toEqual(["value, column 1", "value, column 2"]);
+      if (["stripText", "capitalizeText", "lowerText", "upperText", "roundNumber"].includes(step.kind)) {
+        const group = screen.getByRole("group", {
+          name: ["stripText", "capitalizeText", "lowerText", "upperText"].includes(step.kind)
+            ? "Text columns"
+            : "Numeric columns"
+        });
+        const selection = within(group);
+        expect(selection.getByRole("checkbox", { name: "value, column 2" })).toBeChecked();
+        expect(selection.getByRole("checkbox", { name: "value, column 1" })).not.toBeChecked();
+        expect(selection.queryByRole("combobox")).not.toBeInTheDocument();
+      } else {
+        const columnSelect = screen.getByLabelText(label) as HTMLSelectElement;
+        expect(columnSelect.value).toBe("c:1");
+        expect(Array.from(columnSelect.options, (option) => option.text)).toEqual([
+          "value, column 1",
+          "value, column 2"
+        ]);
+      }
       fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
       expect(onPreview).toHaveBeenCalledOnce();
       expect(onPreview).toHaveBeenCalledWith({ ...step, params: expect.objectContaining(step.params) }, step.id);
@@ -3228,8 +3343,15 @@ describe("OperationBuilder", () => {
       />
     );
 
-    const select = screen.getByLabelText(label) as HTMLSelectElement;
-    expect(Array.from(select.options, (option) => option.value)).toEqual(expectedIds);
+    if (kind === "upperText" || kind === "roundNumber") {
+      const group = screen.getByRole("group", { name: kind === "upperText" ? "Text columns" : "Numeric columns" });
+      const checkboxes = within(group).getAllByRole("checkbox") as HTMLInputElement[];
+      expect(checkboxes.map((checkbox) => checkbox.value)).toEqual(expectedIds);
+      expect(checkboxes.filter((checkbox) => checkbox.checked).map((checkbox) => checkbox.value)).toEqual(expectedIds);
+    } else {
+      const select = screen.getByLabelText(label) as HTMLSelectElement;
+      expect(Array.from(select.options, (option) => option.value)).toEqual(expectedIds);
+    }
   });
 
   it.each([

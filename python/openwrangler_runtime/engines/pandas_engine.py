@@ -41,6 +41,7 @@ from ..portable_regex import (
     portable_regex_contract,
 )
 from ..trusted_pickle_to_parquet import _source_fingerprint
+from ._binning_helpers import bin_column_values as _bin_column_values
 from ._pandas_append_helpers import _open_wrangler_append_rows as _pandas_append_rows
 from ._pandas_arrow_formula_helpers import _open_wrangler_arrow_formula_repair as _pandas_arrow_formula_repair
 from ._pandas_cast_helpers import _open_wrangler_cast_values as _pandas_cast_values
@@ -112,6 +113,7 @@ from .base import (
     require_datetime_fill_awareness,
     resolve_excel_sheet_selector,
     safe_float_midpoint,
+    selected_bound_columns,
     typed_cell_selection_value,
     validate_numpy_float,
     validate_view_predicate_operator,
@@ -136,6 +138,7 @@ _MAX_ROW_AXIS_VALUE_NODES = 1_024
 _MAX_ROW_AXIS_DECIMAL_STORAGE_BYTES = 4 * 1_024
 _MAX_ROW_AXIS_DECIMAL_DIGITS = 8 * 1_024
 _ROW_AXIS_SEPARATOR = " · "
+_BULK_TEXT_KINDS = frozenset({"stripText", "capitalizeText", "lowerText", "upperText"})
 _MAX_OBJECT_COLUMN_FACTS = 4_096
 _JSON_CHARACTER_ESCAPES = {
     "\b": "\\b",
@@ -2487,20 +2490,15 @@ class PandasEngine(DataFrameEngine):
                 keep = keep | current if params.get("how", "any") == "all" else keep & current
             return _pandas_take_rows(df, np.flatnonzero(keep.fillna(False).to_numpy(dtype=bool)))
         if kind == "fillMissingValues":
-            position = self._bound_frame_position(df, params["column"], kind)
             replacement = params["replacement"]
             strategy = _pandas_fill_strategy(replacement)
-            if strategy == "fallback":
-                fallback_positions = [self._bound_frame_position(df, column, kind) for column in replacement["columns"]]
-                df.isetitem(
-                    position,
-                    _pandas_fill_missing_from_columns(
-                        df.iloc[:, position],
-                        [df.iloc[:, fallback_position] for fallback_position in fallback_positions],
-                    ),
-                )
-            elif strategy == "directional":
-                order_rules = [
+            fallback_positions = (
+                [self._bound_frame_position(df, column, kind) for column in replacement["columns"]]
+                if strategy == "fallback"
+                else []
+            )
+            order_rules = (
+                [
                     (
                         self._bound_frame_position(df, rule["column"], kind),
                         rule["direction"] == "asc",
@@ -2508,40 +2506,60 @@ class PandasEngine(DataFrameEngine):
                     )
                     for rule in replacement["orderBy"]
                 ]
-                df.isetitem(
-                    position,
-                    _pandas_fill_missing_directional(
-                        df,
+                if strategy == "directional"
+                else []
+            )
+            key_positions = (
+                [self._bound_frame_position(df, key, kind) for key in replacement["keys"]]
+                if strategy == "grouped"
+                else []
+            )
+            coordinate_position = (
+                self._bound_frame_position(df, replacement["coordinate"], kind) if strategy == "linear" else -1
+            )
+            for reference in selected_bound_columns(params, kind):
+                position = self._bound_frame_position(df, reference, kind)
+                if strategy == "fallback":
+                    df.isetitem(
                         position,
-                        order_rules,
-                        replacement["direction"],
-                        replacement.get("maxGap"),
-                    ),
-                )
-            elif strategy == "grouped":
-                key_positions = [self._bound_frame_position(df, key, kind) for key in replacement["keys"]]
-                df.isetitem(
-                    position,
-                    _pandas_fill_missing_grouped_statistic(
-                        df,
+                        _pandas_fill_missing_from_columns(
+                            df.iloc[:, position],
+                            [df.iloc[:, fallback_position] for fallback_position in fallback_positions],
+                        ),
+                    )
+                elif strategy == "directional":
+                    df.isetitem(
                         position,
-                        key_positions,
-                        replacement["statistic"],
-                    ),
-                )
-            elif strategy == "linear":
-                coordinate_position = self._bound_frame_position(df, replacement["coordinate"], kind)
-                df.isetitem(
-                    position,
-                    _pandas_fill_missing_linear_interpolation(
-                        df,
+                        _pandas_fill_missing_directional(
+                            df,
+                            position,
+                            order_rules,
+                            replacement["direction"],
+                            replacement.get("maxGap"),
+                        ),
+                    )
+                elif strategy == "grouped":
+                    df.isetitem(
                         position,
-                        coordinate_position,
-                        replacement.get("maxGap"),
-                    ),
-                )
-            else:
-                df.isetitem(position, _pandas_fill_missing(df.iloc[:, position], replacement))
+                        _pandas_fill_missing_grouped_statistic(
+                            df,
+                            position,
+                            key_positions,
+                            replacement["statistic"],
+                        ),
+                    )
+                elif strategy == "linear":
+                    df.isetitem(
+                        position,
+                        _pandas_fill_missing_linear_interpolation(
+                            df,
+                            position,
+                            coordinate_position,
+                            replacement.get("maxGap"),
+                        ),
+                    )
+                else:
+                    df.isetitem(position, _pandas_fill_missing(df.iloc[:, position], replacement))
             return df
         if kind in {"dropDuplicates", "markDuplicates"}:
             keep = "none" if kind == "markDuplicates" else params.get("keep", "first")
@@ -2573,35 +2591,38 @@ class PandasEngine(DataFrameEngine):
             position = self._bound_frame_position(df, params["column"], kind)
             return _pandas_concat_columns([df, df.iloc[:, position].rename(params["newName"])])
         if kind == "castColumn":
-            position = self._bound_frame_position(df, params["column"], kind)
             conversion, target = _pandas_cast_strategy(params["dtype"])
-            if "inputFormat" in params:
-                df.isetitem(
-                    position,
-                    _pandas_each_distinct(
-                        df.iloc[:, position],
-                        lambda values: _open_wrangler_datetime_result(
-                            values, target, input_format=params["inputFormat"]
+            for reference in selected_bound_columns(params, kind):
+                position = self._bound_frame_position(df, reference, kind)
+                if "inputFormat" in params:
+                    df.isetitem(
+                        position,
+                        _pandas_each_distinct(
+                            df.iloc[:, position],
+                            lambda values: _open_wrangler_datetime_result(
+                                values, target, input_format=params["inputFormat"]
+                            ),
                         ),
-                    ),
-                )
-                return df
-            if target == "string":
-                source_series = df.iloc[:, position]
-                if _pandas_is_duration_series(source_series):
-                    df.isetitem(position, _pandas_duration_to_string(source_series))
+                    )
+                    continue
+                if target == "string":
+                    source_series = df.iloc[:, position]
+                    if _pandas_is_duration_series(source_series):
+                        df.isetitem(position, _pandas_duration_to_string(source_series))
+                    else:
+                        df.isetitem(position, _pandas_string_values(source_series))
+                    continue
+                series = _pandas_scalar_values(df.iloc[:, position])
+                if conversion == "to_datetime":
+                    result = _pandas_each_distinct(
+                        series, lambda values: _open_wrangler_datetime_result(values, target)
+                    )
                 else:
-                    df.isetitem(position, _pandas_string_values(source_series))
-                return df
-            series = _pandas_scalar_values(df.iloc[:, position])
-            if conversion == "to_datetime":
-                result = _pandas_each_distinct(series, lambda values: _open_wrangler_datetime_result(values, target))
-            else:
-                try:
-                    result = _pandas_cast_values(series, params["dtype"])
-                except ValueError as error:
-                    raise EngineError(str(error)) from error
-            df.isetitem(position, result)
+                    try:
+                        result = _pandas_cast_values(series, params["dtype"])
+                    except ValueError as error:
+                        raise EngineError(str(error)) from error
+                df.isetitem(position, result)
             return df
         if kind == "formula":
             result = _pandas_dictionary_values(df.iloc[:, self._bound_frame_position(df, params["leftColumn"], kind)])
@@ -2831,8 +2852,6 @@ class PandasEngine(DataFrameEngine):
                     df.isetitem(position, result)
             return df
         if kind in {"findReplace", "stripText", "splitText", "capitalizeText", "lowerText", "upperText"}:
-            position = self._bound_frame_position(df, params["column"], kind)
-            column = bound_column_name(params["column"], kind)
             target = params.get("newColumn")
 
             def edit_text(values: Any) -> Any:
@@ -2851,13 +2870,18 @@ class PandasEngine(DataFrameEngine):
                     return series.map(str.lower, na_action="ignore")
                 return series.map(str.upper, na_action="ignore")
 
-            values = _pandas_scalar_values(df.iloc[:, position])
-            # Native strip is already vectorized, so a distinct pass would only add work.
-            result = edit_text(values) if kind == "stripText" else _pandas_each_distinct(values, edit_text)
-            if target is None or target == column:
-                df.isetitem(position, result)
-                return df
-            return _pandas_concat_columns([df, result.rename(target)])
+            references = selected_bound_columns(params, kind) if kind in _BULK_TEXT_KINDS else [params["column"]]
+            for reference in references:
+                position = self._bound_frame_position(df, reference, kind)
+                column = bound_column_name(reference, kind)
+                values = _pandas_scalar_values(df.iloc[:, position])
+                # Native strip is already vectorized, so a distinct pass would only add work.
+                result = edit_text(values) if kind == "stripText" else _pandas_each_distinct(values, edit_text)
+                if target is None or target == column:
+                    df.isetitem(position, result)
+                else:
+                    return _pandas_concat_columns([df, result.rename(target)])
+            return df
         if kind == "minMaxScale":
             position = self._bound_frame_position(df, params["column"], kind)
             column = bound_column_name(params["column"], kind)
@@ -2868,18 +2892,34 @@ class PandasEngine(DataFrameEngine):
                 return df
             return _pandas_concat_columns([df, result.rename(target)])
         if kind in {"roundNumber", "floorNumber", "ceilNumber"}:
-            position = self._bound_frame_position(df, params["column"], kind)
-            column = bound_column_name(params["column"], kind)
             target = params.get("newColumn")
-            series = _pandas_dictionary_values(df.iloc[:, position])
-            if kind == "roundNumber":
-                result = _pandas_round(series, int(params.get("decimals", 0)))
-            else:
-                result = _pandas_floor_ceil(series, kind == "ceilNumber")
-            if target is None or target == column:
-                df.isetitem(position, result)
-                return df
-            return _pandas_concat_columns([df, result.rename(target)])
+            references = selected_bound_columns(params, kind) if kind == "roundNumber" else [params["column"]]
+            for reference in references:
+                position = self._bound_frame_position(df, reference, kind)
+                column = bound_column_name(reference, kind)
+                series = _pandas_dictionary_values(df.iloc[:, position])
+                if kind == "roundNumber":
+                    result = _pandas_round(series, int(params.get("decimals", 0)))
+                else:
+                    result = _pandas_floor_ceil(series, kind == "ceilNumber")
+                if target is None or target == column:
+                    df.isetitem(position, result)
+                else:
+                    return _pandas_concat_columns([df, result.rename(target)])
+            return df
+        if kind == "binColumn":
+            position = self._bound_frame_position(df, params["column"], kind)
+            values = _pandas_dictionary_values(df.iloc[:, position]).tolist()
+            exact = _pandas_semantic_type(df.iloc[:, position]) in {"integer", "decimal"}
+            try:
+                bins = _bin_column_values(values, str(params["method"]), params, exact)
+            except ValueError as error:
+                raise EngineError(str(error)) from error
+            target = str(params["newColumn"])
+            if target in {str(name) for name in df.columns}:
+                raise EngineError("Bin values output collides with an existing column.")
+            result = pd.Series(bins, index=df.index, name=target, dtype="Int64")
+            return _pandas_concat_columns([df, result])
         if kind == "formatDatetime":
             position = self._bound_frame_position(df, params["column"], kind)
             column = bound_column_name(params["column"], kind)

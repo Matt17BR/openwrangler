@@ -37,6 +37,7 @@ from .base import (
     bound_column_name,
     coerce_typed_view_value,
     generated_fill_replacement_expression,
+    selected_bound_columns,
     validate_view_predicate_operator,
 )
 
@@ -376,6 +377,9 @@ def _compile_polars_step(
     if kind == "fillMissingValues":
         return _compile_fill_missing(script, params)
 
+    if kind == "binColumn":
+        return _compile_bin_column(script, params)
+
     if kind == "textLength":
         column = bound_column_name(params["column"], kind)
         return [
@@ -383,26 +387,17 @@ def _compile_polars_step(
             f".str.len_chars().alias({params['newColumn']!r}))"
         ]
 
-    if kind in {"findReplace", "stripText", "splitText", "capitalizeText", "lowerText", "upperText"}:
-        column = bound_column_name(params["column"], kind)
-        target = params.get("newColumn", column)
-        base = f"{_col_expr(script, column)}.cast(pl.String)"
-        if kind == "findReplace":
-            expr = (
-                f"{base}.str.replace_all({params['find']!r}, {params['replacement']!r}, "
-                f"literal={not params.get('regex', False)!r})"
-            )
-        elif kind == "stripText":
-            expr = f"{base}.str.strip_chars({params.get('characters') or DEFAULT_STRIP_CHARACTERS!r})"
-        elif kind == "splitText":
-            expr = f"{base}.str.split({params['delimiter']!r}).list.get({params['index']!r}, null_on_oob=True)"
-        elif kind == "capitalizeText":
-            expr = f"({base}.str.slice(0, 1).str.to_uppercase() + {base}.str.slice(1).str.to_lowercase())"
-        elif kind == "lowerText":
-            expr = f"{base}.str.to_lowercase()"
-        else:
-            expr = f"{base}.str.to_uppercase()"
-        return [f"df = df.with_columns({expr}.alias({target!r}))"]
+    if kind in {"findReplace", "splitText"}:
+        return _compile_text_operation(script, kind, params)
+
+    if kind in {"stripText", "capitalizeText", "lowerText", "upperText"}:
+        lines: list[str] = []
+        for reference in selected_bound_columns(params, kind):
+            single = dict(params)
+            single.pop("columns", None)
+            single["column"] = reference
+            lines.extend(_compile_text_operation(script, kind, single))
+        return lines
 
     if kind == "denseRank":
         column = bound_column_name(params["column"], kind)
@@ -1253,6 +1248,16 @@ def _compile_expression(script: GeneratedScript, params: Mapping[str, Any]) -> l
 
 
 def _compile_fill_missing(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, "fillMissingValues"):
+        single = dict(params)
+        single.pop("columns", None)
+        single["column"] = reference
+        lines.extend(_compile_fill_missing_one(script, single))
+    return lines
+
+
+def _compile_fill_missing_one(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
     script.add_import("import polars as pl")
     column = bound_column_name(params["column"], "fillMissingValues")
     replacement = params["replacement"]
@@ -2344,6 +2349,65 @@ def _compile_datetime_operation(
     raise EngineError(f"Polars cannot compile transformation: {kind}")
 
 
+def _compile_text_operation(script: GeneratedScript, kind: str, params: Mapping[str, Any]) -> list[str]:
+    column = bound_column_name(params["column"], kind)
+    target = params.get("newColumn", column)
+    base = f"{_col_expr(script, column)}.cast(pl.String)"
+    if kind == "findReplace":
+        expr = (
+            f"{base}.str.replace_all({params['find']!r}, {params['replacement']!r}, "
+            f"literal={not params.get('regex', False)!r})"
+        )
+    elif kind == "stripText":
+        expr = f"{base}.str.strip_chars({params.get('characters') or DEFAULT_STRIP_CHARACTERS!r})"
+    elif kind == "splitText":
+        expr = f"{base}.str.split({params['delimiter']!r}).list.get({params['index']!r}, null_on_oob=True)"
+    elif kind == "capitalizeText":
+        expr = f"({base}.str.slice(0, 1).str.to_uppercase() + {base}.str.slice(1).str.to_lowercase())"
+    elif kind == "lowerText":
+        expr = f"{base}.str.to_lowercase()"
+    else:
+        expr = f"{base}.str.to_uppercase()"
+    return [f"df = df.with_columns({expr}.alias({target!r}))"]
+
+
+def _add_binning_helpers(script: GeneratedScript) -> None:
+    if "bin_column_values" in script.helpers:
+        return
+    import inspect
+    import textwrap
+
+    from . import _binning_helpers
+
+    for name in ("bin_number", "bin_cut_values", "bin_column_values"):
+        source = inspect.getsource(getattr(_binning_helpers, name))
+        script.add_helper(name, textwrap.dedent(source).splitlines())
+
+
+def _compile_bin_column(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
+    column = bound_column_name(params["column"], "binColumn")
+    target = str(params["newColumn"])
+    method = str(params["method"])
+    if method == "equalWidth":
+        options = {"binCount": int(params["binCount"])}
+    elif method == "quantile":
+        options = {"quantile": str(params["quantile"])}
+    else:
+        options = {"thresholds": list(params["thresholds"])}
+    _add_binning_helpers(script)
+    script.add_import("import polars as pl")
+    column_expr = _col_expr(script, column)
+    return [
+        "schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema",
+        f"dtype = schema[{column!r}]",
+        "exact = dtype.is_integer() or dtype.base_type() == pl.Decimal",
+        f"values = (df if isinstance(df, pl.LazyFrame) else df.lazy()).select({column_expr}).collect("
+        "engine='streaming').to_series().to_list()",
+        f"bins = bin_column_values(values, {method!r}, {options!r}, exact)",
+        f"df = df.with_columns(pl.lit(pl.Series({target!r}, bins, dtype=pl.Int64)).alias({target!r}))",
+    ]
+
+
 def _compile_floor_or_ceil(script: GeneratedScript, kind: str, params: Mapping[str, Any]) -> list[str]:
     column = bound_column_name(params["column"], kind)
     target = params.get("newColumn", column)
@@ -2382,6 +2446,16 @@ def _compile_floor_or_ceil(script: GeneratedScript, kind: str, params: Mapping[s
 
 
 def _compile_round_number(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, "roundNumber"):
+        single = dict(params)
+        single.pop("columns", None)
+        single["column"] = reference
+        lines.extend(_compile_round_number_one(script, single))
+    return lines
+
+
+def _compile_round_number_one(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
     column = bound_column_name(params["column"], "roundNumber")
     target = params.get("newColumn", column)
     decimals = int(params.get("decimals", 0))
@@ -2653,6 +2727,16 @@ def _add_scale_exact_helper(script: GeneratedScript) -> None:
 
 
 def _compile_cast_column(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, "castColumn"):
+        single = dict(params)
+        single.pop("columns", None)
+        single["column"] = reference
+        lines.extend(_compile_cast_column_one(script, single))
+    return lines
+
+
+def _compile_cast_column_one(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
     column = bound_column_name(params["column"], "castColumn")
     target = str(params["dtype"])
     family, _ = _ref_family(params["column"])

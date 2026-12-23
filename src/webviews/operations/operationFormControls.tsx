@@ -346,6 +346,8 @@ export function TextField({
   name,
   label,
   defaultValue,
+  value,
+  onChange,
   required = false,
   disabled = false,
   type = "text",
@@ -362,6 +364,8 @@ export function TextField({
   name: string;
   label: string;
   defaultValue: string;
+  value?: string;
+  onChange?(value: string): void;
   required?: boolean;
   disabled?: boolean;
   type?: string;
@@ -397,17 +401,22 @@ export function TextField({
         step={step}
         inputMode={inputMode}
         maxLength={maxLength}
-        defaultValue={defaultValue}
+        {...(value === undefined ? { defaultValue } : { value })}
         required={required}
         disabled={disabled}
         aria-describedby={
           maxCodePoints === undefined && maxUtf8Bytes === undefined && description === undefined ? undefined : helpId
         }
+        onChange={onChange === undefined ? undefined : (event) => onChange(event.currentTarget.value)}
         onInput={(event) => validateTextBounds(event.currentTarget)}
         onBlur={
           normalizeOnBlur || maxCodePoints !== undefined || maxUtf8Bytes !== undefined
             ? (event) => {
-                if (normalizeOnBlur) event.currentTarget.value = normalizeOnBlur(event.currentTarget.value);
+                if (normalizeOnBlur) {
+                  const normalized = normalizeOnBlur(event.currentTarget.value);
+                  event.currentTarget.value = normalized;
+                  if (value !== undefined && normalized !== value) onChange?.(normalized);
+                }
                 validateTextBounds(event.currentTarget);
               }
             : undefined

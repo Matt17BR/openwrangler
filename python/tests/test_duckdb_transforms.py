@@ -1952,6 +1952,15 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
             newColumn="rolling_value",
         )
     ]
+    bin_plan = [
+        bound_step(
+            "binColumn",
+            column=bound_ref("c:source:3", "value", 3),
+            method="equalWidth",
+            binCount=2,
+            newColumn="value_bin",
+        )
+    ]
     datetime_plan = [
         bound_step("castColumn", column=bound_ref("c:source:5", "date", 5), dtype="date"),
         bound_step("cloneColumn", column=bound_ref("c:source:5", "date", 5), newName="later_date"),
@@ -2004,6 +2013,7 @@ def test_duckdb_all_operations_and_generated_code_stay_native(monkeypatch: pytes
         append_plan,
         join_plan,
         window_plan,
+        bin_plan,
         datetime_plan,
     ]
     fresh_row_ids = {"groupBy", "customCode", "pivotLonger", "pivotWider", "explodeList", "appendFile", "joinTables"}

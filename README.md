@@ -41,11 +41,15 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
 
 - **Clean rows:** drop missing rows or duplicates, or flag repeated records with **Mark duplicates**.
 - **Fill gaps:** use a fixed value, a column or group statistic, a fallback column, forward or backward fill, or
-  interpolation.
-- **Organize columns:** select, drop, rename, duplicate, and convert column types.
-- **Clean text and categories:** trim spaces, replace text, change case, split, extract with regular expressions, and
-  encode categories. Press `Ctrl+H` to replace Find matches in one cell or across the grid.
-- **Calculate values:** write formulas or typed expressions with arithmetic, math and text functions, and multi-branch `CASE WHEN` logic in **Expression column**; rank with ties, scale and round numbers, format dates, extract datetime parts, truncate timestamps, measure date differences, add intervals, and convert timezones; or calculate ordered partition-aware ranking, lag, lead, cumulative, rolling, change, and group-share values in **Window function**.
+  interpolation across one or more compatible columns.
+- **Organize columns:** select, drop, rename, duplicate, and convert one or more column types at once.
+- **Clean text and categories:** trim spaces, replace text, change case across one or more columns, split, extract with
+  regular expressions, and encode categories. Press `Ctrl+H` to replace Find matches in one cell or across the grid.
+- **Bin values:** group a numeric column into equal-width, quartile, decile, or custom threshold bins while previewing
+  live cut lines on its histogram.
+- **Inspect nested values:** open a tree drawer for Struct and List cells and click a field or item to start Extract
+  Struct Fields or Explode List.
+- **Calculate values:** write formulas or typed expressions with arithmetic, math and text functions, and multi-branch `CASE WHEN` logic in **Expression column**; rank with ties, scale and round one or more numeric columns, format dates, extract datetime parts, truncate timestamps, measure date differences, add intervals, and convert timezones; or calculate ordered partition-aware ranking, lag, lead, cumulative, rolling, change, and group-share values in **Window function**.
 - **Create labels and flags:** build Text or Boolean results with **Conditional column**.
 - **Reshape and summarize:** pivot between long and wide tables, or group rows and aggregate values.
 - **Combine files:** add columns from another CSV, TSV, Parquet or JSON Lines file by matching keys with **Look up

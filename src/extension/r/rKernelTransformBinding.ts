@@ -11,6 +11,7 @@ import type {
   TransformStep
 } from "../../shared/protocol";
 import { isTransformStep } from "../../shared/protocolValidation";
+import { operationColumnReferences } from "../../shared/operationColumnParams";
 import { LOOKUP_KEY_TYPES } from "../../shared/lookupColumns";
 import { portablePivotLongerNameKey, validatePivotLongerOutputName } from "../../shared/pivotLonger";
 import { pivotWiderKeyValue, portablePivotWiderNameKey, validatePivotWiderOutputName } from "../../shared/pivotWider";
@@ -69,12 +70,12 @@ export function copyFillMissingReplacement(replacement: FillMissingReplacement):
 function freezeFillMissingReplacement(
   replacement: FillMissingReplacement,
   inputSchema: readonly ColumnSchema[],
-  targetColumnId: string
+  targetColumnIds: ReadonlySet<string>
 ): RKernelFillMissingReplacement {
   const copied = copyFillMissingReplacement(replacement);
   if (copied.kind === "linearInterpolation") {
     const coordinate = requireTransformColumn(copied.coordinate, inputSchema, "Linear interpolation");
-    if (coordinate.id === targetColumnId) {
+    if (targetColumnIds.has(coordinate.id)) {
       throw new TypeError("The fill target cannot also be the interpolation coordinate.");
     }
     return deepFreeze({
@@ -87,7 +88,7 @@ function freezeFillMissingReplacement(
     const seen = new Set<string>();
     const keys = copied.keys.map((reference) => {
       const key = requireTransformColumn(reference, inputSchema, "Grouped fill");
-      if (key.id === targetColumnId) throw new TypeError("The fill target cannot also be a grouping column.");
+      if (targetColumnIds.has(key.id)) throw new TypeError("The fill target cannot also be a grouping column.");
       if (seen.has(key.id)) throw new TypeError("Grouped fill repeats the same R column identity.");
       seen.add(key.id);
       return { id: key.id, name: key.name };
@@ -102,7 +103,7 @@ function freezeFillMissingReplacement(
   if (copied.kind === "directional") {
     const orderBy = resolveTransformSortRules(copied.orderBy, inputSchema, "Directional fill");
     if (orderBy.length === 0) throw new TypeError("Directional fill requires at least one ordering column.");
-    if (orderBy.some((rule) => rule.column.id === targetColumnId)) {
+    if (orderBy.some((rule) => targetColumnIds.has(rule.column.id))) {
       throw new TypeError("The fill target cannot also be a directional ordering column.");
     }
     return deepFreeze({
@@ -530,24 +531,55 @@ export function rTransformStep(
   }
   if (step.kind === "byExample") return bindRByExampleStep(step, inputSchema);
   if (step.kind === "fillMissingValues") {
-    return deepFreeze({
-      id: step.id,
-      kind: "fillMissingValues" as const,
-      params: {
-        column: { ...step.params.column },
-        replacement: freezeFillMissingReplacement(step.params.replacement, inputSchema, step.params.column.id)
-      }
-    });
+    if (!isTransformStep(step)) throw new TypeError("Fill Missing Values parameters are malformed.");
+    const references = operationColumnReferences(step.params);
+    if (references.length === 0) throw new TypeError("Fill Missing Values requires at least one target column.");
+    const selected = references.map((reference) =>
+      requireTransformColumn(reference, inputSchema, "Fill Missing Values")
+    );
+    const targetColumnIds = new Set(selected.map((column) => column.id));
+    const replacement = freezeFillMissingReplacement(step.params.replacement, inputSchema, targetColumnIds);
+    const params =
+      step.params.columns !== undefined
+        ? {
+            columns: selected.map((column) => ({ id: column.id, name: column.name })),
+            replacement
+          }
+        : {
+            column: { id: selected[0]!.id, name: selected[0]!.name },
+            replacement
+          };
+    return deepFreeze({ id: step.id, kind: "fillMissingValues" as const, params }) as RKernelTransformStep;
   }
   if (step.kind === "castColumn") {
+    if (!isTransformStep(step)) throw new TypeError("Convert Type parameters are malformed.");
+    const references = operationColumnReferences(step.params);
+    if (references.length === 0) throw new TypeError("Convert Type requires at least one target column.");
+    const selected = references.map((reference) => requireTransformColumn(reference, inputSchema, "Convert Type"));
     if (step.params.inputFormat !== undefined) {
-      if (!isTransformStep(step)) throw new TypeError("Convert Type parameters are malformed.");
-      const source = requireTransformColumn(step.params.column, inputSchema, "Convert Type");
-      if (source.rawType !== "character") {
+      if (selected.some((source) => source.rawType !== "character")) {
         throw new TypeError(
           "Convert Type inputFormat requires an R character column. Convert the column to Text first."
         );
       }
+    }
+    return deepFreeze(structuredClone(step)) as RKernelTransformStep;
+  }
+  if (step.kind === "binColumn") {
+    if (!isTransformStep(step)) throw new TypeError("Bin values parameters are malformed.");
+    const source = requireTransformColumn(step.params.column, inputSchema, "Bin values");
+    if (source.type !== "integer" && source.type !== "float" && source.type !== "decimal") {
+      throw new TypeError("Bin values requires a numeric column.");
+    }
+    const newColumn = step.params.newColumn;
+    if (newColumn.length === 0 || Buffer.byteLength(newColumn, "utf8") > R_FRAME_CONTRACT_LIMITS.nameBytes) {
+      throw new TypeError("Bin values requires a bounded non-empty output name.");
+    }
+    if (newColumn.toLowerCase().startsWith(R_PRIVATE_ROW_ID_PREFIX)) {
+      throw new TypeError("Open Wrangler's reserved private row-identity prefix may not be used as an output name.");
+    }
+    if (inputSchema.some((column) => column.name === newColumn)) {
+      throw new TypeError(`The R column name ${JSON.stringify(newColumn)} already exists.`);
     }
     return deepFreeze(structuredClone(step)) as RKernelTransformStep;
   }

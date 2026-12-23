@@ -69,9 +69,10 @@ export function createPackagedReopenAndUndoJourney(
     await app.getByRole("button", { name: "Edit latest", exact: true }).click();
     const dialog = app.getByRole("dialog", { name: "Edit cleaning step" });
     await dialog.waitFor({ state: "visible", timeout: 10_000 });
-    const textColumn = dialog.getByLabel("Text column", { exact: true });
-    await textColumn.waitFor({ state: "visible", timeout: 10_000 });
-    assert.match((await textColumn.locator("option:checked").innerText()).trim(), /^market$/u);
+    const textColumns = dialog.getByRole("group", { name: "Text columns", exact: true });
+    const marketColumn = textColumns.getByRole("checkbox", { name: "market", exact: true });
+    await marketColumn.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(await marketColumn.isChecked(), true);
     const outputColumn = dialog.getByLabel("Output column (blank replaces in place)", { exact: true });
     assert.equal(await outputColumn.inputValue(), "market_upper", "Editing must hydrate the committed output name.");
     await outputColumn.fill("market_caps");
@@ -87,7 +88,7 @@ export function createPackagedReopenAndUndoJourney(
           applied?.id === stepId &&
           draft?.id === stepId &&
           draft.kind === "upperText" &&
-          draft.params.column.name === "market" &&
+          draft.params.columns?.[0]?.name === "market" &&
           draft.params.newColumn === "market_caps" &&
           active.metadata.draftReplacesStepId === stepId &&
           active.metadata.schema.some((column) => column.name === "market_caps") &&
@@ -160,7 +161,7 @@ export function createPackagedReopenAndUndoJourney(
     assert.ok(originalStep, "The recovered cleaning plan must retain its applied step.");
     assert.equal(originalStep.kind, "upperText");
     if (originalStep.kind !== "upperText") throw new Error("The recovered first-use step must remain Uppercase.");
-    assert.equal(originalStep.params.column.name, "market");
+    assert.equal(originalStep.params.columns?.[0]?.name, "market");
     assert.equal(originalStep.params.newColumn, "market_upper");
     assert.ok(
       reopened.metadata.latestStepInputSchema?.some((column) => column.name === "market"),
@@ -242,7 +243,7 @@ export function createPackagedReopenAndUndoJourney(
           active?.metadata.steps.length === 1 &&
           applied?.id === originalStep.id &&
           applied.kind === "upperText" &&
-          applied.params.column.id === originalStep.params.column.id &&
+          applied.params.columns?.[0]?.id === originalStep.params.columns?.[0]?.id &&
           applied.params.newColumn === "market_caps" &&
           active.metadata.draftStep === undefined &&
           active.metadata.draftReplacesStepId === undefined &&

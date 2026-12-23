@@ -36,6 +36,7 @@ from .base import (
     coerce_typed_view_value,
     generated_fill_replacement_expression,
     is_bound_column_reference,
+    selected_bound_columns,
     validate_view_predicate_operator,
 )
 
@@ -107,6 +108,7 @@ _PANDAS_SUPPORTED_OPERATIONS = frozenset(
         "dateAdd",
         "convertTimezone",
         "windowFunction",
+        "binColumn",
         "groupBy",
         "byExample",
         "sliceRows",
@@ -840,6 +842,9 @@ def _compile_pandas_step(
     if kind == "windowFunction":
         return _compile_window_function(script, params, positional=positional)
 
+    if kind == "binColumn":
+        return _compile_bin_column(script, params, positional=positional)
+
     if kind == "pivotLonger":
         return _compile_pivot_longer(script, params, positional=positional)
 
@@ -921,6 +926,45 @@ def _compile_pandas_step(
         return _compile_by_example(script, params, positional=positional)
 
     raise EngineError(f"Pandas cannot compile transformation: {kind}")
+
+
+def _add_binning_helpers(script: GeneratedScript) -> None:
+    from . import _binning_helpers
+
+    for name, docstring in (
+        ("bin_number", "Return one finite binning number in the exact or floating-point domain, or None."),
+        ("bin_cut_values", "Compute ordered bin cut thresholds, or None when no finite input values exist."),
+        ("bin_column_values", "Return one 1-based integer bin index or None for each input value."),
+    ):
+        _add_live_helper(script, _binning_helpers, name, name, docstring)
+
+
+def _compile_bin_column(
+    script: GeneratedScript,
+    params: Mapping[str, Any],
+    *,
+    positional: bool,
+) -> list[str]:
+    ref = params["column"]
+    target = str(params["newColumn"])
+    method = str(params["method"])
+    if method == "equalWidth":
+        options = {"binCount": int(params["binCount"])}
+    elif method == "quantile":
+        options = {"quantile": str(params["quantile"])}
+    else:
+        options = {"thresholds": list(params["thresholds"])}
+    exact = _ref_family(ref)[0] in {"integer", "decimal"}
+    _add_binning_helpers(script)
+    script.add_import("import pandas as pd")
+    prefix_lines, name_expr = _long_output_guard(target, positional=positional)
+    series_expr = _series_expr(ref, "binColumn", positional=positional)
+    return [
+        *prefix_lines,
+        f"values = ({series_expr}).tolist()",
+        f"bins = bin_column_values(values, {method!r}, {options!r}, {exact!r})",
+        f"df[{name_expr}] = pd.Series(bins, index=df.index, dtype='Int64')",
+    ]
 
 
 def _long_output_guard(target: str, *, positional: bool) -> tuple[list[str], str]:
@@ -1471,7 +1515,28 @@ def _compile_conditional_column(
 # Fill Missing Values
 
 
+def _bulk_step_params(params: Mapping[str, Any], reference: Mapping[str, Any]) -> dict[str, Any]:
+    single = dict(params)
+    single.pop("columns", None)
+    single["column"] = reference
+    return single
+
+
 def _compile_fill_missing(
+    script: GeneratedScript,
+    params: Mapping[str, Any],
+    index: int,
+    *,
+    positional: bool,
+) -> list[str]:
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, "fillMissingValues"):
+        single = _bulk_step_params(params, reference)
+        lines.extend(_compile_fill_missing_one(script, single, index, positional=positional))
+    return lines
+
+
+def _compile_fill_missing_one(
     script: GeneratedScript,
     params: Mapping[str, Any],
     index: int,
@@ -1695,6 +1760,19 @@ def _compile_duplicates(
 
 
 def _compile_cast_column(
+    script: GeneratedScript,
+    params: Mapping[str, Any],
+    *,
+    positional: bool,
+) -> list[str]:
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, "castColumn"):
+        single = _bulk_step_params(params, reference)
+        lines.extend(_compile_cast_column_one(script, single, positional=positional))
+    return lines
+
+
+def _compile_cast_column_one(
     script: GeneratedScript,
     params: Mapping[str, Any],
     *,
@@ -2186,6 +2264,22 @@ def _compile_text_op(
     *,
     positional: bool,
 ) -> list[str]:
+    if kind not in {"stripText", "capitalizeText", "lowerText", "upperText"}:
+        return _compile_text_op_one(script, kind, params, positional=positional)
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, kind):
+        single = _bulk_step_params(params, reference)
+        lines.extend(_compile_text_op_one(script, kind, single, positional=positional))
+    return lines
+
+
+def _compile_text_op_one(
+    script: GeneratedScript,
+    kind: str,
+    params: Mapping[str, Any],
+    *,
+    positional: bool,
+) -> list[str]:
     ref = params["column"]
     column = bound_column_name(ref, kind)
     target = params.get("newColumn")
@@ -2475,6 +2569,22 @@ def _compile_min_max_scale(
 
 
 def _compile_round_floor_ceil(
+    script: GeneratedScript,
+    kind: str,
+    params: Mapping[str, Any],
+    *,
+    positional: bool,
+) -> list[str]:
+    if kind != "roundNumber":
+        return _compile_round_floor_ceil_one(script, kind, params, positional=positional)
+    lines: list[str] = []
+    for reference in selected_bound_columns(params, kind):
+        single = _bulk_step_params(params, reference)
+        lines.extend(_compile_round_floor_ceil_one(script, kind, single, positional=positional))
+    return lines
+
+
+def _compile_round_floor_ceil_one(
     script: GeneratedScript,
     kind: str,
     params: Mapping[str, Any],

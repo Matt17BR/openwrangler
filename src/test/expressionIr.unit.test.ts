@@ -129,7 +129,7 @@ describe("shared expression IR", () => {
   });
 
   it("publishes parameter and column type metadata from the canonical operation catalog", () => {
-    expect(operationCatalog).toHaveLength(50);
+    expect(operationCatalog).toHaveLength(51);
     const formula = operationCatalog.find(({ kind }) => kind === "formula");
     expect(formula).toMatchObject({
       kind: "formula",

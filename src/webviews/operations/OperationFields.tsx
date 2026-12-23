@@ -6,11 +6,15 @@ import { hasActiveViewQuery, isActiveColumnFilter } from "../../shared/filterMod
 import type {
   AppendFileParams,
   ColumnSchema,
+  ColumnSummary,
   JoinTablesParams,
   OperationKind,
   SessionMetadata,
   TransformStep
 } from "../../shared/protocol";
+import { operationColumnReferences } from "../../shared/operationColumnParams";
+import { BinColumnFields } from "./BinColumnFields";
+import { BulkColumnTransformFields } from "./BulkColumnTransformFields";
 import { AppendFileFields } from "./AppendFileFields";
 import { ByExampleFields } from "./ByExampleFields";
 import type { ByExampleSampleRow } from "./byExampleModel";
@@ -51,6 +55,7 @@ interface OperationFieldsProps {
   initialStep?: TransformStep;
   initialParams?: Record<string, unknown>;
   sampleRows?: readonly ByExampleSampleRow[];
+  summaries?: readonly ColumnSummary[];
   onValidityChange?: (valid: boolean) => void;
 }
 
@@ -62,6 +67,7 @@ export function OperationFields({
   initialStep,
   initialParams,
   sampleRows,
+  summaries,
   onValidityChange
 }: OperationFieldsProps) {
   const params = initialStep?.params ?? initialParams ?? {};
@@ -105,8 +111,20 @@ export function OperationFields({
   const param = (name: string, fallback = "") => String(params[name] ?? fallback);
   const initialColumnReference = (name: string, fallback = columns[0]?.id ?? "") =>
     columnReferenceId(params[name]) ?? fallback;
-  const initialColumnReferences = (name: string) =>
-    Array.isArray(params[name]) ? params[name].map(columnReferenceId).filter(isDefined) : [];
+  const initialColumnReferences = (name: string) => {
+    if (Array.isArray(params[name])) return params[name].map(columnReferenceId).filter(isDefined);
+    if (name === "columns" && params.column !== undefined) {
+      const id = columnReferenceId(params.column);
+      return id === undefined ? [] : [id];
+    }
+    return [];
+  };
+  const initialTransform = (targetKind: OperationKind): TransformStep | undefined =>
+    initialStep?.kind === targetKind
+      ? initialStep
+      : initialParams !== undefined
+        ? ({ id: "", kind: targetKind, params: initialParams } as unknown as TransformStep)
+        : undefined;
 
   if (kind === "expression") {
     return <ExpressionFields columns={columns} initial={initialStep?.kind === kind ? initialStep.params : undefined} />;
@@ -115,6 +133,9 @@ export function OperationFields({
     return (
       <WindowFunctionFields columns={columns} initial={initialStep?.kind === kind ? initialStep.params : undefined} />
     );
+  }
+  if (kind === "binColumn") {
+    return <BinColumnFields columns={columns} summaries={summaries} initial={initialTransform("binColumn")} />;
   }
   if (kind === "conditionalColumn") {
     return (
@@ -405,7 +426,13 @@ export function OperationFields({
     );
   }
   if (kind === "castColumn") {
-    return <CastColumnFields columns={columns} initial={initialStep?.kind === kind ? initialStep.params : undefined} />;
+    const castInitial = initialTransform("castColumn");
+    return (
+      <CastColumnFields
+        columns={columns}
+        initial={castInitial?.kind === "castColumn" ? castInitial.params : undefined}
+      />
+    );
   }
   if (kind === "formula") {
     const numericColumns = compatibleColumns(columns, operationColumnTypes(kind));
@@ -532,20 +559,7 @@ export function OperationFields({
     );
   }
   if (kind === "stripText") {
-    const textColumns = compatibleColumns(columns, operationColumnTypes(kind));
-    return (
-      <>
-        <ColumnReferenceSelect
-          name="column"
-          label="Text column"
-          columns={textColumns}
-          defaultValue={initialColumnReference("column", textColumns[0]?.id)}
-          emptyMessage="No text columns are available. Cast a column to text first."
-        />
-        <TextField name="characters" label="Characters (blank means whitespace)" defaultValue={param("characters")} />
-        <TextField name="newColumn" label="Output column (blank replaces in place)" defaultValue={param("newColumn")} />
-      </>
-    );
+    return <BulkColumnTransformFields key={kind} kind={kind} columns={columns} initial={initialTransform(kind)} />;
   }
   if (kind === "splitText") {
     const textColumns = compatibleColumns(columns, operationColumnTypes(kind));
@@ -826,19 +840,7 @@ export function OperationFields({
     );
   }
   if (kind === "capitalizeText" || kind === "lowerText" || kind === "upperText") {
-    const textColumns = compatibleColumns(columns, operationColumnTypes(kind));
-    return (
-      <>
-        <ColumnReferenceSelect
-          name="column"
-          label="Text column"
-          columns={textColumns}
-          defaultValue={initialColumnReference("column", textColumns[0]?.id)}
-          emptyMessage="No text columns are available. Cast a column to text first."
-        />
-        <TextField name="newColumn" label="Output column (blank replaces in place)" defaultValue={param("newColumn")} />
-      </>
-    );
+    return <BulkColumnTransformFields key={kind} kind={kind} columns={columns} initial={initialTransform(kind)} />;
   }
   if (kind === "denseRank") {
     const numericColumns = compatibleColumns(columns, operationColumnTypes(kind));
@@ -880,27 +882,7 @@ export function OperationFields({
     );
   }
   if (kind === "roundNumber") {
-    const numericColumns = compatibleColumns(columns, operationColumnTypes(kind));
-    return (
-      <>
-        <ColumnReferenceSelect
-          name="column"
-          label="Numeric column"
-          columns={numericColumns}
-          defaultValue={initialColumnReference("column", numericColumns[0]?.id)}
-          emptyMessage="No numeric columns are available. Cast a column to a numeric type first."
-        />
-        <TextField
-          name="decimals"
-          label="Decimal places"
-          type="number"
-          step={1}
-          defaultValue={param("decimals", "0")}
-          required
-        />
-        <TextField name="newColumn" label="Output column (blank replaces in place)" defaultValue={param("newColumn")} />
-      </>
-    );
+    return <BulkColumnTransformFields key={kind} kind={kind} columns={columns} initial={initialTransform(kind)} />;
   }
   if (kind === "extractDatetimePart") {
     const datetimeColumns = compatibleColumns(columns, operationColumnTypes(kind));
@@ -1385,58 +1367,107 @@ function CastColumnFields({
   initial?: Extract<TransformStep, { kind: "castColumn" }>["params"];
 }) {
   const convertible = compatibleColumns(columns, CONVERTIBLE_COLUMN_TYPES);
-  const [columnId, setColumnId] = useState(columnReferenceId(initial?.column));
-  const selected = convertible.find((column) => column.id === columnId) ?? convertible[0];
-  const targets = selected ? convertTypeTargets(selected.type) : [];
+  const initialIds = initial
+    ? operationColumnReferences(initial)
+        .map((reference) => columnReferenceId(reference))
+        .filter((id): id is string => id !== undefined && convertible.some((column) => column.id === id))
+    : [];
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    initialIds.length > 0 ? initialIds : convertible[0] ? [convertible[0].id] : []
+  );
+  const selectedColumns = selectedIds
+    .map((id) => convertible.find((column) => column.id === id))
+    .filter((column): column is ColumnSchema => column !== undefined);
+  const commonTargets =
+    selectedColumns.length === 0
+      ? []
+      : convertTypeTargets(selectedColumns[0]!.type).filter((target) =>
+          selectedColumns.every((column) => convertTypeTargets(column.type).includes(target))
+        );
   const [requestedDtype, setDtype] = useState<string>(initial?.dtype ?? "string");
-  const dtype = targets.find((target) => target === requestedDtype) ?? targets[0] ?? "string";
+  const dtype = commonTargets.find((target) => target === requestedDtype) ?? commonTargets[0] ?? "";
   const [inputFormat, setInputFormat] = useState<string>(initial?.inputFormat ?? "");
   const helpId = useId();
+  const changeColumns = (nextIds: string[]) => {
+    setSelectedIds(nextIds);
+    const nextColumns = nextIds
+      .map((id) => convertible.find((column) => column.id === id))
+      .filter((column): column is ColumnSchema => column !== undefined);
+    const nextTargets =
+      nextColumns.length === 0
+        ? []
+        : convertTypeTargets(nextColumns[0]!.type).filter((target) =>
+            nextColumns.every((column) => convertTypeTargets(column.type).includes(target))
+          );
+    if (!nextTargets.includes(requestedDtype as (typeof nextTargets)[number])) {
+      setDtype(nextTargets[0] ?? "");
+    }
+  };
   return (
     <>
-      <ColumnReferenceSelect
-        name="column"
-        label="Column"
+      <ColumnReferencesSelect
+        name="columns"
+        label="Columns"
+        searchLabel="Search columns to convert"
         columns={convertible}
-        value={selected?.id}
-        onChange={setColumnId}
-        emptyMessage="No text, number, Boolean, date or datetime columns are available."
+        defaultValue={selectedIds}
+        value={selectedIds}
+        onChange={changeColumns}
       />
+      {convertible.length === 0 && (
+        <p className="operationCompatibilityNote">No text, number, Boolean, date or datetime columns are available.</p>
+      )}
+      {selectedColumns.length > 1 && (
+        <p className="panelNote">Each selected column is converted in place to the same target type.</p>
+      )}
       <label className="formField">
         <span>Target type</span>
-        <select name="dtype" value={dtype} onChange={(event) => setDtype(event.target.value)}>
-          {targets.map((target) => (
+        <select
+          name="dtype"
+          value={dtype}
+          disabled={commonTargets.length === 0}
+          onChange={(event) => setDtype(event.target.value)}
+        >
+          {commonTargets.length === 0 && <option value="">No shared target type</option>}
+          {commonTargets.map((target) => (
             <option key={target} value={target}>
               {CONVERT_TYPE_LABELS.get(target)}
             </option>
           ))}
         </select>
       </label>
-      {dtype === "datetime" && selected?.type === "string" && (
-        <label className="formField">
-          <span>Input date format</span>
-          <select
-            name="inputFormat"
-            aria-label="Input date format"
-            value={inputFormat}
-            onChange={(event) => setInputFormat(event.target.value)}
-            aria-describedby={inputFormat ? helpId : undefined}
-          >
-            <option value="">Default conversion</option>
-            {["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].map((format) => (
-              <option key={format} value={format}>
-                {format}
-              </option>
-            ))}
-          </select>
-          {inputFormat && (
-            <small id={helpId}>
-              Text dates must match this layout exactly. Invalid or out-of-range dates become missing. Valid dates
-              become midnight.
-            </small>
-          )}
-        </label>
+      {commonTargets.length === 0 && selectedColumns.length > 0 && (
+        <p className="operationCompatibilityNote">
+          The selected columns do not share one target type. Choose columns with compatible types.
+        </p>
       )}
+      {dtype === "datetime" &&
+        selectedColumns.length > 0 &&
+        selectedColumns.every((column) => column.type === "string") && (
+          <label className="formField">
+            <span>Input date format</span>
+            <select
+              name="inputFormat"
+              aria-label="Input date format"
+              value={inputFormat}
+              onChange={(event) => setInputFormat(event.target.value)}
+              aria-describedby={inputFormat ? helpId : undefined}
+            >
+              <option value="">Default conversion</option>
+              {["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].map((format) => (
+                <option key={format} value={format}>
+                  {format}
+                </option>
+              ))}
+            </select>
+            {inputFormat && (
+              <small id={helpId}>
+                Text dates must match this layout exactly. Invalid or out-of-range dates become missing. Valid dates
+                become midnight.
+              </small>
+            )}
+          </label>
+        )}
     </>
   );
 }

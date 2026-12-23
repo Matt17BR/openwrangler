@@ -46,6 +46,7 @@ from ..portable_regex import (
     portable_regex_contract,
 )
 from ..progress import active_request_id, check_request_cancelled, report_progress
+from ._binning_helpers import bin_column_values as _bin_column_values
 from ._polars_append_helpers import append_rows as _polars_append_rows
 from ._polars_directional_fill_helpers import _ow_polars_fill_missing_directional
 from ._polars_exact_columns import _ow_polars_col, _ow_polars_columns
@@ -93,6 +94,7 @@ from .base import (
     numeric_visualization_from_bin_counts,
     require_datetime_fill_awareness,
     resolve_excel_sheet_selector,
+    selected_bound_columns,
     typed_cell_selection_value,
     validate_view_predicate_operator,
 )
@@ -2805,108 +2807,119 @@ class PolarsEngine(DataFrameEngine):
             expression = pl.any_horizontal(valid) if params.get("how", "any") == "all" else pl.all_horizontal(valid)
             return df.filter(expression)
         if kind == "fillMissingValues":
-            column = bound_column_name(params["column"], kind)
             replacement = params["replacement"]
-            if replacement.get("kind") == "fallbackColumns":
-                return _polars_fill_missing_from_columns(
-                    df,
-                    column,
-                    [bound_column_name(fallback, kind) for fallback in replacement["columns"]],
-                )
-            if replacement.get("kind") == "directional":
-                order_rules = [
-                    {
-                        **rule,
-                        "column": bound_column_name(rule["column"], kind),
-                    }
-                    for rule in replacement["orderBy"]
-                ]
-                return _ow_polars_fill_missing_directional(
-                    df,
-                    column,
-                    order_rules,
-                    replacement["direction"],
-                    replacement.get("maxGap"),
-                )
-            if replacement.get("kind") == "groupedStatistic":
-                return _polars_fill_missing_grouped_statistic(
-                    df,
-                    column,
-                    [bound_column_name(key, kind) for key in replacement["keys"]],
-                    replacement["statistic"],
-                )
-            if replacement.get("kind") == "linearInterpolation":
-                return _polars_fill_missing_linear_interpolation(
-                    df,
-                    column,
-                    bound_column_name(replacement["coordinate"], kind),
-                    replacement.get("maxGap"),
-                    error_type=EngineError,
-                )
-            schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
-            dtype = schema[column]
-            expression = _ow_polars_col(df, column)
-            if dtype.is_float():
-                expression = expression.fill_nan(None)
-            if replacement.get("kind") == "mean":
-                if not dtype.is_float():
-                    raise EngineError("Mean fill requires a floating-point column.")
-                if not _polars_has_missing(df, expression):
-                    return df
-                fill_value = _polars_stable_float_mean(df, expression)
-                literal = pl.lit(fill_value).cast(dtype, strict=True)
-                return df.with_columns(expression.fill_null(literal).alias(column))
-            if replacement.get("kind") == "mostFrequent":
-                if not _polars_has_missing(df, expression):
-                    return df
-                fill_value = _polars_most_frequent_value(df, column, expression)
-                literal = pl.lit(fill_value).cast(dtype, strict=True)
-                return df.with_columns(expression.fill_null(literal).alias(column))
-            if replacement.get("kind") == "median":
-                semantic_type = infer_semantic_type(str(dtype))
-                if semantic_type == "float":
-                    aggregate = df.select(expression.median().alias("__ow_fill_median"))
-                    median_frame = (
-                        aggregate.collect(engine="streaming") if isinstance(aggregate, pl.LazyFrame) else aggregate
+            for reference in selected_bound_columns(params, kind):
+                column = bound_column_name(reference, kind)
+                if replacement.get("kind") == "fallbackColumns":
+                    df = _polars_fill_missing_from_columns(
+                        df,
+                        column,
+                        [bound_column_name(fallback, kind) for fallback in replacement["columns"]],
                     )
-                    median = median_frame.item()
-                    if median is None or (isinstance(median, float) and median != median):
-                        raise EngineError(
-                            "Cannot fill with the median because the selected column has no present numeric values."
+                    continue
+                if replacement.get("kind") == "directional":
+                    order_rules = [
+                        {
+                            **rule,
+                            "column": bound_column_name(rule["column"], kind),
+                        }
+                        for rule in replacement["orderBy"]
+                    ]
+                    df = _ow_polars_fill_missing_directional(
+                        df,
+                        column,
+                        order_rules,
+                        replacement["direction"],
+                        replacement.get("maxGap"),
+                    )
+                    continue
+                if replacement.get("kind") == "groupedStatistic":
+                    df = _polars_fill_missing_grouped_statistic(
+                        df,
+                        column,
+                        [bound_column_name(key, kind) for key in replacement["keys"]],
+                        replacement["statistic"],
+                    )
+                    continue
+                if replacement.get("kind") == "linearInterpolation":
+                    df = _polars_fill_missing_linear_interpolation(
+                        df,
+                        column,
+                        bound_column_name(replacement["coordinate"], kind),
+                        replacement.get("maxGap"),
+                        error_type=EngineError,
+                    )
+                    continue
+                schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+                dtype = schema[column]
+                expression = _ow_polars_col(df, column)
+                if dtype.is_float():
+                    expression = expression.fill_nan(None)
+                if replacement.get("kind") == "mean":
+                    if not dtype.is_float():
+                        raise EngineError("Mean fill requires a floating-point column.")
+                    if not _polars_has_missing(df, expression):
+                        continue
+                    fill_value = _polars_stable_float_mean(df, expression)
+                    literal = pl.lit(fill_value).cast(dtype, strict=True)
+                    df = df.with_columns(expression.fill_null(literal).alias(column))
+                    continue
+                if replacement.get("kind") == "mostFrequent":
+                    if not _polars_has_missing(df, expression):
+                        continue
+                    fill_value = _polars_most_frequent_value(df, column, expression)
+                    literal = pl.lit(fill_value).cast(dtype, strict=True)
+                    df = df.with_columns(expression.fill_null(literal).alias(column))
+                    continue
+                if replacement.get("kind") == "median":
+                    semantic_type = infer_semantic_type(str(dtype))
+                    if semantic_type == "float":
+                        aggregate = df.select(expression.median().alias("__ow_fill_median"))
+                        median_frame = (
+                            aggregate.collect(engine="streaming") if isinstance(aggregate, pl.LazyFrame) else aggregate
                         )
-                else:
-                    lower, upper = _polars_middle_values(df, expression)
-                    if semantic_type == "integer":
-                        median = exact_integer_median(lower, upper)
-                    elif semantic_type == "decimal":
-                        precision = int(getattr(dtype, "precision", None) or 38)
-                        scale = int(getattr(dtype, "scale", None) or 0)
-                        median = exact_decimal_median(lower, upper, precision, scale)
+                        median = median_frame.item()
+                        if median is None or (isinstance(median, float) and median != median):
+                            raise EngineError(
+                                "Cannot fill with the median because the selected column has no present numeric values."
+                            )
                     else:
-                        raise EngineError(f"Cannot calculate a numeric median for Polars type {dtype}.")
-                literal = pl.lit(median).cast(dtype, strict=True)
-                return df.with_columns(expression.fill_null(literal).alias(column))
-            fill_value = decode_fill_replacement(replacement)
-            if dtype.base_type() == pl.Decimal:
-                fill_value = decimal_at_scale(
-                    Decimal(fill_value),
-                    int(getattr(dtype, "precision", None) or 38),
-                    int(getattr(dtype, "scale", None) or 0),
-                )
-            elif dtype.base_type() == pl.Datetime:
-                fill_value = require_datetime_fill_awareness(fill_value, getattr(dtype, "time_zone", None) is not None)
-            promotes_string = infer_semantic_type(str(dtype)) == "string" and str(dtype).lower() not in {
-                "string",
-                "utf8",
-            }
-            if promotes_string:
-                if not _polars_has_missing(df, expression):
-                    return df
-                expression = expression.cast(pl.String)
-                literal = pl.lit(fill_value).cast(pl.String)
-            else:
-                literal = pl.lit(fill_value) if dtype == pl.Null else pl.lit(fill_value).cast(dtype, strict=True)
-            return df.with_columns(expression.fill_null(literal).alias(column))
+                        lower, upper = _polars_middle_values(df, expression)
+                        if semantic_type == "integer":
+                            median = exact_integer_median(lower, upper)
+                        elif semantic_type == "decimal":
+                            precision = int(getattr(dtype, "precision", None) or 38)
+                            scale = int(getattr(dtype, "scale", None) or 0)
+                            median = exact_decimal_median(lower, upper, precision, scale)
+                        else:
+                            raise EngineError(f"Cannot calculate a numeric median for Polars type {dtype}.")
+                    literal = pl.lit(median).cast(dtype, strict=True)
+                    df = df.with_columns(expression.fill_null(literal).alias(column))
+                    continue
+                fill_value = decode_fill_replacement(replacement)
+                if dtype.base_type() == pl.Decimal:
+                    fill_value = decimal_at_scale(
+                        Decimal(fill_value),
+                        int(getattr(dtype, "precision", None) or 38),
+                        int(getattr(dtype, "scale", None) or 0),
+                    )
+                elif dtype.base_type() == pl.Datetime:
+                    fill_value = require_datetime_fill_awareness(
+                        fill_value, getattr(dtype, "time_zone", None) is not None
+                    )
+                promotes_string = infer_semantic_type(str(dtype)) == "string" and str(dtype).lower() not in {
+                    "string",
+                    "utf8",
+                }
+                if promotes_string:
+                    if not _polars_has_missing(df, expression):
+                        continue
+                    expression = expression.cast(pl.String)
+                    literal = pl.lit(fill_value).cast(pl.String)
+                else:
+                    literal = pl.lit(fill_value) if dtype == pl.Null else pl.lit(fill_value).cast(dtype, strict=True)
+                df = df.with_columns(expression.fill_null(literal).alias(column))
+            return df
         if kind == "markDuplicates":
             columns = [bound_column_name(column, kind) for column in params["columns"]]
             return df.with_columns(
@@ -2950,28 +2963,30 @@ class PolarsEngine(DataFrameEngine):
             except ValueError as error:
                 raise EngineError(str(error)) from error
         if kind == "castColumn":
-            column = bound_column_name(params["column"], kind)
             dtype_attribute, strict = _polars_cast_target(params["dtype"])
-            expression = _ow_polars_col(df, column)
-            if params["dtype"] in {"date", "datetime"}:
-                schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
-                expression = _polars_temporal_cast_expression(
-                    expression, schema[column], getattr(pl, dtype_attribute), params.get("inputFormat")
-                )
-            elif params["dtype"] == "string":
-                schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
-                col_dtype = schema[column]
-                if isinstance(col_dtype, pl.Duration):
-                    expression = _polars_duration_text(expression, col_dtype.time_unit).alias(column)
+            for reference in selected_bound_columns(params, kind):
+                column = bound_column_name(reference, kind)
+                expression = _ow_polars_col(df, column)
+                if params["dtype"] in {"date", "datetime"}:
+                    schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+                    expression = _polars_temporal_cast_expression(
+                        expression, schema[column], getattr(pl, dtype_attribute), params.get("inputFormat")
+                    )
+                elif params["dtype"] == "string":
+                    schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+                    col_dtype = schema[column]
+                    if isinstance(col_dtype, pl.Duration):
+                        expression = _polars_duration_text(expression, col_dtype.time_unit).alias(column)
+                    else:
+                        expression = expression.cast(pl.String, strict=strict)
                 else:
-                    expression = expression.cast(pl.String, strict=strict)
-            else:
-                schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
-                try:
-                    expression = _polars_scalar_cast_expression(expression, schema[column], params["dtype"])
-                except ValueError as error:
-                    raise EngineError(str(error)) from error
-            return df.with_columns(expression)
+                    schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+                    try:
+                        expression = _polars_scalar_cast_expression(expression, schema[column], params["dtype"])
+                    except ValueError as error:
+                        raise EngineError(str(error)) from error
+                df = df.with_columns(expression)
+            return df
         if kind == "formula":
             if "terms" in params:
                 return _apply_polars_formula_chain(df, params)
@@ -3209,49 +3224,79 @@ class PolarsEngine(DataFrameEngine):
                     raise EngineError(str(error)) from error
             return df
         if kind in {"findReplace", "stripText", "splitText", "capitalizeText", "lowerText", "upperText"}:
-            column = bound_column_name(params["column"], kind)
-            target = params.get("newColumn", column)
-            expression = _ow_polars_col(df, column).cast(pl.String)
-            if kind == "findReplace":
-                expression = expression.str.replace_all(
-                    params["find"], params["replacement"], literal=not params.get("regex", False)
-                )
-            elif kind == "stripText":
-                expression = expression.str.strip_chars(params.get("characters") or DEFAULT_STRIP_CHARACTERS)
-            elif kind == "splitText":
-                expression = expression.str.split(params["delimiter"]).list.get(params["index"], null_on_oob=True)
-            elif kind == "capitalizeText":
-                expression = expression.str.slice(0, 1).str.to_uppercase() + expression.str.slice(1).str.to_lowercase()
-            elif kind == "lowerText":
-                expression = expression.str.to_lowercase()
-            else:
-                expression = expression.str.to_uppercase()
-            return df.with_columns(expression.alias(target))
+            references = (
+                selected_bound_columns(params, kind)
+                if kind in {"stripText", "capitalizeText", "lowerText", "upperText"}
+                else [params["column"]]
+            )
+            for reference in references:
+                column = bound_column_name(reference, kind)
+                target = params.get("newColumn", column)
+                expression = _ow_polars_col(df, column).cast(pl.String)
+                if kind == "findReplace":
+                    expression = expression.str.replace_all(
+                        params["find"], params["replacement"], literal=not params.get("regex", False)
+                    )
+                elif kind == "stripText":
+                    expression = expression.str.strip_chars(params.get("characters") or DEFAULT_STRIP_CHARACTERS)
+                elif kind == "splitText":
+                    expression = expression.str.split(params["delimiter"]).list.get(params["index"], null_on_oob=True)
+                elif kind == "capitalizeText":
+                    expression = (
+                        expression.str.slice(0, 1).str.to_uppercase() + expression.str.slice(1).str.to_lowercase()
+                    )
+                elif kind == "lowerText":
+                    expression = expression.str.to_lowercase()
+                else:
+                    expression = expression.str.to_uppercase()
+                df = df.with_columns(expression.alias(target))
+            return df
         if kind == "minMaxScale":
             column = bound_column_name(params["column"], kind)
             dtype = df.collect_schema()[column] if isinstance(df, pl.LazyFrame) else df.schema[column]
             scaled = _polars_min_max_scale(_ow_polars_col(df, column), dtype)
             return df.with_columns(scaled.alias(params.get("newColumn", column)))
         if kind in {"roundNumber", "floorNumber", "ceilNumber"}:
+            references = selected_bound_columns(params, kind) if kind == "roundNumber" else [params["column"]]
+            for reference in references:
+                column = bound_column_name(reference, kind)
+                expression = _ow_polars_col(df, column)
+                if kind == "roundNumber":
+                    dtype = df.collect_schema()[column] if isinstance(df, pl.LazyFrame) else df.schema[column]
+                    expression = _polars_round_exact(expression, dtype, int(params.get("decimals", 0)))
+                else:
+                    dtype = df.collect_schema()[column] if isinstance(df, pl.LazyFrame) else df.schema[column]
+                    if dtype.base_type() == pl.Decimal:
+                        assert isinstance(dtype, pl.Decimal)
+                        coefficient = expression.to_physical()
+                        divisor = pl.lit(10**dtype.scale, dtype=pl.Int128)
+                        integral = coefficient // divisor
+                        if kind == "ceilNumber":
+                            integral = integral + (coefficient % divisor != 0).cast(pl.Int128)
+                        expression = integral.cast(pl.Decimal(38, 0))
+                    elif not dtype.is_integer():
+                        expression = expression.cast(pl.Float64, strict=False)
+                        expression = expression.floor() if kind == "floorNumber" else expression.ceil()
+                df = df.with_columns(expression.alias(params.get("newColumn", column)))
+            return df
+        if kind == "binColumn":
             column = bound_column_name(params["column"], kind)
-            expression = _ow_polars_col(df, column)
-            if kind == "roundNumber":
-                dtype = df.collect_schema()[column] if isinstance(df, pl.LazyFrame) else df.schema[column]
-                expression = _polars_round_exact(expression, dtype, int(params.get("decimals", 0)))
+            schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+            dtype = schema[column]
+            exact = dtype.is_integer() or dtype.base_type() == pl.Decimal
+            if isinstance(df, pl.LazyFrame):
+                values = df.select(_ow_polars_col(df, column)).collect(engine="streaming").to_series().to_list()
             else:
-                dtype = df.collect_schema()[column] if isinstance(df, pl.LazyFrame) else df.schema[column]
-                if dtype.base_type() == pl.Decimal:
-                    assert isinstance(dtype, pl.Decimal)
-                    coefficient = expression.to_physical()
-                    divisor = pl.lit(10**dtype.scale, dtype=pl.Int128)
-                    integral = coefficient // divisor
-                    if kind == "ceilNumber":
-                        integral = integral + (coefficient % divisor != 0).cast(pl.Int128)
-                    expression = integral.cast(pl.Decimal(38, 0))
-                elif not dtype.is_integer():
-                    expression = expression.cast(pl.Float64, strict=False)
-                    expression = expression.floor() if kind == "floorNumber" else expression.ceil()
-            return df.with_columns(expression.alias(params.get("newColumn", column)))
+                values = df.get_column(column).to_list()
+            try:
+                bins = _bin_column_values(values, str(params["method"]), params, exact)
+            except ValueError as error:
+                raise EngineError(str(error)) from error
+            target = str(params["newColumn"])
+            if target in schema.names():
+                raise EngineError("Bin values output collides with an existing column.")
+            result = pl.lit(pl.Series(target, bins, dtype=pl.Int64)).alias(target)
+            return df.with_columns(result)
         if kind == "formatDatetime":
             column = bound_column_name(params["column"], kind)
             schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema

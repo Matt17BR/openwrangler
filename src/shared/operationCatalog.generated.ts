@@ -196,7 +196,8 @@ export const operationColumnTypes: Readonly<Partial<Record<OperationKind, readon
     "datetime",
     "date",
     "duration"
-  ]) as readonly ColumnType[]
+  ]) as readonly ColumnType[],
+  binColumn: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[]
 });
 
 export const aggregationColumnTypes: Readonly<Record<string, readonly ColumnType[]>> = Object.freeze({
@@ -320,13 +321,21 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     description: "Fill missing cells using an option available for the column type.",
     group: "Rows / order",
     icon: "symbol-null",
-    required: Object.freeze(["column", "replacement"]),
-    optional: Object.freeze([]),
+    required: Object.freeze(["replacement"]),
+    optional: Object.freeze(["column", "columns"]),
     referenceFields: Object.freeze(["column"]),
-    referenceListFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
     columnTypes: Object.freeze([]) as readonly ColumnType[],
     parameterSpecs: Object.freeze([
-      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "column", required: false, kind: "columnReference" }),
+      Object.freeze({
+        name: "columns",
+        required: false,
+        kind: "columnReferenceList",
+        minItems: 1,
+        maxItems: 64,
+        uniqueItems: true
+      }),
       Object.freeze({ name: "replacement", required: true, kind: "object" })
     ])
   }),
@@ -461,13 +470,21 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     description: "Convert values to a supported deterministic type.",
     group: "Columns / types",
     icon: "symbol-field",
-    required: Object.freeze(["column", "dtype"]),
-    optional: Object.freeze(["inputFormat"]),
+    required: Object.freeze(["dtype"]),
+    optional: Object.freeze(["column", "columns", "inputFormat"]),
     referenceFields: Object.freeze(["column"]),
-    referenceListFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
     columnTypes: Object.freeze([]) as readonly ColumnType[],
     parameterSpecs: Object.freeze([
-      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "column", required: false, kind: "columnReference" }),
+      Object.freeze({
+        name: "columns",
+        required: false,
+        kind: "columnReferenceList",
+        minItems: 1,
+        maxItems: 64,
+        uniqueItems: true
+      }),
       Object.freeze({
         name: "dtype",
         required: true,
@@ -698,13 +715,21 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     description: "Remove surrounding whitespace or selected characters.",
     group: "Categorical / text",
     icon: "whitespace",
-    required: Object.freeze(["column"]),
-    optional: Object.freeze(["characters", "newColumn"]),
+    required: Object.freeze([]),
+    optional: Object.freeze(["column", "columns", "characters", "newColumn"]),
     referenceFields: Object.freeze(["column"]),
-    referenceListFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
     columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
     parameterSpecs: Object.freeze([
-      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "column", required: false, kind: "columnReference" }),
+      Object.freeze({
+        name: "columns",
+        required: false,
+        kind: "columnReferenceList",
+        minItems: 1,
+        maxItems: 64,
+        uniqueItems: true
+      }),
       Object.freeze({ name: "characters", required: false, kind: "object" }),
       Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
     ])
@@ -770,13 +795,21 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     description: "Uppercase the first character and lowercase the rest.",
     group: "Categorical / text",
     icon: "case-sensitive",
-    required: Object.freeze(["column"]),
-    optional: Object.freeze(["newColumn"]),
+    required: Object.freeze([]),
+    optional: Object.freeze(["column", "columns", "newColumn"]),
     referenceFields: Object.freeze(["column"]),
-    referenceListFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
     columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
     parameterSpecs: Object.freeze([
-      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "column", required: false, kind: "columnReference" }),
+      Object.freeze({
+        name: "columns",
+        required: false,
+        kind: "columnReferenceList",
+        minItems: 1,
+        maxItems: 64,
+        uniqueItems: true
+      }),
       Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
     ])
   }),
@@ -786,13 +819,21 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     description: "Convert text to lowercase.",
     group: "Categorical / text",
     icon: "case-sensitive",
-    required: Object.freeze(["column"]),
-    optional: Object.freeze(["newColumn"]),
+    required: Object.freeze([]),
+    optional: Object.freeze(["column", "columns", "newColumn"]),
     referenceFields: Object.freeze(["column"]),
-    referenceListFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
     columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
     parameterSpecs: Object.freeze([
-      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "column", required: false, kind: "columnReference" }),
+      Object.freeze({
+        name: "columns",
+        required: false,
+        kind: "columnReferenceList",
+        minItems: 1,
+        maxItems: 64,
+        uniqueItems: true
+      }),
       Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
     ])
   }),
@@ -802,13 +843,21 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     description: "Convert text to uppercase.",
     group: "Categorical / text",
     icon: "case-sensitive",
-    required: Object.freeze(["column"]),
-    optional: Object.freeze(["newColumn"]),
+    required: Object.freeze([]),
+    optional: Object.freeze(["column", "columns", "newColumn"]),
     referenceFields: Object.freeze(["column"]),
-    referenceListFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
     columnTypes: Object.freeze(["string"]) as readonly ColumnType[],
     parameterSpecs: Object.freeze([
-      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "column", required: false, kind: "columnReference" }),
+      Object.freeze({
+        name: "columns",
+        required: false,
+        kind: "columnReferenceList",
+        minItems: 1,
+        maxItems: 64,
+        uniqueItems: true
+      }),
       Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
     ])
   }),
@@ -851,13 +900,21 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
     description: "Round numeric values to a selected precision.",
     group: "Numeric / datetime",
     icon: "symbol-numeric",
-    required: Object.freeze(["column"]),
-    optional: Object.freeze(["decimals", "newColumn"]),
+    required: Object.freeze([]),
+    optional: Object.freeze(["column", "columns", "decimals", "newColumn"]),
     referenceFields: Object.freeze(["column"]),
-    referenceListFields: Object.freeze([]),
+    referenceListFields: Object.freeze(["columns"]),
     columnTypes: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
     parameterSpecs: Object.freeze([
-      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({ name: "column", required: false, kind: "columnReference" }),
+      Object.freeze({
+        name: "columns",
+        required: false,
+        kind: "columnReferenceList",
+        minItems: 1,
+        maxItems: 64,
+        uniqueItems: true
+      }),
       Object.freeze({ name: "decimals", required: false, kind: "integer" }),
       Object.freeze({ name: "newColumn", required: false, kind: "string", minLength: 1 })
     ])
@@ -1325,6 +1382,36 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
       Object.freeze({ name: "offset", required: false, kind: "integer", minimum: 1, maximum: 1000000 }),
       Object.freeze({ name: "window", required: false, kind: "integer", minimum: 1, maximum: 1000000 }),
       Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 })
+    ])
+  }),
+  Object.freeze({
+    kind: "binColumn",
+    title: "Bin values",
+    description: "Group numeric values into equal-width, quartile, decile, or custom threshold bins.",
+    group: "Numeric / datetime",
+    icon: "list-ordered",
+    required: Object.freeze(["column", "method", "newColumn"]),
+    optional: Object.freeze(["binCount", "quantile", "thresholds"]),
+    referenceFields: Object.freeze(["column"]),
+    referenceListFields: Object.freeze([]),
+    columnTypes: Object.freeze(["integer", "float", "decimal"]) as readonly ColumnType[],
+    parameterSpecs: Object.freeze([
+      Object.freeze({ name: "column", required: true, kind: "columnReference" }),
+      Object.freeze({
+        name: "method",
+        required: true,
+        kind: "enum",
+        values: Object.freeze(["equalWidth", "quantile", "custom"])
+      }),
+      Object.freeze({ name: "newColumn", required: true, kind: "string", minLength: 1 }),
+      Object.freeze({ name: "binCount", required: false, kind: "integer", minimum: 2, maximum: 64 }),
+      Object.freeze({
+        name: "quantile",
+        required: false,
+        kind: "enum",
+        values: Object.freeze(["quartiles", "deciles"])
+      }),
+      Object.freeze({ name: "thresholds", required: false, kind: "array", minItems: 1, maxItems: 64 })
     ])
   })
 ]);

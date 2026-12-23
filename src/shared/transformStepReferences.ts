@@ -1,5 +1,6 @@
 import { formulaOperandReferences } from "./formulaTerms";
 import { expressionColumnReferences } from "./expressionAst";
+import { operationColumnReferences } from "./operationColumnParams";
 import type {
   ByExampleProgram,
   ColumnReference,
@@ -196,34 +197,53 @@ export function savedReferencePolicy(step: TransformStep): SavedReferencePolicy 
       ];
     case "fillMissingValues": {
       const references = fillMissingReferences(step.params.replacement);
+      const targets = operationColumnReferences(step.params);
       return references
         ? [
             {
               label: "fill columns",
-              references: [{ label: "fill target", reference: step.params.column }, ...references],
+              references: [
+                ...targets.map((reference, index) => ({
+                  label: targets.length === 1 ? "fill target" : `fill target ${index + 1}`,
+                  reference
+                })),
+                ...references
+              ],
               rejectRepeatedIds: true
             }
           ]
         : "This saved fill step uses an unsupported replacement kind.";
     }
+    case "castColumn":
+    case "stripText":
+    case "capitalizeText":
+    case "lowerText":
+    case "upperText":
+    case "roundNumber": {
+      const targets = operationColumnReferences(step.params);
+      return [
+        {
+          label: "input column",
+          references: targets.map((reference, index) => ({
+            label: targets.length === 1 ? "input column" : `input column ${index + 1}`,
+            reference
+          })),
+          rejectRepeatedIds: true
+        }
+      ];
+    }
     case "renameColumn":
     case "cloneColumn":
     case "extractStructFields":
     case "explodeList":
-    case "castColumn":
     case "textLength":
     case "multiLabelBinarize":
     case "findReplace":
-    case "stripText":
     case "splitText":
     case "splitTextColumns":
     case "extractRegexGroup":
-    case "capitalizeText":
-    case "lowerText":
-    case "upperText":
     case "denseRank":
     case "minMaxScale":
-    case "roundNumber":
     case "floorNumber":
     case "ceilNumber":
     case "formatDatetime":
@@ -231,6 +251,7 @@ export function savedReferencePolicy(step: TransformStep): SavedReferencePolicy 
     case "truncateDatetime":
     case "dateAdd":
     case "convertTimezone":
+    case "binColumn":
       return [
         {
           label: "input column",
@@ -453,9 +474,20 @@ function followInPlaceOutput(
     case "truncateDatetime":
     case "dateAdd":
     case "convertTimezone": {
-      const target = targetNames.get(step.params.column.id);
-      if (target !== undefined && step.params.newColumn === originNames.get(step.params.column.id))
-        step.params.newColumn = target;
+      if (step.params.column) {
+        const target = targetNames.get(step.params.column.id);
+        if (target !== undefined && step.params.newColumn === originNames.get(step.params.column.id))
+          step.params.newColumn = target;
+        return;
+      }
+      const targets = operationColumnReferences(step.params);
+      if (targets.length === 1 && step.params.newColumn !== undefined) {
+        const target = targets[0]!;
+        const mapped = targetNames.get(target.id);
+        if (mapped !== undefined && step.params.newColumn === originNames.get(target.id)) {
+          step.params.newColumn = mapped;
+        }
+      }
       return;
     }
     default:

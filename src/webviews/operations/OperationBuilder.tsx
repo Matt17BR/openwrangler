@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { FilterModel } from "../../shared/filterModel";
 import { hasActiveViewQuery } from "../../shared/filterModel";
-import type { ColumnSchema, OperationKind, SessionMetadata, TransformStep } from "../../shared/protocol";
+import type { ColumnSchema, ColumnSummary, OperationKind, SessionMetadata, TransformStep } from "../../shared/protocol";
 import {
   operationGroups,
   operationByKind,
@@ -23,6 +23,7 @@ interface OperationBuilderProps {
   allowedKinds?: readonly OperationKind[];
   editInputSchema?: readonly ColumnSchema[];
   sampleRows?: readonly ByExampleSampleRow[];
+  summaries?: readonly ColumnSummary[];
   busy?: boolean;
   previewError?: { kind: OperationKind; message: string };
   onOperationChange?(): void;
@@ -78,6 +79,7 @@ export function OperationBuilder({
   allowedKinds,
   editInputSchema,
   sampleRows,
+  summaries,
   busy = false,
   previewError,
   onOperationChange,
@@ -362,6 +364,7 @@ export function OperationBuilder({
                           initialStep={activeInitial}
                           initialParams={activeInitialParams}
                           sampleRows={initialStep === undefined ? sampleRows : undefined}
+                          summaries={summaries}
                           onValidityChange={handleFieldsValidityChange}
                         />
                         {visibleFormError && (

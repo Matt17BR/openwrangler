@@ -162,7 +162,12 @@ export async function exerciseReleasedRValueOperations(
   const textDialog = capitalizePicker.dialog;
   await textDialog.getByPlaceholder("Search operations").fill("capitalize");
   await textDialog.getByRole("button", { name: /^Capitalize/u }).click();
-  await textDialog.getByLabel("Text column", { exact: true }).selectOption(labelColumn.id);
+  const capitalizeColumns = textDialog.getByRole("group", { name: "Text columns", exact: true });
+  const selectedCapitalizeColumns = capitalizeColumns.getByRole("checkbox", { checked: true });
+  for (let index = (await selectedCapitalizeColumns.count()) - 1; index >= 0; index -= 1) {
+    await selectedCapitalizeColumns.nth(index).uncheck();
+  }
+  await capitalizeColumns.getByRole("checkbox", { name: labelColumn.name, exact: true }).check();
   await textDialog.getByRole("button", { name: "Preview changes", exact: true }).click();
   await waitFor(
     () => testing.activeSession()?.metadata.draftStep?.kind === "capitalizeText",

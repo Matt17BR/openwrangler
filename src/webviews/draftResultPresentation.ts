@@ -1,3 +1,4 @@
+import { operationColumnReferences } from "../shared/operationColumnParams";
 import type { DataDiff, TransformStep } from "../shared/protocol";
 
 export function draftDiffLabels(diff: DataDiff, displayedRowCount: number): string[] {
@@ -27,7 +28,8 @@ export function draftDiffLabels(diff: DataDiff, displayedRowCount: number): stri
 
 export function fillMissingResultLabel(remaining: number, step: TransformStep): string {
   if (step.kind !== "fillMissingValues") return "";
-  const column = step.params.column.name;
+  const targets = operationColumnReferences(step.params);
+  const column = targets.length === 1 ? targets[0]!.name : `${targets.length.toLocaleString()} selected columns`;
   return remaining === 0
     ? `No missing values remain in ${column}`
     : `${remaining.toLocaleString()} missing ${pluralize(remaining, "value")} ${

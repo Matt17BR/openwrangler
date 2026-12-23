@@ -4121,8 +4121,35 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     c(helper_lines, csv_lines, "", jsonl_lines, "", parquet_section, "", other_lines, main_lines)
   }
 
+  r_expand_bulk_bound_plan <- function(bound_plan) {
+    expanded <- list()
+    for (step in bound_plan) {
+      if (
+        step$kind %in% c("lowerText", "upperText", "capitalizeText", "stripText", "roundNumber", "fillMissingValues", "castColumn") &&
+          length(step$targets) > 1L
+      ) {
+        for (target in step$targets) {
+          single <- target
+          single$id <- step$id
+          single$kind <- step$kind
+          if (identical(step$kind, "stripText")) single$characters <- step$characters
+          if (identical(step$kind, "roundNumber")) single$decimals <- step$decimals
+          if (identical(step$kind, "castColumn")) {
+            single$dtype <- step$dtype
+            if ("inputFormat" %in% names(step)) single$inputFormat <- step$inputFormat
+          }
+          expanded[[length(expanded) + 1L]] <- single
+        }
+      } else {
+        expanded[[length(expanded) + 1L]] <- step
+      }
+    }
+    expanded
+  }
+
   compile_plan <- function(variable_name, bound_plan, frame_contract, file_source = NULL, source_schema = NULL, library, standalone = FALSE, result_schema = NULL) {
     if (length(bound_plan) == 0L) return("")
+    bound_plan <- r_expand_bulk_bound_plan(bound_plan)
     source_schema <- unclass(source_schema)
     attributes(source_schema) <- NULL
     if (is.null(result_schema)) result_schema <- source_schema
@@ -4719,6 +4746,39 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         script$add_raw_helper("dense_rank_values", r_deparse_helper_lines(frame_contract$dense_rank_values, "dense_rank_values", "Compute dense 1-based integer ranks with missing values preserved."))
         src_expr <- r_col_expr(step$oldName, step$position, positional)
         step_lines <- sprintf("df <- assign_column(df, %s, dense_rank_values(%s, %s))", r_string(step$newName), src_expr, r_string(step$direction))
+      } else if (identical(kind, "binColumn")) {
+        r_add_assign_column_helper(script, library)
+        script$add_raw_helper(
+          "bin_column_values",
+          r_deparse_helper_lines(
+            frame_contract$bin_column_values,
+            "bin_column_values",
+            "Compute 1-based integer bins from finite numeric values and ordered cut thresholds."
+          )
+        )
+        src_expr <- r_col_expr(step$oldName, step$position, positional)
+        call_args <- if (identical(step$method, "equalWidth")) {
+          sprintf("bin_count = %dL", as.integer(step$binCount))
+        } else if (identical(step$method, "quantile")) {
+          sprintf("quantile = %s", r_string(step$quantile))
+        } else {
+          thresholds <- vapply(step$thresholds, function(value) r_number(as.double(value)), character(1L), USE.NAMES = FALSE)
+          sprintf("thresholds = c(%s)", paste(thresholds, collapse = ", "))
+        }
+        step_lines <- c(
+          sprintf(
+            "if (%s %%in%% names(df)) stop(\"Open Wrangler Bin values output name already exists\", call. = FALSE)",
+            r_string(step$newName)
+          ),
+          sprintf(
+            "values <- bin_column_values(%s, %s, %s)",
+            src_expr,
+            r_string(step$method),
+            call_args
+          ),
+          "if (!inherits(df, \"tbl_df\")) values <- unname(values)",
+          sprintf("df <- assign_column(df, %s, values)", r_string(step$newName))
+        )
       } else if (identical(kind, "formatDatetime")) {
         if (needs_clock || identical(step$semanticKind, "clock_datetime")) add_clock_helpers()
         r_add_format_datetime_helper(script, has_clock = needs_clock || identical(step$semanticKind, "clock_datetime"))
