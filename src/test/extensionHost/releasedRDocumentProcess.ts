@@ -15,9 +15,14 @@ export function readReleasedRDocumentProcessId(processIdPath: string): number {
   return processId;
 }
 
+// Plain R process roots are mkdtemp(tmpdir(), "openwrangler-r-") directories.
+// Match the exact generated suffix so deferred Windows fixture directories
+// such as openwrangler-r-document-export-* are not mistaken for process roots.
+const RELEASED_R_PROCESS_ROOT = /^openwrangler-r-[A-Za-z0-9]{6}$/u;
+
 export function releasedRProcessRoots(): string[] {
   return readdirSync(tmpdir(), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && /^openwrangler-r-/u.test(entry.name))
+    .filter((entry) => entry.isDirectory() && RELEASED_R_PROCESS_ROOT.test(entry.name))
     .map((entry) => path.join(tmpdir(), entry.name))
     .sort();
 }
