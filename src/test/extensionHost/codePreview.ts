@@ -94,28 +94,35 @@ export async function revealCodePreviewOperationLine(
   expectedLine: string,
   expectedResult?: string
 ): Promise<string> {
-  const editor = activeCodePreviewEditor();
-  const code =
-    editor?.document.getText() ?? (await readNativeCodePreview("Python")) ?? (await readNativeCodePreview("R")) ?? "";
-  const lines = code.split("\n");
+  const deadline = Date.now() + WORKBENCH_TIMEOUT_MS;
+  let code = "";
   let index = -1;
-  for (let lineIndex = lines.length - 1; lineIndex >= 0; lineIndex -= 1) {
-    if (lines[lineIndex]?.includes(expectedLine)) {
-      index = lineIndex;
-      break;
+  do {
+    const editor = activeCodePreviewEditor();
+    code =
+      editor?.document.getText() ?? (await readNativeCodePreview("Python")) ?? (await readNativeCodePreview("R")) ?? "";
+    const lines = code.split("\n");
+    index = -1;
+    for (let lineIndex = lines.length - 1; lineIndex >= 0; lineIndex -= 1) {
+      if (lines[lineIndex]?.includes(expectedLine)) {
+        index = lineIndex;
+        break;
+      }
     }
-  }
+    if (index >= 0 && (expectedResult === undefined || code.includes(expectedResult))) {
+      if (editor) {
+        const position = new vscode.Position(index, 0);
+        editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
+      }
+      return code;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  } while (Date.now() < deadline);
   assert.ok(index >= 0, `The generated code preview did not contain ${JSON.stringify(expectedLine)}.`);
-  if (expectedResult !== undefined) {
-    assert.ok(
-      code.includes(expectedResult),
-      `The generated code preview did not contain ${JSON.stringify(expectedResult)}.`
-    );
-  }
-  if (editor) {
-    const position = new vscode.Position(index, 0);
-    editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
-  }
+  assert.ok(
+    expectedResult === undefined || code.includes(expectedResult),
+    `The generated code preview did not contain ${JSON.stringify(expectedResult)}.`
+  );
   return code;
 }
 
@@ -124,15 +131,29 @@ export async function revealCodePreviewText(_codePreview: Locator, expectedText:
 }
 
 export async function revealCodePreviewExactLogicalLine(_codePreview: Locator, expectedLine: string): Promise<string> {
-  const editor = activeCodePreviewEditor();
-  const code =
-    editor?.document.getText() ?? (await readNativeCodePreview("Python")) ?? (await readNativeCodePreview("R")) ?? "";
-  const selection = selectUniqueCodePreviewLogicalLine(code, expectedLine);
-  if (editor) {
-    const position = new vscode.Position(selection.position, 0);
-    editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
-  }
-  return code;
+  const deadline = Date.now() + WORKBENCH_TIMEOUT_MS;
+  let lastError: unknown;
+  do {
+    const editor = activeCodePreviewEditor();
+    const code =
+      editor?.document.getText() ?? (await readNativeCodePreview("Python")) ?? (await readNativeCodePreview("R")) ?? "";
+    try {
+      const selection = selectUniqueCodePreviewLogicalLine(code, expectedLine);
+      if (editor) {
+        const position = new vscode.Position(selection.position, 0);
+        editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
+      }
+      return code;
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes('"stage":"missing"')) throw error;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  } while (Date.now() < deadline);
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("The generated code preview did not contain the expected line.");
 }
 
 export async function releaseExactCodePreviewHandlesAfterFailure(

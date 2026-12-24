@@ -188,6 +188,7 @@ export function createReleasedRPersistentRowsJourney({
     app = await releasedRSessionApp(workbench, testing, sessionId, "the filtered R persistent-row view");
     drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
     await drawer.getByRole("button", { name: "Close panel" }).click();
+    await drawer.waitFor({ state: "hidden", timeout: 10_000 });
     recordAcceptanceProgress(`${persistentFilterViewCheckpoint}:drawer-closed`);
     await applyReleasedRQuickSort(workbench, testing, "group", "ascending", ["group"]);
     recordAcceptanceProgress(`${persistentFilterViewCheckpoint}:group-sort-confirmed`);
