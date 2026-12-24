@@ -7,6 +7,7 @@ import { exactSessionApp } from "./acknowledgedRenderer";
 import { assertExactBytes } from "./acceptanceSourceFixture";
 import { revealCodePreviewOperationLine, waitForCodePreview } from "./codePreview";
 import type { TestApi } from "./extensionHostTestApi";
+import { waitForDraftPreviewActionReady } from "./planActionReadiness";
 
 export interface PackagedLinearInterpolationJourneyDependencies {
   readonly columnReference: (metadata: SessionMetadata, name: string) => ColumnReference;
@@ -209,14 +210,35 @@ export function createPackagedLinearInterpolationJourney(
       ),
       true
     );
+    app = await waitForDraftPreviewActionReady({
+      testing,
+      sessionId: opened.sessionId,
+      phase: "Linear interpolation preview",
+      preview,
+      timeoutMs: 30_000,
+      waitFor,
+      reacquire: async (phase) => {
+        const target = await waitForOpenWranglerGridTarget(workbench, testing, opened.sessionId);
+        const exactApp = await exactSessionApp(target.frame, opened.sessionId);
+        assert.ok(exactApp, `${phase} requires the exact Open Wrangler renderer.`);
+        return exactApp;
+      }
+    });
     const review = app.getByRole("region", { name: "Draft review" });
     await review.waitFor({ state: "visible", timeout: 10_000 });
     await review
       .locator('[aria-label="Data diff summary"]')
       .getByText("4 existing cells changed", { exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
+    const apply = review.getByRole("button", { name: "Apply step", exact: true });
+    await apply.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(
+      await apply.isEnabled(),
+      true,
+      "The linear interpolation apply control must be enabled after the preview settles."
+    );
 
-    await review.getByRole("button", { name: "Apply step", exact: true }).click();
+    await apply.click();
     await waitFor(
       () => {
         const active = testing.activeSession();
@@ -267,7 +289,28 @@ export function createPackagedLinearInterpolationJourney(
       "Applying linear interpolation must not modify the source CSV."
     );
 
-    await app.getByRole("button", { name: "Undo", exact: true }).click();
+    app = await waitForDraftPreviewActionReady({
+      testing,
+      sessionId: opened.sessionId,
+      phase: "Applied linear interpolation",
+      preview: applied,
+      timeoutMs: 30_000,
+      waitFor,
+      reacquire: async (phase) => {
+        const target = await waitForOpenWranglerGridTarget(workbench, testing, opened.sessionId);
+        const exactApp = await exactSessionApp(target.frame, opened.sessionId);
+        assert.ok(exactApp, `${phase} requires the exact Open Wrangler renderer.`);
+        return exactApp;
+      }
+    });
+    const undo = app.getByRole("button", { name: "Undo", exact: true });
+    await undo.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(
+      await undo.isEnabled(),
+      true,
+      "The linear interpolation Undo control must be enabled before applying the plan action."
+    );
+    await undo.click();
     await waitFor(
       () => {
         const active = testing.activeSession();

@@ -2,6 +2,7 @@ import * as assert from "node:assert/strict";
 import type { Locator } from "playwright-core";
 import { dismissStaleWorkbenchHover } from "./cleanedDataExport";
 import type { TestApi } from "./extensionHostTestApi";
+import { waitForDraftPreviewActionReady } from "./planActionReadiness";
 
 export interface MultiOutputSplitJourneyDependencies {
   readonly recordAcceptanceProgress: (checkpoint: string) => void;
@@ -81,7 +82,6 @@ export async function exerciseMultiOutputSplitJourney(
     /pl\.col\('market'\)\.cast\(pl\.String\)\.str\.split\('-'\)\.list\.get\(i, null_on_oob=True\)\.alias\(name\)/u
   );
   assert.match(preview.code ?? "", /for i, name in enumerate\(\['market_part', 'market_remainder'\]\)/u);
-  const previewApp = await synchronizeApp("Multi-output split preview");
   const previewPage = await testing.request(
     {
       kind: "getPage",
@@ -101,20 +101,54 @@ export async function exerciseMultiOutputSplitJourney(
   assert.deepEqual(previewPage.page.columnIds, [firstOutput.id, secondOutput.id]);
   assert.deepEqual(previewPage.page.rows[0]?.values[0], sourceValue);
   assert.equal(previewPage.page.rows[0]?.values[1]?.isNull, true, "A missing literal part must remain null.");
-  const review = previewApp.getByRole("region", { name: "Draft review" });
+  const readyPreviewApp = await waitForDraftPreviewActionReady({
+    testing,
+    sessionId,
+    phase: "Multi-output split preview",
+    preview,
+    addedColumnName: firstOutput.name,
+    timeoutMs: 30_000,
+    waitFor,
+    reacquire: synchronizeApp
+  });
+  const review = readyPreviewApp.getByRole("region", { name: "Draft review" });
   await review.getByText("Split text into columns", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   await review.locator('[aria-label="Data diff summary"]').getByText("+2 columns", { exact: true }).waitFor({
     state: "visible",
     timeout: 10_000
   });
-  await review.getByRole("button", { name: "Apply step", exact: true }).click();
+  const apply = review.getByRole("button", { name: "Apply step", exact: true });
+  await apply.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await apply.isEnabled(),
+    true,
+    "The split text apply control must be enabled after column projection settles."
+  );
+  await apply.click();
   await waitFor(
     () => testing.activeSession()?.metadata.steps[0]?.kind === "splitTextColumns",
     30_000,
     "applying multi-output literal split"
   );
-  const appliedApp = await synchronizeApp("Multi-output split apply");
-  await appliedApp.getByRole("button", { name: "Undo", exact: true }).click();
+  const applied = testing.activeSession();
+  assert.ok(applied, "Applied multi-output literal split must retain its active session.");
+  const appliedApp = await waitForDraftPreviewActionReady({
+    testing,
+    sessionId,
+    phase: "Multi-output split apply",
+    preview: applied,
+    timeoutMs: 30_000,
+    waitFor,
+    reacquire: synchronizeApp
+  });
+  const undo = appliedApp.getByRole("button", { name: "Undo", exact: true });
+  await undo.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await undo.isEnabled(),
+    true,
+    "The multi-output split Undo control must be enabled before applying the plan action."
+  );
+  await undo.click();
   await waitFor(
     () => {
       const active = testing.activeSession();

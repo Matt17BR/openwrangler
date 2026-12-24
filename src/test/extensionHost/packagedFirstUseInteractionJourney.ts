@@ -10,6 +10,7 @@ import { cleanupAcceptanceTemporaryDirectory } from "./acceptanceTemporaryDirect
 import { exportCleanedDataThroughWorkbench } from "./cleanedDataExport";
 import { revealCodePreviewText, waitForCodePreview } from "./codePreview";
 import type { TestApi } from "./extensionHostTestApi";
+import { waitForCleaningPlanActionReady, waitForDraftPreviewActionReady } from "./planActionReadiness";
 import {
   PACKAGED_FIRST_USE_ROW_COUNT,
   PACKAGED_SCREENSHOT_COLUMNS,
@@ -163,31 +164,17 @@ export function createPackagedFirstUseInteractionJourney(
       preview: NonNullable<ReturnType<TestApi["activeSession"]>>,
       columnName: string,
       phase: string
-    ): Promise<Locator> => {
-      const addedColumn = preview.metadata.schema.find((column) => column.name === columnName);
-      assert.ok(addedColumn, `${phase} must expose its added output column.`);
-      // Auto-revealing the generated column can start a foreground projection
-      // getPage that blocks a draft action until the renderer settles.
-      await waitFor(
-        () => {
-          const active = testing.activeSession();
-          const scheduler = testing.sessionSchedulerState(sessionId);
-          return (
-            confirmedMutationRendererReady() &&
-            active?.metadata.revision === preview.metadata.revision &&
-            testing.panelSynchronizationReceipt(sessionId)?.layoutTransitionPending === false &&
-            active?.viewState.selectedColumnId === addedColumn.id &&
-            scheduler !== undefined &&
-            !scheduler.activeForegroundOperation &&
-            scheduler.interactiveQueueLength === 0
-          );
-        },
-        OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-        `${phase} to publish its natural reveal after column projection`,
-        confirmedMutationDiagnostics
-      );
-      return reacquireApp(phase);
-    };
+    ): Promise<Locator> =>
+      waitForDraftPreviewActionReady({
+        testing,
+        sessionId,
+        phase,
+        preview,
+        addedColumnName: columnName,
+        timeoutMs: OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
+        waitFor,
+        reacquire: reacquireApp
+      });
     const profileWaitDiagnostics =
       (expectedLabels: readonly string[]) =>
       (lastDrawerText: string): string => {
@@ -715,10 +702,17 @@ export function createPackagedFirstUseInteractionJourney(
     assert.equal(markOutput.position, markBase.metadata.schema.length);
     assert.equal(markOutput.type, "boolean");
     assert.deepEqual(markPreview.metadata.schema.slice(0, -1), markBase.metadata.schema);
-    app = await rediscoverApp("CSV duplicate flag preview");
+    app = await waitForGeneratedDraftColumnPublication(markPreview, markOutput.name, "CSV duplicate flag preview");
     const markReview = app.getByRole("region", { name: "Draft review" });
     await markReview.getByText("Mark duplicates", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-    await markReview.getByRole("button", { name: "Apply step", exact: true }).click();
+    const markApply = markReview.getByRole("button", { name: "Apply step", exact: true });
+    await markApply.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(
+      await markApply.isEnabled(),
+      true,
+      "The CSV duplicate flag apply control must be enabled after column projection settles."
+    );
+    await markApply.click();
     await waitFor(
       () => {
         const active = testing.activeSession();
@@ -731,7 +725,8 @@ export function createPackagedFirstUseInteractionJourney(
         );
       },
       30_000,
-      "applying the CSV duplicate flag"
+      "applying the CSV duplicate flag",
+      confirmedMutationDiagnostics
     );
     const markApplied = testing.activeSession();
     assert.ok(markApplied);
@@ -775,7 +770,24 @@ export function createPackagedFirstUseInteractionJourney(
         markCellBounds.y + markCellBounds.height <= markViewport.y + markViewport.height + 1,
       "The CSV duplicate flag cell must be inside the visible grid viewport."
     );
-    await app.getByRole("button", { name: "Undo", exact: true }).click();
+    app = await waitForCleaningPlanActionReady({
+      testing,
+      sessionId,
+      phase: "Selected CSV duplicate flag",
+      expectedRevision: markApplied.metadata.revision,
+      expectedSelectedColumnId: markOutput.id,
+      timeoutMs: OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
+      waitFor,
+      reacquire: reacquireApp
+    });
+    const markUndo = app.getByRole("button", { name: "Undo", exact: true });
+    await markUndo.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(
+      await markUndo.isEnabled(),
+      true,
+      "The CSV duplicate flag Undo control must be enabled before applying the plan action."
+    );
+    await markUndo.click();
     await waitFor(
       () => {
         const active = testing.activeSession();
@@ -787,7 +799,8 @@ export function createPackagedFirstUseInteractionJourney(
         );
       },
       30_000,
-      "undoing the CSV duplicate flag before the existing final step"
+      "undoing the CSV duplicate flag before the existing final step",
+      confirmedMutationDiagnostics
     );
     const markRestored = testing.activeSession();
     assert.ok(markRestored);

@@ -8,6 +8,7 @@ import {
   sameRendererSynchronizationReceipt
 } from "./acknowledgedRenderer";
 import type { TestApi } from "./extensionHostTestApi";
+import { waitForDraftPreviewActionReady } from "./planActionReadiness";
 import { activateExactAcceptanceElementOnce } from "./playwrightLifecycle";
 
 export interface PivotWiderJourneyDependencies {
@@ -116,6 +117,21 @@ export async function exercisePivotWiderJourney(
   dependencies: PivotWiderJourneyDependencies
 ): Promise<void> {
   const { recordAcceptanceProgress, waitFor } = dependencies;
+  const waitForPivotWiderActionReady = async (
+    active: NonNullable<ReturnType<TestApi["activeSession"]>>,
+    phase: string,
+    addedColumnName?: string
+  ): Promise<Locator> =>
+    waitForDraftPreviewActionReady({
+      testing,
+      sessionId,
+      phase,
+      preview: active,
+      ...(addedColumnName === undefined ? {} : { addedColumnName }),
+      timeoutMs: 30_000,
+      waitFor,
+      reacquire: reacquireApp
+    });
   const activatePivotWiderActionOnce = async (button: Locator): Promise<void> => {
     const receipt = testing.panelSynchronizationReceipt(sessionId);
     assert.ok(receipt, "Pivot wider action requires its acknowledged renderer.");
@@ -239,14 +255,22 @@ export async function exercisePivotWiderJourney(
     reacquireApp,
     waitFor
   );
-  const { app: previewApp, cells: previewCells } = committedPreview;
+  const { cells: previewCells } = committedPreview;
   assert.equal(previewCells[0]?.text, sourceValue.display);
   assert.equal(previewCells[0]?.missing, false);
   for (const missing of previewCells.slice(1)) assert.equal(missing.missing, true);
 
-  const review = previewApp.getByRole("region", { name: "Draft review" });
+  const readyPreviewApp = await waitForPivotWiderActionReady(preview, "Pivot wider preview apply");
+  const review = readyPreviewApp.getByRole("region", { name: "Draft review" });
   await review.getByText("Pivot wider", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  await activatePivotWiderActionOnce(review.getByRole("button", { name: "Apply step", exact: true }));
+  const previewApply = review.getByRole("button", { name: "Apply step", exact: true });
+  await previewApply.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await previewApply.isEnabled(),
+    true,
+    "The Pivot wider apply control must be enabled after column projection settles."
+  );
+  await activatePivotWiderActionOnce(previewApply);
   await waitFor(
     () => testing.activeSession()?.metadata.steps[0]?.kind === "pivotWider",
     30_000,
@@ -291,10 +315,19 @@ export async function exercisePivotWiderJourney(
     "previewing the installed Pivot wider suffix"
   );
   await suffixDialog.waitFor({ state: "hidden", timeout: 10_000 });
-  suffixApp = await synchronizeApp("Pivot wider suffix preview");
-  await activatePivotWiderActionOnce(
-    suffixApp.getByRole("region", { name: "Draft review" }).getByRole("button", { name: "Apply step", exact: true })
+  const suffixPreview = testing.activeSession();
+  assert.ok(suffixPreview?.metadata.draftStep?.kind === "cloneColumn");
+  suffixApp = await waitForPivotWiderActionReady(suffixPreview, "Pivot wider suffix preview", "pivot_wider_suffix");
+  const suffixApply = suffixApp
+    .getByRole("region", { name: "Draft review" })
+    .getByRole("button", { name: "Apply step", exact: true });
+  await suffixApply.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await suffixApply.isEnabled(),
+    true,
+    "The Pivot wider suffix apply control must be enabled after column projection settles."
   );
+  await activatePivotWiderActionOnce(suffixApply);
   await waitFor(
     () => {
       const active = testing.activeSession();
@@ -387,10 +420,17 @@ export async function exercisePivotWiderJourney(
   );
   const replacementPreview = testing.activeSession();
   assert.ok(replacementPreview?.metadata.draftStep?.kind === "pivotWider");
-  recoveredApp = await synchronizeApp("Pivot wider replacement preview");
-  await activatePivotWiderActionOnce(
-    recoveredApp.getByRole("region", { name: "Draft review" }).getByRole("button", { name: "Apply step", exact: true })
+  recoveredApp = await waitForPivotWiderActionReady(replacementPreview, "Pivot wider replacement preview");
+  const replacementApply = recoveredApp
+    .getByRole("region", { name: "Draft review" })
+    .getByRole("button", { name: "Apply step", exact: true });
+  await replacementApply.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await replacementApply.isEnabled(),
+    true,
+    "The Pivot wider replacement apply control must be enabled after column projection settles."
   );
+  await activatePivotWiderActionOnce(replacementApply);
   await waitFor(
     () => {
       const active = testing.activeSession();
@@ -424,8 +464,15 @@ export async function exercisePivotWiderJourney(
   );
   assert.match(replacementApplied.code ?? "", /pivot_edited_1/u);
 
-  let replacementApp = await synchronizeApp("Pivot wider replacement apply");
-  await activatePivotWiderActionOnce(replacementApp.getByRole("button", { name: "Undo", exact: true }));
+  let replacementApp = await waitForPivotWiderActionReady(replacementApplied, "Pivot wider replacement apply");
+  const replacementUndo = replacementApp.getByRole("button", { name: "Undo", exact: true });
+  await replacementUndo.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await replacementUndo.isEnabled(),
+    true,
+    "The Pivot wider replacement Undo control must be enabled before applying the plan action."
+  );
+  await activatePivotWiderActionOnce(replacementUndo);
   await waitFor(
     () => {
       const active = testing.activeSession();
@@ -456,12 +503,23 @@ export async function exercisePivotWiderJourney(
     "previewing the replay suffix after Pivot wider Undo"
   );
   await replaySuffixDialog.waitFor({ state: "hidden", timeout: 10_000 });
-  replacementApp = await synchronizeApp("Pivot wider replay suffix preview");
-  await activatePivotWiderActionOnce(
-    replacementApp
-      .getByRole("region", { name: "Draft review" })
-      .getByRole("button", { name: "Apply step", exact: true })
+  const replaySuffixPreview = testing.activeSession();
+  assert.ok(replaySuffixPreview?.metadata.draftStep?.kind === "cloneColumn");
+  replacementApp = await waitForPivotWiderActionReady(
+    replaySuffixPreview,
+    "Pivot wider replay suffix preview",
+    "pivot_wider_suffix"
   );
+  const replaySuffixApply = replacementApp
+    .getByRole("region", { name: "Draft review" })
+    .getByRole("button", { name: "Apply step", exact: true });
+  await replaySuffixApply.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await replaySuffixApply.isEnabled(),
+    true,
+    "The Pivot wider replay suffix apply control must be enabled after column projection settles."
+  );
+  await activatePivotWiderActionOnce(replaySuffixApply);
   await waitFor(
     () => testing.activeSession()?.metadata.steps.length === 2,
     30_000,
@@ -509,8 +567,15 @@ export async function exercisePivotWiderJourney(
     `c:step:${replaySuffixStep.id}:0`,
     "Deleting Pivot wider changed the replayed suffix identity."
   );
-  replacementApp = await synchronizeApp("Pivot wider delete apply");
-  await activatePivotWiderActionOnce(replacementApp.getByRole("button", { name: "Undo", exact: true }));
+  replacementApp = await waitForPivotWiderActionReady(deleted, "Pivot wider delete apply");
+  const deletedUndo = replacementApp.getByRole("button", { name: "Undo", exact: true });
+  await deletedUndo.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await deletedUndo.isEnabled(),
+    true,
+    "The Pivot wider delete Undo control must be enabled before applying the plan action."
+  );
+  await activatePivotWiderActionOnce(deletedUndo);
   await waitFor(
     () => testing.activeSession()?.metadata.steps.length === 0,
     30_000,
