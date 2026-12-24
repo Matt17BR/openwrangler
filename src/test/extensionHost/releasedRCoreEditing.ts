@@ -752,9 +752,11 @@ export async function exerciseReleasedRCoreEditingCatalog(
     "the R notebook export viewing filter"
   );
   app = await releasedRSessionApp(workbench, testing, sessionId, "the filtered R notebook export view");
+  const exportViewToggle = app.getByRole("button", { name: "Column profiles and filters", exact: true });
   exportDrawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
   await exportDrawer.getByRole("button", { name: "Close panel" }).click();
   await exportDrawer.waitFor({ state: "hidden", timeout: WORKBENCH_OPERATION_TIMEOUT_MS });
+  await exportViewToggle.and(app.locator(":focus")).waitFor({ state: "visible", timeout: 10_000 });
   await applyReleasedRQuickSort(workbench, testing, "group", "ascending", ["group"]);
   await applyReleasedRQuickSort(workbench, testing, "score", "descending", ["score", "group"]);
   const exportView = testing.activeSession();

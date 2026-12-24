@@ -218,6 +218,7 @@ export function createReleasedRColumnActions(dependencies: ReleasedRColumnAction
     actionName: string
   ): Promise<ReleasedRColumnMenuAction> {
     const browser = workbench.context().browser();
+    let lastRetryableError: string | undefined;
     const prepared = await acquirePreparedAcceptanceAction({
       timeoutMs: WORKBENCH_OPERATION_TIMEOUT_MS,
       intervalMs: 50,
@@ -257,12 +258,17 @@ export function createReleasedRColumnActions(dependencies: ReleasedRColumnAction
         );
       },
       dispose: async () => undefined,
-      isRetryablePreparationError: isReleasedRColumnMenuPreparationError,
+      isRetryablePreparationError: (error) => {
+        const retryable = isReleasedRColumnMenuPreparationError(error);
+        if (retryable) lastRetryableError = releasedRColumnMenuPreparationDiagnostic(error);
+        return retryable;
+      },
       wait: (durationMs) => workbench.waitForTimeout(durationMs)
     });
     assert.ok(
       prepared,
-      `The R ${column} ${actionName} action must become keyboard-ready in the exact session renderer.`
+      `The R ${column} ${actionName} action must become keyboard-ready in the exact session renderer. ` +
+        `Last retryable cause: ${lastRetryableError ?? "none observed"}.`
     );
     return prepared;
   }
