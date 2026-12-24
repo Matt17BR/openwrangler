@@ -37,15 +37,27 @@ export function columnMenuPosition(
   return { left, top, anchorVisible };
 }
 
+export function columnMenuAnchorScrollDelta(anchor: ColumnMenuBounds, scroller: ColumnMenuBounds): number {
+  if (anchor.right > scroller.right) return anchor.right - scroller.right;
+  if (anchor.left < scroller.left) return anchor.left - scroller.left;
+  return 0;
+}
+
 /**
  * Keeps an open column menu attached to its actions button until the returned
- * cleanup runs. The menu stays open but hidden while the button is scrolled
- * out of the grid.
+ * cleanup runs. The menu first scrolls a horizontally clipped actions button
+ * into the grid, then stays open but hidden while the button is scrolled out.
  */
 export function trackColumnMenuPosition(menu: HTMLElement, anchor: HTMLElement): () => void {
   const document = menu.ownerDocument;
   const view = document.defaultView;
   const scroller = anchor.closest<HTMLElement>(".tableScroller");
+  if (scroller) {
+    scroller.scrollLeft += columnMenuAnchorScrollDelta(
+      anchor.getBoundingClientRect(),
+      scroller.getBoundingClientRect()
+    );
+  }
   const update = () => {
     const viewport = { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
     const menuBounds = menu.getBoundingClientRect();

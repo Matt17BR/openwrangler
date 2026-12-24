@@ -173,4 +173,73 @@ export async function runLayoutScenarios({ browser, baseUrl }) {
       "PASS browser column layout: sticky pinned columns during horizontal scroll, keyboard reorder, commit selectColumns step, axe"
     );
   }
+
+  // 8. Opening a column menu in a narrow pane scrolls a clipped actions button into view.
+  {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => {
+      throw new Error(`Uncaught page error in narrow column menu: ${error.message}`);
+    });
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 360, height: 700 });
+    await page.goto(`${baseUrl}/harness?theme=dark&scenario=wide`, { waitUntil: "networkidle" });
+    await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+    const summary = page.locator('th[data-column="metric_2"] summary');
+    await summary.waitFor({ state: "attached" });
+    const before = await page.evaluate(() => {
+      const scroller = document.querySelector('[data-testid="data-grid-scroller"]');
+      const button = document.querySelector('th[data-column="metric_2"] summary');
+      const scrollerBounds = scroller.getBoundingClientRect();
+      const buttonBounds = button.getBoundingClientRect();
+      scroller.scrollLeft = Math.max(0, scroller.scrollLeft + buttonBounds.left - scrollerBounds.right - 12);
+      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+      const clippedBounds = button.getBoundingClientRect();
+      return {
+        scrollLeft: scroller.scrollLeft,
+        scrollerRight: scroller.getBoundingClientRect().right,
+        buttonRight: clippedBounds.right,
+        buttonLeft: clippedBounds.left
+      };
+    });
+    assert.ok(before.buttonLeft > before.scrollerRight, "The actions button should start clipped on the right.");
+    await summary.evaluate((element) => element.focus({ preventScroll: true }));
+    await page.keyboard.press("Enter");
+    const menu = page.locator("details.columnMenu[open] .columnMenuContent");
+    await menu.waitFor({ state: "visible" });
+    const afterOpen = await page.evaluate(() => {
+      const scroller = document.querySelector('[data-testid="data-grid-scroller"]');
+      const button = document.querySelector('th[data-column="metric_2"] summary');
+      const content = document.querySelector("details.columnMenu[open] .columnMenuContent");
+      const scrollerBounds = scroller.getBoundingClientRect();
+      const buttonBounds = button.getBoundingClientRect();
+      const contentBounds = content.getBoundingClientRect();
+      return {
+        scrollLeft: scroller.scrollLeft,
+        scrollerRight: scrollerBounds.right,
+        buttonLeft: buttonBounds.left,
+        buttonRight: buttonBounds.right,
+        visibility: getComputedStyle(content).visibility,
+        menuLeft: contentBounds.left,
+        menuRight: contentBounds.right,
+        viewportWidth: document.documentElement.clientWidth
+      };
+    });
+    assert.ok(afterOpen.scrollLeft > before.scrollLeft);
+    assert.ok(afterOpen.buttonLeft < afterOpen.scrollerRight);
+    assert.ok(afterOpen.buttonRight <= afterOpen.scrollerRight + 1);
+    assert.equal(afterOpen.visibility, "visible");
+    assert.ok(afterOpen.menuLeft >= 0);
+    assert.ok(afterOpen.menuRight <= afterOpen.viewportWidth + 1);
+    await page.evaluate(() => {
+      const scroller = document.querySelector('[data-testid="data-grid-scroller"]');
+      scroller.scrollLeft = 0;
+      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    await page.waitForFunction(() => {
+      const content = document.querySelector("details.columnMenu[open] .columnMenuContent");
+      return content && getComputedStyle(content).visibility === "hidden";
+    });
+    await page.close();
+    console.log("PASS browser column layout: narrow pane menu scrolls clipped actions button into view");
+  }
 }
