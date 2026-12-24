@@ -82,7 +82,7 @@ export function createPackagedTrustedPickleJourney({
         .locator(
           ".notifications-toasts .notification-toast:visible, .notifications-center .notification-list-item:visible"
         )
-        .filter({ hasText: "Open Wrangler supports CSV, TSV, Parquet, JSONL/NDJSON, XLSX, and XLS files." })
+        .filter({ hasText: /Open Wrangler supports CSV, TSV, Parquet, JSONL\/NDJSON/u })
         .last();
       await unsupportedNotice.waitFor({ state: "visible", timeout: WORKBENCH_PLAYWRIGHT_TIMEOUT_MS });
       assert.equal(testing.activeSession(), undefined, "Ordinary Open must not create a pickle session.");

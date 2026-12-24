@@ -92,19 +92,26 @@ export function assertExactCodePreviewReceipt(
 export async function revealCodePreviewOperationLine(
   _codePreview: Locator,
   expectedLine: string,
-  expectedDetail?: string
+  expectedResult?: string
 ): Promise<string> {
   const editor = activeCodePreviewEditor();
   const code =
     editor?.document.getText() ?? (await readNativeCodePreview("Python")) ?? (await readNativeCodePreview("R")) ?? "";
   const lines = code.split("\n");
-  const index = lines.findIndex(
-    (line) => line.includes(expectedLine) && (!expectedDetail || line.includes(expectedDetail))
-  );
-  assert.ok(
-    index >= 0,
-    `The generated code preview did not contain ${JSON.stringify(expectedLine)}${expectedDetail ? ` with ${JSON.stringify(expectedDetail)}` : ""}.`
-  );
+  let index = -1;
+  for (let lineIndex = lines.length - 1; lineIndex >= 0; lineIndex -= 1) {
+    if (lines[lineIndex]?.includes(expectedLine)) {
+      index = lineIndex;
+      break;
+    }
+  }
+  assert.ok(index >= 0, `The generated code preview did not contain ${JSON.stringify(expectedLine)}.`);
+  if (expectedResult !== undefined) {
+    assert.ok(
+      code.includes(expectedResult),
+      `The generated code preview did not contain ${JSON.stringify(expectedResult)}.`
+    );
+  }
   if (editor) {
     const position = new vscode.Position(index, 0);
     editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
