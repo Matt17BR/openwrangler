@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnMenuPosition } from "../webviews/grid/columnMenuPosition";
+import { columnMenuAnchorScrollDelta, columnMenuPosition } from "../webviews/grid/columnMenuPosition";
 
 const viewport = { width: 1000, height: 700 };
 const grid = { left: 0, top: 40, right: 1000, bottom: 700 };
@@ -49,5 +49,12 @@ describe("column menu position", () => {
   it("keeps the menu of an unmeasured button visible", () => {
     const unmeasured = { left: 0, top: 0, right: 0, bottom: 0 };
     expect(columnMenuPosition(unmeasured, menu, viewport, unmeasured).anchorVisible).toBe(true);
+  });
+
+  it("measures the horizontal scroll needed to reveal a clipped actions button", () => {
+    expect(columnMenuAnchorScrollDelta(anchorAt(1000, 90), grid)).toBe(30);
+    expect(columnMenuAnchorScrollDelta(anchorAt(-31, 90), grid)).toBe(-31);
+    expect(columnMenuAnchorScrollDelta(anchorAt(970, 90), grid)).toBe(0);
+    expect(columnMenuAnchorScrollDelta(anchorAt(300, 90), grid)).toBe(0);
   });
 });
