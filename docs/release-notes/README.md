@@ -12,3 +12,5 @@ For stable releases and historical manual previews, the publisher reads this fil
 to GitHub. It does not ask GitHub to generate release notes from pull request titles. A missing, empty, invalid UTF-8,
 oversized, or different release body stops publication. This guarantees the published text matches the tag; it does not
 replace an editorial review.
+
+The current stable release notes are [2.9.0](2.9.0.md).
