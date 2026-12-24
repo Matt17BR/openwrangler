@@ -159,6 +159,35 @@ export function createPackagedFirstUseInteractionJourney(
       if (!active || active.sessionId !== sessionId || !receipt || receipt.sessionId !== sessionId) return false;
       return testing.panelHydrated(sessionId) && receipt.revision === active.metadata.revision;
     };
+    const waitForGeneratedDraftColumnPublication = async (
+      preview: NonNullable<ReturnType<TestApi["activeSession"]>>,
+      columnName: string,
+      phase: string
+    ): Promise<Locator> => {
+      const addedColumn = preview.metadata.schema.find((column) => column.name === columnName);
+      assert.ok(addedColumn, `${phase} must expose its added output column.`);
+      // Auto-revealing the generated column can start a foreground projection
+      // getPage that blocks a draft action until the renderer settles.
+      await waitFor(
+        () => {
+          const active = testing.activeSession();
+          const scheduler = testing.sessionSchedulerState(sessionId);
+          return (
+            confirmedMutationRendererReady() &&
+            active?.metadata.revision === preview.metadata.revision &&
+            testing.panelSynchronizationReceipt(sessionId)?.layoutTransitionPending === false &&
+            active?.viewState.selectedColumnId === addedColumn.id &&
+            scheduler !== undefined &&
+            !scheduler.activeForegroundOperation &&
+            scheduler.interactiveQueueLength === 0
+          );
+        },
+        OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
+        `${phase} to publish its natural reveal after column projection`,
+        confirmedMutationDiagnostics
+      );
+      return reacquireApp(phase);
+    };
     const profileWaitDiagnostics =
       (expectedLabels: readonly string[]) =>
       (lastDrawerText: string): string => {
@@ -481,8 +510,6 @@ export function createPackagedFirstUseInteractionJourney(
     const discardedDraft = testing.activeSession();
     assert.ok(discardedDraft, "The uppercase preview must retain the active dataframe session.");
     assert.equal(discardedDraft.metadata.draftStep?.kind, "upperText");
-    const addedColumn = discardedDraft.metadata.schema.find((column) => column.name === "market_upper");
-    assert.ok(addedColumn, "The draft grid must preview its added output column.");
     // `view.focus` resolves independently from the workbench's asynchronous
     // panel-title layout. VS Code can briefly report no title while Cursor
     // mirrors the same visible title in both the panel and view headers. The
@@ -490,17 +517,11 @@ export function createPackagedFirstUseInteractionJourney(
     // Wait for the grid's own reveal publication before binding its current
     // receipt. A test-only synchronization here can replay the preceding host
     // viewport before the trailing view-state publication arrives.
-    await waitFor(
-      () =>
-        confirmedMutationRendererReady() &&
-        testing.activeSession()?.metadata.revision === discardedDraft.metadata.revision &&
-        testing.panelSynchronizationReceipt(sessionId)?.layoutTransitionPending === false &&
-        testing.activeSession()?.viewState.selectedColumnId === addedColumn.id,
-      OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-      "the generated draft column to publish its natural reveal on the current renderer",
-      confirmedMutationDiagnostics
+    app = await waitForGeneratedDraftColumnPublication(
+      discardedDraft,
+      "market_upper",
+      "Post-Code Preview generated-column reveal"
     );
-    app = await reacquireApp("Post-Code Preview generated-column reveal");
     await app.locator('[data-testid="data-grid-scroller"] [role="grid"]').first().waitFor({
       state: "visible",
       timeout: 10_000
@@ -783,11 +804,20 @@ export function createPackagedFirstUseInteractionJourney(
 
     recordAcceptanceProgress("platform-smoke:draft-apply");
     await previewUppercaseMarket(app, testing, "market_upper");
-    app = await rediscoverApp("Draft-apply validation");
-    await app
+    const draftApplyPreview = testing.activeSession();
+    assert.ok(draftApplyPreview, "The uppercase preview must retain the active dataframe session.");
+    assert.equal(draftApplyPreview.metadata.draftStep?.kind, "upperText");
+    app = await waitForGeneratedDraftColumnPublication(draftApplyPreview, "market_upper", "Draft-apply validation");
+    const applyDraftButton = app
       .getByRole("region", { name: "Draft review" })
-      .getByRole("button", { name: "Apply step", exact: true })
-      .click();
+      .getByRole("button", { name: "Apply step", exact: true });
+    await applyDraftButton.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(
+      await applyDraftButton.isEnabled(),
+      true,
+      "The draft apply control must be enabled after column projection settles."
+    );
+    await applyDraftButton.click();
     await waitFor(
       () => {
         const active = testing.activeSession();
@@ -800,7 +830,8 @@ export function createPackagedFirstUseInteractionJourney(
         );
       },
       30_000,
-      "applying the previewed uppercase step"
+      "applying the previewed uppercase step",
+      confirmedMutationDiagnostics
     );
     await waitFor(
       confirmedMutationRendererReady,
