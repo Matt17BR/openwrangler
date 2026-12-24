@@ -84,14 +84,26 @@ export function createReleasedRColumnActions(dependencies: ReleasedRColumnAction
     const currentApp = await exactSessionApp(target.frame, sessionId);
     assert.ok(currentApp, `The R ${column} quick sort requires its exact renderer.`);
     const columnSearch = currentApp.getByRole("combobox", { name: "Column", exact: true });
-    await columnSearch.fill(column);
-    await currentApp
-      .getByRole("option", { name: new RegExp(`^${column},`, "u") })
-      .first()
-      .waitFor({
-        state: "visible",
-        timeout: 10_000
+    const option = currentApp.getByRole("option", { name: new RegExp(`^${column},`, "u") }).first();
+    const searchDeadline = Date.now() + 10_000;
+    let optionReady = false;
+    do {
+      await columnSearch.fill(column);
+      await currentApp.evaluate(() => {
+        const pageWindow = globalThis as unknown as { requestAnimationFrame(callback: () => void): number };
+        return new Promise<void>((resolve) => pageWindow.requestAnimationFrame(() => resolve()));
       });
+      optionReady =
+        (await option.isVisible().catch(() => false)) &&
+        (await columnSearch
+          .evaluate((element) => {
+            const owner = (element as unknown as { ownerDocument?: { activeElement?: unknown } }).ownerDocument;
+            return owner?.activeElement === element;
+          })
+          .catch(() => false));
+      if (!optionReady) await workbench.waitForTimeout(50);
+    } while (!optionReady && Date.now() < searchDeadline);
+    assert.equal(optionReady, true, `The R ${column} column search must offer its matching option.`);
     await columnSearch.press("Enter");
     const searchClosed = await pollAcceptanceCondition(
       async () => (await columnSearch.getAttribute("aria-expanded")) === "false",

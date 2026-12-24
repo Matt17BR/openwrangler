@@ -114,6 +114,9 @@ async function completeCleanedDataExportDialog(
     }
     await policyOption.click();
   }
+  if (format === "parquet") {
+    await selectQuickPickOption(workbench, "Parquet Compression", /^Snappy/u, "the default Snappy Parquet compression");
+  }
   if (format === "csv") await completeCsvExportSettings(workbench, csvSettings);
   assert.equal(
     await pollCondition(

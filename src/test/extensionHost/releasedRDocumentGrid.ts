@@ -108,6 +108,7 @@ export function createReleasedRDocumentGrid({
       "the plain R group filter"
     );
     await drawer.getByRole("button", { name: "Close panel" }).click();
+    await drawer.waitFor({ state: "hidden", timeout: 10_000 });
     await applyReleasedRQuickSort(workbench, testing, "group", "ascending", ["group"]);
     await applyReleasedRQuickSort(workbench, testing, "score", "descending", ["score", "group"]);
     const active = testing.activeSession();
