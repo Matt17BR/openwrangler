@@ -9,6 +9,7 @@ import { assertExactBytes } from "./acceptanceSourceFixture";
 import { cleanupAcceptanceTemporaryDirectory } from "./acceptanceTemporaryDirectory";
 import { dismissStaleWorkbenchHover, exportCleanedDataThroughWorkbench } from "./cleanedDataExport";
 import type { TestApi } from "./extensionHostTestApi";
+import { waitForDraftPreviewActionReady } from "./planActionReadiness";
 import { PACKAGED_FIRST_USE_ROW_COUNT } from "./screenshotEvidence";
 
 export interface PackagedReopenAndUndoDependencies {
@@ -57,6 +58,23 @@ export function createPackagedReopenAndUndoJourney(
     sessionOpenAcceptanceTimeoutMs
   } = dependencies;
   const SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS = sessionOpenAcceptanceTimeoutMs;
+
+  const waitForPlanActionReady = async (
+    testing: TestApi,
+    workbench: Page,
+    active: NonNullable<ReturnType<TestApi["activeSession"]>>,
+    phase: string
+  ): Promise<Locator> =>
+    waitForDraftPreviewActionReady({
+      testing,
+      sessionId: active.sessionId,
+      phase,
+      preview: active,
+      timeoutMs: 30_000,
+      waitFor,
+      reacquire: (label) =>
+        synchronizedSessionApp(workbench, testing, active.sessionId, `${label} requires the acknowledged renderer.`)
+    });
 
   async function previewUppercaseMarketReplacement(
     testing: TestApi,
@@ -188,6 +206,9 @@ export function createPackagedReopenAndUndoJourney(
       reopened.sessionId,
       originalStep.id
     );
+    const discardPreview = testing.activeSession();
+    assert.ok(discardPreview, "The edited Uppercase discard preview must retain its active session.");
+    reopenedApp = await waitForPlanActionReady(testing, workbench, discardPreview, "Edited Uppercase discard preview");
     const replacementReview = reopenedApp.getByRole("region", { name: "Draft review" });
     await replacementReview.getByText("Uppercase", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     await reopenedApp.locator('th[data-column="market_caps"]').waitFor({ state: "visible", timeout: 10_000 });
@@ -222,6 +243,12 @@ export function createPackagedReopenAndUndoJourney(
       sourceBytes,
       "Discarding a latest-step replacement must preserve the first-use source bytes."
     );
+    reopenedApp = await waitForPlanActionReady(
+      testing,
+      workbench,
+      afterReplacementDiscard,
+      "Restored committed plan after replacement discard"
+    );
 
     recordAcceptanceProgress("platform-smoke:edit-latest-apply");
     reopenedApp = await previewUppercaseMarketReplacement(
@@ -231,10 +258,19 @@ export function createPackagedReopenAndUndoJourney(
       reopened.sessionId,
       originalStep.id
     );
-    await reopenedApp
+    const applyPreview = testing.activeSession();
+    assert.ok(applyPreview, "The edited Uppercase apply preview must retain its active session.");
+    reopenedApp = await waitForPlanActionReady(testing, workbench, applyPreview, "Edited Uppercase apply preview");
+    const replacementApply = reopenedApp
       .getByRole("region", { name: "Draft review" })
-      .getByRole("button", { name: "Apply step", exact: true })
-      .click();
+      .getByRole("button", { name: "Apply step", exact: true });
+    await replacementApply.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(
+      await replacementApply.isEnabled(),
+      true,
+      "The edited step apply control must be enabled after column projection settles."
+    );
+    await replacementApply.click();
     await waitFor(
       () => {
         const active = testing.activeSession();
@@ -267,6 +303,7 @@ export function createPackagedReopenAndUndoJourney(
       sourceBytes,
       "Applying a latest-step replacement must preserve the first-use source bytes."
     );
+    reopenedApp = await waitForPlanActionReady(testing, workbench, replaced, "Replaced edited step before export");
 
     recordAcceptanceProgress("platform-smoke:edit-latest-export");
     const exportDirectory = mkdtempSync(path.join(tmpdir(), "openwrangler-edited-step-export-"));
@@ -376,12 +413,7 @@ export function createPackagedReopenAndUndoJourney(
       return response.page;
     };
     const replayedPage = await readPage(replayed, "platform-smoke-before-undo");
-    const replayedApp = await synchronizedSessionApp(
-      workbench,
-      testing,
-      replayed.sessionId,
-      "The replayed edited step must acknowledge its current session before Undo."
-    );
+    const replayedApp = await waitForPlanActionReady(testing, workbench, replayed, "Replayed edited step before Undo");
     await replayedApp
       .getByRole("group", { name: "Cleaning plan" })
       .getByText("1 applied step")
@@ -389,7 +421,14 @@ export function createPackagedReopenAndUndoJourney(
 
     recordAcceptanceProgress("platform-smoke:undo");
     await dismissStaleWorkbenchHover(workbench);
-    await replayedApp.getByRole("button", { name: "Undo", exact: true }).click();
+    const replayedUndo = replayedApp.getByRole("button", { name: "Undo", exact: true });
+    await replayedUndo.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(
+      await replayedUndo.isEnabled(),
+      true,
+      "The replayed edited step Undo control must be enabled before applying the plan action."
+    );
+    await replayedUndo.click();
     await waitFor(
       () => {
         const active = testing.activeSession();
@@ -456,13 +495,20 @@ export function createPackagedReopenAndUndoJourney(
     assert.deepEqual(await readPage(redone, "platform-smoke-after-redo"), replayedPage);
     assertExactBytes(await vscode.workspace.fs.readFile(fixture), sourceBytes, "Redo must preserve the source bytes.");
 
-    const redoneApp = await synchronizedSessionApp(
-      workbench,
+    const redoneApp = await waitForPlanActionReady(
       testing,
-      replayed.sessionId,
-      "The redone file step must reach its renderer before the final Undo."
+      workbench,
+      redone,
+      "Redone file step before the final Undo"
     );
-    await redoneApp.getByRole("button", { name: "Undo", exact: true }).click();
+    const redoneUndo = redoneApp.getByRole("button", { name: "Undo", exact: true });
+    await redoneUndo.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(
+      await redoneUndo.isEnabled(),
+      true,
+      "The redone file step Undo control must be enabled before applying the plan action."
+    );
+    await redoneUndo.click();
     await waitFor(
       () => {
         const active = testing.activeSession();

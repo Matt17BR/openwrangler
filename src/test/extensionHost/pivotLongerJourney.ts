@@ -2,6 +2,7 @@ import * as assert from "node:assert/strict";
 import type { Locator } from "playwright-core";
 import type { CellValue, ColumnReference } from "../../shared/protocol";
 import type { TestApi } from "./extensionHostTestApi";
+import { waitForDraftPreviewActionReady } from "./planActionReadiness";
 
 export interface PivotLongerJourneyDependencies {
   readonly recordAcceptanceProgress: (checkpoint: string) => void;
@@ -113,7 +114,6 @@ export async function exercisePivotLongerJourney(
   assert.match(preview.code ?? "", /pivot_metric/u);
   assert.match(preview.code ?? "", /pivot_value/u);
 
-  const previewApp = await synchronizeApp("Pivot longer preview");
   for (const [selectedIndex, expectedValue] of sourceValues.entries()) {
     const response = await testing.request(
       {
@@ -136,16 +136,50 @@ export async function exercisePivotLongerJourney(
     assert.deepEqual(response.page.rows[0]?.values[1], expectedValue);
   }
 
-  const review = previewApp.getByRole("region", { name: "Draft review" });
+  const readyPreviewApp = await waitForDraftPreviewActionReady({
+    testing,
+    sessionId,
+    phase: "Pivot longer preview",
+    preview,
+    addedColumnName: labelOutput.name,
+    timeoutMs: 30_000,
+    waitFor,
+    reacquire: synchronizeApp
+  });
+  const review = readyPreviewApp.getByRole("region", { name: "Draft review" });
   await review.getByText("Pivot longer", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  await review.getByRole("button", { name: "Apply step", exact: true }).click();
+  const apply = review.getByRole("button", { name: "Apply step", exact: true });
+  await apply.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await apply.isEnabled(),
+    true,
+    "The Pivot longer apply control must be enabled after column projection settles."
+  );
+  await apply.click();
   await waitFor(
     () => testing.activeSession()?.metadata.steps[0]?.kind === "pivotLonger",
     30_000,
     "applying Pivot longer"
   );
-  const appliedApp = await synchronizeApp("Pivot longer apply");
-  await appliedApp.getByRole("button", { name: "Undo", exact: true }).click();
+  const applied = testing.activeSession();
+  assert.ok(applied, "Applied Pivot longer must retain its active session.");
+  const appliedApp = await waitForDraftPreviewActionReady({
+    testing,
+    sessionId,
+    phase: "Pivot longer apply",
+    preview: applied,
+    timeoutMs: 30_000,
+    waitFor,
+    reacquire: synchronizeApp
+  });
+  const undo = appliedApp.getByRole("button", { name: "Undo", exact: true });
+  await undo.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(
+    await undo.isEnabled(),
+    true,
+    "The Pivot longer Undo control must be enabled before applying the plan action."
+  );
+  await undo.click();
   await waitFor(
     () => {
       const active = testing.activeSession();
