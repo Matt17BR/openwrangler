@@ -1,8 +1,6 @@
 import { MAX_GENERATED_PYTHON_CODE_UTF8_BYTES } from "./protocolLimits.generated";
 
 export const CODE_PREVIEW_MAX_UTF8_BYTES = MAX_GENERATED_PYTHON_CODE_UTF8_BYTES;
-export const CODE_PREVIEW_EDIT_DEBOUNCE_MS = 150;
-export const CODE_PREVIEW_MAX_EDIT_CHANGES = 256;
 
 export function canonicalizeCodePreviewText(value: string): string {
   return value.includes("\r") ? value.replace(/\r\n?/gu, "\n") : value;

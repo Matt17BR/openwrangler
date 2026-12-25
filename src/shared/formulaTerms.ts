@@ -1,5 +1,4 @@
 import { MAX_FORMULA_TERMS } from "./formulaLiteral";
-import { formulaExpression } from "./expressionIr";
 import type { ColumnReference, FormulaParams, FormulaTerm } from "./protocol.generated";
 import { formulaOperators } from "./operationCatalog.generated";
 
@@ -21,16 +20,13 @@ export function isFormulaOperator(value: unknown): value is (typeof formulaOpera
 export function formulaParamsTerms(params: FormulaParams): FormulaTerm[] {
   if ("terms" in params && params.terms !== undefined) return [...params.terms];
   if (params.operator === undefined) return [];
-  const expression = formulaExpression(params);
-  const terms: FormulaTerm[] = [];
-  for (const step of expression.steps) {
-    if (step.right.kind === "column") {
-      terms.push({ operator: step.operator, rightColumn: step.right.reference } as FormulaTerm);
-    } else {
-      terms.push({ operator: step.operator, value: step.right.value } as FormulaTerm);
-    }
+  if ("rightColumn" in params && params.rightColumn !== undefined) {
+    return [{ operator: params.operator, rightColumn: params.rightColumn } as FormulaTerm];
   }
-  return terms;
+  if ("value" in params && params.value !== undefined) {
+    return [{ operator: params.operator, value: params.value } as FormulaTerm];
+  }
+  return [];
 }
 
 export function formulaOperandReferences(params: FormulaParams): { label: string; reference: ColumnReference }[] {

@@ -18,7 +18,7 @@ const KIB = 1024;
 
 export const VSIX_SIZE_BUDGETS = Object.freeze({
   archiveBytes: 2.5 * MIB,
-  extensionHostBytes: 2_516_582,
+  extensionHostBytes: 1_450_000,
   webviewBytes: 800 * KIB,
   notebookRendererBytes: 90 * KIB
 });
@@ -81,7 +81,7 @@ async function main() {
   }
 
   const bundleRelativeCodicon = /url\((?:["'])?\.\/codicon\.ttf(?:\?[^)"']*)?(?:["'])?\)/u;
-  const webviewFontPolicy = /font-src \$\{webview\.cspSource\};/u;
+  const webviewFontPolicy = /font-src \$\{[A-Za-z0-9_.$]+\.cspSource\};/u;
   const sourceDocuments = new Map(
     packagedSourceDocumentEntries.map(({ source }) => [source, readFileSync(resolve(root, source))])
   );

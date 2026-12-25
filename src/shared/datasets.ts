@@ -1,7 +1,6 @@
 export const MAX_DATASET_GLOB_CHARACTERS = 1_024;
 export const MIN_DATASET_MEMORY_LIMIT_MB = 64;
 export const MAX_DATASET_MEMORY_LIMIT_MB = 65_536;
-export const DEFAULT_DATASET_MEMORY_LIMIT_MB = 2_048;
 
 const DATASET_GLOB_EXTENSION = /\.(parquet|csv|tsv)$/iu;
 const DATASET_GLOB_METACHARACTER = /[*?[{]/u;

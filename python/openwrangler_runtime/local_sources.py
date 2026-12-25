@@ -129,10 +129,6 @@ def redact_remote_text(message: str, url: str | None = None) -> str:
     return text
 
 
-def remote_timeout_seconds(options: RemoteSourceOptions) -> float:
-    return options.timeout_ms / 1000.0
-
-
 def lakehouse_format(options: Mapping[str, Any] | None) -> str | None:
     if not isinstance(options, Mapping) or "lakehouse" not in options:
         return None
@@ -157,10 +153,6 @@ def is_remote_source(source: Mapping[str, Any]) -> bool:
 def is_sqlite_table_source(source: Mapping[str, Any]) -> bool:
     options = source.get("importOptions")
     return source.get("kind") == "file" and isinstance(options, Mapping) and "sqliteTable" in options
-
-
-def is_arrow_ipc_path(path: str) -> bool:
-    return Path(path).suffix.lower() in ARROW_IPC_EXTENSIONS
 
 
 def sqlite_table_option(options: Mapping[str, Any] | None) -> str | None:
@@ -261,13 +253,3 @@ def resolve_lakehouse(path: str, options: Mapping[str, Any]) -> LakehouseResolut
     if not files:
         raise LocalSourceError(f"No Parquet data files were found in the {format_name} table {base.name}.")
     return LakehouseResolution(base, format_name, tuple(files), tuple(signature))
-
-
-def validate_arrow_ipc_extension(path: str) -> None:
-    if Path(path).suffix.lower() not in ARROW_IPC_EXTENSIONS:
-        raise LocalSourceError("Arrow IPC sources require an .arrow or .feather file.")
-
-
-def validate_sqlite_extension(path: str) -> None:
-    if Path(path).suffix.lower() not in SQLITE_EXTENSIONS:
-        raise LocalSourceError("SQLite sources require a .sqlite or .db file.")

@@ -100,59 +100,6 @@ def validate_join_tables_params(params: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def check_join_columns(
-    left_columns: Sequence[tuple[str, str]],
-    right_columns: Sequence[tuple[str, str]],
-    keys: Sequence[tuple[str, str]],
-    outputs: Sequence[tuple[str, str]],
-) -> None:
-    """Refuse incompatible join keys, unsupported outputs, duplicate names, and output collisions."""
-    for columns, side in ((left_columns, "current data"), (right_columns, "right table")):
-        seen: set[str] = set()
-        for name, _column_type in columns:
-            if name in seen:
-                raise ValueError(f"Can't join rows because the {side} has more than one column named {name!r}.")
-            seen.add(name)
-    for name, _column_type in right_columns:
-        if name.casefold().startswith(_PRIVATE_ROW_ID_PREFIX):
-            raise ValueError("Column names beginning with Open Wrangler's private row-identity prefix are reserved.")
-    left_types = {name: column_type for name, column_type in left_columns}
-    right_types = {name: column_type for name, column_type in right_columns}
-    for left_name, right_name in keys:
-        left_type = left_types.get(left_name)
-        if left_type is None:
-            raise ValueError(f"The current data has no column named {left_name!r}.")
-        if left_type not in JOIN_KEY_TYPES:
-            raise ValueError(
-                f"Join tables can match text, integer, Boolean or date keys, not {join_type_label(left_type)} "
-                f"column {left_name!r}."
-            )
-        right_type = right_types.get(right_name)
-        if right_type is None:
-            raise ValueError(f"The right table has no column named {right_name!r}.")
-        if right_type != left_type:
-            raise ValueError(
-                f"Can't match {left_name!r} ({join_type_label(left_type)}) with right column {right_name!r} "
-                f"({join_type_label(right_type)}). Key columns must have the same type."
-            )
-    for right_name, _new_name in outputs:
-        right_type = right_types.get(right_name)
-        if right_type is None:
-            raise ValueError(f"The right table has no column named {right_name!r}.")
-        if right_type not in JOIN_OUTPUT_TYPES:
-            raise ValueError(
-                f"Join output column {right_name!r} holds {join_type_label(right_type)} values, which can't be added."
-            )
-    taken = {portable_pivot_longer_name_key(name): name for name, _column_type in left_columns}
-    for _right_name, new_name in outputs:
-        key = portable_pivot_longer_name_key(new_name)
-        if key in taken:
-            raise ValueError(
-                f"Join tables would add {new_name!r}, but the data already has a column named {taken[key]!r}."
-            )
-        taken[key] = new_name
-
-
 def check_join_output_rows(predicted: int) -> None:
     """Refuse a join before materializing when its predicted output exceeds the portable limit."""
     if predicted > MAX_JOIN_OUTPUT_ROWS:

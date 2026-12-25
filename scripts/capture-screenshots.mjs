@@ -6,10 +6,7 @@ import pixelmatch from "pixelmatch";
 import { chromium } from "playwright-core";
 import { PNG } from "pngjs";
 import { stringifyForInlineScript } from "./capture-screenshots-json.mjs";
-import {
-  createFilterPanelScreenshotReadiness,
-  createHeaderProfileScreenshotReadiness
-} from "./capture-screenshots-readiness.mjs";
+import { createHeaderProfileScreenshotReadiness } from "./capture-screenshots-readiness.mjs";
 import { resolveAndPreflightAcceptancePython } from "./packaged-python-preflight.mjs";
 import { PUBLIC_MEDIA_PIXEL_RATIO } from "./public-media-contract.mjs";
 import { captureWebviewScreenshot, preflightWebviewBrowser } from "./webview-browser.mjs";
@@ -589,9 +586,7 @@ const byExamplePreviewReadiness = createHeaderProfileScreenshotReadiness({
   description: "by-example preview header profiles",
   columnCount: byExampleHeaderCount
 });
-const filterPanelReadiness = createFilterPanelScreenshotReadiness();
 
-writeWebviewHarness("grid-view.html", payloads.opened, {}, "grid-view.png");
 const byExampleDialogHarness = writeWebviewHarness(
   "by-example-dialog.html",
   payloads.exampleOpened,
@@ -696,25 +691,6 @@ writeWebviewHarness(
     readiness: dataHealthReadiness
   }
 );
-writeWebviewHarness(
-  "filter-panel.html",
-  payloads.filtered,
-  { [payloads.values.column]: payloads.values },
-  "filter-panel.png",
-  {},
-  { openColumnFilter: "city", readiness: filterPanelReadiness }
-);
-const truncatedNotebook = structuredClone(payloads.notebook);
-const capturedNotebookRows = truncatedNotebook.page.rows.length;
-const claimedNotebookRows = capturedNotebookRows + 7;
-truncatedNotebook.metadata.shape.rows = claimedNotebookRows;
-truncatedNotebook.metadata.filteredShape.rows = claimedNotebookRows;
-truncatedNotebook.page.totalRows = claimedNotebookRows;
-writeNotebookHarness("notebook-preview.html", truncatedNotebook, "notebook-preview.png");
-writeWebviewHarness("wide-view.html", payloads.wide, {}, "wide-grid.png", payloads.widePages, {
-  strictProjectedPages: true,
-  fetchColumnBlockSize: 16
-});
 writeWebviewHarness(
   "duckdb-rich-parquet.html",
   payloads.duckdbRich,
@@ -1254,61 +1230,6 @@ function writeWebviewHarness(fileName, sessionPayload, columnValues, outputName,
     screenshot(htmlPath, outputPath, width, height, pixelRatio, { readiness: appearance.readiness });
   }
   return htmlPath;
-}
-
-function writeNotebookHarness(fileName, payload, outputName) {
-  const htmlPath = resolve(tmpDir, fileName);
-  const outputPath = screenshotOutput(outputName);
-  const rendererUrl = "../../media/notebookRenderer.js";
-  const html = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Open Wrangler notebook renderer acceptance</title>
-  <style>
-    :root {
-      --vscode-panel-border: #3c3c3c;
-      color: #d4d4d4;
-      background: #1e1e1e;
-      font-family: "Liberation Sans", Arial, sans-serif;
-    }
-    body { margin: 0; padding: 32px; background: #1e1e1e; }
-    .notebook-shell { border: 1px solid #3c3c3c; border-radius: 10px; overflow: hidden; background: #202020; }
-    .cell { padding: 18px 22px; border-bottom: 1px solid #3c3c3c; font-family: "Liberation Mono", monospace; white-space: pre; color: #d4d4d4; }
-    .openwrangler-notebook header { padding: 14px 18px; background: #252526; font-weight: 700; }
-    .openwrangler-notebook table { background: #202020; }
-    .openwrangler-notebook th { background: #2d2d30; }
-  </style>
-</head>
-<body>
-  <div class="notebook-shell">
-    <div class="cell">from pathlib import Path
-
-import polars as pl
-from openwrangler_runtime.notebook import show
-
-candidates = (Path("fixtures/sample.csv"), Path("sample.csv"))
-csv_path = next((path for path in candidates if path.exists()), None)
-if csv_path is None:
-    raise FileNotFoundError("Could not find sample.csv from the repo root or fixtures directory.")
-
-df = pl.read_csv(csv_path)
-show(df, label="sample.csv")</div>
-    <div id="notebook-output"></div>
-  </div>
-  <script type="module">
-    import { activate } from "${rendererUrl}";
-    window.openWranglerNotebookMessages = [];
-    const renderer = activate({
-      postMessage(message) { window.openWranglerNotebookMessages.push(message); }
-    });
-    renderer.renderOutputItem({ json: () => (${stringifyForInlineScript(payload)}) }, document.getElementById("notebook-output"));
-  </script>
-</body>
-</html>`;
-  writeFileSync(htmlPath, html);
-  screenshot(htmlPath, outputPath);
 }
 
 function screenshot(htmlPath, outputPath, width = 1280, height = 760, pixelRatio = 1, { readiness } = {}) {

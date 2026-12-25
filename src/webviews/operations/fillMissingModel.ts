@@ -129,17 +129,6 @@ export function interpolationCoordinateColumnsForTarget(
   return columns.filter((column) => !excludedTargetIds.has(column.id) && isInterpolationCoordinateColumn(column));
 }
 
-export function defaultFillModeForColumn(column: ColumnSchema | undefined, columns: readonly ColumnSchema[]): FillMode {
-  return fillModesForColumn(column, columns)[0]!;
-}
-
-export function defaultFillModeForTargets(
-  targets: readonly ColumnSchema[],
-  columns: readonly ColumnSchema[]
-): FillMode | undefined {
-  return fillModesForTargets(targets, columns)[0];
-}
-
 export function fallbackColumnsForTarget(
   target: ColumnSchema | undefined,
   columns: readonly ColumnSchema[],

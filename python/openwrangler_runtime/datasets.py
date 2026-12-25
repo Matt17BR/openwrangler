@@ -3,7 +3,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import stat
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -276,10 +276,6 @@ def _match_segments(
             _match_segments(base, segments, index + 1, (*prefix, entry.name), matches, emit_progress=emit_progress)
 
 
-def iter_dataset_files(resolution: DatasetResolution) -> Iterator[str]:
-    yield from resolution.files
-
-
 def hive_partition_names(relative_paths: Iterable[str]) -> tuple[str, ...]:
     names: list[str] = []
     for relative in relative_paths:
@@ -290,26 +286,3 @@ def hive_partition_names(relative_paths: Iterable[str]) -> tuple[str, ...]:
             if key and key not in names:
                 names.append(key)
     return tuple(names)
-
-
-def hive_partition_values(relative_path: str) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for segment in relative_path.split("/")[:-1]:
-        if "=" not in segment:
-            continue
-        key, value = segment.split("=", 1)
-        if key and key not in values:
-            values[key] = value
-    return values
-
-
-def dataset_metadata(resolution: DatasetResolution) -> dict[str, Any]:
-    return {
-        "basePath": str(resolution.base_path),
-        "glob": resolution.options.glob,
-        "format": resolution.options.format,
-        "files": len(resolution.files),
-        "hivePartitioning": resolution.options.hive_partitioning,
-        "streaming": resolution.options.streaming,
-        "memoryLimitMb": resolution.options.memory_limit_mb,
-    }

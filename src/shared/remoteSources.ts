@@ -10,8 +10,6 @@ export const REMOTE_SOURCE_EXTENSIONS: Readonly<Record<RemoteSourceFormat, strin
 
 export const MAX_REMOTE_URL_CHARACTERS = 2_048;
 export const DEFAULT_REMOTE_TIMEOUT_MS = 30_000;
-export const MIN_REMOTE_TIMEOUT_MS = 1_000;
-export const MAX_REMOTE_TIMEOUT_MS = 300_000;
 
 export function remoteSourceLabel(format: RemoteSourceFormat): string {
   return format === "parquet" ? "Remote Parquet source" : format === "tsv" ? "Remote TSV source" : "Remote CSV source";
