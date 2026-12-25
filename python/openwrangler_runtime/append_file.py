@@ -120,11 +120,6 @@ def validate_append_source_params(params: Mapping[str, Any]) -> dict[str, Any]:
     return {"variable": name}
 
 
-def append_schema_descriptors(schema: Iterable[Mapping[str, Any]]) -> list[tuple[str, str]]:
-    """Convert engine schema descriptors to exact ``(name, semantic type)`` pairs."""
-    return [(str(column["name"]), str(column["type"])) for column in schema]
-
-
 def validate_runnable_append_steps(steps: Iterable[Mapping[str, Any]]) -> None:
     """Reject live-variable appends in standalone runnable scripts."""
     from .engines.base import EngineError

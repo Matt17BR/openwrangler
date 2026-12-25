@@ -185,17 +185,12 @@
   white-space: nowrap;
 }
 
-.orderingHelp,
 .sessionModeHelp {
   position: relative;
-}
-
-.sessionModeHelp {
   display: inline-flex;
   flex-shrink: 0;
 }
 
-.orderingBadge,
 .sessionModeBadge {
   align-items: center;
   border: 0;
@@ -205,23 +200,19 @@
   list-style: none;
 }
 
-.orderingBadge::-webkit-details-marker,
 .sessionModeBadge::-webkit-details-marker {
   display: none;
 }
 
-.orderingBadge:focus-visible,
 .sessionModeBadge:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 2px;
 }
 
-.orderingBadge .codicon,
 .sessionModeBadge .codicon {
   font-size: 11px;
 }
 
-.orderingHelpText,
 .sessionModeHelpText {
   background: var(--vscode-editorHoverWidget-background);
   border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border));
@@ -237,13 +228,6 @@
   white-space: normal;
   width: max-content;
   z-index: 30;
-}
-
-.orderingHelpText {
-  max-width: min(320px, calc(100vw - 32px));
-}
-
-.sessionModeHelpText {
   max-width: min(360px, calc(100vw - 32px));
 }
 

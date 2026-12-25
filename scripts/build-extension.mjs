@@ -18,6 +18,7 @@ const options = {
   external: ["vscode"],
   format: "cjs",
   logLevel: "warning",
+  minify: !watch,
   outfile: "dist/extension/activate.js",
   platform: "node",
   sourcemap: true,

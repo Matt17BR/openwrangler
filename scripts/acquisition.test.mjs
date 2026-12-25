@@ -13,12 +13,6 @@ import {
   validatePinnedCursorInstallation,
   validatePinnedCursorTarget
 } from "./cursor-acquisition.mjs";
-import {
-  downloadPinnedVSCodeClientArtifact,
-  PINNED_VSCODE_CLIENT_TARGET,
-  validatePinnedVSCodeClientTarget,
-  validateTarManifest
-} from "./remote-workspace-acquisition.mjs";
 
 async function withPrivateDir(fn) {
   const dir = mkdtempSync(join(tmpdir(), "openwrangler-acq-test-"));
@@ -109,69 +103,5 @@ test("Cursor installation validation verifies product identity and rejects escap
     rmSync(join(dir, "cursor"));
     symlinkSync("/bin/sh", join(dir, "cursor"));
     assert.throws(() => validatePinnedCursorInstallation(PINNED_CURSOR_TARGETS["linux-x64"], dir));
-  });
-});
-
-test("VS Code client target validation, tar manifest checks, and redirect download enforce pinned receipts", async () => {
-  assert.equal(validatePinnedVSCodeClientTarget(PINNED_VSCODE_CLIENT_TARGET).identity, "vscode");
-  assert.throws(
-    () =>
-      validatePinnedVSCodeClientTarget({
-        ...PINNED_VSCODE_CLIENT_TARGET,
-        redirectUrl: "https://example.com/code.tar.gz"
-      }),
-    /malformed/u
-  );
-
-  assert.equal(
-    validateTarManifest(
-      [
-        { name: "VSCode-linux-x64", type: "directory" },
-        { name: "VSCode-linux-x64/code", type: "file" }
-      ],
-      { archiveRoot: "VSCode-linux-x64" }
-    ).entries,
-    2
-  );
-  assert.throws(
-    () =>
-      validateTarManifest([{ name: "VSCode-linux-x64/link", type: "forbidden" }], { archiveRoot: "VSCode-linux-x64" }),
-    /unsafe entry/u
-  );
-  assert.throws(
-    () =>
-      validateTarManifest([{ name: "VSCode-linux-x64/../escape", type: "file" }], { archiveRoot: "VSCode-linux-x64" }),
-    /unsafe or duplicate/u
-  );
-
-  const payload = Buffer.from("vscode-tar-payload");
-  const sha256 = createHash("sha256").update(payload).digest("hex");
-  const target = {
-    ...PINNED_VSCODE_CLIENT_TARGET,
-    wireBytes: payload.length,
-    decodedBytes: payload.length,
-    wireSha256: sha256,
-    decodedSha256: sha256
-  };
-
-  await withPrivateDir(async (dir) => {
-    let calls = 0;
-    const artifact = await downloadPinnedVSCodeClientArtifact(target, dir, {
-      openResponse: async (url) => {
-        calls += 1;
-        if (calls === 1) {
-          assert.equal(url, target.url);
-          return { statusCode: 302, headers: { location: target.redirectUrl }, body: { resume() {} } };
-        }
-        assert.equal(url, target.redirectUrl);
-        return {
-          statusCode: 200,
-          headers: { "content-length": String(payload.length), "content-encoding": "identity" },
-          body: chunkStream([payload])
-        };
-      }
-    });
-    assert.equal(artifact.sha256, sha256);
-    assert.deepEqual(readFileSync(artifact.path), payload);
   });
 });
