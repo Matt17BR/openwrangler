@@ -3006,10 +3006,10 @@ describe("OpenWranglerPanel retained view state", () => {
       to: { backend: "duckdb" },
       steps: [lowerStep],
       draftStep: explodeStep,
-      description: "Explode List can't move",
-      message: "Explode List can't run with Python · DuckDB",
+      description: "Explode list can't move",
+      message: "Explode list can't run with Python · DuckDB",
       detail:
-        "Explode List needs Python · Polars or R. The applied steps can move without the draft. Switching back to Python · Polars restores this tab's work.",
+        "Explode list needs Python · Polars or R. The applied steps can move without the draft. Switching back to Python · Polars restores this tab's work.",
       buttons: ["Switch without the draft"],
       plans: [{ steps: 1 }]
     },

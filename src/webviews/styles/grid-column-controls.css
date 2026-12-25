@@ -60,10 +60,11 @@ th small {
   border-radius: 999px;
   color: var(--vscode-badge-foreground);
   display: inline-flex;
-  height: var(--column-header-control-target);
+  font-size: 11px;
+  height: 20px;
   justify-content: center;
-  min-width: var(--column-header-control-target);
-  padding: 0 4px;
+  min-width: 20px;
+  padding: 0 5px;
 }
 
 .columnSortIndicator:hover,

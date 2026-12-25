@@ -154,7 +154,7 @@ export function renderHarnessHtml(themeName, scenario) {
         const fields = step.params.fields.map((field) => JSON.stringify(field.field)).join(", ");
         return [
           "def clean_data(df):",
-          "    # Extract Struct Fields",
+          "    # Extract struct fields",
           "    df = df.with_columns([" + fields + "])",
           "",
           "    return df"
@@ -163,7 +163,7 @@ export function renderHarnessHtml(themeName, scenario) {
       if (step.kind === "explodeList") {
         return [
           "def clean_data(df):",
-          "    # Explode List",
+          "    # Explode list",
           "    df = df.explode(" + JSON.stringify(step.params.column.name) + ")",
           "",
           "    return df"

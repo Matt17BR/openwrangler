@@ -375,7 +375,7 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
   }),
   Object.freeze({
     kind: "extractStructFields",
-    title: "Extract Struct Fields",
+    title: "Extract struct fields",
     description:
       "Append selected scalar fields from Polars or DuckDB Structs or flat native R records, retaining the parent and rows.",
     group: "Columns / types",
@@ -388,7 +388,7 @@ export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([
   }),
   Object.freeze({
     kind: "explodeList",
-    title: "Explode List",
+    title: "Explode list",
     description:
       "Expand a Polars List or homogeneous native R list column into rows while repeating the other columns.",
     group: "Rows / order",

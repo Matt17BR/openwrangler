@@ -81,15 +81,15 @@
 
 ## Keyboard shortcuts
 
-| Command                       | Windows / Linux | macOS         | Context                                                                                                                                                       |
-| ----------------------------- | --------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openWrangler.applyStep`      | `ctrl+enter`    | `cmd+enter`   | `activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/ && openWrangler.hasDraft`                                                                 |
-| `openWrangler.discardStep`    | `escape`        | `escape`      | `activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/ && openWrangler.hasDraft`                                                                 |
-| `openWrangler.editLatestStep` | `ctrl+shift+e`  | `cmd+shift+e` | `activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/ && openWrangler.canChangePlan`                                                            |
-| `openWrangler.undoStep`       | `ctrl+alt+z`    | `cmd+alt+z`   | `activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/ && openWrangler.canChangePlan`                                                            |
-| `openWrangler.goToRow`        | `ctrl+g`        | `ctrl+g`      | `activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/`                                                                                          |
-| `openWrangler.find`           | `ctrl+f`        | `cmd+f`       | `activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/ && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus` |
-| `openWrangler.replace`        | `ctrl+h`        | `cmd+alt+f`   | `activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/ && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus` |
+| Command                       | Windows / Linux | macOS         | Context                                                                                                                                                                                                           |
+| ----------------------------- | --------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openWrangler.applyStep`      | `ctrl+enter`    | `cmd+enter`   | `(activeWebviewPanelId == openWrangler.session \|\| activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/) && openWrangler.hasDraft`                                                                 |
+| `openWrangler.discardStep`    | `escape`        | `escape`      | `(activeWebviewPanelId == openWrangler.session \|\| activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/) && openWrangler.hasDraft`                                                                 |
+| `openWrangler.editLatestStep` | `ctrl+shift+e`  | `cmd+shift+e` | `(activeWebviewPanelId == openWrangler.session \|\| activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/) && openWrangler.canChangePlan`                                                            |
+| `openWrangler.undoStep`       | `ctrl+alt+z`    | `cmd+alt+z`   | `(activeWebviewPanelId == openWrangler.session \|\| activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/) && openWrangler.canChangePlan`                                                            |
+| `openWrangler.goToRow`        | `ctrl+g`        | `ctrl+g`      | `activeWebviewPanelId == openWrangler.session \|\| activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/`                                                                                            |
+| `openWrangler.find`           | `ctrl+f`        | `cmd+f`       | `(activeWebviewPanelId == openWrangler.session \|\| activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/) && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus` |
+| `openWrangler.replace`        | `ctrl+h`        | `cmd+alt+f`   | `(activeWebviewPanelId == openWrangler.session \|\| activeCustomEditorId =~ /^openWrangler\.(viewer\|textDataViewer)$/) && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus` |
 
 ## File editors
 
@@ -141,8 +141,8 @@ A `default` editor opens matching files unless a `workbench.editorAssociations` 
 | `dropColumns`         | Drop columns            | Columns / types    | `columns`                                                                                                 | None                                            |
 | `renameColumn`        | Rename column           | Columns / types    | `column`, `newName`                                                                                       | None                                            |
 | `cloneColumn`         | Clone column            | Columns / types    | `column`, `newName`                                                                                       | None                                            |
-| `extractStructFields` | Extract Struct Fields   | Columns / types    | `column`, `fields`                                                                                        | None                                            |
-| `explodeList`         | Explode List            | Rows / order       | `column`                                                                                                  | None                                            |
+| `extractStructFields` | Extract struct fields   | Columns / types    | `column`, `fields`                                                                                        | None                                            |
+| `explodeList`         | Explode list            | Rows / order       | `column`                                                                                                  | None                                            |
 | `castColumn`          | Convert type            | Columns / types    | `dtype`                                                                                                   | `column`, `columns`, `inputFormat`              |
 | `formula`             | Formula column          | Columns / types    | `leftColumn`, `newColumn`                                                                                 | `operator`, `rightColumn`, `value`, `terms`     |
 | `conditionalColumn`   | Conditional column      | Columns / types    | `column`, `columnType`, `predicate`, `newColumn`, `resultType`, `trueValue`, `falseValue`, `missingValue` | None                                            |
