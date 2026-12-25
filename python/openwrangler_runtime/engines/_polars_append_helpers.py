@@ -82,7 +82,7 @@ def append_rows(left, right):
     right_items = list(right_schema.items())
     for name, _ in right_items:
         if name.casefold().startswith(private_prefix):
-            raise ValueError("Column names beginning with Open Wrangler's private row-identity prefix are reserved.")
+            raise ValueError("Column names beginning with the private row-identity prefix are reserved.")
     left_names, right_names = [name for name, _ in left_items], [name for name, _ in right_items]
     for names, side in ((left_names, "current data"), (right_names, "appended data")):
         if len(set(names)) != len(names):

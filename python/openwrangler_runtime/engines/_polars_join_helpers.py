@@ -76,7 +76,7 @@ def join_rows(frame, right, join_type, keys, outputs, summary=None):
     right_names = list(right_schema.names())
     for name in right_names:
         if name.casefold().startswith(private_prefix):
-            raise ValueError("Column names beginning with Open Wrangler's private row-identity prefix are reserved.")
+            raise ValueError("Column names beginning with the private row-identity prefix are reserved.")
     for names, side in ((left_names, "current data"), (right_names, "right table")):
         if len(set(names)) != len(names):
             duplicate = next(name for index, name in enumerate(names) if name in names[:index])

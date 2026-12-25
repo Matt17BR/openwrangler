@@ -262,10 +262,15 @@ def _compile_polars_step(
         ]
 
     if kind == "sliceRows":
+        mode = str(params["mode"])
+        if mode == "first":
+            return [f"df = df.head({int(params['count'])})"]
+        if mode == "last":
+            return [f"df = df.tail({int(params['count'])})"]
         _add_polars_slice_helper(script)
         stratify = bound_column_name(params["stratifyColumn"], kind) if "stratifyColumn" in params else None
         return [
-            f"df = slice_rows(df, {params['mode']!r}, {params.get('count')!r}, "
+            f"df = slice_rows(df, {mode!r}, {params.get('count')!r}, "
             f"{params.get('percentage')!r}, {params.get('seed')!r}, {stratify!r})"
         ]
 
@@ -2373,7 +2378,9 @@ def _compile_datetime_operation(
 def _compile_text_operation(script: GeneratedScript, kind: str, params: Mapping[str, Any]) -> list[str]:
     column = bound_column_name(params["column"], kind)
     target = params.get("newColumn", column)
-    base = f"{_col_expr(script, column)}.cast(pl.String)"
+    raw_type = params["column"].get("rawType") if isinstance(params["column"], Mapping) else None
+    col_expr = _col_expr(script, column)
+    base = col_expr if raw_type in {"String", "Utf8"} else f"{col_expr}.cast(pl.String)"
     if kind == "findReplace":
         expr = (
             f"{base}.str.replace_all({params['find']!r}, {params['replacement']!r}, "
@@ -2988,7 +2995,7 @@ def _compile_formula_chain(script: GeneratedScript, params: Mapping[str, Any]) -
             lines.append(f"formula_right = {right_expr}")
             lines.append(f"formula_expression = formula_left {symbol} formula_right")
         if operator != "divide":
-            _add_check_integer_formula_helper(script)
+            _add_check_integer_formula_helper(script, include_power=(operator == "power"))
             lines.append(
                 f"check_integer_formula(df, formula_left, formula_right, {operator!r}, "
                 f"formula_expression, right_is_column={right_is_column!r})"
@@ -3047,7 +3054,7 @@ def _compile_formula(script: GeneratedScript, params: Mapping[str, Any]) -> list
     if left_family in {"float", "decimal"} or right_family in {"float", "decimal"} or literal_is_float:
         return [f"df = df.with_columns({expression}.alias({target!r}))"]
 
-    _add_check_integer_formula_helper(script)
+    _add_check_integer_formula_helper(script, include_power=(operator == "power"))
     return [
         (
             f"check_integer_formula(df, {left_expr}, {right_expr}, {operator!r}, {expression}, "
@@ -3114,132 +3121,121 @@ def _add_formula_integer_operands_helper(script: GeneratedScript) -> None:
     )
 
 
-def _add_check_integer_formula_helper(script: GeneratedScript) -> None:
+def _add_check_integer_formula_helper(script: GeneratedScript, *, include_power: bool = False) -> None:
     script.add_import("import polars as pl")
-    script.add_helper(
-        "check_integer_formula",
+    if "check_integer_formula" in script.helpers and not include_power:
+        return
+    if "check_integer_formula" in script.helpers and any(
+        "operator == 'power'" in line for line in script.helpers["check_integer_formula"]
+    ):
+        return
+    power_lines = (
         [
-            "def check_integer_formula(frame, left, right, operator, result, *, right_is_column=False):",
-            '    """Stop if an integer formula would overflow Polars native integer capacity."""',
-            "    query = frame if isinstance(frame, pl.LazyFrame) else frame.lazy()",
-            (
-                "    schema = query.select(left.alias('left'), right.alias('right'), "
-                "result.alias('result')).collect_schema()"
-            ),
-            "    left_type, right_type, dtype = schema['left'], schema['right'], schema['result']",
-            "    if dtype == pl.UInt128 and operator in {'add', 'subtract', 'multiply'} and right_is_column:",
-            "        parts = pl.__version__.split('.')",
-            (
-                "        if not (len(parts) == 3 and all(part.isdecimal() for part in parts) and tuple(int(part) "
-                "for part in parts[:2]) >= (1, 36)):"
-            ),
-            (
-                "            raise ValueError('Formula producing UInt128 from two columns requires stable Polars "
-                "1.36 or later.')"
-            ),
-            (
-                "    if not ((left_type.is_integer() and right_type.is_integer()) or (dtype.is_integer() and "
-                "operator in {'add', 'subtract', 'multiply'} and all(t.is_integer() or t == pl.Boolean for t in "
-                "(left_type, right_type)))):"
-            ),
-            "        return",
-            "    def unsigned_literal(value):",
-            '        """Build a UInt128 Polars literal from a non-negative integer."""',
-            "        return pl.lit(str(value)).cast(pl.UInt128, strict=True)",
-            "    def magnitude(value):",
-            '        """Return the unsigned 128-bit magnitude of a signed integer expression."""',
-            "        negative = pl.lit(0, dtype=pl.Int128) - (value.clip(upper_bound=-1).cast(pl.Int128) + 1)",
-            (
-                "        return pl.when(value < 0).then(negative.cast(pl.UInt128) + "
-                "unsigned_literal(1)).otherwise(value.clip(lower_bound=0).cast(pl.UInt128))"
-            ),
-            "    if dtype.is_integer():",
-            "        bits = int(str(dtype).removeprefix('U').removeprefix('Int'))",
-            "        unsigned = str(dtype).startswith('U')",
-            "        bottom = 0 if unsigned else -(2 ** (bits - 1))",
-            "        top = 2**bits - 1 if unsigned else 2 ** (bits - 1) - 1",
-            (
-                "        minimum, maximum = pl.lit(str(bottom)).cast(dtype, strict=True), "
-                "pl.lit(str(top)).cast(dtype, strict=True)"
-            ),
             "        if operator == 'power':",
             "            def root_limit(capacity, exponent):",
             '                """Return the largest integer whose power fits in capacity."""',
-            "                if exponent == 0:",
-            "                    return 2**128 - 1",
-            "                if exponent == 1:",
-            "                    return capacity",
+            "                if exponent <= 1:",
+            "                    return 2**128 - 1 if exponent == 0 else capacity",
             "                low, high = 0, 1 << ((capacity.bit_length() + exponent - 1) // exponent)",
             "                while low < high:",
             "                    mid = (low + high + 1) // 2",
-            "                    if mid**exponent <= capacity:",
-            "                        low = mid",
-            "                    else:",
-            "                        high = mid - 1",
+            "                    low, high = (mid, high) if mid**exponent <= capacity else (low, mid - 1)",
             "                return low",
             "            index = right.clip(lower_bound=0, upper_bound=127).cast(pl.UInt32)",
             (
-                "            limit = pl.lit([str(root_limit(top, exp)) for exp in "
-                "range(128)]).cast(pl.List(pl.UInt128)).list.get(index)"
+                "            limit = pl.lit([str(root_limit(top, e)) for e in range(128)])"
+                ".cast(pl.List(pl.UInt128)).list.get(index)"
             ),
             "            if not unsigned:",
             (
-                "                neg_limit = pl.lit([str(root_limit(-bottom, exp)) for exp in "
-                "range(128)]).cast(pl.List(pl.UInt128)).list.get(index)"
+                "                neg_limit = pl.lit([str(root_limit(-bottom, e)) for e in range(128)])"
+                ".cast(pl.List(pl.UInt128)).list.get(index)"
             ),
             "                limit = pl.when((left < 0) & (right % 2 == 1)).then(neg_limit).otherwise(limit)",
-            "            limit = pl.when(right > 127).then(unsigned_literal(1)).otherwise(limit)",
+            "            limit = pl.when(right > 127).then(pl.lit('1').cast(pl.UInt128)).otherwise(limit)",
             "            absolute = left.cast(pl.UInt128) if unsigned else magnitude(left)",
             "            safe = ((right >= 0) & (right < 2**32)).fill_null(True) & (absolute <= limit).fill_null(True)",
             "        else:",
-            "            conv_left, conv_right = left.cast(dtype, strict=False), right.cast(dtype, strict=False)",
-            (
-                "            safe = (left.is_null() | right.is_null()) | (conv_left.is_not_null() & "
-                "conv_right.is_not_null())"
-            ),
-            "            if unsigned:",
-            "                if operator == 'add':",
-            "                    within = conv_left <= maximum - conv_right",
-            "                elif operator == 'subtract':",
-            "                    within = conv_left >= conv_right",
-            "                elif operator == 'multiply':",
-            "                    within = (conv_right == 0) | (conv_left <= maximum // conv_right.clip(lower_bound=1))",
-            "                else:",
-            "                    within = pl.lit(True)",
-            "            else:",
-            "                pos, neg = conv_right.clip(lower_bound=0), conv_right.clip(upper_bound=0)",
-            "                if operator == 'add':",
-            "                    within = (conv_left <= maximum - pos) & (conv_left >= minimum - neg)",
-            "                elif operator == 'subtract':",
-            "                    within = (conv_left <= maximum + neg) & (conv_left >= minimum + pos)",
-            "                elif operator == 'multiply':",
-            "                    left_abs, right_abs = magnitude(conv_left), magnitude(conv_right)",
-            (
-                "                    cap = pl.when((conv_left < 0) != (conv_right < "
-                "0)).then(unsigned_literal(-bottom)).otherwise(unsigned_literal(top))"
-            ),
-            "                    within = (right_abs == 0) | (left_abs <= cap // right_abs.clip(lower_bound=1))",
-            "                else:",
-            "                    within = pl.lit(True)",
-            "            safe = safe & within.fill_null(True)",
-            (
-                "    elif dtype == pl.Float64 and all(int(str(t).removeprefix('U').removeprefix('Int')) <= 64 for "
-                "t in (left_type, right_type)):"
-            ),
-            "        ex_left, ex_right = left.cast(pl.Int128), right.cast(pl.Int128)",
-            (
-                "        exact = {'add': ex_left + ex_right, 'subtract': ex_left - ex_right, 'multiply': ex_left * "
-                "ex_right, 'modulo': ex_left % ex_right}[operator]"
-            ),
-            "        safe = (result.cast(pl.Int128, strict=False) == exact).fill_null(False) | exact.is_null()",
-            "    else:",
-            "        raise ValueError('Formula operands exceed native integer capacity.')",
-            "    invalid = frame.select((~safe).any().alias('invalid'))",
-            "    invalid = invalid.collect(engine='streaming') if isinstance(invalid, pl.LazyFrame) else invalid",
-            "    if invalid.item():",
-            "        raise ValueError('Formula exceeds native integer capacity or loses precision.')",
-        ],
+        ]
+        if include_power
+        else []
     )
+    indent = "            " if include_power else "        "
+    script.helpers["check_integer_formula"] = [
+        "def check_integer_formula(frame, left, right, operator, result, *, right_is_column=False):",
+        '    """Stop if an integer formula would overflow Polars native integer capacity."""',
+        "    query = frame if isinstance(frame, pl.LazyFrame) else frame.lazy()",
+        "    schema = query.select(left.alias('left'), right.alias('right'), result.alias('result')).collect_schema()",
+        "    left_type, right_type, dtype = schema['left'], schema['right'], schema['result']",
+        "    if dtype == pl.UInt128 and operator in {'add', 'subtract', 'multiply'} and right_is_column:",
+        "        parts = pl.__version__.split('.')",
+        (
+            "        if not (len(parts) == 3 and all(p.isdecimal() for p in parts) "
+            "and tuple(int(p) for p in parts[:2]) >= (1, 36)):"
+        ),
+        (
+            "            raise ValueError('Formula producing UInt128 from two columns requires "
+            "stable Polars 1.36 or later.')"
+        ),
+        (
+            "    if not ((left_type.is_integer() and right_type.is_integer()) or (dtype.is_integer() and "
+            "operator in {'add', 'subtract', 'multiply'} and "
+            "all(t.is_integer() or t == pl.Boolean for t in (left_type, right_type)))):"
+        ),
+        "        return",
+        "    def magnitude(value):",
+        '        """Return the unsigned 128-bit magnitude of a signed integer expression."""',
+        "        neg = pl.lit(0, dtype=pl.Int128) - (value.clip(upper_bound=-1).cast(pl.Int128) + 1)",
+        (
+            "        return pl.when(value < 0).then(neg.cast(pl.UInt128) + pl.lit('1').cast(pl.UInt128))"
+            ".otherwise(value.clip(lower_bound=0).cast(pl.UInt128))"
+        ),
+        "    if dtype.is_integer():",
+        "        bits = int(str(dtype).removeprefix('U').removeprefix('Int'))",
+        "        unsigned = str(dtype).startswith('U')",
+        "        bottom, top = (0, 2**bits - 1) if unsigned else (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1)",
+        (
+            "        minimum, maximum = pl.lit(str(bottom)).cast(dtype, strict=True), "
+            "pl.lit(str(top)).cast(dtype, strict=True)"
+        ),
+        *power_lines,
+        f"{indent}cl, cr = left.cast(dtype, strict=False), right.cast(dtype, strict=False)",
+        f"{indent}safe = (left.is_null() | right.is_null()) | (cl.is_not_null() & cr.is_not_null())",
+        f"{indent}if unsigned:",
+        (
+            f"{indent}    within = (cl <= maximum - cr) if operator == 'add' else (cl >= cr) "
+            "if operator == 'subtract' else ((cr == 0) | (cl <= maximum // cr.clip(lower_bound=1))) "
+            "if operator == 'multiply' else pl.lit(True)"
+        ),
+        f"{indent}else:",
+        f"{indent}    pos, neg = cr.clip(lower_bound=0), cr.clip(upper_bound=0)",
+        f"{indent}    if operator == 'add':",
+        f"{indent}        within = (cl <= maximum - pos) & (cl >= minimum - neg)",
+        f"{indent}    elif operator == 'subtract':",
+        f"{indent}        within = (cl <= maximum + neg) & (cl >= minimum + pos)",
+        f"{indent}    elif operator == 'multiply':",
+        f"{indent}        la, ra = magnitude(cl), magnitude(cr)",
+        (
+            f"{indent}        cap = pl.when((cl < 0) != (cr < 0)).then(pl.lit(str(-bottom)).cast(pl.UInt128))"
+            ".otherwise(pl.lit(str(top)).cast(pl.UInt128))"
+        ),
+        f"{indent}        within = (ra == 0) | (la <= cap // ra.clip(lower_bound=1))",
+        f"{indent}    else:",
+        f"{indent}        within = pl.lit(True)",
+        f"{indent}safe = safe & within.fill_null(True)",
+        (
+            "    elif dtype == pl.Float64 and all("
+            "int(str(t).removeprefix('U').removeprefix('Int')) <= 64 for t in (left_type, right_type)):"
+        ),
+        "        el, er = left.cast(pl.Int128), right.cast(pl.Int128)",
+        "        exact = {'add': el + er, 'subtract': el - er, 'multiply': el * er, 'modulo': el % er}[operator]",
+        "        safe = (result.cast(pl.Int128, strict=False) == exact).fill_null(False) | exact.is_null()",
+        "    else:",
+        "        raise ValueError('Formula operands exceed native integer capacity.')",
+        "    invalid = frame.select((~safe).any().alias('invalid'))",
+        "    if (invalid.collect(engine='streaming') if isinstance(invalid, pl.LazyFrame) else invalid).item():",
+        "        raise ValueError('Formula exceeds native integer capacity or loses precision.')",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -3339,7 +3335,7 @@ def _add_checked_integer_sum_helper(script: GeneratedScript) -> None:
             "        row = parts.item()",
             "        total = sum(int(row[f'limb_{i}'] or 0) * (limb_base ** i) for i in range(limb_count))",
             "        if not -limit <= total <= limit:",
-            "            raise ValueError('Open Wrangler integer result exceeds the portable 38-digit envelope.')",
+            "            raise ValueError('Integer result exceeds the portable 38-digit envelope.')",
             "        return pl.Series([total], dtype=pl.Int128)",
             "    native_type = pl.UInt128 if dtype == pl.UInt128 else pl.Int128",
             "    remaining = expression if dtype == pl.UInt128 else expression.cast(pl.Int128)",
@@ -3813,10 +3809,7 @@ def _add_pivot_longer_helper(script: GeneratedScript) -> None:
             "    if len(set(output_keys)) != len(output_keys):",
             "        raise ValueError('Pivot-longer output names must differ case-insensitively.')",
             f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in outputs):",
-            (
-                "        raise ValueError(\"Pivot longer would create Open Wrangler's reserved private row-identity "
-                'column.")'
-            ),
+            ('        raise ValueError("Pivot longer would create the reserved private row-identity column.")'),
             "    if any(key in existing for key in output_keys):",
             "        raise ValueError('Pivot longer would create a duplicate column name.')",
             "    if any(not schema[name].is_(schema[selected[0]]) for name in selected[1:]):",
@@ -3874,10 +3867,7 @@ def _add_pivot_wider_helper(script: GeneratedScript) -> None:
             "    if len(set(keys)) != len(keys) or any(key in existing for key in keys):",
             "        raise ValueError('Pivot wider would create duplicate column names.')",
             f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in output_names):",
-            (
-                "        raise ValueError(\"Pivot wider would create Open Wrangler's reserved private row-identity "
-                'column.")'
-            ),
+            ('        raise ValueError("Pivot wider would create the reserved private row-identity column.")'),
             "    if schema[names_from].base_type() not in {pl.String, pl.Categorical, pl.Enum}:",
             "        raise ValueError('Pivot-wider namesFrom must be a text, categorical, or enum column.')",
             (
@@ -4277,10 +4267,7 @@ def _add_one_hot_helper(script: GeneratedScript) -> None:
             "    base = eager.drop(exact_columns(eager, columns)) if drop_original else eager",
             "    names = [name for _, _, name, _ in generated]",
             f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in names):",
-            (
-                "        raise ValueError(\"One-hot encoding would create Open Wrangler's reserved private "
-                'row-identity column.")'
-            ),
+            ('        raise ValueError("One-hot encoding would create the reserved private row-identity column.")'),
             (
                 "    collisions = sorted((set(base.columns) & set(names)) | {name for name, count in "
                 "Counter(names).items() if count > 1})"
@@ -4342,7 +4329,7 @@ def _add_multi_label_helper(script: GeneratedScript) -> None:
             "    names = [prefix + label for label in labels]",
             f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in names):",
             (
-                "        raise ValueError(\"Multi-label binarization would create Open Wrangler's reserved private "
+                '        raise ValueError("Multi-label binarization would create the reserved private '
                 'row-identity column.")'
             ),
             (
@@ -4381,8 +4368,7 @@ def _compile_split_text_columns(script: GeneratedScript, params: Mapping[str, An
     lines: list[str] = []
     if any(name.casefold().startswith(INTERNAL_ROW_ID_PREFIX.casefold()) for name in output_names):
         lines.append(
-            "raise ValueError(\"Splitting text into columns would create Open Wrangler's reserved private "
-            'row-identity column.")'
+            'raise ValueError("Splitting text into columns would create the reserved private row-identity column.")'
         )
         return lines
     lines.extend(
@@ -4421,9 +4407,7 @@ def _compile_extract_regex_group(script: GeneratedScript, params: Mapping[str, A
     ):
         return ["raise ValueError('Regex extraction output name must be bounded single-line Unicode scalar text.')"]
     if output.casefold().startswith(INTERNAL_ROW_ID_PREFIX.casefold()):
-        return [
-            'raise ValueError("Regex extraction would create Open Wrangler\'s reserved private row-identity column.")'
-        ]
+        return ['raise ValueError("Regex extraction would create the reserved private row-identity column.")']
     return [
         f"if {output!r} in df.collect_schema():",
         f"    raise ValueError({f'Regex extraction would create a duplicate column name: {output}'!r})",
@@ -4561,7 +4545,7 @@ def _add_checked_integer_formula_helpers(script: GeneratedScript) -> None:
                 "'subtract' else int(lv) * int(rv)"
             ),
             "            if not -limit <= res <= limit:",
-            "                raise ValueError('Open Wrangler integer result exceeds the portable 38-digit envelope.')",
+            "                raise ValueError('Integer result exceeds the portable 38-digit envelope.')",
             "            values.append(res)",
             "        return pl.Series(values, dtype=pl.Int128)",
             (
@@ -4599,7 +4583,7 @@ def _add_checked_integer_formula_helpers(script: GeneratedScript) -> None:
             "    cl, cr = pl.when(safe).then(left).otherwise(zero), pl.when(safe).then(right).otherwise(zero)",
             "    result = {'add': cl + cr, 'subtract': cl - cr, 'multiply': cl * cr}[operator]",
             (
-                "    return pl.when(safe).then(result.cast(pl.String)).otherwise(pl.lit('Open Wrangler integer "
+                "    return pl.when(safe).then(result.cast(pl.String)).otherwise(pl.lit('Integer "
                 "result exceeds the portable 38-digit envelope.')).cast(pl.Decimal(38, 0), strict=True).cast(pl.Int128)"
             ),
         ],

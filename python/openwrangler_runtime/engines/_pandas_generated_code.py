@@ -733,7 +733,16 @@ def _compile_pandas_step(
     if kind == "sliceRows":
         from . import pandas_engine as pe
 
-        _add_take_rows_helper(script)
+        mode = str(params["mode"])
+        if not positional and mode == "first":
+            return [f"df = df.iloc[:{int(params['count'])}].copy()"]
+        if not positional and mode == "last":
+            count = int(params["count"])
+            return [f"df = df.iloc[-{count}:].copy()" if count > 0 else "df = df.iloc[:0].copy()"]
+        stratify_raw = _ref_raw_type(params["stratifyColumn"]) if "stratifyColumn" in params else None
+        needs_take_rows = positional or _is_arrow_dict_raw(stratify_raw)
+        if needs_take_rows:
+            _add_take_rows_helper(script)
         _add_live_helper(
             script,
             pe,
@@ -741,7 +750,7 @@ def _compile_pandas_step(
             "slice_positions",
             "Return source row positions for a first, last, or deterministic random sample.",
         )
-        call_args = ["len(df)", repr(params["mode"])]
+        call_args = ["len(df)", repr(mode)]
         if "count" in params:
             call_args.append(f"count={int(params['count'])}")
         if "percentage" in params:
@@ -751,7 +760,9 @@ def _compile_pandas_step(
         if "stratifyColumn" in params:
             strata = _series_expr(params["stratifyColumn"], kind, positional=positional)
             call_args.append(f"strata={strata}")
-        return [f"df = take_rows(df, slice_positions({', '.join(call_args)}))"]
+        if needs_take_rows:
+            return [f"df = take_rows(df, slice_positions({', '.join(call_args)}))"]
+        return [f"df = df.iloc[slice_positions({', '.join(call_args)})].copy()"]
 
     if kind == "combineColumns":
         from . import pandas_engine as pe
@@ -1878,25 +1889,50 @@ def _compile_formula_chain(
     prefix_lines, name_expr = _long_output_guard(target, positional=positional)
     left_ref = params["leftColumn"]
     left_raw = _ref_raw_type(left_ref)
+    left_family, _ = _ref_family(left_ref)
     left_expr = _series_expr(left_ref, "formula", positional=positional)
     if _is_arrow_dict_raw(left_raw) or positional:
         _add_decode_dictionary_helper(script)
         left_expr = f"decode_dictionary({left_expr})"
     terms = formula_terms(params)
-    if any(str(term["operator"]) == "modulo" for term in terms):
-        _add_modulo_helper(script)
-    if any(str(term["operator"]) != "modulo" for term in terms):
-        _add_formula_result_helper(script)
+    needs_arrow = (
+        positional
+        or _is_exotic_raw(left_raw)
+        or any(
+            term.get("rightColumn") is not None and _is_exotic_raw(_ref_raw_type(term["rightColumn"])) for term in terms
+        )
+    )
+    symbols = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/", "modulo": "%", "power": "**"}
     if positional:
         script.add_import("import pandas as pd")
     lines = [*prefix_lines, f"formula_value = {left_expr}"]
+    current_is_float = not needs_arrow and left_family == "float"
     for term in terms:
         operator = str(term["operator"])
+        right_ref = term.get("rightColumn")
+        right_family, _ = _ref_family(right_ref) if right_ref is not None else (None, _UNSET_TZ)
+        right_is_float = (right_ref is not None and right_family == "float") or (
+            right_ref is None and isinstance(formula_scalar_value(term["value"]), float)
+        )
         right_expr = _compile_formula_term_expr(script, term, positional=positional)
         if operator == "modulo":
-            lines.append(f"formula_value = modulo_values(formula_value, {right_expr})")
+            if needs_arrow:
+                _add_modulo_helper(script)
+                lines.append(f"formula_value = modulo_values(formula_value, {right_expr})")
+            else:
+                lines.append(f"formula_value = formula_value % {right_expr}")
+            current_is_float = current_is_float or right_is_float
+        elif not needs_arrow and (
+            operator == "divide"
+            or (operator in {"add", "subtract", "multiply", "power"} and (current_is_float or right_is_float))
+        ):
+            lines.append(f"formula_value = formula_value {symbols[operator]} {right_expr}")
+            current_is_float = True
         else:
+            _add_formula_result_helper(script, needs_arrow=needs_arrow)
             lines.append(f"formula_value = formula_result(formula_value, {right_expr}, {operator!r})")
+            if right_is_float:
+                current_is_float = True
     lines.append(_assign_new_column(target, "formula_value", positional=positional, name_expr=name_expr))
     return lines
 
@@ -1936,6 +1972,8 @@ def _compile_formula(
         right_expr = repr(scalar)
 
     if operator == "modulo":
+        if not positional and not _is_exotic_raw(left_raw) and not _is_exotic_raw(right_raw):
+            return [*prefix_lines, f"df[{name_expr}] = {left_expr} % {right_expr}"]
         _add_modulo_helper(script)
         if positional:
             script.add_import("import pandas as pd")
@@ -1967,7 +2005,9 @@ def _compile_formula(
         symbol = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/"}[operator]
         return [*prefix_lines, f"df[{name_expr}] = {left_expr} {symbol} {right_expr}"]
 
-    _add_formula_result_helper(script)
+    _add_formula_result_helper(
+        script, needs_arrow=(positional or _is_exotic_raw(left_raw) or _is_exotic_raw(right_raw))
+    )
     if positional:
         script.add_import("import pandas as pd")
     return [
@@ -2347,10 +2387,7 @@ def _compile_split_text_columns(
     lines = [
         f"output_names = {names!r}",
         f"if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in output_names):",
-        (
-            "    raise ValueError(\"Splitting text into columns would create Open Wrangler's "
-            'reserved private row-identity column.")'
-        ),
+        ('    raise ValueError("Splitting text into columns would create the reserved private row-identity column.")'),
         (
             "collisions = sorted((set(map(str, df.columns)) & set(output_names)) | {name for name, count in "
             "Counter(output_names).items() if count > 1})"
@@ -2396,7 +2433,7 @@ def _compile_extract_regex_group(
         ),
         "    raise ValueError('Regex extraction output name must be bounded single-line Unicode scalar text.')",
         f"if output_name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}):",
-        '    raise ValueError("Regex extraction would create Open Wrangler\'s reserved private row-identity column.")',
+        '    raise ValueError("Regex extraction would create the reserved private row-identity column.")',
         "if output_name in set(map(str, df.columns)):",
         "    raise ValueError('Regex extraction would create a duplicate column name: ' + output_name)",
         f"source = {text_expr}",
@@ -3271,7 +3308,7 @@ def _add_semantic_type_helper(script: GeneratedScript) -> None:
         base_mod,
         "infer_semantic_type",
         "infer_semantic_name",
-        "Map a dtype string to Open Wrangler's semantic column type.",
+        "Map a dtype string to its semantic column type.",
     )
     _add_live_helper(
         script,
@@ -3285,7 +3322,7 @@ def _add_semantic_type_helper(script: GeneratedScript) -> None:
         pe,
         "_pandas_semantic_type",
         "column_semantic_type",
-        "Return Open Wrangler's semantic type for a Pandas Series.",
+        "Return the semantic type for a Pandas Series.",
     )
 
 
@@ -3595,7 +3632,7 @@ def _add_float_integer_helper(script: GeneratedScript) -> None:
     )
 
 
-def _add_formula_result_helper(script: GeneratedScript) -> None:
+def _add_formula_result_helper(script: GeneratedScript, *, needs_arrow: bool = True) -> None:
     from . import _pandas_arrow_formula_helpers as afh
     from . import pandas_engine as pe
 
@@ -3604,13 +3641,6 @@ def _add_formula_result_helper(script: GeneratedScript) -> None:
     script.add_import("from decimal import Decimal")
     script.add_import("from math import isfinite")
     script.add_import("from numbers import Integral, Real")
-    _add_live_helper(
-        script,
-        afh,
-        "_open_wrangler_arrow_formula_repair",
-        "arrow_formula_repair",
-        "Evaluate Arrow decimal arithmetic with exact precision and scale.",
-    )
     _add_live_helper(
         script,
         pe,
@@ -3625,13 +3655,32 @@ def _add_formula_result_helper(script: GeneratedScript) -> None:
         "validate_integer_formula",
         "Check integer formula inputs and results against the portable integer envelope.",
     )
-    _add_live_helper(
-        script,
-        pe,
-        "_pandas_formula_result",
-        "formula_result",
-        "Evaluate a binary arithmetic formula while preserving integer precision and Arrow decimals.",
-    )
+    if needs_arrow:
+        _add_live_helper(
+            script,
+            afh,
+            "_open_wrangler_arrow_formula_repair",
+            "arrow_formula_repair",
+            "Evaluate Arrow decimal arithmetic with exact precision and scale.",
+        )
+        _add_live_helper(
+            script,
+            pe,
+            "_pandas_formula_result",
+            "formula_result",
+            "Evaluate a binary arithmetic formula while preserving integer precision and Arrow decimals.",
+        )
+    elif "formula_result" not in script.helpers:
+        script.add_helper(
+            "formula_result",
+            [
+                "def formula_result(left, right, operator):",
+                '    """Evaluate a binary arithmetic formula while checking integer precision."""',
+                "    result = formula_op(left, right, operator)",
+                "    validate_integer_formula(left, right, operator, result)",
+                "    return result",
+            ],
+        )
 
 
 def _add_modulo_helper(script: GeneratedScript) -> None:
@@ -4104,7 +4153,7 @@ def _add_is_reserved_row_id_helper(script: GeneratedScript) -> None:
         "is_reserved_row_id",
         [
             "def is_reserved_row_id(label):",
-            '    """Return whether a column label uses Open Wrangler\'s private row-identity prefix."""',
+            '    """Return whether a column label uses the private row-identity prefix."""',
             f"    prefix = {INTERNAL_ROW_ID_PREFIX.casefold()!r}",
             "    if isinstance(label, tuple):",
             "        return bool(label) and isinstance(label[0], str) and label[0].casefold().startswith(prefix)",
@@ -4232,10 +4281,7 @@ def _add_one_hot_encode_helper(script: GeneratedScript, *, use_scalar_values: bo
             ),
             "        generated = [name for _, name in outputs]",
             f"        if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in generated):",
-            (
-                "            raise ValueError(\"One-hot encoding would create Open Wrangler's "
-                'reserved private row-identity column.")'
-            ),
+            ('            raise ValueError("One-hot encoding would create the reserved private row-identity column.")'),
             (
                 "        collisions = sorted(existing.intersection(generated) | {name for name, count in "
                 "Counter(generated).items() if count > 1})"
@@ -4297,7 +4343,7 @@ def _add_multi_label_binarize_helper(script: GeneratedScript, *, use_string_valu
             "    generated = [str(col) for col in encoded.columns]",
             f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in generated):",
             (
-                "        raise ValueError(\"Multi-label binarization would create Open Wrangler's "
+                '        raise ValueError("Multi-label binarization would create the '
                 'reserved private row-identity column.")'
             ),
             (
@@ -4335,10 +4381,7 @@ def _add_pivot_longer_helper(script: GeneratedScript) -> None:
             "    if len(set(output_keys)) != len(output_keys):",
             "        raise ValueError('Pivot-longer output names must differ case-insensitively.')",
             f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in outputs):",
-            (
-                "        raise ValueError(\"Pivot longer would create Open Wrangler's "
-                'reserved private row-identity column.")'
-            ),
+            ('        raise ValueError("Pivot longer would create the reserved private row-identity column.")'),
             "    collisions = [existing[key] for key in output_keys if key in existing]",
             "    if collisions:",
             "        raise ValueError('Pivot longer would create duplicate column names: ' + ', '.join(collisions))",
@@ -4534,10 +4577,7 @@ def _add_compact_pivot_wider_helper(script: GeneratedScript) -> None:
             "        )",
             "    folded_out = [fold(name) for name in out_names]",
             f"    if any(name.casefold().startswith({prefix!r}) for name in out_names):",
-            (
-                "        raise ValueError(\"Pivot wider would create Open Wrangler's reserved private "
-                'row-identity column.")'
-            ),
+            ('        raise ValueError("Pivot wider would create the reserved private row-identity column.")'),
             "    if len(set(folded_out)) != len(folded_out) or (set(folded_out) & {fold(str(c)) for c in id_cols}):",
             "        raise ValueError('Pivot wider output names must not collide case-insensitively.')",
             "    names, values = df[names_from], df[values_from]",
