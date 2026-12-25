@@ -45,8 +45,7 @@
     justify-content: flex-start;
   }
 
-  .sessionModeHelp[open],
-  .orderingHelp[open] {
+  .sessionModeHelp[open] {
     align-items: flex-start;
     flex-basis: 100%;
     flex-direction: column;
@@ -54,8 +53,7 @@
     white-space: normal;
   }
 
-  .sessionModeHelp[open] .sessionModeHelpText,
-  .orderingHelp[open] .orderingHelpText {
+  .sessionModeHelp[open] .sessionModeHelpText {
     box-sizing: border-box;
     max-width: none;
     position: static;

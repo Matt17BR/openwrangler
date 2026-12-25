@@ -30,7 +30,6 @@ azure-pipelines-marketplace.yml
 CONTRIBUTING.md
 SECURITY.md
 SUPPORT.md
-scratch.txt
 .env
 .env.*
 eslint.config.mjs

@@ -216,23 +216,6 @@ def _top_categories(counter: Counter[str]) -> tuple[list[tuple[str, int]], int]:
     return top, other_count
 
 
-def _category_axis(
-    column_id: str,
-    column: str,
-    counter: Counter[str],
-    other_count: int,
-    missing_count: int,
-) -> dict[str, Any]:
-    top, computed_other = _top_categories(counter)
-    return {
-        "columnId": column_id,
-        "column": column,
-        "categories": [{"value": _bounded_text(value), "count": count} for value, count in top],
-        "otherCount": other_count if other_count >= 0 else computed_other,
-        "missingCount": missing_count,
-    }
-
-
 def _categorical_numeric_analysis(
     category_meta: Mapping[str, Any],
     category_values: Sequence[Any],

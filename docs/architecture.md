@@ -28,7 +28,7 @@ Detailed per-operation semantics, edge cases, and regression coverage live in th
 - Mutations publish atomically as one confirmed snapshot or restore the prior state on failure.
 - Generated protocol types and limits are produced by `npm run generate:protocol` and must stay synchronized with `protocol/openwrangler.v5.schema.json`.
 - The same schema carries the operation catalog metadata and column type rules used to generate TypeScript, Python, and R catalog files. Parameter bounds, reference fields, and operator sets come from those generated definitions rather than separate hand-maintained tables.
-- Shared expression and clause IR helpers in `src/shared/expressionIr.ts`, `python/openwrangler_runtime/expression_ir.py`, and `r/openwrangler_runtime/expression_ir.R` lower formula chains, predicates, filter models, text transforms, datetime operations, and window clauses to one canonical shape for live execution and generated code.
+- Shared expression and clause IR helpers in `python/openwrangler_runtime/expression_ir.py` and `r/openwrangler_runtime/expression_ir.R` lower formula chains, predicates, filter models, text transforms, datetime operations, and window clauses to one canonical shape for live execution and generated code.
 
 ## Schemas and bounded transport
 
