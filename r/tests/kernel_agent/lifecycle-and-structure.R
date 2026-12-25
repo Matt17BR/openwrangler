@@ -370,7 +370,7 @@ local({
     generated <- new.env(parent = baseenv())
     eval(parse(text = applied$code), envir = generated)
     assert_identical(generated$open_wrangler_result, expected, "Generated file load/cleaning differs from expected native output")
-    assert_identical(ls(generated, all.names = TRUE), "open_wrangler_result", "Generated file program leaked loader bindings")
+    assert_identical(grep("^\\.ow_", ls(generated, all.names = TRUE), value = TRUE), character(), "Generated file program leaked private bindings")
     exported <- dispatch_with(file_agent, "exportData", list(sessionId = session_id, revision = applied$revision, exportId = export_id, options = parquet_export_options))
     assert_identical(exported$kind, "dataExported", "Native file result failed to export")
     chunk <- dispatch_with(file_agent, "readDataExport", list(sessionId = session_id, revision = applied$revision, exportId = export_id, offset = 0L, limit = 65536L))

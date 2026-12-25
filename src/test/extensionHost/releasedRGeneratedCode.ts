@@ -40,36 +40,24 @@ export function assertReleasedRGeneratedSourceBoundary(
   source: ReleasedRGeneratedSource = "orders_frame"
 ): void {
   assertCodePreviewDocumentChecks(code, [
-    { stage: "released-r:source-boundary:prefix", passed: /^base::evalq\(\{/u.test(code) },
-    {
-      stage: "released-r:source-boundary:clean-data",
-      passed: code.includes("clean_data <- function(df)")
-    },
+    { stage: "released-r:source-boundary:prefix", passed: /^clean_data <- function\(df\) \{/u.test(code) },
     {
       stage:
         typeof source === "string" ? "released-r:source-boundary:caller-read" : "released-r:source-boundary:file-read",
       passed:
         typeof source === "string"
-          ? code.includes(`get(${JSON.stringify(source)}, envir = caller_env, inherits = FALSE)`)
+          ? code.includes(`open_wrangler_result <- clean_data(${source})`) ||
+            code.includes(`open_wrangler_result <- clean_data(\`${source}\`)`)
           : code.includes(`source_df <- read_delimited_source(${JSON.stringify(source.path)},`) &&
-            !code.includes("source_df <- get(")
+            code.includes("open_wrangler_result <- clean_data(source_df)")
     },
     {
-      stage: "released-r:source-boundary:caller-environment",
-      passed: code.includes("base::list(caller_env = base::environment())")
+      stage: "released-r:source-boundary:no-evalq-wrapper",
+      passed: !code.includes("base::evalq") && !code.includes("list2env") && !code.includes("bindingIsActive")
     },
-    {
-      stage: "released-r:source-boundary:publication",
-      passed: code.includes("assign(result_name, result_df, envir = caller_env, inherits = FALSE)")
-    },
-    { stage: "released-r:source-boundary:base-parent", passed: code.includes("parent = base::baseenv()") },
     {
       stage: "released-r:source-boundary:no-private-ow",
       passed: !/(?<![A-Za-z0-9_])\.ow_/u.test(code)
-    },
-    {
-      stage: "released-r:source-boundary:legacy-result-absent",
-      passed: !/open_wrangler_result <- base::evalq/u.test(code)
     },
     {
       stage: "released-r:source-boundary:dynamic-parent-absent",

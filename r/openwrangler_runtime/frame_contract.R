@@ -1834,7 +1834,15 @@ openwrangler_r_frame_contract <- local({
     standins <- library_clock_standins(owned, library)
     owned <- standins$frame
     metadata$clock <- standins$clock
-    if (base::identical(library, "data.table") && !base::inherits(owned, "data.table")) data.table::setDT(owned)
+    if (base::identical(library, "data.table") && !base::inherits(owned, "data.table")) {
+      columns <- base::lapply(base::seq_along(owned), function(i) {
+        column <- owned[[i]]
+        if (base::is.null(metadata$element_names[[i]])) column else base::unname(column)
+      })
+      base::names(columns) <- base::names(owned)
+      data.table::setDT(columns)
+      owned <- columns
+    }
     base::list(frame = owned, metadata = metadata)
   }
 

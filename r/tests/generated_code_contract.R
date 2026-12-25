@@ -95,15 +95,19 @@ assert_readable_r <- function(code, step_kinds, label, max_lines = NULL) {
   parse(text = code, keep.source = FALSE)
   assert_true(grepl("clean_data <- function\\(df\\)", code, perl = TRUE), paste(label, "missing clean_data <- function(df)"))
   assert_true(!grepl("(?<![A-Za-z0-9_])\\.ow_", code, perl = TRUE), paste(label, "leaked private .ow_ identifier"))
+  assert_true(!grepl("base::evalq", code, fixed = TRUE), paste(label, "wrapped generated R in base::evalq"))
+  assert_true(!grepl("list2env", code, fixed = TRUE), paste(label, "leaked list2env wrapper"))
+  assert_true(!grepl("bindingIsActive", code, fixed = TRUE), paste(label, "leaked bindingIsActive guard"))
+  assert_true(!grepl("Open Wrangler", code, fixed = TRUE), paste(label, "leaked Open Wrangler brand string into generated code"))
   lines <- strsplit(code, "\n", fixed = TRUE)[[1L]]
   for (kind in step_kinds) {
     title <- unname(STEP_TITLES[[kind]])
     assert_true(any(trimws(lines) == paste0("# ", title)), sprintf("%s missing catalog title comment '# %s'", label, title))
   }
   # Every nested helper inside clean_data must be preceded by a one-line # comment.
-  helper_idxs <- grep("^    [a-z][a-z0-9_]* <- function\\(", lines, perl = TRUE)
+  helper_idxs <- grep("^  [a-z][a-z0-9_]* <- function\\(", lines, perl = TRUE)
   for (hi in helper_idxs) {
-    assert_true(hi > 1L && grepl("^    # .+", lines[[hi - 1L]], perl = TRUE), sprintf("%s helper on line %d lacks one-line # comment: %s", label, hi, lines[[hi]]))
+    assert_true(hi > 1L && grepl("^  # .+", lines[[hi - 1L]], perl = TRUE), sprintf("%s helper on line %d lacks one-line # comment: %s", label, hi, lines[[hi]]))
   }
   if (!is.null(max_lines)) {
     assert_true(length(lines) <= max_lines, sprintf("%s exceeded line limit: %d > %d", label, length(lines), max_lines))
@@ -257,66 +261,66 @@ fixture_root <- "fixtures/generated-code-lookup"
 libraries <- c("base", "dplyr", "data.table", "collapse")
 
 ONE_STEP_LINE_LIMITS <- c(
-  sortRows = 164L,
-  filterRows = 150L,
-  dropMissingRows = 128L,
-  fillMissingValues = 145L,
-  dropDuplicates = 144L,
-  markDuplicates = 162L,
-  selectColumns = 128L,
-  dropColumns = 130L,
-  renameColumn = 129L,
-  cloneColumn = 145L,
-  extractStructFields = 104L,
-  explodeList = 115L,
-  castColumn = 158L,
-  formula = 199L,
-  conditionalColumn = 154L,
-  expression = 220L,
-  textLength = 142L,
-  oneHotEncode = 99L,
-  multiLabelBinarize = 93L,
-  findReplace = 145L,
-  replaceMatches = 182L,
-  stripText = 156L,
-  splitText = 161L,
-  splitTextColumns = 164L,
-  extractRegexGroup = 167L,
-  capitalizeText = 155L,
-  lowerText = 160L,
-  upperText = 160L,
-  denseRank = 167L,
-  minMaxScale = 194L,
-  roundNumber = 144L,
-  floorNumber = 144L,
-  ceilNumber = 144L,
-  formatDatetime = 154L,
-  extractDatetimePart = 228L,
-  truncateDatetime = 288L,
-  dateDiff = 200L,
-  dateAdd = 296L,
-  convertTimezone = 170L,
-  pivotLonger = 218L,
-  pivotWider = 211L,
-  lookupColumns = 188L,
-  groupBy = 128L,
-  byExample = 174L,
-  customCode = 86L,
-  sliceRows = 202L,
-  combineColumns = 192L,
-  appendFile = 272L,
-  joinTables = 420L,
-  windowFunction = 405L,
-  binColumn = 215L
+  sortRows = 108L,
+  filterRows = 94L,
+  dropMissingRows = 72L,
+  fillMissingValues = 88L,
+  dropDuplicates = 88L,
+  markDuplicates = 104L,
+  selectColumns = 72L,
+  dropColumns = 72L,
+  renameColumn = 72L,
+  cloneColumn = 88L,
+  extractStructFields = 84L,
+  explodeList = 98L,
+  castColumn = 102L,
+  formula = 112L,
+  conditionalColumn = 96L,
+  expression = 158L,
+  textLength = 86L,
+  oneHotEncode = 80L,
+  multiLabelBinarize = 74L,
+  findReplace = 88L,
+  replaceMatches = 126L,
+  stripText = 100L,
+  splitText = 104L,
+  splitTextColumns = 108L,
+  extractRegexGroup = 110L,
+  capitalizeText = 98L,
+  lowerText = 86L,
+  upperText = 86L,
+  denseRank = 110L,
+  minMaxScale = 98L,
+  roundNumber = 88L,
+  floorNumber = 88L,
+  ceilNumber = 88L,
+  formatDatetime = 98L,
+  extractDatetimePart = 172L,
+  truncateDatetime = 232L,
+  dateDiff = 140L,
+  dateAdd = 240L,
+  convertTimezone = 110L,
+  pivotLonger = 162L,
+  pivotWider = 154L,
+  lookupColumns = 136L,
+  groupBy = 86L,
+  byExample = 118L,
+  customCode = 56L,
+  sliceRows = 150L,
+  combineColumns = 140L,
+  appendFile = 254L,
+  joinTables = 402L,
+  windowFunction = 350L,
+  binColumn = 164L
 )
 
 MULTI_STEP_LINE_LIMITS <- c(
-  `tidy-customer-order` = 290L,
-  `active-region-summary` = 262L,
-  `tag-features` = 244L,
-  `reshape-prices` = 313L,
-  `chained-formula` = 270L,
-  `window-analytics` = 440L
+  `tidy-customer-order` = 208L,
+  `active-region-summary` = 186L,
+  `tag-features` = 174L,
+  `reshape-prices` = 260L,
+  `chained-formula` = 192L,
+  `window-analytics` = 388L
 )
 
 cat("=== Testing all one-step plans across 4 R libraries ===\n")

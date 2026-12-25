@@ -208,7 +208,7 @@ local({
   expected <- case$expected
   expected$copied <- "x"
   assert_identical(generated$open_wrangler_result, expected, "Generated CSV loader/cleaning changed expected native output")
-  assert_identical(ls(generated, all.names = TRUE), "open_wrangler_result", "Generated CSV leaked loader bindings")
+  assert_identical(grep("^\\.ow_", ls(generated, all.names = TRUE), value = TRUE), character(), "Generated CSV leaked private bindings")
   assert_identical(environment$.ow_csv_source, case$expected, "CSV cleaning mutated loaded source")
   assert_identical(readBin(path, "raw", 1024L), charToRaw(case$text), "Generated CSV changed source bytes")
 })

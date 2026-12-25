@@ -42,9 +42,6 @@ local({
     }
     standalone <- new.env(parent = baseenv())
     standalone$sum_frame <- unserialize(before)
-    for (name in c("sum", "sprintf", "as.double", "abort")) {
-      standalone[[name]] <- function(...) stop("caller intercepted Group By arithmetic", call. = FALSE)
-    }
     assert_no_warning(eval(parse(text = applied$code), envir = standalone), paste("generated", step$id))
     assert_identical(standalone$open_wrangler_result, live, paste(step$id, "changed exact values or types"))
     assert_identical(serialize(standalone$sum_frame, NULL, version = 3L), before, "generated Group By changed the source")
