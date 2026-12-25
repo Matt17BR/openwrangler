@@ -87,13 +87,7 @@ import {
   resolvePackagedPlatformSmokeSelector,
   runPackagedPlatformSmokePhase
 } from "./packaged-platform-smoke-selector.mjs";
-import {
-  CATEGORICAL_R_JUPYTER_SELECTOR,
-  CORE_R_JUPYTER_SELECTOR,
-  VALUE_R_JUPYTER_SELECTOR,
-  PIVOT_WIDER_R_JUPYTER_SELECTOR,
-  resolvePackagedRJourneySelection
-} from "./packaged-r-journey.mjs";
+import { resolvePackagedRJourneySelection } from "./packaged-r-journey.mjs";
 import { prepareREditorAcceptanceTooling } from "./r-editor-acceptance-tooling.mjs";
 import {
   REAL_REMOTE_JUPYTER_ENV,
@@ -221,11 +215,6 @@ try {
             );
           }
           const rJourneySelector = process.env.OPEN_WRANGLER_PACKAGED_R_JOURNEY;
-          const coreLinuxRJourney =
-            acceptanceMode === "r-jupyter" &&
-            process.platform === "linux" &&
-            requested?.includes("vscode") === true &&
-            (rJourneySelector === undefined || rJourneySelector === CORE_R_JUPYTER_SELECTOR);
           if (acceptanceMode !== "full" && acceptanceMode !== "platform-smoke" && acceptanceMode !== "r-jupyter") {
             throw new Error('OPEN_WRANGLER_PACKAGED_MODE must be "full", "platform-smoke", or "r-jupyter".');
           }
@@ -316,7 +305,7 @@ try {
               pythonJupyterProfile,
               remoteOnly: remoteRJourneyOnly,
               literateDocuments: rJupyterSelection.literateDocuments,
-              fileEngineSwitch: coreLinuxRJourney
+              fileEngineSwitch: false
             });
             writeCorrelatedProgress(orchestrationProgressPath, orchestrationRunId, "setup", "setup:preflight-python");
             testPython = resolveAndPreflightAcceptancePython({
@@ -414,13 +403,8 @@ try {
             );
             rAcceptanceEnvironment = await prepareJupyterAcceptanceREnvironment(resolve(temporaryRoot, "rv"), rscript, {
               containedBy: temporaryRoot,
-              purpose: coreLinuxRJourney
-                ? CORE_R_JUPYTER_SELECTOR
-                : rJourneySelector === "interactive-terminal" ||
-                    rJourneySelector === "literate-documents" ||
-                    rJourneySelector === CATEGORICAL_R_JUPYTER_SELECTOR ||
-                    rJourneySelector === VALUE_R_JUPYTER_SELECTOR ||
-                    rJourneySelector === PIVOT_WIDER_R_JUPYTER_SELECTOR
+              purpose:
+                rJourneySelector === "interactive-terminal" || rJourneySelector === "literate-documents"
                   ? rJourneySelector
                   : "notebook"
             });

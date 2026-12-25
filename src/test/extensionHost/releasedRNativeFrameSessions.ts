@@ -238,7 +238,7 @@ export function createReleasedRNativeFrameSessions({
       recordReleasedRNativeFrameCheckpoint(phase, coverage, expected.name, "editing-session:complete");
       let app = await releasedRSessionApp(workbench, testing, session.sessionId, `the editable ${expected.name}`);
       recordReleasedRNativeFrameCheckpoint(phase, coverage, expected.name, "editing-renderer:complete");
-      const checkRename = coverage.nativeFrameEditing === "rename-and-drop" || expected.rDataframeFlavor === "r.tibble";
+      const checkRename = expected.rDataframeFlavor === "r.tibble";
       if (checkRename) {
         recordReleasedRNativeFrameCheckpoint(phase, coverage, expected.name, "rename-preview:start");
         const previewed = await previewReleasedRRename(
@@ -273,8 +273,7 @@ export function createReleasedRNativeFrameSessions({
         );
         recordReleasedRNativeFrameCheckpoint(phase, coverage, expected.name, "rename-discard:complete");
       }
-      const checkDrop =
-        coverage.nativeFrameEditing === "rename-and-drop" || expected.rDataframeFlavor === "r.data.table";
+      const checkDrop = expected.rDataframeFlavor === "r.data.table";
       if (checkDrop) {
         app = await releasedRSessionApp(workbench, testing, session.sessionId, `the restored ${expected.name}`);
         const droppedColumn = expected.rDataframeFlavor === "r.data.table" ? "row_id" : "label";

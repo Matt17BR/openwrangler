@@ -1,15 +1,6 @@
 import type { PackagedEvidenceSceneId } from "./evidenceScenes";
 
-export const EXTENSION_HOST_TEST_SELECTORS = Object.freeze([
-  "core-operations",
-  "categorical-operations",
-  "value-operations",
-  "pivot-wider",
-  "kernel-restart",
-  "native-frames",
-  "interactive-terminal",
-  "literate-documents"
-] as const);
+export const EXTENSION_HOST_TEST_SELECTORS = Object.freeze(["interactive-terminal", "literate-documents"] as const);
 
 export type ExtensionHostTestSelector = (typeof EXTENSION_HOST_TEST_SELECTORS)[number];
 
@@ -18,15 +9,7 @@ export type ReleasedJupyterDispatchPhase =
 
 export type ReleasedJupyterRunnerKey = "released-jupyter" | "focused-r-interactive" | "focused-r-literate";
 
-export type ReleasedRCoverageProfileKey =
-  | "local-default"
-  | "remote-representative"
-  | "candidate-core"
-  | "categorical-operations"
-  | "value-operations"
-  | "pivot-wider"
-  | "kernel-restart"
-  | "native-frames";
+export type ReleasedRCoverageProfileKey = "local-default" | "remote-representative";
 
 type ReleasedJupyterPrerequisite =
   "host-python" | "released-jupyter" | "released-r" | "remote-jupyter-descriptor" | "native-r-tooling";
@@ -55,7 +38,6 @@ const ORDINARY_R_PROGRESS_SECTIONS = [
   "native-editing",
   "restart"
 ] as const;
-const FOCUSED_R_EDITING_PROGRESS_SECTIONS = ["notebook", "variable-discovery", "grid", "editing"] as const;
 
 export const RELEASED_JUPYTER_SCENARIOS: readonly ReleasedJupyterScenarioDefinition[] = [
   {
@@ -104,78 +86,6 @@ export const RELEASED_JUPYTER_SCENARIOS: readonly ReleasedJupyterScenarioDefinit
     rCoverageProfileKey: "local-default",
     declaredProgressSections: ORDINARY_R_PROGRESS_SECTIONS,
     evidenceSceneIds: ["notebook-r-operations", "notebook-r", "notebook-r-editing", "notebook-r-code-insertion"]
-  },
-  {
-    phaseId: "jupyter-r",
-    selector: "core-operations",
-    tierRiskOwner: "released-r",
-    editorEligibility: "all",
-    platformEligibility: "all",
-    prerequisites: ["host-python", "released-jupyter", "released-r"],
-    runnerKey: "released-jupyter",
-    rCoverageProfileKey: "candidate-core",
-    declaredProgressSections: FOCUSED_R_EDITING_PROGRESS_SECTIONS,
-    evidenceSceneIds: []
-  },
-  {
-    phaseId: "jupyter-r",
-    selector: "categorical-operations",
-    tierRiskOwner: "released-r",
-    editorEligibility: "all",
-    platformEligibility: "all",
-    prerequisites: ["host-python", "released-jupyter", "released-r"],
-    runnerKey: "released-jupyter",
-    rCoverageProfileKey: "categorical-operations",
-    declaredProgressSections: FOCUSED_R_EDITING_PROGRESS_SECTIONS,
-    evidenceSceneIds: []
-  },
-  {
-    phaseId: "jupyter-r",
-    selector: "value-operations",
-    tierRiskOwner: "released-r",
-    editorEligibility: "all",
-    platformEligibility: "all",
-    prerequisites: ["host-python", "released-jupyter", "released-r"],
-    runnerKey: "released-jupyter",
-    rCoverageProfileKey: "value-operations",
-    declaredProgressSections: FOCUSED_R_EDITING_PROGRESS_SECTIONS,
-    evidenceSceneIds: []
-  },
-  {
-    phaseId: "jupyter-r",
-    selector: "pivot-wider",
-    tierRiskOwner: "released-r",
-    editorEligibility: "all",
-    platformEligibility: "all",
-    prerequisites: ["host-python", "released-jupyter", "released-r"],
-    runnerKey: "released-jupyter",
-    rCoverageProfileKey: "pivot-wider",
-    declaredProgressSections: FOCUSED_R_EDITING_PROGRESS_SECTIONS,
-    evidenceSceneIds: []
-  },
-  {
-    phaseId: "jupyter-r",
-    selector: "kernel-restart",
-    tierRiskOwner: "released-r",
-    editorEligibility: "all",
-    platformEligibility: "all",
-    prerequisites: ["host-python", "released-jupyter", "released-r"],
-    runnerKey: "released-jupyter",
-    rCoverageProfileKey: "kernel-restart",
-    declaredProgressSections: ["notebook", "restart"],
-    evidenceSceneIds: []
-  },
-  {
-    phaseId: "jupyter-r",
-    selector: "native-frames",
-    tierRiskOwner: "released-r",
-    editorEligibility: "all",
-    platformEligibility: "all",
-    prerequisites: ["host-python", "released-jupyter", "released-r"],
-    runnerKey: "released-jupyter",
-    rCoverageProfileKey: "native-frames",
-    declaredProgressSections: ["notebook", "collapse-open", "native-viewing", "native-editing"],
-    evidenceSceneIds: []
   },
   {
     phaseId: "jupyter-r",

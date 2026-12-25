@@ -72,13 +72,12 @@ function notebookJourney(platform: NodeJS.Platform, phase: "jupyter-r" | "jupyte
     exerciseReleasedRDocumentJourney: vi.fn<NotebookJourneyDependencies["exerciseReleasedRDocumentJourney"]>(
       async () => {}
     ),
-    exerciseReleasedREditingCoverage: vi.fn(async () => {}),
+    disposePackagedSessionPanel: vi.fn(async () => {}),
+    exerciseReleasedRRepresentativeEditingJourney: vi.fn(async () => {}),
     exerciseReleasedREditingModeTransition: vi.fn(async () => {}),
     exerciseReleasedRGridJourney: vi.fn(async () => {}),
     exerciseReleasedRKernelLifecycle: vi.fn(async () => {}),
-    exerciseReleasedRKernelRestartExtension: vi.fn(async () => {}),
     exerciseReleasedRNativeFrameSessions: vi.fn(async () => {}),
-    exerciseReleasedRNativeFramesExtension: vi.fn(async () => {}),
     exerciseReleasedRNotebookMedia: vi.fn(async () => base),
     exerciseReleasedRVariableDiscovery: vi.fn(async () => base),
     getLastAcceptanceProgressCheckpoint: () => undefined,
@@ -169,7 +168,7 @@ function tooling(literateDocuments: boolean) {
 }
 
 describe("released native R editor tooling", () => {
-  it("opens collapse sessions in the Windows desktop default without broadening focused or remote coverage", () => {
+  it("opens collapse sessions in the Windows desktop default without broadening remote coverage", () => {
     const request = { editor: "vscode", phase: "jupyter-r", platform: "win32", selector: undefined } as const;
     expect(releasedRAcceptanceCoverageProfile(request)).toEqual({
       ...RELEASED_R_REPRESENTATIVE_COVERAGE,
@@ -181,54 +180,19 @@ describe("released native R editor tooling", () => {
     expect(releasedRAcceptanceCoverageProfile({ ...request, phase: "jupyter-r-remote" })).toEqual(
       RELEASED_R_REPRESENTATIVE_COVERAGE
     );
-    for (const selector of ["core-operations", "native-frames"] as const) {
-      expect(releasedRAcceptanceCoverageProfile({ ...request, selector }).openCollapseSessions).toBe(false);
-    }
-    expect(releasedRAcceptanceCoverageProfile({ ...request, platform: "linux" })).toEqual({
-      ...RELEASED_R_COMPREHENSIVE_COVERAGE,
-      nativeFrameEditing: "one-operation-per-flavor"
-    });
+    expect(releasedRAcceptanceCoverageProfile({ ...request, platform: "linux" })).toEqual(
+      RELEASED_R_COMPREHENSIVE_COVERAGE
+    );
     expect(releasedRAcceptanceCoverageProfile({ ...request, platform: "darwin" })).toEqual(
       RELEASED_R_PLATFORM_LIFECYCLE_COVERAGE
     );
   });
 
-  for (const platform of ["darwin", "win32"] as const) {
-    it.each(["categorical-operations", "value-operations", "pivot-wider"] as const)(
-      `keeps focused %s editing without document or file stages on ${platform}`,
-      async (selector) => {
-        const fixture = notebookJourney(platform);
-        const coverage = releasedRAcceptanceCoverageProfile({
-          editor: "vscode",
-          phase: "jupyter-r",
-          platform,
-          selector
-        });
-        await fixture.run(coverage);
-        expect(fixture.dependencies.exerciseReleasedREditingCoverage).toHaveBeenCalledExactlyOnceWith(
-          fixture.testing,
-          fixture.workbench,
-          fixture.base,
-          fixture.notebook,
-          fixture.notebook.uri.fsPath,
-          dirname(fixture.notebook.uri.fsPath),
-          "jupyter-r",
-          coverage,
-          undefined
-        );
-        fixture.assertCleanup();
-        expect(fixture.dependencies.exerciseReleasedRDocumentJourney).not.toHaveBeenCalled();
-      }
-    );
-  }
-
   it.each([
     ["darwin", "vscode", "jupyter-r", undefined, "document-and-file"],
     ["darwin", "cursor", "jupyter-r", undefined, "document"],
-    ["darwin", "vscode", "jupyter-r", "core-operations", "document"],
     ["win32", "vscode", "jupyter-r", undefined, "document-and-file"],
     ["win32", "cursor", "jupyter-r", undefined, "document-and-file"],
-    ["win32", "vscode", "jupyter-r", "core-operations", "document-and-file"],
     ["linux", "vscode", "jupyter-r", undefined, undefined],
     ["linux", "vscode", "jupyter-r-remote", undefined, undefined]
   ] as const)("retains ordinary %s %s %s %s stage %s", async (platform, editor, phase, selector, entry) => {

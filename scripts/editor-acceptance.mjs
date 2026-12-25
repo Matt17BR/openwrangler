@@ -91,20 +91,12 @@ const R_ACCEPTANCE_TIMED_CHECKPOINTS = new Set([
   "jupyter-r:file:complete",
   "jupyter-r:variable-discovery:start",
   "jupyter-r:variable-discovery:complete",
-  ...[
-    "comprehensive",
-    "platform-lifecycle",
-    "representative",
-    "categorical-operations",
-    "value-operations",
-    "pivot-wider",
-    "kernel-restart"
-  ].flatMap((profile) =>
+  ...["comprehensive", "platform-lifecycle", "representative"].flatMap((profile) =>
     ["notebook", "grid", "editing", "collapse-open", "native-viewing", "native-editing", "document", "restart"].flatMap(
       (section) => ["start", "complete"].map((boundary) => `jupyter-r:coverage:${profile}:${section}:${boundary}`)
     )
   ),
-  ...["comprehensive", "platform-lifecycle", "native-frames"].flatMap((profile) =>
+  ...["comprehensive", "platform-lifecycle"].flatMap((profile) =>
     ["collapse_frame", "collapse_tibble", "collapse_table"].flatMap((frame) =>
       ["start", "notebook-shown", "selection-submitted", "complete"].map(
         (stage) => `jupyter-r:coverage:${profile}:native-frame:${frame}:view-open:${stage}`
@@ -1986,19 +1978,13 @@ export async function runEditorAcceptancePhase(
   }
   if (
     testSelector !== undefined &&
-    testSelector !== "core-operations" &&
-    testSelector !== "categorical-operations" &&
-    testSelector !== "value-operations" &&
-    testSelector !== "pivot-wider" &&
-    testSelector !== "kernel-restart" &&
-    testSelector !== "native-frames" &&
     testSelector !== "interactive-terminal" &&
     testSelector !== "literate-documents" &&
     testSelector !== DAILY_CORE_SELECTOR &&
     testSelector !== PUBLIC_MEDIA_SELECTOR
   ) {
     throw new Error(
-      'An editor acceptance test selector must be unset, "core-operations", "categorical-operations", "value-operations", "pivot-wider", "kernel-restart", "native-frames", "interactive-terminal", "literate-documents", "daily-core", or "public-media".'
+      'An editor acceptance test selector must be unset, "interactive-terminal", "literate-documents", "daily-core", or "public-media".'
     );
   }
   if ((testSelector === DAILY_CORE_SELECTOR || testSelector === PUBLIC_MEDIA_SELECTOR) && phase !== "platform-smoke") {

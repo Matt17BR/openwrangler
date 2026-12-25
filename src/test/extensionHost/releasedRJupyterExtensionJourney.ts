@@ -72,6 +72,7 @@ interface ReleasedRJupyterExtensionJourneyDependencies {
     phase: "jupyter-r" | "jupyter-r-remote",
     coverage: ReleasedRAcceptanceCoverageProfile
   ) => Promise<void>;
+  readonly disposePackagedSessionPanel: (testing: TestApi, sessionId: string, description: string) => Promise<void>;
   readonly exerciseReleasedRDocumentJourney: (
     testing: TestApi,
     workbench: Page,
@@ -79,15 +80,13 @@ interface ReleasedRJupyterExtensionJourneyDependencies {
     entry?: "document" | "document-and-file" | "file",
     notebook?: Readonly<{ document: vscode.NotebookDocument; processId: number }>
   ) => Promise<void>;
-  readonly exerciseReleasedREditingCoverage: (
+  readonly exerciseReleasedRRepresentativeEditingJourney: (
     testing: TestApi,
     workbench: Page,
-    base: ReleasedRActiveSession,
+    sessionId: string,
     notebook: vscode.NotebookDocument,
-    notebookPath: string,
     directory: string,
     phase: "jupyter-r" | "jupyter-r-remote",
-    coverage: ReleasedRAcceptanceCoverageProfile,
     screenshotOutput?: string
   ) => Promise<void>;
   readonly exerciseReleasedREditingModeTransition: (
@@ -111,23 +110,11 @@ interface ReleasedRJupyterExtensionJourneyDependencies {
     kernelTarget: ReleasedJupyterKernelTarget,
     phase: "jupyter-r" | "jupyter-r-remote"
   ) => Promise<void>;
-  readonly exerciseReleasedRKernelRestartExtension: (
-    testing: TestApi,
-    extension: vscode.Extension<ExtensionApi>,
-    phase: "jupyter-r" | "jupyter-r-remote",
-    coverage: ReleasedRAcceptanceCoverageProfile
-  ) => Promise<void>;
   readonly exerciseReleasedRNativeFrameSessions: (
     testing: TestApi,
     workbench: Page,
     notebook: vscode.NotebookDocument,
     configuration: vscode.WorkspaceConfiguration,
-    phase: "jupyter-r" | "jupyter-r-remote",
-    coverage: ReleasedRAcceptanceCoverageProfile
-  ) => Promise<void>;
-  readonly exerciseReleasedRNativeFramesExtension: (
-    testing: TestApi,
-    extension: vscode.Extension<ExtensionApi>,
     phase: "jupyter-r" | "jupyter-r-remote",
     coverage: ReleasedRAcceptanceCoverageProfile
   ) => Promise<void>;
@@ -186,16 +173,15 @@ export function createReleasedRJupyterExtensionJourney({
   assertReleasedRSetupVersions,
   bestEffortReleasedJupyterCleanup,
   connectToEditorWorkbench,
+  disposePackagedSessionPanel,
   executeReleasedNotebookCell,
   exerciseReleasedRCollapseFrameSessions,
   exerciseReleasedRDocumentJourney,
-  exerciseReleasedREditingCoverage,
+  exerciseReleasedRRepresentativeEditingJourney,
   exerciseReleasedREditingModeTransition,
   exerciseReleasedRGridJourney,
   exerciseReleasedRKernelLifecycle,
-  exerciseReleasedRKernelRestartExtension,
   exerciseReleasedRNativeFrameSessions,
-  exerciseReleasedRNativeFramesExtension,
   exerciseReleasedRNotebookMedia,
   exerciseReleasedRVariableDiscovery,
   getLastAcceptanceProgressCheckpoint,
@@ -213,15 +199,6 @@ export function createReleasedRJupyterExtensionJourney({
     phase: "jupyter-r" | "jupyter-r-remote",
     coverage: ReleasedRAcceptanceCoverageProfile
   ): Promise<void> {
-    if (coverage.name === "kernel-restart") {
-      await exerciseReleasedRKernelRestartExtension(testing, extension, phase, coverage);
-      return;
-    }
-    if (coverage.name === "native-frames") {
-      await exerciseReleasedRNativeFramesExtension(testing, extension, phase, coverage);
-      return;
-    }
-    assert.equal(coverage.coreJourney, true, "The ordinary R notebook journey requires a core coverage profile.");
     recordReleasedRAcceptanceSection(phase, coverage, "notebook", "start");
     assert.equal(testing.diagnostics().sessionCount, 0);
     const jupyterExtension = vscode.extensions.getExtension<Jupyter>("ms-toolsai.jupyter");
@@ -238,7 +215,7 @@ export function createReleasedRJupyterExtensionJourney({
     const kernelTarget = releasedJupyterKernelTarget(phase);
     const screenshotOutput =
       phase === "jupyter-r" && platform === "linux" ? process.env.OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS : undefined;
-    writeReleasedRNotebook(notebookPath, phase, releasedJupyterKernelTarget(phase), coverage.focusedEditing);
+    writeReleasedRNotebook(notebookPath, phase, releasedJupyterKernelTarget(phase));
     const configuration = vscode.workspace.getConfiguration("openWrangler");
     const originalProvider = configuration.inspect<"ask" | "openWrangler" | "dataWrangler" | "disabled">(
       "notebookPreviewProvider"
@@ -285,7 +262,7 @@ export function createReleasedRJupyterExtensionJourney({
       }
       const setup = releasedNotebookJsonResult(setupCell, RELEASED_JUPYTER_R_SETUP_RESULT, "R setup");
       assert.deepEqual({ rows: setup.rows, columns: setup.columns }, { rows: 1_205, columns: 25 });
-      assertReleasedRSetupVersions(setup, kernelTarget, "R setup", coverage.focusedEditing === "none");
+      assertReleasedRSetupVersions(setup, kernelTarget, "R setup", true);
       if (!kernelTarget.remote) assertReleasedRPrivateLibrary(setup, "R setup");
       assert.ok(Number.isSafeInteger(Number(setup.pid)) && Number(setup.pid) > 0);
       if (kernelTarget.remote) {
@@ -310,21 +287,23 @@ export function createReleasedRJupyterExtensionJourney({
       recordReleasedRAcceptanceSection(phase, coverage, "grid", "complete");
       await assertReleasedRRuntimeBinding(notebook, true, `${phase}:source-after-filter-journey`);
       await exerciseReleasedREditingModeTransition(testing, workbench, notebook, base, phase);
-      await exerciseReleasedREditingCoverage(
+      recordReleasedRAcceptanceSection(phase, coverage, "editing", "start");
+      await exerciseReleasedRRepresentativeEditingJourney(
         testing,
         workbench,
-        base,
+        base.sessionId,
         notebook,
-        notebookPath,
         directory,
         phase,
-        coverage,
         screenshotOutput
       );
+      recordReleasedRAcceptanceSection(phase, coverage, "editing", "complete");
+      await assertReleasedRRuntimeBinding(notebook, true, `${phase}:source-after-editing-journey`);
+      await disposePackagedSessionPanel(testing, base.sessionId, "the editable orders R data.frame session");
 
       await exerciseReleasedRCollapseFrameSessions(testing, workbench, notebook, phase, coverage);
 
-      if (phase === "jupyter-r" && platform === "darwin" && coverage.focusedEditing === "none") {
+      if (phase === "jupyter-r" && platform === "darwin") {
         assert.equal(
           supportsRscriptExecution(platform),
           true,
@@ -341,7 +320,7 @@ export function createReleasedRJupyterExtensionJourney({
         recordReleasedRAcceptanceSection(phase, coverage, "document", "complete");
       }
 
-      if (phase === "jupyter-r" && platform === "win32" && coverage.focusedEditing === "none") {
+      if (phase === "jupyter-r" && platform === "win32") {
         assert.equal(
           supportsRscriptExecution(platform),
           true,
@@ -370,12 +349,10 @@ export function createReleasedRJupyterExtensionJourney({
 
       await exerciseReleasedRNativeFrameSessions(testing, workbench, notebook, configuration, phase, coverage);
 
-      if (coverage.kernelLifecycle) {
-        recordReleasedRAcceptanceSection(phase, coverage, "restart", "start");
-        await configuration.update("notebookStartMode", "editing", vscode.ConfigurationTarget.Workspace);
-        await exerciseReleasedRKernelLifecycle(testing, workbench, notebook, setup, kernelTarget, phase);
-        recordReleasedRAcceptanceSection(phase, coverage, "restart", "complete");
-      }
+      recordReleasedRAcceptanceSection(phase, coverage, "restart", "start");
+      await configuration.update("notebookStartMode", "editing", vscode.ConfigurationTarget.Workspace);
+      await exerciseReleasedRKernelLifecycle(testing, workbench, notebook, setup, kernelTarget, phase);
+      recordReleasedRAcceptanceSection(phase, coverage, "restart", "complete");
     } catch (error) {
       failureCheckpoint = failedAcceptanceProgressCheckpoint(phase, getLastAcceptanceProgressCheckpoint());
       acceptanceError = { value: error };

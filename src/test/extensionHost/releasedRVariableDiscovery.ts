@@ -94,17 +94,13 @@ export function createReleasedRVariableDiscovery({
     const variables: Array<readonly [string, string]> = [
       ["orders_frame", "data.frame"],
       ["orders_tibble", "tibble"],
-      ["orders_table", "data.table"]
+      ["orders_table", "data.table"],
+      ["collapse_frame", "data.frame"],
+      ["collapse_tibble", "tibble"],
+      ["collapse_table", "data.table"],
+      ["collapse_grouped", "data.frame"],
+      ["collapse_indexed", "data.frame"]
     ];
-    if (coverage.focusedEditing === "none") {
-      variables.push(
-        ["collapse_frame", "data.frame"],
-        ["collapse_tibble", "tibble"],
-        ["collapse_table", "data.table"],
-        ["collapse_grouped", "data.frame"],
-        ["collapse_indexed", "data.frame"]
-      );
-    }
     for (const [name, flavor] of variables) {
       const row = sources.getByRole("treeitem", { name: new RegExp(`^${name}\\b`, "u") });
       await row.waitFor({ state: "visible", timeout: 90_000 });
