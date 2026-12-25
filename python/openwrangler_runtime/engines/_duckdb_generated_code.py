@@ -41,6 +41,7 @@ from .base import (
     _open_wrangler_replace_pattern,
     bound_column_name,
     coerce_typed_view_value,
+    decode_fill_replacement,
     generated_fill_replacement_expression,
     selected_bound_columns,
     validate_view_predicate_operator,
@@ -276,13 +277,16 @@ def _compile_duckdb_step(
         ]
 
     if kind == "sliceRows":
+        mode = str(params["mode"])
+        if mode == "first":
+            return [f"df = df.limit({int(params['count'])})"]
         _add_slice_rows_helper(script)
         stratify = None
         if "stratifyColumn" in params:
             _add_sql_literal_helper(script)
             stratify = bound_column_name(params["stratifyColumn"], kind)
         return [
-            f"df = slice_rows(df, {params['mode']!r}, count={params.get('count')!r}, "
+            f"df = slice_rows(df, {mode!r}, count={params.get('count')!r}, "
             f"percentage={params.get('percentage')!r}, seed={params.get('seed')!r}, "
             f"stratify_column={stratify!r})"
         ]
@@ -1019,8 +1023,7 @@ def _compile_split_text_columns(params: Mapping[str, Any]) -> list[str]:
     output_names = list(params["newColumns"])
     if any(name.casefold().startswith(INTERNAL_ROW_ID_PREFIX.casefold()) for name in output_names):
         return [
-            "raise ValueError(\"Splitting text into columns would create Open Wrangler's "
-            'reserved private row-identity column.")'
+            'raise ValueError("Splitting text into columns would create the reserved private row-identity column.")'
         ]
     value = f"CAST({_quote_ident(column)} AS VARCHAR)"
     delimiter = _sql_literal(params["delimiter"])
@@ -1055,9 +1058,7 @@ def _compile_extract_regex_group(params: Mapping[str, Any], *, regex_extract_exp
     ):
         return ["raise ValueError('Regex extraction output name must be bounded single-line Unicode scalar text.')"]
     if output.casefold().startswith(INTERNAL_ROW_ID_PREFIX.casefold()):
-        return [
-            'raise ValueError("Regex extraction would create Open Wrangler\'s reserved private row-identity column.")'
-        ]
+        return ['raise ValueError("Regex extraction would create the reserved private row-identity column.")']
     source = f"CAST({_quote_ident(column)} AS VARCHAR)"
     oversize_agg = (
         f"coalesce(bool_or(length({source}) > {MAX_PORTABLE_REGEX_TEXT_CODE_POINTS} OR "
@@ -1696,7 +1697,7 @@ def _compile_group_by(
                         f"CAST(CASE WHEN ({total}) IS NULL THEN NULL "
                         f"WHEN ({total}) BETWEEN '-{lim}'::BIGNUM AND '{lim}'::BIGNUM "
                         f"THEN CAST(({total}) AS VARCHAR) "
-                        f"ELSE error('Open Wrangler integer result exceeds the portable 38-digit envelope.') "
+                        f"ELSE error('Integer result exceeds the portable 38-digit envelope.') "
                         f"END AS HUGEINT)"
                     )
                 else:
@@ -1850,7 +1851,7 @@ def _compile_fill_missing_one(
         ]
 
     if family == "datetime":
-        lit_sql = _sql_literal(eval(fill_value_expr, {"datetime": datetime, "date": date, "timedelta": timedelta}))
+        lit_sql = _sql_literal(decode_fill_replacement(replacement))
         return [
             f"raw_type = str(df.types[df.columns.index({column!r})])",
             f"fill_value = {fill_value_expr}",
@@ -1866,8 +1867,7 @@ def _compile_fill_missing_one(
         ]
 
     if family == "float":
-        val = eval(fill_value_expr, {"float": float, "int": int})
-        lit_sql = _sql_literal(val)
+        lit_sql = _sql_literal(decode_fill_replacement(replacement))
         missing = f"({ident} IS NULL OR system.main.isnan({ident}))"
         return [
             f"raw_type = str(df.types[df.columns.index({column!r})])",
@@ -1879,8 +1879,7 @@ def _compile_fill_missing_one(
         ]
 
     if family in {"integer", "boolean", "date"}:
-        val = eval(fill_value_expr, {"int": int, "bool": bool, "date": date})
-        lit_sql = _sql_literal(val)
+        lit_sql = _sql_literal(decode_fill_replacement(replacement))
         return [
             f"raw_type = str(df.types[df.columns.index({column!r})])",
             (
@@ -1935,7 +1934,7 @@ def _add_custom_code_capture_helpers(script: GeneratedScript) -> None:
         "visible_relation",
         [
             "def visible_relation(relation):",
-            '    """Exclude any private Open Wrangler row-identity column before running user code."""',
+            '    """Exclude any private internal row-identity column before running user code."""',
             f"    hidden = next((c for c in relation.columns if c.startswith({INTERNAL_ROW_ID_PREFIX!r})), None)",
             "    if hidden is None:",
             "        return relation",
@@ -1952,10 +1951,7 @@ def _add_custom_code_capture_helpers(script: GeneratedScript) -> None:
             "    if not names:",
             "        raise ValueError('A transformation must leave at least one visible column.')",
             f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in names):",
-            (
-                "        raise ValueError(\"Column names beginning with Open Wrangler's private row-identity prefix "
-                'are reserved.")'
-            ),
+            ('        raise ValueError("Column names beginning with the private row-identity prefix are reserved.")'),
             "    if len({name.casefold() for name in names}) != len(names):",
             "        raise ValueError('DuckDB cannot safely address columns whose names differ only by case.')",
         ],
@@ -1964,41 +1960,23 @@ def _add_custom_code_capture_helpers(script: GeneratedScript) -> None:
         "with_registered_relation",
         [
             "def with_registered_relation(conn, relation, action):",
-            '    """Temporarily register a DuckDB relation on conn, run action(alias), and unregister safely."""',
-            "    alias = 'open_wrangler_capture_' + uuid4().hex",
-            '    literal = "\'" + alias.lower() + "\'"',
-            "    view_oid = None",
-            "    def current_oid():",
-            '        """Look up the temporary view OID owned by this registration."""',
-            (
-                '        rows = conn.sql("SELECT view_oid FROM system.main.duckdb_views() '
-                "WHERE database_name='temp' AND schema_name='main' AND temporary "
-                'AND system.main.lower(view_name)=" + literal).limit(1).fetchall()'
-            ),
-            "        return rows[0] if rows else None",
-            "    def cleanup():",
-            '        """Unregister the temporary view if it still belongs to this registration."""',
-            "        if view_oid is not None and current_oid() == view_oid:",
-            "            conn.unregister(alias)",
+            '    """Temporarily register a DuckDB relation on conn, run action(alias), and unregister."""',
+            "    alias = 'ow_capture_' + uuid4().hex",
             "    try:",
-            "        try:",
-            "            conn.register(alias, relation)",
-            "        except duckdb.InvalidInputException as error:",
-            "            msg = str(error)",
-            "            if 'created by another Connection' in msg or 'another database' in msg:",
+            "        conn.register(alias, relation)",
+            "    except duckdb.InvalidInputException as error:",
+            "        msg = str(error)",
+            "        if 'created by another Connection' in msg or 'another database' in msg:",
             (
-                "                raise ValueError('The DuckDB result must use the supplied connection. Return a "
+                "            raise ValueError('The DuckDB result must use the supplied connection. Return a "
                 "relation derived from df.') from error"
             ),
-            "            raise",
-            "        view_oid = current_oid()",
-            "        result = action(alias)",
-            "    except BaseException:",
-            "        with suppress(BaseException):",
-            "            cleanup()",
             "        raise",
-            "    cleanup()",
-            "    return result",
+            "    try:",
+            "        return action(alias)",
+            "    finally:",
+            "        with suppress(BaseException):",
+            "            conn.unregister(alias)",
         ],
     )
     script.add_helper(
@@ -2092,49 +2070,12 @@ def _add_run_query_helper(script: GeneratedScript, *, has_custom_code: bool) -> 
             "    sql = ('WITH ow AS (' + frame.sql_query() + '), ' + stripped[5:]) "
             "if stripped.upper().startswith('WITH ') else ('WITH ow AS (' + frame.sql_query() + ') ' + query)"
         ),
-        "    alias = 'open_wrangler_query_' + uuid4().hex",
-        '    literal = "\'" + alias + "\'"',
-        "    metadata, view_oid = None, None",
-        "    def scalar(statement):",
-        '        """Evaluate one scalar catalog query on the frame connection."""',
-        "        rel = metadata if metadata is not None else frame",
-        "        return rel.limit(0).aggregate('system.main.count(*), (' + statement + ')').limit(1).fetchall()[0][1]",
-        "    def current_oid():",
-        '        """Look up the temporary view OID owned by this query."""',
-        (
-            '        return scalar("SELECT view_oid FROM system.main.duckdb_views() '
-            "WHERE database_name = 'temp' AND schema_name = 'main' AND temporary "
-            'AND system.main.lower(view_name) = " + literal)'
-        ),
-        "    def cleanup():",
-        '        """Drop the temporary view if it still belongs to this query."""',
-        "        if metadata is not None and view_oid is not None and current_oid() == view_oid:",
-        "            metadata.query(alias, 'DROP VIEW temp.main.\"' + alias + '\"')",
+        "    alias = 'ow_' + uuid4().hex",
         "    try:",
-        "        if scalar(",
-        '            "SELECT system.main.count(*) FROM ("',
-        '            "SELECT table_name AS name FROM system.main.duckdb_tables() UNION ALL "',
-        '            "SELECT view_name AS name FROM system.main.duckdb_views()) "',
-        '            "WHERE system.main.lower(name) = " + literal',
-        "        ):",
-        "            raise ValueError('The generated DuckDB query alias already exists.')",
-        "        metadata = frame.query(alias, 'SELECT 0 AS owner_metadata')",
-        "        view_oid = current_oid()",
-        "        try:",
-        "            result = frame.query(alias, sql)",
-        "        except BaseException:",
-        "            if view_oid is not None:",
-        "                with suppress(BaseException):",
-        "                    view_oid = current_oid()",
-        "            raise",
-        "        if view_oid is not None:",
-        "            view_oid = current_oid()",
-        "    except BaseException:",
+        "        return frame.query(alias, sql)",
+        "    finally:",
         "        with suppress(BaseException):",
-        "            cleanup()",
-        "        raise",
-        "    cleanup()",
-        "    return result",
+        "            frame.query(alias, 'DROP VIEW IF EXISTS temp.main.\"' + alias + '\"')",
     ]
     script.add_helper("run_query", prefix)
 
@@ -2396,7 +2337,7 @@ def _add_checked_integer_formula_helper(script: GeneratedScript) -> None:
             "    if operator != 'multiply':",
             "        valid = f'(actual = CAST(CAST(actual AS BIGNUM) AS DOUBLE)) AND ({valid})'",
             "    bypass = 'l IS NULL OR r IS NULL' + (f\" OR {chk_in['r']}=0\" if operator == 'modulo' else '')",
-            "    refusal = native('error', \"'Open Wrangler integer Formula result is not exact.'\")",
+            "    refusal = native('error', \"'The integer Formula result is not exact.'\")",
             "    if bignum:",
             (
                 "        ident_ok = f\"{chk_in['l']}=0 OR {chk_in['r']}=0\" if operator == 'multiply' else "
@@ -2405,7 +2346,7 @@ def _add_checked_integer_formula_helper(script: GeneratedScript) -> None:
             "        in_rng = ' AND '.join(bounded)",
             "        valid = f'CASE WHEN {in_rng} THEN ({valid}) ELSE ({ident_ok}) AND actual=0 END'",
             (
-                "        unavail = native('error', \"'Open Wrangler BIGNUM Formula exactness is unavailable outside "
+                "        unavail = native('error', \"'BIGNUM Formula exactness is unavailable outside "
                 "the signed 128-bit operand range.'\")"
             ),
             "        refusal = f'CASE WHEN {in_rng} THEN {refusal} ELSE {unavail} END'",
@@ -2519,8 +2460,8 @@ def _add_group_by_helper(script: GeneratedScript) -> None:
             "                tot = f'coalesce(sum(CAST({val} AS BIGNUM)), 0::BIGNUM)'",
             (
                 '                expr = f"CAST(CASE WHEN ({tot}) IS NULL THEN NULL WHEN ({tot}) BETWEEN '
-                "'-{lim}'::BIGNUM AND '{lim}'::BIGNUM THEN CAST(({tot}) AS VARCHAR) ELSE error('Open Wrangler "
-                "integer result exceeds the portable 38-digit envelope.') END AS HUGEINT)\""
+                "'-{lim}'::BIGNUM AND '{lim}'::BIGNUM THEN CAST(({tot}) AS VARCHAR) ELSE error('Integer "
+                "result exceeds the portable 38-digit envelope.') END AS HUGEINT)\""
             ),
             "            else:",
             "                expr = f'coalesce(sum({val}), 0)'",
@@ -3298,10 +3239,7 @@ def _add_mark_duplicates_helper(script: GeneratedScript) -> None:
             "        return '\"' + str(name).replace('\"', '\"\"') + '\"'",
             "    cols = [str(c) for c in frame.columns]",
             f"    if target.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}):",
-            (
-                "        raise ValueError(\"Mark duplicates would create Open Wrangler's reserved private "
-                'row-identity column.")'
-            ),
+            ('        raise ValueError("Mark duplicates would create the reserved private row-identity column.")'),
             "    if target.casefold() in {c.casefold() for c in cols}:",
             "        raise ValueError('Mark duplicates would create DuckDB column names that differ only by case.')",
             "    used = {c.casefold() for c in [*cols, *columns, target]}",
@@ -3353,10 +3291,7 @@ def _add_one_hot_helper(script: GeneratedScript) -> None:
             "    base = [c for c in cols if not drop_original or c not in columns]",
             "    names = [name for _, _, name in generated]",
             f"    if any(n.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for n in names):",
-            (
-                "        raise ValueError(\"One-hot encoding would create Open Wrangler's reserved private "
-                'row-identity column.")'
-            ),
+            ('        raise ValueError("One-hot encoding would create the reserved private row-identity column.")'),
             "    collisions = sorted((set(base) & set(names)) | {n for n, c in Counter(names).items() if c > 1})",
             "    if collisions:",
             (
@@ -3399,7 +3334,7 @@ def _add_multi_label_helper(script: GeneratedScript) -> None:
             "    names = [prefix + label for label in labels]",
             f"    if any(n.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for n in names):",
             (
-                "        raise ValueError(\"Multi-label binarization would create Open Wrangler's reserved private "
+                '        raise ValueError("Multi-label binarization would create the reserved private '
                 'row-identity column.")'
             ),
             "    collisions = sorted((set(base) & set(names)) | {n for n, c in Counter(names).items() if c > 1})",
@@ -3443,10 +3378,7 @@ def _add_pivot_longer_helper(script: GeneratedScript) -> None:
             "    cols = [str(c) for c in frame.columns]",
             "    outputs = [label_col, value_col]",
             f"    if any(n.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for n in outputs):",
-            (
-                "        raise ValueError(\"Pivot longer would create Open Wrangler's reserved private row-identity "
-                'column.")'
-            ),
+            ('        raise ValueError("Pivot longer would create the reserved private row-identity column.")'),
             (
                 "    if len({fold(n) for n in outputs}) != 2 or any(fold(n) in {fold(c) for c in cols} for n in "
                 "outputs) or len({n.casefold() for n in outputs}) != 2 or any(n.casefold() in {c.casefold() for c "
@@ -3517,10 +3449,7 @@ def _add_pivot_wider_helper(script: GeneratedScript) -> None:
                 "addressable.')"
             ),
             f"    if any(n.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for n in out_names):",
-            (
-                "        raise ValueError(\"Pivot wider would create Open Wrangler's reserved private row-identity "
-                'column.")'
-            ),
+            ('        raise ValueError("Pivot wider would create the reserved private row-identity column.")'),
             "    if types[names_from].upper() != 'VARCHAR' and not types[names_from].upper().startswith('ENUM('):",
             "        raise ValueError('Pivot-wider namesFrom must be a DuckDB text or enum column.')",
             "    def id_expr(name):",

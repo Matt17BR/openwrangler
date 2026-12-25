@@ -105,7 +105,7 @@ def join_columns_plan(left_names, left_types, right_names, right_types, keys, ou
     private_prefix = "__open_wrangler_internal_row_id_"
     for name in right_names:
         if str(name).casefold().startswith(private_prefix):
-            raise ValueError("Column names beginning with Open Wrangler's private row-identity prefix are reserved.")
+            raise ValueError("Column names beginning with the private row-identity prefix are reserved.")
     for names, side in ((left_names, "current data"), (right_names, "right table")):
         if len(set(names)) != len(names):
             duplicate = next(name for index, name in enumerate(names) if name in names[:index])
