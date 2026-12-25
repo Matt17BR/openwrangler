@@ -12,7 +12,7 @@ describe("DraftReviewBanner column change chips", () => {
           kind: "groupBy",
           params: {
             keys: [{ id: "c0", name: "market" }],
-            aggregations: [{ column: { id: "c1", name: "revenue" }, operation: "sum", outputColumn: "total" }]
+            aggregations: [{ column: { id: "c1", name: "revenue" }, operation: "sum", alias: "total" }]
           }
         }}
         diff={{
@@ -20,12 +20,16 @@ describe("DraftReviewBanner column change chips", () => {
           removedRows: 100,
           addedColumns: ["total"],
           removedColumns,
-          changedCells: 2
+          changedCells: 2,
+          cells: [],
+          truncated: false
         }}
         visibleRowCount={2}
+        remainingMissingCells={undefined}
         draftWarnings={[]}
         disabled={false}
-        useFloatingDock
+        projectionStatusId={undefined}
+        projectionActionTitle={undefined}
         onDiscard={vi.fn()}
         onApply={vi.fn()}
       />

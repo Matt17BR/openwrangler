@@ -886,6 +886,7 @@ export async function run(): Promise<void> {
       group: "navigation@2"
     }
   ]);
+  const activeOpenWranglerSurface = `activeWebviewPanelId == openWrangler.session || ${activeOpenWranglerEditor}`;
   assert.deepEqual(
     contributions.keybindings?.map((binding) => ({
       command: binding.command,
@@ -898,43 +899,43 @@ export async function run(): Promise<void> {
         command: "openWrangler.applyStep",
         key: "ctrl+enter",
         mac: "cmd+enter",
-        when: `${activeOpenWranglerEditor} && openWrangler.hasDraft`
+        when: `(${activeOpenWranglerSurface}) && openWrangler.hasDraft`
       },
       {
         command: "openWrangler.discardStep",
         key: "escape",
         mac: undefined,
-        when: `${activeOpenWranglerEditor} && openWrangler.hasDraft`
+        when: `(${activeOpenWranglerSurface}) && openWrangler.hasDraft`
       },
       {
         command: "openWrangler.editLatestStep",
         key: "ctrl+shift+e",
         mac: "cmd+shift+e",
-        when: `${activeOpenWranglerEditor} && openWrangler.canChangePlan`
+        when: `(${activeOpenWranglerSurface}) && openWrangler.canChangePlan`
       },
       {
         command: "openWrangler.undoStep",
         key: "ctrl+alt+z",
         mac: "cmd+alt+z",
-        when: `${activeOpenWranglerEditor} && openWrangler.canChangePlan`
+        when: `(${activeOpenWranglerSurface}) && openWrangler.canChangePlan`
       },
       {
         command: "openWrangler.goToRow",
         key: "ctrl+g",
         mac: undefined,
-        when: activeOpenWranglerEditor
+        when: activeOpenWranglerSurface
       },
       {
         command: "openWrangler.find",
         key: "ctrl+f",
         mac: "cmd+f",
-        when: `${activeOpenWranglerEditor} && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus`
+        when: `(${activeOpenWranglerSurface}) && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus`
       },
       {
         command: "openWrangler.replace",
         key: "ctrl+h",
         mac: "cmd+alt+f",
-        when: `${activeOpenWranglerEditor} && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus`
+        when: `(${activeOpenWranglerSurface}) && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus`
       }
     ]
   );
