@@ -2,7 +2,7 @@
 source("r/tests/kernel_agent_text.R", local = FALSE)
 assert_fill_helpers <- function(code, expected) {
   lines <- strsplit(code, "\n", fixed = TRUE)[[1L]]
-  declarations <- grep("^    fill_[a-z_]+ <- function", lines, value = TRUE)
+  declarations <- grep("^  fill_[a-z_]+ <- function", lines, value = TRUE)
   names <- sub(" <- function.*$", "", trimws(declarations))
   assert_identical(names, expected, "generated R Fill Missing Values included unused, missing, or repeated helpers")
 }
@@ -168,7 +168,7 @@ for (name in names(openwrangler_r_frame_contract$exact_mean_helpers)) {
   helper <- openwrangler_r_frame_contract$exact_mean_helpers[[name]]
   body_lines <- deparse(helper, width.cutoff = 500L)
   body_lines[[1L]] <- paste0(name, " <- ", body_lines[[1L]])
-  emitted <- paste(paste0("    ", body_lines), collapse = "\n")
+  emitted <- paste(paste0("  ", body_lines), collapse = "\n")
   assert_identical(grepl(emitted, mean_fill_apply$code, fixed = TRUE), TRUE, paste("Mean Fill did not emit the live", name))
 }
 assign("mean_fill_frame", source_environment$mean_fill_frame, envir = .GlobalEnv)
@@ -675,8 +675,6 @@ for (directional_type in names(directional_typed_values)) {
     assert_fill_helpers(typed_code, "fill_directional")
     typed_environment <- new.env(parent = baseenv())
     typed_environment$directional_typed_frame <- unserialize(serialize(directional_typed_before, NULL, version = 3L))
-    typed_environment$rle <- function(...) stop("directional helper used the caller's rle")
-    typed_environment$fill_directional_values <- function(...) stop("directional helper used the caller's function")
     eval(parse(text = typed_code), envir = typed_environment)
     assert_identical(
       directional_frame_bytes(typed_environment$open_wrangler_result),

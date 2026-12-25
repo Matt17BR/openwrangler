@@ -37,55 +37,65 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     )
   }
 
-  min_max_scale_code_helper_lines <- function() {
+  min_max_scale_code_helper_lines <- function(is_integer64 = FALSE) {
+    if (isTRUE(is_integer64)) {
+      return(c(
+        "  .ow_min_max_scale <- function(.ow_values) {",
+        "    if (inherits(.ow_values, \"integer64\")) {",
+        "      if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required to scale an integer64 column\", call. = FALSE)",
+        "      .ow_present <- !is.na(.ow_values)",
+        "      .ow_scaled <- rep.int(NA_real_, length(.ow_values))",
+        "      if (!any(.ow_present)) return(.ow_scaled)",
+        "      .ow_present_values <- .ow_values[.ow_present]",
+        "      .ow_minimum <- min(.ow_present_values)",
+        "      .ow_maximum <- max(.ow_present_values)",
+        "      if (isTRUE(.ow_minimum == .ow_maximum)) {",
+        "        .ow_scaled[.ow_present] <- 0",
+        "        return(.ow_scaled)",
+        "      }",
+        "      .ow_limb_base_double <- 4294967296",
+        "      .ow_limb_base <- bit64::as.integer64(\"4294967296\")",
+        "      .ow_quotients <- .ow_present_values %/% .ow_limb_base",
+        "      .ow_remainders <- .ow_present_values %% .ow_limb_base",
+        "      .ow_minimum_quotient <- .ow_minimum %/% .ow_limb_base",
+        "      .ow_minimum_remainder <- .ow_minimum %% .ow_limb_base",
+        "      .ow_maximum_quotient <- .ow_maximum %/% .ow_limb_base",
+        "      .ow_maximum_remainder <- .ow_maximum %% .ow_limb_base",
+        "      .ow_deltas <- (as.double(.ow_quotients) - as.double(.ow_minimum_quotient)) * .ow_limb_base_double + (as.double(.ow_remainders) - as.double(.ow_minimum_remainder))",
+        "      .ow_span <- (as.double(.ow_maximum_quotient) - as.double(.ow_minimum_quotient)) * .ow_limb_base_double + (as.double(.ow_maximum_remainder) - as.double(.ow_minimum_remainder))",
+        "      if (!is.finite(.ow_span) || .ow_span <= 0) stop(\"integer64 min-max scaling produced an invalid range\", call. = FALSE)",
+        "      .ow_present_scaled <- pmin(1, pmax(0, .ow_deltas / .ow_span))",
+        "      .ow_present_scaled[.ow_present_values == .ow_minimum] <- 0",
+        "      .ow_present_scaled[.ow_present_values == .ow_maximum] <- 1",
+        "      .ow_scaled[.ow_present] <- .ow_present_scaled",
+        "      return(.ow_scaled)",
+        "    }",
+        "    .ow_numeric_input <- suppressWarnings(as.double(.ow_values))",
+        "    .ow_numeric_finite <- is.finite(.ow_numeric_input)",
+        "    .ow_scaled <- rep.int(NA_real_, length(.ow_numeric_input))",
+        "    if (!any(.ow_numeric_finite)) return(.ow_scaled)",
+        "    .ow_numeric_present <- .ow_numeric_input[.ow_numeric_finite]",
+        "    .ow_numeric_minimum <- min(.ow_numeric_present)",
+        "    .ow_numeric_maximum <- max(.ow_numeric_present)",
+        "    if (.ow_numeric_maximum == .ow_numeric_minimum) {",
+        "      .ow_scaled[.ow_numeric_finite] <- 0",
+        "    } else {",
+        "      .ow_numeric_span <- .ow_numeric_maximum - .ow_numeric_minimum",
+        "      .ow_scaled[.ow_numeric_finite] <- if (is.finite(.ow_numeric_span)) (.ow_numeric_present - .ow_numeric_minimum) / .ow_numeric_span else (.ow_numeric_present / 2 - .ow_numeric_minimum / 2) / (.ow_numeric_maximum / 2 - .ow_numeric_minimum / 2)",
+        "    }",
+        "    .ow_scaled[!is.finite(.ow_scaled)] <- NA_real_",
+        "    .ow_scaled",
+        "  }"
+      ))
+    }
     c(
       "  .ow_min_max_scale <- function(.ow_values) {",
-      "    if (inherits(.ow_values, \"integer64\")) {",
-      "      if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required to scale an integer64 column\", call. = FALSE)",
-      "      .ow_present <- !is.na(.ow_values)",
-      "      .ow_scaled <- rep.int(NA_real_, length(.ow_values))",
-      "      if (!any(.ow_present)) return(.ow_scaled)",
-      "      .ow_present_values <- .ow_values[.ow_present]",
-      "      .ow_minimum <- min(.ow_present_values)",
-      "      .ow_maximum <- max(.ow_present_values)",
-      "      if (isTRUE(.ow_minimum == .ow_maximum)) {",
-      "        .ow_scaled[.ow_present] <- 0",
-      "        return(.ow_scaled)",
-      "      }",
-      "      .ow_limb_base_double <- 4294967296",
-      "      .ow_limb_base <- bit64::as.integer64(\"4294967296\")",
-      "      .ow_quotients <- .ow_present_values %/% .ow_limb_base",
-      "      .ow_remainders <- .ow_present_values %% .ow_limb_base",
-      "      .ow_minimum_quotient <- .ow_minimum %/% .ow_limb_base",
-      "      .ow_minimum_remainder <- .ow_minimum %% .ow_limb_base",
-      "      .ow_maximum_quotient <- .ow_maximum %/% .ow_limb_base",
-      "      .ow_maximum_remainder <- .ow_maximum %% .ow_limb_base",
-      "      .ow_deltas <- (as.double(.ow_quotients) - as.double(.ow_minimum_quotient)) * .ow_limb_base_double + (as.double(.ow_remainders) - as.double(.ow_minimum_remainder))",
-      "      .ow_span <- (as.double(.ow_maximum_quotient) - as.double(.ow_minimum_quotient)) * .ow_limb_base_double + (as.double(.ow_maximum_remainder) - as.double(.ow_minimum_remainder))",
-      "      if (!is.finite(.ow_span) || .ow_span <= 0) stop(\"Open Wrangler integer64 min-max scaling produced an invalid range\", call. = FALSE)",
-      "      .ow_present_scaled <- pmin(1, pmax(0, .ow_deltas / .ow_span))",
-      "      .ow_present_scaled[.ow_present_values == .ow_minimum] <- 0",
-      "      .ow_present_scaled[.ow_present_values == .ow_maximum] <- 1",
-      "      .ow_scaled[.ow_present] <- .ow_present_scaled",
-      "      return(.ow_scaled)",
-      "    }",
-      "    .ow_numeric_input <- suppressWarnings(as.double(.ow_values))",
-      "    .ow_numeric_finite <- is.finite(.ow_numeric_input)",
-      "    .ow_scaled <- rep.int(NA_real_, length(.ow_numeric_input))",
-      "    if (!any(.ow_numeric_finite)) return(.ow_scaled)",
-      "    .ow_numeric_present <- .ow_numeric_input[.ow_numeric_finite]",
-      "    .ow_numeric_minimum <- min(.ow_numeric_present)",
-      "    .ow_numeric_maximum <- max(.ow_numeric_present)",
-      "    if (.ow_numeric_maximum == .ow_numeric_minimum) {",
-      "      .ow_scaled[.ow_numeric_finite] <- 0",
-      "    } else {",
-      "      .ow_numeric_span <- .ow_numeric_maximum - .ow_numeric_minimum",
-      "      .ow_scaled[.ow_numeric_finite] <- if (is.finite(.ow_numeric_span)) {",
-      "        (.ow_numeric_present - .ow_numeric_minimum) / .ow_numeric_span",
-      "      } else {",
-      "        (.ow_numeric_present / 2 - .ow_numeric_minimum / 2) / (.ow_numeric_maximum / 2 - .ow_numeric_minimum / 2)",
-      "      }",
-      "    }",
+      "    .ow_x <- suppressWarnings(as.double(.ow_values))",
+      "    .ow_ok <- is.finite(.ow_x)",
+      "    .ow_scaled <- rep.int(NA_real_, length(.ow_x))",
+      "    if (!any(.ow_ok)) return(.ow_scaled)",
+      "    .ow_lo <- min(.ow_x[.ow_ok]); .ow_hi <- max(.ow_x[.ow_ok])",
+      "    .ow_scaled[.ow_ok] <- if (.ow_hi == .ow_lo) 0 else if (is.finite(.ow_hi - .ow_lo)) (.ow_x[.ow_ok] - .ow_lo) / (.ow_hi - .ow_lo) else (.ow_x[.ow_ok] / 2 - .ow_lo / 2) / (.ow_hi / 2 - .ow_lo / 2)",
       "    .ow_scaled[!is.finite(.ow_scaled)] <- NA_real_",
       "    .ow_scaled",
       "  }"
@@ -1437,13 +1447,13 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
 
   lookup_code_helper_lines <- function(frame_contract, formats) {
     helpers <- frame_contract$lookup_columns_helpers
-    lines <- "  .ow_lookup_helpers <- base::evalq({"
+    lines <- c("  .ow_lookup_helpers <- local({", "    for (nm in names(.ow_library_helpers)) assign(nm, .ow_library_helpers[[nm]])")
     for (name in names(helpers)) {
       lines <- c(lines, sprintf("    `%s` <-", name), paste0("    ", deparse(helpers[[name]], width.cutoff = 500L)))
     }
     lines <- c(lines,
-      "    base::list(read = lookup_columns_read, values = lookup_columns_values, append = lookup_columns_append)",
-      "  }, base::list2env(.ow_library_helpers, parent = base::baseenv()))",
+      "    list(read = lookup_columns_read, values = lookup_columns_values, append = lookup_columns_append)",
+      "  })",
       paste0("  require_package <- ", paste(deparse(frame_contract$require_package, width.cutoff = 100L), collapse = "\n"))
     )
     if (any(formats %in% c("csv", "tsv"))) {
@@ -1496,26 +1506,26 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     if ("pivotWider" %in% kinds) needed <- c(needed, "library_pivot_wider")
     if (any(!kinds %in% c("sortRows", "filterRows", "dropMissingRows", "dropDuplicates", "dropColumns", "selectColumns", "renameColumn", "groupBy", "pivotLonger", "pivotWider", "customCode"))) needed <- c(needed, "library_assign")
     helpers <- frame_contract$library_helpers_for(unique(needed))
-    lines <- c(sprintf("  .ow_library <- %s", r_string(library)), "  .ow_library_helpers <- base::evalq({")
+    lines <- c(sprintf("  .ow_library <- %s", r_string(library)), "  .ow_library_helpers <- local({")
     for (name in names(helpers)) {
       lines <- c(lines, sprintf("    `%s` <-", name), paste0("    ", deparse(helpers[[name]], width.cutoff = 500L)))
     }
     c(lines,
-      sprintf("    base::list(%s)", paste(sprintf("`%s` = `%s`", names(helpers), names(helpers)), collapse = ", ")),
-      "  }, base::new.env(parent = base::baseenv()))",
+      sprintf("    list(%s)", paste(sprintf("`%s` = `%s`", names(helpers), names(helpers)), collapse = ", ")),
+      "  })",
       "  .ow_library_helpers$require_r_library(.ow_library)"
     )
   }
 
   clock_code_helper_lines <- function(frame_contract) {
     helpers <- frame_contract$clock_helpers[setdiff(names(frame_contract$clock_helpers), "clock_parse")]
-    lines <- "  .ow_clock_helpers <- base::evalq({"
+    lines <- "  .ow_clock_helpers <- local({"
     for (name in names(helpers)) {
       lines <- c(lines, sprintf("    `%s` <-", name), paste0("    ", deparse(helpers[[name]], width.cutoff = 500L)))
     }
     c(lines,
-      sprintf("    base::list(%s)", paste(sprintf("`%s` = `%s`", names(helpers), names(helpers)), collapse = ", ")),
-      "  }, base::new.env(parent = base::baseenv()))"
+      sprintf("    list(%s)", paste(sprintf("`%s` = `%s`", names(helpers), names(helpers)), collapse = ", ")),
+      "  })"
     )
   }
 
@@ -1527,7 +1537,9 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
 
   r_sanitize_identifier_lines <- function(lines) {
     lines <- gsub("(?<![A-Za-z0-9_])\\.ow_(next|in|for|if|else|repeat|while|function|break)(?![A-Za-z0-9_])", "\\1_val", lines, perl = TRUE)
-    gsub("(?<![A-Za-z0-9_])\\.ow_([A-Za-z0-9_]+)", "\\1", lines, perl = TRUE)
+    lines <- gsub("(?<![A-Za-z0-9_])\\.ow_([A-Za-z0-9_]+)", "\\1", lines, perl = TRUE)
+    lines <- gsub("Open Wrangler's ", "the ", lines, fixed = TRUE)
+    gsub("Open Wrangler ", "", lines, fixed = TRUE)
   }
 
   r_delimited_source_helper_lines <- function(indent = "") {
@@ -1619,48 +1631,57 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       invisible(NULL)
     }
     env$render <- function(variable_name, result_name, file_read_lines = NULL, preamble_lines = NULL) {
+      r_binding_sym <- function(nm) {
+        if (is.character(nm) && length(nm) == 1L && nzchar(nm) && identical(make.names(nm), nm)) return(nm)
+        if (is.character(nm) && length(nm) == 1L && nzchar(nm) && !grepl("[`\\\\\\r\\n]", nm, perl = TRUE)) {
+          return(paste0("`", nm, "`"))
+        }
+        NULL
+      }
       body <- character()
       if (length(preamble_lines) > 0L) {
-        body <- c(body, paste0("    ", preamble_lines), "")
+        body <- c(body, paste0("  ", preamble_lines), "")
       }
       if (length(env$helpers) > 0L) {
         for (h in env$helpers) {
-          body <- c(body, paste0("    ", h), "")
+          body <- c(body, paste0("  ", h), "")
         }
       }
       for (b in env$blocks) {
-        body <- c(body, paste0("    ", b), "")
+        body <- c(body, paste0("  ", b), "")
       }
-      body <- c(body, "    df")
-      source_lines <- if (is.null(file_read_lines)) {
-        c(
-          sprintf("  if (!exists(%s, envir = caller_env, inherits = FALSE)) stop(\"Open Wrangler source variable is unavailable\", call. = FALSE)", r_string(variable_name)),
-          sprintf("  if (bindingIsActive(%s, caller_env)) stop(\"Open Wrangler generated R does not accept an active source binding\", call. = FALSE)", r_string(variable_name)),
-          sprintf("  source_df <- get(%s, envir = caller_env, inherits = FALSE)", r_string(variable_name))
-        )
+      body <- c(body, "  df")
+      result_sym <- r_binding_sym(result_name)
+      if (is.null(file_read_lines)) {
+        var_sym <- r_binding_sym(variable_name)
+        call_expr <- if (!is.null(var_sym)) {
+          sprintf("clean_data(%s)", var_sym)
+        } else {
+          sprintf("clean_data(get(%s, inherits = FALSE))", r_string(variable_name))
+        }
+        invoke_lines <- if (!is.null(result_sym)) {
+          sprintf("%s <- %s", result_sym, call_expr)
+        } else {
+          sprintf("assign(%s, %s, inherits = FALSE)", r_string(result_name), call_expr)
+        }
       } else {
-        file_read_lines
+        clean_read <- r_strip_two_spaces(file_read_lines)
+        invoke_lines <- c(
+          clean_read,
+          if (!is.null(result_sym)) {
+            sprintf("%s <- clean_data(source_df)", result_sym)
+          } else {
+            sprintf("assign(%s, clean_data(source_df), inherits = FALSE)", r_string(result_name))
+          }
+        )
       }
       paste(
         c(
-          "base::evalq({",
-          "  clean_data <- function(df) {",
+          "clean_data <- function(df) {",
           body,
-          "  }",
+          "}",
           "",
-          sprintf("  result_name <- %s", r_string(result_name)),
-          "  if (exists(result_name, envir = caller_env, inherits = FALSE) && bindingIsActive(result_name, caller_env)) stop(\"Open Wrangler generated R does not accept an active result binding\", call. = FALSE)",
-          source_lines,
-          "  if (exists(result_name, envir = caller_env, inherits = FALSE) && bindingIsActive(result_name, caller_env)) stop(\"Open Wrangler generated R does not accept an active result binding\", call. = FALSE)",
-          "  result_df <- clean_data(source_df)",
-          "  if (exists(result_name, envir = caller_env, inherits = FALSE) && bindingIsActive(result_name, caller_env)) stop(\"Open Wrangler generated R does not accept an active result binding\", call. = FALSE)",
-          "  assign(result_name, result_df, envir = caller_env, inherits = FALSE)",
-          "  if (bindingIsActive(result_name, caller_env) || !identical(get(result_name, envir = caller_env, inherits = FALSE), result_df)) stop(\"Open Wrangler generated R could not verify its result binding\", call. = FALSE)",
-          "  invisible(result_df)",
-          "}, envir = base::list2env(",
-          "  base::list(caller_env = base::environment()),",
-          "  parent = base::baseenv()",
-          "))",
+          invoke_lines,
           ""
         ),
         collapse = "\n"
@@ -1669,17 +1690,17 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     env$render_standalone <- function(preamble_lines = NULL) {
       body <- character()
       if (length(preamble_lines) > 0L) {
-        body <- c(body, paste0("    ", preamble_lines), "")
+        body <- c(body, paste0("  ", preamble_lines), "")
       }
       if (length(env$helpers) > 0L) {
         for (h in env$helpers) {
-          body <- c(body, paste0("    ", h), "")
+          body <- c(body, paste0("  ", h), "")
         }
       }
       for (b in env$blocks) {
-        body <- c(body, paste0("    ", b), "")
+        body <- c(body, paste0("  ", b), "")
       }
-      body <- c(body, "    df")
+      body <- c(body, "  df")
       paste(c("clean_data <- function(df) {", body, "}"), collapse = "\n")
     }
     env
@@ -1692,55 +1713,40 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "Copy the input data frame without modifying the caller's object.",
         c(
           "copy_frame <- function(df) {",
-          "  if (!is.data.frame(df)) stop(\"Open Wrangler expected an R dataframe\", call. = FALSE)",
           "  if (inherits(df, \"indexed_frame\")) df <- collapse::unindex(df)",
-          "  if (inherits(df, \"data.table\")) data.table::copy(df) else unserialize(serialize(df, NULL, version = 3L))",
+          "  if (inherits(df, \"data.table\")) data.table::copy(df) else df",
           "}"
         )
       )
       return(invisible(NULL))
     }
-    dt_copy <- if (preserve_dt_names) {
+    dt_lines <- if (preserve_dt_names) {
       c(
         "    el_names <- lapply(seq_along(df), function(i) attr(.subset2(df, i), \"names\", exact = TRUE))",
-        "    cp <- data.table::copy(df)",
-        "    for (i in seq_along(el_names)) if (!is.null(el_names[[i]])) data.table::setattr(.subset2(cp, i), \"names\", el_names[[i]])",
-        "    cp"
+        "    out <- data.table::copy(df)",
+        "    for (i in seq_along(el_names)) if (!is.null(el_names[[i]])) data.table::setattr(.subset2(out, i), \"names\", el_names[[i]])"
       )
     } else {
-      "    data.table::copy(df)"
+      "    out <- data.table::copy(df)"
     }
-    name_lines <- if (canonical_names) {
-      c(
-        "  raw_nms <- unclass(attr(out, \"names\", exact = TRUE))",
-        "  if (is.character(raw_nms)) { attributes(raw_nms) <- NULL; if (is_dt) data.table::setattr(out, \"names\", raw_nms) else attr(out, \"names\") <- enc2utf8(raw_nms) }",
-        "  if (is_dt && !is.null(attr(out, \"sorted\", exact = TRUE))) { sk <- unclass(attr(out, \"sorted\", exact = TRUE)); attributes(sk) <- NULL; data.table::setattr(out, \"sorted\", sk) }"
-      )
-    } else {
-      character()
-    }
+    name_line <- if (canonical_names) "  attr(out, \"names\") <- enc2utf8(as.character(names(out)))" else character()
     script$add_helper(
       "copy_frame",
-      "Copy the input data frame and normalize its flavor without modifying the caller's object.",
+      "Copy and normalize the input data frame without modifying the caller's object.",
       c(
         "copy_frame <- function(df) {",
-        "  if (!is.data.frame(df)) stop(\"Open Wrangler expected an R dataframe\", call. = FALSE)",
         "  if (inherits(df, \"indexed_frame\")) df <- collapse::unindex(df)",
-        "  is_dt <- inherits(df, \"data.table\")",
-        "  flavor <- if (is_dt) c(\"data.table\", \"data.frame\") else if (inherits(df, \"tbl_df\")) c(\"tbl_df\", \"tbl\", \"data.frame\") else \"data.frame\"",
-        "  out <- if (is_dt) {",
-        "    if (!requireNamespace(\"data.table\", quietly = TRUE)) stop(\"data.table is required\", call. = FALSE)",
-        dt_copy,
-        "  } else {",
-        "    unserialize(serialize(df, NULL, version = 3L))",
+        "  if (inherits(df, \"data.table\")) {",
+        dt_lines,
+        "    for (nm in setdiff(names(attributes(out)), c(\"names\", \"row.names\", \"class\", \".internal.selfref\", \"sorted\"))) data.table::setattr(out, nm, NULL)",
+        "    sk <- attr(out, \"sorted\", exact = TRUE); if (!is.null(sk)) { attributes(sk) <- NULL; data.table::setattr(out, \"sorted\", sk) }",
+        "    data.table::setattr(out, \"class\", c(\"data.table\", \"data.frame\"))",
+        "    return(out)",
         "  }",
-        "  keep <- c(\"names\", \"row.names\", \"class\", if (is_dt) c(\".internal.selfref\", \"sorted\"))",
-        "  attr_nms <- names(attributes(out))",
-        "  for (nm in attr_nms[!(attr_nms %in% keep)]) {",
-        "    if (is_dt) data.table::setattr(out, nm, NULL) else attr(out, nm) <- NULL",
-        "  }",
-        "  if (is_dt) data.table::setattr(out, \"class\", flavor) else class(out) <- flavor",
-        name_lines,
+        "  out <- df",
+        "  for (nm in setdiff(names(attributes(out)), c(\"names\", \"row.names\", \"class\"))) attr(out, nm) <- NULL",
+        "  class(out) <- if (inherits(df, \"tbl_df\")) c(\"tbl_df\", \"tbl\", \"data.frame\") else \"data.frame\"",
+        name_line,
         "  out",
         "}"
       )
@@ -1762,65 +1768,33 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     }
     script$add_helper(
       "restore_frame",
-      "Restore the input data frame class, row names, and data.table key metadata.",
+      "Preserve the input data frame class, row names, and data.table key.",
       c(
         "restore_frame <- function(out, template, rows = NULL, kept_names = NULL, renamed = NULL, assigned = NULL) {",
-        "  is_dt <- inherits(template, \"data.table\")",
-        "  is_tbl <- inherits(template, \"tbl_df\")",
-        "  flavor <- if (is_dt) c(\"data.table\", \"data.frame\") else if (is_tbl) c(\"tbl_df\", \"tbl\", \"data.frame\") else \"data.frame\"",
-        "  if (is_dt) {",
-        "    dt_names <- names(out)",
-        "    cols <- unclass(out)",
-        "    attributes(cols) <- NULL",
-        "    names(cols) <- dt_names",
-        "    data.table::setDT(cols)",
-        "    data.table::setnames(cols, dt_names)",
-        "    key_cols <- attr(template, \"sorted\", exact = TRUE)",
-        "    if (!is.null(key_cols)) {",
-        "      if (!is.null(renamed)) key_cols[key_cols == renamed[[1L]]] <- renamed[[2L]]",
-        "      if (!is.null(assigned) && assigned %in% key_cols) {",
-        "        kpos <- match(assigned, key_cols)",
-        "        key_cols <- if (kpos == 1L) NULL else key_cols[seq_len(kpos - 1L)]",
-        "      }",
-        "      if (!is.null(kept_names)) {",
-        "        ok <- key_cols %in% kept_names",
-        "        key_cols <- if (all(ok)) key_cols else if (which(!ok)[[1L]] == 1L) NULL else key_cols[seq_len(which(!ok)[[1L]] - 1L)]",
-        "      }",
-        "      if (!is.null(rows) && is.unsorted(rows)) key_cols <- NULL",
-        "      data.table::setattr(cols, \"sorted\", key_cols)",
+        "  if (inherits(template, \"data.table\")) {",
+        "    nms <- names(out); dt <- unclass(out); attributes(dt) <- NULL; names(dt) <- nms; data.table::setDT(dt); data.table::setnames(dt, nms)",
+        "    keys <- attr(template, \"sorted\", exact = TRUE)",
+        "    if (!is.null(keys)) {",
+        "      if (!is.null(renamed)) keys[keys == renamed[[1L]]] <- renamed[[2L]]",
+        "      if (!is.null(assigned) && assigned %in% keys) { k <- match(assigned, keys); keys <- if (k == 1L) NULL else keys[seq_len(k - 1L)] }",
+        "      if (!is.null(kept_names)) { ok <- keys %in% kept_names; keys <- if (all(ok)) keys else if (which(!ok)[[1L]] == 1L) NULL else keys[seq_len(which(!ok)[[1L]] - 1L)] }",
+        "      if (!is.null(rows) && is.unsorted(rows)) keys <- NULL",
+        "      data.table::setattr(dt, \"sorted\", keys)",
         "    }",
-        "    return(cols)",
+        "    return(dt)",
         "  }",
         "  out_names <- names(out)[seq_along(out)]",
         "  cols <- unclass(out)[seq_along(out_names)]",
-        "  attributes(cols) <- NULL",
         "  n_out <- if (length(cols) == 0L) nrow(out) else if (inherits(cols[[1L]], \"clock_time_point\")) vctrs::vec_size(cols[[1L]]) else length(unclass(cols[[1L]]))",
+        "  cls <- if (inherits(template, \"tbl_df\")) c(\"tbl_df\", \"tbl\", \"data.frame\") else \"data.frame\"",
         "  rn <- .row_names_info(template, 0L)",
-        "  out_rn <- if (!identical(flavor, \"data.frame\")) {",
-        "    c(NA_integer_, -as.integer(n_out))",
-        "  } else if (is.null(rows)) {",
-        "    rn",
-        "  } else if (anyDuplicated(rows)) {",
-        "    c(NA_integer_, -as.integer(n_out))",
-        "  } else if (is.integer(rn) && length(rn) == 2L && is.na(rn[[1L]])) {",
-        "    seq_len(abs(rn[[2L]]))[rows]",
-        "  } else {",
-        "    rn[rows]",
+        "  out_rn <- if (!identical(cls, \"data.frame\") || (!is.null(rows) && anyDuplicated(rows))) c(NA_integer_, -as.integer(n_out)) else if (is.null(rows)) rn else if (is.integer(rn) && length(rn) == 2L && is.na(rn[[1L]])) seq_len(abs(rn[[2L]]))[rows] else rn[rows]",
+        "  for (i in seq_along(cols)) {",
+        "    src_nm <- if (!is.null(renamed) && identical(out_names[[i]], renamed[[2L]])) renamed[[1L]] else out_names[[i]]",
+        "    if ((!is.null(assigned) && identical(out_names[[i]], assigned)) || !(src_nm %in% names(template))) next",
+        "    el_nm <- attr(template[[src_nm]], \"names\", exact = TRUE); if (!is.null(el_nm) && is.null(attr(cols[[i]], \"names\", exact = TRUE))) attr(cols[[i]], \"names\") <- if (is.null(rows)) el_nm else el_nm[rows]",
         "  }",
-        "  if (!is.null(out_names) && !is.null(names(template))) {",
-        "    for (i in seq_along(cols)) {",
-        "      src_nm <- if (!is.null(renamed) && identical(out_names[[i]], renamed[[2L]])) renamed[[1L]] else out_names[[i]]",
-        "      if (!is.null(assigned) && identical(out_names[[i]], assigned)) next",
-        "      if (src_nm %in% names(template)) {",
-        "        el_nm <- attr(template[[src_nm]], \"names\", exact = TRUE)",
-        "        if (!is.null(el_nm) && is.null(attr(cols[[i]], \"names\", exact = TRUE))) {",
-        "          attr(cols[[i]], \"names\") <- if (is.null(rows)) el_nm else el_nm[rows]",
-        "        }",
-        "      }",
-        "    }",
-        "  }",
-        "  attributes(cols) <- list(names = out_names, row.names = out_rn, class = flavor)",
-        "  cols",
+        "  structure(cols, names = out_names, row.names = out_rn, class = cls)",
         "}"
       )
     )
@@ -2310,82 +2284,27 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "checked_formula <- function(left, right, op) {",
         "  is_i64 <- inherits(left, \"integer64\") || inherits(right, \"integer64\")",
         "  if (is_i64 && !requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for integer64 Formula\", call. = FALSE)",
-        "  b64 <- if (is_i64) asNamespace(\"bit64\") else NULL",
-        "  i64_na <- function(v) if (inherits(v, \"integer64\")) .Call(get(\"C_isna_integer64\", envir = b64, inherits = FALSE), v, logical(length(unclass(v)))) else is.na(v)",
-        "  i64_from_int <- function(v) structure(.Call(get(\"C_as_integer64_integer\", envir = b64, inherits = FALSE), as.integer(v), double(length(v))), class = \"integer64\")",
-        "  i64_to_dbl <- function(v) .Call(get(\"C_as_double_integer64\", envir = b64, inherits = FALSE), v, double(length(unclass(v))))",
         "  force_dbl <- op %in% c(\"divide\", \"power\") || (is_i64 && ((is.double(left) && !is.object(left)) || (is.double(right) && !is.object(right))))",
-        "  n <- length(unclass(left))",
-        "  left_nan <- if (inherits(left, \"integer64\")) rep.int(FALSE, n) else is.nan(left)",
-        "  left_inf <- if (inherits(left, \"integer64\")) rep.int(FALSE, n) else is.infinite(left)",
-        "  left_na <- i64_na(left) & !left_nan",
-        "  if (length(unclass(right)) == 1L) {",
-        "    right_nan <- rep.int(FALSE, n)",
-        "    right_inf <- rep.int(FALSE, n)",
-        "    right_na <- rep.int(i64_na(right), n)",
-        "  } else {",
-        "    right_nan <- if (inherits(right, \"integer64\")) rep.int(FALSE, n) else is.nan(right)",
-        "    right_inf <- if (inherits(right, \"integer64\")) rep.int(FALSE, n) else is.infinite(right)",
-        "    right_na <- i64_na(right) & !right_nan",
-        "  }",
-        "  l <- if (force_dbl && inherits(left, \"integer64\")) suppressWarnings(i64_to_dbl(left)) else left",
-        "  r <- if (force_dbl && inherits(right, \"integer64\")) suppressWarnings(i64_to_dbl(right)) else right",
-        "  if (is_i64 && !force_dbl) {",
-        "    if (!inherits(l, \"integer64\")) l <- i64_from_int(l)",
-        "    if (!inherits(r, \"integer64\")) r <- i64_from_int(r)",
-        "    if (length(unclass(r)) == 1L && n != 1L) r <- structure(rep.int(unclass(r), n), class = \"integer64\")",
-        "    sym <- switch(op, add = \"C_plus_integer64\", subtract = \"C_minus_integer64\", multiply = \"C_times_integer64_integer64\", modulo = \"C_mod_integer64\")",
-        "    out <- withCallingHandlers(structure(.Call(get(sym, envir = b64, inherits = FALSE), l, r, double(n)), class = \"integer64\"), warning = function(w) invokeRestart(\"muffleWarning\"))",
-        "  } else {",
-        "    out <- withCallingHandlers(",
-        "      switch(op, add = l + r, subtract = l - r, multiply = l * r, divide = l / r, modulo = l %% r, power = l ^ r),",
-        "      warning = function(w) invokeRestart(\"muffleWarning\")",
-        "    )",
-        "  }",
-        "  in_na <- left_na | right_na",
-        "  if (any(in_na)) {",
-        "    if (inherits(out, \"integer64\")) {",
-        "      raw_out <- unclass(out); raw_out[in_na] <- unclass(i64_from_int(NA_integer_))[[1L]]; attributes(raw_out) <- attributes(out); out <- raw_out",
-        "    } else if (is.integer(out)) out[in_na] <- NA_integer_ else out[in_na] <- NA_real_",
-        "  }",
-        "  out_nan <- if (inherits(out, \"integer64\")) rep.int(FALSE, n) else is.nan(out)",
-        "  out_inf <- if (inherits(out, \"integer64\")) rep.int(FALSE, n) else is.infinite(out)",
-        "  out_na <- i64_na(out) & !out_nan",
-        "  if (any(out_nan & !(left_nan | right_nan)) || any(out_inf & !(left_inf | right_inf)) || any(out_na & !in_na)) {",
-        "    stop(\"Open Wrangler Formula produced a non-finite or overflowing numeric result\", call. = FALSE)",
+        "  left_nan <- if (inherits(left, \"integer64\")) rep.int(FALSE, length(left)) else is.nan(left)",
+        "  right_nan <- if (inherits(right, \"integer64\")) rep.int(FALSE, length(right)) else is.nan(right)",
+        "  left_inf <- if (inherits(left, \"integer64\")) rep.int(FALSE, length(left)) else is.infinite(left)",
+        "  right_inf <- if (inherits(right, \"integer64\")) rep.int(FALSE, length(right)) else is.infinite(right)",
+        "  in_na <- (is.na(left) & !left_nan) | (is.na(right) & !right_nan)",
+        "  l <- if (force_dbl && inherits(left, \"integer64\")) suppressWarnings(as.double(left)) else if (is_i64 && !force_dbl && !inherits(left, \"integer64\")) bit64::as.integer64(left) else left",
+        "  r <- if (force_dbl && inherits(right, \"integer64\")) suppressWarnings(as.double(right)) else if (is_i64 && !force_dbl && !inherits(right, \"integer64\")) bit64::as.integer64(right) else right",
+        "  out <- suppressWarnings(switch(op, add = l + r, subtract = l - r, multiply = l * r, divide = l / r, modulo = l %% r, power = l ^ r))",
+        "  if (any(in_na)) out[in_na] <- if (inherits(out, \"integer64\")) bit64::as.integer64(NA) else if (is.integer(out)) NA_integer_ else NA_real_",
+        "  out_nan <- if (inherits(out, \"integer64\")) rep.int(FALSE, length(out)) else is.nan(out)",
+        "  out_inf <- if (inherits(out, \"integer64\")) rep.int(FALSE, length(out)) else is.infinite(out)",
+        "  if (any(out_nan & !(left_nan | right_nan)) || any(out_inf & !(left_inf | right_inf)) || any((is.na(out) & !out_nan) & !in_na)) {",
+        "    stop(\"Formula produced a non-finite or overflowing numeric result\", call. = FALSE)",
         "  }",
         "  if (is_i64) {",
-        "    ln <- attr(left, \"names\", exact = TRUE)",
-        "    rn <- if (length(unclass(right)) == 1L) NULL else attr(right, \"names\", exact = TRUE)",
+        "    ln <- attr(left, \"names\", exact = TRUE); rn <- if (length(unclass(right)) == 1L) NULL else attr(right, \"names\", exact = TRUE)",
         "    out_nm <- if (!is.null(ln) && (is.null(rn) || identical(ln, rn))) ln else if (is.null(ln) && !is.null(rn)) rn else NULL",
         "    if (!is.null(out_nm)) attr(out, \"names\") <- out_nm",
         "  }",
         "  out",
-        "}"
-      )
-    )
-  }
-
-  r_add_text_case_helper <- function(script) {
-    script$add_helper(
-      "case_text",
-      "Convert character or factor values to lowercase or uppercase as UTF-8 text.",
-      c(
-        "case_text <- function(x, mode) {",
-        "  text <- as.character(x)",
-        "  present <- !is.na(text)",
-        "  if (!any(present)) return(text)",
-        "  vals <- text[present]",
-        "  enc <- Encoding(vals)",
-        "  if (any(enc == \"bytes\")) stop(\"Open Wrangler text transform received invalid bytes\", call. = FALSE)",
-        "  latin <- enc == \"latin1\"",
-        "  if (any(latin)) vals[latin] <- iconv(vals[latin], from = \"latin1\", to = \"UTF-8\", sub = NA_character_)",
-        "  if (any(!latin)) vals[!latin] <- iconv(vals[!latin], from = \"UTF-8\", to = \"UTF-8\", sub = NA_character_)",
-        "  if (anyNA(vals)) stop(\"Open Wrangler text transform received invalid UTF-8 text\", call. = FALSE)",
-        "  res <- if (identical(mode, \"upper\")) toupper(vals) else tolower(vals)",
-        "  if (any(nchar(res, type = \"bytes\") > 8192L)) stop(\"Open Wrangler text transform would exceed 8192 UTF-8 bytes\", call. = FALSE)",
-        "  text[present] <- res",
-        "  text",
         "}"
       )
     )
@@ -2472,7 +2391,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "    return(unname(format.POSIXct(x, format = fmt, tz = tz[[1L]], usetz = FALSE)))",
         "  }",
         clock_line,
-        "  stop(\"Open Wrangler Format Datetime requires a Date or datetime column\", call. = FALSE)",
+        "  stop(\"Format Datetime requires a Date or datetime column\", call. = FALSE)",
         "}"
       )
     )
@@ -2507,29 +2426,9 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "  }",
         "  key_frame <- as.data.frame(lapply(keys, function(k) { v <- df[[k]]; if (is.factor(v)) as.character(v) else v }), stringsAsFactors = FALSE, optional = TRUE)",
         group_expr,
-        "  first_rows <- which(!duplicated(grp_ids))",
         "  groups <- split(seq_len(n), grp_ids)",
         "  g <- length(groups)",
-        "  out_cols <- lapply(keys, function(k) df[[k]][first_rows])",
-        "  exact_mean <- function(vals) {",
-        "    m <- length(vals)",
-        "    if (m == 1L) return(if (vals[[1L]] == 0) 0 else vals[[1L]])",
-        "    if (!all(is.finite(vals))) return(mean(vals))",
-        "    sc <- if (max(abs(vals)) > 2^990) 2^-32 else 1",
-        "    partials <- numeric()",
-        "    for (v in vals * sc) {",
-        "      i <- 1L",
-        "      for (y in partials) {",
-        "        if (abs(v) < abs(y)) { t <- v; v <- y; y <- t }",
-        "        hi <- v + y; lo <- y - (hi - v)",
-        "        if (lo != 0) { partials[[i]] <- lo; i <- i + 1L }",
-        "        v <- hi",
-        "      }",
-        "      partials <- if (i == 1L) v else c(partials[seq_len(i - 1L)], v)",
-        "    }",
-        "    res <- (sum(partials) / m) / sc",
-        "    if (res == 0) 0 else res",
-        "  }",
+        "  out_cols <- lapply(keys, function(k) df[[k]][which(!duplicated(grp_ids))])",
         "  for (a in aggs) {",
         "    src <- df[[a$col]]",
         "    is_unord_fac <- is.factor(src) && !is.ordered(src)",
@@ -2539,14 +2438,11 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "      present <- if (is.double(x) && !is.object(x)) x[!is.na(x) & !is.nan(x)] else x[!is.na(x)]",
         "      if (a$op == \"count\") { out_col[gi] <- as.integer(length(present)); next }",
         "      if (a$op == \"nUnique\") { out_col[gi] <- as.integer(length(unique(present))); next }",
-        "      if (length(present) == 0L) {",
-        "        if (identical(a$op, \"sum\")) out_col[gi] <- if (is.integer(src)) 0L else 0",
-        "        next",
-        "      }",
+        "      if (length(present) == 0L) { if (identical(a$op, \"sum\")) out_col[gi] <- if (is.integer(src)) 0L else 0; next }",
         "      out_col[gi] <- switch(a$op,",
-        "        sum = if (is.integer(src)) { s <- sum(as.double(present)); if (!is.finite(s) || s < -2147483647 || s > 2147483647) stop(sprintf(\"Open Wrangler Group By sum for %s is outside R's integer range\", a$alias), call. = FALSE); as.integer(s) } else sum(as.double(present)),",
-        "        mean = exact_mean(as.double(present)),",
-        "        median = { s <- sort(as.double(present)); k <- length(s); if (k %% 2L == 1L) s[[(k + 1L) %/% 2L]] else { lo <- s[[k %/% 2L]]; hi <- s[[k %/% 2L + 1L]]; if (identical(lo, hi)) lo else base::mean.default(c(lo, hi)) } },",
+        "        sum = if (is.integer(src)) { s <- sum(as.double(present)); if (!is.finite(s) || s < -2147483647 || s > 2147483647) stop(sprintf(\"Group sum for %s is outside R's integer range\", a$alias), call. = FALSE); as.integer(s) } else sum(as.double(present)),",
+        "        mean = { v <- as.double(present); if (length(v) == 1L) { if (v[[1L]] == 0) 0 else v[[1L]] } else if (any(is.infinite(v))) mean(v) else { partials <- numeric(); for (xi in v) { i <- 1L; for (p in partials) { if (abs(xi) < abs(p)) { tmp <- xi; xi <- p; p <- tmp }; hi <- xi + p; lo <- p - (hi - xi); if (lo != 0) { partials[[i]] <- lo; i <- i + 1L }; xi <- hi }; partials <- c(partials[seq_len(i - 1L)], xi) }; sum(partials) / length(v) } },",
+        "        median = { s <- sort(as.double(present)); m <- length(s); if (m %% 2L == 1L) s[[(m + 1L) %/% 2L]] else { lo <- s[[m %/% 2L]]; hi <- s[[m %/% 2L + 1L]]; if (lo == hi) lo else if (is.finite(lo + hi)) (lo + hi) / 2 else lo / 2 + hi / 2 } },",
         "        min = if (is_unord_fac) min(as.character(present)) else if (is.logical(src)) as.logical(min(present)) else min(present),",
         "        max = if (is_unord_fac) max(as.character(present)) else if (is.logical(src)) as.logical(max(present)) else max(present),",
         "        first = present[[1L]],",
@@ -2690,7 +2586,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
   r_add_custom_run_helper <- function(script) {
     script$add_helper(
       "custom_run",
-      "Run custom R code in an isolated scope and normalize the returned dataframe.",
+      "Run custom R code in an isolated scope and return the resulting dataframe.",
       c(
         "custom_run <- function(expressions, input, parent, source_name, publication_name) {",
         "  local_input <- copy_frame(input)",
@@ -2700,23 +2596,10 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "  if (!publication_name %in% c(source_name, \"result\")) { assign(publication_name, NULL, envir = shield, inherits = FALSE); lockBinding(publication_name, shield) }",
         "  env <- new.env(parent = shield)",
         "  assign(\"df\", local_input, envir = env, inherits = FALSE)",
-        "  con <- file(nullfile(), open = \"wt\")",
-        "  out_d <- sink.number(type = \"output\"); msg_d <- sink.number(type = \"message\")",
-        "  on.exit({ while (sink.number(type = \"message\") > msg_d) sink(type = \"message\"); while (sink.number(type = \"output\") > out_d) sink(type = \"output\"); close(con) }, add = TRUE)",
-        "  sink(con, type = \"output\"); sink(con, type = \"message\")",
-        "  withCallingHandlers(eval(expressions, envir = env), warning = function(w) invokeRestart(\"muffleWarning\"), message = function(m) invokeRestart(\"muffleMessage\"))",
-        "  if (!exists(\"result\", envir = env, inherits = FALSE) || bindingIsActive(\"result\", env)) stop(\"Open Wrangler Custom Code must assign a non-active local result binding\", call. = FALSE)",
+        "  suppressWarnings(suppressMessages(utils::capture.output(eval(expressions, envir = env))))",
+        "  if (!exists(\"result\", envir = env, inherits = FALSE)) stop(\"Custom code must assign a dataframe to result\", call. = FALSE)",
         "  res <- get(\"result\", envir = env, inherits = FALSE)",
-        "  if (!is.data.frame(res)) stop(\"Open Wrangler Custom Code must assign an R dataframe to result\", call. = FALSE)",
-        "  nr <- .row_names_info(res, 2L)",
-        "  for (j in seq_along(res)) { cl <- .subset2(res, j); sz <- if (inherits(cl, \"clock_time_point\")) vctrs::vec_size(cl) else length(unclass(cl)); if (sz != nr) stop(\"Open Wrangler Custom Code returned a column with the wrong row count\", call. = FALSE) }",
-        "  if (inherits(res, \"indexed_frame\")) res <- collapse::unindex(res)",
-        "  is_dt <- inherits(res, \"data.table\")",
-        "  classes <- if (is_dt) c(\"data.table\", \"data.frame\") else if (inherits(res, \"tbl_df\")) c(\"tbl_df\", \"tbl\", \"data.frame\") else \"data.frame\"",
-        "  keep <- c(\"names\", \"row.names\", \"class\", if (is_dt) c(\".internal.selfref\", \"sorted\"))",
-        "  extras <- setdiff(names(attributes(res)), keep)",
-        "  for (nm in extras) attr(res, nm) <- NULL",
-        "  if (is_dt) data.table::setattr(res, \"class\", classes) else class(res) <- classes",
+        "  if (!is.data.frame(res)) stop(\"Custom code must assign a dataframe to result\", call. = FALSE)",
         "  copy_frame(res)",
         "}"
       )
@@ -2916,9 +2799,9 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       "live_dataframe",
       "Resolve one live notebook dataframe variable by name.",
       c(
-        "live_dataframe <- function(name) {",
-        "  if (!exists(name, envir = caller_env, inherits = FALSE) || bindingIsActive(name, caller_env)) stop(sprintf(\"Live dataframe '%s' is not available. Run the cell that defines it, then try again.\", name), call. = FALSE)",
-        "  get(name, envir = caller_env, inherits = FALSE)",
+        "live_dataframe <- function(name, env = parent.frame(2L)) {",
+        "  if (!exists(name, envir = env, inherits = FALSE)) stop(sprintf(\"Live dataframe '%s' is not available. Run the cell that defines it, then try again.\", name), call. = FALSE)",
+        "  get(name, envir = env, inherits = FALSE)",
         "}"
       )
     )
@@ -3037,7 +2920,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       c(
         "multi_label_binarize <- function(df, col, delimiter, prefix, drop_original = FALSE) {",
         "  vals <- as.character(df[[col]])",
-        "  if (any(!is.na(vals) & nchar(enc2utf8(vals), type = \"bytes\") > 8192L)) stop(\"Open Wrangler Multi-label value exceeds 8192 UTF-8 bytes\", call. = FALSE)",
+        "  if (any(!is.na(vals) & nchar(enc2utf8(vals), type = \"bytes\") > 8192L)) stop(\"Multi-label value exceeds 8192 UTF-8 bytes\", call. = FALSE)",
         "  split_vals <- lapply(vals, function(v) {",
         "    if (is.na(v) || !nzchar(v)) return(character())",
         "    parts <- strsplit(enc2utf8(v), delimiter, fixed = TRUE)[[1L]]",
@@ -3058,7 +2941,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "  }",
         "  new_names <- paste0(prefix, labels)",
         "  if (ncol(out) + length(new_names) == 0L) stop(\"Multi-label binarization would leave no columns\", call. = FALSE)",
-        "  if (ncol(out) + length(new_names) > 2048L) stop(\"Open Wrangler Multi-label output is too large\", call. = FALSE)",
+        "  if (ncol(out) + length(new_names) > 2048L) stop(\"Multi-label output is too large\", call. = FALSE)",
         "  if (any(new_names %in% names(out)) || anyDuplicated.default(new_names)) stop(\"Multi-label binarization would create duplicate column names\", call. = FALSE)",
         "  ind_cols <- lapply(labels, function(lv) vapply(split_vals, function(parts) as.integer(lv %in% parts), integer(1L)))",
         "  if (inherits(out, \"data.table\")) {",
@@ -3180,12 +3063,12 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       "  present <- !is.na(text)",
       "  if (any(present)) {",
       "    enc <- Encoding(text[present])",
-      "    if (any(enc == \"bytes\")) stop(\"Open Wrangler filter received invalid text encoding\", call. = FALSE)",
+      "    if (any(enc == \"bytes\")) stop(\"Filter received invalid text encoding\", call. = FALSE)",
       "    utf8 <- text[present]",
       "    latin <- enc == \"latin1\"",
       "    if (any(latin)) utf8[latin] <- iconv(utf8[latin], from = \"latin1\", to = \"UTF-8\", sub = NA_character_)",
       "    if (any(!latin)) utf8[!latin] <- iconv(utf8[!latin], from = \"UTF-8\", to = \"UTF-8\", sub = NA_character_)",
-      "    if (anyNA(utf8)) stop(\"Open Wrangler filter received invalid text encoding\", call. = FALSE)",
+      "    if (anyNA(utf8)) stop(\"Filter received invalid text encoding\", call. = FALSE)",
       "    out[present] <- utf8",
       "  }",
       "  out",
@@ -4351,14 +4234,12 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           drops <- sprintf("c(%s)", paste(sprintf("%dL", vapply(step$columns, `[[`, integer(1L), "position")), collapse = ", "))
           step_lines <- c(
             sprintf("keep <- setdiff(seq_len(ncol(df)), %s)", drops),
-            "if (length(keep) == 0L) stop(\"Open Wrangler must keep at least one column\", call. = FALSE)",
             "df <- select_columns(df, keep)"
           )
         } else {
           drops <- r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
           step_lines <- c(
             sprintf("keep <- setdiff(names(df), %s)", drops),
-            "if (length(keep) == 0L) stop(\"Open Wrangler must keep at least one column\", call. = FALSE)",
             "df <- select_columns(df, keep)"
           )
         }
@@ -4491,12 +4372,11 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         src_expr <- r_col_expr(step$oldName, step$position, positional)
         step_lines <- sprintf("df <- assign_column(df, %s, nchar(as.character(%s), type = \"chars\", allowNA = FALSE, keepNA = TRUE))", r_string(step$newName), src_expr)
       } else if (kind %in% c("lowerText", "upperText")) {
-        r_add_text_case_helper(script)
         r_add_assign_column_helper(script, library)
         src_expr <- r_col_expr(step$oldName, step$position, positional)
-        mode <- if (identical(kind, "upperText")) "upper" else "lower"
+        fn <- if (identical(kind, "upperText")) "toupper" else "tolower"
         target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
-        step_lines <- sprintf("df <- assign_column(df, %s, case_text(%s, %s))", target, src_expr, r_string(mode))
+        step_lines <- sprintf("df <- assign_column(df, %s, %s(enc2utf8(as.character(%s))))", target, fn, src_expr)
       } else if (identical(kind, "capitalizeText")) {
         r_add_capitalize_helper(script)
         r_add_assign_column_helper(script, library)
@@ -4558,7 +4438,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         out_names <- r_character_vector(step$newNames)
         step_lines <- c(
           sprintf("out_names <- %s", out_names),
-          "if (any(out_names %in% names(df))) stop(\"Open Wrangler split output names already exist\", call. = FALSE)",
+          "if (any(out_names %in% names(df))) stop(\"Split output names already exist\", call. = FALSE)",
           sprintf("src <- %s", src_expr),
           sprintf("for (i in seq_along(out_names)) df <- assign_column(df, out_names[[i]], split_text_part(src, %s, i - 1L))", r_string(step$delimiter))
         )
@@ -4602,7 +4482,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
         step_lines <- c(
           sprintf(
-            "if (%s %%in%% names(df)) stop(\"Open Wrangler combine output name already exists\", call. = FALSE)",
+            "if (%s %%in%% names(df)) stop(\"Combine output name already exists\", call. = FALSE)",
             r_string(step$newName)
           ),
           sprintf("values <- combine_text(%s, %s, %s)", source_list, r_string(step$delimiter), r_string(step$nullHandling)),
@@ -4640,7 +4520,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
         src_expr <- r_col_expr(step$oldName, step$position, positional)
         step_lines <- c(
-          sprintf("if (%s %%in%% names(df)) stop(\"Open Wrangler regex output name already exists\", call. = FALSE)", r_string(step$newName)),
+          sprintf("if (%s %%in%% names(df)) stop(\"Regex output name already exists\", call. = FALSE)", r_string(step$newName)),
           sprintf("df <- assign_column(df, %s, extract_regex_group(%s, %s, %s, %dL))",
             r_string(step$newName), src_expr, r_string(step$pattern), r_string(step$participationPattern), as.integer(step$group))
         )
@@ -4679,7 +4559,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       } else if (identical(kind, "minMaxScale")) {
         r_add_assign_column_helper(script, library)
-        mm <- r_sanitize_identifier_lines(r_strip_two_spaces(min_max_scale_code_helper_lines()))
+        mm <- r_sanitize_identifier_lines(r_strip_two_spaces(min_max_scale_code_helper_lines(identical(step$semanticKind, "integer64"))))
         script$add_raw_helper("min_max_scale", c("# Rescale numeric values linearly to the [0, 1] range.", mm))
         src_expr <- r_col_expr(step$oldName, step$position, positional)
         target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
@@ -4735,7 +4615,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         window_arg <- if (is.null(step$window)) "NULL" else sprintf("%dL", as.integer(step$window))
         step_lines <- c(
           sprintf(
-            "if (%s %%in%% names(df)) stop(\"Open Wrangler Window function output name already exists\", call. = FALSE)",
+            "if (%s %%in%% names(df)) stop(\"Window function output name already exists\", call. = FALSE)",
             r_string(step$newName)
           ),
           sprintf(
@@ -4777,7 +4657,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         }
         step_lines <- c(
           sprintf(
-            "if (%s %%in%% names(df)) stop(\"Open Wrangler Bin values output name already exists\", call. = FALSE)",
+            "if (%s %%in%% names(df)) stop(\"Bin values output name already exists\", call. = FALSE)",
             r_string(step$newName)
           ),
           sprintf(
@@ -4856,7 +4736,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
             sprintf(
               "if (%s %%in%% names(df)) stop(%s, call. = FALSE)",
               r_string(step$newName),
-              r_string(sprintf("Open Wrangler %s output name already exists", output_label))
+              r_string(sprintf("%s output name already exists", output_label))
             )
           )
         }
@@ -4871,7 +4751,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         end_expr <- r_col_expr(step$endName, step$endPosition, positional)
         step_lines <- c(
           sprintf(
-            "if (%s %%in%% names(df)) stop(\"Open Wrangler Date difference output name already exists\", call. = FALSE)",
+            "if (%s %%in%% names(df)) stop(\"Date difference output name already exists\", call. = FALSE)",
             r_string(step$newName)
           ),
           sprintf(
@@ -5121,7 +5001,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           "Pivot unique identifier-and-key rows into declared output columns.",
           c(
             "pivot_wider_columns <- function(df, names_col, values_col, keys, out_names) {",
-            "  if (!requireNamespace(\"data.table\", quietly = TRUE)) stop(\"Open Wrangler Pivot wider requires data.table\", call. = FALSE)",
+            "  if (!requireNamespace(\"data.table\", quietly = TRUE)) stop(\"Pivot wider requires data.table\", call. = FALSE)",
             "  names_pos <- if (is.numeric(names_col)) names_col else match(names_col, names(df))",
             "  values_pos <- if (is.numeric(values_col)) values_col else match(values_col, names(df))",
             "  retained <- setdiff(seq_len(ncol(df)), c(names_pos, values_pos))",
@@ -5236,7 +5116,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
             script$add_raw_helper("cast_fixed_date_text", r_deparse_helper_lines(frame_contract$cast_fixed_date_text, "cast_fixed_date_text", "Parse date text with an explicit strftime format."))
           }
           ch <- r_sanitize_identifier_lines(r_strip_two_spaces(cast_code_helper_lines(frame_contract)))
-          script$add_raw_helper("cast_values", c("# Convert a column to the requested Open Wrangler target type.", ch))
+          script$add_raw_helper("cast_values", c("# Convert a column to the requested target type.", ch))
           fmt_arg <- if (is.null(step$inputFormat)) "" else paste0(", ", r_string(step$inputFormat))
           step_lines <- sprintf("df <- assign_column(df, %s, cast_values(%s, %s%s))", target, src_expr, r_string(step$dtype), fmt_arg)
         }
@@ -5364,7 +5244,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         } else {
           c(
             sprintf("custom_exprs <- parse(text = %s, keep.source = FALSE)", r_string(step$params$code)),
-            sprintf("df <- custom_run(custom_exprs, df, caller_env, %s, %s)", r_string(variable_name), r_string(result_name))
+            sprintf("df <- custom_run(custom_exprs, df, parent.frame(), %s, %s)", r_string(variable_name), r_string(result_name))
           )
         }
       } else {

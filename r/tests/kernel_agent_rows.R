@@ -715,9 +715,9 @@ row_active_apply <- dispatch(
   "applyDraft",
   list(sessionId = row_active_view_session_id, revision = 1L, page = row_active_page)
 )
-row_active_code_offset <- regexpr("    # Filter rows", row_active_apply$code, fixed = TRUE)[[1L]]
+row_active_code_offset <- regexpr("  # Filter rows", row_active_apply$code, fixed = TRUE)[[1L]]
 row_active_operation_code <- substring(row_active_apply$code, row_active_code_offset)
-row_active_code_end <- regexpr("\n    df\n  }", row_active_operation_code, fixed = TRUE)[[1L]]
+row_active_code_end <- regexpr("\n  df\n}", row_active_operation_code, fixed = TRUE)[[1L]]
 if (row_active_code_end > 0L) {
   row_active_operation_code <- substring(row_active_operation_code, 1L, row_active_code_end - 1L)
 }
@@ -870,9 +870,9 @@ row_tibble_result <- assert_native_row_sort_isolated(
   row_tibble_before,
   "score"
 )
-row_tibble_code_offset <- regexpr("    # Sort rows", row_tibble_result$applied$code, fixed = TRUE)[[1L]]
+row_tibble_code_offset <- regexpr("  # Sort rows", row_tibble_result$applied$code, fixed = TRUE)[[1L]]
 row_tibble_operation_code <- substring(row_tibble_result$applied$code, row_tibble_code_offset)
-row_tibble_code_end <- regexpr("\n    df\n  }", row_tibble_operation_code, fixed = TRUE)[[1L]]
+row_tibble_code_end <- regexpr("\n  df\n}", row_tibble_operation_code, fixed = TRUE)[[1L]]
 if (row_tibble_code_end > 0L) {
   row_tibble_operation_code <- substring(row_tibble_operation_code, 1L, row_tibble_code_end - 1L)
 }

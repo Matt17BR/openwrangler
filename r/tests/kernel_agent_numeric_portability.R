@@ -92,7 +92,7 @@ local({
     applied <- dispatch_with(agent, "applyDraft", list(
       sessionId = session, revision = preview$revision, page = page_window()))
     assert_identical(applied$page, preview$page, "portable interpolation changed on Apply")
-    declarations <- grep("^    fill_[a-z_]+ <- function",
+    declarations <- grep("^  fill_[a-z_]+ <- function",
       strsplit(applied$code, "\n", fixed = TRUE)[[1L]], value = TRUE)
     assert_identical(sub(" <- function.*$", "", trimws(declarations)),
       c("fill_subnormal_units", "fill_linear"), "repeated interpolation duplicated or omitted helpers")
@@ -280,7 +280,7 @@ local({
       assert_identical(applied$page, preview$page, "exact Mean Fill changed on Apply")
       lines <- strsplit(applied$code, "\n", fixed = TRUE)[[1L]]
       for (name in names(openwrangler_r_frame_contract$exact_mean_helpers)) {
-        assert_identical(sum(startsWith(lines, paste0("    ", name, " <- function"))), 1L, paste("repeated Fill duplicated", name))
+        assert_identical(sum(startsWith(lines, paste0("  ", name, " <- function"))), 1L, paste("repeated Fill duplicated", name))
       }
       copied <- new.env(parent = baseenv())
       copied$exact_fill <- unserialize(before)

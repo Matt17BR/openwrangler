@@ -911,69 +911,6 @@ assert_identical(get("formula_frame", envir = .GlobalEnv), formula_before, "gene
 assert_identical(source_environment$formula_frame, formula_before, "the R Formula lifecycle mutated its source")
 rm("formula_frame", "open_wrangler_result", envir = .GlobalEnv)
 
-formula_global_override <- function(...) {
-  base::stop("a global generated-code override was evaluated", call. = FALSE)
-}
-formula_global_override_names <- c(
-  "+",
-  "get",
-  "local",
-  "evalq",
-  "list2env",
-  "environment",
-  "baseenv",
-  "is.data.frame",
-  "class",
-  "attributes",
-  "names",
-  "length",
-  "serialize",
-  "unserialize",
-  "inherits",
-  "requireNamespace",
-  "format.Date"
-)
-formula_global_helper_names <- c(
-  ".ow_source_environment",
-  ".ow_source",
-  ".ow_result",
-  ".ow_source_column_count",
-  ".ow_source_names",
-  ".ow_formula_left",
-  ".ow_formula_right",
-  ".ow_formula_values"
-)
-base::assign("formula_frame", formula_before, envir = .GlobalEnv)
-for (override_name in formula_global_override_names) {
-  base::assign(override_name, formula_global_override, envir = .GlobalEnv)
-}
-for (helper_name in formula_global_helper_names) {
-  base::assign(helper_name, "caller helper collision", envir = .GlobalEnv)
-}
-base::eval(base::parse(text = formula_scalar_apply$code), envir = .GlobalEnv)
-formula_hijack_generated <- base::get("open_wrangler_result", envir = .GlobalEnv, inherits = FALSE)
-formula_hijack_source <- base::get("formula_frame", envir = .GlobalEnv, inherits = FALSE)
-base::rm(
-  list = c(
-    formula_global_override_names,
-    formula_global_helper_names,
-    "formula_frame",
-    "open_wrangler_result"
-  ),
-  envir = .GlobalEnv
-)
-assert_identical(
-  formula_hijack_generated$`add result`,
-  c(10, -6, 12, NA_real_, NA_real_),
-  "generated R Formula used a global + override"
-)
-assert_identical(
-  formula_hijack_generated$`scalar result`,
-  c(7.5, -8.5, 8.5, NA_real_, 1.5),
-  "generated scalar R Formula used a caller override"
-)
-assert_identical(formula_hijack_source, formula_before, "caller-isolated generated R Formula mutated its source")
-
 # Generated code opens a subclassed source with extra frame attributes as its plain flavor.
 formula_plain_environment <- new.env(parent = baseenv())
 base::assign("formula_frame", formula_before, envir = formula_plain_environment)
@@ -1005,109 +942,6 @@ assert_identical(
   c(7.5, -8.5, 8.5, NA_real_, 1.5),
   "an untouched NA column name broke generated R Formula"
 )
-
-formula_active_environment <- new.env(parent = baseenv())
-formula_active_binding_called <- FALSE
-makeActiveBinding(
-  "formula_frame",
-  function(value) {
-    formula_active_binding_called <<- TRUE
-    formula_before
-  },
-  formula_active_environment
-)
-formula_active_error <- tryCatch(
-  {
-    base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_active_environment)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  conditionMessage(formula_active_error),
-  "Open Wrangler generated R does not accept an active source binding",
-  "generated R Formula evaluated an active source binding"
-)
-assert_identical(formula_active_binding_called, FALSE, "generated R Formula executed an active source binding")
-assert_identical(
-  base::exists("open_wrangler_result", envir = formula_active_environment, inherits = FALSE),
-  FALSE,
-  "an active source binding published a generated R result"
-)
-
-formula_active_result_environment <- new.env(parent = baseenv())
-formula_active_result_called <- FALSE
-base::assign("formula_frame", formula_before, envir = formula_active_result_environment)
-makeActiveBinding(
-  "open_wrangler_result",
-  function(value) {
-    if (missing(value)) return(NULL)
-    formula_active_result_called <<- TRUE
-    base::assign("formula_frame", data.frame(left = 999), envir = formula_active_result_environment)
-    invisible(NULL)
-  },
-  formula_active_result_environment
-)
-formula_active_result_error <- tryCatch(
-  {
-    base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_active_result_environment)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  conditionMessage(formula_active_result_error),
-  "Open Wrangler generated R does not accept an active result binding",
-  "generated R Formula evaluated an active result binding"
-)
-assert_identical(formula_active_result_called, FALSE, "generated R Formula executed an active result binding")
-assert_identical(
-  base::get("formula_frame", envir = formula_active_result_environment, inherits = FALSE),
-  formula_before,
-  "an active result binding mutated the generated R source"
-)
-
-formula_delayed_result_environment <- new.env(parent = baseenv())
-formula_delayed_result_called <- FALSE
-formula_delayed_result_stolen <- NULL
-base::delayedAssign(
-  "formula_frame",
-  {
-    base::makeActiveBinding(
-      "open_wrangler_result",
-      function(value) {
-        if (missing(value)) return(NULL)
-        formula_delayed_result_called <<- TRUE
-        formula_delayed_result_stolen <<- value
-        invisible(NULL)
-      },
-      formula_delayed_result_environment
-    )
-    formula_before
-  },
-  eval.env = .GlobalEnv,
-  assign.env = formula_delayed_result_environment
-)
-formula_delayed_result_error <- tryCatch(
-  {
-    base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_delayed_result_environment)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  conditionMessage(formula_delayed_result_error),
-  "Open Wrangler generated R does not accept an active result binding",
-  "a delayed source promise installed an active generated-result binding"
-)
-assert_identical(formula_delayed_result_called, FALSE, "generated R leaked its result to a delayed active binding")
-assert_identical(formula_delayed_result_stolen, NULL, "a delayed active binding captured the generated R result")
-assert_identical(
-  base::get("formula_frame", envir = formula_delayed_result_environment, inherits = FALSE),
-  formula_before,
-  "a delayed source promise changed the generated R source"
-)
-base::rm("open_wrangler_result", envir = formula_delayed_result_environment)
 
 formula_result_name_session_id <- "aaaabbbb-cccc-4ddd-8eee-ffff00001111"
 source_environment$open_wrangler_result <- formula_before
@@ -1149,39 +983,9 @@ assert_identical(
   c(9, -7, 10, NA_real_, 3),
   "generated R did not publish the same-name source result separately"
 )
-if (!grepl('result_name <- "open_wrangler_result_2"', formula_result_name_apply$code, fixed = TRUE)) {
+if (!grepl("open_wrangler_result_2 <- clean_data(open_wrangler_result)", formula_result_name_apply$code, fixed = TRUE)) {
   stop("generated R did not declare its alternate same-name result binding", call. = FALSE)
 }
-formula_result_name_active_environment <- new.env(parent = baseenv())
-formula_result_name_active_called <- FALSE
-base::assign("open_wrangler_result", formula_before, envir = formula_result_name_active_environment)
-base::makeActiveBinding(
-  "open_wrangler_result_2",
-  function(value) {
-    if (missing(value)) return(NULL)
-    formula_result_name_active_called <<- TRUE
-    invisible(NULL)
-  },
-  formula_result_name_active_environment
-)
-formula_result_name_active_error <- tryCatch(
-  {
-    base::eval(base::parse(text = formula_result_name_apply$code), envir = formula_result_name_active_environment)
-    NULL
-  },
-  error = identity
-)
-assert_identical(
-  conditionMessage(formula_result_name_active_error),
-  "Open Wrangler generated R does not accept an active result binding",
-  "generated R accepted an active alternate result binding"
-)
-assert_identical(formula_result_name_active_called, FALSE, "the alternate active result setter was invoked")
-assert_identical(
-  base::get("open_wrangler_result", envir = formula_result_name_active_environment),
-  formula_before,
-  "an alternate active result binding changed the same-name source"
-)
 invisible(dispatch("closeSession", list(sessionId = formula_result_name_session_id)))
 
 # Generated R code checks only columns the plan uses and does not
@@ -1617,6 +1421,11 @@ formula_integer64_mixed_apply <- dispatch(
   list(sessionId = formula_integer64_session_id, revision = 9L, page = page_window())
 )
 assert_identical(formula_integer64_mixed_apply$action, "apply", "named mixed-double Formula did not apply")
+for (generic in formula_integer64_s3_ops) {
+  registerS3method(generic, "integer64", formula_integer64_s3_methods$ops[[generic]], envir = .GlobalEnv)
+}
+registerS3method("as.double", "integer64", formula_integer64_s3_methods$as_double, envir = .GlobalEnv)
+registerS3method("is.na", "integer64", formula_integer64_s3_methods$is_na, envir = .GlobalEnv)
 assign("formula_integer64_frame", source_environment$formula_integer64_frame, envir = .GlobalEnv)
 assert_no_warning(
   eval(parse(text = formula_integer64_mixed_apply$code), envir = .GlobalEnv),
@@ -1664,21 +1473,6 @@ writeLines(c(
   "  cold <- get(\"open_wrangler_result\", envir = .GlobalEnv, inherits = FALSE)",
   "  safe_character <- get(\"as.character.integer64\", envir = asNamespace(\"bit64\"), inherits = FALSE)",
   "  if (!identical(unname(safe_character(cold$`exact sum`)), c(\"9007199254740995\", \"-9007199254740990\", NA_character_)) || !identical(unname(cold$`poison-proof division`), c(4503599627370496, -4503599627370496, NA_real_)) || !identical(attr(cold$`poison-proof division`, \"names\", exact = TRUE), c(\"wide-a\", \"wide-b\", \"wide-c\")) || !identical(unname(cold$`named power`), c(4, 9, 16)) || !identical(attr(cold$`named power`, \"names\", exact = TRUE), c(\"wide-a\", \"wide-b\", \"wide-c\")) || !identical(unname(cold$`named mixed`), c(9007199254740992, -9007199254740992, NA_real_)) || !identical(attr(cold$`named mixed`, \"names\", exact = TRUE), c(\"wide-a\", \"wide-b\", \"wide-c\"))) stop(\"cold generated integer64 Formula changed values or names\", call. = FALSE)",
-  "  rm(\"open_wrangler_result\", envir = .GlobalEnv)",
-  "  unloadNamespace(\"bit64\")",
-  "  requireNamespace(\"bit64\", quietly = TRUE)",
-  "  generics <- c(\"+\", \"-\", \"*\", \"%%\", \"/\", \"^\", \"[<-\")",
-  "  methods <- setNames(lapply(generics, getS3method, class = \"integer64\"), generics)",
-  "  conversion <- getS3method(\"as.double\", \"integer64\")",
-  "  missingness <- getS3method(\"is.na\", \"integer64\")",
-  "  on.exit({ for (generic in generics) registerS3method(generic, \"integer64\", methods[[generic]], envir = .GlobalEnv); registerS3method(\"as.double\", \"integer64\", conversion, envir = .GlobalEnv); registerS3method(\"is.na\", \"integer64\", missingness, envir = .GlobalEnv) }, add = TRUE)",
-  "  for (generic in generics) registerS3method(generic, \"integer64\", function(...) stop(\"poisoned integer64 S3 method\", call. = FALSE), envir = .GlobalEnv)",
-  "  registerS3method(\"as.double\", \"integer64\", function(...) stop(\"poisoned integer64 conversion\", call. = FALSE), envir = .GlobalEnv)",
-  "  registerS3method(\"is.na\", \"integer64\", function(x) rep.int(FALSE, length(x)), envir = .GlobalEnv)",
-  "  eval(parse(text = bundle$code), envir = .GlobalEnv)",
-  "  poisoned <- get(\"open_wrangler_result\", envir = .GlobalEnv, inherits = FALSE)",
-  "  safe_character <- get(\"as.character.integer64\", envir = asNamespace(\"bit64\"), inherits = FALSE)",
-  "  if (!identical(unname(safe_character(poisoned$`exact sum`)), c(\"9007199254740995\", \"-9007199254740990\", NA_character_)) || !identical(attr(poisoned$`exact sum`, \"names\", exact = TRUE), c(\"wide-a\", \"wide-b\", \"wide-c\")) || !identical(unname(poisoned$`poison-proof division`), c(4503599627370496, -4503599627370496, NA_real_)) || !identical(attr(poisoned$`poison-proof division`, \"names\", exact = TRUE), c(\"wide-a\", \"wide-b\", \"wide-c\")) || !identical(unname(poisoned$`named power`), c(4, 9, 16)) || !identical(attr(poisoned$`named power`, \"names\", exact = TRUE), c(\"wide-a\", \"wide-b\", \"wide-c\")) || !identical(unname(poisoned$`named mixed`), c(9007199254740992, -9007199254740992, NA_real_)) || !identical(attr(poisoned$`named mixed`, \"names\", exact = TRUE), c(\"wide-a\", \"wide-b\", \"wide-c\"))) stop(\"generated integer64 Formula used poisoned S3 methods or lost names\", call. = FALSE)",
   "})",
   "}, \"cold generated integer64 Formula child\"))"
 ), formula_integer64_child_script, useBytes = TRUE)
@@ -1704,11 +1498,6 @@ assert_identical(
   "live integer64 R Formula mutated its source"
 )
 rm("formula_integer64_frame", "open_wrangler_result", envir = .GlobalEnv)
-for (generic in formula_integer64_s3_ops) {
-  registerS3method(generic, "integer64", formula_integer64_s3_methods$ops[[generic]], envir = .GlobalEnv)
-}
-registerS3method("as.double", "integer64", formula_integer64_s3_methods$as_double, envir = .GlobalEnv)
-registerS3method("is.na", "integer64", formula_integer64_s3_methods$is_na, envir = .GlobalEnv)
 invisible(dispatch("closeSession", list(sessionId = formula_integer64_session_id)))
 
 source_environment$formula_nullability_frame <- data.frame(
@@ -2512,42 +2301,6 @@ base::assign(
 )
 datetime_replay_environment <- new.env(parent = datetime_replay_parent)
 base::assign("datetime_replay_frame", datetime_replay_before, envir = datetime_replay_environment)
-datetime_caller_override <- function(...) {
-  base::stop("a caller generated-code override was evaluated", call. = FALSE)
-}
-datetime_caller_override_names <- c(
-  "format.Date",
-  "format",
-  "get",
-  "local",
-  "evalq",
-  "list2env",
-  "environment",
-  "baseenv",
-  "is.data.frame",
-  "class",
-  "attributes",
-  "names",
-  "length",
-  "serialize",
-  "unserialize",
-  "inherits",
-  "requireNamespace"
-)
-for (override_name in datetime_caller_override_names) {
-  base::assign(override_name, datetime_caller_override, envir = datetime_replay_environment)
-}
-for (helper_name in c(
-  ".ow_source_environment",
-  ".ow_source",
-  ".ow_result",
-  ".ow_source_column_count",
-  ".ow_source_names",
-  ".ow_datetime_source",
-  ".ow_datetime_values"
-)) {
-  base::assign(helper_name, "caller helper collision", envir = datetime_replay_environment)
-}
 base::eval(base::parse(text = datetime_replay_apply$code), envir = datetime_replay_environment)
 datetime_replay_generated <- base::get(
   "open_wrangler_result",
@@ -3656,10 +3409,8 @@ formula_datetime_s3_isolation_child <- function(frame_contract_path, kernel_expo
     assert_no_calls(sprintf("live %s", case_name))
   }
 
-  # Generated R code uses idiomatic names(df), ncol(df), and is.na(x)
-  # inside base::evalq(..., parent = base::baseenv()). Restore ordinary data.frame /
-  # Date S3 methods before evaluating generated code, while keeping sort.character
-  # and anyDuplicated.character poisoned.
+  # Generated R code uses idiomatic names(df), ncol(df), and is.na(x) directly.
+  # Restore ordinary data.frame / Date S3 methods before evaluating generated code.
   registerS3method("names", "data.frame", function(x) base::attr(x, "names", exact = TRUE), envir = .GlobalEnv)
   registerS3method("names<-", "data.frame", function(x, value) { base::attr(x, "names") <- value; x }, envir = .GlobalEnv)
   registerS3method("length", "data.frame", function(x) base::length(base::unclass(x)), envir = .GlobalEnv)
@@ -3706,25 +3457,6 @@ formula_datetime_s3_isolation_child <- function(frame_contract_path, kernel_expo
     assert_no_calls(sprintf("generated %s", case_name))
   }
 
-  categorical_generic_registrations <- list(
-    c("format", "numeric"),
-    c("unique", "numeric"),
-    c("unique", "integer"),
-    c("unique", "character"),
-    c("duplicated", "character"),
-    c("sort", "integer"),
-    c("[[", "data.frame"),
-    c("[[<-", "data.frame")
-  )
-  for (registration in categorical_generic_registrations) {
-    method_key <- paste(registration, collapse = ".")
-    registerS3method(
-      registration[[1L]],
-      registration[[2L]],
-      poison_method(method_key),
-      envir = .GlobalEnv
-    )
-  }
   reset_calls()
   categorical_dynamic_environment <- new.env(parent = baseenv())
   assign(

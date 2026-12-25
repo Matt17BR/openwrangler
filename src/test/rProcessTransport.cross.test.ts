@@ -1981,17 +1981,14 @@ not_a_frame <- matrix(1:4, nrow = 2L)
         opened.page.schema
       );
       expect(preview.page.page.rows.map((row) => row.values[1]?.raw)).toEqual(["alpha", "beta", "gamma"]);
-      // Generated code captures only the exact caller environment needed to
-      // read the source, then runs its readable clean_data() function below
-      // baseenv so caller operators and helper bindings cannot intercept it.
-      expect(preview.code).toMatch(/^base::evalq\(\{/u);
-      expect(preview.code).toContain("clean_data <- function(df)");
-      expect(preview.code).toContain('get("plain_frame", envir = caller_env, inherits = FALSE)');
-      expect(preview.code).toContain("base::list(caller_env = base::environment())");
-      expect(preview.code).toContain("assign(result_name, result_df, envir = caller_env, inherits = FALSE)");
-      expect(preview.code).toContain("parent = base::baseenv()");
+      // Generated R emits a readable top-level clean_data() function and call
+      // without base::evalq/list2env/bindingIsActive wrapper boilerplate.
+      expect(preview.code).toMatch(/^clean_data <- function\(df\) \{/u);
+      expect(preview.code).toContain("open_wrangler_result <- clean_data(plain_frame)");
+      expect(preview.code).not.toContain("base::evalq");
+      expect(preview.code).not.toContain("list2env");
+      expect(preview.code).not.toContain("bindingIsActive");
       expect(preview.code).not.toMatch(/(?<![A-Za-z0-9_])\.ow_/u);
-      expect(preview.code).not.toContain("open_wrangler_result <- base::evalq");
       expect(preview.code).not.toContain("parent.env(environment())");
       const applied = await transport.applyDraft(sessionId, 1, pageWindow());
       expect(applied).toMatchObject({ action: "apply", revision: 2 });

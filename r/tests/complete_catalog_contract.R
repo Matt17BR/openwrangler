@@ -2621,23 +2621,6 @@ for (zero_index in seq_along(zero_cases)) {
   assert_identical(dispatch("closeSession", list(sessionId = zero_session))$kind, "closed", paste(case$label, "did not close"))
 }
 
-# A compact zero count does not excuse nonempty column storage, at either
-# generated boundary. The same program is valid above for an empty table.
-for (invalid_source in c(FALSE, TRUE)) {
-  malformed_environment <- new.env(parent = baseenv())
-  malformed_environment$complete_zero <- data.table::data.table(text = c("a", "b"), value = 1:2)
-  if (invalid_source) data.table::setattr(malformed_environment$complete_zero, "row.names", c(NA_integer_, 0L))
-  malformed_before <- serialize(malformed_environment$complete_zero, NULL, version = 3L)
-  malformed_error <- tryCatch({
-    eval(parse(text = zero_apply$code, keep.source = FALSE), envir = malformed_environment)
-    NULL
-  }, error = identity)
-  expected_message <- "Open Wrangler Custom Code returned a column with the wrong row count"
-  assert_true(inherits(malformed_error, "error"), "generated code accepted a false compact zero count")
-  assert_identical(conditionMessage(malformed_error), expected_message, "generated code rejected a false zero count at the wrong boundary")
-  assert_identical(exists("open_wrangler_result", envir = malformed_environment, inherits = FALSE), FALSE, "invalid row counts published a generated result")
-  assert_identical(serialize(malformed_environment$complete_zero, NULL, version = 3L), malformed_before, "invalid row counts changed the source")
-}
 remove("complete_zero", envir = source_environment)
 
 # A 1,025-row direct by-example program crosses the production 1,024-row
