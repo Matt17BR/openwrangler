@@ -543,6 +543,28 @@ dd {
   fill: var(--vscode-charts-blue, #3794ff);
 }
 
+.pairHeatmapCaption {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  justify-content: space-between;
+}
+
+.pairHeatmapLegend {
+  align-items: center;
+  display: inline-flex;
+  gap: 3px;
+}
+
+.pairHeatmapSwatch {
+  background: var(--vscode-charts-blue, #3794ff);
+  border-radius: 1px;
+  display: inline-block;
+  height: 9px;
+  width: 9px;
+}
+
 .pairChartAxis {
   stroke: var(--vscode-panel-border);
   stroke-width: 1;

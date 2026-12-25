@@ -221,8 +221,18 @@ function NumericNumericChart({ analysis }: { analysis: Extract<ColumnPairAnalysi
             {formatAxisNumber(analysis.y.max)}
           </text>
         </svg>
-        <figcaption>
-          {analysis.gridBins} x {analysis.gridBins} binned scatter. Darker cells hold more pairs.
+        <figcaption className="pairHeatmapCaption">
+          <span>
+            {analysis.gridBins} x {analysis.gridBins} binned scatter. Higher-intensity cells hold more pairs.
+          </span>
+          <span className="pairHeatmapLegend" aria-hidden="true">
+            <span>Low</span>
+            <span className="pairHeatmapSwatch" style={{ opacity: 0.25 }} />
+            <span className="pairHeatmapSwatch" style={{ opacity: 0.5 }} />
+            <span className="pairHeatmapSwatch" style={{ opacity: 0.75 }} />
+            <span className="pairHeatmapSwatch" style={{ opacity: 1 }} />
+            <span>High</span>
+          </span>
         </figcaption>
       </figure>
     </section>

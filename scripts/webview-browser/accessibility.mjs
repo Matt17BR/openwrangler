@@ -89,7 +89,7 @@ export async function runAccessibilityScenarios({ browser, baseUrl }) {
     await page.keyboard.press("Enter");
     const extractDialog = page.getByRole("dialog", { name: "Add cleaning step" });
     await extractDialog.waitFor();
-    assert.equal(await extractDialog.getByRole("heading", { name: "Extract Struct Fields" }).isVisible(), true);
+    assert.equal(await extractDialog.getByRole("heading", { name: "Extract struct fields" }).isVisible(), true);
     await extractDialog.getByRole("button", { name: "Close operation picker" }).click();
     await extractDialog.waitFor({ state: "detached" });
 
@@ -103,7 +103,7 @@ export async function runAccessibilityScenarios({ browser, baseUrl }) {
     await page.keyboard.press("Space");
     const explodeDialog = page.getByRole("dialog", { name: "Add cleaning step" });
     await explodeDialog.waitFor();
-    assert.equal(await explodeDialog.getByRole("heading", { name: "Explode List" }).isVisible(), true);
+    assert.equal(await explodeDialog.getByRole("heading", { name: "Explode list" }).isVisible(), true);
     await runAxeAudit(page, "nested explorer explode intent dialog (dark, 1280x760)");
     await explodeDialog.getByRole("button", { name: "Close operation picker" }).click();
     await explodeDialog.waitFor({ state: "detached" });

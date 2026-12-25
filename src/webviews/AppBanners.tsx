@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import type { DataDiff, SessionMetadata } from "../shared/protocol";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import { operationByKind } from "../shared/operations";
@@ -47,6 +47,8 @@ export function CopiedPlanBanner({
   );
 }
 
+const MAX_VISIBLE_DRAFT_COLUMN_CHIPS = 6;
+
 export function DraftReviewBanner({
   draftStep,
   diff,
@@ -76,6 +78,26 @@ export function DraftReviewBanner({
   const removedColumns = diff?.removedColumns ?? [];
   const useFloatingDock = floating && draftWarnings.length === 0;
   const byExampleSummaryTokens = draftStep.kind === "byExample" ? byExampleStepSummaryTokens(draftStep) : undefined;
+  const [expandedDraftId, setExpandedDraftId] = useState<string | undefined>(undefined);
+  const columnChanges = [
+    ...addedColumns.map((columnName, index) => ({
+      key: `added-${columnName}-${index}`,
+      state: "added" as const,
+      columnName
+    })),
+    ...removedColumns.map((columnName, index) => ({
+      key: `removed-${columnName}-${index}`,
+      state: "removed" as const,
+      columnName
+    }))
+  ];
+  const expanded = expandedDraftId === draftStep.id;
+  const visibleColumnChanges = expanded ? columnChanges : columnChanges.slice(0, MAX_VISIBLE_DRAFT_COLUMN_CHIPS);
+  const hiddenColumnChangeCount = Math.max(0, columnChanges.length - visibleColumnChanges.length);
+  const hiddenColumnNames = columnChanges
+    .slice(MAX_VISIBLE_DRAFT_COLUMN_CHIPS)
+    .map((entry) => `${entry.state === "added" ? "+" : "-"}${entry.columnName}`);
+
   return (
     <section className={`draftReview${useFloatingDock ? " draftReviewFloatingDock" : ""}`} aria-label="Draft review">
       <div className="draftReviewHeading">
@@ -97,30 +119,45 @@ export function DraftReviewBanner({
           )}
         </span>
       )}
-      {(addedColumns.length > 0 || removedColumns.length > 0) && (
+      {columnChanges.length > 0 && (
         <ul className="draftColumnChips" aria-label="Column changes">
-          {addedColumns.map((columnName, index) => (
+          {visibleColumnChanges.map((entry) => (
             <li
-              key={`added-${columnName}-${index}`}
+              key={entry.key}
               className="gridColumnChange"
-              data-diff-state="added"
-              aria-label={`Added column ${columnName}`}
+              data-diff-state={entry.state}
+              aria-label={`${entry.state === "added" ? "Added" : "Removed"} column ${entry.columnName}`}
             >
-              <span className="codicon codicon-add" aria-hidden="true" />
-              <span>{columnName}</span>
+              <span
+                className={`codicon ${entry.state === "added" ? "codicon-add" : "codicon-remove"}`}
+                aria-hidden="true"
+              />
+              <span>{entry.columnName}</span>
             </li>
           ))}
-          {removedColumns.map((columnName, index) => (
-            <li
-              key={`removed-${columnName}-${index}`}
-              className="gridColumnChange"
-              data-diff-state="removed"
-              aria-label={`Removed column ${columnName}`}
-            >
-              <span className="codicon codicon-remove" aria-hidden="true" />
-              <span>{columnName}</span>
+          {hiddenColumnChangeCount > 0 && (
+            <li>
+              <button
+                type="button"
+                className="gridColumnChange gridColumnChangeMore"
+                title={hiddenColumnNames.join(", ")}
+                onClick={() => setExpandedDraftId(draftStep.id)}
+              >
+                +{hiddenColumnChangeCount} more
+              </button>
             </li>
-          ))}
+          )}
+          {expanded && columnChanges.length > MAX_VISIBLE_DRAFT_COLUMN_CHIPS && (
+            <li>
+              <button
+                type="button"
+                className="gridColumnChange gridColumnChangeMore"
+                onClick={() => setExpandedDraftId(undefined)}
+              >
+                Show fewer
+              </button>
+            </li>
+          )}
         </ul>
       )}
       {diff && (

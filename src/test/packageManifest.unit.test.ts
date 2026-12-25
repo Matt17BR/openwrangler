@@ -476,10 +476,25 @@ describe("file launch contributions", () => {
       "Open Wrangler"
     ]);
     const keybindings = manifest.contributes?.keybindings ?? [];
+    const activeOpenWranglerSurface = `activeWebviewPanelId == openWrangler.session || ${activeOpenWranglerEditor}`;
     expect(keybindings).not.toHaveLength(0);
     for (const { when } of keybindings) {
-      expect(when === activeOpenWranglerEditor || when?.startsWith(`${activeOpenWranglerEditor} && `)).toBe(true);
+      expect(when === activeOpenWranglerSurface || when?.startsWith(`(${activeOpenWranglerSurface}) && `)).toBe(true);
     }
+
+    const paletteClauses = new Map(
+      (manifest.contributes?.menus?.commandPalette ?? []).map((entry) => [entry.command, entry.when])
+    );
+    const unguardedTitleCounts = new Map<string, string[]>();
+    for (const command of manifest.contributes?.commands ?? []) {
+      if (!command.command || !command.title) continue;
+      if (paletteClauses.has(command.command)) continue;
+      const list = unguardedTitleCounts.get(command.title) ?? [];
+      list.push(command.command);
+      unguardedTitleCounts.set(command.title, list);
+    }
+    const duplicateUnguarded = [...unguardedTitleCounts.entries()].filter(([, ids]) => ids.length > 1);
+    expect(duplicateUnguarded).toEqual([]);
   });
 
   it("offers .ndjson wherever JSONL files can launch without exposing pickle", () => {

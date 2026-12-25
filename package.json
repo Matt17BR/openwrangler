@@ -515,41 +515,41 @@
         "command": "openWrangler.applyStep",
         "key": "ctrl+enter",
         "mac": "cmd+enter",
-        "when": "activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/ && openWrangler.hasDraft"
+        "when": "(activeWebviewPanelId == openWrangler.session || activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/) && openWrangler.hasDraft"
       },
       {
         "command": "openWrangler.discardStep",
         "key": "escape",
-        "when": "activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/ && openWrangler.hasDraft"
+        "when": "(activeWebviewPanelId == openWrangler.session || activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/) && openWrangler.hasDraft"
       },
       {
         "command": "openWrangler.editLatestStep",
         "key": "ctrl+shift+e",
         "mac": "cmd+shift+e",
-        "when": "activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/ && openWrangler.canChangePlan"
+        "when": "(activeWebviewPanelId == openWrangler.session || activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/) && openWrangler.canChangePlan"
       },
       {
         "command": "openWrangler.undoStep",
         "key": "ctrl+alt+z",
         "mac": "cmd+alt+z",
-        "when": "activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/ && openWrangler.canChangePlan"
+        "when": "(activeWebviewPanelId == openWrangler.session || activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/) && openWrangler.canChangePlan"
       },
       {
         "command": "openWrangler.goToRow",
         "key": "ctrl+g",
-        "when": "activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/"
+        "when": "activeWebviewPanelId == openWrangler.session || activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/"
       },
       {
         "command": "openWrangler.find",
         "key": "ctrl+f",
         "mac": "cmd+f",
-        "when": "activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/ && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus"
+        "when": "(activeWebviewPanelId == openWrangler.session || activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/) && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus"
       },
       {
         "command": "openWrangler.replace",
         "key": "ctrl+h",
         "mac": "cmd+alt+f",
-        "when": "activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/ && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus"
+        "when": "(activeWebviewPanelId == openWrangler.session || activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/) && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus"
       }
     ],
     "viewsContainers": {
@@ -706,7 +706,7 @@
       {
         "id": "gettingStarted",
         "title": "Get started with Open Wrangler",
-        "description": "Open files or live dataframe variables, inspect profiles, and preview cleaning steps. Pandas and Polars support cleaning and export, including Arrow IPC, Feather, SQLite tables, and local lakehouse inputs. R notebooks and trusted .R, .Rmd, and .qmd documents support the current R cleaning set plus RDS, RData, SPSS, Stata, SAS, and SQLite tables. DuckDB CSV, TSV, Parquet, JSONL, SQLite, local lakehouse, remote URL, and retained notebook relation sessions support viewing and cleaning where supported; database tables are viewing-only.",
+        "description": "Open local files, databases, or live Python and R dataframes, inspect profiles and data health, preview cleaning steps, and keep the generated Python or R code.",
         "steps": [
           {
             "id": "openData",
@@ -869,6 +869,58 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "openWrangler.openFile",
+          "when": "false"
+        },
+        {
+          "command": "openWrangler.openNotebookVariable",
+          "when": "isWorkspaceTrusted && (notebookType == 'jupyter-notebook' || activeEditor == workbench.editor.interactive)"
+        },
+        {
+          "command": "openWrangler.runPythonCellAndOpenVariable",
+          "when": "editorFocus && editorLangId == python && !notebookEditorFocused && isWorkspaceTrusted && resourceExtname =~ /\\.py$/i"
+        },
+        {
+          "command": "openWrangler.changeImportOptions",
+          "when": "openWrangler.canChangeImportOptions"
+        },
+        {
+          "command": "openWrangler.applyStep",
+          "when": "openWrangler.hasDraft"
+        },
+        {
+          "command": "openWrangler.discardStep",
+          "when": "openWrangler.hasDraft"
+        },
+        {
+          "command": "openWrangler.editLatestStep",
+          "when": "openWrangler.canChangePlan"
+        },
+        {
+          "command": "openWrangler.editSelectedStep",
+          "when": "openWrangler.canChangePlan"
+        },
+        {
+          "command": "openWrangler.deleteSelectedStep",
+          "when": "openWrangler.canChangePlan"
+        },
+        {
+          "command": "openWrangler.undoStep",
+          "when": "openWrangler.canChangePlan"
+        },
+        {
+          "command": "openWrangler.redoStep",
+          "when": "openWrangler.canChangePlan"
+        },
+        {
+          "command": "openWrangler.insertNotebookCode",
+          "when": "openWrangler.canInsertNotebookCode"
+        },
+        {
+          "command": "openWrangler.insertRDocumentCode",
+          "when": "openWrangler.canInsertRDocumentCode"
+        },
         {
           "command": "openWrangler.openNotebookCellResult",
           "when": "false"

@@ -354,6 +354,19 @@
   padding: 0;
 }
 
+.gridColumnChangeMore {
+  background: transparent;
+  border-color: var(--vscode-panel-border);
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+}
+
+.gridColumnChangeMore:hover,
+.gridColumnChangeMore:focus-visible {
+  border-color: var(--vscode-focusBorder);
+  color: var(--vscode-foreground);
+}
+
 .draftReviewHeading {
   align-items: baseline;
   display: flex;
