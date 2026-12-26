@@ -132,22 +132,6 @@ def operation_catalog() -> list[dict[str, Any]]:
             "referenceFields": list(definition.reference_fields),
             "referenceListFields": list(definition.reference_list_fields),
             "columnTypes": list(definition.column_types),
-            "parameterSpecs": [
-                {
-                    "name": spec.name,
-                    "required": spec.required,
-                    "kind": spec.kind,
-                    **({"values": list(spec.values)} if spec.values else {}),
-                    **({"minItems": spec.min_items} if spec.min_items is not None else {}),
-                    **({"maxItems": spec.max_items} if spec.max_items is not None else {}),
-                    **({"uniqueItems": True} if spec.unique_items else {}),
-                    **({"minimum": spec.minimum} if spec.minimum is not None else {}),
-                    **({"maximum": spec.maximum} if spec.maximum is not None else {}),
-                    **({"minLength": spec.min_length} if spec.min_length is not None else {}),
-                    **({"maxLength": spec.max_length} if spec.max_length is not None else {}),
-                }
-                for spec in definition.parameter_specs
-            ],
         }
         for definition in OPERATION_DEFINITIONS
     ]

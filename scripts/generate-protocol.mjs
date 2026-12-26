@@ -8,7 +8,6 @@ const root = resolve(import.meta.dirname, "..");
 const schemaPath = resolve(root, "protocol", "openwrangler.v5.schema.json");
 const protocolOutputPath = resolve(root, "src", "shared", "protocol.generated.ts");
 const catalogOutputPath = resolve(root, "src", "shared", "operationCatalog.generated.ts");
-const parameterSpecsOutputPath = resolve(root, "src", "shared", "operationParameterSpecs.generated.ts");
 const pythonCatalogOutputPath = resolve(root, "python", "openwrangler_runtime", "operation_catalog_generated.py");
 const rCatalogOutputPath = resolve(root, "r", "openwrangler_runtime", "operation_catalog_generated.R");
 const protocolLimitsOutputPath = resolve(root, "src", "shared", "protocolLimits.generated.ts");
@@ -94,10 +93,6 @@ const catalogOutput = await prettier.format(renderTypeScriptCatalog(operationCat
   ...prettierConfig,
   parser: "typescript"
 });
-const parameterSpecsOutput = await prettier.format(renderTypeScriptParameterSpecs(operationCatalog), {
-  ...prettierConfig,
-  parser: "typescript"
-});
 const pythonCatalogOutput = renderPythonCatalog(operationCatalog, operationEnums);
 const rCatalogOutput = renderRCatalog(operationCatalog, operationEnums);
 const protocolLimitsOutput = renderTypeScriptProtocolLimits(protocolLimits);
@@ -106,7 +101,6 @@ const pythonProtocolLimitsOutput = renderPythonProtocolLimits(protocolLimits);
 const outputs = [
   [protocolOutputPath, protocolOutput, "protocol types"],
   [catalogOutputPath, catalogOutput, "operation catalog types"],
-  [parameterSpecsOutputPath, parameterSpecsOutput, "operation parameter specs"],
   [pythonCatalogOutputPath, pythonCatalogOutput, "Python operation catalog"],
   [rCatalogOutputPath, rCatalogOutput, "R operation catalog"],
   [protocolLimitsOutputPath, protocolLimitsOutput, "protocol limits"],
@@ -189,72 +183,10 @@ export const operationKinds = Object.freeze(operationCatalog.map(({ kind }) => k
 `;
 }
 
-function renderTypeScriptParameterSpecs(catalog) {
-  return `/* Generated from protocol/openwrangler.v5.schema.json. Do not edit. */
-import type { OperationKind } from "./protocol.generated";
-
-export type OperationParameterKind =
-  | "columnReference"
-  | "columnReferenceList"
-  | "array"
-  | "enum"
-  | "string"
-  | "integer"
-  | "number"
-  | "boolean"
-  | "object";
-
-export interface OperationParameterSpec {
-  readonly name: string;
-  readonly required: boolean;
-  readonly kind: OperationParameterKind;
-  readonly values?: readonly string[];
-  readonly minItems?: number;
-  readonly maxItems?: number;
-  readonly uniqueItems?: boolean;
-  readonly minimum?: number;
-  readonly maximum?: number;
-  readonly minLength?: number;
-  readonly maxLength?: number;
-}
-
-export const operationParameterSpecs: Readonly<
-  Record<OperationKind, readonly OperationParameterSpec[]>
-> = Object.freeze({
-${catalog
-  .map(
-    (entry) =>
-      `  ${JSON.stringify(entry.kind)}: Object.freeze([${entry.parameterSpecs
-        .map(renderTypeScriptParameterSpec)
-        .join(",")}])`
-  )
-  .join(",\n")}
-});
-`;
-}
-
-function renderTypeScriptParameterSpec(spec) {
-  const fields = [
-    `name: ${JSON.stringify(spec.name)}`,
-    `required: ${spec.required ? "true" : "false"}`,
-    `kind: ${JSON.stringify(spec.kind)}`
-  ];
-  if (spec.enum !== undefined) fields.push(`values: Object.freeze(${JSON.stringify(spec.enum)})`);
-  for (const key of ["minItems", "maxItems"]) {
-    if (spec[key] !== undefined) fields.push(`${key}: ${spec[key]}`);
-  }
-  if (spec.uniqueItems === true) fields.push("uniqueItems: true");
-  for (const key of ["minimum", "maximum", "minLength", "maxLength"]) {
-    if (spec[key] !== undefined) fields.push(`${key}: ${spec[key]}`);
-  }
-  return `Object.freeze({${fields.join(", ")}})`;
-}
-
 function renderPythonCatalog(catalog, enums) {
   const definitions = catalog
-    .map((entry) => {
-      const specs = entry.parameterSpecs.map((spec) => renderPythonParameterSpec(spec)).join("\n");
-      return `    OperationDefinition(
+    .map(
+      (entry) => `    OperationDefinition(
         kind=${pythonString(entry.kind)},
         title=${pythonString(entry.title)},
         description=${pythonString(entry.description)},
@@ -265,11 +197,8 @@ function renderPythonCatalog(catalog, enums) {
         reference_fields=${pythonTuple(entry.referenceFields)},
         reference_list_fields=${pythonTuple(entry.referenceListFields)},
         column_types=${pythonTuple(entry.columnTypes)},
-        parameter_specs=(
-${specs}
-        ),
-    ),`;
-    })
+    ),`
+    )
     .join("\n");
   return `# Generated from protocol/openwrangler.v5.schema.json. Do not edit.
 # ruff: noqa: E501
@@ -277,21 +206,6 @@ ${specs}
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class OperationParameterDefinition:
-    name: str
-    required: bool
-    kind: str
-    values: tuple[str, ...] = ()
-    min_items: int | None = None
-    max_items: int | None = None
-    unique_items: bool = False
-    minimum: float | None = None
-    maximum: float | None = None
-    min_length: int | None = None
-    max_length: int | None = None
 
 
 @dataclass(frozen=True)
@@ -306,7 +220,6 @@ class OperationDefinition:
     reference_fields: tuple[str, ...] = ()
     reference_list_fields: tuple[str, ...] = ()
     column_types: tuple[str, ...] = ()
-    parameter_specs: tuple[OperationParameterDefinition, ...] = ()
 
 
 FORMULA_OPERATORS: frozenset[str] = frozenset(${pythonStringList(enums.formulaOperators)})
@@ -332,23 +245,6 @@ ${definitions}
 `;
 }
 
-function renderPythonParameterSpec(spec) {
-  const fields = [
-    `name=${pythonString(spec.name)}`,
-    `required=${spec.required ? "True" : "False"}`,
-    `kind=${pythonString(spec.kind)}`
-  ];
-  if (spec.enum !== undefined) fields.push(`values=${pythonTuple(spec.enum)}`);
-  if (spec.minItems !== undefined) fields.push(`min_items=${spec.minItems}`);
-  if (spec.maxItems !== undefined) fields.push(`max_items=${spec.maxItems}`);
-  if (spec.uniqueItems === true) fields.push("unique_items=True");
-  if (spec.minimum !== undefined) fields.push(`minimum=${spec.minimum}`);
-  if (spec.maximum !== undefined) fields.push(`maximum=${spec.maximum}`);
-  if (spec.minLength !== undefined) fields.push(`min_length=${spec.minLength}`);
-  if (spec.maxLength !== undefined) fields.push(`max_length=${spec.maxLength}`);
-  return `            OperationParameterDefinition(${fields.join(", ")}),`;
-}
-
 function pythonStringList(values) {
   if (values.length === 0) return "()";
   return `(${values.map(pythonString).join(", ")}${values.length === 1 ? "," : ""})`;
@@ -367,10 +263,7 @@ function renderRCatalog(catalog, enums) {
       optional = ${rCharacterVector(entry.optional)},
       referenceFields = ${rCharacterVector(entry.referenceFields)},
       referenceListFields = ${rCharacterVector(entry.referenceListFields)},
-      columnTypes = ${rCharacterVector(entry.columnTypes)},
-      parameterSpecs = list(
-${entry.parameterSpecs.map((spec) => `        ${rString(spec.name)} = ${rParameterSpec(spec)}`).join(",\n")}
-      )
+      columnTypes = ${rCharacterVector(entry.columnTypes)}
     )`
     )
     .join(",\n");
@@ -400,23 +293,6 @@ ${aggregationTypeEntries}
   invisible(catalog)
 }
 `;
-}
-
-function rParameterSpec(spec) {
-  const fields = [
-    `name = ${rString(spec.name)}`,
-    `required = ${spec.required ? "TRUE" : "FALSE"}`,
-    `kind = ${rString(spec.kind)}`
-  ];
-  fields.push(`values = ${rCharacterVector(spec.enum ?? [])}`);
-  if (spec.minItems !== undefined) fields.push(`minItems = ${spec.minItems}L`);
-  if (spec.maxItems !== undefined) fields.push(`maxItems = ${spec.maxItems}L`);
-  fields.push(`uniqueItems = ${spec.uniqueItems === true ? "TRUE" : "FALSE"}`);
-  if (spec.minimum !== undefined) fields.push(`minimum = ${spec.minimum}`);
-  if (spec.maximum !== undefined) fields.push(`maximum = ${spec.maximum}`);
-  if (spec.minLength !== undefined) fields.push(`minLength = ${spec.minLength}L`);
-  if (spec.maxLength !== undefined) fields.push(`maxLength = ${spec.maxLength}L`);
-  return `list(${fields.join(", ")})`;
 }
 
 function rString(value) {

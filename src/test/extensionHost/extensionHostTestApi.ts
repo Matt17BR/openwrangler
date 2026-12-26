@@ -1,4 +1,3 @@
-import type * as vscode from "vscode";
 import type { OpenWranglerBridge } from "../../extension/dataBridge";
 import type { NotebookCellResultTrackerDiagnostics } from "../../extension/notebooks/notebookCellResult";
 import type { PythonInteractiveDiagnostics } from "../../extension/notebooks/pythonInteractiveCommands";
@@ -36,7 +35,6 @@ export interface TestApi {
   panelSynchronizationReceipt(
     sessionId: string
   ): Readonly<{ syncId: string; sessionId: string; revision: number; layoutTransitionPending: boolean }> | undefined;
-  retirePanelRenderer(sessionId: string): boolean;
   sessionSchedulerState(sessionId: string): SessionSchedulerState | undefined;
   panelOpenResponse(): OpenWranglerResponse | undefined;
   diagnostics(): {
@@ -50,12 +48,10 @@ export interface TestApi {
       sourceLabel: string;
     }>;
   };
-  restartRuntime(reason?: string): void;
   runtimeGeneration(): number;
   runtimeRunning(): boolean;
   runtimeEnvironment(): Readonly<{ executable: string; source: string; version: string }> | undefined;
   disposePanelForSession(sessionId: string): Promise<OpenWranglerResponse | undefined>;
-  exportCodeTo(destination: vscode.Uri): Promise<void>;
   notebookInsertionStatus():
     | "applied"
     | "stale"
@@ -67,14 +63,6 @@ export interface TestApi {
     | "missing-notebook"
     | "missing-source-document"
     | "dispatching"
-    | undefined;
-  viewSortDispatchStatus():
-    | "sent"
-    | "invalid-target"
-    | "stale-target"
-    | "inspection-active"
-    | "priority-boundary"
-    | "panel-unavailable"
     | undefined;
   notebookCellResultDiagnostics(): NotebookCellResultTrackerDiagnostics | undefined;
   pythonInteractiveDiagnostics(): PythonInteractiveDiagnostics | undefined;

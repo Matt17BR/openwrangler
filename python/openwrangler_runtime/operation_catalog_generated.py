@@ -7,21 +7,6 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class OperationParameterDefinition:
-    name: str
-    required: bool
-    kind: str
-    values: tuple[str, ...] = ()
-    min_items: int | None = None
-    max_items: int | None = None
-    unique_items: bool = False
-    minimum: float | None = None
-    maximum: float | None = None
-    min_length: int | None = None
-    max_length: int | None = None
-
-
-@dataclass(frozen=True)
 class OperationDefinition:
     kind: str
     title: str
@@ -33,7 +18,6 @@ class OperationDefinition:
     reference_fields: tuple[str, ...] = ()
     reference_list_fields: tuple[str, ...] = ()
     column_types: tuple[str, ...] = ()
-    parameter_specs: tuple[OperationParameterDefinition, ...] = ()
 
 
 FORMULA_OPERATORS: frozenset[str] = frozenset(("add", "subtract", "multiply", "divide", "modulo", "power"))
@@ -100,9 +84,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="rules", required=True, kind="array", min_items=1, unique_items=True),
-        ),
     ),
     OperationDefinition(
         kind="filterRows",
@@ -115,9 +96,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="filterModel", required=True, kind="object"),
-        ),
     ),
     OperationDefinition(
         kind="dropMissingRows",
@@ -130,10 +108,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("columns",),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="columns", required=False, kind="columnReferenceList", unique_items=True),
-            OperationParameterDefinition(name="how", required=False, kind="enum", values=("any", "all")),
-        ),
     ),
     OperationDefinition(
         kind="fillMissingValues",
@@ -146,11 +120,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=("columns",),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=False, kind="columnReference"),
-            OperationParameterDefinition(name="columns", required=False, kind="columnReferenceList", min_items=1, max_items=64, unique_items=True),
-            OperationParameterDefinition(name="replacement", required=True, kind="object"),
-        ),
     ),
     OperationDefinition(
         kind="dropDuplicates",
@@ -163,10 +132,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("columns",),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="columns", required=False, kind="columnReferenceList", min_items=1, unique_items=True),
-            OperationParameterDefinition(name="keep", required=False, kind="enum", values=("first", "last", "none")),
-        ),
     ),
     OperationDefinition(
         kind="markDuplicates",
@@ -179,10 +144,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("columns",),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="columns", required=True, kind="columnReferenceList", min_items=1, unique_items=True),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="selectColumns",
@@ -195,9 +156,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("columns",),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="columns", required=True, kind="columnReferenceList", min_items=1, unique_items=True),
-        ),
     ),
     OperationDefinition(
         kind="dropColumns",
@@ -210,9 +168,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("columns",),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="columns", required=True, kind="columnReferenceList", min_items=1, unique_items=True),
-        ),
     ),
     OperationDefinition(
         kind="renameColumn",
@@ -225,10 +180,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="newName", required=True, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="cloneColumn",
@@ -241,10 +192,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="newName", required=True, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="extractStructFields",
@@ -257,10 +204,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("struct",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="fields", required=True, kind="array", min_items=1, max_items=64),
-        ),
     ),
     OperationDefinition(
         kind="explodeList",
@@ -273,9 +216,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("list",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-        ),
     ),
     OperationDefinition(
         kind="castColumn",
@@ -288,12 +228,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=("columns",),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=False, kind="columnReference"),
-            OperationParameterDefinition(name="columns", required=False, kind="columnReferenceList", min_items=1, max_items=64, unique_items=True),
-            OperationParameterDefinition(name="dtype", required=True, kind="enum", values=("string", "integer", "float", "boolean", "date", "datetime")),
-            OperationParameterDefinition(name="inputFormat", required=False, kind="enum", values=("DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD")),
-        ),
     ),
     OperationDefinition(
         kind="formula",
@@ -306,14 +240,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("leftColumn", "rightColumn"),
         reference_list_fields=(),
         column_types=("integer", "float", "decimal"),
-        parameter_specs=(
-            OperationParameterDefinition(name="leftColumn", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="operator", required=False, kind="enum", values=("add", "subtract", "multiply", "divide", "modulo", "power")),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-            OperationParameterDefinition(name="rightColumn", required=False, kind="columnReference"),
-            OperationParameterDefinition(name="value", required=False, kind="object"),
-            OperationParameterDefinition(name="terms", required=False, kind="array", min_items=1, max_items=8),
-        ),
     ),
     OperationDefinition(
         kind="conditionalColumn",
@@ -335,29 +261,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="columnType", required=True, kind="enum", values=(
-            "string",
-            "integer",
-            "float",
-            "decimal",
-            "boolean",
-            "datetime",
-            "date",
-            "duration",
-            "binary",
-            "list",
-            "struct",
-            "unknown",
-        )),
-            OperationParameterDefinition(name="predicate", required=True, kind="object"),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-            OperationParameterDefinition(name="resultType", required=True, kind="enum", values=("string", "boolean")),
-            OperationParameterDefinition(name="trueValue", required=True, kind="object"),
-            OperationParameterDefinition(name="falseValue", required=True, kind="object"),
-            OperationParameterDefinition(name="missingValue", required=True, kind="object"),
-        ),
     ),
     OperationDefinition(
         kind="expression",
@@ -370,11 +273,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-            OperationParameterDefinition(name="resultType", required=True, kind="enum", values=("float", "string", "boolean")),
-            OperationParameterDefinition(name="expression", required=True, kind="object"),
-        ),
     ),
     OperationDefinition(
         kind="textLength",
@@ -387,10 +285,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="oneHotEncode",
@@ -403,11 +297,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("columns",),
         column_types=("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary"),
-        parameter_specs=(
-            OperationParameterDefinition(name="columns", required=True, kind="columnReferenceList", min_items=1, unique_items=True),
-            OperationParameterDefinition(name="prefixSeparator", required=False, kind="string"),
-            OperationParameterDefinition(name="dropOriginal", required=False, kind="boolean"),
-        ),
     ),
     OperationDefinition(
         kind="multiLabelBinarize",
@@ -420,12 +309,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="delimiter", required=True, kind="string", min_length=1),
-            OperationParameterDefinition(name="prefix", required=False, kind="string"),
-            OperationParameterDefinition(name="dropOriginal", required=False, kind="boolean"),
-        ),
     ),
     OperationDefinition(
         kind="findReplace",
@@ -438,13 +321,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="find", required=True, kind="string"),
-            OperationParameterDefinition(name="replacement", required=True, kind="string"),
-            OperationParameterDefinition(name="regex", required=False, kind="boolean"),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="replaceMatches",
@@ -457,15 +333,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("columns",),
         column_types=("string", "integer", "float", "boolean", "decimal", "date", "datetime"),
-        parameter_specs=(
-            OperationParameterDefinition(name="columns", required=True, kind="columnReferenceList", min_items=1, unique_items=True),
-            OperationParameterDefinition(name="find", required=True, kind="string", min_length=1, max_length=1024),
-            OperationParameterDefinition(name="replacement", required=True, kind="string", max_length=1024),
-            OperationParameterDefinition(name="matchCase", required=True, kind="boolean"),
-            OperationParameterDefinition(name="wholeCell", required=True, kind="boolean"),
-            OperationParameterDefinition(name="spelling", required=True, kind="enum", values=("portable", "python", "r")),
-            OperationParameterDefinition(name="row", required=False, kind="integer", minimum=0),
-        ),
     ),
     OperationDefinition(
         kind="stripText",
@@ -478,12 +345,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=("columns",),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=False, kind="columnReference"),
-            OperationParameterDefinition(name="columns", required=False, kind="columnReferenceList", min_items=1, max_items=64, unique_items=True),
-            OperationParameterDefinition(name="characters", required=False, kind="object"),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="splitText",
@@ -496,12 +357,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="delimiter", required=True, kind="string", min_length=1),
-            OperationParameterDefinition(name="index", required=True, kind="integer", minimum=0),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="splitTextColumns",
@@ -514,11 +369,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="delimiter", required=True, kind="string", min_length=1),
-            OperationParameterDefinition(name="newColumns", required=True, kind="array", min_items=2, max_items=64, unique_items=True),
-        ),
     ),
     OperationDefinition(
         kind="extractRegexGroup",
@@ -531,12 +381,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="pattern", required=True, kind="string", min_length=1, max_length=4096),
-            OperationParameterDefinition(name="group", required=True, kind="integer", minimum=0, maximum=9),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1, max_length=1024),
-        ),
     ),
     OperationDefinition(
         kind="capitalizeText",
@@ -549,11 +393,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=("columns",),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=False, kind="columnReference"),
-            OperationParameterDefinition(name="columns", required=False, kind="columnReferenceList", min_items=1, max_items=64, unique_items=True),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="lowerText",
@@ -566,11 +405,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=("columns",),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=False, kind="columnReference"),
-            OperationParameterDefinition(name="columns", required=False, kind="columnReferenceList", min_items=1, max_items=64, unique_items=True),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="upperText",
@@ -583,11 +417,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=("columns",),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=False, kind="columnReference"),
-            OperationParameterDefinition(name="columns", required=False, kind="columnReferenceList", min_items=1, max_items=64, unique_items=True),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="denseRank",
@@ -600,11 +429,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("integer", "float", "decimal"),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="direction", required=True, kind="enum", values=("asc", "desc")),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="minMaxScale",
@@ -617,10 +441,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("integer", "float", "decimal"),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="roundNumber",
@@ -633,12 +453,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=("columns",),
         column_types=("integer", "float", "decimal"),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=False, kind="columnReference"),
-            OperationParameterDefinition(name="columns", required=False, kind="columnReferenceList", min_items=1, max_items=64, unique_items=True),
-            OperationParameterDefinition(name="decimals", required=False, kind="integer"),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="floorNumber",
@@ -651,10 +465,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("integer", "float", "decimal"),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="ceilNumber",
@@ -667,10 +477,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("integer", "float", "decimal"),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="formatDatetime",
@@ -683,11 +489,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("date", "datetime"),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="format", required=True, kind="string", min_length=1),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="pivotLonger",
@@ -700,11 +501,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("columns",),
         column_types=("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"),
-        parameter_specs=(
-            OperationParameterDefinition(name="columns", required=True, kind="columnReferenceList", min_items=2, max_items=64, unique_items=True),
-            OperationParameterDefinition(name="labelColumn", required=True, kind="string", min_length=1, max_length=1024),
-            OperationParameterDefinition(name="valueColumn", required=True, kind="string", min_length=1, max_length=1024),
-        ),
     ),
     OperationDefinition(
         kind="pivotWider",
@@ -717,11 +513,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("namesFrom", "valuesFrom"),
         reference_list_fields=(),
         column_types=("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"),
-        parameter_specs=(
-            OperationParameterDefinition(name="namesFrom", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="valuesFrom", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="outputs", required=True, kind="array", min_items=2, max_items=64),
-        ),
     ),
     OperationDefinition(
         kind="lookupColumns",
@@ -734,11 +525,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="file", required=True, kind="object"),
-            OperationParameterDefinition(name="keys", required=True, kind="array", min_items=1, max_items=8),
-            OperationParameterDefinition(name="columns", required=True, kind="array", min_items=1, max_items=64),
-        ),
     ),
     OperationDefinition(
         kind="groupBy",
@@ -751,10 +537,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("keys",),
         column_types=("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary"),
-        parameter_specs=(
-            OperationParameterDefinition(name="keys", required=True, kind="columnReferenceList", min_items=1, unique_items=True),
-            OperationParameterDefinition(name="aggregations", required=True, kind="array", min_items=1),
-        ),
     ),
     OperationDefinition(
         kind="byExample",
@@ -767,14 +549,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("sourceColumns",),
         column_types=("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary"),
-        parameter_specs=(
-            OperationParameterDefinition(name="sourceColumns", required=True, kind="columnReferenceList", min_items=1, max_items=16, unique_items=True),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-            OperationParameterDefinition(name="examples", required=True, kind="array", min_items=2, max_items=64),
-            OperationParameterDefinition(name="program", required=False, kind="object"),
-            OperationParameterDefinition(name="warnings", required=False, kind="array", max_items=64),
-            OperationParameterDefinition(name="candidateCount", required=False, kind="integer", minimum=1),
-        ),
     ),
     OperationDefinition(
         kind="customCode",
@@ -787,9 +561,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="code", required=True, kind="string", min_length=1, max_length=65536),
-        ),
     ),
     OperationDefinition(
         kind="sliceRows",
@@ -802,13 +573,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("stratifyColumn",),
         reference_list_fields=(),
         column_types=("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"),
-        parameter_specs=(
-            OperationParameterDefinition(name="mode", required=True, kind="enum", values=("first", "last", "random")),
-            OperationParameterDefinition(name="count", required=False, kind="integer", minimum=0, maximum=9007199254740991),
-            OperationParameterDefinition(name="percentage", required=False, kind="number", maximum=100),
-            OperationParameterDefinition(name="seed", required=False, kind="integer", minimum=0, maximum=2147483647),
-            OperationParameterDefinition(name="stratifyColumn", required=False, kind="columnReference"),
-        ),
     ),
     OperationDefinition(
         kind="combineColumns",
@@ -821,12 +585,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=("columns",),
         column_types=("string",),
-        parameter_specs=(
-            OperationParameterDefinition(name="columns", required=True, kind="columnReferenceList", min_items=2, max_items=16, unique_items=True),
-            OperationParameterDefinition(name="delimiter", required=True, kind="string", min_length=1),
-            OperationParameterDefinition(name="nullHandling", required=True, kind="enum", values=("skipNulls", "propagateNull", "emptyString")),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="appendFile",
@@ -839,10 +597,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="file", required=False, kind="object"),
-            OperationParameterDefinition(name="variable", required=False, kind="string", min_length=1, max_length=1024),
-        ),
     ),
     OperationDefinition(
         kind="joinTables",
@@ -855,13 +609,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="joinType", required=True, kind="enum", values=("inner", "left", "right", "full", "semi", "anti")),
-            OperationParameterDefinition(name="file", required=False, kind="object"),
-            OperationParameterDefinition(name="variable", required=False, kind="string", min_length=1, max_length=1024),
-            OperationParameterDefinition(name="keys", required=True, kind="array", min_items=1, max_items=8),
-            OperationParameterDefinition(name="columns", required=True, kind="array", max_items=64),
-        ),
     ),
     OperationDefinition(
         kind="extractDatetimePart",
@@ -874,11 +621,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("date", "datetime"),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="part", required=True, kind="enum", values=("year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second")),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="truncateDatetime",
@@ -891,11 +633,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("date", "datetime"),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="part", required=True, kind="enum", values=("year", "month", "week", "day", "hour", "minute")),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="dateDiff",
@@ -908,12 +645,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("startColumn", "endColumn"),
         reference_list_fields=(),
         column_types=("date", "datetime"),
-        parameter_specs=(
-            OperationParameterDefinition(name="startColumn", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="endColumn", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="unit", required=True, kind="enum", values=("day", "hour", "second")),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="dateAdd",
@@ -926,12 +657,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("date", "datetime"),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="amount", required=True, kind="integer", minimum=-1000000, maximum=1000000),
-            OperationParameterDefinition(name="unit", required=True, kind="enum", values=("year", "quarter", "month", "week", "day", "hour", "minute", "second")),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="convertTimezone",
@@ -944,11 +669,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("datetime",),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="timezone", required=True, kind="string", min_length=1, max_length=255),
-            OperationParameterDefinition(name="newColumn", required=False, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="windowFunction",
@@ -961,29 +681,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=("partitionBy",),
         column_types=("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"),
-        parameter_specs=(
-            OperationParameterDefinition(name="function", required=True, kind="enum", values=(
-            "row_number",
-            "rank",
-            "dense_rank",
-            "lag",
-            "lead",
-            "cumsum",
-            "cummean",
-            "cummin",
-            "cummax",
-            "rolling_mean",
-            "rolling_sum",
-            "pct_change",
-            "percent_of_group",
-        )),
-            OperationParameterDefinition(name="partitionBy", required=True, kind="columnReferenceList", min_items=0, max_items=8, unique_items=True),
-            OperationParameterDefinition(name="orderBy", required=True, kind="array", min_items=0, max_items=8, unique_items=True),
-            OperationParameterDefinition(name="column", required=False, kind="columnReference"),
-            OperationParameterDefinition(name="offset", required=False, kind="integer", minimum=1, maximum=1000000),
-            OperationParameterDefinition(name="window", required=False, kind="integer", minimum=1, maximum=1000000),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-        ),
     ),
     OperationDefinition(
         kind="binColumn",
@@ -996,14 +693,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=("column",),
         reference_list_fields=(),
         column_types=("integer", "float", "decimal"),
-        parameter_specs=(
-            OperationParameterDefinition(name="column", required=True, kind="columnReference"),
-            OperationParameterDefinition(name="method", required=True, kind="enum", values=("equalWidth", "quantile", "custom")),
-            OperationParameterDefinition(name="newColumn", required=True, kind="string", min_length=1),
-            OperationParameterDefinition(name="binCount", required=False, kind="integer", minimum=2, maximum=64),
-            OperationParameterDefinition(name="quantile", required=False, kind="enum", values=("quartiles", "deciles")),
-            OperationParameterDefinition(name="thresholds", required=False, kind="array", min_items=1, max_items=64),
-        ),
     ),
     OperationDefinition(
         kind="sqlQuery",
@@ -1016,9 +705,6 @@ OPERATION_DEFINITIONS: tuple[OperationDefinition, ...] = (
         reference_fields=(),
         reference_list_fields=(),
         column_types=(),
-        parameter_specs=(
-            OperationParameterDefinition(name="query", required=True, kind="string", min_length=1, max_length=65536),
-        ),
     ),
 )
 # fmt: on
