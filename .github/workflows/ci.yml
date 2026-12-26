@@ -112,6 +112,9 @@ jobs:
         env:
           OPEN_WRANGLER_PYTHON: ${{ steps.python_runtime.outputs.python-path }}
       - name: Python tests
+        env:
+          OMP_NUM_THREADS: "1"
+          ARROW_IO_THREADS: "1"
         run: python -m pytest python/tests -n auto --dist loadfile -q --durations=20
 
   python:
