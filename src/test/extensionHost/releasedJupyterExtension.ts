@@ -20,8 +20,7 @@ import { RELEASED_JUPYTER_VARIABLES_PANDAS } from "./releasedJupyterVariables";
 import { createReleasedPythonFileEntrypointJourney } from "./releasedPythonFileEntrypointJourney";
 import { createReleasedPythonSourceCellJourney } from "./releasedPythonSourceCellJourney";
 import type { ExtensionApi, TestApi } from "./extensionHostTestApi";
-import type { createPackagedEditorScreenshots } from "./packagedEditorScreenshots";
-import type { createReleasedJupyterScreenshots } from "./releasedJupyterScreenshots";
+import type { PackagedProductSidebarScene } from "./workbenchLayout";
 import {
   RELEASED_JUPYTER_EXTENSION_VERSION,
   type createReleasedJupyterHelpers,
@@ -57,58 +56,75 @@ interface NotebookRendererButton {
 }
 
 type ReleasedJupyterHelpers = ReturnType<typeof createReleasedJupyterHelpers>;
-type ReleasedJupyterScreenshots = ReturnType<typeof createReleasedJupyterScreenshots>;
-type PackagedEditorScreenshots = ReturnType<typeof createPackagedEditorScreenshots>;
 
-export interface ReleasedJupyterExtensionDependencies
-  extends
-    Pick<
-      ReleasedJupyterHelpers,
-      | "assertExactOpenNotebookDocument"
-      | "assertExactVisibleReleasedNotebookEditor"
-      | "assertReleasedJupyterKernelIdentity"
-      | "assertReleasedNotebookCodeInsertion"
-      | "assertReleasedRemoteRuntimeTransfer"
-      | "assertReleasedSessionPage"
-      | "bestEffortReleasedJupyterCleanup"
-      | "closeExactReleasedPythonInteractiveWindow"
-      | "completedReleasedPythonSourceCells"
-      | "dispatchReleasedJupyterVariableAction"
-      | "executeReleasedNotebookCell"
-      | "exerciseFirstNotebookResultBeforeFormatterConsent"
-      | "exerciseReleasedJupyterRestartReplay"
-      | "invokeReleasedNotebookToolbarVariable"
-      | "notebookCellOutputText"
-      | "openReleasedRendererVariableSession"
-      | "openReleasedVariableSession"
-      | "registerReleasedRemoteJupyterServer"
-      | "releasedJupyterKernelTarget"
-      | "releasedJupyterQuickInputDiagnostics"
-      | "releasedJupyterQuickPickRow"
-      | "releasedJupyterRouteLabel"
-      | "releasedNotebookJsonResult"
-      | "releasedNotebookSetupResult"
-      | "releasedPythonEntrypointDiagnostics"
-      | "releasedPythonFailureNotification"
-      | "releasedPythonSourceCells"
-      | "selectReleasedJupyterKernel"
-      | "showExactReleasedNotebook"
-      | "visibleReleasedJupyterConsentCount"
-      | "visibleReleasedJupyterQuickInput"
-      | "waitForReleasedJupyterConsent"
-      | "waitForReleasedVariableSession"
-      | "waitForStableReleasedJupyterSessionCount"
-      | "withBoundedAcceptancePromise"
-    >,
-    Pick<
-      ReleasedJupyterScreenshots,
-      | "captureReleasedJupyterDuckDbRelation"
-      | "captureReleasedJupyterPandasPreview"
-      | "captureReleasedJupyterPolarsDraft"
-      | "captureReleasedJupyterVariablePicker"
-      | "prepareReleasedJupyterScreenshotWorkbench"
-    >,
-    Pick<PackagedEditorScreenshots, "arrangePackagedProductSidebar"> {
+export interface ReleasedJupyterExtensionDependencies extends Pick<
+  ReleasedJupyterHelpers,
+  | "assertExactOpenNotebookDocument"
+  | "assertExactVisibleReleasedNotebookEditor"
+  | "assertReleasedJupyterKernelIdentity"
+  | "assertReleasedNotebookCodeInsertion"
+  | "assertReleasedRemoteRuntimeTransfer"
+  | "assertReleasedSessionPage"
+  | "bestEffortReleasedJupyterCleanup"
+  | "closeExactReleasedPythonInteractiveWindow"
+  | "completedReleasedPythonSourceCells"
+  | "dispatchReleasedJupyterVariableAction"
+  | "executeReleasedNotebookCell"
+  | "exerciseFirstNotebookResultBeforeFormatterConsent"
+  | "exerciseReleasedJupyterRestartReplay"
+  | "invokeReleasedNotebookToolbarVariable"
+  | "notebookCellOutputText"
+  | "openReleasedRendererVariableSession"
+  | "openReleasedVariableSession"
+  | "registerReleasedRemoteJupyterServer"
+  | "releasedJupyterKernelTarget"
+  | "releasedJupyterQuickInputDiagnostics"
+  | "releasedJupyterQuickPickRow"
+  | "releasedJupyterRouteLabel"
+  | "releasedNotebookJsonResult"
+  | "releasedNotebookSetupResult"
+  | "releasedPythonEntrypointDiagnostics"
+  | "releasedPythonFailureNotification"
+  | "releasedPythonSourceCells"
+  | "selectReleasedJupyterKernel"
+  | "showExactReleasedNotebook"
+  | "visibleReleasedJupyterConsentCount"
+  | "visibleReleasedJupyterQuickInput"
+  | "waitForReleasedJupyterConsent"
+  | "waitForReleasedVariableSession"
+  | "waitForStableReleasedJupyterSessionCount"
+  | "withBoundedAcceptancePromise"
+> {
+  readonly arrangePackagedProductSidebar: (workbench: Page, scene: PackagedProductSidebarScene) => Promise<Locator>;
+  readonly captureReleasedJupyterDuckDbRelation: (
+    workbench: Page,
+    testing: TestApi,
+    sessionId: string,
+    filterModel: FilterModel,
+    outputDirectory: string
+  ) => Promise<void>;
+  readonly captureReleasedJupyterPandasPreview: (
+    workbench: Page,
+    rendererButton: NotebookRendererButton,
+    outputDirectory: string
+  ) => Promise<void>;
+  readonly captureReleasedJupyterPolarsDraft: (
+    workbench: Page,
+    testing: TestApi,
+    sessionId: string,
+    outputDirectory: string
+  ) => Promise<void>;
+  readonly captureReleasedJupyterVariablePicker: (
+    workbench: Page,
+    notebook: vscode.NotebookDocument,
+    outputDirectory: string
+  ) => Promise<void>;
+  readonly prepareReleasedJupyterScreenshotWorkbench: (
+    workbench: Page,
+    notebook: vscode.NotebookDocument,
+    notebookEditor: vscode.NotebookEditor,
+    options?: { readonly isolateShowcaseCell?: boolean }
+  ) => Promise<() => Promise<void>>;
   readonly GRID_COLUMN_WINDOW: Readonly<{ columnOffset: number; columnLimit: number }>;
   readonly OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS: number;
   readonly RELEASED_JUPYTER_VARIABLE_DISCOVERY_TIMEOUT_MS: number;

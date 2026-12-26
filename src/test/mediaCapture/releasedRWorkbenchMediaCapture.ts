@@ -4,11 +4,11 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { Frame, Locator, Page } from "playwright-core";
 import type { ColumnReference, SessionMetadata } from "../../shared/protocol";
-import { exactSessionApp } from "./acknowledgedRenderer";
-import { captureNotebookWorkbenchScreenshot } from "./evidenceSceneCapture";
-import { packagedScreenshotFileName } from "./evidenceScenes";
-import type { TestApi } from "./extensionHostTestApi";
-import { PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT } from "./screenshotEvidence";
+import { exactSessionApp } from "../extensionHost/acknowledgedRenderer";
+import { captureNotebookWorkbenchScreenshot } from "../extensionHost/evidenceSceneCapture";
+import { packagedScreenshotFileName } from "../extensionHost/evidenceScenes";
+import type { TestApi } from "../extensionHost/extensionHostTestApi";
+import { PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT } from "../extensionHost/screenshotEvidence";
 
 interface ReleasedRWorkbenchMediaCaptureDependencies {
   readonly alignPackagedSceneRowBoundary: (workbench: Page, app: Locator) => Promise<{ width: number; height: number }>;

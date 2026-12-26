@@ -2,8 +2,8 @@ import * as assert from "node:assert/strict";
 import type * as vscode from "vscode";
 import type { Page } from "playwright-core";
 import type { OpenWranglerResponse } from "../../shared/protocol";
-import { RELEASED_JUPYTER_R_MEDIA_RESULT } from "./releasedDocumentFixtures";
-import type { TestApi } from "./extensionHostTestApi";
+import { RELEASED_JUPYTER_R_MEDIA_RESULT } from "../extensionHost/releasedDocumentFixtures";
+import type { TestApi } from "../extensionHost/extensionHostTestApi";
 
 type ReleasedRActiveSession = NonNullable<ReturnType<TestApi["activeSession"]>>;
 type ReleasedRPage = Extract<OpenWranglerResponse, { kind: "page" }>;

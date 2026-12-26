@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.extension-test.json",
+  "include": [
+    "src/test/extensionHost/**/*.ts",
+    "src/test/mediaCapture/**/*.ts",
+    "src/extension/configuration.ts",
+    "src/extension/notebooks/notebookInsertion.ts",
+    "src/shared/protocol.ts",
+    "src/shared/protocol.generated.ts",
+    "src/shared/installedPerformanceFixtureManifest.d.cts",
+    "src/shared/installedPerformanceFixtureManifestTypes.d.ts",
+    "src/shared/strictJson.d.cts"
+  ]
+}

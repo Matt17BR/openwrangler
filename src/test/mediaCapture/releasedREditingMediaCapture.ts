@@ -4,11 +4,11 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { Locator, Page } from "playwright-core";
 import type { ColumnReference, SessionMetadata } from "../../shared/protocol";
-import { revealCodePreviewOperationLine, waitForCodePreview } from "./codePreview";
-import { captureNotebookWorkbenchScreenshot } from "./evidenceSceneCapture";
-import { packagedScreenshotFileName } from "./evidenceScenes";
-import type { TestApi } from "./extensionHostTestApi";
-import { PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT } from "./screenshotEvidence";
+import { revealCodePreviewOperationLine, waitForCodePreview } from "../extensionHost/codePreview";
+import { captureNotebookWorkbenchScreenshot } from "../extensionHost/evidenceSceneCapture";
+import { packagedScreenshotFileName } from "../extensionHost/evidenceScenes";
+import type { TestApi } from "../extensionHost/extensionHostTestApi";
+import { PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT } from "../extensionHost/screenshotEvidence";
 
 interface ReleasedREditingMediaCaptureDependencies {
   readonly SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS: number;

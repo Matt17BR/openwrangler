@@ -1,10 +1,7 @@
 import * as assert from "node:assert/strict";
-import * as vscode from "vscode";
-import type { Locator, Page } from "playwright-core";
+import type { Locator } from "playwright-core";
 import type { ColumnReference, SessionMetadata } from "../../shared/protocol";
-import { pollAcceptanceCondition } from "./playwrightLifecycle";
-import type { TestApi } from "./extensionHostTestApi";
-import { PACKAGED_SCREENSHOT_VIEWPORT } from "./screenshotEvidence";
+import type { TestApi } from "../extensionHost/extensionHostTestApi";
 
 interface ReleasedRMediaWorkbenchDependencies {
   readonly columnReference: (metadata: SessionMetadata, name: string) => ColumnReference;
@@ -149,87 +146,9 @@ export function createReleasedRMediaWorkbench({
     }
   }
 
-  async function closeVisibleWorkbenchPart(
-    workbench: Page,
-    selector: string,
-    commandCandidates: readonly string[]
-  ): Promise<void> {
-    const part = workbench.locator(selector).first();
-    if ((await part.count()) === 0 || !(await part.isVisible())) return;
-    const commands = new Set(await vscode.commands.getCommands(true));
-    const command = commandCandidates.find((candidate) => commands.has(candidate));
-    assert.ok(command, `The screenshot workbench cannot close visible part ${selector}.`);
-    await vscode.commands.executeCommand(command);
-    await part.waitFor({ state: "hidden", timeout: 10_000 });
-  }
-
-  async function clearReleasedJupyterScreenshotTransientUi(workbench: Page): Promise<void> {
-    const commands = new Set(await vscode.commands.getCommands(true));
-    if (commands.has("notifications.clearAll")) await vscode.commands.executeCommand("notifications.clearAll");
-    if (commands.has("notifications.hideList")) await vscode.commands.executeCommand("notifications.hideList");
-    await workbench.mouse.move(
-      Math.floor(PACKAGED_SCREENSHOT_VIEWPORT.width * 0.5),
-      PACKAGED_SCREENSHOT_VIEWPORT.height - 24
-    );
-    await workbench.evaluate(() => {
-      type EventDocument = {
-        readonly body: { dispatchEvent(event: unknown): boolean };
-        readonly defaultView: {
-          readonly MouseEvent: new (type: string, init: Record<string, unknown>) => unknown;
-          readonly KeyboardEvent: new (type: string, init: Record<string, unknown>) => unknown;
-        };
-      };
-      const eventDocument = (globalThis as unknown as { readonly document: EventDocument }).document;
-      eventDocument.body.dispatchEvent(
-        new eventDocument.defaultView.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })
-      );
-      eventDocument.body.dispatchEvent(
-        new eventDocument.defaultView.KeyboardEvent("keydown", {
-          key: "Escape",
-          code: "Escape",
-          keyCode: 27,
-          which: 27,
-          bubbles: true,
-          cancelable: true
-        })
-      );
-    });
-    const hoversDismissed = await pollAcceptanceCondition(
-      async () => (await workbench.locator(".monaco-hover:visible").count()) === 0,
-      { timeoutMs: 3_000, intervalMs: 50 }
-    );
-    const remainingHovers = await workbench.locator(".monaco-hover:visible").allInnerTexts();
-    assert.equal(
-      hoversDismissed,
-      true,
-      `Notebook screenshot capture must dismiss every workbench hover: ${JSON.stringify(remainingHovers)}`
-    );
-    const transientUi = workbench.locator(
-      ".quick-input-widget:visible, .monaco-dialog-box:visible, .context-view.monaco-menu-container:visible, " +
-        ".notifications-toasts .notification-toast:visible, .notifications-center .notification-list-item:visible"
-    );
-    await pollAcceptanceCondition(async () => (await transientUi.count()) === 0, {
-      timeoutMs: 3_000,
-      intervalMs: 50
-    });
-    const transient = await transientUi.allInnerTexts();
-    assert.deepEqual(
-      transient.map((text) => text.replace(/\s+/gu, " ").trim().slice(0, 500)),
-      [],
-      "Notebook screenshot capture must not retain transient workbench UI."
-    );
-  }
-
-  function releasedJupyterScreenshotTheme(): string {
-    return "Default Dark Modern";
-  }
-
   return {
     assertMediaColumnTitlesUnclipped,
     assertOnlyCompleteMediaColumnsVisible,
-    clearReleasedJupyterScreenshotTransientUi,
-    closeVisibleWorkbenchPart,
-    fitReleasedRMediaColumns,
-    releasedJupyterScreenshotTheme
+    fitReleasedRMediaColumns
   };
 }
