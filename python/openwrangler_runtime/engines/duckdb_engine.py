@@ -7,6 +7,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from functools import cache
 from glob import escape as escape_glob
 from math import copysign, frexp, inf, isfinite, isinf, isnan, ldexp, nextafter
 from pathlib import Path
@@ -277,6 +278,13 @@ class _DuckDBCheckpoint:
             self.closed = True
 
 
+@cache
+def _duckdb_runtime_errors() -> tuple[type[Exception], ...]:
+    import duckdb
+
+    return (duckdb.Error, OSError, ValueError, RuntimeError)
+
+
 @dataclass(frozen=True, slots=True)
 class DuckDBSqlPlan:
     """Connection-free metadata for a replayable native DuckDB relation."""
@@ -535,7 +543,7 @@ class DuckDBEngine(DataFrameEngine):
             raise EngineError("DuckDB sessions require a native DuckDB SQL plan or DuckDBPyRelation.")
         try:
             return _snapshot_native_relation(value)
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(f"DuckDB query failed: {error}") from error
 
     def normalize_notebook_relation(self, value: Any) -> DuckDBNotebookPlan:
@@ -566,7 +574,7 @@ class DuckDBEngine(DataFrameEngine):
                 if owner is not None and owner in self._notebook_relation_owners:
                     self._notebook_relation_owners.remove(owner)
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             if owner is not None:
                 owner.close()
             with self._lifecycle_lock:
@@ -682,7 +690,7 @@ class DuckDBEngine(DataFrameEngine):
                 )
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(f"DuckDB capture failed: {error}") from error
 
     def assert_editing_available(self, frame: Any) -> None:
@@ -913,7 +921,7 @@ class DuckDBEngine(DataFrameEngine):
                 return source
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(f"Couldn't read the lookup file {path!r}: {error}") from error
 
     def describe_lookup_file(self, path: str, file_format: str) -> tuple[list[dict[str, Any]], int]:
@@ -928,7 +936,7 @@ class DuckDBEngine(DataFrameEngine):
                 count = _relation_first_row(connection.sql(f"SELECT system.main.count(*) FROM {reader} AS ow_lookup"))
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(f"Couldn't read the lookup file {path!r}: {error}") from error
         return columns, int(count[0]) if count else 0
 
@@ -1146,7 +1154,7 @@ class DuckDBEngine(DataFrameEngine):
                         return _snapshot_relation_factory(
                             lambda: connection.read_json(_literal_file_path(path), format="newline_delimited")
                         )
-                    except Exception as error:
+                    except _duckdb_runtime_errors() as error:
                         if _json_reader_is_unavailable(error):
                             raise EngineError(
                                 "DuckDB JSON support is unavailable in this interpreter. "
@@ -1158,7 +1166,7 @@ class DuckDBEngine(DataFrameEngine):
                 raise EngineError(f"Unsupported file extension for DuckDB backend: {extension}")
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(f"DuckDB could not open {path}: {error}") from error
 
     def _require_extension(self, extension: str, label: str) -> None:
@@ -1177,7 +1185,7 @@ class DuckDBEngine(DataFrameEngine):
                 connection.execute(f"SET http_timeout = {int(seconds)}")
                 with suppress(Exception):
                     connection.execute("SET http_retries = 0")
-            except Exception as error:
+            except _duckdb_runtime_errors() as error:
                 raise EngineError(
                     self._redact(f"DuckDB could not configure the remote network timeout: {error}")
                 ) from error
@@ -1209,7 +1217,7 @@ class DuckDBEngine(DataFrameEngine):
             return frame
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(f"DuckDB could not open SQLite table {table!r}: {error}") from error
 
     def _read_lakehouse(self, path: str, options: Mapping[str, Any]) -> Any:
@@ -1234,7 +1242,7 @@ class DuckDBEngine(DataFrameEngine):
             return frame
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(
                 f"DuckDB could not open the local {resolution.format} table {resolution.base_path.name}: {error}"
             ) from error
@@ -1274,7 +1282,7 @@ class DuckDBEngine(DataFrameEngine):
             return frame
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(
                 self._redact(f"DuckDB could not open the remote {remote.format.upper()} source: {error}")
             ) from error
@@ -1323,7 +1331,7 @@ class DuckDBEngine(DataFrameEngine):
                     )
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(f"DuckDB could not open the dataset {path}: {error}") from error
         report_progress(
             "scan",
@@ -3239,7 +3247,7 @@ def literal_file_path(path):
                 _write_relation_export(connection, _compose_sql(source_sql, query), path, normalized)
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(f"DuckDB {format_name} export failed: {error}") from error
 
     def validate_export_options(self, options: ExportOptions) -> dict[str, Any]:
@@ -3332,7 +3340,7 @@ def literal_file_path(path):
                 column_names, type_names = source.owner.describe(sql)
             except EngineError:
                 raise
-            except Exception as error:
+            except _duckdb_runtime_errors() as error:
                 raise EngineError(f"DuckDB query failed: {error}") from error
             return DuckDBNotebookPlan(source.owner, sql, column_names, type_names)
         return self._relation_from_sql(_compose_sql(source.sql, query), checkpoint=source.checkpoint)
@@ -3348,7 +3356,7 @@ def literal_file_path(path):
                 return DuckDBSqlPlan(result.sql, result.column_names, result.type_names, checkpoint, ordinal_sql)
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(self._redact(f"DuckDB query failed: {error}")) from error
 
     @contextmanager
@@ -3361,7 +3369,7 @@ def literal_file_path(path):
                 return
             except EngineError:
                 raise
-            except Exception as error:
+            except _duckdb_runtime_errors() as error:
                 raise EngineError(self._redact(f"DuckDB query failed: {error}")) from error
         try:
             with self._tracked_connection() as connection:
@@ -3370,7 +3378,7 @@ def literal_file_path(path):
                 yield connection, source.sql
         except EngineError:
             raise
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(self._redact(f"DuckDB query failed: {error}")) from error
 
     def _report_query_progress(self, message: str, *, completed: int | None = None) -> None:
@@ -3498,7 +3506,7 @@ def literal_file_path(path):
                 column_names, type_names = visible.owner.describe(composed)
             except EngineError:
                 raise
-            except Exception as error:
+            except _duckdb_runtime_errors() as error:
                 raise EngineError(self._redact(f"DuckDB SQL query failed: {error}")) from error
             return DuckDBNotebookPlan(visible.owner, composed, column_names, type_names)
         assert isinstance(visible, DuckDBSqlPlan)
@@ -4113,7 +4121,7 @@ def literal_file_path(path):
                     f"coalesce(bool_and({validation_exact}), TRUE) FROM projected"
                 ),
             )[0]
-        except Exception as error:
+        except _duckdb_runtime_errors() as error:
             raise EngineError(
                 "Linear interpolation cannot represent the selected coordinate distances exactly."
             ) from error
@@ -4750,7 +4758,7 @@ def _ensure_duckdb_extension(connection: Any, extension: str, label: str) -> Non
         return
     try:
         connection.execute(f"LOAD {extension}")
-    except Exception as error:
+    except _duckdb_runtime_errors() as error:
         raise EngineError(
             f"DuckDB support for {label} requires the installed {extension} extension in the selected "
             "Python environment. Install that DuckDB extension with your preferred DuckDB setup, then "
@@ -4779,7 +4787,7 @@ def _validate_sqlite_table(path: str, table: str) -> None:
         ).fetchone()
     except EngineError:
         raise
-    except Exception as error:
+    except _duckdb_runtime_errors() as error:
         raise EngineError(f"DuckDB could not read the SQLite database {absolute.name}: {error}") from error
     finally:
         if connection is not None:
@@ -5623,7 +5631,7 @@ def _duckdb_lookup_columns(frame, columns, types, path, lookup_sql, keys, output
 
     try:
         described = relation(frame, "SELECT * FROM " + lookup_sql + " AS ow_lookup LIMIT 0")
-    except Exception as error:
+    except _duckdb_runtime_errors() as error:
         raise ValueError(f"Couldn't read the lookup file {path!r}: {error}") from error
     lookup_columns = [(str(name), str(kind)) for name, kind in zip(described.columns, described.types, strict=True)]
     needed = {name for _, name in keys} | {name for name, _ in outputs}

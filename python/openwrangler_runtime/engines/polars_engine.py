@@ -1315,7 +1315,7 @@ class PolarsEngine(DataFrameEngine):
                 frame = pl.scan_ipc(path, glob=False)
                 frame.collect_schema()
                 return frame
-            except Exception as error:
+            except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError) as error:
                 raise EngineError(f"Polars could not open the Arrow IPC file {path}: {error}") from error
         if extension in {".sqlite", ".db"}:
             raise EngineError(
@@ -1450,7 +1450,7 @@ class PolarsEngine(DataFrameEngine):
                     credential_provider="auto",
                 )
             frame.collect_schema()
-        except Exception as error:
+        except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError) as error:
             raise EngineError(
                 redact_remote_text(
                     f"Polars could not open the remote {remote.format.upper()} source: {error}", remote.url
@@ -1476,7 +1476,7 @@ class PolarsEngine(DataFrameEngine):
             else:
                 frame = pl.scan_iceberg(str(resolution.base_path))
             frame.collect_schema()
-        except Exception as error:
+        except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError, ImportError) as error:
             raise EngineError(
                 f"Polars could not open the local {resolution.format} table {resolution.base_path.name}: {error}"
             ) from error
@@ -1521,7 +1521,7 @@ class PolarsEngine(DataFrameEngine):
             frame.collect_schema()
         except EngineError:
             raise
-        except Exception as error:
+        except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError) as error:
             raise EngineError(f"Polars could not open the dataset {path}: {error}") from error
         report_progress(
             "scan",
@@ -2369,12 +2369,12 @@ class PolarsEngine(DataFrameEngine):
 
         try:
             results = pl.collect_all(queries, engine="streaming")
-        except Exception:
+        except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError):
             results = []
             for definition, query in zip(definitions, queries, strict=True):
                 try:
                     results.append(query.collect(engine="streaming"))
-                except Exception as error:
+                except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError) as error:
                     raise EngineError(
                         f"Polars could not compute exact summary counts for {definition[0]}: {error}"
                     ) from error
@@ -2452,7 +2452,7 @@ class PolarsEngine(DataFrameEngine):
                     "falseCount": sum(int(row[count_name]) for row in rows if row[value_name] is False),
                 }
             return top_values, counts.height, boolean_counts
-        except Exception as error:
+        except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError) as error:
             raise EngineError(f"Polars could not compute exact summary counts for {column}: {error}") from error
 
     def missing_count(self, frame: Any, column_position: int) -> int:
@@ -3463,7 +3463,7 @@ class PolarsEngine(DataFrameEngine):
             visible = df.drop(row_id) if row_id is not None else df
             try:
                 return visible.sql(query, table_name="df")
-            except Exception as error:
+            except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError) as error:
                 raise EngineError(f"Polars SQL query failed: {error}") from error
         if kind == "customCode":
             row_id = self._row_id_column(df)
