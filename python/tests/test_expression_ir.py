@@ -152,14 +152,6 @@ def test_generated_operation_catalog_carries_shared_parameter_and_type_metadata(
     assert formula["referenceFields"] == ["leftColumn", "rightColumn"]
     assert formula["columnTypes"] == list(OPERATION_COLUMN_TYPES["formula"])
     assert formula["columnTypes"] == ["integer", "float", "decimal"]
-    terms = next(spec for spec in formula["parameterSpecs"] if spec["name"] == "terms")
-    assert terms == {
-        "name": "terms",
-        "required": False,
-        "kind": "array",
-        "minItems": 1,
-        "maxItems": 8,
-    }
     select = next(item for item in catalog if item["kind"] == "selectColumns")
     assert select["referenceListFields"] == ["columns"]
     assert set(AGGREGATION_COLUMN_TYPES) == {"sum", "mean", "min", "max", "median", "count", "nUnique", "first", "last"}

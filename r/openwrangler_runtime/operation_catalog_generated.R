@@ -11,10 +11,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "rules" = list(name = "rules", required = TRUE, kind = "array", values = character(), minItems = 1L, uniqueItems = TRUE)
-      )
+      columnTypes = character()
     ),
     "filterRows" = list(
       kind = "filterRows",
@@ -26,10 +23,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "filterModel" = list(name = "filterModel", required = TRUE, kind = "object", values = character(), uniqueItems = FALSE)
-      )
+      columnTypes = character()
     ),
     "dropMissingRows" = list(
       kind = "dropMissingRows",
@@ -41,11 +35,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("columns", "how"),
       referenceFields = character(),
       referenceListFields = c("columns"),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "columns" = list(name = "columns", required = FALSE, kind = "columnReferenceList", values = character(), uniqueItems = TRUE),
-        "how" = list(name = "how", required = FALSE, kind = "enum", values = c("any", "all"), uniqueItems = FALSE)
-      )
+      columnTypes = character()
     ),
     "fillMissingValues" = list(
       kind = "fillMissingValues",
@@ -57,12 +47,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("column", "columns"),
       referenceFields = c("column"),
       referenceListFields = c("columns"),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "columns" = list(name = "columns", required = FALSE, kind = "columnReferenceList", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = TRUE),
-        "replacement" = list(name = "replacement", required = TRUE, kind = "object", values = character(), uniqueItems = FALSE)
-      )
+      columnTypes = character()
     ),
     "dropDuplicates" = list(
       kind = "dropDuplicates",
@@ -74,11 +59,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("columns", "keep"),
       referenceFields = character(),
       referenceListFields = c("columns"),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "columns" = list(name = "columns", required = FALSE, kind = "columnReferenceList", values = character(), minItems = 1L, uniqueItems = TRUE),
-        "keep" = list(name = "keep", required = FALSE, kind = "enum", values = c("first", "last", "none"), uniqueItems = FALSE)
-      )
+      columnTypes = character()
     ),
     "markDuplicates" = list(
       kind = "markDuplicates",
@@ -90,11 +71,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = c("columns"),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "columns" = list(name = "columns", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 1L, uniqueItems = TRUE),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = character()
     ),
     "selectColumns" = list(
       kind = "selectColumns",
@@ -106,10 +83,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = c("columns"),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "columns" = list(name = "columns", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 1L, uniqueItems = TRUE)
-      )
+      columnTypes = character()
     ),
     "dropColumns" = list(
       kind = "dropColumns",
@@ -121,10 +95,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = c("columns"),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "columns" = list(name = "columns", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 1L, uniqueItems = TRUE)
-      )
+      columnTypes = character()
     ),
     "renameColumn" = list(
       kind = "renameColumn",
@@ -136,11 +107,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "newName" = list(name = "newName", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = character()
     ),
     "cloneColumn" = list(
       kind = "cloneColumn",
@@ -152,11 +119,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "newName" = list(name = "newName", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = character()
     ),
     "extractStructFields" = list(
       kind = "extractStructFields",
@@ -168,11 +131,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("struct"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "fields" = list(name = "fields", required = TRUE, kind = "array", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = FALSE)
-      )
+      columnTypes = c("struct")
     ),
     "explodeList" = list(
       kind = "explodeList",
@@ -184,10 +143,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("list"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE)
-      )
+      columnTypes = c("list")
     ),
     "castColumn" = list(
       kind = "castColumn",
@@ -199,13 +155,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("column", "columns", "inputFormat"),
       referenceFields = c("column"),
       referenceListFields = c("columns"),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "columns" = list(name = "columns", required = FALSE, kind = "columnReferenceList", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = TRUE),
-        "dtype" = list(name = "dtype", required = TRUE, kind = "enum", values = c("string", "integer", "float", "boolean", "date", "datetime"), uniqueItems = FALSE),
-        "inputFormat" = list(name = "inputFormat", required = FALSE, kind = "enum", values = c("DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"), uniqueItems = FALSE)
-      )
+      columnTypes = character()
     ),
     "formula" = list(
       kind = "formula",
@@ -217,15 +167,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("operator", "rightColumn", "value", "terms"),
       referenceFields = c("leftColumn", "rightColumn"),
       referenceListFields = character(),
-      columnTypes = c("integer", "float", "decimal"),
-      parameterSpecs = list(
-        "leftColumn" = list(name = "leftColumn", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "operator" = list(name = "operator", required = FALSE, kind = "enum", values = c("add", "subtract", "multiply", "divide", "modulo", "power"), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
-        "rightColumn" = list(name = "rightColumn", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "value" = list(name = "value", required = FALSE, kind = "object", values = character(), uniqueItems = FALSE),
-        "terms" = list(name = "terms", required = FALSE, kind = "array", values = character(), minItems = 1L, maxItems = 8L, uniqueItems = FALSE)
-      )
+      columnTypes = c("integer", "float", "decimal")
     ),
     "conditionalColumn" = list(
       kind = "conditionalColumn",
@@ -237,17 +179,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "columnType" = list(name = "columnType", required = TRUE, kind = "enum", values = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary", "list", "struct", "unknown"), uniqueItems = FALSE),
-        "predicate" = list(name = "predicate", required = TRUE, kind = "object", values = character(), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
-        "resultType" = list(name = "resultType", required = TRUE, kind = "enum", values = c("string", "boolean"), uniqueItems = FALSE),
-        "trueValue" = list(name = "trueValue", required = TRUE, kind = "object", values = character(), uniqueItems = FALSE),
-        "falseValue" = list(name = "falseValue", required = TRUE, kind = "object", values = character(), uniqueItems = FALSE),
-        "missingValue" = list(name = "missingValue", required = TRUE, kind = "object", values = character(), uniqueItems = FALSE)
-      )
+      columnTypes = character()
     ),
     "expression" = list(
       kind = "expression",
@@ -259,12 +191,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
-        "resultType" = list(name = "resultType", required = TRUE, kind = "enum", values = c("float", "string", "boolean"), uniqueItems = FALSE),
-        "expression" = list(name = "expression", required = TRUE, kind = "object", values = character(), uniqueItems = FALSE)
-      )
+      columnTypes = character()
     ),
     "textLength" = list(
       kind = "textLength",
@@ -276,11 +203,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("string")
     ),
     "oneHotEncode" = list(
       kind = "oneHotEncode",
@@ -292,12 +215,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("prefixSeparator", "dropOriginal"),
       referenceFields = character(),
       referenceListFields = c("columns"),
-      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary"),
-      parameterSpecs = list(
-        "columns" = list(name = "columns", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 1L, uniqueItems = TRUE),
-        "prefixSeparator" = list(name = "prefixSeparator", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE),
-        "dropOriginal" = list(name = "dropOriginal", required = FALSE, kind = "boolean", values = character(), uniqueItems = FALSE)
-      )
+      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary")
     ),
     "multiLabelBinarize" = list(
       kind = "multiLabelBinarize",
@@ -309,13 +227,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("prefix", "dropOriginal"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "delimiter" = list(name = "delimiter", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
-        "prefix" = list(name = "prefix", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE),
-        "dropOriginal" = list(name = "dropOriginal", required = FALSE, kind = "boolean", values = character(), uniqueItems = FALSE)
-      )
+      columnTypes = c("string")
     ),
     "findReplace" = list(
       kind = "findReplace",
@@ -327,14 +239,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("regex", "newColumn"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "find" = list(name = "find", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE),
-        "replacement" = list(name = "replacement", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE),
-        "regex" = list(name = "regex", required = FALSE, kind = "boolean", values = character(), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("string")
     ),
     "replaceMatches" = list(
       kind = "replaceMatches",
@@ -346,16 +251,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("row"),
       referenceFields = character(),
       referenceListFields = c("columns"),
-      columnTypes = c("string", "integer", "float", "boolean", "decimal", "date", "datetime"),
-      parameterSpecs = list(
-        "columns" = list(name = "columns", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 1L, uniqueItems = TRUE),
-        "find" = list(name = "find", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 1024L),
-        "replacement" = list(name = "replacement", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, maxLength = 1024L),
-        "matchCase" = list(name = "matchCase", required = TRUE, kind = "boolean", values = character(), uniqueItems = FALSE),
-        "wholeCell" = list(name = "wholeCell", required = TRUE, kind = "boolean", values = character(), uniqueItems = FALSE),
-        "spelling" = list(name = "spelling", required = TRUE, kind = "enum", values = c("portable", "python", "r"), uniqueItems = FALSE),
-        "row" = list(name = "row", required = FALSE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 0)
-      )
+      columnTypes = c("string", "integer", "float", "boolean", "decimal", "date", "datetime")
     ),
     "stripText" = list(
       kind = "stripText",
@@ -367,13 +263,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("column", "columns", "characters", "newColumn"),
       referenceFields = c("column"),
       referenceListFields = c("columns"),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "columns" = list(name = "columns", required = FALSE, kind = "columnReferenceList", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = TRUE),
-        "characters" = list(name = "characters", required = FALSE, kind = "object", values = character(), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("string")
     ),
     "splitText" = list(
       kind = "splitText",
@@ -385,13 +275,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "delimiter" = list(name = "delimiter", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
-        "index" = list(name = "index", required = TRUE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 0),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("string")
     ),
     "splitTextColumns" = list(
       kind = "splitTextColumns",
@@ -403,12 +287,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "delimiter" = list(name = "delimiter", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
-        "newColumns" = list(name = "newColumns", required = TRUE, kind = "array", values = character(), minItems = 2L, maxItems = 64L, uniqueItems = TRUE)
-      )
+      columnTypes = c("string")
     ),
     "extractRegexGroup" = list(
       kind = "extractRegexGroup",
@@ -420,13 +299,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "pattern" = list(name = "pattern", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 4096L),
-        "group" = list(name = "group", required = TRUE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 0, maximum = 9),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 1024L)
-      )
+      columnTypes = c("string")
     ),
     "capitalizeText" = list(
       kind = "capitalizeText",
@@ -438,12 +311,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("column", "columns", "newColumn"),
       referenceFields = c("column"),
       referenceListFields = c("columns"),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "columns" = list(name = "columns", required = FALSE, kind = "columnReferenceList", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = TRUE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("string")
     ),
     "lowerText" = list(
       kind = "lowerText",
@@ -455,12 +323,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("column", "columns", "newColumn"),
       referenceFields = c("column"),
       referenceListFields = c("columns"),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "columns" = list(name = "columns", required = FALSE, kind = "columnReferenceList", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = TRUE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("string")
     ),
     "upperText" = list(
       kind = "upperText",
@@ -472,12 +335,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("column", "columns", "newColumn"),
       referenceFields = c("column"),
       referenceListFields = c("columns"),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "columns" = list(name = "columns", required = FALSE, kind = "columnReferenceList", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = TRUE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("string")
     ),
     "denseRank" = list(
       kind = "denseRank",
@@ -489,12 +347,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("integer", "float", "decimal"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "direction" = list(name = "direction", required = TRUE, kind = "enum", values = c("asc", "desc"), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("integer", "float", "decimal")
     ),
     "minMaxScale" = list(
       kind = "minMaxScale",
@@ -506,11 +359,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("newColumn"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("integer", "float", "decimal"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("integer", "float", "decimal")
     ),
     "roundNumber" = list(
       kind = "roundNumber",
@@ -522,13 +371,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("column", "columns", "decimals", "newColumn"),
       referenceFields = c("column"),
       referenceListFields = c("columns"),
-      columnTypes = c("integer", "float", "decimal"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "columns" = list(name = "columns", required = FALSE, kind = "columnReferenceList", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = TRUE),
-        "decimals" = list(name = "decimals", required = FALSE, kind = "integer", values = character(), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("integer", "float", "decimal")
     ),
     "floorNumber" = list(
       kind = "floorNumber",
@@ -540,11 +383,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("newColumn"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("integer", "float", "decimal"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("integer", "float", "decimal")
     ),
     "ceilNumber" = list(
       kind = "ceilNumber",
@@ -556,11 +395,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("newColumn"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("integer", "float", "decimal"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("integer", "float", "decimal")
     ),
     "formatDatetime" = list(
       kind = "formatDatetime",
@@ -572,12 +407,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("newColumn"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("date", "datetime"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "format" = list(name = "format", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("date", "datetime")
     ),
     "pivotLonger" = list(
       kind = "pivotLonger",
@@ -589,12 +419,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = c("columns"),
-      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"),
-      parameterSpecs = list(
-        "columns" = list(name = "columns", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 2L, maxItems = 64L, uniqueItems = TRUE),
-        "labelColumn" = list(name = "labelColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 1024L),
-        "valueColumn" = list(name = "valueColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 1024L)
-      )
+      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration")
     ),
     "pivotWider" = list(
       kind = "pivotWider",
@@ -606,12 +431,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("namesFrom", "valuesFrom"),
       referenceListFields = character(),
-      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"),
-      parameterSpecs = list(
-        "namesFrom" = list(name = "namesFrom", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "valuesFrom" = list(name = "valuesFrom", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "outputs" = list(name = "outputs", required = TRUE, kind = "array", values = character(), minItems = 2L, maxItems = 64L, uniqueItems = FALSE)
-      )
+      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration")
     ),
     "lookupColumns" = list(
       kind = "lookupColumns",
@@ -623,12 +443,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "file" = list(name = "file", required = TRUE, kind = "object", values = character(), uniqueItems = FALSE),
-        "keys" = list(name = "keys", required = TRUE, kind = "array", values = character(), minItems = 1L, maxItems = 8L, uniqueItems = FALSE),
-        "columns" = list(name = "columns", required = TRUE, kind = "array", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = FALSE)
-      )
+      columnTypes = character()
     ),
     "groupBy" = list(
       kind = "groupBy",
@@ -640,11 +455,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = c("keys"),
-      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary"),
-      parameterSpecs = list(
-        "keys" = list(name = "keys", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 1L, uniqueItems = TRUE),
-        "aggregations" = list(name = "aggregations", required = TRUE, kind = "array", values = character(), minItems = 1L, uniqueItems = FALSE)
-      )
+      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary")
     ),
     "byExample" = list(
       kind = "byExample",
@@ -656,15 +467,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("program", "warnings", "candidateCount"),
       referenceFields = character(),
       referenceListFields = c("sourceColumns"),
-      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary"),
-      parameterSpecs = list(
-        "sourceColumns" = list(name = "sourceColumns", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 1L, maxItems = 16L, uniqueItems = TRUE),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
-        "examples" = list(name = "examples", required = TRUE, kind = "array", values = character(), minItems = 2L, maxItems = 64L, uniqueItems = FALSE),
-        "program" = list(name = "program", required = FALSE, kind = "object", values = character(), uniqueItems = FALSE),
-        "warnings" = list(name = "warnings", required = FALSE, kind = "array", values = character(), maxItems = 64L, uniqueItems = FALSE),
-        "candidateCount" = list(name = "candidateCount", required = FALSE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 1)
-      )
+      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration", "binary")
     ),
     "customCode" = list(
       kind = "customCode",
@@ -676,10 +479,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "code" = list(name = "code", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 65536L)
-      )
+      columnTypes = character()
     ),
     "sliceRows" = list(
       kind = "sliceRows",
@@ -691,14 +491,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("count", "percentage", "seed", "stratifyColumn"),
       referenceFields = c("stratifyColumn"),
       referenceListFields = character(),
-      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"),
-      parameterSpecs = list(
-        "mode" = list(name = "mode", required = TRUE, kind = "enum", values = c("first", "last", "random"), uniqueItems = FALSE),
-        "count" = list(name = "count", required = FALSE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 0, maximum = 9007199254740991),
-        "percentage" = list(name = "percentage", required = FALSE, kind = "number", values = character(), uniqueItems = FALSE, maximum = 100),
-        "seed" = list(name = "seed", required = FALSE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 0, maximum = 2147483647),
-        "stratifyColumn" = list(name = "stratifyColumn", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE)
-      )
+      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration")
     ),
     "combineColumns" = list(
       kind = "combineColumns",
@@ -710,13 +503,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = c("columns"),
-      columnTypes = c("string"),
-      parameterSpecs = list(
-        "columns" = list(name = "columns", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 2L, maxItems = 16L, uniqueItems = TRUE),
-        "delimiter" = list(name = "delimiter", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
-        "nullHandling" = list(name = "nullHandling", required = TRUE, kind = "enum", values = c("skipNulls", "propagateNull", "emptyString"), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("string")
     ),
     "appendFile" = list(
       kind = "appendFile",
@@ -728,11 +515,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("file", "variable"),
       referenceFields = character(),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "file" = list(name = "file", required = FALSE, kind = "object", values = character(), uniqueItems = FALSE),
-        "variable" = list(name = "variable", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 1024L)
-      )
+      columnTypes = character()
     ),
     "joinTables" = list(
       kind = "joinTables",
@@ -744,14 +527,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("file", "variable"),
       referenceFields = character(),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "joinType" = list(name = "joinType", required = TRUE, kind = "enum", values = c("inner", "left", "right", "full", "semi", "anti"), uniqueItems = FALSE),
-        "file" = list(name = "file", required = FALSE, kind = "object", values = character(), uniqueItems = FALSE),
-        "variable" = list(name = "variable", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 1024L),
-        "keys" = list(name = "keys", required = TRUE, kind = "array", values = character(), minItems = 1L, maxItems = 8L, uniqueItems = FALSE),
-        "columns" = list(name = "columns", required = TRUE, kind = "array", values = character(), maxItems = 64L, uniqueItems = FALSE)
-      )
+      columnTypes = character()
     ),
     "extractDatetimePart" = list(
       kind = "extractDatetimePart",
@@ -763,12 +539,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("newColumn"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("date", "datetime"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "part" = list(name = "part", required = TRUE, kind = "enum", values = c("year", "quarter", "month", "week", "day", "weekday", "hour", "minute", "second"), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("date", "datetime")
     ),
     "truncateDatetime" = list(
       kind = "truncateDatetime",
@@ -780,12 +551,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("newColumn"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("date", "datetime"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "part" = list(name = "part", required = TRUE, kind = "enum", values = c("year", "month", "week", "day", "hour", "minute"), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("date", "datetime")
     ),
     "dateDiff" = list(
       kind = "dateDiff",
@@ -797,13 +563,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = c("startColumn", "endColumn"),
       referenceListFields = character(),
-      columnTypes = c("date", "datetime"),
-      parameterSpecs = list(
-        "startColumn" = list(name = "startColumn", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "endColumn" = list(name = "endColumn", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "unit" = list(name = "unit", required = TRUE, kind = "enum", values = c("day", "hour", "second"), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("date", "datetime")
     ),
     "dateAdd" = list(
       kind = "dateAdd",
@@ -815,13 +575,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("newColumn"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("date", "datetime"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "amount" = list(name = "amount", required = TRUE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = -1000000, maximum = 1000000),
-        "unit" = list(name = "unit", required = TRUE, kind = "enum", values = c("year", "quarter", "month", "week", "day", "hour", "minute", "second"), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("date", "datetime")
     ),
     "convertTimezone" = list(
       kind = "convertTimezone",
@@ -833,12 +587,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("newColumn"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("datetime"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "timezone" = list(name = "timezone", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 255L),
-        "newColumn" = list(name = "newColumn", required = FALSE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("datetime")
     ),
     "windowFunction" = list(
       kind = "windowFunction",
@@ -850,16 +599,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("column", "offset", "window"),
       referenceFields = c("column"),
       referenceListFields = c("partitionBy"),
-      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"),
-      parameterSpecs = list(
-        "function" = list(name = "function", required = TRUE, kind = "enum", values = c("row_number", "rank", "dense_rank", "lag", "lead", "cumsum", "cummean", "cummin", "cummax", "rolling_mean", "rolling_sum", "pct_change", "percent_of_group"), uniqueItems = FALSE),
-        "partitionBy" = list(name = "partitionBy", required = TRUE, kind = "columnReferenceList", values = character(), minItems = 0L, maxItems = 8L, uniqueItems = TRUE),
-        "orderBy" = list(name = "orderBy", required = TRUE, kind = "array", values = character(), minItems = 0L, maxItems = 8L, uniqueItems = TRUE),
-        "column" = list(name = "column", required = FALSE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "offset" = list(name = "offset", required = FALSE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 1, maximum = 1000000),
-        "window" = list(name = "window", required = FALSE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 1, maximum = 1000000),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L)
-      )
+      columnTypes = c("string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration")
     ),
     "binColumn" = list(
       kind = "binColumn",
@@ -871,15 +611,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = c("binCount", "quantile", "thresholds"),
       referenceFields = c("column"),
       referenceListFields = character(),
-      columnTypes = c("integer", "float", "decimal"),
-      parameterSpecs = list(
-        "column" = list(name = "column", required = TRUE, kind = "columnReference", values = character(), uniqueItems = FALSE),
-        "method" = list(name = "method", required = TRUE, kind = "enum", values = c("equalWidth", "quantile", "custom"), uniqueItems = FALSE),
-        "newColumn" = list(name = "newColumn", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L),
-        "binCount" = list(name = "binCount", required = FALSE, kind = "integer", values = character(), uniqueItems = FALSE, minimum = 2, maximum = 64),
-        "quantile" = list(name = "quantile", required = FALSE, kind = "enum", values = c("quartiles", "deciles"), uniqueItems = FALSE),
-        "thresholds" = list(name = "thresholds", required = FALSE, kind = "array", values = character(), minItems = 1L, maxItems = 64L, uniqueItems = FALSE)
-      )
+      columnTypes = c("integer", "float", "decimal")
     ),
     "sqlQuery" = list(
       kind = "sqlQuery",
@@ -891,10 +623,7 @@ openwrangler_r_operation_catalog_attach <- function(envir) {
       optional = character(),
       referenceFields = character(),
       referenceListFields = character(),
-      columnTypes = character(),
-      parameterSpecs = list(
-        "query" = list(name = "query", required = TRUE, kind = "string", values = character(), uniqueItems = FALSE, minLength = 1L, maxLength = 65536L)
-      )
+      columnTypes = character()
     )
   )
   envir$openwrangler_operation_catalog <- catalog

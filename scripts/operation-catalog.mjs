@@ -51,24 +51,17 @@ export function canonicalOperationCatalog(schema) {
       throw new Error(`${paramsName}.required contains a parameter absent from its properties.`);
     }
     const optional = parameterNames.filter((name) => !required.includes(name));
-    const parameterSpecs = parameterNames.map((name) =>
-      Object.freeze({
-        name,
-        required: required.includes(name),
-        ...parameterSpec(schema, params.properties[name])
-      })
-    );
+    const referenceFields = parameterNames.filter((name) => isColumnReferenceSchema(schema, params.properties[name]));
+    const referenceListFields = parameterNames.filter((name) => {
+      const resolved = resolveSchema(schema, params.properties[name]);
+      return resolved?.type === "array" && isColumnReferenceSchema(schema, resolved.items);
+    });
     return Object.freeze({
       ...entry,
       required: Object.freeze([...required]),
       optional: Object.freeze(optional),
-      parameterSpecs: Object.freeze(parameterSpecs),
-      referenceFields: Object.freeze(
-        parameterSpecs.filter((spec) => spec.kind === "columnReference").map((spec) => spec.name)
-      ),
-      referenceListFields: Object.freeze(
-        parameterSpecs.filter((spec) => spec.kind === "columnReferenceList").map((spec) => spec.name)
-      ),
+      referenceFields: Object.freeze(referenceFields),
+      referenceListFields: Object.freeze(referenceListFields),
       columnTypes: Object.freeze([...(operationColumnTypes.get(entry.kind) ?? [])])
     });
   });
@@ -152,43 +145,6 @@ function canonicalColumnTypeMap(value, allowedKeys, columnTypes, label) {
     }
     result.set(kind, [...types]);
   }
-  return result;
-}
-
-function parameterSpec(schema, raw) {
-  const resolved = resolveSchema(schema, raw);
-  if (isColumnReferenceSchema(schema, raw)) return { kind: "columnReference" };
-  if (resolved?.type === "array" && isColumnReferenceSchema(schema, resolved.items)) {
-    return { kind: "columnReferenceList", ...arrayBounds(resolved) };
-  }
-  if (Array.isArray(resolved?.enum)) {
-    return {
-      kind: "enum",
-      enum: Object.freeze([...resolved.enum])
-    };
-  }
-  const kind = resolved?.type;
-  if (kind === "array") return { kind: "array", ...arrayBounds(resolved) };
-  if (kind === "string" || kind === "integer" || kind === "number" || kind === "boolean") {
-    return { kind, ...numberBounds(resolved) };
-  }
-  return { kind: "object" };
-}
-
-function arrayBounds(schema) {
-  const result = {};
-  if (Number.isSafeInteger(schema.minItems) && schema.minItems >= 0) result.minItems = schema.minItems;
-  if (Number.isSafeInteger(schema.maxItems) && schema.maxItems >= 0) result.maxItems = schema.maxItems;
-  if (schema.uniqueItems === true) result.uniqueItems = true;
-  return result;
-}
-
-function numberBounds(schema) {
-  const result = {};
-  if (Number.isFinite(schema.minimum)) result.minimum = schema.minimum;
-  if (Number.isFinite(schema.maximum)) result.maximum = schema.maximum;
-  if (Number.isFinite(schema.minLength)) result.minLength = schema.minLength;
-  if (Number.isFinite(schema.maxLength)) result.maxLength = schema.maxLength;
   return result;
 }
 

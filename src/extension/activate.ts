@@ -9,8 +9,7 @@ import {
   registerNativeViews,
   type NativeTreeViewId,
   type NativeViewsOwner,
-  type NotebookInsertionDiagnosticStatus,
-  type ViewSortDispatchStatus
+  type NotebookInsertionDiagnosticStatus
 } from "./nativeViews";
 import { registerNotebookCommands } from "./notebooks/jupyterBridge";
 import {
@@ -67,18 +66,14 @@ export interface OpenWranglerTestApi {
   panelSynchronizationReceipt(
     sessionId: string
   ): Readonly<{ syncId: string; sessionId: string; revision: number; layoutTransitionPending: boolean }> | undefined;
-  retirePanelRenderer(sessionId: string): boolean;
   sessionSchedulerState(sessionId: string): ReturnType<SessionCoordinator["testingSessionSchedulerState"]>;
   panelOpenResponse(): OpenWranglerResponse | undefined;
   diagnostics(): ReturnType<SessionCoordinator["diagnostics"]>;
-  restartRuntime(reason?: string): void;
   runtimeGeneration(): number;
   runtimeRunning(): boolean;
   runtimeEnvironment(): Readonly<{ executable: string; source: string; version: string }> | undefined;
   disposePanelForSession(sessionId: string): Promise<OpenWranglerResponse | undefined>;
-  exportCodeTo(destination: vscode.Uri): Promise<void>;
   notebookInsertionStatus(): NotebookInsertionDiagnosticStatus | undefined;
-  viewSortDispatchStatus(): ViewSortDispatchStatus | undefined;
   notebookCellResultDiagnostics(): NotebookCellResultTrackerDiagnostics | undefined;
   pythonInteractiveDiagnostics(): PythonInteractiveDiagnostics | undefined;
 }
@@ -287,18 +282,14 @@ function createTestingApi(owners: ExtensionOwners): OpenWranglerTestApi {
     panelHydrated: (sessionId) => OpenWranglerPanel.panelHydratedForSession(sessionId),
     panelSynchronizable: (sessionId) => OpenWranglerPanel.panelSynchronizableForSession(sessionId),
     panelSynchronizationReceipt: (sessionId) => OpenWranglerPanel.panelSynchronizationReceiptForSession(sessionId),
-    retirePanelRenderer: (sessionId) => OpenWranglerPanel.retireRendererForSessionForTesting(sessionId),
     sessionSchedulerState: (sessionId) => coordinator.testingSessionSchedulerState(sessionId),
     panelOpenResponse: () => OpenWranglerPanel.openResponseForTesting(),
     diagnostics: () => coordinator.diagnostics(),
-    restartRuntime: (reason) => pythonBridge.restart(reason),
     runtimeGeneration: () => pythonBridge.runtimeGeneration,
     runtimeRunning: () => pythonBridge.runtimeRunning,
     runtimeEnvironment: () => pythonBridge.runtimeEnvironment(),
     disposePanelForSession: (sessionId) => OpenWranglerPanel.disposePanelForSession(sessionId),
-    exportCodeTo: (destination) => nativeViews.exportCodeTo(destination),
     notebookInsertionStatus: () => nativeViews.notebookInsertionStatus(),
-    viewSortDispatchStatus: () => nativeViews.viewSortDispatchStatus(),
     notebookCellResultDiagnostics: () => cellResults.diagnosticsForTesting(),
     pythonInteractiveDiagnostics: () => notebookVariables.diagnosticsForTesting()
   };

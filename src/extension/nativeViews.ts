@@ -36,11 +36,7 @@ import type { NotebookLiveVariableProvider } from "./notebooks/pythonInteractive
 import { DatabaseExplorerTreeProvider } from "./nativeViewsDatabaseExplorer";
 import { explorerDatabaseBackend, rememberExplorerDatabase } from "./files/databaseExplorerStore";
 import type { RLiveVariableProvider } from "./r/rInteractiveCommands";
-import {
-  CodePreviewDocumentProvider,
-  codePreviewActionFailureMessage,
-  reportCodePreviewActionFailure
-} from "./nativeViewsCodePreview";
+import { CodePreviewDocumentProvider, reportCodePreviewActionFailure } from "./nativeViewsCodePreview";
 import { RecipeCodeLinkStore } from "./recipes/recipeCodeLinks";
 import {
   VIEW_SORT_HANDLE_KIND,
@@ -186,7 +182,6 @@ class OpenWranglerTreeProvider implements vscode.TreeDataProvider<ViewTreeNode>,
 }
 
 export interface NativeViewsTestController {
-  exportCodeTo(destination: vscode.Uri): Promise<void>;
   notebookInsertionStatus(): NotebookInsertionDiagnosticStatus | undefined;
   viewSortDispatchStatus(): ViewSortDispatchStatus | undefined;
 }
@@ -1017,24 +1012,7 @@ function registerNativeViewsTransactional(
     notebookInsertionStatus: () => lastNotebookInsertionStatus,
     viewSortDispatchStatus: () => lastViewSortDispatchStatus,
     treeProvider: (id) => providers[id] as vscode.TreeDataProvider<vscode.TreeItem>,
-    codePreviewProvider: () => codePreview,
-    exportCodeTo: async (destination) => {
-      if (!vscode.workspace.isTrusted) throw new Error("Trust this workspace before Open Wrangler can export code.");
-      const origin = coordinator.activeSession();
-      if (!origin) throw new Error("Open a dataframe before exporting code.");
-      const sourceProtection = await captureExportSourceProtection(
-        sessionSourceFileUris(origin.metadata.source),
-        origin.sourceProtection
-      );
-      const acquired = await codePreview.acquireCodeForAction();
-      if (acquired.kind !== "available") throw new Error(codePreviewActionFailureMessage(acquired, "exporting"));
-      if (
-        acquired.snapshot.sessionId !== origin.sessionId ||
-        acquired.snapshot.sourceProtection !== origin.sourceProtection
-      )
-        throw new Error("The source changed before code could be exported.");
-      await exportScriptFile(acquired.snapshot, acquired.code, destination, sourceProtection);
-    }
+    codePreviewProvider: () => codePreview
   };
   return owner;
 }
