@@ -296,6 +296,12 @@ openwrangler_r_interactive_agent <- local({
       sys.source(file.path(runtime_root, "kernel_exports.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "kernel_file_io.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "kernel_codegen.R"), envir = runtime, keep.source = FALSE)
+      sys.source(file.path(runtime_root, "kernel_by_example.R"), envir = runtime, keep.source = FALSE)
+      sys.source(file.path(runtime_root, "kernel_decode.R"), envir = runtime, keep.source = FALSE)
+      sys.source(file.path(runtime_root, "kernel_bind.R"), envir = runtime, keep.source = FALSE)
+      sys.source(file.path(runtime_root, "kernel_apply.R"), envir = runtime, keep.source = FALSE)
+      sys.source(file.path(runtime_root, "kernel_wire.R"), envir = runtime, keep.source = FALSE)
+      sys.source(file.path(runtime_root, "kernel_session.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "kernel_agent.R"), envir = runtime, keep.source = FALSE)
       runtime$agent <- runtime$openwrangler_r_kernel_agent$new_agent(
         runtime$openwrangler_r_frame_contract,

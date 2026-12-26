@@ -1,4 +1,3 @@
-import { PROTOCOL_VERSION } from "../../shared/protocol";
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants, watch, type BigIntStats, type FSWatcher } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
@@ -7,7 +6,6 @@ import * as path from "node:path";
 import { performance } from "node:perf_hooks";
 import * as vscode from "vscode";
 import type { ColumnSummary, ExportOptions, LookupFile, ValueCount } from "../../shared/protocol";
-import { DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS } from "../configuration";
 import { DetachedBridgeRequestError, type DetachedBridgeRequestReason } from "../dataBridge";
 import { KernelRequestCancelledError, withKernelTimeout } from "../notebooks/kernelLifecycle";
 import { assertREvaluationCode } from "./rCode";
@@ -37,6 +35,12 @@ import {
   type RKernelViewQuery
 } from "../../shared/rRuntimeProtocol";
 import { RKernelDiagnosticError, type RKernelOpenResult, type RKernelRequestOptions } from "./rKernelTransport";
+import {
+  buildRTransportRequest,
+  createRTransportSessionClient,
+  rTransportRemainingTimeout,
+  rTransportRequestTimeout
+} from "./rTransportSessionClient";
 import type { RColumnSchema, RDataframeFlavor, RFramePageContract } from "./rFrameContract";
 import type { RProcessVariableDescriptor, RProcessVariableDiscovery } from "./rProcessTransport";
 import { buildRInteractiveDispatchCode, rInteractiveRuntimeBundleId } from "./rInteractiveRuntime";
@@ -139,6 +143,13 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
   private readonly variablesChangedEmitter = new vscode.EventEmitter<RProcessVariableDiscovery>();
   readonly onDidInvalidateKernel = this.invalidatedEmitter.event;
   readonly onDidChangeVariables = this.variablesChangedEmitter.event;
+  private readonly sessionClient = createRTransportSessionClient({
+    label: "interactive R session",
+    timeoutLabel: "Interactive R",
+    createId: () => this.createId(),
+    executeMapped: (_sessionId, request, options, decodeContext) => this.executeMapped(request, options, decodeContext),
+    onPlanMismatch: () => this.publishInvalidation()
+  });
 
   private mailboxPromise: Promise<InteractiveMailbox> | undefined;
   private mailbox: InteractiveMailbox | undefined;
@@ -345,47 +356,32 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     }
   }
 
-  async getPage(
+  getPage(
     sessionId: string,
     page: RKernelPageWindow,
     options: RKernelRequestOptions = {}
   ): Promise<RFramePageContract> {
-    const response = await this.executeMapped(this.request("getPage", { sessionId, page }), options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "page" || response.sessionId !== sessionId) {
-      throw new Error("The interactive R session returned a mismatched page identity.");
-    }
-    return response.page;
+    return this.sessionClient.getPage(sessionId, page, options);
   }
 
-  async getSummary(
+  getSummary(
     sessionId: string,
     columns: readonly RKernelColumnReference[],
     view: RKernelViewQuery,
     options: RKernelRequestOptions = {}
   ): Promise<readonly ColumnSummary[]> {
-    const response = await this.executeMapped(this.request("getSummary", { sessionId, columns, view }), options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "summary" || response.sessionId !== sessionId) {
-      throw new Error("The interactive R session returned mismatched column summaries.");
-    }
-    return response.summaries;
+    return this.sessionClient.getSummary(sessionId, columns, view, options);
   }
 
-  async getDatasetStats(
+  getDatasetStats(
     sessionId: string,
     view: RKernelViewQuery,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelDatasetStatsResult> {
-    const response = await this.executeMapped(this.request("getDatasetStats", { sessionId, view }), options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "datasetStats" || response.sessionId !== sessionId) {
-      throw new Error("The interactive R session returned mismatched dataset statistics.");
-    }
-    return Object.freeze({ totalRows: response.totalRows, stats: response.stats });
+    return this.sessionClient.getDatasetStats(sessionId, view, options);
   }
 
-  async getColumnValues(
+  getColumnValues(
     sessionId: string,
     column: RKernelColumnReference,
     view: RKernelViewQuery,
@@ -393,48 +389,23 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     limit: number,
     options: RKernelRequestOptions = {}
   ): Promise<Readonly<{ column: string; values: readonly ValueCount[]; hasMore: boolean }>> {
-    const response = await this.executeMapped(
-      this.request("getColumnValues", { sessionId, column, view, search: search ?? null, limit }),
-      options
-    );
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "columnValues" || response.sessionId !== sessionId) {
-      throw new Error("The interactive R session returned mismatched column values.");
-    }
-    return Object.freeze({
-      column: response.column,
-      values: response.values,
-      hasMore: response.hasMore
-    });
+    return this.sessionClient.getColumnValues(sessionId, column, view, search, limit, options);
   }
 
-  async findCells(
+  findCells(
     sessionId: string,
     find: RKernelFindQuery,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelFindResult> {
-    const response = await this.executeMapped(this.request("findCells", { sessionId, ...find }), options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "cellsFound" || response.sessionId !== sessionId) {
-      throw new Error("The interactive R session returned a mismatched Find result.");
-    }
-    return Object.freeze({
-      matchCount: response.matchCount,
-      ...(response.match === undefined ? {} : { match: response.match })
-    });
+    return this.sessionClient.findCells(sessionId, find, options);
   }
 
-  async describeLookupFile(
+  describeLookupFile(
     sessionId: string,
     file: LookupFile,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelLookupFileDescription> {
-    const response = await this.executeMapped(this.request("describeLookupFile", { sessionId, file }), options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "lookupFileDescribed" || response.sessionId !== sessionId) {
-      throw new Error("The interactive R session returned a mismatched lookup-file description.");
-    }
-    return Object.freeze({ columns: response.columns, rowCount: response.rowCount });
+    return this.sessionClient.describeLookupFile(sessionId, file, options);
   }
 
   previewStep(
@@ -446,7 +417,7 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     replaceStepId?: string,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelStepPreviewResult> {
-    return this.executeStep("previewStep", sessionId, revision, step, page, inputSchema, replaceStepId, options);
+    return this.sessionClient.previewStep(sessionId, revision, step, page, inputSchema, replaceStepId, options);
   }
 
   redoStep(
@@ -457,54 +428,7 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     inputSchema: readonly RColumnSchema[],
     options: RKernelRequestOptions = {}
   ): Promise<RKernelStepPreviewResult> {
-    return this.executeStep("redoStep", sessionId, revision, step, page, inputSchema, undefined, options);
-  }
-
-  private async executeStep(
-    kind: "previewStep" | "redoStep",
-    sessionId: string,
-    revision: number,
-    step: RKernelTransformStep,
-    page: RKernelPageWindow,
-    inputSchema: readonly RColumnSchema[],
-    replaceStepId?: string,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelStepPreviewResult> {
-    const response = await this.executeMapped(
-      this.request(kind, {
-        sessionId,
-        revision,
-        ...(kind === "redoStep"
-          ? { expectedStepId: step.id }
-          : { step, ...(replaceStepId === undefined ? {} : { replaceStepId }) }),
-        page
-      }),
-      options,
-      { inputSchema, previewStep: step }
-    );
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (
-      (response.kind !== "stepPreview" && !(response.kind === "planUpdated" && response.action === "redo")) ||
-      (kind === "previewStep" ? response.kind !== "stepPreview" : response.kind !== "planUpdated") ||
-      response.sessionId !== sessionId ||
-      response.revision !== revision + 1
-    ) {
-      this.publishInvalidation();
-      throw new Error("The interactive R session returned a mismatched step preview.");
-    }
-    return Object.freeze({
-      sessionId,
-      revision: response.revision,
-      page: response.page,
-      diff: response.diff,
-      code: response.code,
-      ...(response.retainedStep === undefined ? {} : { retainedStep: response.retainedStep }),
-      ...(response.effectiveView === undefined ? {} : { effectiveView: response.effectiveView }),
-      ...(response.remainingMissingCells === undefined
-        ? {}
-        : { remainingMissingCells: response.remainingMissingCells }),
-      ...(response.warnings === undefined ? {} : { warnings: [...response.warnings] })
-    });
+    return this.sessionClient.redoStep(sessionId, revision, step, page, inputSchema, options);
   }
 
   applyDraft(
@@ -513,7 +437,7 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     page: RKernelPageWindow,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelPlanUpdatedResult> {
-    return this.updatePlan("applyDraft", "apply", sessionId, revision, page, options);
+    return this.sessionClient.applyDraft(sessionId, revision, page, options);
   }
 
   discardDraft(
@@ -522,7 +446,7 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     page: RKernelPageWindow,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelPlanUpdatedResult> {
-    return this.updatePlan("discardDraft", "discard", sessionId, revision, page, options);
+    return this.sessionClient.discardDraft(sessionId, revision, page, options);
   }
 
   undoStep(
@@ -531,10 +455,10 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     page: RKernelPageWindow,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelPlanUpdatedResult> {
-    return this.updatePlan("undoStep", "undo", sessionId, revision, page, options);
+    return this.sessionClient.undoStep(sessionId, revision, page, options);
   }
 
-  async inspectStep(
+  inspectStep(
     sessionId: string,
     revision: number,
     stepId: string,
@@ -543,72 +467,15 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     outputSchema: readonly RColumnSchema[],
     options: RKernelRequestOptions = {}
   ): Promise<RKernelStepInspectionResult> {
-    const startedAt = performance.now();
-    const timeoutMs = requestTimeout(options.timeoutMs);
-    const remainingOptions = (): RKernelRequestOptions => ({
-      ...options,
-      timeoutMs: Math.floor(remainingTimeout(timeoutMs, startedAt))
-    });
-    const info = await this.executeMapped(
-      this.request("inspectStepInfo", { sessionId, revision, stepId }),
-      remainingOptions()
-    );
-    if (info.kind === "error") throw new RKernelDiagnosticError(info);
-    if (
-      info.kind !== "stepInspectionInfo" ||
-      info.sessionId !== sessionId ||
-      info.stepId !== stepId ||
-      info.revision !== revision
-    ) {
-      throw new Error("The interactive R session returned mismatched step inspection metadata.");
-    }
-    const inspectPage = async (side: "input" | "output") => {
-      const response = await this.executeMapped(
-        this.request("inspectStepPage", { sessionId, revision, stepId, side, page }),
-        remainingOptions(),
-        { inputSchema, outputSchema, inspectionSide: side }
-      );
-      if (response.kind === "error") throw new RKernelDiagnosticError(response);
-      if (
-        response.kind !== "stepInspectionPage" ||
-        response.sessionId !== sessionId ||
-        response.stepId !== stepId ||
-        response.revision !== revision ||
-        response.side !== side
-      ) {
-        throw new Error("The interactive R session returned a mismatched step inspection page.");
-      }
-      return response;
-    };
-    const input = await inspectPage("input");
-    const output = await inspectPage("output");
-    if (info.stepIndex !== input.stepIndex || info.stepIndex !== output.stepIndex) {
-      throw new Error("The interactive R session returned mismatched step inspection pages.");
-    }
-    return Object.freeze({
-      sessionId,
-      revision,
-      stepId,
-      stepIndex: info.stepIndex,
-      inputPage: input.page,
-      outputPage: output.page,
-      inputSchema,
-      outputSchema,
-      code: info.code
-    });
+    return this.sessionClient.inspectStep(sessionId, revision, stepId, page, inputSchema, outputSchema, options);
   }
 
-  async generateRunnableScript(
+  generateRunnableScript(
     sessionId: string,
     revision: number,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelRunnableScriptResult> {
-    const response = await this.executeMapped(this.request("generateRunnableScript", { sessionId, revision }), options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "runnableScript" || response.sessionId !== sessionId || response.revision !== revision) {
-      throw new Error("The interactive R session returned a mismatched runnable script.");
-    }
-    return Object.freeze({ sessionId, revision, code: response.code });
+    return this.sessionClient.generateRunnableScript(sessionId, revision, options);
   }
 
   exportData(
@@ -747,34 +614,6 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
       this.disposal = this.disposeOnce();
     }
     return this.disposal;
-  }
-
-  private async updatePlan(
-    kind: "applyDraft" | "discardDraft" | "undoStep",
-    action: RKernelPlanUpdatedResult["action"],
-    sessionId: string,
-    revision: number,
-    page: RKernelPageWindow,
-    options: RKernelRequestOptions
-  ): Promise<RKernelPlanUpdatedResult> {
-    const response = await this.executeMapped(this.request(kind, { sessionId, revision, page }), options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (
-      response.kind !== "planUpdated" ||
-      response.sessionId !== sessionId ||
-      response.revision !== revision + 1 ||
-      response.action !== action
-    ) {
-      this.publishInvalidation();
-      throw new Error("The interactive R session returned a mismatched cleaning-plan update.");
-    }
-    return Object.freeze({
-      sessionId,
-      revision: response.revision,
-      action: response.action,
-      page: response.page,
-      code: response.code
-    });
   }
 
   private async executeMapped(
@@ -1069,12 +908,7 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     kind: TKind,
     payload: object
   ): RKernelRequest & { readonly request: Extract<RKernelRequestBody, { kind: TKind }> } {
-    return {
-      protocolVersion: PROTOCOL_VERSION,
-      requestId: this.createId(),
-      priority: "interactive",
-      request: { kind, ...payload } as Extract<RKernelRequestBody, { kind: TKind }>
-    } as RKernelRequest & { readonly request: Extract<RKernelRequestBody, { kind: TKind }> };
+    return buildRTransportRequest(this.createId, kind, payload);
   }
 
   private ensureMailbox(): Promise<InteractiveMailbox> {
@@ -1648,15 +1482,11 @@ function sameDirectoryIdentity(left: BigIntStats, right: BigIntStats): boolean {
 }
 
 function requestTimeout(value: number | undefined): number {
-  const timeout = value ?? DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS;
-  if (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 2_147_483_647) {
-    throw new TypeError("Interactive R timeout is outside the supported integer range.");
-  }
-  return timeout;
+  return rTransportRequestTimeout(value, "Interactive R");
 }
 
 function remainingTimeout(timeoutMs: number, started: number): number {
-  return Math.max(0, timeoutMs - (performance.now() - started));
+  return rTransportRemainingTimeout(timeoutMs, started);
 }
 
 function detachedMessage(reason: DetachedBridgeRequestReason, timeoutMs: number): string {

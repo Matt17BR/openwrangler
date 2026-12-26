@@ -1,10 +1,9 @@
-import { PROTOCOL_VERSION } from "../../shared/protocol";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import { performance } from "node:perf_hooks";
 import type { Jupyter, Kernel, KernelStatus } from "@vscode/jupyter-extension";
 import * as vscode from "vscode";
-import type { ColumnSummary, ExportOptions, LookupFile, RLibrary, ValueCount } from "../../shared/protocol";
+import type { ColumnSummary, ExportOptions, LookupFile, ValueCount } from "../../shared/protocol";
 import { DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS } from "../configuration";
 import { DetachedBridgeRequestError, type DetachedBridgeRequestReason } from "../dataBridge";
 import {
@@ -25,8 +24,6 @@ import {
   type RKernelFindResult,
   type RKernelLookupFileDescription,
   type RKernelDataExportResult,
-  type RKernelErrorResponse,
-  type RKernelExportFormat,
   type RKernelColumnReference,
   type RKernelPageWindow,
   type RKernelPlanUpdatedResult,
@@ -47,36 +44,22 @@ import {
 } from "./rKernelRuntimeBundle";
 import type { RColumnSchema, RFramePageContract } from "./rFrameContract";
 import type { RNotebookKernelSelectionBinding } from "./rNotebookVariableDiscovery";
+import {
+  buildRTransportRequest,
+  createRTransportSessionClient,
+  RKernelDiagnosticError,
+  rTransportRemainingTimeout,
+  rTransportRequestTimeout,
+  type RKernelOpenResult,
+  type RKernelRequestOptions
+} from "./rTransportSessionClient";
+
+export { RKernelDiagnosticError, type RKernelOpenResult, type RKernelRequestOptions };
 
 const FAILED_OPEN_CLOSE_TIMEOUT_MS = 5_000;
 const DATA_EXPORT_CLEANUP_TIMEOUT_MS = 5_000;
 const MAX_RETIRED_SESSION_IDS = 1_024;
 const MAX_PENDING_CLEANUP_ATTEMPTS = 64;
-
-export interface RKernelRequestOptions {
-  readonly library?: RLibrary;
-  readonly isCurrentRead?: () => boolean;
-  readonly cancellation?: KernelCancellationLike;
-  readonly timeoutMs?: number;
-  /** Host-owned candidate identity used for exact cleanup after an ambiguous open. */
-  readonly requestedSessionId?: string;
-  /** Exact confirmed R capture used instead of resolving the live binding again. */
-  readonly cloneFrom?: Readonly<{ sessionId: string; revision: number }>;
-}
-
-export interface RKernelOpenResult {
-  readonly sessionId: string;
-  readonly library: RLibrary;
-  readonly exportFormats: readonly RKernelExportFormat[];
-  readonly page: RFramePageContract;
-}
-
-export class RKernelDiagnosticError extends Error {
-  constructor(readonly diagnostic: RKernelErrorResponse) {
-    super(diagnostic.message);
-    this.name = "RKernelDiagnosticError";
-  }
-}
 
 interface KernelObservation {
   readonly kernel: Kernel;
@@ -104,6 +87,7 @@ export class RKernelSessionTransport {
   private resolveOpenIdle: (() => void) | undefined;
   private readonly kernelInvalidatedEmitter = new vscode.EventEmitter<void>();
   readonly onDidInvalidateKernel = this.kernelInvalidatedEmitter.event;
+  private readonly sessionClient: ReturnType<typeof createRTransportSessionClient>;
 
   constructor(
     context: vscode.ExtensionContext,
@@ -116,6 +100,13 @@ export class RKernelSessionTransport {
     const runtimeFiles = readRRuntimeFiles(path.join(context.extensionPath, "r"));
     this.bootstrapCode = buildRKernelBootstrapCode(runtimeFiles, runtimeOwnerToken);
     this.teardownCode = buildRKernelTeardownCode(runtimeFiles, runtimeOwnerToken);
+    this.sessionClient = createRTransportSessionClient({
+      label: "R kernel",
+      timeoutLabel: "R kernel",
+      createId: this.createId,
+      executeMapped: (sessionId, request, options, decodeContext) =>
+        this.executeMappedRequest(sessionId, request, options, decodeContext)
+    });
   }
 
   async open(
@@ -272,53 +263,32 @@ export class RKernelSessionTransport {
     }
   }
 
-  async getPage(
+  getPage(
     sessionId: string,
     page: RKernelPageWindow,
     options: RKernelRequestOptions = {}
   ): Promise<RFramePageContract> {
-    const request = this.request("getPage", { sessionId, page });
-    encodeRKernelRequest(request);
-    const response = await this.executeMappedRequest(sessionId, request, options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "page" || response.sessionId !== sessionId) {
-      throw new Error("The R kernel returned a mismatched page session identity.");
-    }
-    return response.page;
+    return this.sessionClient.getPage(sessionId, page, options);
   }
 
-  async getSummary(
+  getSummary(
     sessionId: string,
     columns: readonly RKernelColumnReference[],
     view: RKernelViewQuery,
     options: RKernelRequestOptions = {}
   ): Promise<readonly ColumnSummary[]> {
-    const request = this.request("getSummary", { sessionId, columns, view });
-    encodeRKernelRequest(request);
-    const response = await this.executeMappedRequest(sessionId, request, options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "summary" || response.sessionId !== sessionId) {
-      throw new Error("The R kernel returned a mismatched summary session identity.");
-    }
-    return response.summaries;
+    return this.sessionClient.getSummary(sessionId, columns, view, options);
   }
 
-  async getDatasetStats(
+  getDatasetStats(
     sessionId: string,
     view: RKernelViewQuery,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelDatasetStatsResult> {
-    const request = this.request("getDatasetStats", { sessionId, view });
-    encodeRKernelRequest(request);
-    const response = await this.executeMappedRequest(sessionId, request, options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "datasetStats" || response.sessionId !== sessionId) {
-      throw new Error("The R kernel returned mismatched dataset statistics.");
-    }
-    return { totalRows: response.totalRows, stats: response.stats };
+    return this.sessionClient.getDatasetStats(sessionId, view, options);
   }
 
-  async getColumnValues(
+  getColumnValues(
     sessionId: string,
     column: RKernelColumnReference,
     view: RKernelViewQuery,
@@ -326,72 +296,31 @@ export class RKernelSessionTransport {
     limit: number,
     options: RKernelRequestOptions = {}
   ): Promise<Readonly<{ column: string; values: readonly ValueCount[]; hasMore: boolean }>> {
-    const request = this.request("getColumnValues", {
-      sessionId,
-      column,
-      view,
-      search: search ?? null,
-      limit
-    });
-    encodeRKernelRequest(request);
-    const response = await this.executeMappedRequest(sessionId, request, options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "columnValues" || response.sessionId !== sessionId) {
-      throw new Error("The R kernel returned mismatched column values.");
-    }
-    return Object.freeze({
-      column: response.column,
-      values: response.values,
-      hasMore: response.hasMore
-    });
+    return this.sessionClient.getColumnValues(sessionId, column, view, search, limit, options);
   }
 
-  async findCells(
+  findCells(
     sessionId: string,
     find: RKernelFindQuery,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelFindResult> {
-    const request = this.request("findCells", { sessionId, ...find });
-    encodeRKernelRequest(request);
-    const response = await this.executeMappedRequest(sessionId, request, options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "cellsFound" || response.sessionId !== sessionId) {
-      throw new Error("The R kernel returned a mismatched Find result.");
-    }
-    return Object.freeze({
-      matchCount: response.matchCount,
-      ...(response.match === undefined ? {} : { match: response.match })
-    });
+    return this.sessionClient.findCells(sessionId, find, options);
   }
 
-  async describeLookupFile(
+  describeLookupFile(
     sessionId: string,
     file: LookupFile,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelLookupFileDescription> {
-    const request = this.request("describeLookupFile", { sessionId, file });
-    encodeRKernelRequest(request);
-    const response = await this.executeMappedRequest(sessionId, request, options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "lookupFileDescribed" || response.sessionId !== sessionId) {
-      throw new Error("The R kernel returned a mismatched lookup-file description.");
-    }
-    return Object.freeze({ columns: response.columns, rowCount: response.rowCount });
+    return this.sessionClient.describeLookupFile(sessionId, file, options);
   }
 
-  async generateRunnableScript(
+  generateRunnableScript(
     sessionId: string,
     revision: number,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelRunnableScriptResult> {
-    const request = this.request("generateRunnableScript", { sessionId, revision });
-    encodeRKernelRequest(request);
-    const response = await this.executeMappedRequest(sessionId, request, options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (response.kind !== "runnableScript" || response.sessionId !== sessionId || response.revision !== revision) {
-      throw new Error("The R kernel returned a mismatched runnable script.");
-    }
-    return Object.freeze({ sessionId, revision, code: response.code });
+    return this.sessionClient.generateRunnableScript(sessionId, revision, options);
   }
 
   async exportData(
@@ -501,7 +430,7 @@ export class RKernelSessionTransport {
     replaceStepId?: string,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelStepPreviewResult> {
-    return this.executeStep("previewStep", sessionId, revision, step, page, inputSchema, replaceStepId, options);
+    return this.sessionClient.previewStep(sessionId, revision, step, page, inputSchema, replaceStepId, options);
   }
 
   redoStep(
@@ -512,51 +441,7 @@ export class RKernelSessionTransport {
     inputSchema: readonly RColumnSchema[],
     options: RKernelRequestOptions = {}
   ): Promise<RKernelStepPreviewResult> {
-    return this.executeStep("redoStep", sessionId, revision, step, page, inputSchema, undefined, options);
-  }
-
-  private async executeStep(
-    kind: "previewStep" | "redoStep",
-    sessionId: string,
-    revision: number,
-    step: RKernelTransformStep,
-    page: RKernelPageWindow,
-    inputSchema: readonly RColumnSchema[],
-    replaceStepId?: string,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelStepPreviewResult> {
-    const request = this.request(kind, {
-      sessionId,
-      revision,
-      ...(kind === "redoStep"
-        ? { expectedStepId: step.id }
-        : { step, ...(replaceStepId === undefined ? {} : { replaceStepId }) }),
-      page
-    });
-    encodeRKernelRequest(request);
-    const response = await this.executeMappedRequest(sessionId, request, options, { inputSchema, previewStep: step });
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (
-      (response.kind !== "stepPreview" && !(response.kind === "planUpdated" && response.action === "redo")) ||
-      (kind === "previewStep" ? response.kind !== "stepPreview" : response.kind !== "planUpdated") ||
-      response.sessionId !== sessionId ||
-      response.revision !== revision + 1
-    ) {
-      throw new Error("The R kernel returned a mismatched step preview.");
-    }
-    return Object.freeze({
-      sessionId,
-      revision: response.revision,
-      page: response.page,
-      diff: response.diff,
-      code: response.code,
-      ...(response.remainingMissingCells === undefined
-        ? {}
-        : { remainingMissingCells: response.remainingMissingCells }),
-      ...(response.warnings === undefined ? {} : { warnings: [...response.warnings] }),
-      ...(response.retainedStep === undefined ? {} : { retainedStep: response.retainedStep }),
-      ...(response.effectiveView === undefined ? {} : { effectiveView: response.effectiveView })
-    });
+    return this.sessionClient.redoStep(sessionId, revision, step, page, inputSchema, options);
   }
 
   applyDraft(
@@ -565,7 +450,7 @@ export class RKernelSessionTransport {
     page: RKernelPageWindow,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelPlanUpdatedResult> {
-    return this.updatePlan("applyDraft", "apply", sessionId, revision, page, options);
+    return this.sessionClient.applyDraft(sessionId, revision, page, options);
   }
 
   discardDraft(
@@ -574,7 +459,7 @@ export class RKernelSessionTransport {
     page: RKernelPageWindow,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelPlanUpdatedResult> {
-    return this.updatePlan("discardDraft", "discard", sessionId, revision, page, options);
+    return this.sessionClient.discardDraft(sessionId, revision, page, options);
   }
 
   undoStep(
@@ -583,10 +468,10 @@ export class RKernelSessionTransport {
     page: RKernelPageWindow,
     options: RKernelRequestOptions = {}
   ): Promise<RKernelPlanUpdatedResult> {
-    return this.updatePlan("undoStep", "undo", sessionId, revision, page, options);
+    return this.sessionClient.undoStep(sessionId, revision, page, options);
   }
 
-  async inspectStep(
+  inspectStep(
     sessionId: string,
     revision: number,
     stepId: string,
@@ -595,60 +480,7 @@ export class RKernelSessionTransport {
     outputSchema: readonly RColumnSchema[],
     options: RKernelRequestOptions = {}
   ): Promise<RKernelStepInspectionResult> {
-    const started = performance.now();
-    const timeoutMs = requestTimeout(options.timeoutMs);
-    const remainingOptions = (): RKernelRequestOptions => ({
-      ...options,
-      timeoutMs: Math.floor(remainingTimeout(timeoutMs, started))
-    });
-    const infoRequest = this.request("inspectStepInfo", { sessionId, revision, stepId });
-    encodeRKernelRequest(infoRequest);
-    const info = await this.executeMappedRequest(sessionId, infoRequest, remainingOptions());
-    if (info.kind === "error") throw new RKernelDiagnosticError(info);
-    if (
-      info.kind !== "stepInspectionInfo" ||
-      info.sessionId !== sessionId ||
-      info.stepId !== stepId ||
-      info.revision !== revision
-    ) {
-      throw new Error("The R kernel returned mismatched applied-step inspection metadata.");
-    }
-    const inspectPage = async (side: "input" | "output") => {
-      const request = this.request("inspectStepPage", { sessionId, revision, stepId, side, page });
-      encodeRKernelRequest(request);
-      const response = await this.executeMappedRequest(sessionId, request, remainingOptions(), {
-        inputSchema,
-        outputSchema,
-        inspectionSide: side
-      });
-      if (response.kind === "error") throw new RKernelDiagnosticError(response);
-      if (
-        response.kind !== "stepInspectionPage" ||
-        response.sessionId !== sessionId ||
-        response.stepId !== stepId ||
-        response.revision !== revision ||
-        response.side !== side
-      ) {
-        throw new Error("The R kernel returned a mismatched applied-step inspection page.");
-      }
-      return response;
-    };
-    const input = await inspectPage("input");
-    const output = await inspectPage("output");
-    if (info.stepIndex !== input.stepIndex || info.stepIndex !== output.stepIndex) {
-      throw new Error("The R kernel returned mismatched applied-step inspection pages.");
-    }
-    return Object.freeze({
-      sessionId,
-      revision: output.revision,
-      stepId: output.stepId,
-      stepIndex: output.stepIndex,
-      inputPage: input.page,
-      outputPage: output.page,
-      inputSchema,
-      outputSchema,
-      code: info.code
-    });
+    return this.sessionClient.inspectStep(sessionId, revision, stepId, page, inputSchema, outputSchema, options);
   }
 
   async close(sessionId: string, options: RKernelRequestOptions = {}): Promise<void> {
@@ -735,35 +567,6 @@ export class RKernelSessionTransport {
     await withKernelTimeout(postflight, remainingTimeout(timeoutMs, started), () => undefined, options.cancellation);
     this.assertActive();
     return response;
-  }
-
-  private async updatePlan(
-    kind: "applyDraft" | "discardDraft" | "undoStep",
-    expectedAction: RKernelPlanUpdatedResult["action"],
-    sessionId: string,
-    revision: number,
-    page: RKernelPageWindow,
-    options: RKernelRequestOptions
-  ): Promise<RKernelPlanUpdatedResult> {
-    const request = this.request(kind, { sessionId, revision, page });
-    encodeRKernelRequest(request);
-    const response = await this.executeMappedRequest(sessionId, request, options);
-    if (response.kind === "error") throw new RKernelDiagnosticError(response);
-    if (
-      response.kind !== "planUpdated" ||
-      response.sessionId !== sessionId ||
-      response.action !== expectedAction ||
-      response.revision !== revision + 1
-    ) {
-      throw new Error("The R kernel returned a mismatched cleaning-plan update.");
-    }
-    return Object.freeze({
-      sessionId,
-      action: response.action,
-      revision: response.revision,
-      page: response.page,
-      code: response.code
-    });
   }
 
   private async closeMappedSession(
@@ -979,12 +782,7 @@ export class RKernelSessionTransport {
     kind: TKind,
     payload: object
   ): RKernelRequest & { readonly request: Extract<RKernelRequestBody, { kind: TKind }> } {
-    return {
-      protocolVersion: PROTOCOL_VERSION,
-      requestId: this.createId(),
-      priority: "interactive",
-      request: { kind, ...payload } as Extract<RKernelRequestBody, { kind: TKind }>
-    } as RKernelRequest & { readonly request: Extract<RKernelRequestBody, { kind: TKind }> };
+    return buildRTransportRequest(this.createId, kind, payload);
   }
 
   private async acquireKernel(): Promise<KernelObservation> {
@@ -1364,14 +1162,11 @@ function invalidatesKernel(status: KernelStatus): boolean {
 }
 
 function requestTimeout(value: number | undefined): number {
-  const timeout = value ?? DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS;
-  if (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 2_147_483_647)
-    throw new TypeError("R kernel timeout is outside the supported integer range.");
-  return timeout;
+  return rTransportRequestTimeout(value, "R kernel");
 }
 
 function remainingTimeout(timeoutMs: number, started: number): number {
-  return Math.max(0, timeoutMs - (performance.now() - started));
+  return rTransportRemainingTimeout(timeoutMs, started);
 }
 
 function assertDispatchAllowed(cancellation: KernelCancellationLike | undefined, remainingMs: number): void {
