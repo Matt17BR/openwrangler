@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -136,11 +137,16 @@ def _live_export(
 
 
 def _run_script(script: Path, input_path: Path, output_path: Path) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    # Bound PyArrow C++ CPU/IO pools in short-lived test subprocesses to avoid exit-time SIGABRT races under xdist.
+    env.setdefault("OMP_NUM_THREADS", "1")
+    env.setdefault("ARROW_IO_THREADS", "1")
     return subprocess.run(
         [sys.executable, str(script), str(input_path), str(output_path)],
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
 
 
