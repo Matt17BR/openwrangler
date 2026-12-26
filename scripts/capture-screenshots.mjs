@@ -15,7 +15,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const tmpDir = resolve(root, "tmp", "screenshots");
 const actualDir = resolve(root, "tmp", "screenshots-actual");
 const diffDir = resolve(root, "tmp", "screenshots-diff");
-const docsDir = resolve(root, "docs", "images");
+const stagingDir = resolve(root, "tmp", "public-media-source");
 const python = resolveAndPreflightAcceptancePython({
   profile: "visual",
   repositoryRoot: root,
@@ -34,7 +34,7 @@ const visualMismatches = [];
 
 rmSync(tmpDir, { recursive: true, force: true });
 mkdirSync(tmpDir, { recursive: true });
-mkdirSync(docsDir, { recursive: true });
+mkdirSync(stagingDir, { recursive: true });
 if (verify) {
   rmSync(actualDir, { recursive: true, force: true });
   rmSync(diffDir, { recursive: true, force: true });
@@ -591,7 +591,7 @@ const byExampleDialogHarness = writeWebviewHarness(
   "by-example-dialog.html",
   payloads.exampleOpened,
   {},
-  "public-media-source/browser/by-example-dialog.png",
+  "browser/by-example-dialog.png",
   {},
   {
     height: 960,
@@ -603,7 +603,7 @@ const byExamplePreviewHarness = writeWebviewHarness(
   "by-example-preview.html",
   payloads.exampleDraft,
   {},
-  "public-media-source/browser/by-example-preview.png",
+  "browser/by-example-preview.png",
   {},
   { pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO, readiness: byExamplePreviewReadiness }
 );
@@ -613,7 +613,7 @@ writeWebviewHarness(
   "by-example-table.html",
   payloads.exampleOpened,
   {},
-  "public-media-source/browser/by-example-table.png",
+  "browser/by-example-table.png",
   {},
   {
     height: 960,
@@ -628,7 +628,7 @@ writeWebviewHarness(
   "join-tables.html",
   payloads.analytics,
   {},
-  "public-media-source/browser/join-tables.png",
+  "browser/join-tables.png",
   {},
   {
     height: 960,
@@ -648,7 +648,7 @@ writeWebviewHarness(
   "sql-scratchpad.html",
   payloads.analytics,
   {},
-  "public-media-source/browser/sql-scratchpad.png",
+  "browser/sql-scratchpad.png",
   {},
   {
     height: 960,
@@ -663,7 +663,7 @@ writeWebviewHarness(
   "compare-columns.html",
   payloads.analytics,
   {},
-  "public-media-source/browser/compare-columns.png",
+  "browser/compare-columns.png",
   {},
   {
     pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO,
@@ -681,7 +681,7 @@ writeWebviewHarness(
   "data-health.html",
   payloads.analytics,
   {},
-  "public-media-source/browser/data-health.png",
+  "browser/data-health.png",
   {},
   {
     pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO,
@@ -695,7 +695,7 @@ writeWebviewHarness(
   "duckdb-rich-parquet.html",
   payloads.duckdbRich,
   {},
-  "public-media-source/browser/duckdb-rich-parquet.png",
+  "browser/duckdb-rich-parquet.png",
   {},
   { width: 1920, height: 640, defaultColumnWidth: 240, pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO }
 );
@@ -1273,12 +1273,12 @@ function screenshot(htmlPath, outputPath, width = 1280, height = 760, pixelRatio
 }
 
 function screenshotOutput(outputName) {
-  return resolve(verify ? actualDir : docsDir, outputName);
+  return resolve(verify ? actualDir : stagingDir, outputName);
 }
 
 function compareScreenshot(actualPath) {
   const relativePath = relative(actualDir, actualPath);
-  const baselinePath = resolve(docsDir, relativePath);
+  const baselinePath = resolve(stagingDir, relativePath);
   const baseline = PNG.sync.read(readFileSync(baselinePath));
   const actual = PNG.sync.read(readFileSync(actualPath));
   if (baseline.width !== actual.width || baseline.height !== actual.height) {

@@ -11,8 +11,10 @@ import {
 } from "./public-media-contract.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const editorImages = resolve(root, "docs", "images", "editor-acceptance");
-const browserImages = resolve(root, "docs", "images", "public-media-source", "browser");
+const editorImages = process.env.OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS
+  ? resolve(process.env.OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS)
+  : resolve(root, "tmp", "public-media-source", "editor-acceptance");
+const browserImages = resolve(root, "tmp", "public-media-source", "browser");
 const readmeImages = resolve(root, "docs", "images", "readme");
 const verify = process.argv.includes("--verify");
 const unexpectedArguments = process.argv.slice(2).filter((argument) => argument !== "--verify");
@@ -205,6 +207,14 @@ const assets = [
     width: 540,
     height: 570
   }),
+  nativeAsset("gallery/notebook-r-operations.png", "vscode-notebook-r-operations-dark.png", 1_440, 900),
+  nativeCrop("gallery/notebook-r-operations-detail.png", "vscode-notebook-r-operations-dark.png", 1_440, 900, {
+    x: 0,
+    y: 0,
+    width: 1_040,
+    height: 380
+  }),
+  nativeAsset("gallery/notebook-r.png", "vscode-notebook-r-dark.png", 1_440, 900),
   browserAsset("gallery/duckdb-rich-parquet.png", "duckdb-rich-parquet.png", 1_920, 640),
   readmeCrop("gallery/duckdb-rich-parquet-detail.png", "gallery/duckdb-rich-parquet.png", 1_920, 640, {
     x: 0,
@@ -214,24 +224,11 @@ const assets = [
   })
 ];
 
-const editorDetailCrops = [
-  nativeCrop("vscode-notebook-r-operations-detail-dark.png", "vscode-notebook-r-operations-dark.png", 1_440, 900, {
-    x: 0,
-    y: 0,
-    width: 1_040,
-    height: 380
-  })
-];
-
 assertUniqueDestinations(assets);
-assertUniqueDestinations(editorDetailCrops);
 
 let totalBytes = 0;
 for (const asset of assets) {
   totalBytes += materializeAsset(asset, readmeImages);
-}
-for (const asset of editorDetailCrops) {
-  materializeAsset(asset, editorImages);
 }
 if (totalBytes > PUBLIC_MEDIA_MAX_TOTAL_BYTES) {
   throw new Error("The complete lossless public-media inventory exceeds its bounded size budget.");
