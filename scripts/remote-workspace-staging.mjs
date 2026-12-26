@@ -1,6 +1,5 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { builtinModules } from "node:module";
-import { isAbsolute, posix, relative, resolve, sep } from "node:path";
+import { isAbsolute, posix } from "node:path";
 import ts from "typescript";
 
 const COMMONJS_DEFAULT_LIMITS = Object.freeze({
@@ -13,35 +12,6 @@ const COMMONJS_DEFAULT_LIMITS = Object.freeze({
 const COMMONJS_BUILTINS = new Set(
   builtinModules.flatMap((name) => (name.startsWith("node:") ? [name, name.slice(5)] : [name, `node:${name}`]))
 );
-
-export function reconcileGeneratedCommonJsFileClosure(options) {
-  const policy = normalizeCommonJsPolicy(options);
-  const root = canonicalDirectoryPath(options?.root, "generated CommonJS closure root");
-  const entrypoint = canonicalContainedFilePath(root, options?.entrypoint, "entrypoint");
-  return reconcileCommonJsClosure({
-    ...policy,
-    entrypoint: normalizeModulePath(relative(root, entrypoint).split(sep).join("/"), "entrypoint"),
-    load(modulePath) {
-      const absolute = canonicalContainedFilePath(root, resolve(root, ...modulePath.split("/")), "compiled module");
-      return readRegularUtf8File(absolute, policy.limits.maximumFileBytes);
-    },
-    resolveLocal(fromModule, specifier) {
-      const requested = resolveLocalPath(fromModule, specifier);
-      const matches = [];
-      for (const candidate of moduleCandidates(requested)) {
-        const absolute = resolve(root, ...candidate.split("/"));
-        try {
-          canonicalContainedFilePath(root, absolute, "local module edge");
-          matches.push(candidate);
-        } catch (error) {
-          if (error?.code !== "ENOENT") throw error;
-        }
-      }
-      if (matches.length !== 1) throw new Error("A generated CommonJS local edge is unresolved or ambiguous.");
-      return matches[0];
-    }
-  });
-}
 
 export function reconcileGeneratedCommonJsModuleClosure(options) {
   const policy = normalizeCommonJsPolicy(options);
@@ -301,53 +271,6 @@ function isUnsafeAbsoluteSpecifier(specifier) {
 function assertExactExternals(label, expected, actual) {
   if (expected.size !== actual.size || [...expected].some((name) => !actual.has(name))) {
     throw new Error(`The generated CommonJS closure has missing or stale expected ${label} externals.`);
-  }
-}
-
-function isContainedBy(root, candidate) {
-  const fromRoot = relative(root, candidate);
-  return fromRoot !== "" && fromRoot !== ".." && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot);
-}
-
-function canonicalDirectoryPath(dirPath, label) {
-  if (typeof dirPath !== "string" || !isAbsolute(dirPath) || dirPath.length > 16_384) {
-    throw new Error(`The generated CommonJS closure requires one bounded absolute ${label} path.`);
-  }
-  const resolved = resolve(dirPath);
-  const canonical = realpathSync(resolved);
-  const metadata = lstatSync(resolved);
-  if (canonical !== resolved || !metadata.isDirectory() || metadata.isSymbolicLink()) {
-    throw new Error(`The generated CommonJS closure requires one canonical regular ${label}.`);
-  }
-  return canonical;
-}
-
-function canonicalContainedFilePath(root, filePath, label) {
-  if (
-    typeof filePath !== "string" ||
-    !isAbsolute(filePath) ||
-    resolve(filePath) !== filePath ||
-    !isContainedBy(root, filePath)
-  ) {
-    throw new Error(`The generated CommonJS ${label} escapes its closure root.`);
-  }
-  const canonical = realpathSync.native(filePath);
-  if (canonical !== filePath || !isContainedBy(root, canonical)) {
-    throw new Error(`The generated CommonJS ${label} contains or traverses a link.`);
-  }
-  return canonical;
-}
-
-function readRegularUtf8File(filePath, maximumBytes) {
-  const fd = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  try {
-    const metadata = fstatSync(fd);
-    if (!metadata.isFile() || metadata.size <= 0 || metadata.size > maximumBytes) {
-      throw new Error("A generated CommonJS module must be one bounded regular file.");
-    }
-    return decodeUtf8(readFileSync(fd));
-  } finally {
-    closeSync(fd);
   }
 }
 
