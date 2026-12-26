@@ -30,13 +30,18 @@ import {
   toggleGridColumnPinned
 } from "../../shared/gridColumns";
 import { setGridColumnWidth, type GridViewState } from "../../shared/viewState";
+import { createRowScrollModel, gridRowHeight, scrollTopForLogicalRow } from "./rowScrollModel";
 import {
-  createRowScrollModel,
-  gridRowHeight,
-  logicalRowForScrollTop,
-  type RowScrollModel,
-  scrollTopForLogicalRow
-} from "./rowScrollModel";
+  computeCellNumericFormatting,
+  computeConditionalFormattingByColumn,
+  computeSelectedNumericRange
+} from "./gridConditionalFormatting";
+import {
+  SCROLL_QUANTIZATION_TOLERANCE,
+  useGridViewportScroll,
+  type GridProgrammaticViewportTarget,
+  type GridScrollInputs
+} from "./useGridViewportScroll";
 import { useGridClipboard } from "./GridClipboardControls";
 import { FindBar } from "./FindBar";
 import { GridDataCell, gridCellControlTarget } from "./GridDataCell";
@@ -65,12 +70,7 @@ import {
   useGridColumnRevealLifecycle,
   type GridColumnRevealCommit
 } from "./useGridColumnRevealLifecycle";
-import {
-  createGridVirtualWindow,
-  gridColumnWidths,
-  terminalPageOverlapsViewport,
-  type VisibleColumnRange
-} from "./gridVirtualWindow";
+import { createGridVirtualWindow, gridColumnWidths, type VisibleColumnRange } from "./gridVirtualWindow";
 import { createGridDiffPresentation } from "./gridDiffPresentation";
 import { droppedLookupFiles } from "./gridFileDrop";
 import { directCellActions } from "./cellOperations";
@@ -129,23 +129,10 @@ interface DataGridProps {
   onLookupFilesDropped?(files: LookupFile[]): void;
 }
 
-interface ProgrammaticViewportTarget {
-  firstVisibleRow: number;
-  scrollTop: number;
-  scrollLeft: number;
-}
+type ProgrammaticViewportTarget = GridProgrammaticViewportTarget;
+type ScrollInputs = GridScrollInputs;
 
-interface ScrollInputs {
-  busy: boolean;
-  currentOffset: number;
-  currentRowCount: number;
-  onPage(offset: number): void;
-  pageSize: number;
-  reportViewState(state: GridViewState): void;
-  totalRows: number;
-}
-
-const scrollQuantizationTolerance = 1;
+const scrollQuantizationTolerance = SCROLL_QUANTIZATION_TOLERANCE;
 const gridSelectionInstructions =
   "Drag across cells or use Shift+click or Shift+Arrow to select a rectangular range. Select a column header or press Ctrl/Cmd+Space on it to prepare the whole filtered and sorted column for copying. Ctrl/Cmd+click starts a new selection; non-contiguous selections are not supported.";
 const defaultViewState: GridViewState = { columnWidths: new Map(), viewport: { firstVisibleRow: 0, scrollLeft: 0 } };
@@ -780,336 +767,30 @@ export function DataGrid({
     interruptPendingColumnReveal();
   }, [interruptPendingColumnReveal]);
 
-  const updateViewportFromScroller = useCallback(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const {
-      busy: scrollBusy,
-      currentOffset,
-      currentRowCount,
-      onPage: requestPage,
-      pageSize: blockSize,
-      reportViewState,
-      totalRows
-    } = scrollInputsRef.current;
-    const target = programmaticViewportTarget.current;
-    if (viewportUpdatesSuspended.current) {
-      const firstVisibleRow = Math.max(
-        0,
-        Math.min(target?.firstVisibleRow ?? viewStateRef.current.viewport.firstVisibleRow, Math.max(0, totalRows - 1))
-      );
-      const scrollTop = scrollTopForLogicalRow(createRowScrollModel(totalRows, scroller.clientHeight), firstVisibleRow);
-      const scrollLeft = target?.scrollLeft ?? viewStateRef.current.viewport.scrollLeft;
-      programmaticViewportTarget.current = { firstVisibleRow, scrollTop, scrollLeft };
-      scroller.scrollTop = scrollTop;
-      scroller.scrollLeft = scrollLeft;
-      setViewport((current) => {
-        const next = {
-          measured: Math.abs(scroller.scrollLeft - scrollLeft) <= scrollQuantizationTolerance,
-          firstVisibleRow,
-          scrollLeft,
-          scrollTop,
-          width: scroller.clientWidth,
-          height: scroller.clientHeight
-        };
-        return current.measured === next.measured &&
-          current.firstVisibleRow === next.firstVisibleRow &&
-          current.scrollLeft === next.scrollLeft &&
-          current.scrollTop === next.scrollTop &&
-          current.width === next.width &&
-          current.height === next.height
-          ? current
-          : next;
-      });
-      return;
-    }
-    const gridOwnsFocus =
-      document.hasFocus() &&
-      scroller.contains(document.activeElement) &&
-      document.activeElement?.matches("[data-grid-row][data-grid-column]") === true;
-    preserveGridFocusAfterScroll.current = !focusRequested.current && gridOwnsFocus;
-    const requestBlockForRow = (row: number): void => {
-      if (terminalPageOverlapsViewport(currentOffset, currentRowCount, totalRows, row, scroller.clientHeight)) {
-        return;
-      }
-      const offset = Math.floor(row / blockSize) * blockSize;
-      if (scrollBusy || offset === requestedOffset.current || offset >= totalRows) return;
-      requestedOffset.current = offset;
-      preserveGridFocusAfterScroll.current = false;
-      focusRequested.current = gridOwnsFocus;
-      const nextFocus = gridOwnsFocus ? continuePointerDragToRow(row) : undefined;
-      if (nextFocus) {
-        pointerSelectionFocusRequest.current = nextFocus;
-        selectGridClipboardCell(nextFocus, true);
-        setFocusedCell(nextFocus);
-      } else {
-        pointerSelectionFocusRequest.current = undefined;
-        setFocusedCell((current) => ({ row, column: current.column }));
-      }
-      requestPage(offset);
-    };
-    let targetStillQuantized =
-      target !== undefined &&
-      Math.abs(scroller.scrollTop - target.scrollTop) <= scrollQuantizationTolerance &&
-      Math.abs(scroller.scrollLeft - target.scrollLeft) <= scrollQuantizationTolerance;
-    const verticalTargetTemporarilyUnavailable =
-      target !== undefined &&
-      target.scrollTop > 0 &&
-      Math.abs(scroller.scrollTop - target.scrollTop) > scrollQuantizationTolerance &&
-      (!scroller.isConnected || scroller.clientHeight <= 0 || scroller.scrollHeight <= scroller.clientHeight);
-    const horizontalTargetTemporarilyUnavailable =
-      target !== undefined &&
-      target.scrollLeft > 0 &&
-      Math.abs(scroller.scrollLeft - target.scrollLeft) > scrollQuantizationTolerance &&
-      (!scroller.isConnected || scroller.clientWidth <= 0 || scroller.scrollWidth <= scroller.clientWidth);
-    const targetFitsCurrentGeometry =
-      target !== undefined &&
-      target.scrollTop <= Math.max(0, scroller.scrollHeight - scroller.clientHeight) + scrollQuantizationTolerance &&
-      target.scrollLeft <= Math.max(0, scroller.scrollWidth - scroller.clientWidth) + scrollQuantizationTolerance;
-    let restorationRetried = false;
-    if (
-      target &&
-      !targetStillQuantized &&
-      (target.firstVisibleRow > 0 || target.scrollLeft > 0) &&
-      programmaticViewportRetryAvailable.current &&
-      !verticalTargetTemporarilyUnavailable &&
-      !horizontalTargetTemporarilyUnavailable &&
-      targetFitsCurrentGeometry
-    ) {
-      // Chromium can publish a delayed scroll-collapse after a renderer or
-      // workbench layout transition. Pointer, wheel, and touch input clear the
-      // target before this handler runs, so a retained target is still the
-      // host-authoritative restoration rather than a user scroll. Reapply it
-      // once against the now-available geometry instead of persisting the
-      // collapse. A later unexplained divergence is accepted so native or
-      // assistive scrolling can never become trapped behind restoration.
-      restorationRetried = true;
-      programmaticViewportRetryAvailable.current = false;
-      writeProgrammaticViewport(scroller, target);
-      programmaticViewportRetryAvailable.current = false;
-      targetStillQuantized =
-        Math.abs(scroller.scrollTop - target.scrollTop) <= scrollQuantizationTolerance &&
-        Math.abs(scroller.scrollLeft - target.scrollLeft) <= scrollQuantizationTolerance;
-    }
-    if (
-      target &&
-      !targetStillQuantized &&
-      (programmaticViewportWriteInProgress.current ||
-        restorationRetried ||
-        verticalTargetTemporarilyUnavailable ||
-        horizontalTargetTemporarilyUnavailable)
-    ) {
-      if (verticalTargetTemporarilyUnavailable || horizontalTargetTemporarilyUnavailable) {
-        requestBlockForRow(target.firstVisibleRow);
-      }
-      setViewport((current) => {
-        const next = {
-          measured: false,
-          firstVisibleRow: target.firstVisibleRow,
-          scrollLeft: target.scrollLeft,
-          scrollTop: target.scrollTop,
-          width: scroller.clientWidth,
-          height: scroller.clientHeight
-        };
-        return current.measured === next.measured &&
-          current.firstVisibleRow === next.firstVisibleRow &&
-          current.scrollLeft === next.scrollLeft &&
-          current.scrollTop === next.scrollTop &&
-          current.width === next.width &&
-          current.height === next.height
-          ? current
-          : next;
-      });
-      return;
-    }
-    if (target && !targetStillQuantized) programmaticViewportTarget.current = undefined;
-    const confirmedTarget = target && targetStillQuantized ? target : undefined;
-    const scrollTop = confirmedTarget?.scrollTop ?? scroller.scrollTop;
-    const scrollLeft = confirmedTarget?.scrollLeft ?? scroller.scrollLeft;
-    const next = {
-      measured: true,
-      firstVisibleRow: 0,
-      scrollLeft,
-      scrollTop,
-      width: scroller.clientWidth,
-      height: scroller.clientHeight
-    };
-    const row = confirmedTarget
-      ? confirmedTarget.firstVisibleRow
-      : logicalRowForScrollTop(createRowScrollModel(totalRows, next.height), next.scrollTop);
-    next.firstVisibleRow = row;
-    setViewport((current) =>
-      current.measured === next.measured &&
-      current.firstVisibleRow === next.firstVisibleRow &&
-      current.scrollLeft === next.scrollLeft &&
-      current.scrollTop === next.scrollTop &&
-      current.width === next.width &&
-      current.height === next.height
-        ? current
-        : next
-    );
-    const currentViewState = viewStateRef.current;
-    if (
-      !columnRevealIsPending() &&
-      (currentViewState.viewport.firstVisibleRow !== row || currentViewState.viewport.scrollLeft !== next.scrollLeft)
-    ) {
-      reportViewState({
-        ...currentViewState,
-        viewport: { firstVisibleRow: row, scrollLeft: next.scrollLeft }
-      });
-    }
-    requestBlockForRow(row);
-  }, [
+  useGridViewportScroll({
+    scrollerRef,
+    scrollInputsRef,
+    viewStateRef,
+    programmaticViewportTargetRef: programmaticViewportTarget,
+    programmaticViewportWriteInProgressRef: programmaticViewportWriteInProgress,
+    programmaticViewportRetryAvailableRef: programmaticViewportRetryAvailable,
+    viewportUpdatesSuspendedRef: viewportUpdatesSuspended,
+    preserveGridFocusAfterScrollRef: preserveGridFocusAfterScroll,
+    focusRequestedRef: focusRequested,
+    requestedOffsetRef: requestedOffset,
+    pointerSelectionFocusRequestRef: pointerSelectionFocusRequest,
+    busy,
+    logicalRowExtent,
+    pageSize,
+    viewStateRestoreVersion,
     columnRevealIsPending,
+    interruptColumnReveal,
     continuePointerDragToRow,
     selectGridClipboardCell,
     setFocusedCell,
     setViewport,
     writeProgrammaticViewport
-  ]);
-
-  useEffect(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const update = () => updateViewportFromScroller();
-    const suspendViewportUpdates = () => {
-      viewportUpdatesSuspended.current = true;
-      const firstVisibleRow =
-        programmaticViewportTarget.current?.firstVisibleRow ?? viewStateRef.current.viewport.firstVisibleRow;
-      const scrollTop = scrollTopForLogicalRow(
-        createRowScrollModel(scrollInputsRef.current.totalRows, scroller.clientHeight),
-        firstVisibleRow
-      );
-      const scrollLeft = programmaticViewportTarget.current?.scrollLeft ?? viewStateRef.current.viewport.scrollLeft;
-      programmaticViewportTarget.current = { firstVisibleRow, scrollTop, scrollLeft };
-    };
-    const resumeViewportUpdates = () => {
-      if (!viewportUpdatesSuspended.current) return;
-      const target = programmaticViewportTarget.current;
-      if (target) {
-        const scrollTop = scrollTopForLogicalRow(
-          createRowScrollModel(scrollInputsRef.current.totalRows, scroller.clientHeight),
-          target.firstVisibleRow
-        );
-        programmaticViewportTarget.current = { ...target, scrollTop };
-        scroller.scrollTop = scrollTop;
-        scroller.scrollLeft = target.scrollLeft;
-      }
-      viewportUpdatesSuspended.current = false;
-      update();
-    };
-    const rebaseAfterResize = () => {
-      const logicalRow =
-        programmaticViewportTarget.current?.firstVisibleRow ?? viewStateRef.current.viewport.firstVisibleRow;
-      const scrollTop = scrollTopForLogicalRow(
-        createRowScrollModel(scrollInputsRef.current.totalRows, scroller.clientHeight),
-        logicalRow
-      );
-      programmaticViewportTarget.current = {
-        firstVisibleRow: logicalRow,
-        scrollTop,
-        scrollLeft: viewportUpdatesSuspended.current
-          ? (programmaticViewportTarget.current?.scrollLeft ?? viewStateRef.current.viewport.scrollLeft)
-          : scroller.scrollLeft
-      };
-      scroller.scrollTop = scrollTop;
-      update();
-    };
-    // A compressed canvas scales native scroll distances by its compression
-    // ratio, so native wheel and key scrolling would skip rows.
-    const moveCompressedViewport = (model: RowScrollModel, rows: number): void => {
-      const target = programmaticViewportTarget.current;
-      const current =
-        target && Math.abs(scroller.scrollTop - target.scrollTop) <= scrollQuantizationTolerance
-          ? target.firstVisibleRow
-          : logicalRowForScrollTop(model, scroller.scrollTop);
-      interruptColumnReveal();
-      const firstVisibleRow = Math.max(0, Math.min(current + rows, Math.max(0, model.totalRows - 1)));
-      const scrollTop = scrollTopForLogicalRow(model, firstVisibleRow);
-      programmaticViewportTarget.current = { firstVisibleRow, scrollTop, scrollLeft: scroller.scrollLeft };
-      scroller.scrollTop = scrollTop;
-      update();
-    };
-    let pendingWheelRows = 0;
-    const scrollWheel = (event: WheelEvent): void => {
-      const model = createRowScrollModel(scrollInputsRef.current.totalRows, scroller.clientHeight);
-      if (!model.compressed || event.ctrlKey || event.shiftKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
-        pendingWheelRows = 0;
-        interruptColumnReveal();
-        return;
-      }
-      event.preventDefault();
-      const unit =
-        event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-          ? scroller.clientHeight
-          : event.deltaMode === WheelEvent.DOM_DELTA_LINE
-            ? gridRowHeight
-            : 1;
-      if (event.deltaX !== 0) scroller.scrollLeft += event.deltaX * unit;
-      pendingWheelRows += (event.deltaY * unit) / gridRowHeight;
-      const rows = Math.trunc(pendingWheelRows);
-      pendingWheelRows -= rows;
-      if (rows !== 0) moveCompressedViewport(model, rows);
-    };
-    // Listens on the window so grid cell and header handlers have already
-    // claimed the keys they use; only native scrolling remains to replace.
-    const scrollKeys = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-      const element = event.target instanceof Element ? event.target : undefined;
-      const scrollsGrid =
-        element === document.body ||
-        element === document.documentElement ||
-        (element !== undefined &&
-          scroller.contains(element) &&
-          !element.closest(
-            "input, textarea, select, [contenteditable='true'], [popover], [role='menu'], [role='listbox']"
-          ));
-      if (!scrollsGrid) return;
-      const model = createRowScrollModel(scrollInputsRef.current.totalRows, scroller.clientHeight);
-      if (!model.compressed) return;
-      const space = event.key === " " && !element?.closest("button, summary");
-      const pageRows = Math.max(1, Math.floor(scroller.clientHeight / gridRowHeight) - 1);
-      const rows =
-        event.key === "PageDown" || (space && !event.shiftKey)
-          ? pageRows
-          : event.key === "PageUp" || (space && event.shiftKey)
-            ? -pageRows
-            : event.key === "ArrowDown"
-              ? 1
-              : event.key === "ArrowUp"
-                ? -1
-                : 0;
-      if (rows === 0) return;
-      event.preventDefault();
-      moveCompressedViewport(model, rows);
-    };
-    update();
-    const resizeObserver = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(rebaseAfterResize);
-    resizeObserver?.observe(scroller);
-    scroller.addEventListener("scroll", update, { passive: true });
-    scroller.addEventListener("wheel", scrollWheel, { passive: false });
-    window.addEventListener("keydown", scrollKeys);
-    scroller.addEventListener("pointerdown", interruptColumnReveal, { passive: true });
-    scroller.addEventListener("touchstart", interruptColumnReveal, { passive: true });
-    window.addEventListener("blur", suspendViewportUpdates);
-    window.addEventListener("focus", resumeViewportUpdates);
-    window.addEventListener("resize", rebaseAfterResize);
-    return () => {
-      resizeObserver?.disconnect();
-      scroller.removeEventListener("scroll", update);
-      scroller.removeEventListener("wheel", scrollWheel);
-      window.removeEventListener("keydown", scrollKeys);
-      scroller.removeEventListener("pointerdown", interruptColumnReveal);
-      scroller.removeEventListener("touchstart", interruptColumnReveal);
-      window.removeEventListener("blur", suspendViewportUpdates);
-      window.removeEventListener("focus", resumeViewportUpdates);
-      window.removeEventListener("resize", rebaseAfterResize);
-    };
-  }, [interruptColumnReveal, updateViewportFromScroller]);
-
-  useEffect(() => {
-    updateViewportFromScroller();
-  }, [busy, logicalRowExtent, pageSize, updateViewportFromScroller, viewStateRestoreVersion]);
+  });
 
   const rovingRow = visibleRows.some((row) => row.rowNumber === focusedCell.row)
     ? focusedCell.row
@@ -1303,111 +984,30 @@ export function DataGrid({
   }, [find, findRequest]);
   const findHighlight = find.highlight;
 
-  const selectedNumericRange = useMemo(() => {
-    const selectedId = viewState.selectedColumnId;
-    if (!selectedId) return undefined;
-    const column = metadata.schema.find((candidate) => candidate.id === selectedId);
-    if (!column || (column.type !== "integer" && column.type !== "float" && column.type !== "decimal")) {
-      return undefined;
-    }
-    const summary = summaries.find((candidate) => candidate.columnId === selectedId);
-    if (
-      summary?.numeric &&
-      typeof summary.numeric.min === "number" &&
-      typeof summary.numeric.max === "number" &&
-      Number.isFinite(summary.numeric.min) &&
-      Number.isFinite(summary.numeric.max) &&
-      summary.numeric.max > summary.numeric.min
-    ) {
-      return { columnId: selectedId, min: summary.numeric.min, max: summary.numeric.max };
-    }
-    const localPosition = pageColumnPositionById.get(selectedId);
-    if (localPosition === undefined) return undefined;
-    let min = Infinity;
-    let max = -Infinity;
-    for (const row of page.rows) {
-      const value = row.values[localPosition];
-      if (value?.kind === "number" && typeof value.raw === "number" && Number.isFinite(value.raw)) {
-        if (value.raw < min) min = value.raw;
-        if (value.raw > max) max = value.raw;
-      }
-    }
-    return Number.isFinite(min) && Number.isFinite(max) && max > min ? { columnId: selectedId, min, max } : undefined;
-  }, [metadata.schema, page.rows, pageColumnPositionById, summaries, viewState.selectedColumnId]);
+  const selectedNumericRange = useMemo(
+    () =>
+      computeSelectedNumericRange(
+        metadata.schema,
+        page.rows,
+        pageColumnPositionById,
+        summaries,
+        viewState.selectedColumnId
+      ),
+    [metadata.schema, page.rows, pageColumnPositionById, summaries, viewState.selectedColumnId]
+  );
 
-  const conditionalFormattingByColumn = useMemo(() => {
-    type FormattingStats = { min: number; max: number; lower?: number; upper?: number };
-    const formatting = new Map<string, FormattingStats>();
-    for (const column of metadata.schema) {
-      if (
-        (column.type !== "integer" && column.type !== "float" && column.type !== "decimal") ||
-        (!heatmapColumnIds.has(column.id) && !outlierColumnIds.has(column.id))
-      ) {
-        continue;
-      }
-      const numeric = summaries.find((candidate) => candidate.columnId === column.id)?.numeric;
-      let min = numeric?.min;
-      let max = numeric?.max;
-      let lower: number | undefined;
-      let upper: number | undefined;
-      const q1 = numeric?.q1;
-      const q3 = numeric?.q3;
-      if (typeof q1 === "number" && typeof q3 === "number" && Number.isFinite(q1) && Number.isFinite(q3) && q3 > q1) {
-        const iqr = q3 - q1;
-        lower = q1 - 1.5 * iqr;
-        upper = q3 + 1.5 * iqr;
-      } else if (
-        typeof numeric?.mean === "number" &&
-        typeof numeric?.std === "number" &&
-        Number.isFinite(numeric.mean) &&
-        Number.isFinite(numeric.std) &&
-        numeric.std > 0
-      ) {
-        lower = numeric.mean - 3 * numeric.std;
-        upper = numeric.mean + 3 * numeric.std;
-      }
-      if (typeof min !== "number" || typeof max !== "number" || !Number.isFinite(min) || !Number.isFinite(max)) {
-        const localPosition = pageColumnPositionById.get(column.id);
-        if (localPosition !== undefined) {
-          let scannedMin = Infinity;
-          let scannedMax = -Infinity;
-          const localValues: number[] = [];
-          for (const row of page.rows) {
-            const value = row.values[localPosition];
-            if (value && !value.isNull && !value.isNaN && typeof value.raw === "number" && Number.isFinite(value.raw)) {
-              localValues.push(value.raw);
-              if (value.raw < scannedMin) scannedMin = value.raw;
-              if (value.raw > scannedMax) scannedMax = value.raw;
-            }
-          }
-          if (Number.isFinite(scannedMin) && Number.isFinite(scannedMax)) {
-            min = scannedMin;
-            max = scannedMax;
-          }
-          if (lower === undefined && localValues.length >= 2) {
-            const mean = localValues.reduce((total, value) => total + value, 0) / localValues.length;
-            const variance =
-              localValues.reduce((total, value) => total + (value - mean) ** 2, 0) / (localValues.length - 1);
-            const std = Math.sqrt(variance);
-            if (std > 0) {
-              lower = mean - 3 * std;
-              upper = mean + 3 * std;
-            }
-          }
-        }
-      }
-      if (typeof min !== "number" || typeof max !== "number" || !Number.isFinite(min) || !Number.isFinite(max)) {
-        continue;
-      }
-      formatting.set(column.id, {
-        min,
-        max,
-        ...(lower === undefined ? {} : { lower }),
-        ...(upper === undefined ? {} : { upper })
-      });
-    }
-    return formatting;
-  }, [heatmapColumnIds, metadata.schema, outlierColumnIds, page.rows, pageColumnPositionById, summaries]);
+  const conditionalFormattingByColumn = useMemo(
+    () =>
+      computeConditionalFormattingByColumn(
+        metadata.schema,
+        page.rows,
+        pageColumnPositionById,
+        summaries,
+        heatmapColumnIds,
+        outlierColumnIds
+      ),
+    [heatmapColumnIds, metadata.schema, outlierColumnIds, page.rows, pageColumnPositionById, summaries]
+  );
 
   const reportColumnPresentation = (
     columnOrder: readonly string[] | undefined,
@@ -1538,23 +1138,14 @@ export function DataGrid({
     const cellMenuOpen = cellFilterMenuTarget?.row === row.rowNumber && cellFilterMenuTarget.columnId === column.id;
     const cellMenuOpensAbove =
       row.rowNumber >= viewport.firstVisibleRow + Math.max(2, Math.floor(viewport.height / gridRowHeight) - 4);
-    const formatting = conditionalFormattingByColumn.get(column.id);
-    const numericValue =
-      cell && !cell.isNull && !cell.isNaN && typeof cell.raw === "number" && Number.isFinite(cell.raw)
-        ? cell.raw
-        : undefined;
-    const heatmapIntensity =
-      formatting && numericValue !== undefined && heatmapColumnIds.has(column.id)
-        ? formatting.max > formatting.min
-          ? Math.max(0, Math.min(1, (numericValue - formatting.min) / (formatting.max - formatting.min)))
-          : 0.5
-        : undefined;
-    const outlier =
-      formatting !== undefined &&
-      numericValue !== undefined &&
-      outlierColumnIds.has(column.id) &&
-      ((formatting.lower !== undefined && numericValue < formatting.lower) ||
-        (formatting.upper !== undefined && numericValue > formatting.upper));
+    const { heatmapIntensity, outlier, inlineBarRatio } = computeCellNumericFormatting(
+      column.id,
+      cell,
+      conditionalFormattingByColumn.get(column.id),
+      heatmapColumnIds,
+      outlierColumnIds,
+      selectedNumericRange
+    );
     const directActions = onRequestOperationIntent
       ? directCellActions(
           metadata,
@@ -1568,17 +1159,6 @@ export function DataGrid({
               : undefined
         )
       : undefined;
-    const inlineBarRatio =
-      selectedNumericRange &&
-      selectedNumericRange.columnId === column.id &&
-      cell?.kind === "number" &&
-      typeof cell.raw === "number" &&
-      Number.isFinite(cell.raw)
-        ? Math.max(
-            0.02,
-            Math.min(1, (cell.raw - selectedNumericRange.min) / (selectedNumericRange.max - selectedNumericRange.min))
-          )
-        : undefined;
     return (
       <GridDataCell
         key={`${row.id}-${column.id}`}
