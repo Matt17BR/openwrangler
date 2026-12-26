@@ -406,9 +406,9 @@ export function createPackagedFileLaunchSurfaces(
     assert.equal(testing.activeSession()?.metadata.revision, active.metadata.revision);
     recordAcceptanceProgress("verify:file-launch:title-action:histogram-modes");
     await dismissStaleWorkbenchHover(page);
-    const insightsToggle = gridTarget.frame.getByRole("button", { name: "Column profiles and filters" });
+    const insightsToggle = gridTarget.frame.getByRole("button", { name: "Inspector and filters" });
     if ((await insightsToggle.getAttribute("aria-expanded")) !== "true") await insightsToggle.click();
-    const insights = gridTarget.frame.getByRole("complementary", { name: "Column profiles and filters" });
+    const insights = gridTarget.frame.getByRole("complementary", { name: "Inspector and filters" });
     await insights.waitFor({ state: "visible", timeout: 10_000 });
     const histogramControl = insights.locator(".numericHistogramHitTarget");
     const histogramStatus = insights.locator(".summaryDistributionChart .miniChartCaption");

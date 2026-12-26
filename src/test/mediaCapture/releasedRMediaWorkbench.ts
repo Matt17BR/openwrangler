@@ -25,7 +25,7 @@ export function createReleasedRMediaWorkbench({
     const scroller = app.locator(".tableScroller").first();
     await scroller.waitFor({ state: "visible", timeout: 10_000 });
     const drawerLeft = await app
-      .getByRole("complementary", { name: "Column profiles and filters", exact: true })
+      .getByRole("complementary", { name: "Inspector and filters", exact: true })
       .evaluate((element) => element.getBoundingClientRect().left);
     const geometry = await scroller.evaluate((element) => {
       const target = element as unknown as {
@@ -73,7 +73,7 @@ export function createReleasedRMediaWorkbench({
     scene: string
   ): Promise<void> {
     const drawerLeft = await app
-      .getByRole("complementary", { name: "Column profiles and filters", exact: true })
+      .getByRole("complementary", { name: "Inspector and filters", exact: true })
       .evaluate((element) => element.getBoundingClientRect().left);
     const visible = await app
       .locator(".tableScroller")

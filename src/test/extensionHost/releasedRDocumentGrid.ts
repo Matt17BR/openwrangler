@@ -77,9 +77,9 @@ export function createReleasedRDocumentGrid({
       .first()
       .waitFor({ state: "visible", timeout: 10_000 });
     await columnSearch.press("Enter");
-    const profileToggle = app.getByRole("button", { name: "Column profiles and filters", exact: true });
+    const profileToggle = app.getByRole("button", { name: "Inspector and filters", exact: true });
     await profileToggle.click();
-    const drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
+    const drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
     await drawer.waitFor({ state: "visible", timeout: 10_000 });
     const profile = drawer.getByRole("tabpanel");
     await profile.getByRole("heading", { name: "score", exact: true }).waitFor({ state: "visible", timeout: 10_000 });

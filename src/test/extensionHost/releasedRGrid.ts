@@ -136,11 +136,11 @@ export function createReleasedRGridJourney({
       10_000,
       "the native R score header profile to complete without toggling profiles on"
     );
-    const profileToggle = app.getByRole("button", { name: "Column profiles and filters", exact: true });
+    const profileToggle = app.getByRole("button", { name: "Inspector and filters", exact: true });
     await profileToggle.waitFor({ state: "visible", timeout: 10_000 });
     assert.equal(await profileToggle.isEnabled(), true);
     await profileToggle.click();
-    let drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
+    let drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
     await drawer.waitFor({ state: "visible", timeout: 10_000 });
     const columnProfile = drawer.getByRole("tabpanel");
     await columnProfile.getByRole("heading", { name: "score", exact: true }).waitFor({
@@ -199,7 +199,7 @@ export function createReleasedRGridJourney({
     );
 
     app = await releasedRSessionApp(workbench, testing, sessionId, "the selected native R score filter");
-    drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
+    drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
     await drawer.waitFor({ state: "visible", timeout: 10_000 });
     await drawer.getByRole("tab", { name: "Filters / Sorts", exact: true }).click();
     filterPanel = drawer.locator(".filterSortPanel").first();
@@ -226,9 +226,9 @@ export function createReleasedRGridJourney({
       sessionId,
       "the native R filter result before its row and profile are inspected"
     );
-    const filteredProfileToggle = app.getByRole("button", { name: "Column profiles and filters", exact: true });
+    const filteredProfileToggle = app.getByRole("button", { name: "Inspector and filters", exact: true });
     if ((await filteredProfileToggle.getAttribute("aria-expanded")) !== "true") await filteredProfileToggle.click();
-    drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
+    drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
     await drawer.waitFor({ state: "visible", timeout: 10_000 });
     await drawer.getByRole("tab", { name: "Filters / Sorts", exact: true }).click();
     filterPanel = drawer.locator(".filterSortPanel").first();
@@ -361,7 +361,7 @@ export function createReleasedRGridJourney({
       10_000,
       "the restored native R frame"
     );
-    drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
+    drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
     if ((await drawer.count()) > 0 && (await drawer.isVisible())) {
       await drawer.getByRole("button", { name: "Close panel" }).click();
     }

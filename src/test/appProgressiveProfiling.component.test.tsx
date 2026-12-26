@@ -539,7 +539,7 @@ describe("App progressive profiling and view correlation", () => {
     const salesCell = document.querySelector<HTMLElement>('[data-grid-row="0"][data-grid-column="1"]');
     if (!salesCell) throw new Error("Expected the sales grid cell.");
     act(() => salesCell.focus());
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
 
     await waitFor(() => expect(prioritizationMessages()).toEqual([viewId(oldSalesEnvelope.request)]));
     expect(runtimeEnvelopes("getSummary")).toHaveLength(2);
@@ -604,7 +604,7 @@ describe("App progressive profiling and view correlation", () => {
     expect(selectedColumnUpdate).toBeGreaterThanOrEqual(0);
     expect(filteredPageRequest).toBeGreaterThan(selectedColumnUpdate);
 
-    const drawer = screen.getByRole("complementary", { name: "Column profiles and filters" });
+    const drawer = screen.getByRole("complementary", { name: "Inspector and filters" });
     expect(within(drawer).getByRole("tab", { name: "Column" })).toHaveAttribute("aria-selected", "true");
     expect(within(drawer).getByRole("heading", { name: "city" })).toBeVisible();
     const clear = within(drawer).getByRole("button", { name: "Clear filter for city" });
@@ -644,8 +644,8 @@ describe("App progressive profiling and view correlation", () => {
     fireEvent.click(headerPercentages);
     expect(within(cityHeader).getByText("Distinct 100%")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
-    const drawer = screen.getByRole("complementary", { name: "Column profiles and filters" });
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
+    const drawer = screen.getByRole("complementary", { name: "Inspector and filters" });
     expect(screen.queryByRole("group", { name: "Header profile values" })).not.toBeInTheDocument();
     expect(within(drawer).getByRole("button", { name: "%" })).toHaveAttribute("aria-pressed", "true");
     expect(within(drawer).getByText("Distinct").nextElementSibling).toHaveTextContent("100%");
@@ -781,11 +781,11 @@ describe("App progressive profiling and view correlation", () => {
       )
     );
 
-    const profileToggle = screen.getByRole("button", { name: "Column profiles and filters" });
-    expect(profileToggle).toHaveTextContent(/^Column profiles$/u);
+    const profileToggle = screen.getByRole("button", { name: "Inspector and filters" });
+    expect(profileToggle).toHaveTextContent(/^Inspector$/u);
     fireEvent.click(profileToggle);
-    const drawer = screen.getByRole("complementary", { name: "Column profiles and filters" });
-    expect(within(drawer).getByText("Column profiles", { selector: ".drawerHeader strong" })).toBeVisible();
+    const drawer = screen.getByRole("complementary", { name: "Inspector and filters" });
+    expect(within(drawer).getByText("Inspector", { selector: ".drawerHeader strong" })).toBeVisible();
     expect(within(drawer).getByRole("tab", { name: "Column" })).toHaveAttribute("aria-selected", "true");
     expect(within(drawer).getByRole("heading", { name: "duplicate (column 2)" })).toBeVisible();
     expect(within(drawer).getByText("Min").nextElementSibling).toHaveTextContent("10");
@@ -811,7 +811,7 @@ describe("App progressive profiling and view correlation", () => {
       try {
         render(<App />);
         dispatch({ kind: "sessionOpened", metadata, page, summaries: [] });
-        const toggle = await screen.findByRole("button", { name: "Column profiles and filters" });
+        const toggle = await screen.findByRole("button", { name: "Inspector and filters" });
         expect(toggle).toHaveAttribute("aria-controls", "openwrangler-insights-panel");
         if (activation === "keyboard") {
           toggle.focus();
@@ -820,7 +820,7 @@ describe("App progressive profiling and view correlation", () => {
         } else {
           fireEvent.click(toggle, { detail: 1 });
         }
-        const panel = screen.getByRole("complementary", { name: "Column profiles and filters" });
+        const panel = screen.getByRole("complementary", { name: "Inspector and filters" });
         expect(panel).toHaveAttribute("id", "openwrangler-insights-panel");
         expect(panel).not.toHaveAttribute("aria-modal");
         const close = screen.getByRole("button", { name: "Close panel" });
@@ -828,7 +828,7 @@ describe("App progressive profiling and view correlation", () => {
         expect(close).toHaveFocus();
 
         fireEvent.keyDown(close, { key: "Escape" });
-        expect(screen.queryByRole("complementary", { name: "Column profiles and filters" })).toBeNull();
+        expect(screen.queryByRole("complementary", { name: "Inspector and filters" })).toBeNull();
         act(() => frames.shift()?.(performance.now()));
         expect(toggle).toHaveFocus();
       } finally {
@@ -860,7 +860,7 @@ describe("App progressive profiling and view correlation", () => {
 
       fireEvent.keyDown(close, { key: "Escape" });
       act(() => frames.shift()?.(performance.now()));
-      expect(screen.getByRole("button", { name: "Column profiles and filters" })).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Inspector and filters" })).toHaveFocus();
     } finally {
       hasFocus.mockRestore();
       requestFrame.mockRestore();
@@ -990,7 +990,7 @@ describe("App progressive profiling and view correlation", () => {
     await screen.findByText("Berlin");
     postMessage.mockClear();
 
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     selectInsightsView("Filters / Sorts");
     sortCityAscending();
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
@@ -1116,7 +1116,7 @@ describe("App progressive profiling and view correlation", () => {
     await waitFor(() => expect(cancellationMessages().length).toBeGreaterThan(0));
 
     postMessage.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     await waitFor(() => expect(requestsOfKind("getSummary")).toHaveLength(1));
     const pendingDrawer = onlyRuntimeEnvelope("getSummary");
     expect(pendingDrawer.priority).toBe("interactive");
@@ -1288,7 +1288,7 @@ describe("App progressive profiling and view correlation", () => {
     });
     expect(requestsOfKind("getSummary")).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     await waitFor(() => expect(requestsOfKind("getSummary")).toHaveLength(1));
     expect(onlyRuntimeEnvelope("getSummary").priority).toBe("interactive");
   });
@@ -1299,7 +1299,7 @@ describe("App progressive profiling and view correlation", () => {
     await screen.findByText("Berlin");
     expect(requestsOfKind("getDatasetStats")).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     selectInsightsView("Dataset");
     expect(screen.getByText("Profiling dataset statistics...")).toBeInTheDocument();
     await waitFor(() => expect(requestsOfKind("getDatasetStats")).toHaveLength(1));
@@ -1504,7 +1504,7 @@ describe("App progressive profiling and view correlation", () => {
     };
     render(<App />);
     dispatch({ kind: "sessionOpened", metadata: namedMetadata, page, summaries: [] });
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     selectInsightsView("Filters / Sorts");
     if (name === "") {
       expect(requestsOfKind("getColumnValues")).toHaveLength(0);
@@ -1643,7 +1643,7 @@ describe("App progressive profiling and view correlation", () => {
     const cityProfile = requestsOfKind("getSummary").find((request) => request.columnIds?.[0] === "c:0");
     if (!cityProfile) throw new Error("Expected a city summary request.");
 
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     selectInsightsView("Dataset");
     const stats = onlyRequest("getDatasetStats");
     dispatch({
@@ -1680,7 +1680,7 @@ describe("App progressive profiling and view correlation", () => {
     render(<App />);
     dispatch({ kind: "sessionOpened", metadata, page, summaries: [] });
     await screen.findByText("Berlin");
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     selectInsightsView("Dataset");
     const firstStats = onlyRequest("getDatasetStats");
     dispatch({
@@ -1717,7 +1717,7 @@ describe("App progressive profiling and view correlation", () => {
     await waitFor(() => expect(cancellationMessages().length).toBeGreaterThan(0));
 
     postMessage.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     await waitFor(() => expect(requestsOfKind("getSummary")).toHaveLength(1));
     const cityRequest = onlyRequest("getSummary");
     expect(cityRequest.columnIds).toEqual(["c:0"]);
@@ -1812,7 +1812,7 @@ describe("App progressive profiling and view correlation", () => {
     const secondColumnCell = document.querySelector<HTMLElement>('[data-grid-row="0"][data-grid-column="1"]');
     if (!secondColumnCell) throw new Error("Expected the second visible wide-grid cell.");
     act(() => secondColumnCell.focus());
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     await waitFor(() => expect(requestsOfKind("getSummary")).toHaveLength(1));
     const selectedSummaryEnvelope = onlyRuntimeEnvelope("getSummary");
     const selectedSummary = selectedSummaryEnvelope.request;
@@ -1852,7 +1852,7 @@ describe("App progressive profiling and view correlation", () => {
     });
 
     postMessage.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     selectInsightsView("Dataset");
     await waitFor(() => expect(requestsOfKind("getDatasetStats")).toHaveLength(1));
     const statsId = viewId(onlyRequest("getDatasetStats"));
@@ -1888,7 +1888,7 @@ describe("App progressive profiling and view correlation", () => {
       metadata: { ...metadata, filterModel: sortedPage.filterModel as FilterModel },
       page
     });
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     await waitFor(() => expect(requestsOfKind("getSummary")).toHaveLength(1));
     const drawerSummaryId = viewId(onlyRequest("getSummary"));
     expect(onlyRequest("getSummary").columnIds).toEqual(["c:0"]);
@@ -2001,8 +2001,8 @@ describe("App progressive profiling and view correlation", () => {
     render(<App />);
     dispatch({ kind: "sessionOpened", metadata, page, summaries: [] });
     await screen.findByText("Berlin");
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
-    expect(screen.getByRole("complementary", { name: "Column profiles and filters" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
+    expect(screen.getByRole("complementary", { name: "Inspector and filters" })).toBeInTheDocument();
 
     const frames: FrameRequestCallback[] = [];
     const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
@@ -2033,7 +2033,7 @@ describe("App progressive profiling and view correlation", () => {
     await screen.findByText("Berlin");
     postMessage.mockClear();
 
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     selectInsightsView("Filters / Sorts");
     sortCityAscending();
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));

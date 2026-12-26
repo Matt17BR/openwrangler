@@ -21,7 +21,7 @@ _Pin columns from the Schema Rail, compare numeric columns, scan Data Health, sw
 
 Open the Schema Rail to scan column types, search wide schemas, pin columns in place, and check missing-value bars.
 Numeric headers plot histograms with fitted density curves, categorical headers resize vertically from 2 to 5 top
-values, and selecting a numeric column reveals subtle inline value bars in the grid. Open **Column profiles** for
+values, and selecting a numeric column reveals subtle inline value bars in the grid. Open **Inspector** for
 Linear or Log histogram scaling, median and mean markers, one-click Quick Transforms, side-by-side **Compare** charts
 over a bounded sample, and **Health** findings with draft staging. Jump to a row with `Ctrl+G`, find cells with
 `Ctrl+F`, combine filters, order sort keys, and copy selections.
@@ -54,7 +54,7 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
   `WITH` statement over `df`, workspace files, or connection tables, use schema-aware `df.` column completion, preview
   the result as a paginated grid and cleaning step, and keep native SQL generated code. SQL queries require Workspace
   Trust, and `PRAGMA`, `COPY`, DDL, DML, and administrative statements are blocked.
-- **Compare and profile:** open **Column profiles** to compare two columns with a binned scatter grid, grouped boxplot
+- **Compare and profile:** open **Inspector** to compare two columns with a binned scatter grid, grouped boxplot
   summaries, or a categorical contingency heatmap over a bounded sample of up to 50,000 rows, and open **Health** for
   data-quality findings with one-click draft step staging. Toggle per-column numeric heatmaps and outlier highlights
   from column headers, right-click cells for Filter to value, Exclude value, Replace all occurrences, Split column on

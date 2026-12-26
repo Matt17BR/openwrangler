@@ -281,9 +281,9 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         10_000,
         "the Explore scene to select revenue through the production column search"
       );
-      const profilesToggle = app.getByRole("button", { name: "Column profiles and filters" });
+      const profilesToggle = app.getByRole("button", { name: "Inspector and filters" });
       if ((await profilesToggle.getAttribute("aria-expanded")) !== "true") await profilesToggle.click();
-      let profiles = app.getByRole("complementary", { name: "Column profiles and filters" });
+      let profiles = app.getByRole("complementary", { name: "Inspector and filters" });
       await profiles.waitFor({ state: "visible", timeout: 10_000 });
       await waitForLocatorText(
         profiles,
@@ -331,7 +331,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       target = await waitForOpenWranglerGridTarget(capturePage, testing, opened.sessionId);
       app = await exactSessionApp(target.frame, opened.sessionId);
       assert.ok(app, "Histogram capture requires the restored dark-theme renderer.");
-      profiles = app.getByRole("complementary", { name: "Column profiles and filters" });
+      profiles = app.getByRole("complementary", { name: "Inspector and filters" });
       await capturePackagedHistogramInteractionScene(capturePage, profiles, outputDirectory, editor);
       await capturePackagedFilterResultScene(capturePage, testing, opened.sessionId, outputDirectory, editor);
       await capturePackagedOperationDialogScenes(capturePage, testing, opened.sessionId, outputDirectory, editor);
@@ -340,7 +340,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       target = await waitForOpenWranglerGridTarget(capturePage, testing, opened.sessionId);
       app = await exactSessionApp(target.frame, opened.sessionId);
       assert.ok(app, "The Workflow scene requires the exact production Open Wrangler renderer.");
-      profiles = app.getByRole("complementary", { name: "Column profiles and filters" });
+      profiles = app.getByRole("complementary", { name: "Inspector and filters" });
       if (await profiles.isVisible().catch(() => false)) {
         await profiles.getByRole("button", { name: "Close panel" }).click();
         await profiles.waitFor({ state: "hidden", timeout: 10_000 });
@@ -775,7 +775,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       let target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
       let app = await exactSessionApp(target.frame, sessionId);
       assert.ok(app, "The filter-result scene requires the exact production renderer.");
-      let drawer = app.getByRole("complementary", { name: "Column profiles and filters" });
+      let drawer = app.getByRole("complementary", { name: "Inspector and filters" });
       if (await drawer.isVisible().catch(() => false)) {
         await drawer.getByRole("button", { name: "Close panel", exact: true }).click();
         await drawer.waitFor({ state: "hidden", timeout: 10_000 });
@@ -844,7 +844,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
       app = await exactSessionApp(target.frame, sessionId);
       assert.ok(app, "The filter-result scene must retain its renderer after arranging the native sidebar.");
-      drawer = app.getByRole("complementary", { name: "Column profiles and filters" });
+      drawer = app.getByRole("complementary", { name: "Inspector and filters" });
       assert.equal(
         await drawer.getByRole("tab", { name: "Column", exact: true }).getAttribute("aria-selected"),
         "true"
@@ -898,9 +898,9 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
         const app = await exactSessionApp(target.frame, sessionId);
         assert.ok(app, "Filter-result cleanup requires the exact production renderer.");
-        const drawer = app.getByRole("complementary", { name: "Column profiles and filters" });
+        const drawer = app.getByRole("complementary", { name: "Inspector and filters" });
         if (!(await drawer.isVisible().catch(() => false))) {
-          await app.getByRole("button", { name: "Column profiles and filters" }).click();
+          await app.getByRole("button", { name: "Inspector and filters" }).click();
           await drawer.waitFor({ state: "visible", timeout: 10_000 });
         }
         await drawer.getByRole("tab", { name: "Filters / Sorts", exact: true }).click();
@@ -1059,7 +1059,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       };
       const appRoot = root as unknown as SceneElement;
       const layout = appRoot.querySelector(".layout");
-      const drawer = appRoot.querySelector('#openwrangler-insights-panel[aria-label="Column profiles and filters"]');
+      const drawer = appRoot.querySelector('#openwrangler-insights-panel[aria-label="Inspector and filters"]');
       const scroller = appRoot.querySelector('[data-testid="data-grid-scroller"]');
       const rowHeader = scroller?.querySelector("th.rowHeader");
       if (!layout || !drawer || !scroller || !rowHeader) {
@@ -1207,9 +1207,9 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
       const app = await exactSessionApp(target.frame, sessionId);
       assert.ok(app, "The native-view overview requires the exact production renderer for dataset profiling.");
-      const profilesToggle = app.getByRole("button", { name: "Column profiles and filters" });
+      const profilesToggle = app.getByRole("button", { name: "Inspector and filters" });
       if ((await profilesToggle.getAttribute("aria-expanded")) !== "true") await profilesToggle.click();
-      const profiles = app.getByRole("complementary", { name: "Column profiles and filters" });
+      const profiles = app.getByRole("complementary", { name: "Inspector and filters" });
       await profiles.waitFor({ state: "visible", timeout: 10_000 });
       await profiles.getByRole("tab", { name: "Dataset", exact: true }).click();
       await waitForLocatorText(
@@ -1260,7 +1260,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       const initialTarget = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
       const initialApp = await exactSessionApp(initialTarget.frame, sessionId);
       assert.ok(initialApp, "Operation-catalog capture requires the exact production renderer.");
-      const profiles = initialApp.getByRole("complementary", { name: "Column profiles and filters" });
+      const profiles = initialApp.getByRole("complementary", { name: "Inspector and filters" });
       if (await profiles.isVisible().catch(() => false)) {
         await profiles.getByRole("button", { name: "Close panel" }).click();
         await profiles.waitFor({ state: "hidden", timeout: 10_000 });
@@ -2376,7 +2376,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       const rowHeader = scroller.querySelector("th.rowHeader");
       if (!rowHeader) throw new Error("The product-scene row header is unavailable.");
       const drawer = scroller.ownerDocument.querySelector(
-        '#openwrangler-insights-panel[aria-label="Column profiles and filters"]'
+        '#openwrangler-insights-panel[aria-label="Inspector and filters"]'
       );
       const scrollerBounds = scroller.getBoundingClientRect();
       const scrollerLeft = scrollerBounds.left + scroller.clientLeft;
@@ -2433,7 +2433,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       };
       const appRoot = root as unknown as ProductSceneElement;
       const scroller = appRoot.querySelector('[data-testid="data-grid-scroller"]');
-      const drawer = appRoot.querySelector('#openwrangler-insights-panel[aria-label="Column profiles and filters"]');
+      const drawer = appRoot.querySelector('#openwrangler-insights-panel[aria-label="Inspector and filters"]');
       const header = Array.from(appRoot.querySelectorAll("th[data-column]")).find(
         (candidate) => candidate.getAttribute("data-column") === columnName
       );
@@ -3229,7 +3229,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       };
       const appRoot = root as unknown as ProductSceneElement;
       const scroller = appRoot.querySelector('[data-testid="data-grid-scroller"]');
-      const drawer = appRoot.querySelector('#openwrangler-insights-panel[aria-label="Column profiles and filters"]');
+      const drawer = appRoot.querySelector('#openwrangler-insights-panel[aria-label="Inspector and filters"]');
       const layout = appRoot.querySelector(".layout");
       const sourceLabel = appRoot.querySelector(".toolbarIdentity strong");
       const shapeLabel = appRoot.querySelector(".toolbarIdentity span");

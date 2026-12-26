@@ -176,14 +176,14 @@ export function createPackagedFirstUseInteractionJourney(
     const openSidePanel = async (
       view?: "Column" | "Filters / Sorts"
     ): Promise<{ readonly drawer: Locator; readonly toggle: Locator }> => {
-      let toggle = app.getByRole("button", { name: "Column profiles and filters", exact: true });
+      let toggle = app.getByRole("button", { name: "Inspector and filters", exact: true });
       if ((await toggle.getAttribute("aria-expanded")) !== "true") {
         await toggle.click();
         app = await reacquireApp(`${view ?? "Insights"} panel opening`);
-        toggle = app.getByRole("button", { name: "Column profiles and filters", exact: true });
+        toggle = app.getByRole("button", { name: "Inspector and filters", exact: true });
         await toggle.and(app.locator('[aria-expanded="true"]')).waitFor({ state: "visible", timeout: 10_000 });
       }
-      const drawer = app.getByRole("complementary", { name: "Column profiles and filters" });
+      const drawer = app.getByRole("complementary", { name: "Inspector and filters" });
       await drawer.waitFor({ state: "visible", timeout: 10_000 });
       if (view) {
         const tab = drawer.getByRole("tab", { name: view, exact: true });

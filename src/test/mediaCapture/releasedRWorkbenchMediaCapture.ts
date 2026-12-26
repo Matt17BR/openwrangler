@@ -185,9 +185,9 @@ export function createReleasedRWorkbenchMediaCapture({
       let target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
       let app = await exactSessionApp(target.frame, sessionId);
       assert.ok(app, "The synchronized R screenshot requires its exact renderer generation.");
-      const profileToggle = app.getByRole("button", { name: "Column profiles and filters", exact: true });
+      const profileToggle = app.getByRole("button", { name: "Inspector and filters", exact: true });
       if ((await profileToggle.getAttribute("aria-expanded")) !== "true") await profileToggle.click();
-      let drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
+      let drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
       await drawer.waitFor({ state: "visible", timeout: 10_000 });
       await drawer.getByRole("tab", { name: "Filters / Sorts", exact: true }).click();
       let filterPanel = drawer.locator(".filterSortPanel").first();
@@ -211,7 +211,7 @@ export function createReleasedRWorkbenchMediaCapture({
         "the first R media filter"
       );
       app = await releasedRSessionApp(workbench, testing, sessionId, "the first R media filter");
-      drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
+      drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
       await drawer.waitFor({ state: "visible", timeout: 10_000 });
       await drawer.getByRole("tab", { name: "Filters / Sorts", exact: true }).click();
       filterPanel = drawer.locator(".filterSortPanel").first();
@@ -250,8 +250,8 @@ export function createReleasedRWorkbenchMediaCapture({
         "the R media scene to select its revenue column"
       );
       app = await releasedRSessionApp(workbench, testing, sessionId, "the R media revenue selection before profiling");
-      drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
-      const selectedProfileToggle = app.getByRole("button", { name: "Column profiles and filters", exact: true });
+      drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
+      const selectedProfileToggle = app.getByRole("button", { name: "Inspector and filters", exact: true });
       if ((await selectedProfileToggle.getAttribute("aria-expanded")) !== "true") await selectedProfileToggle.click();
       await drawer.waitFor({ state: "visible", timeout: 10_000 });
       await drawer.getByRole("tab", { name: "Column", exact: true }).click();

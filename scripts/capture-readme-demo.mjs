@@ -735,7 +735,7 @@ async function recordExploreGif(browser, mainHtml) {
     });
 
     // 4. Open Column profiles
-    await recorder.moveAndClick(page.getByRole("button", { name: /Column profiles/i }).first(), {
+    await recorder.moveAndClick(page.getByRole("button", { name: /Inspector/i }).first(), {
       moveSteps: 5,
       holdAfter: 7
     });

@@ -147,9 +147,9 @@ export function createReleasedREditingModeTransition({
       "The Viewing round trip must retain the complete confirmed view."
     );
     editingApp = await releasedRSessionApp(workbench, testing, base.sessionId, "the round-tripped R editing session");
-    await editingApp.getByRole("button", { name: "Column profiles and filters", exact: true }).click();
+    await editingApp.getByRole("button", { name: "Inspector and filters", exact: true }).click();
     const editingDrawer = editingApp.getByRole("complementary", {
-      name: "Column profiles and filters",
+      name: "Inspector and filters",
       exact: true
     });
     await editingDrawer.getByRole("tab", { name: "Filters / Sorts", exact: true }).click();
@@ -168,7 +168,7 @@ export function createReleasedREditingModeTransition({
     );
     editingApp = await releasedRSessionApp(workbench, testing, base.sessionId, "the cleared R editing view");
     await editingApp
-      .getByRole("complementary", { name: "Column profiles and filters", exact: true })
+      .getByRole("complementary", { name: "Inspector and filters", exact: true })
       .getByRole("button", { name: "Close panel" })
       .click();
   };

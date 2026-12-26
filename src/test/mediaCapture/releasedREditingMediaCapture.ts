@@ -139,9 +139,9 @@ export function createReleasedREditingMediaCapture({
       );
 
       app = await releasedRSessionApp(workbench, testing, sessionId, "the representative R editing session");
-      const profileToggle = app.getByRole("button", { name: "Column profiles and filters", exact: true });
+      const profileToggle = app.getByRole("button", { name: "Inspector and filters", exact: true });
       if ((await profileToggle.getAttribute("aria-expanded")) !== "true") await profileToggle.click();
-      const drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
+      const drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
       await drawer.getByRole("tab", { name: "Filters / Sorts", exact: true }).click();
       await drawer.getByRole("button", { name: "Clear all", exact: true }).click();
       await waitFor(
@@ -153,7 +153,7 @@ export function createReleasedREditingMediaCapture({
         "clearing the representative R view before Group and aggregate"
       );
       app = await releasedRSessionApp(workbench, testing, sessionId, "the cleared representative R view");
-      const clearedDrawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
+      const clearedDrawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
       await clearedDrawer.getByRole("button", { name: "Close panel", exact: true }).click();
       await clearedDrawer.waitFor({ state: "hidden", timeout: 10_000 });
 
