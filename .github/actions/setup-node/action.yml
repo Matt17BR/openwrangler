@@ -1,0 +1,29 @@
+name: Setup Node.js
+description: Configure Node.js from .node-version and optionally run npm ci --ignore-scripts
+
+inputs:
+  cache:
+    description: Package manager cache mode ("npm" or "none")
+    required: false
+    default: npm
+  install:
+    description: Whether to run npm ci --ignore-scripts
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      if: ${{ inputs.cache == 'npm' }}
+      with:
+        node-version-file: .node-version
+        cache: npm
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      if: ${{ inputs.cache != 'npm' }}
+      with:
+        node-version-file: .node-version
+        package-manager-cache: false
+    - if: ${{ inputs.install == 'true' }}
+      shell: bash
+      run: npm ci --ignore-scripts
