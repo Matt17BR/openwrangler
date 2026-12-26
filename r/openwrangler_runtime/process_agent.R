@@ -176,6 +176,12 @@ initialize <- function() {
   sys.source(file.path(runtime_root, "kernel_exports.R"), envir = runtime_environment, keep.source = FALSE)
   sys.source(file.path(runtime_root, "kernel_file_io.R"), envir = runtime_environment, keep.source = FALSE)
   sys.source(file.path(runtime_root, "kernel_codegen.R"), envir = runtime_environment, keep.source = FALSE)
+  sys.source(file.path(runtime_root, "kernel_by_example.R"), envir = runtime_environment, keep.source = FALSE)
+  sys.source(file.path(runtime_root, "kernel_decode.R"), envir = runtime_environment, keep.source = FALSE)
+  sys.source(file.path(runtime_root, "kernel_bind.R"), envir = runtime_environment, keep.source = FALSE)
+  sys.source(file.path(runtime_root, "kernel_apply.R"), envir = runtime_environment, keep.source = FALSE)
+  sys.source(file.path(runtime_root, "kernel_wire.R"), envir = runtime_environment, keep.source = FALSE)
+  sys.source(file.path(runtime_root, "kernel_session.R"), envir = runtime_environment, keep.source = FALSE)
   sys.source(file.path(runtime_root, "kernel_agent.R"), envir = runtime_environment, keep.source = FALSE)
 
   frame_contract <- get("openwrangler_r_frame_contract", envir = runtime_environment, inherits = FALSE)

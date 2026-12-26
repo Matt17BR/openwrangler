@@ -17,6 +17,12 @@ export const REQUIRED_R_RUNTIME_FILES = Object.freeze([
   "kernel_exports.R",
   "kernel_file_io.R",
   "kernel_codegen.R",
+  "kernel_by_example.R",
+  "kernel_decode.R",
+  "kernel_bind.R",
+  "kernel_apply.R",
+  "kernel_wire.R",
+  "kernel_session.R",
   "kernel_agent.R"
 ] as const);
 const requiredRuntimeFiles = REQUIRED_R_RUNTIME_FILES;

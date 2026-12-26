@@ -5020,6 +5020,12 @@ function testRuntimeFiles(): Readonly<Record<string, string>> {
     "expression_ir.R": "openwrangler_r_expression_ir_attach <- function(envir) invisible(NULL)\n",
     "kernel_file_io.R": "openwrangler_r_kernel_file_io_attach <- function(envir) invisible(NULL)\n",
     "kernel_codegen.R": "openwrangler_r_kernel_codegen_attach <- function(envir) invisible(NULL)\n",
+    "kernel_by_example.R": "openwrangler_r_kernel_by_example_attach <- function(envir) invisible(NULL)\n",
+    "kernel_decode.R": "openwrangler_r_kernel_decode_attach <- function(envir) invisible(NULL)\n",
+    "kernel_bind.R": "openwrangler_r_kernel_bind_attach <- function(envir) invisible(NULL)\n",
+    "kernel_apply.R": "openwrangler_r_kernel_apply_attach <- function(envir) invisible(NULL)\n",
+    "kernel_wire.R": "openwrangler_r_kernel_wire_attach <- function(envir) invisible(NULL)\n",
+    "kernel_session.R": "openwrangler_r_kernel_session_attach <- function(envir) invisible(NULL)\n",
     "kernel_agent.R": "openwrangler_r_kernel_agent <- list()\n"
   };
 }
