@@ -901,7 +901,7 @@ export type RRuntimeRequest =
   | RUndoStepRequest
   | RInspectStepInfoRequest
   | RInspectStepPageRequest
-  | RGenerateRunnableScriptRequest
+  | GenerateRunnableScriptRequest
   | RExportDataRequest
   | RReadDataExportRequest
   | RCloseDataExportRequest
@@ -3314,11 +3314,6 @@ export interface RInspectStepPageRequest {
   stepId: string;
   side: "input" | "output";
   page: RPageWindow;
-}
-export interface RGenerateRunnableScriptRequest {
-  kind: "generateRunnableScript";
-  sessionId: string;
-  revision: number;
 }
 export interface RExportDataRequest {
   kind: "exportData";

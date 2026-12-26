@@ -5670,23 +5670,6 @@
         }
       }
     },
-    "RGenerateRunnableScriptRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "sessionId", "revision"],
-      "properties": {
-        "kind": {
-          "const": "generateRunnableScript"
-        },
-        "sessionId": {
-          "type": "string"
-        },
-        "revision": {
-          "type": "integer",
-          "minimum": 0
-        }
-      }
-    },
     "RExportDataRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -6394,7 +6377,7 @@
           "$ref": "#/definitions/RInspectStepPageRequest"
         },
         {
-          "$ref": "#/definitions/RGenerateRunnableScriptRequest"
+          "$ref": "#/definitions/GenerateRunnableScriptRequest"
         },
         {
           "$ref": "#/definitions/RExportDataRequest"
