@@ -1,6 +1,7 @@
 import * as assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -303,11 +304,11 @@ let cachedMediaCapture: Promise<LoadedMediaCapture> | undefined;
 function loadMediaCapture(): Promise<LoadedMediaCapture> {
   if (cachedMediaCapture) return cachedMediaCapture;
   cachedMediaCapture = (async (): Promise<LoadedMediaCapture> => {
-    const modulePath = ["..", "mediaCapture", "index"].join("/");
+    const modulePath = path.resolve(__dirname, "..", "mediaCapture", "index.js");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let media: any;
     try {
-      media = await import(modulePath);
+      media = createRequire(__filename)(modulePath);
     } catch (error) {
       throw new Error(
         `Public media capture modules are not built (${error instanceof Error ? error.message : String(error)}). Run npm run build:media-capture before setting OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS.`
