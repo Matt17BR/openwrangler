@@ -14,13 +14,11 @@ import type {
   RunnableScriptResponse,
   SessionMode,
   SessionSource,
-  SessionBoundRequest,
-  TransformStep
+  SessionBoundRequest
 } from "../shared/protocol";
-import { engineLabel, isReadOnlySource, isRLibrary, isSessionBoundRequest } from "../shared/protocol";
+import { isSessionBoundRequest } from "../shared/protocol";
 import type { FileEngine } from "../shared/operations";
-import { sessionModeAction } from "../shared/sessionMode";
-import { decodeRecipePlan, isRecipeBackend, recipeSupportsEngine, type RecipePlan } from "../shared/recipes";
+import type { RecipePlan } from "../shared/recipes";
 import type { GridViewState } from "../shared/viewState";
 import {
   type BridgeRequestOptions,
@@ -35,9 +33,7 @@ import {
 } from "./dataBridge";
 import { createSecureNonce } from "./secureNonce";
 import { createRecipeFilePlan } from "./sessionRecipePlan";
-import { isFileDataBackend } from "./pythonEnvironmentModel";
 import {
-  canReopenLiveSessionInMode,
   captureSessionSourceFiles,
   normalizeSessionOrigin,
   sameFileSourceIdentity,
@@ -48,7 +44,6 @@ import {
   type TextDocumentSessionOrigin
 } from "./sessionOrigin";
 import { type SessionPersistenceFailure, SessionPersistenceStore } from "./sessionPersistenceStore";
-import { persistedSessionState } from "./sessionPersistence";
 import {
   persistenceUnavailableError,
   persistenceReadUnavailableError,
@@ -69,11 +64,7 @@ import {
   SessionRuntimeRecovery,
   type RuntimeRecoveryHooks
 } from "./sessionRuntimeRecovery";
-import {
-  reconfigurationCancelled,
-  SessionRuntimeReconfigurer,
-  type RuntimeReconfigurationHooks
-} from "./sessionRuntimeReconfigurer";
+import { SessionRuntimeReconfigurer, type RuntimeReconfigurationHooks } from "./sessionRuntimeReconfigurer";
 import {
   isRuntimeStateMutation,
   runtimeRecoveryOptions,
@@ -81,9 +72,23 @@ import {
 } from "./sessionRuntimeRequestExecutor";
 import { gridState, reconcileViewingState, SessionRuntimeStateRestorer } from "./sessionRuntimeStateRestorer";
 import {
+  captureActiveFilePlan,
+  captureRecipePlan,
+  keepCopiedPlan,
+  type SessionPlanCaptureHost
+} from "./sessionCoordinatorPlanCapture";
+import {
+  copiedPlanPendingError,
+  runApplyRecipeToFileSession,
+  runReconfigureFileSession,
+  runReconfigureLiveSessionMode,
+  runRewriteCleaningPlan,
+  runSwitchLiveRLibrary,
+  type SessionReconfigurationHost
+} from "./sessionCoordinatorReconfiguration";
+import {
   activeSessionSnapshot,
   sessionCoordinatorDiagnostics,
-  sessionModeName,
   sessionRequestExecutionCheckpoint,
   sessionSchedulerState,
   type ActiveSessionSnapshot,
@@ -92,7 +97,6 @@ import {
   type SessionSchedulerState
 } from "./sessionCoordinatorState";
 import {
-  assertSeparateSessionSource,
   captureExportSourceProtection,
   type ExportSourceProtection,
   type SessionSourceProtection
@@ -257,98 +261,28 @@ export class SessionCoordinator implements vscode.Disposable {
     return { steps: saved.cleaning.steps, draftStep: saved.cleaning.draftStep };
   }
 
+  private planCaptureHost(): SessionPlanCaptureHost {
+    return SessionCoordinator.createPlanCaptureHost(this);
+  }
+
+  private static createPlanCaptureHost(coordinator: SessionCoordinator): SessionPlanCaptureHost {
+    return {
+      get activeSessionId() {
+        return coordinator.activeSessionId;
+      },
+      sessions: coordinator.sessions,
+      persistence: coordinator.persistence,
+      isLiveSession: (session) => coordinator.isLiveSession(session),
+      ownerDelegate: (session) => coordinator.sessionOwnerDelegates.get(session),
+      createPlanBridge: (targetDelegate, plan) => coordinator.createBridge(targetDelegate, undefined, undefined, plan),
+      fireActiveSession: (snapshot) => coordinator.activeSessionEmitter.fire(snapshot)
+    };
+  }
+
   private captureActiveFilePlan(
     chooseColumnMapping: FilePlanColumnMappingChooser
   ): FilePlanOpenContext | ErrorResponse {
-    const session = this.activeSessionId ? this.sessions.get(this.activeSessionId) : undefined;
-    if (
-      !session ||
-      !this.isLiveSession(session) ||
-      session.openRequest.source.kind !== "file" ||
-      (!isFileDataBackend(session.metadata.backend) && session.metadata.backend !== "r") ||
-      session.metadata.mode !== "editing" ||
-      !session.metadata.capabilities.editable ||
-      session.metadata.steps.length === 0 ||
-      session.metadata.draftStep ||
-      session.metadata.steps.some((step) => step.kind === "customCode" || step.kind === "sqlQuery") ||
-      !session.sourceSchema
-    )
-      return protocolError(
-        "file_plan_unavailable",
-        "Open a file with confirmed built-in cleaning steps and no draft before reusing its plan. Custom Code, SQL queries, and notebook plans are not supported.",
-        true
-      );
-    if (session.copiedPlanPending)
-      return protocolError("file_plan_unavailable", "Keep the copied plan before using it on another file.", true);
-    if (!vscode.workspace.isTrusted)
-      return protocolError("workspace_untrusted", "Trust this workspace before reusing a cleaning plan.", true);
-    const names = session.sourceSchema.map((column) => column.name);
-    if (names.some((name) => name.length === 0) || new Set(names).size !== names.length)
-      return protocolError(
-        "file_plan_ambiguous_schema",
-        "Plan reuse requires unique, non-empty source column names.",
-        true
-      );
-    const { delegate, runtimeId, runtimeRevision, publicRevision, openRequest, sourceSchema } = session;
-    const ready = (): boolean => this.sessionReadyForReuse(session);
-    if (!ready())
-      return protocolError(
-        "file_plan_busy",
-        "Wait for the current file operation to finish, then reuse its plan.",
-        true
-      );
-    const runtimeIsCurrent = delegate.captureFileSessionOwner?.(runtimeId);
-    if (!runtimeIsCurrent?.())
-      return protocolError(
-        "file_plan_runtime_unavailable",
-        "The runtime that supplied this plan is no longer available. Reopen the original file before reusing its plan.",
-        true
-      );
-    const backend = session.metadata.backend;
-    let target: SessionSource | undefined;
-    const plan: InitialFilePlan = {
-      backend,
-      ...(backend === "r" ? { rLibrary: session.metadata.rLibrary } : {}),
-      importOptions: structuredClone(openRequest.source.importOptions),
-      sourceSchema: structuredClone(sourceSchema),
-      steps: structuredClone(session.metadata.steps),
-      chooseColumnMapping,
-      isCurrent: () =>
-        vscode.workspace.isTrusted &&
-        this.isLiveSession(session) &&
-        runtimeIsCurrent() &&
-        ready() &&
-        session.delegate === delegate &&
-        session.runtimeId === runtimeId &&
-        session.runtimeRevision === runtimeRevision &&
-        session.publicRevision === publicRevision &&
-        session.openRequest === openRequest &&
-        session.sourceSchema === sourceSchema,
-      assertTargetAvailable: async (source, protection) => {
-        if (target && !isDeepStrictEqual(target, source)) throw new Error("The selected target changed.");
-        target ??= structuredClone(source);
-        for (const other of this.sessions.values()) {
-          if (other.openRequest.source.kind !== "file") continue;
-          const otherProtection = await captureExportSourceProtection(
-            sessionSourceFileUris(other.openRequest.source),
-            other.sourceProtection
-          );
-          assertSeparateSessionSource(protection, otherProtection);
-        }
-      }
-    };
-    return {
-      backend,
-      ...(backend === "r" ? { rLibrary: plan.rLibrary } : {}),
-      importOptions: structuredClone(plan.importOptions),
-      isCurrent: plan.isCurrent,
-      createBridge: (targetDelegate) => {
-        if (!plan.isCurrent()) throw new Error("The session that supplied this plan changed. Capture its plan again.");
-        if (backend === "r" ? !targetDelegate || targetDelegate === delegate : targetDelegate !== undefined)
-          throw new Error("The copied plan requires its own matching target runtime.");
-        return this.createBridge(targetDelegate ?? delegate, undefined, undefined, plan);
-      }
-    };
+    return captureActiveFilePlan(this.planCaptureHost(), chooseColumnMapping);
   }
 
   /**
@@ -356,80 +290,11 @@ export class SessionCoordinator implements vscode.Disposable {
    * including notebook and document sources that have a validated input schema.
    */
   activeRecipePlan(options?: { readonly allowCopiedPlan?: boolean }): RecipePlan | ErrorResponse {
-    return this.captureRecipePlan(true, options?.allowCopiedPlan === true);
+    return captureRecipePlan(this.planCaptureHost(), true, options?.allowCopiedPlan === true);
   }
 
   private captureActiveRecipe(): RecipePlan | ErrorResponse {
-    return this.captureRecipePlan(false, false);
-  }
-
-  private captureRecipePlan(allowNonFile: boolean, allowCopiedPlan: boolean): RecipePlan | ErrorResponse {
-    const session = this.activeSessionId ? this.sessions.get(this.activeSessionId) : undefined;
-    if (!session || !this.isLiveSession(session))
-      return protocolError(
-        "recipe_unavailable",
-        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code, SQL queries, and notebook plans are not supported.",
-        true
-      );
-    const backend = session.metadata.backend;
-    const sourceSchema = session.sourceSchema;
-    const source = session.openRequest.source;
-    if (
-      (!allowNonFile && source.kind !== "file") ||
-      (source.kind === "file" && isReadOnlySource(source)) ||
-      !isRecipeBackend(backend) ||
-      session.metadata.mode !== "editing" ||
-      !session.metadata.capabilities.editable ||
-      session.metadata.steps.length === 0 ||
-      session.metadata.draftStep ||
-      session.metadata.steps.some((step) => step.kind === "customCode" || step.kind === "sqlQuery") ||
-      !sourceSchema
-    )
-      return protocolError(
-        "recipe_unavailable",
-        "Open a file with confirmed built-in cleaning steps and no draft before saving a recipe. Custom Code, SQL queries, and notebook plans are not supported.",
-        true
-      );
-    if (session.copiedPlanPending && !allowCopiedPlan)
-      return protocolError("recipe_unavailable", "Keep the copied plan before saving it as a recipe.", true);
-    if (!vscode.workspace.isTrusted)
-      return protocolError(
-        "workspace_untrusted",
-        "Trust this workspace before saving a cleaning plan as a recipe.",
-        true
-      );
-    const names = sourceSchema.map((column) => column.name);
-    if (names.some((name) => name.length === 0) || new Set(names).size !== names.length)
-      return protocolError(
-        "recipe_ambiguous_schema",
-        "A saved recipe requires unique, non-empty source column names.",
-        true
-      );
-    if (!this.sessionReadyForReuse(session))
-      return protocolError(
-        "file_plan_busy",
-        "Wait for the current file operation to finish, then save its plan as a recipe.",
-        true
-      );
-    return {
-      backend,
-      ...(backend === "r" ? { rLibrary: session.metadata.rLibrary ?? "base" } : {}),
-      sourceSchema: structuredClone(sourceSchema),
-      steps: structuredClone([...session.metadata.steps])
-    };
-  }
-
-  private sessionReadyForReuse(session: CoordinatedSession): boolean {
-    const state = session.scheduler.snapshot();
-    return (
-      !session.closing &&
-      !session.reconfiguring &&
-      !session.recoveryRequired &&
-      !session.runtimeSettlementBarrier &&
-      !state.activeForegroundOperation &&
-      state.interactiveQueueLength === 0 &&
-      !state.terminalOperation
-    );
+    return captureRecipePlan(this.planCaptureHost(), false, false);
   }
 
   private reportDiagnostic(delegate: OpenWranglerBridge, message: string): void {
@@ -568,77 +433,8 @@ export class SessionCoordinator implements vscode.Disposable {
     };
   }
 
-  private async keepCopiedPlan(delegate: OpenWranglerBridge, sessionId: string): Promise<ErrorResponse | undefined> {
-    const session = this.sessions.get(sessionId);
-    if (!session || this.sessionOwnerDelegates.get(session) !== delegate)
-      return protocolError("unknown_session", `Unknown Open Wrangler session: ${sessionId}`, true);
-    if (!session.copiedPlanPending) return undefined;
-    if (!vscode.workspace.isTrusted)
-      return protocolError(
-        "workspace_untrusted",
-        "Trust this workspace before keeping a copied plan.",
-        true,
-        sessionId
-      );
-    const { runtimeId, publicRevision, openRequest } = session;
-    const overwrite = session.copiedPlanOverwrite === true;
-    const isCurrent = (): boolean =>
-      this.isLiveSession(session) &&
-      !session.closing &&
-      !session.reconfiguring &&
-      !session.recoveryRequired &&
-      session.copiedPlanPending === true &&
-      session.copiedPlanOverwrite === (overwrite || undefined) &&
-      session.runtimeId === runtimeId &&
-      session.publicRevision === publicRevision &&
-      session.openRequest === openRequest;
-    if (!isCurrent())
-      return protocolError(
-        "copied_plan_busy",
-        "Wait for the copied plan to finish updating, then keep it.",
-        true,
-        sessionId
-      );
-    const saved = await this.persistence.commitRuntimeReplacement(
-      openRequest.source,
-      persistedSessionState(session.metadata, gridState(session.viewState)),
-      isCurrent,
-      () => {
-        session.copiedPlanPending = false;
-        delete session.copiedPlanOverwrite;
-        return () => {
-          if (!this.isLiveSession(session) || session.runtimeId !== runtimeId) return false;
-          session.copiedPlanPending = true;
-          if (overwrite) session.copiedPlanOverwrite = true;
-          return true;
-        };
-      },
-      { requireAbsent: !overwrite }
-    );
-    if (saved.kind === "committed") {
-      if (this.activeSessionId === session.publicId) this.activeSessionEmitter.fire(activeSessionSnapshot(session));
-      return undefined;
-    }
-    if (saved.kind === "unavailable")
-      return protocolError(
-        "persistence_unavailable",
-        "Open Wrangler could not save the copied plan. Retry after workspace storage is available.",
-        true,
-        sessionId
-      );
-    return isCurrent()
-      ? protocolError(
-          "file_plan_target_changed",
-          `${openRequest.source.label} now has other saved Open Wrangler work, so the copied plan was not saved. Discard this copy to keep that work.`,
-          true,
-          sessionId
-        )
-      : protocolError(
-          "copied_plan_busy",
-          "Wait for the copied plan to finish updating, then keep it.",
-          true,
-          sessionId
-        );
+  private keepCopiedPlan(delegate: OpenWranglerBridge, sessionId: string): Promise<ErrorResponse | undefined> {
+    return keepCopiedPlan(this.planCaptureHost(), delegate, sessionId);
   }
 
   private async updateGridViewState(sessionId: string, state: GridViewState): Promise<void> {
@@ -951,416 +747,68 @@ export class SessionCoordinator implements vscode.Disposable {
     }
   }
 
-  /** The session whose runtime an engine or import-option change may replace, or why it cannot. */
-  private replaceableSession(
-    delegate: OpenWranglerBridge,
-    sessionId: string,
-    revision: number
-  ): { session: CoordinatedSession } | { error: OpenWranglerResponse } {
-    if (this.disposed) {
-      return {
-        error: protocolError(
-          "coordinator_disposed",
-          "The Open Wrangler session coordinator has been disposed.",
-          false,
-          sessionId
-        )
-      };
-    }
-    const session = this.sessions.get(sessionId);
-    if (!session || this.sessionOwnerDelegates.get(session) !== delegate) {
-      return { error: protocolError("unknown_session", `Unknown Open Wrangler session: ${sessionId}`, true) };
-    }
-    if (revision !== session.publicRevision) {
-      return {
-        error: protocolError(
-          "stale_request",
-          `Ignored stale revision ${revision}; current revision is ${session.publicRevision}.`,
-          true,
-          session.publicId
-        )
-      };
-    }
-    if (session.copiedPlanPending) return { error: copiedPlanPendingError(session.publicId) };
-    if (session.closing) {
-      return {
-        error: protocolError(
-          "session_closing",
-          `Open Wrangler session ${session.publicId} is already closing.`,
-          true,
-          session.publicId
-        )
-      };
-    }
-    if (session.reconfiguring) {
-      return {
-        error: protocolError(
-          "session_reconfiguring",
-          `Open Wrangler session ${session.publicId} is already changing its engine or import options.`,
-          true,
-          session.publicId
-        )
-      };
-    }
-    return { session };
+  private reconfigurationHost(): SessionReconfigurationHost {
+    return SessionCoordinator.createReconfigurationHost(this);
   }
 
-  private async switchLiveRLibrary(
+  private static createReconfigurationHost(coordinator: SessionCoordinator): SessionReconfigurationHost {
+    return {
+      get disposed() {
+        return coordinator.disposed;
+      },
+      get activeSessionId() {
+        return coordinator.activeSessionId;
+      },
+      sessions: coordinator.sessions,
+      pendingOpens: coordinator.pendingOpens,
+      persistence: coordinator.persistence,
+      runtimeCleanup: coordinator.runtimeCleanup,
+      runtimeReconfigurer: coordinator.runtimeReconfigurer,
+      isLiveSession: (session) => coordinator.isLiveSession(session),
+      ownerDelegate: (session) => coordinator.sessionOwnerDelegates.get(session),
+      setOwnerDelegate: (session, delegate) => coordinator.sessionOwnerDelegates.set(session, delegate),
+      resolveBridgeDelegate: (bridge) => coordinator.bridgeDelegates.get(bridge)?.(),
+      runtimeReconfigurationHooks: (session) => coordinator.runtimeReconfigurationHooks(session),
+      serializeSessionEstablishment: (delegate, operation) =>
+        coordinator.serializeSessionEstablishment(delegate, operation),
+      installRuntimeSettlementBarrier: (session, settlement) =>
+        coordinator.installRuntimeSettlementBarrier(session, settlement),
+      resolvePendingOpenWaitersIfIdle: () => coordinator.resolvePendingOpenWaitersIfIdle(),
+      fireActiveSession: (snapshot) => coordinator.activeSessionEmitter.fire(snapshot)
+    };
+  }
+
+  private switchLiveRLibrary(
     delegate: OpenWranglerBridge,
     sessionId: string,
     revision: number,
     rLibrary: RLibrary,
     options?: BridgeRequestOptions & { readonly plan?: "current" | { readonly steps: number } }
   ): Promise<OpenWranglerResponse> {
-    const replaceable = this.replaceableSession(delegate, sessionId, revision);
-    if ("error" in replaceable) return replaceable.error;
-    const { session } = replaceable;
-    if (session.openRequest.source.kind === "file" || session.metadata.backend !== "r" || !isRLibrary(rLibrary)) {
-      return protocolError(
-        "unsupported_backend",
-        "Only a live R dataframe can change its R library in place.",
-        true,
-        session.publicId
-      );
-    }
-    if (rLibrary === session.metadata.rLibrary) {
-      return protocolError(
-        "import_options_unchanged",
-        "The selected R library is already active.",
-        true,
-        session.publicId
-      );
-    }
-    return this.replaceSessionRuntime(
-      session,
-      session.delegate,
-      session.openRequest.source,
-      { ...options, backendPreference: undefined },
-      rLibrary
-    );
+    return runSwitchLiveRLibrary(this.reconfigurationHost(), delegate, sessionId, revision, rLibrary, options);
   }
 
-  private async reconfigureFileSession(
+  private reconfigureFileSession(
     delegate: OpenWranglerBridge,
     sessionId: string,
     revision: number,
     source: SessionSource,
     options?: FileReconfigurationOptions
   ): Promise<OpenWranglerResponse> {
-    const replaceable = this.replaceableSession(delegate, sessionId, revision);
-    if ("error" in replaceable) return replaceable.error;
-    const { session } = replaceable;
-    if (!sameFileSourceIdentity(session.openRequest.source, source)) {
-      return protocolError(
-        "invalid_import_source",
-        "File options and the dataframe engine can be changed only for the same open file.",
-        true,
-        session.publicId
-      );
-    }
-    if (isReadOnlySource(session.openRequest.source) || isReadOnlySource(source)) {
-      return protocolError(
-        "unsupported_import_source",
-        "Read-only sources keep their selected source and engine. Close this viewer and open the source again to choose another table or option.",
-        true,
-        session.publicId
-      );
-    }
-    const nextBackendPreference = options?.backendPreference;
-    if (
-      nextBackendPreference !== undefined &&
-      nextBackendPreference !== "auto" &&
-      nextBackendPreference !== "r" &&
-      !isFileDataBackend(nextBackendPreference)
-    ) {
-      return protocolError(
-        "unsupported_backend",
-        "File sessions can use only Pandas, Polars, DuckDB or R.",
-        true,
-        session.publicId
-      );
-    }
-    const targetIsR =
-      nextBackendPreference === "r" || (nextBackendPreference === undefined && session.metadata.backend === "r");
-    if (options?.rLibrary !== undefined && (!targetIsR || !isRLibrary(options.rLibrary))) {
-      return protocolError(
-        "unsupported_backend",
-        "An R library can be chosen only for an R session.",
-        true,
-        session.publicId
-      );
-    }
-    const targetLibrary = targetIsR ? (options?.rLibrary ?? session.metadata.rLibrary ?? "base") : undefined;
-    const targetDelegate = options?.targetBridge
-      ? this.bridgeDelegates.get(options.targetBridge)?.()
-      : session.delegate;
-    if (!targetDelegate) {
-      return protocolError(
-        "unsupported_backend",
-        "Open Wrangler could not find the runtime for the selected engine.",
-        true,
-        session.publicId
-      );
-    }
-    const backendSelectionChanged =
-      targetDelegate !== session.delegate ||
-      (session.metadata.backend === "r" && targetIsR && targetLibrary !== (session.metadata.rLibrary ?? "base")) ||
-      (nextBackendPreference === "auto"
-        ? session.backendPreference !== undefined
-        : nextBackendPreference !== undefined &&
-          (session.backendPreference !== nextBackendPreference || session.metadata.backend !== nextBackendPreference));
-    if (isDeepStrictEqual(session.openRequest.source.importOptions, source.importOptions) && !backendSelectionChanged) {
-      return protocolError(
-        "import_options_unchanged",
-        "The selected import options and dataframe engine are already active.",
-        true,
-        session.publicId
-      );
-    }
-    return this.replaceSessionRuntime(session, targetDelegate, source, options, targetLibrary);
+    return runReconfigureFileSession(this.reconfigurationHost(), delegate, sessionId, revision, source, options);
   }
 
-  /** Replaces the private runtime behind a session and replays its work, keeping the public session identity. */
-  private async replaceSessionRuntime(
-    session: CoordinatedSession,
-    targetDelegate: OpenWranglerBridge,
-    source: SessionSource,
-    options: FileReconfigurationOptions | undefined,
-    targetLibrary: RLibrary | undefined
-  ): Promise<OpenWranglerResponse> {
-    if (options?.cancellation?.isCancellationRequested) return reconfigurationCancelled(session.publicId);
-
-    const revision = session.publicRevision;
-    session.reconfiguring = true;
-    session.scheduler.cancelBackground();
-    const runtimeDelegate = session.delegate;
-    const delegates = new Set([runtimeDelegate, targetDelegate]);
-    for (const reserved of delegates) this.pendingOpens.set(reserved, (this.pendingOpens.get(reserved) ?? 0) + 1);
-    let replacementPublished = false;
-    try {
-      await session.scheduler.waitForIdle();
-      if (!this.isLiveSession(session) || session.closing) {
-        return protocolError(
-          this.disposed ? "coordinator_disposed" : "session_closing",
-          this.disposed
-            ? "The Open Wrangler session coordinator was disposed while the session was being replaced."
-            : `Open Wrangler session ${session.publicId} closed while its engine or import options were changing.`,
-          false,
-          session.publicId
-        );
-      }
-      if (revision !== session.publicRevision) {
-        return protocolError(
-          "stale_request",
-          `The engine and import options were not changed because the session advanced to revision ${session.publicRevision}.`,
-          true,
-          session.publicId
-        );
-      }
-      if (options?.cancellation?.isCancellationRequested) return reconfigurationCancelled(session.publicId);
-      const response = await this.serializeSessionEstablishment(targetDelegate, () => {
-        const target = { delegate: targetDelegate, rLibrary: targetLibrary };
-        if (options?.plan !== "saved")
-          return this.runtimeReconfigurer.replaceRuntime(
-            session,
-            source,
-            options,
-            this.runtimeReconfigurationHooks(session),
-            { ...target, plan: options?.plan ?? "current" }
-          );
-        const savedBackend = options?.backendPreference ?? session.metadata.backend;
-        const saved = savedBackend === "auto" ? undefined : this.persistence.load(source, savedBackend, targetLibrary);
-        if (!saved)
-          return Promise.resolve(
-            protocolError(
-              "saved_work_unavailable",
-              "The work saved for this engine is no longer available. The active session was left unchanged.",
-              true,
-              session.publicId
-            )
-          );
-        return this.runtimeReconfigurer.replaceRuntime(
-          session,
-          source,
-          options,
-          this.runtimeReconfigurationHooks(session),
-          { ...target, plan: saved }
-        );
-      });
-      replacementPublished = response.kind === "sessionOpened";
-      if (replacementPublished && options?.targetBridge) this.sessionOwnerDelegates.set(session, targetDelegate);
-      return response;
-    } finally {
-      session.reconfiguring = false;
-      if (
-        replacementPublished &&
-        this.isLiveSession(session) &&
-        !session.closing &&
-        this.activeSessionId === session.publicId
-      ) {
-        this.activeSessionEmitter.fire(activeSessionSnapshot(session));
-      }
-      for (const reserved of delegates) {
-        const remaining = (this.pendingOpens.get(reserved) ?? 1) - 1;
-        if (remaining > 0) this.pendingOpens.set(reserved, remaining);
-        else this.pendingOpens.delete(reserved);
-      }
-      this.resolvePendingOpenWaitersIfIdle();
-      for (const reserved of delegates) this.runtimeCleanup.releaseIfIdle(reserved);
-    }
-  }
-
-  private async applyRecipeToFileSession(
+  private applyRecipeToFileSession(
     delegate: OpenWranglerBridge,
     sessionId: string,
     revision: number,
     recipe: RecipePlan,
     options: FileRecipeApplyOptions
   ): Promise<OpenWranglerResponse> {
-    if (this.disposed) {
-      return protocolError(
-        "coordinator_disposed",
-        "The Open Wrangler session coordinator has been disposed.",
-        false,
-        sessionId
-      );
-    }
-    const replaceable = this.replaceableSession(delegate, sessionId, revision);
-    if ("error" in replaceable) return replaceable.error;
-    const { session } = replaceable;
-    if (!vscode.workspace.isTrusted) {
-      return protocolError(
-        "workspace_untrusted",
-        "Trust this workspace before applying a saved recipe.",
-        true,
-        session.publicId
-      );
-    }
-    const decoded = decodeRecipePlan(recipe);
-    if (!decoded) {
-      return protocolError(
-        "invalid_recipe",
-        "This saved recipe is not valid. Delete it and save the plan again.",
-        true,
-        session.publicId
-      );
-    }
-    if (!isRecipeBackend(options.backend)) {
-      return protocolError(
-        "recipe_incompatible",
-        "The selected dataframe engine is not supported for saved recipes.",
-        true,
-        session.publicId
-      );
-    }
-    if (options.backend === "r") {
-      if (options.rLibrary !== undefined && !isRLibrary(options.rLibrary)) {
-        return protocolError("recipe_incompatible", "Choose a supported R dataframe library.", true, session.publicId);
-      }
-    } else if (options.rLibrary !== undefined) {
-      return protocolError(
-        "recipe_incompatible",
-        "An R library can be chosen only for an R recipe target.",
-        true,
-        session.publicId
-      );
-    }
-    const targetEngine: FileEngine =
-      options.backend === "r"
-        ? { backend: "r", rLibrary: options.rLibrary ?? decoded.rLibrary ?? "base" }
-        : { backend: options.backend };
-    if (!recipeSupportsEngine(decoded, targetEngine)) {
-      return protocolError(
-        "recipe_incompatible",
-        `This saved recipe uses steps that ${engineLabel(targetEngine.backend, targetEngine.rLibrary)} cannot run.`,
-        true,
-        session.publicId
-      );
-    }
-    const source = session.openRequest.source;
-    if (source.kind !== "file" || isReadOnlySource(source)) {
-      return protocolError(
-        "invalid_recipe_target",
-        "Saved recipes can only be applied to editable data files.",
-        true,
-        session.publicId
-      );
-    }
-    const targetDelegate = options.targetBridge ? this.bridgeDelegates.get(options.targetBridge)?.() : session.delegate;
-    if (!targetDelegate) {
-      return protocolError(
-        "unsupported_backend",
-        "Open Wrangler could not find the runtime for the selected engine.",
-        true,
-        session.publicId
-      );
-    }
-
-    const runtimeDelegate = session.delegate;
-    const delegates = new Set([runtimeDelegate, targetDelegate]);
-    for (const reserved of delegates) this.pendingOpens.set(reserved, (this.pendingOpens.get(reserved) ?? 0) + 1);
-    let published = false;
-    session.reconfiguring = true;
-    session.scheduler.cancelBackground();
-    try {
-      await session.scheduler.waitForIdle();
-      if (!this.isLiveSession(session) || session.closing) {
-        return protocolError(
-          this.disposed ? "coordinator_disposed" : "session_closing",
-          this.disposed
-            ? "The Open Wrangler session coordinator was disposed while the recipe preview was opening."
-            : `Open Wrangler session ${session.publicId} closed while its recipe preview was opening.`,
-          false,
-          session.publicId
-        );
-      }
-      if (revision !== session.publicRevision) {
-        return protocolError(
-          "stale_request",
-          `The recipe was not applied because the session advanced to revision ${session.publicRevision}.`,
-          true,
-          session.publicId
-        );
-      }
-      if (options.cancellation?.isCancellationRequested) {
-        return { kind: "cancelled", targetRequestId: `apply-recipe:${session.publicId}` };
-      }
-      const response = await this.serializeSessionEstablishment(targetDelegate, () =>
-        this.runtimeReconfigurer.previewRecipePlan(
-          session,
-          source,
-          options,
-          this.runtimeReconfigurationHooks(session),
-          {
-            delegate: targetDelegate,
-            backend: targetEngine.backend,
-            ...(targetEngine.backend === "r" ? { rLibrary: targetEngine.rLibrary } : {}),
-            recipe: decoded,
-            chooseColumnMapping: options.chooseColumnMapping,
-            matchRawType: targetEngine.backend === decoded.backend,
-            backendPreference: targetEngine.backend
-          }
-        )
-      );
-      published = response.kind === "sessionOpened";
-      if (published) this.sessionOwnerDelegates.set(session, targetDelegate);
-      return response;
-    } finally {
-      session.reconfiguring = false;
-      if (published && this.isLiveSession(session) && !session.closing && this.activeSessionId === session.publicId) {
-        this.activeSessionEmitter.fire(activeSessionSnapshot(session));
-      }
-      for (const reserved of delegates) {
-        const remaining = (this.pendingOpens.get(reserved) ?? 1) - 1;
-        if (remaining > 0) this.pendingOpens.set(reserved, remaining);
-        else this.pendingOpens.delete(reserved);
-      }
-      this.resolvePendingOpenWaitersIfIdle();
-      for (const reserved of delegates) this.runtimeCleanup.releaseIfIdle(reserved);
-    }
+    return runApplyRecipeToFileSession(this.reconfigurationHost(), delegate, sessionId, revision, recipe, options);
   }
 
-  private async rewriteCleaningPlan(
+  private rewriteCleaningPlan(
     delegate: OpenWranglerBridge,
     sessionId: string,
     revision: number,
@@ -1369,145 +817,19 @@ export class SessionCoordinator implements vscode.Disposable {
     page: { offset: number; limit: number; columnOffset: number; columnLimit: number },
     options?: BridgeRequestOptions
   ): Promise<OpenWranglerResponse> {
-    if (this.disposed) {
-      return protocolError(
-        "coordinator_disposed",
-        "The Open Wrangler session coordinator has been disposed.",
-        false,
-        sessionId
-      );
-    }
-    const session = this.sessions.get(sessionId);
-    if (!session || this.sessionOwnerDelegates.get(session) !== delegate) {
-      return protocolError("unknown_session", `Unknown Open Wrangler session: ${sessionId}`, true);
-    }
-    if (revision !== session.publicRevision) {
-      return protocolError(
-        "stale_request",
-        `The cleaning plan was not changed because the session advanced to revision ${session.publicRevision}.`,
-        true,
-        session.publicId
-      );
-    }
-    if (session.copiedPlanPending) return copiedPlanPendingError(session.publicId);
-    if (session.closing || session.reconfiguring) {
-      return protocolError(
-        session.closing ? "session_closing" : "session_reconfiguring",
-        session.closing
-          ? `Open Wrangler session ${session.publicId} is already closing.`
-          : `Open Wrangler session ${session.publicId} is already changing its runtime state.`,
-        true,
-        session.publicId
-      );
-    }
-    if (session.metadata.mode !== "editing") {
-      return protocolError(
-        "editing_mode_required",
-        "Cleaning-plan steps can be changed only in Editing mode.",
-        true,
-        session.publicId
-      );
-    }
-    const matches = session.metadata.steps.flatMap((step, index) => (step.id === stepId ? [index] : []));
-    if (matches.length !== 1) {
-      return protocolError(
-        "invalid_step",
-        matches.length === 0 ? `Unknown applied step: ${stepId}` : `Applied step ID is not unique: ${stepId}`,
-        true,
-        session.publicId
-      );
-    }
-    const stepIndex = matches[0];
-    let steps: TransformStep[];
-    if (action === "applyDraft") {
-      const draft = session.metadata.draftStep;
-      if (!draft || session.metadata.draftReplacesStepId !== stepId || draft.id !== stepId) {
-        return protocolError(
-          "invalid_draft",
-          "The selected applied step no longer owns the current replacement draft.",
-          true,
-          session.publicId
-        );
-      }
-      steps = session.metadata.steps.map((step, index) => (index === stepIndex ? draft : step));
-    } else {
-      if (session.metadata.draftStep) {
-        return protocolError(
-          "draft_active",
-          "Apply or discard the current draft before deleting a step.",
-          true,
-          session.publicId
-        );
-      }
-      steps = session.metadata.steps.filter((_step, index) => index !== stepIndex);
-    }
-
-    let resolveRewriteSettlement: (() => void) | undefined;
-    session.reconfiguring = true;
-    session.scheduler.cancelBackground();
-    const runtimeDelegate = session.delegate;
-    this.pendingOpens.set(runtimeDelegate, (this.pendingOpens.get(runtimeDelegate) ?? 0) + 1);
-    let published = false;
-    try {
-      await session.scheduler.waitForIdle();
-      if (!this.isLiveSession(session) || session.closing) {
-        return protocolError(
-          this.disposed ? "coordinator_disposed" : "session_closing",
-          "The session closed before its cleaning plan could be changed.",
-          false,
-          session.publicId
-        );
-      }
-      if (revision !== session.publicRevision) {
-        return protocolError(
-          "stale_request",
-          `The cleaning plan was not changed because the session advanced to revision ${session.publicRevision}.`,
-          true,
-          session.publicId
-        );
-      }
-      const query =
-        action === "applyDraft" &&
-        session.draftBaseView &&
-        session.draftBaseView.viewChangeEpoch === session.viewChangeEpoch
-          ? session.draftBaseView
-          : session.metadata;
-      const view = {
-        ...session.viewState,
-        filterModel: query.filterModel
-      };
-      const rewriteSettlement = new Promise<void>((resolve) => {
-        resolveRewriteSettlement = resolve;
-      });
-      this.installRuntimeSettlementBarrier(session, rewriteSettlement);
-      const response = await this.serializeSessionEstablishment(runtimeDelegate, () =>
-        this.runtimeReconfigurer.rewriteCleaningPlan(
-          session,
-          steps,
-          view,
-          query.schema,
-          page,
-          options,
-          this.runtimeReconfigurationHooks(session)
-        )
-      );
-      published = response.kind === "planUpdated";
-      return response;
-    } finally {
-      session.reconfiguring = false;
-      if (published && this.isLiveSession(session) && !session.closing && this.activeSessionId === session.publicId) {
-        this.activeSessionEmitter.fire(activeSessionSnapshot(session));
-      }
-      const remaining = (this.pendingOpens.get(runtimeDelegate) ?? 1) - 1;
-      if (remaining > 0) this.pendingOpens.set(runtimeDelegate, remaining);
-      else this.pendingOpens.delete(runtimeDelegate);
-      this.resolvePendingOpenWaitersIfIdle();
-      this.runtimeCleanup.releaseIfIdle(runtimeDelegate);
-      resolveRewriteSettlement?.();
-    }
+    return runRewriteCleaningPlan(
+      this.reconfigurationHost(),
+      delegate,
+      sessionId,
+      revision,
+      stepId,
+      action,
+      page,
+      options
+    );
   }
 
-  private async reconfigureLiveSessionMode(
+  private reconfigureLiveSessionMode(
     delegate: OpenWranglerBridge,
     sessionId: string,
     revision: number,
@@ -1515,115 +837,15 @@ export class SessionCoordinator implements vscode.Disposable {
     viewState: GridViewState,
     options?: BridgeRequestOptions
   ): Promise<OpenWranglerResponse> {
-    if (this.disposed) {
-      return protocolError(
-        "coordinator_disposed",
-        "The Open Wrangler session coordinator has been disposed.",
-        false,
-        sessionId
-      );
-    }
-    const session = this.sessions.get(sessionId);
-    if (!session || this.sessionOwnerDelegates.get(session) !== delegate) {
-      return protocolError("unknown_session", `Unknown Open Wrangler session: ${sessionId}`, true);
-    }
-    if (revision !== session.publicRevision) {
-      return protocolError(
-        "stale_request",
-        `${sessionModeName(mode)} mode was not opened because the session advanced to revision ${session.publicRevision}.`,
-        true,
-        session.publicId
-      );
-    }
-    if (session.copiedPlanPending) return copiedPlanPendingError(session.publicId);
-    if (session.closing) {
-      return protocolError(
-        "session_closing",
-        `Open Wrangler session ${session.publicId} is already closing.`,
-        true,
-        session.publicId
-      );
-    }
-    if (session.reconfiguring) {
-      return protocolError(
-        "session_reconfiguring",
-        `Open Wrangler session ${session.publicId} is already changing its runtime configuration.`,
-        true,
-        session.publicId
-      );
-    }
-    if (!canReopenLiveSessionInMode(session, mode)) {
-      const action = sessionModeAction(session.metadata);
-      return protocolError(
-        `${mode}_mode_unavailable`,
-        action?.target === mode && action.disabledReason
-          ? action.disabledReason
-          : `This session cannot be reopened in ${sessionModeName(mode)} mode.`,
-        true,
-        session.publicId
-      );
-    }
-    const staleOrigin = sessionOriginMismatch(session.openRequest, session.origin);
-    if (staleOrigin) return protocolError("invalid_source_origin", staleOrigin, true, session.publicId);
-
-    session.reconfiguring = true;
-    session.scheduler.cancelBackground();
-    const runtimeDelegate = session.delegate;
-    this.pendingOpens.set(runtimeDelegate, (this.pendingOpens.get(runtimeDelegate) ?? 0) + 1);
-    let replacementPublished = false;
-    try {
-      await session.scheduler.waitForIdle();
-      if (!this.isLiveSession(session) || session.closing) {
-        return protocolError(
-          this.disposed ? "coordinator_disposed" : "session_closing",
-          this.disposed
-            ? `The Open Wrangler session coordinator was disposed while ${sessionModeName(mode)} mode was opening.`
-            : `Open Wrangler session ${session.publicId} closed while ${sessionModeName(mode)} mode was opening.`,
-          false,
-          session.publicId
-        );
-      }
-      if (revision !== session.publicRevision) {
-        return protocolError(
-          "stale_request",
-          `${sessionModeName(mode)} mode was not opened because the session advanced to revision ${session.publicRevision}.`,
-          true,
-          session.publicId
-        );
-      }
-      const originMismatch = sessionOriginMismatch(session.openRequest, session.origin);
-      if (originMismatch) return protocolError("invalid_source_origin", originMismatch, true, session.publicId);
-      const nextViewState = reconcileViewingState(
-        { ...viewState, filterModel: session.metadata.filterModel },
-        session.metadata
-      );
-      const response = await this.serializeSessionEstablishment(runtimeDelegate, () =>
-        this.runtimeReconfigurer.reopenLiveSessionInMode(
-          session,
-          mode,
-          nextViewState,
-          options,
-          this.runtimeReconfigurationHooks(session)
-        )
-      );
-      replacementPublished = response.kind === "sessionOpened";
-      return response;
-    } finally {
-      session.reconfiguring = false;
-      if (
-        replacementPublished &&
-        this.isLiveSession(session) &&
-        !session.closing &&
-        this.activeSessionId === session.publicId
-      ) {
-        this.activeSessionEmitter.fire(activeSessionSnapshot(session));
-      }
-      const remaining = (this.pendingOpens.get(runtimeDelegate) ?? 1) - 1;
-      if (remaining > 0) this.pendingOpens.set(runtimeDelegate, remaining);
-      else this.pendingOpens.delete(runtimeDelegate);
-      this.resolvePendingOpenWaitersIfIdle();
-      this.runtimeCleanup.releaseIfIdle(runtimeDelegate);
-    }
+    return runReconfigureLiveSessionMode(
+      this.reconfigurationHost(),
+      delegate,
+      sessionId,
+      revision,
+      mode,
+      viewState,
+      options
+    );
   }
 
   private runtimeReconfigurationHooks(session: CoordinatedSession): RuntimeReconfigurationHooks {
@@ -2033,14 +1255,4 @@ export class SessionCoordinator implements vscode.Disposable {
       }
     });
   }
-}
-
-function copiedPlanPendingError(sessionId: string, viewRequestId?: string): ErrorResponse {
-  return protocolError(
-    "copied_plan_pending",
-    "Keep the copied plan before changing it. Nothing is saved for this file until you keep it.",
-    true,
-    sessionId,
-    viewRequestId
-  );
 }
