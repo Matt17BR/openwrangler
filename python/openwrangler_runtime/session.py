@@ -96,6 +96,10 @@ class _FindCache:
     matches: FindMatches
 
 
+def _copy_shape(shape: SessionDataShape) -> SessionDataShape:
+    return {"rows": shape["rows"], "columns": shape["columns"]}
+
+
 @dataclass(frozen=True, slots=True)
 class _AppliedViewRestore:
     step_id: str
@@ -253,36 +257,36 @@ class _SessionMutationSnapshot:
             committed=session.committed,
             filtered=session.filtered,
             filter_model=deepcopy(session.filter_model),
-            filtered_shape=deepcopy(session.filtered_shape),
-            plan=deepcopy(session.plan),
-            undone_steps=deepcopy(session.undone_steps),
-            bound_plan=deepcopy(session.bound_plan),
-            plan_input_schemas=deepcopy(session.plan_input_schemas),
-            plan_input_shapes=deepcopy(session.plan_input_shapes),
-            committed_lineage=deepcopy(session.committed_lineage),
-            committed_shape=deepcopy(session.committed_shape),
-            committed_schema=deepcopy(session.committed_schema),
-            draft_step=deepcopy(session.draft_step),
-            draft_bound_step=deepcopy(session.draft_bound_step),
+            filtered_shape=_copy_shape(session.filtered_shape),
+            plan=list(session.plan),
+            undone_steps=list(session.undone_steps),
+            bound_plan=list(session.bound_plan),
+            plan_input_schemas=list(session.plan_input_schemas),
+            plan_input_shapes=list(session.plan_input_shapes),
+            committed_lineage=session.committed_lineage,
+            committed_shape=session.committed_shape,
+            committed_schema=session.committed_schema,
+            draft_step=session.draft_step,
+            draft_bound_step=session.draft_bound_step,
             draft_frame=session.draft_frame,
             draft_base_filter_model=deepcopy(session.draft_base_filter_model),
             draft_base_view_change_epoch=session.draft_base_view_change_epoch,
-            draft_base_lineage=deepcopy(session.draft_base_lineage),
-            draft_base_schema=deepcopy(session.draft_base_schema),
-            draft_base_shape=deepcopy(session.draft_base_shape),
-            draft_lineage=deepcopy(session.draft_lineage),
-            draft_shape=deepcopy(session.draft_shape),
-            draft_schema=deepcopy(session.draft_schema),
+            draft_base_lineage=session.draft_base_lineage,
+            draft_base_schema=session.draft_base_schema,
+            draft_base_shape=session.draft_base_shape,
+            draft_lineage=session.draft_lineage,
+            draft_shape=session.draft_shape,
+            draft_schema=session.draft_schema,
             replace_step_id=session.replace_step_id,
-            source_shape=deepcopy(session.source_shape),
-            source_schema=deepcopy(session.source_schema),
+            source_shape=session.source_shape,
+            source_schema=session.source_schema,
             # Cached payloads are immutable after insertion. Copy the bounded LRU
             # index, not the potentially multi-megabyte data blocks themselves.
             page_cache=OrderedDict(session.page_cache),
             page_cache_bytes=session.page_cache_bytes,
             view_generation=session.view_generation,
             view_change_epoch=session.view_change_epoch,
-            last_applied_view_restore=deepcopy(session.last_applied_view_restore),
+            last_applied_view_restore=session.last_applied_view_restore,
             revision=session.revision,
             inspection_boundary=session.inspection_boundary,
         )
@@ -1011,7 +1015,7 @@ class SessionManager:
             session.draft_base_view_change_epoch = session.view_change_epoch
             session.draft_base_lineage = base_lineage
             session.draft_base_schema = base_schema
-            session.draft_base_shape = deepcopy(base_shape)
+            session.draft_base_shape = _copy_shape(base_shape)
             session.draft_lineage = draft_lineage
             session.draft_shape = draft_shape
             session.draft_schema = draft_schema
@@ -1141,9 +1145,9 @@ class SessionManager:
             before_shape, after_shape = boundary.before_shape, boundary.after_shape
             before_raw_schema, after_raw_schema = boundary.before_schema, boundary.after_schema
 
-            input_schema = deepcopy(session.plan_input_schemas[step_index])
+            input_schema = [dict(column) for column in session.plan_input_schemas[step_index]]
             output_schema = (
-                deepcopy(session.plan_input_schemas[step_index + 1])
+                [dict(column) for column in session.plan_input_schemas[step_index + 1]]
                 if step_index + 1 < len(session.plan_input_schemas)
                 else schema_with_lineage(session.committed_schema, session.committed_lineage)
             )
@@ -1274,21 +1278,21 @@ class SessionManager:
             generated_code = compile_plan_with_limits(
                 session.engine, candidate_bound_plan, source=session.source.metadata
             )
-            previous_restore = deepcopy(session.last_applied_view_restore)
+            previous_restore = session.last_applied_view_restore
             if session.replace_step_id is None:
                 session.plan.append(session.draft_step)
                 session.bound_plan.append(session.draft_bound_step)
                 session.plan_input_schemas.append(
                     schema_with_lineage(session.draft_base_schema, session.draft_base_lineage)
                 )
-                session.plan_input_shapes.append(deepcopy(session.draft_base_shape))
+                session.plan_input_shapes.append(_copy_shape(session.draft_base_shape))
             else:
                 session.plan[-1] = session.draft_step
                 session.bound_plan[-1] = session.draft_bound_step
                 session.plan_input_schemas[-1] = schema_with_lineage(
                     session.draft_base_schema, session.draft_base_lineage
                 )
-                session.plan_input_shapes[-1] = deepcopy(session.draft_base_shape)
+                session.plan_input_shapes[-1] = _copy_shape(session.draft_base_shape)
             session.committed = session.draft_frame
             session.committed_lineage = session.draft_lineage
             session.committed_shape = session.draft_shape
@@ -1469,7 +1473,7 @@ class SessionManager:
             )
             previous_schema = session.committed_schema
             filter_model_before = deepcopy(session.filter_model)
-            input_shape = deepcopy(session.committed_shape)
+            input_shape = _copy_shape(session.committed_shape)
             frame = self._apply_transform_with_row_ids(session, session.committed, bound_step, session.committed_shape)
             schema = self._schema_after_transform(session.engine.schema(frame), bound_step)
             lineage = derive_lineage(session.committed_lineage, schema, bound_step)
@@ -2075,7 +2079,7 @@ class SessionManager:
         schema: Sequence[Mapping[str, Any]],
         step: Mapping[str, Any],
     ) -> list[dict[str, Any]]:
-        result = deepcopy([dict(column) for column in schema])
+        result = [dict(column) for column in schema]
         if step.get("kind") != "fillMissingValues":
             return result
 
