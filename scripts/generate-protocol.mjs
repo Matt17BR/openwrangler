@@ -28,14 +28,6 @@ const responseShapes = canonicalTaggedUnionShapes(schema, {
   unionName: "OpenWranglerResponse",
   variantLabel: "Response"
 });
-const rRequestShapes = canonicalTaggedUnionShapes(schema, {
-  unionName: "RRuntimeRequest",
-  variantLabel: "R runtime request"
-});
-const rResponseShapes = canonicalTaggedUnionShapes(schema, {
-  unionName: "RRuntimeResponse",
-  variantLabel: "R runtime response"
-});
 const prettierConfig = (await prettier.resolveConfig(catalogOutputPath)) ?? {};
 const protocolTypesOutput = await compileFromFile(schemaPath, {
   bannerComment: "/* Generated from protocol/openwrangler.v5.schema.json. Do not edit. */",
@@ -74,21 +66,7 @@ const responseShapesOutput = await prettier.format(
     parser: "typescript"
   }
 );
-const rRequestShapesOutput = await prettier.format(
-  renderTypeScriptTaggedUnionShapes("RRuntimeRequest", "rRuntimeRequestShapes", rRequestShapes),
-  {
-    ...prettierConfig,
-    parser: "typescript"
-  }
-);
-const rResponseShapesOutput = await prettier.format(
-  renderTypeScriptTaggedUnionShapes("RRuntimeResponse", "rRuntimeResponseShapes", rResponseShapes),
-  {
-    ...prettierConfig,
-    parser: "typescript"
-  }
-);
-const protocolOutput = `${protocolTypesOutput.trimEnd()}\n\n${primitiveValueDomainsOutput.trimEnd()}\n\n${requestShapesOutput.trimEnd()}\n\n${responseShapesOutput.trimEnd()}\n\n${rRequestShapesOutput.trimEnd()}\n\n${rResponseShapesOutput}`;
+const protocolOutput = `${protocolTypesOutput.trimEnd()}\n\n${primitiveValueDomainsOutput.trimEnd()}\n\n${requestShapesOutput.trimEnd()}\n\n${responseShapesOutput}`;
 const catalogOutput = await prettier.format(renderTypeScriptCatalog(operationCatalog, operationEnums), {
   ...prettierConfig,
   parser: "typescript"

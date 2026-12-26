@@ -41,7 +41,6 @@ import {
   isRetainedTransformStep,
   isTransformStep
 } from "./protocolValidation";
-import { MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "./lookupColumns";
 import { hasUnpairedSurrogate, isRecord } from "./runtimeGuards";
 import { operationColumnReferences } from "./operationColumnParams";
 
@@ -1205,24 +1204,35 @@ function validateTransformStep(value: unknown): void {
   }
   if (
     "columns" in params &&
-    params.columns !== undefined &&
-    new Set([
-      "fillMissingValues",
-      "castColumn",
-      "stripText",
-      "capitalizeText",
-      "lowerText",
-      "upperText",
-      "roundNumber"
-    ]).has(String(value.kind))
+    Array.isArray(params.columns) &&
+    value.kind !== "lookupColumns" &&
+    value.kind !== "joinTables"
   ) {
-    validateRowReductionColumnReferences(params.columns, "multi-column transform");
+    validateRowReductionColumnReferences(params.columns, String(value.kind), value.kind === "dropMissingRows");
   }
-  if ("newName" in params && params.newName !== undefined) {
-    boundedText(params.newName, "request.payload.step.params.newName", maximumVariableNameBytes, false);
+  for (const field of ["newName", "newColumn", "labelColumn", "valueColumn", "variable"] as const) {
+    if (typeof params[field] === "string") {
+      boundedText(params[field], `request.payload.step.params.${field}`, maximumVariableNameBytes, false);
+    }
   }
-  if ("newColumn" in params && params.newColumn !== undefined) {
-    boundedText(params.newColumn, "request.payload.step.params.newColumn", maximumVariableNameBytes, false);
+  for (const field of [
+    "delimiter",
+    "format",
+    "find",
+    "replacement",
+    "prefixSeparator",
+    "prefix",
+    "characters"
+  ] as const) {
+    if (typeof params[field] === "string") {
+      const allowEmpty =
+        field === "prefixSeparator" ||
+        field === "prefix" ||
+        field === "replacement" ||
+        (field === "find" && value.kind !== "replaceMatches");
+      const limit = value.kind === "replaceMatches" ? 4096 : R_FRAME_CONTRACT_LIMITS.textBytes;
+      boundedText(params[field], `request.payload.step.params.${field}`, limit, allowEmpty);
+    }
   }
   switch (value.kind) {
     case "expression":
@@ -1235,45 +1245,6 @@ function validateTransformStep(value: unknown): void {
         if (typeof arm === "string")
           boundedText(arm, "request.payload.step.params.arm", R_FRAME_CONTRACT_LIMITS.textBytes, true);
       }
-      return;
-    case "dropMissingRows":
-      if (value.params.columns !== undefined)
-        validateRowReductionColumnReferences(value.params.columns, "drop missing rows", true);
-      return;
-    case "dropDuplicates":
-      if (value.params.columns !== undefined)
-        validateRowReductionColumnReferences(value.params.columns, "drop duplicates");
-      return;
-    case "oneHotEncode":
-      validateRowReductionColumnReferences(value.params.columns, "one-hot");
-      if (value.params.prefixSeparator !== undefined) {
-        boundedText(
-          value.params.prefixSeparator,
-          "request.payload.step.params.prefixSeparator",
-          R_FRAME_CONTRACT_LIMITS.textBytes,
-          true
-        );
-      }
-      return;
-    case "multiLabelBinarize":
-      boundedText(
-        value.params.delimiter,
-        "request.payload.step.params.delimiter",
-        R_FRAME_CONTRACT_LIMITS.textBytes,
-        false
-      );
-      if (value.params.prefix !== undefined) {
-        boundedText(value.params.prefix, "request.payload.step.params.prefix", R_FRAME_CONTRACT_LIMITS.textBytes, true);
-      }
-      return;
-    case "markDuplicates":
-      validateRowReductionColumnReferences(value.params.columns, "mark duplicates");
-      return;
-    case "dropColumns":
-      validateRowReductionColumnReferences(value.params.columns, "drop");
-      return;
-    case "selectColumns":
-      validateRowReductionColumnReferences(value.params.columns, "select");
       return;
     case "formula":
       validateColumnReference(value.params.leftColumn, "request.payload.step.params.leftColumn");
@@ -1297,50 +1268,10 @@ function validateTransformStep(value: unknown): void {
         new Set(operationColumnReferences(value.params).map((column) => column.id))
       );
       return;
-    case "binColumn": {
-      if (
-        value.params.method !== "equalWidth" &&
-        value.params.method !== "quantile" &&
-        value.params.method !== "custom"
-      ) {
-        fail("R kernel bin parameters contain an unsupported method.");
-      }
-      if (value.params.method === "equalWidth") {
-        const count = boundedInteger(value.params.binCount, "request.payload.step.params.binCount", 64);
-        if (count < 2) fail("request.payload.step.params.binCount must be from 2 to 64.");
-      } else if (value.params.method === "quantile") {
-        if (value.params.quantile !== "quartiles" && value.params.quantile !== "deciles") {
-          fail("R kernel quantile bin parameters must be quartiles or deciles.");
-        }
-      } else {
-        if (
-          !Array.isArray(value.params.thresholds) ||
-          value.params.thresholds.length < 1 ||
-          value.params.thresholds.length > 64
-        ) {
-          fail("R kernel custom bin thresholds must be a bounded non-empty array.");
-        }
-        let previous = Number.NEGATIVE_INFINITY;
-        value.params.thresholds.forEach((threshold, index) => {
-          if (typeof threshold !== "number" || !Number.isFinite(threshold) || !(threshold > previous)) {
-            fail(`request.payload.step.params.thresholds[${index}] must be finite and strictly ascending.`);
-          }
-          previous = threshold;
-        });
-      }
-      return;
-    }
     case "roundNumber":
       if (value.params.decimals !== undefined) {
         boundedSignedInteger(value.params.decimals, "request.payload.step.params.decimals", 2_147_483_647);
       }
-      return;
-    case "formatDatetime":
-      boundedText(value.params.format, "request.payload.step.params.format", R_FRAME_CONTRACT_LIMITS.textBytes, false);
-      return;
-    case "extractDatetimePart":
-    case "truncateDatetime":
-    case "dateAdd":
       return;
     case "dateDiff":
       validateColumnReference(value.params.startColumn, "request.payload.step.params.startColumn");
@@ -1349,7 +1280,7 @@ function validateTransformStep(value: unknown): void {
     case "convertTimezone":
       boundedText(value.params.timezone, "request.payload.step.params.timezone", 1_024, false);
       return;
-    case "windowFunction": {
+    case "windowFunction":
       value.params.partitionBy.forEach((candidate, index) =>
         validateColumnReference(candidate, `request.payload.step.params.partitionBy[${index}]`)
       );
@@ -1357,35 +1288,24 @@ function validateTransformStep(value: unknown): void {
         validateColumnReference(rule.column, `request.payload.step.params.orderBy[${index}].column`)
       );
       return;
-    }
     case "groupBy": {
       if (value.params.keys.length > R_FRAME_CONTRACT_LIMITS.columns) {
         fail("R kernel group-by keys must be a bounded non-empty array.");
       }
-      const keyIds = new Set<string>();
-      const keyNames = new Set<string>();
-      for (const [index, candidate] of value.params.keys.entries()) {
-        const reference = validateColumnReference(candidate, `request.payload.step.params.keys[${index}]`);
-        if (keyIds.has(reference.id)) fail("R kernel group-by keys contain a repeated identity.");
-        keyIds.add(reference.id);
-        keyNames.add(reference.name);
-      }
       if (value.params.keys.length + value.params.aggregations.length > R_FRAME_CONTRACT_LIMITS.columns) {
         fail("R kernel group-by aggregations exceed the output-column limit.");
       }
-      const aliases = new Set<string>();
+      for (const [index, candidate] of value.params.keys.entries()) {
+        validateColumnReference(candidate, `request.payload.step.params.keys[${index}]`);
+      }
       for (const [index, aggregation] of value.params.aggregations.entries()) {
         validateColumnReference(aggregation.column, `request.payload.step.params.aggregations[${index}].column`);
-        const alias = boundedText(
+        boundedText(
           aggregation.alias,
           `request.payload.step.params.aggregations[${index}].alias`,
           maximumVariableNameBytes,
           false
         );
-        if (aliases.has(alias) || keyNames.has(alias)) {
-          fail("R kernel group-by aliases must be unique and cannot duplicate a key name.");
-        }
-        aliases.add(alias);
       }
       return;
     }
@@ -1395,42 +1315,13 @@ function validateTransformStep(value: unknown): void {
         boundedText(field.newColumn, "extracted column", maximumVariableNameBytes, false);
       }
       return;
-    case "stripText":
-      if (value.params.characters !== undefined && value.params.characters !== null) {
-        boundedText(
-          value.params.characters,
-          "request.payload.step.params.characters",
-          R_FRAME_CONTRACT_LIMITS.textBytes,
-          false
-        );
-      }
-      return;
     case "splitText":
-      boundedText(
-        value.params.delimiter,
-        "request.payload.step.params.delimiter",
-        R_FRAME_CONTRACT_LIMITS.textBytes,
-        false
-      );
       boundedInteger(value.params.index, "request.payload.step.params.index", 2_147_483_647);
       return;
     case "splitTextColumns":
-      boundedText(
-        value.params.delimiter,
-        "request.payload.step.params.delimiter",
-        R_FRAME_CONTRACT_LIMITS.textBytes,
-        false
-      );
       value.params.newColumns.forEach((name, index) =>
         boundedText(name, `request.payload.step.params.newColumns[${index}]`, maximumVariableNameBytes, false)
       );
-      return;
-    case "pivotLonger":
-      value.params.columns.forEach((column, index) =>
-        validateColumnReference(column, `request.payload.step.params.columns[${index}]`)
-      );
-      boundedText(value.params.labelColumn, "request.payload.step.params.labelColumn", maximumVariableNameBytes, false);
-      boundedText(value.params.valueColumn, "request.payload.step.params.valueColumn", maximumVariableNameBytes, false);
       return;
     case "pivotWider":
       validateColumnReference(value.params.namesFrom, "request.payload.step.params.namesFrom");
@@ -1441,9 +1332,6 @@ function validateTransformStep(value: unknown): void {
       });
       return;
     case "lookupColumns":
-      if (value.params.keys.length > MAX_LOOKUP_KEYS) {
-        fail(`R kernel lookup parameters require 1 to ${MAX_LOOKUP_KEYS} keys.`);
-      }
       value.params.keys.forEach((key, index) => {
         validateColumnReference(key.column, `request.payload.step.params.keys[${index}].column`);
         boundedText(
@@ -1453,9 +1341,6 @@ function validateTransformStep(value: unknown): void {
           false
         );
       });
-      if (value.params.columns.length > MAX_LOOKUP_OUTPUTS) {
-        fail(`R kernel lookup parameters require 1 to ${MAX_LOOKUP_OUTPUTS} columns.`);
-      }
       value.params.columns.forEach((column, index) => {
         boundedText(
           column.lookupColumn,
@@ -1478,19 +1363,7 @@ function validateTransformStep(value: unknown): void {
       validatePortableRegexOutputName(value.params.newColumn);
       return;
     }
-    case "findReplace":
-      boundedText(value.params.find, "request.payload.step.params.find", R_FRAME_CONTRACT_LIMITS.textBytes, true);
-      boundedText(
-        value.params.replacement,
-        "request.payload.step.params.replacement",
-        R_FRAME_CONTRACT_LIMITS.textBytes,
-        true
-      );
-      return;
     case "replaceMatches":
-      validateRowReductionColumnReferences(value.params.columns, "Replace");
-      boundedText(value.params.find, "request.payload.step.params.find", 4096, false);
-      boundedText(value.params.replacement, "request.payload.step.params.replacement", 4096, true);
       if (value.params.spelling !== "portable" && value.params.spelling !== "r") {
         fail("R kernel Replace parameters must match portable or R display text.");
       }
@@ -1503,26 +1376,7 @@ function validateTransformStep(value: unknown): void {
         validateColumnReference(value.params.stratifyColumn, "request.payload.step.params.stratifyColumn");
       }
       return;
-    case "combineColumns":
-      value.params.columns.forEach((column, index) =>
-        validateColumnReference(column, `request.payload.step.params.columns[${index}]`)
-      );
-      boundedText(
-        value.params.delimiter,
-        "request.payload.step.params.delimiter",
-        R_FRAME_CONTRACT_LIMITS.textBytes,
-        false
-      );
-      return;
-    case "appendFile":
-      if (value.params.variable !== undefined) {
-        boundedText(value.params.variable, "request.payload.step.params.variable", maximumVariableNameBytes, false);
-      }
-      return;
     case "joinTables":
-      if (value.params.variable !== undefined) {
-        boundedText(value.params.variable, "request.payload.step.params.variable", maximumVariableNameBytes, false);
-      }
       value.params.keys.forEach((key, index) => {
         validateColumnReference(key.column, `request.payload.step.params.keys[${index}].column`);
         boundedText(
@@ -1546,18 +1400,6 @@ function validateTransformStep(value: unknown): void {
           false
         );
       });
-      return;
-    case "castColumn":
-      if (
-        value.params.dtype !== "string" &&
-        value.params.dtype !== "integer" &&
-        value.params.dtype !== "float" &&
-        value.params.dtype !== "boolean" &&
-        value.params.dtype !== "date" &&
-        value.params.dtype !== "datetime"
-      ) {
-        fail("R kernel cast parameters contain an unsupported target type.");
-      }
       return;
     default:
       return;
