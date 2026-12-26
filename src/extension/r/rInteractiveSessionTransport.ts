@@ -3,7 +3,6 @@ import { constants as fsConstants, watch, type BigIntStats, type FSWatcher } fro
 import { chmod, lstat, mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { performance } from "node:perf_hooks";
 import * as vscode from "vscode";
 import type { ColumnSummary, ExportOptions, LookupFile, ValueCount } from "../../shared/protocol";
 import { DetachedBridgeRequestError, type DetachedBridgeRequestReason } from "../dataBridge";
@@ -13,7 +12,6 @@ import type { RKernelBridgeTransport } from "./rKernelBridgeTransport";
 import {
   decodeRKernelResponseJson,
   encodeRKernelRequest,
-  R_KERNEL_EXPORT_CHUNK_BYTES,
   R_KERNEL_MAX_REQUEST_BYTES,
   R_KERNEL_MAX_RESPONSE_BYTES,
   type RKernelRequestBody,
@@ -34,15 +32,23 @@ import {
   type RKernelTransformStep,
   type RKernelViewQuery
 } from "../../shared/rRuntimeProtocol";
-import { RKernelDiagnosticError, type RKernelOpenResult, type RKernelRequestOptions } from "./rKernelTransport";
 import {
   buildRTransportRequest,
   createRTransportSessionClient,
-  rTransportRemainingTimeout,
-  rTransportRequestTimeout
+  decodeRTransportDiscoveryVariables,
+  delayRTransportUnref as delay,
+  isRTransportBoundedText as isBoundedText,
+  isRTransportCorrelatedClose as isCorrelatedClose,
+  isRTransportMutationRequest as isMutationRequest,
+  RKernelDiagnosticError,
+  rTransportRequestTimeout,
+  runChunkedRTransportDataExport,
+  settleRTransportPromise as settle,
+  type RKernelOpenResult,
+  type RKernelRequestOptions
 } from "./rTransportSessionClient";
-import type { RColumnSchema, RDataframeFlavor, RFramePageContract } from "./rFrameContract";
-import type { RProcessVariableDescriptor, RProcessVariableDiscovery } from "./rProcessTransport";
+import type { RColumnSchema, RFramePageContract } from "./rFrameContract";
+import type { RProcessVariableDiscovery } from "./rProcessTransport";
 import { buildRInteractiveDispatchCode, rInteractiveRuntimeBundleId } from "./rInteractiveRuntime";
 import {
   captureOpenedRPrivateArtifactReceipt,
@@ -53,7 +59,7 @@ import {
   type RPrivateArtifactReceipt,
   type RPrivateArtifactOperations
 } from "./rPrivateArtifactBoundary";
-import { hasControlCharacter, hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
+import { isRecord } from "../../shared/runtimeGuards";
 
 const INTERACTIVE_PROTOCOL_VERSION = 1;
 const RESPONSE_POLL_MS = 20;
@@ -501,98 +507,27 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     if (!this.mappedSessions.has(sessionId)) {
       throw new Error(`Open Wrangler has no live interactive R session ${sessionId}.`);
     }
-    const format = exportOptions.format;
     const exportId = this.createId();
-    const startedAt = performance.now();
-    const timeoutMs = requestTimeout(options.timeoutMs);
-    const remainingOptions = (): RKernelRequestOptions => ({
-      ...options,
-      timeoutMs: Math.floor(remainingTimeout(timeoutMs, startedAt))
-    });
-    let failure: unknown;
-    let result: RKernelDataExportResult | undefined;
-
-    try {
-      const ready = await this.executeMapped(
-        this.request("exportData", { sessionId, revision, exportId, options: exportOptions }),
-        remainingOptions()
-      );
-      if (ready.kind === "error") throw new RKernelDiagnosticError(ready);
-      if (
-        ready.kind !== "dataExported" ||
-        ready.sessionId !== sessionId ||
-        ready.revision !== revision ||
-        ready.exportId !== exportId ||
-        ready.format !== format
-      ) {
-        throw new Error("The interactive R session returned a mismatched data export.");
-      }
-
-      let offset = 0;
-      while (offset < ready.bytes) {
-        const limit = Math.min(R_KERNEL_EXPORT_CHUNK_BYTES, ready.bytes - offset);
-        const chunk = await this.executeMapped(
-          this.request("readDataExport", { sessionId, revision, exportId, offset, limit }),
-          remainingOptions()
-        );
-        if (chunk.kind === "error") throw new RKernelDiagnosticError(chunk);
-        if (
-          chunk.kind !== "dataExportChunk" ||
-          chunk.sessionId !== sessionId ||
-          chunk.revision !== revision ||
-          chunk.exportId !== exportId ||
-          chunk.offset !== offset ||
-          chunk.bytes < 1 ||
-          chunk.bytes > limit ||
-          chunk.data.byteLength !== chunk.bytes ||
-          offset + chunk.bytes > ready.bytes
-        ) {
-          throw new Error("The interactive R session returned a mismatched data-export chunk.");
-        }
-        await writeChunk(chunk.data);
-        offset += chunk.bytes;
-      }
-      if (offset !== ready.bytes) throw new Error("The interactive R session returned an incomplete data export.");
-      result = Object.freeze({
-        sessionId,
-        revision,
-        format,
-        rows: ready.rows,
-        columns: ready.columns
-      });
-    } catch (error) {
-      if (error instanceof DetachedBridgeRequestError && error.dispatched) {
+    return runChunkedRTransportDataExport({
+      label: "interactive R session",
+      timeoutLabel: "Interactive R",
+      cleanupFailureAggregateMessage:
+        "Interactive R export failed and its private terminal artifact could not be closed safely.",
+      sessionId,
+      revision,
+      exportId,
+      exportOptions,
+      writeChunk,
+      options,
+      createId: this.createId,
+      sendMapped: (request, requestOptions) => this.executeMapped(request, requestOptions),
+      closeExport: async () => {
         const scheduledClose = this.scheduleExactDataExportClose(sessionId, revision, exportId);
-        const cleanup = this.trackExportWork(
-          error.settlement.then(async () => {
-            try {
-              await this.awaitExactDataExportClose(scheduledClose, sessionId, revision, exportId);
-            } catch (cleanupError) {
-              await this.recoverFromExportCleanupFailure(sessionId, cleanupError);
-            }
-          })
-        );
-        throw new DetachedBridgeRequestError(error.message, error.reason, true, cleanup);
-      }
-      failure = error;
-    }
-
-    try {
-      const scheduledClose = this.scheduleExactDataExportClose(sessionId, revision, exportId);
-      await this.awaitExactDataExportClose(scheduledClose, sessionId, revision, exportId);
-    } catch (cleanupError) {
-      await this.recoverFromExportCleanupFailure(sessionId, cleanupError);
-      if (failure !== undefined) {
-        throw new AggregateError(
-          [failure, cleanupError],
-          "Interactive R export failed and its private terminal artifact could not be closed safely."
-        );
-      }
-      throw cleanupError;
-    }
-    if (failure !== undefined) throw failure;
-    if (!result) throw new Error("The interactive R session did not return a completed data export.");
-    return result;
+        await this.awaitExactDataExportClose(scheduledClose, sessionId, revision, exportId);
+      },
+      onCleanupFailure: (cleanupError) => this.recoverFromExportCleanupFailure(sessionId, cleanupError),
+      wrapDetachedCleanup: (cleanup) => this.trackExportWork(cleanup)
+    });
   }
 
   async close(sessionId: string, options: RKernelRequestOptions = {}): Promise<void> {
@@ -1399,22 +1334,12 @@ function decodeDiscoveryResponse(payload: string, requestId: string): RProcessVa
   ) {
     throw new Error("Open Wrangler received malformed interactive R discovery data.");
   }
-  const names = new Set<string>();
-  const variables = value.variables.map((candidate): RProcessVariableDescriptor => {
-    if (
-      !isRecord(candidate) ||
-      Object.keys(candidate).length !== 2 ||
-      !isBoundedText(candidate.name, MAX_VARIABLE_NAME_BYTES) ||
-      !isRDataframeFlavor(candidate.dataframeFlavor) ||
-      names.has(candidate.name)
-    ) {
-      throw new Error("Open Wrangler received malformed interactive R variable data.");
-    }
-    names.add(candidate.name);
-    return Object.freeze({ name: candidate.name, backend: "r" as const, dataframeFlavor: candidate.dataframeFlavor });
-  });
-  variables.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
-  return Object.freeze({ variables: Object.freeze(variables), truncated: value.truncated });
+  const variables = decodeRTransportDiscoveryVariables(
+    value.variables,
+    MAX_VARIABLE_NAME_BYTES,
+    "Open Wrangler received malformed interactive R variable data."
+  );
+  return Object.freeze({ variables, truncated: value.truncated });
 }
 
 function decodeAttachmentResponse(
@@ -1485,10 +1410,6 @@ function requestTimeout(value: number | undefined): number {
   return rTransportRequestTimeout(value, "Interactive R");
 }
 
-function remainingTimeout(timeoutMs: number, started: number): number {
-  return rTransportRemainingTimeout(timeoutMs, started);
-}
-
 function detachedMessage(reason: DetachedBridgeRequestReason, timeoutMs: number): string {
   if (reason === "cancellation") {
     return "Open Wrangler stopped waiting after host cancellation; R work may still be running.";
@@ -1497,13 +1418,6 @@ function detachedMessage(reason: DetachedBridgeRequestReason, timeoutMs: number)
     ? ""
     : " If you use radian, enable R: Bracketed Paste (r.bracketedPaste) before reconnecting.";
   return `Open Wrangler did not receive an interactive R response within ${timeoutMs} ms. R work may still be running.${guidance}`;
-}
-
-function isCorrelatedClose(response: RKernelResponse, sessionId: string): boolean {
-  return (
-    (response.kind === "closed" && response.sessionId === sessionId) ||
-    (response.kind === "error" && response.code === "unknown_session")
-  );
 }
 
 function isTerminalChangedError(error: unknown): boolean {
@@ -1532,42 +1446,4 @@ async function settleWithin(work: Promise<unknown>, timeoutMs: number): Promise<
   } catch {
     return false;
   }
-}
-
-function settle(work: Promise<unknown>): Promise<void> {
-  return work.then(
-    () => undefined,
-    () => undefined
-  );
-}
-
-function delay(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, milliseconds);
-    timer.unref();
-  });
-}
-
-function isMutationRequest(request: RKernelRequest): boolean {
-  return (
-    request.request.kind === "previewStep" ||
-    request.request.kind === "applyDraft" ||
-    request.request.kind === "discardDraft" ||
-    request.request.kind === "undoStep" ||
-    request.request.kind === "redoStep"
-  );
-}
-
-function isBoundedText(value: unknown, maximumBytes: number): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    !hasUnpairedSurrogate(value) &&
-    !hasControlCharacter(value) &&
-    Buffer.byteLength(value, "utf8") <= maximumBytes
-  );
-}
-
-function isRDataframeFlavor(value: unknown): value is RDataframeFlavor {
-  return value === "r.data.frame" || value === "r.tibble" || value === "r.data.table";
 }

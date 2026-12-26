@@ -16,7 +16,6 @@ import { isSoleOpenNotebookDocument } from "../notebooks/notebookProvenance";
 import {
   decodeRKernelResponseJson,
   encodeRKernelRequest,
-  R_KERNEL_EXPORT_CHUNK_BYTES,
   R_KERNEL_MAX_RESPONSE_BYTES,
   type RKernelRequestBody,
   type RKernelDatasetStatsResult,
@@ -47,9 +46,13 @@ import type { RNotebookKernelSelectionBinding } from "./rNotebookVariableDiscove
 import {
   buildRTransportRequest,
   createRTransportSessionClient,
+  isRTransportCorrelatedClose as isCorrelatedClose,
+  isRTransportMutationRequest as isRMutationRequest,
   RKernelDiagnosticError,
-  rTransportRemainingTimeout,
+  rTransportRemainingTimeout as remainingTimeout,
   rTransportRequestTimeout,
+  runChunkedRTransportDataExport,
+  settleRTransportPromise as observeSettlement,
   type RKernelOpenResult,
   type RKernelRequestOptions
 } from "./rTransportSessionClient";
@@ -332,93 +335,25 @@ export class RKernelSessionTransport {
   ): Promise<RKernelDataExportResult> {
     this.assertActive();
     if (typeof writeChunk !== "function") throw new TypeError("The R export chunk writer must be a function.");
-    const format = exportOptions.format;
     const kernel = this.requireMappedKernel(sessionId);
     const exportId = this.createId();
-    const started = performance.now();
-    const timeoutMs = requestTimeout(options.timeoutMs);
-    const remainingOptions = (): RKernelRequestOptions => ({
-      ...options,
-      timeoutMs: Math.floor(remainingTimeout(timeoutMs, started))
+    return runChunkedRTransportDataExport({
+      label: "R kernel",
+      timeoutLabel: "R kernel",
+      cleanupFailureAggregateMessage:
+        "R notebook export failed and its private kernel artifact could not be closed safely.",
+      sessionId,
+      revision,
+      exportId,
+      exportOptions,
+      writeChunk,
+      options,
+      createId: this.createId,
+      sendMapped: (request, requestOptions) => this.executeMappedRequest(sessionId, request, requestOptions),
+      closeExport: () =>
+        this.closeMappedDataExport(sessionId, revision, exportId, kernel, DATA_EXPORT_CLEANUP_TIMEOUT_MS),
+      onCleanupFailure: (cleanupError) => this.recoverFromExportCleanupFailure(sessionId, kernel, cleanupError)
     });
-    let failure: unknown;
-    let result: RKernelDataExportResult | undefined;
-
-    try {
-      const begin = this.request("exportData", { sessionId, revision, exportId, options: exportOptions });
-      encodeRKernelRequest(begin);
-      const ready = await this.executeMappedRequest(sessionId, begin, remainingOptions());
-      if (ready.kind === "error") throw new RKernelDiagnosticError(ready);
-      if (
-        ready.kind !== "dataExported" ||
-        ready.sessionId !== sessionId ||
-        ready.revision !== revision ||
-        ready.exportId !== exportId ||
-        ready.format !== format
-      ) {
-        throw new Error("The R kernel returned a mismatched data export.");
-      }
-
-      let offset = 0;
-      while (offset < ready.bytes) {
-        const limit = Math.min(R_KERNEL_EXPORT_CHUNK_BYTES, ready.bytes - offset);
-        const request = this.request("readDataExport", { sessionId, revision, exportId, offset, limit });
-        encodeRKernelRequest(request);
-        const response = await this.executeMappedRequest(sessionId, request, remainingOptions());
-        if (response.kind === "error") throw new RKernelDiagnosticError(response);
-        if (
-          response.kind !== "dataExportChunk" ||
-          response.sessionId !== sessionId ||
-          response.revision !== revision ||
-          response.exportId !== exportId ||
-          response.offset !== offset ||
-          response.bytes < 1 ||
-          response.bytes > limit ||
-          response.data.byteLength !== response.bytes ||
-          offset + response.bytes > ready.bytes
-        ) {
-          throw new Error("The R kernel returned a mismatched data-export chunk.");
-        }
-        await writeChunk(response.data);
-        offset += response.bytes;
-      }
-      if (offset !== ready.bytes) throw new Error("The R kernel returned an incomplete data export.");
-      result = Object.freeze({
-        sessionId,
-        revision,
-        format,
-        rows: ready.rows,
-        columns: ready.columns
-      });
-    } catch (error) {
-      if (error instanceof DetachedBridgeRequestError && error.dispatched) {
-        const cleanup = error.settlement.then(async () => {
-          try {
-            await this.closeMappedDataExport(sessionId, revision, exportId, kernel, DATA_EXPORT_CLEANUP_TIMEOUT_MS);
-          } catch (cleanupError) {
-            await this.recoverFromExportCleanupFailure(sessionId, kernel, cleanupError);
-          }
-        });
-        throw new DetachedBridgeRequestError(error.message, error.reason, true, cleanup);
-      }
-      failure = error;
-    }
-
-    try {
-      await this.closeMappedDataExport(sessionId, revision, exportId, kernel, DATA_EXPORT_CLEANUP_TIMEOUT_MS);
-    } catch (cleanupError) {
-      await this.recoverFromExportCleanupFailure(sessionId, kernel, cleanupError);
-      if (failure !== undefined) {
-        throw new AggregateError(
-          [failure, cleanupError],
-          "R notebook export failed and its private kernel artifact could not be closed safely."
-        );
-      }
-      throw cleanupError;
-    }
-    if (failure !== undefined) throw failure;
-    if (!result) throw new Error("The R kernel did not return a completed data export.");
-    return result;
   }
 
   previewStep(
@@ -1119,29 +1054,12 @@ export class RKernelSessionTransport {
   }
 }
 
-function isRMutationRequest(request: RKernelRequest): boolean {
-  return (
-    request.request.kind === "previewStep" ||
-    request.request.kind === "applyDraft" ||
-    request.request.kind === "discardDraft" ||
-    request.request.kind === "undoStep" ||
-    request.request.kind === "redoStep"
-  );
-}
-
 async function waitForFailedOpenCleanup(completion: Promise<boolean>): Promise<boolean> {
   try {
     return await withKernelTimeout(completion, FAILED_OPEN_CLOSE_TIMEOUT_MS, () => undefined);
   } catch {
     return false;
   }
-}
-
-function isCorrelatedClose(response: RKernelResponse, sessionId: string): boolean {
-  return (
-    (response.kind === "closed" && response.sessionId === sessionId) ||
-    (response.kind === "error" && response.code === "unknown_session")
-  );
 }
 
 function parseMarkedResponse(output: string, marker: string): string {
@@ -1165,10 +1083,6 @@ function requestTimeout(value: number | undefined): number {
   return rTransportRequestTimeout(value, "R kernel");
 }
 
-function remainingTimeout(timeoutMs: number, started: number): number {
-  return rTransportRemainingTimeout(timeoutMs, started);
-}
-
 function assertDispatchAllowed(cancellation: KernelCancellationLike | undefined, remainingMs: number): void {
   if (cancellation?.isCancellationRequested) throw new KernelRequestCancelledError();
   if (remainingMs <= 0) throw new Error("Open Wrangler R kernel request timed out before dispatch.");
@@ -1178,13 +1092,6 @@ function detachedRequestMessage(reason: DetachedBridgeRequestReason, timeoutMs: 
   return reason === "timeout"
     ? `Open Wrangler stopped waiting after ${timeoutMs} ms; the R kernel request is still finishing.`
     : "Open Wrangler stopped waiting after host cancellation; the R kernel request is still finishing.";
-}
-
-function observeSettlement(work: Promise<unknown>): Promise<void> {
-  return work.then(
-    () => undefined,
-    () => undefined
-  );
 }
 
 function isJupyter(value: unknown): value is Jupyter {
