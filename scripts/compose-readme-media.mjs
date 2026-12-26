@@ -223,7 +223,7 @@ const assets = [
     width: 1_040,
     height: 380
   }),
-  nativeAsset("gallery/notebook-r.png", "vscode-notebook-r-dark.png", 1_440, 900),
+  nativeAsset("gallery/notebook-r.png", "vscode-notebook-r-dark.png", 1_440, 881),
   browserAsset("gallery/duckdb-rich-parquet.png", "duckdb-rich-parquet.png", 1_920, 640),
   readmeCrop("gallery/duckdb-rich-parquet-detail.png", "gallery/duckdb-rich-parquet.png", 1_920, 640, {
     x: 0,
