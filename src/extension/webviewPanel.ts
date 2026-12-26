@@ -1,5 +1,4 @@
-import * as path from "path";
-import { statSync } from "node:fs";
+import * as path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
 import type {
@@ -15,7 +14,7 @@ import type {
   SessionOpenedResponse,
   SessionSource
 } from "../shared/protocol";
-import { engineLabel, isReadOnlySource, isRemoteSource, rLibraries, sourceDisplayLabel } from "../shared/protocol";
+import { engineLabel, isReadOnlySource, isRemoteSource, sourceDisplayLabel } from "../shared/protocol";
 import {
   isRecoveryViewContextId,
   RECOVERY_VIEW_CONTEXT_PREFIX,
@@ -28,7 +27,7 @@ import { canRequestLiveSessionMode, sessionModeAction } from "../shared/sessionM
 import { encodeGridViewState, type GridViewState } from "../shared/viewState";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import type { ProgressResponse } from "../shared/protocol";
-import { stepReplaysOnEngine, type FileEngine } from "../shared/operations";
+import type { FileEngine } from "../shared/operations";
 import type { RecipePlan } from "../shared/recipes";
 import type {
   BridgeRequestOptions,
@@ -39,10 +38,8 @@ import type {
 } from "./dataBridge";
 import { configuredRLibrary, getSetting } from "./configuration";
 import { rememberConfirmedFileConfiguration } from "./files/confirmedFileConfigurations";
-import { ImportCancelledError, promptImportOptions } from "./files/importOptions";
 import { dependencyGuardRecoveryGuidance } from "./pythonDependencyState";
 import { automaticBackends } from "./pythonEnvironmentModel";
-import { supportsRFileExecution } from "./r/rscriptPath";
 import {
   RendererSynchronizationCoordinator,
   type ImportActivity,
@@ -54,27 +51,27 @@ import { revealSideBar } from "./sideBarReveal";
 import { decodeWebviewMessage } from "./webviewMessage";
 import { describeLookupFile } from "./webviewPanelLookup";
 import { recipePanelError, type EditorActionMessage } from "./webviewPanelActions";
+import { evaluateEngineAdvisor } from "./webviewPanelAdvisor";
 import { renderOpenWranglerWebviewHtml } from "./webviewPanelHtml";
 import {
+  isCurrentBackendChange,
+  runBackendChange,
+  runImportOptionsChange,
+  runRecipeApply,
+  type FailedBackendChange,
+  type WebviewPanelReconfigurationHost
+} from "./webviewPanelReconfiguration";
+import {
   canChangeImportOptions,
-  chooseEngineSwitchPlan,
-  confirmCustomCodeRerun,
   correlateViewError,
-  engineAdvisorTargetsFor,
-  DEFAULT_ENGINE_ADVISOR_MIN_FILE_MB,
-  DEFAULT_ENGINE_ADVISOR_THRESHOLD_MS,
-  engineSwitchDescription,
   fetchGridBlockSize,
   fileEngine,
   fileSourceUri,
   isRecoveryForegroundRequest,
   modeName,
   panelRuntimeCleanupOptions,
-  reconfigurationCancelledResponse,
-  sameEngine,
   viewRequestIdProperty,
-  withoutDatasetStats,
-  type EngineSwitch
+  withoutDatasetStats
 } from "./webviewPanelHelpers";
 
 const RENDERER_SYNCHRONIZATION_ACK_TIMEOUT_MS = 5_000;
@@ -97,15 +94,6 @@ interface PendingRuntimeReplacement {
   refresh?: Promise<void>;
   attemptedContext?: SessionRecoveryContext;
   offer?: { message: SessionRecoveryMessage; snapshot: SessionOpenedResponse; isCurrent(): boolean };
-}
-
-interface FailedBackendChange {
-  readonly source: SessionSource;
-  readonly engine: FileEngine;
-  readonly plan: NonNullable<FileReconfigurationOptions["plan"]>;
-  readonly sessionId: string;
-  readonly revision: number;
-  readonly generation: number;
 }
 
 /** Resolves the coordinated bridge that runs a file with an engine. */
@@ -1213,7 +1201,7 @@ export class OpenWranglerPanel {
       const retry = this.failedBackendChange;
       if (retry) {
         try {
-          if (this.isCurrentBackendChange(retry)) await this.enqueueBackendChange(retry);
+          if (isCurrentBackendChange(this.reconfigurationHost(), retry)) await this.enqueueBackendChange(retry);
           else this.failedBackendChange = undefined;
         } finally {
           if (!this.disposed) await this.postRendererMessage({ kind: "runtimeDependencyInstallState", busy: false });
@@ -1292,304 +1280,107 @@ export class OpenWranglerPanel {
     return task;
   }
 
-  private async changeImportOptions(generation: number): Promise<void> {
-    if (this.disposed || generation !== this.openAttemptGeneration || !canChangeImportOptions(this.source)) {
-      return;
-    }
-    if (this.opening) {
-      this.sessionOpenCancellation?.cancel();
-      await this.opening.catch(() => undefined);
-      if (this.disposed || generation !== this.openAttemptGeneration) return;
-    }
-
-    const cancellation = new vscode.CancellationTokenSource();
-    this.importChangeCancellation?.dispose();
-    this.importChangeCancellation = cancellation;
-    const announceBusy = !this.changingImportOptions;
-    this.changingImportOptions = true;
-    let targetBridge: OpenWranglerBridge | undefined;
-    try {
-      if (announceBusy) {
-        await this.postRendererMessage({ kind: "importOptionsState", busy: true });
-      }
-      const uri = fileSourceUri(this.source);
-      if (!uri) {
-        await this.postUnpublishedAuthoritativeSnapshot();
-        await this.postImportResponse({
-          kind: "error",
-          code: "invalid_import_source",
-          message: "Open Wrangler cannot resolve the file behind this session.",
-          recoverable: true
-        });
-        return;
-      }
-
-      let importOptions: NonNullable<SessionSource["importOptions"]> | undefined;
-      try {
-        const extension = path.extname(uri.fsPath).toLowerCase();
-        const isExcelSource = extension === ".xlsx" || extension === ".xls";
-        const sheetNames =
-          isExcelSource && this.sessionId && this.snapshot?.metadata.backend
-            ? await this.bridge.listExcelSheets?.(this.sessionId, this.source, this.snapshot.metadata.backend, {
-                cancellation: cancellation.token
-              })
-            : undefined;
-        if (this.disposed || generation !== this.openAttemptGeneration) return;
-        if (cancellation.token.isCancellationRequested) throw new ImportCancelledError();
-        importOptions = await promptImportOptions(uri, this.source.importOptions, cancellation.token, sheetNames);
-      } catch (error) {
-        if (error instanceof ImportCancelledError) {
-          if (this.disposed || generation !== this.openAttemptGeneration) return;
-          await this.postUnpublishedAuthoritativeSnapshot();
-          await this.postImportResponse(reconfigurationCancelledResponse());
-          return;
-        }
-        throw error;
-      }
-      if (this.disposed || generation !== this.openAttemptGeneration) return;
-      if (cancellation.token.isCancellationRequested) {
-        await this.postUnpublishedAuthoritativeSnapshot();
-        await this.postImportResponse(reconfigurationCancelledResponse());
-        return;
-      }
-      if (this.sessionId) {
-        await this.drainForwardedRequests();
-        if (this.disposed || generation !== this.openAttemptGeneration) return;
-        if (cancellation.token.isCancellationRequested) {
-          await this.postUnpublishedAuthoritativeSnapshot();
-          await this.postImportResponse(reconfigurationCancelledResponse());
-          return;
-        }
-      }
-
-      const nextSource: SessionSource = {
-        ...this.source,
-        ...(importOptions === undefined ? { importOptions: undefined } : { importOptions })
-      };
-      if (!this.sessionId) {
-        const previousSource = this.source;
-        this.source = nextSource;
-        await this.forward(
-          this.fileOpenRequest(nextSource),
-          undefined,
-          { cancellation: cancellation.token, backendPreference: this.backendPreference },
-          generation
-        );
-        if (!this.sessionId) this.source = previousSource;
-        return;
-      }
-
-      const metadata = this.snapshot?.metadata;
-      const engine = metadata && fileEngine(metadata);
-      if (!engine) return;
-      this.importActivity = { activity: "Reopening with the new import options…" };
-      await this.postRendererMessage({ kind: "importOptionsState", busy: true, ...this.importActivity });
-      targetBridge = await this.fileEngineBridge(nextSource, engine);
-      if (this.disposed || generation !== this.openAttemptGeneration) return;
-      const response = await this.reconfigureOnBridge(targetBridge, this.sessionId, this.sessionRevision, nextSource, {
-        cancellation: cancellation.token
-      });
-      if (response.kind === "sessionOpened") await this.adoptReconfiguredSession(response);
-      if (this.disposed || generation !== this.openAttemptGeneration) return;
-      if (response.kind !== "sessionOpened") await this.postUnpublishedAuthoritativeSnapshot();
-      await this.postImportResponse(response);
-    } catch (error) {
-      if (this.disposed || generation !== this.openAttemptGeneration) return;
-      await this.postUnpublishedAuthoritativeSnapshot();
-      await this.postImportResponse({
-        kind: "error",
-        code: "bridge_error",
-        message: error instanceof Error ? error.message : String(error),
-        recoverable: true
-      });
-    } finally {
-      if (targetBridge && targetBridge !== this.bridge) targetBridge.onIdle?.();
-      if (this.importChangeCancellation === cancellation) {
-        this.importChangeCancellation = undefined;
-        cancellation.dispose();
-      }
-      await this.finishImportChange(generation);
-    }
+  private reconfigurationHost(): WebviewPanelReconfigurationHost {
+    return OpenWranglerPanel.createReconfigurationHost(this);
   }
 
-  private isCurrentBackendChange(attempt: FailedBackendChange): boolean {
-    return (
-      !this.disposed &&
-      attempt.generation === this.openAttemptGeneration &&
-      attempt.source === this.source &&
-      attempt.sessionId === this.sessionId &&
-      attempt.revision === this.sessionRevision
-    );
-  }
-
-  private async changeBackend(
-    generation: number,
-    retry?: FailedBackendChange,
-    preferredEngine?: FileEngine
-  ): Promise<void> {
-    if (
-      this.disposed ||
-      generation !== this.openAttemptGeneration ||
-      (this.source.kind !== "file" && this.snapshot?.metadata.backend !== "r") ||
-      isReadOnlySource(this.source) ||
-      !this.sessionId ||
-      !this.snapshot ||
-      (retry !== undefined && !this.isCurrentBackendChange(retry))
-    ) {
-      return;
-    }
-    if (this.opening) {
-      await this.opening.catch(() => undefined);
-      if (this.disposed || generation !== this.openAttemptGeneration || !this.sessionId || !this.snapshot) return;
-    }
-
-    const cancellation = new vscode.CancellationTokenSource();
-    this.importChangeCancellation?.dispose();
-    this.importChangeCancellation = cancellation;
-    this.changingImportOptions = true;
-    let targetBridge: OpenWranglerBridge | undefined;
-    try {
-      await this.postRendererMessage({ kind: "importOptionsState", busy: true });
-      const source = this.source;
-      const sessionId = this.sessionId;
-      const revision = this.sessionRevision;
-      const current = (): boolean =>
-        !this.disposed &&
-        generation === this.openAttemptGeneration &&
-        source === this.source &&
-        sessionId === this.sessionId &&
-        revision === this.sessionRevision &&
-        !cancellation.token.isCancellationRequested;
-      const metadata = this.snapshot.metadata;
-      const from = fileEngine(metadata);
-      if (!from) return;
-      const engines: FileEngine[] =
-        source.kind === "file" ? automaticBackends(source).map((backend) => ({ backend })) : [];
-      if (
-        from.backend === "r" ||
-        (fileSourceUri(source)?.scheme === "file" &&
-          /\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls)$/iu.test(source.path ?? "") &&
-          supportsRFileExecution())
-      ) {
-        engines.push(...rLibraries.map((rLibrary) => ({ backend: "r" as const, rLibrary })));
-      }
-      const switches = engines.map((engine) => this.engineSwitch(metadata, from, engine));
-      const preferred = preferredEngine && switches.find((candidate) => sameEngine(candidate.engine, preferredEngine));
-      if (preferredEngine && !preferred) return;
-      const picked =
-        retry?.engine ??
-        preferred?.engine ??
-        (await vscode.window.showQuickPick(
-          switches.map((candidate) => ({
-            label: engineLabel(candidate.engine.backend, candidate.engine.rLibrary),
-            description: engineSwitchDescription(metadata, candidate),
-            ...candidate.engine
-          })),
-          {
-            title: "Dataframe engine",
-            placeHolder: `Current: ${engineLabel(from.backend, from.rLibrary)}`,
-            matchOnDescription: true
-          },
-          cancellation.token
-        ));
-      const selected = picked && switches.find((candidate) => sameEngine(candidate.engine, picked));
-      if (!selected || selected.current || !current()) return;
-      const plan = retry?.plan ?? (await chooseEngineSwitchPlan(metadata, from, selected));
-      if (!plan || !current()) return;
-      if (source.kind !== "file" && !(await confirmCustomCodeRerun(metadata, plan, selected.engine))) return;
-      if (!current()) return;
-
-      await this.drainForwardedRequests();
-      if (!current() || (retry !== undefined && !this.isCurrentBackendChange(retry))) return;
-      const attempt: FailedBackendChange = retry ?? {
-        source,
-        engine: selected.engine,
-        plan,
-        sessionId,
-        revision,
-        generation
-      };
-      const pendingEngine = engineLabel(attempt.engine.backend, attempt.engine.rLibrary);
-      this.importActivity = { activity: `Switching to ${pendingEngine}…`, pendingEngine };
-      await this.postRendererMessage({ kind: "importOptionsState", busy: true, ...this.importActivity });
-      targetBridge = await this.fileEngineBridge(attempt.source, attempt.engine);
-      if (!this.isCurrentBackendChange(attempt) || cancellation.token.isCancellationRequested) return;
-      if (retry) {
-        await this.postRendererMessage({ kind: "runtimeDependencyInstallState", busy: true });
-        if (!this.isCurrentBackendChange(attempt) || cancellation.token.isCancellationRequested) return;
-        const ready = await targetBridge.installFileDependencies?.(attempt.source, attempt.engine.backend, {
-          cancellation: cancellation.token
-        });
-        if (!ready || !this.isCurrentBackendChange(attempt) || cancellation.token.isCancellationRequested) return;
-        if (ready !== true) {
-          await this.postImportResponse(ready);
-          return;
-        }
-      }
-      const response =
-        attempt.source.kind === "file"
-          ? await this.reconfigureOnBridge(targetBridge, attempt.sessionId, attempt.revision, attempt.source, {
-              cancellation: cancellation.token,
-              backendPreference: attempt.engine.backend,
-              ...(attempt.engine.rLibrary ? { rLibrary: attempt.engine.rLibrary } : {}),
-              plan: attempt.plan
-            })
-          : await this.switchLiveRLibrary(attempt, cancellation.token);
-      if (!this.isCurrentBackendChange(attempt) || cancellation.token.isCancellationRequested) return;
-      this.failedBackendChange =
-        response.kind === "error" && response.code === "missing_dependencies" ? attempt : undefined;
-      if (response.kind === "sessionOpened") {
-        this.backendPreference = attempt.engine.backend;
-        this.engineAdvisorOfferedSession = undefined;
-        await this.adoptReconfiguredSession(response);
-        await this.postRendererMessage({ kind: "engineAdvisor", advisor: null });
-      } else {
-        await this.postUnpublishedAuthoritativeSnapshot();
-      }
-      if (this.disposed || generation !== this.openAttemptGeneration) return;
-      await this.postImportResponse(response);
-    } catch (error) {
-      if (this.disposed || generation !== this.openAttemptGeneration || (retry && !this.isCurrentBackendChange(retry)))
-        return;
-      await this.postUnpublishedAuthoritativeSnapshot();
-      await this.postImportResponse({
-        kind: "error",
-        code: retry ? "dependency_install_failed" : "bridge_error",
-        message: retry
-          ? dependencyGuardRecoveryGuidance(error)
-          : error instanceof Error
-            ? error.message
-            : String(error),
-        recoverable: true,
-        sessionId: this.sessionId
-      });
-    } finally {
-      if (targetBridge && targetBridge !== this.bridge) targetBridge.onIdle?.();
-      if (this.importChangeCancellation === cancellation) {
-        this.importChangeCancellation = undefined;
-        cancellation.dispose();
-      }
-      await this.finishImportChange(generation);
-    }
-  }
-
-  private engineSwitch(metadata: SessionMetadata, from: FileEngine, engine: FileEngine): EngineSwitch {
-    if (sameEngine(from, engine))
-      return { engine, current: true, saved: undefined, portableSteps: metadata.steps.length, blocked: undefined };
-    const blockedIndex = metadata.steps.findIndex((step) => !stepReplaysOnEngine(step, from, engine));
-    const draft = metadata.draftStep;
+  private static createReconfigurationHost(panel: OpenWranglerPanel): WebviewPanelReconfigurationHost {
     return {
-      engine,
-      current: false,
-      saved: this.bridge.savedFileWork?.(this.source, engine),
-      portableSteps: blockedIndex < 0 ? metadata.steps.length : blockedIndex,
-      blocked:
-        blockedIndex >= 0
-          ? metadata.steps[blockedIndex]
-          : draft && !stepReplaysOnEngine(draft, from, engine)
-            ? draft
-            : undefined
+      get disposed() {
+        return panel.disposed;
+      },
+      get openAttemptGeneration() {
+        return panel.openAttemptGeneration;
+      },
+      get opening() {
+        return panel.opening;
+      },
+      get sessionId() {
+        return panel.sessionId;
+      },
+      get sessionRevision() {
+        return panel.sessionRevision;
+      },
+      get snapshot() {
+        return panel.snapshot;
+      },
+      get sessionModeChangeTask() {
+        return panel.sessionModeChangeTask;
+      },
+      get hasPendingRuntimeReplacement() {
+        return panel.currentRuntimeReplacement() !== undefined;
+      },
+      get source() {
+        return panel.source;
+      },
+      set source(value) {
+        panel.source = value;
+      },
+      get bridge() {
+        return panel.bridge;
+      },
+      set bridge(value) {
+        panel.bridge = value;
+      },
+      get backendPreference() {
+        return panel.backendPreference;
+      },
+      set backendPreference(value) {
+        panel.backendPreference = value;
+      },
+      get changingImportOptions() {
+        return panel.changingImportOptions;
+      },
+      set changingImportOptions(value) {
+        panel.changingImportOptions = value;
+      },
+      get importActivity() {
+        return panel.importActivity;
+      },
+      set importActivity(value) {
+        panel.importActivity = value;
+      },
+      get importChangeCancellation() {
+        return panel.importChangeCancellation;
+      },
+      set importChangeCancellation(value) {
+        panel.importChangeCancellation = value;
+      },
+      get failedBackendChange() {
+        return panel.failedBackendChange;
+      },
+      set failedBackendChange(value) {
+        panel.failedBackendChange = value;
+      },
+      get engineAdvisorOfferedSession() {
+        return panel.engineAdvisorOfferedSession;
+      },
+      set engineAdvisorOfferedSession(value) {
+        panel.engineAdvisorOfferedSession = value;
+      },
+      cancelSessionOpen: () => panel.sessionOpenCancellation?.cancel(),
+      drainForwardedRequests: () => panel.drainForwardedRequests(),
+      fileEngineBridge: (source, engine) => panel.fileEngineBridge(source, engine),
+      reconfigureOnBridge: (target, sessionId, revision, source, options) =>
+        panel.reconfigureOnBridge(target, sessionId, revision, source, options),
+      adoptReconfiguredSession: (response) => panel.adoptReconfiguredSession(response),
+      subscribeToRuntimeReplacement: () => panel.subscribeToRuntimeReplacement(),
+      finishImportChange: (generation) => panel.finishImportChange(generation),
+      fileOpenRequest: (source) => panel.fileOpenRequest(source),
+      forward: (request, viewRequestId, options, openAttemptGeneration) =>
+        panel.forward(request, viewRequestId, options, openAttemptGeneration),
+      postRendererMessage: (message) => panel.postRendererMessage(message),
+      postImportResponse: (response) => panel.postImportResponse(response),
+      postUnpublishedAuthoritativeSnapshot: () => panel.postUnpublishedAuthoritativeSnapshot()
     };
+  }
+
+  private changeImportOptions(generation: number): Promise<void> {
+    return runImportOptionsChange(this.reconfigurationHost(), generation);
+  }
+
+  private changeBackend(generation: number, retry?: FailedBackendChange, preferredEngine?: FileEngine): Promise<void> {
+    return runBackendChange(this.reconfigurationHost(), generation, retry, preferredEngine);
   }
 
   /** Python engines share one runtime, and one R runtime serves every library for the same import options. */
@@ -1634,104 +1425,12 @@ export class OpenWranglerPanel {
     return response;
   }
 
-  private isCurrentRecipeApply(sessionId: string, revision: number, generation: number): boolean {
-    return (
-      !this.disposed &&
-      this.openAttemptGeneration === generation &&
-      this.sessionId === sessionId &&
-      this.sessionRevision === revision &&
-      this.snapshot?.metadata.sessionId === sessionId
-    );
-  }
-
-  private async applyRecipe(
+  private applyRecipe(
     recipe: RecipePlan,
     targetEngine: FileEngine,
     chooseColumnMapping: FilePlanColumnMappingChooser
   ): Promise<ErrorResponse | undefined> {
-    const sessionId = this.sessionId;
-    const revision = this.sessionRevision;
-    const generation = this.openAttemptGeneration;
-    if (
-      this.disposed ||
-      !sessionId ||
-      !this.snapshot ||
-      this.opening ||
-      this.changingImportOptions ||
-      this.sessionModeChangeTask ||
-      this.currentRuntimeReplacement()
-    )
-      return recipePanelError(
-        "recipe_target_busy",
-        "Wait for the current file operation to finish, then apply the recipe.",
-        sessionId
-      );
-    if (this.bridge.getSessionPresentation?.(sessionId)?.copiedPlanPending)
-      return recipePanelError("copied_plan_pending", "Keep the copied plan before applying another recipe.", sessionId);
-    if (this.source.kind !== "file" || isReadOnlySource(this.source))
-      return recipePanelError(
-        "invalid_recipe_target",
-        "Saved recipes can only be applied to editable data files.",
-        sessionId
-      );
-    const applyRecipeToFileSession = this.bridge.applyRecipeToFileSession;
-    if (!applyRecipeToFileSession)
-      return recipePanelError(
-        "recipe_apply_unavailable",
-        "Applying saved recipes to the active file is unavailable in this extension host.",
-        sessionId
-      );
-
-    this.changingImportOptions = true;
-    this.importActivity = { activity: "Applying recipe…" };
-    await this.postRendererMessage({ kind: "importOptionsState", busy: true, ...this.importActivity });
-    let targetBridge: OpenWranglerBridge | undefined;
-    try {
-      await this.drainForwardedRequests();
-      if (!this.isCurrentRecipeApply(sessionId, revision, generation))
-        return recipePanelError(
-          "recipe_target_busy",
-          "The active file changed before the recipe could be applied.",
-          sessionId
-        );
-      targetBridge = await this.fileEngineBridge(this.source, targetEngine);
-      if (!this.isCurrentRecipeApply(sessionId, revision, generation))
-        return recipePanelError(
-          "recipe_target_busy",
-          "The active file changed before the recipe could be applied.",
-          sessionId
-        );
-      const response = await applyRecipeToFileSession.call(this.bridge, sessionId, revision, recipe, {
-        backend: targetEngine.backend,
-        ...(targetEngine.backend === "r" ? { rLibrary: targetEngine.rLibrary ?? "base" } : {}),
-        ...(targetBridge !== this.bridge ? { targetBridge } : {}),
-        chooseColumnMapping
-      });
-      if (
-        this.disposed ||
-        generation !== this.openAttemptGeneration ||
-        this.sessionId !== sessionId ||
-        this.sessionRevision !== revision
-      )
-        return undefined;
-      if (response.kind === "sessionOpened") {
-        if (targetBridge !== this.bridge) {
-          this.bridge = targetBridge;
-          this.subscribeToRuntimeReplacement();
-        }
-        this.backendPreference = targetEngine.backend;
-        await this.adoptReconfiguredSession(response);
-        return undefined;
-      }
-      await this.postUnpublishedAuthoritativeSnapshot();
-      return response.kind === "error" ? response : undefined;
-    } catch (error) {
-      if (!this.disposed) await this.postUnpublishedAuthoritativeSnapshot();
-      return recipePanelError("recipe_apply_failed", error instanceof Error ? error.message : String(error), sessionId);
-    } finally {
-      if (targetBridge && targetBridge !== this.bridge) targetBridge.onIdle?.();
-      await this.finishImportChange(generation);
-    }
+    return runRecipeApply(this.reconfigurationHost(), recipe, targetEngine, chooseColumnMapping);
   }
 
   private async adoptReconfiguredSession(response: SessionOpenedResponse): Promise<void> {
@@ -1749,25 +1448,6 @@ export class OpenWranglerPanel {
     await this.rememberConfirmedFileImportOptions(response.metadata);
     if (OpenWranglerPanel.activePanel === this) this.bridge.setActiveSession?.(this.sessionId);
     if (blockSizeChanged) this.rendererSync.replaceRenderer();
-  }
-
-  private async switchLiveRLibrary(
-    attempt: FailedBackendChange,
-    cancellation: vscode.CancellationToken
-  ): Promise<OpenWranglerResponse> {
-    const { rLibrary } = attempt.engine;
-    if (!this.bridge.switchLiveRLibrary || !rLibrary || attempt.plan === "saved") {
-      return {
-        kind: "error",
-        code: "import_reconfiguration_unavailable",
-        message: "This R session cannot change its library.",
-        recoverable: true
-      };
-    }
-    return this.bridge.switchLiveRLibrary(attempt.sessionId, attempt.revision, rLibrary, {
-      cancellation,
-      plan: attempt.plan
-    });
   }
 
   private async finishImportChange(generation: number): Promise<void> {
@@ -2215,8 +1895,7 @@ export class OpenWranglerPanel {
       this.changingImportOptions ||
       this.sessionModeChangeTask ||
       response.kind === "error" ||
-      response.kind === "cancelled" ||
-      this.source.kind !== "file"
+      response.kind === "cancelled"
     ) {
       return;
     }
@@ -2226,51 +1905,16 @@ export class OpenWranglerPanel {
         : this.snapshot?.metadata && this.snapshot.metadata.sessionId === this.sessionId
           ? this.snapshot.metadata
           : undefined;
-    if (!metadata || metadata.backend !== "pandas" || this.engineAdvisorOfferedSession === metadata.sessionId) return;
-    const thresholdValue = getSetting<unknown>("engineAdvisorThresholdMs", DEFAULT_ENGINE_ADVISOR_THRESHOLD_MS);
-    const thresholdMs =
-      typeof thresholdValue === "number" && Number.isInteger(thresholdValue) && thresholdValue >= 100
-        ? Math.min(thresholdValue, 60_000)
-        : DEFAULT_ENGINE_ADVISOR_THRESHOLD_MS;
-    const minFileValue = getSetting<unknown>("engineAdvisorMinFileMb", DEFAULT_ENGINE_ADVISOR_MIN_FILE_MB);
-    const minFileMb =
-      typeof minFileValue === "number" && Number.isInteger(minFileValue) && minFileValue >= 1
-        ? Math.min(minFileValue, 1_048_576)
-        : DEFAULT_ENGINE_ADVISOR_MIN_FILE_MB;
-    let fileBytes: number | undefined;
-    if (this.source.path && this.source.importOptions?.glob === undefined) {
-      try {
-        const details = statSync(this.source.path);
-        if (details.isFile()) fileBytes = details.size;
-      } catch {
-        fileBytes = undefined;
-      }
-    }
-    const elapsedMs = Date.now() - startedAt;
-    const engines = engineAdvisorTargetsFor({
-      backend: metadata.backend,
+    const advisor = evaluateEngineAdvisor({
+      source: this.source,
+      metadata,
       requestKind: request.kind,
-      elapsedMs,
-      thresholdMs,
-      fileBytes,
-      minFileMb,
-      dataset: this.source.importOptions?.glob !== undefined,
-      available: automaticBackends(this.source)
+      startedAt,
+      alreadyOfferedSessionId: this.engineAdvisorOfferedSession
     });
-    if (engines.length === 0) return;
-    this.engineAdvisorOfferedSession = metadata.sessionId;
-    const sizeLabel = fileBytes === undefined ? "" : ` (${Math.max(1, Math.round(fileBytes / (1024 * 1024)))} MB)`;
-    const reason = `Pandas took ${(elapsedMs / 1000).toFixed(1)} s on this file${sizeLabel}. Polars and DuckDB can replay the confirmed plan with faster streaming execution.`;
-    void this.postRendererMessage({
-      kind: "engineAdvisor",
-      advisor: {
-        sessionId: metadata.sessionId,
-        revision: metadata.revision,
-        current: "pandas",
-        engines,
-        reason
-      }
-    });
+    if (!advisor) return;
+    this.engineAdvisorOfferedSession = advisor.sessionId;
+    void this.postRendererMessage({ kind: "engineAdvisor", advisor });
   }
 
   private recoveryContext(request: OpenWranglerRequest | null): SessionRecoveryContext {
