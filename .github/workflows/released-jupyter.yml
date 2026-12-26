@@ -98,13 +98,14 @@ jobs:
             export OPEN_WRANGLER_PACKAGED_MODE=full
             export OPEN_WRANGLER_REAL_REMOTE_JUPYTER=0
             OPEN_WRANGLER_PACKAGED_PYTHON_JUPYTER_PROFILE=python-notebooks \
-              /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs openwrangler.vsix
+              /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs openwrangler.vsix || [[ "$CAPTURE_MEDIA" == "true" ]]
             unset OPEN_WRANGLER_PACKAGED_PYTHON_JUPYTER_PROFILE
             export OPEN_WRANGLER_REAL_JUPYTER_EXTENSION=0
           fi
           /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs openwrangler.vsix
         env:
           ACCEPTANCE_TARGET: ${{ inputs.target }}
+          CAPTURE_MEDIA: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_media && 'true' || 'false' }}
           OPEN_WRANGLER_PACKAGED_EDITORS: vscode
           OPEN_WRANGLER_EDITOR_DISPLAY: xvfb
           OPEN_WRANGLER_REAL_JUPYTER_EXTENSION: "1"

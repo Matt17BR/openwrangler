@@ -36,10 +36,10 @@ const assets = [
   nativeAsset("explore.png", "vscode-explore-dark.png", 1_440, 874),
   nativeAsset("filter-result.png", "vscode-filter-result-dark.png", 1_440, 848),
   nativeAsset("workflow.png", "vscode-workflow-dark.png", 1_440, 874),
-  nativeCrop("notebook-pandas.png", "vscode-notebook-pandas-dark.png", 1_280, 600, {
+  nativeCrop("notebook-pandas.png", "vscode-notebook-pandas-dark.png", 1_440, 600, {
     x: 45,
     y: 25,
-    width: 1_210,
+    width: 1_350,
     height: 540
   }),
   nativeAsset("gallery/column-search-wide.png", "vscode-column-search-wide-dark.png", 1_440, 865),
