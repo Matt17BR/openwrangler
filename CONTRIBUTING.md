@@ -199,10 +199,11 @@ zero-window editor profile. Browser-only scenes use the matching production webv
 integration. Keep useful product controls visible, hide private setup and temporary or acceptance-only UI, and check
 readability and clipping at the rendered width. Use width-only presentation capped at 960 CSS pixels with sufficient
 physical density. Compose exact accepted pixels without scaling, masking, annotations, recoloring or reconstructed UI.
-The [compositor](scripts/compose-readme-media.mjs) owns sources and crops; the
-[shared media contract](scripts/public-media-contract.mjs) owns capture density and lossless size budgets. Ordinary
-browser baselines retain their existing density. Run `npm run compose:readme-media -- --verify` to check retained crops
-without rewriting them; follow [Testing](docs/testing.md) for browser and editor prerequisites.
+The [compositor](scripts/compose-readme-media.mjs) owns sources and crops from `tmp/public-media-source/` into
+`docs/images/readme/`; the [shared media contract](scripts/public-media-contract.mjs) owns capture density and lossless
+size budgets. Ordinary browser baselines retain their existing density. Stage fresh raw captures in
+`tmp/public-media-source/` (or set `OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS`), then run `npm run compose:readme-media`
+to refresh published assets; follow [Testing](docs/testing.md) for browser and editor prerequisites.
 
 ## Pull requests
 

@@ -212,7 +212,7 @@ files, and direct `.R`, `.Rmd`, and `.qmd` document runs in desktop VS Code on L
 dataframe sessions remain Preview; Cursor remains experimental. [Support by entry path](feature-parity.md#native-r-support)
 defines the qualified scope.
 
-<a href="images/editor-acceptance/vscode-notebook-r-operations-dark.png"><img alt="Open Wrangler Data sources listing base data.frame, tibble, data.table, and collapse dataframes from IRkernel" src="images/editor-acceptance/vscode-notebook-r-operations-detail-dark.png" width="960"></a>
+<a href="images/readme/gallery/notebook-r-operations.png"><img alt="Open Wrangler Data sources listing base data.frame, tibble, data.table, and collapse dataframes from IRkernel" src="images/readme/gallery/notebook-r-operations-detail.png" width="960"></a>
 
 Data sources lists base `data.frame`, tibble, and `data.table` objects from the active IRkernel, including supported
 collapse frames. Open Wrangler opens them without converting them to Python.
@@ -227,7 +227,7 @@ This scene pairs the official Quarto preview with the dataframe picker; renderin
 runs a plain R file or the document's top-level R chunks in a separate Open Wrangler process and includes unsaved
 changes. It does not replace the cursor-owned path for mixed R and Python documents.
 
-<a href="images/editor-acceptance/vscode-notebook-r-dark.png"><img alt="An R data frame in Open Wrangler with filters, ordered sorts, and a revenue profile" src="images/editor-acceptance/vscode-notebook-r-dark.png" width="960"></a>
+<a href="images/readme/gallery/notebook-r.png"><img alt="An R data frame in Open Wrangler with filters, ordered sorts, and a revenue profile" src="images/readme/gallery/notebook-r.png" width="960"></a>
 
 The workbench pages through the R object and supports filters, ordered sorts, value search, and column and dataset
 profiles. Viewing changes do not alter the source object.
