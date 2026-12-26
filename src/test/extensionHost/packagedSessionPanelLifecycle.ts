@@ -6,6 +6,17 @@ export interface PackagedSessionPanelLifecycleDependencies {
   readonly waitFor: (predicate: () => boolean, timeoutMs: number, expectation: string) => Promise<void>;
 }
 
+export function isOpenWranglerSessionTab(tab: vscode.Tab): boolean {
+  const input = tab.input;
+  return (
+    tab.label.startsWith("Open Wrangler: ") ||
+    (typeof input === "object" &&
+      input !== null &&
+      "viewType" in input &&
+      (input as { viewType?: unknown }).viewType === "openWrangler.session")
+  );
+}
+
 export function createPackagedSessionPanelLifecycle(dependencies: PackagedSessionPanelLifecycleDependencies): {
   readonly closeReleasedJupyterSessionTabs: () => Promise<void>;
   readonly disposePackagedSessionPanel: (testing: TestApi, sessionId: string, description: string) => Promise<void>;
@@ -21,17 +32,6 @@ export function createPackagedSessionPanelLifecycle(dependencies: PackagedSessio
 
   function releasedJupyterSessionTabs(): vscode.Tab[] {
     return vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter(isOpenWranglerSessionTab);
-  }
-
-  function isOpenWranglerSessionTab(tab: vscode.Tab): boolean {
-    const input = tab.input;
-    return (
-      tab.label.startsWith("Open Wrangler: ") ||
-      (typeof input === "object" &&
-        input !== null &&
-        "viewType" in input &&
-        (input as { viewType?: unknown }).viewType === "openWrangler.session")
-    );
   }
 
   async function disposePackagedSessionPanel(testing: TestApi, sessionId: string, description: string): Promise<void> {
