@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import math
 import re
+import sys
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -557,7 +558,7 @@ _MODULE_FUNCTION_SOURCES: dict[Path, dict[str, str]] = {}
 _SANITIZED_HELPER_CACHE: dict[tuple[Path, str, str], list[str]] = {}
 
 
-def _source_from_module(module: Any, func_name: str) -> str:
+def _module_function_sources(module: Any) -> dict[str, str]:
     path = Path(module.__file__).resolve()
     table = _MODULE_FUNCTION_SOURCES.get(path)
     if table is None:
@@ -570,7 +571,25 @@ def _source_from_module(module: Any, func_name: str) -> str:
                 if segment is not None:
                     table[node.name] = segment
         _MODULE_FUNCTION_SOURCES[path] = table
-    return table[func_name]
+    return table
+
+
+def _resolve_defining_source(module: Any, func_name: str) -> tuple[Any, str]:
+    if func_name in _module_function_sources(module):
+        return module, func_name
+    target = getattr(module, func_name, None)
+    if target is not None:
+        defining_name = getattr(target, "__module__", None)
+        if defining_name and defining_name in sys.modules:
+            defining_module = sys.modules[defining_name]
+            if getattr(defining_module, "__file__", None):
+                return defining_module, getattr(target, "__name__", func_name)
+    return module, func_name
+
+
+def _source_from_module(module: Any, func_name: str) -> str:
+    defining_module, defining_func_name = _resolve_defining_source(module, func_name)
+    return _module_function_sources(defining_module)[defining_func_name]
 
 
 def _add_live_helper(
@@ -587,8 +606,9 @@ def _add_live_helper(
 
     if name in script.helpers:
         return
-    path = Path(module.__file__).resolve()
-    cache_key = (path, func_name, name)
+    defining_module, defining_func_name = _resolve_defining_source(module, func_name)
+    path = Path(defining_module.__file__).resolve()
+    cache_key = (path, defining_func_name, name)
     if extra_renames is None and extra_constants is None and cache_key in _SANITIZED_HELPER_CACHE:
         script.add_helper(name, list(_SANITIZED_HELPER_CACHE[cache_key]))
         return

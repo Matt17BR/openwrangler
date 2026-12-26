@@ -1,24 +1,19 @@
 from __future__ import annotations
 
 import codecs
-import io
 import os
-import sys
 import weakref
-from base64 import b64encode
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext, suppress
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from decimal import MAX_EMAX, MIN_EMIN, Decimal, DecimalException, Inexact, Rounded, getcontext, localcontext
-from functools import lru_cache
 from math import isfinite, isnan
 from numbers import Integral, Real
 from pathlib import Path
 from typing import Any, Literal, cast
-from zoneinfo import ZoneInfo
 
 from .._column_binding import _GROUP_KEY_TYPES
 from ..custom_code_output import append_custom_code_output, capture_custom_code_output, custom_code_error_message
@@ -40,7 +35,6 @@ from ..portable_regex import (
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
-from ..trusted_pickle_to_parquet import _source_fingerprint
 from ._binning_helpers import bin_column_values as _bin_column_values
 from ._pandas_append_helpers import _open_wrangler_append_rows as _pandas_append_rows
 from ._pandas_arrow_formula_helpers import _open_wrangler_arrow_formula_repair as _pandas_arrow_formula_repair
@@ -54,6 +48,14 @@ from ._pandas_directional_fill_helpers import _open_wrangler_fill_directional_ga
 from ._pandas_duration_helpers import _open_wrangler_duration_keys as _pandas_duration_keys
 from ._pandas_duration_helpers import _open_wrangler_duration_operand as _pandas_duration_operand
 from ._pandas_group_sum_helpers import _open_wrangler_native_int64_sum_is_safe as _pandas_native_int64_sum_is_safe
+from ._pandas_io import (
+    _pandas_parquet_frame,
+    _pandas_read_parquet,
+    _pandas_read_sqlite_table,
+    _pandas_scalar_export_frame,
+    _pandas_write_jsonl,
+    _pandas_xlsx_rows,
+)
 from ._pandas_join_helpers import _open_wrangler_join_rows as _pandas_join_rows
 from ._pandas_linear_fill_helpers import _open_wrangler_fill_linear_gaps as _pandas_fill_linear_gaps
 from ._pandas_linear_fill_helpers import (
@@ -62,10 +64,35 @@ from ._pandas_linear_fill_helpers import (
 from ._pandas_lookup_helpers import _open_wrangler_lookup_columns as _pandas_lookup_columns
 from ._pandas_lookup_helpers import _open_wrangler_read_lookup as _pandas_read_lookup
 from ._pandas_min_max_helpers import _open_wrangler_min_max_scale as _pandas_min_max_scale
-from ._pandas_object_type_helpers import _open_wrangler_object_semantic_type as _pandas_object_semantic_type
 from ._pandas_pivot_helpers import _open_wrangler_pivot_wider_names_valid as _pandas_pivot_wider_names_valid
 from ._pandas_pivot_helpers import _open_wrangler_pivot_wider_result as _pandas_pivot_wider_result
 from ._pandas_replace_matches_helpers import _open_wrangler_replace_matches as _pandas_replace_matches
+from ._pandas_row_axis import (
+    _pandas_row_axis_label,
+    _pandas_row_axis_level_name,
+    _pandas_row_axis_values,
+)
+from ._pandas_values import (
+    _pandas_arrow_contains_integer,
+    _pandas_arrow_contains_ns_temporal,
+    _pandas_arrow_temporal_array,
+    _pandas_dictionary_value_type,
+    _pandas_dictionary_values,
+    _pandas_integer_values,
+    _pandas_is_integer_scalar,
+    _pandas_is_missing_scalar,
+    _pandas_narrow_float_type,
+    _pandas_present_values,
+    _pandas_require_nested_timestamp_boxing,
+    _pandas_scalar_values,
+    _pandas_semantic_type,
+    _pandas_temporal_cell,
+    _pandas_temporal_output_values,
+    _pandas_temporal_text,
+)
+from ._pandas_values import (
+    _pandas_arrow_has_ns_minimum as _pandas_arrow_has_ns_minimum,
+)
 from ._pandas_window_helpers import _open_wrangler_window_function as _pandas_window_function
 from .base import (
     _NUMPY_DURATION_SECONDS,
@@ -95,12 +122,10 @@ from .base import (
     decimal_at_scale,
     decode_fill_replacement,
     duration_display,
-    duration_seconds_raw,
     ensure_encoded_result_fits,
     ensure_output_columns_available,
     exact_decimal_median,
     exact_integer_median,
-    infer_semantic_type,
     is_internal_row_id_label,
     normalize_cell,
     normalize_export_options,
@@ -1432,51 +1457,6 @@ def _pandas_live_column_filter_mask(series: Any, column_filter: Mapping[str, Any
     for condition in conditions[1:]:
         mask = mask | condition if column_filter.get("logic") == "or" else mask & condition
     return mask
-
-
-@lru_cache(maxsize=1)
-def _pandas_row_axis_trusted_scalar_types() -> tuple[tuple[type[Any], ...], type[Any], type[Any]]:
-    import numpy as np
-    import pandas as pd
-
-    cell_types = (
-        date,
-        datetime,
-        timedelta,
-        type(pd.NA),
-        type(pd.NaT),
-        pd.Timestamp,
-        pd.Timedelta,
-        np.bool_,
-        np.int8,
-        np.int16,
-        np.int32,
-        np.int64,
-        np.uint8,
-        np.uint16,
-        np.uint32,
-        np.uint64,
-        np.float16,
-        np.float32,
-        np.float64,
-        np.longdouble,
-        np.datetime64,
-        np.timedelta64,
-    )
-    return cell_types, np.str_, np.bytes_
-
-
-@lru_cache(maxsize=1)
-def _pandas_row_axis_trusted_timezone_types() -> tuple[type[Any], ...]:
-    import pytz
-    from dateutil.tz.tz import tzfile
-    from dateutil.zoneinfo import tzfile as bundled_tzfile
-
-    return (timezone, ZoneInfo, tzfile, bundled_tzfile, type(pytz.UTC))
-
-
-def _pandas_row_axis_decimal_text(value: Decimal) -> str:
-    return str(value)
 
 
 class PandasEngine(DataFrameEngine):
@@ -3934,35 +3914,6 @@ def _pandas_round(series: Any, decimals: int) -> Any:
     return result.where(affected, series)
 
 
-def _pandas_is_missing_scalar(value: Any) -> bool:
-    import numpy as np
-
-    return (
-        _is_null_value(value)
-        or (isinstance(value, (float, np.floating)) and np.isnan(value))
-        or (isinstance(value, Decimal) and value.is_nan())
-    )
-
-
-def _pandas_is_integer_scalar(value: Any) -> bool:
-    return (
-        isinstance(value, Integral)
-        and not isinstance(value, bool)
-        and not isinstance(value, getattr(sys.modules.get("numpy"), "timedelta64", ()))
-    )
-
-
-def _pandas_integer_values(series: Any) -> list[int] | None:
-    values = _pandas_present_values(series)
-    if not all(_pandas_is_integer_scalar(value) for value in values):
-        return None
-    return [int(value) for value in values]
-
-
-def _pandas_present_values(series: Any) -> list[Any]:
-    return [value for value in series.array if not _pandas_is_missing_scalar(value)]
-
-
 def _pandas_text_summary(series: Any, value_counts: Any) -> tuple[dict[str, int | float], int | None]:
     """Return exact display-text metrics and, for text columns, how many values are present."""
 
@@ -4039,32 +3990,6 @@ def _pandas_text_summary(series: Any, value_counts: Any) -> tuple[dict[str, int 
     }, None
 
 
-def _pandas_dictionary_value_type(series: Any) -> Any:
-    import pandas as pd
-
-    if not isinstance(series.dtype, pd.ArrowDtype):
-        return None
-    import pyarrow as pa
-
-    dtype = series.dtype.pyarrow_dtype
-    if not pa.types.is_dictionary(dtype):
-        return None
-    value_type = dtype.value_type
-    if (
-        pa.types.is_string(value_type)
-        or pa.types.is_large_string(value_type)
-        or pa.types.is_integer(value_type)
-        or pa.types.is_floating(value_type)
-        or pa.types.is_decimal(value_type)
-        or pa.types.is_boolean(value_type)
-        or pa.types.is_date(value_type)
-        or pa.types.is_timestamp(value_type)
-        or pa.types.is_duration(value_type)
-    ):
-        return value_type
-    return None
-
-
 def _pandas_has_missing(series: Any) -> bool:
     if _pandas_dictionary_value_type(series) is None:
         return bool(series.isna().any())
@@ -4081,29 +4006,6 @@ def _pandas_has_missing(series: Any) -> bool:
         ):
             return True
     return False
-
-
-def _pandas_dictionary_values(series: Any) -> Any:
-    import pandas as pd
-
-    value_type = _pandas_dictionary_value_type(series)
-    if value_type is None:
-        return series
-    import pyarrow as pa
-
-    if not (pa.types.is_string(value_type) or pa.types.is_large_string(value_type)):
-        return series.astype(pd.ArrowDtype(value_type))
-    # Keep one Python string per dictionary entry, not a copied payload per row.
-    chunks = []
-    dtype = pd.StringDtype(storage="python")
-    for chunk in series.array.__arrow_array__().chunks:
-        dictionary = pd.array(chunk.dictionary.to_pylist(), dtype=dtype)
-        indices = chunk.indices.cast(pa.int64()).fill_null(-1).to_numpy(zero_copy_only=False)
-        chunks.append(pd.Series(dictionary.take(indices, allow_fill=True)))
-    result = pd.concat(chunks, ignore_index=True) if chunks else pd.Series([], dtype=dtype)
-    result.index = series.index
-    result.name = series.name
-    return result
 
 
 def _pandas_is_duration_series(series: Any) -> bool:
@@ -4193,75 +4095,6 @@ def _pandas_each_distinct(values: Any, transform: Callable[[Any], Any]) -> Any:
     return transform(values)
 
 
-def _pandas_scalar_values(series: Any) -> Any:
-    import pandas as pd
-
-    series = _pandas_dictionary_values(series)
-    dtype = series.dtype
-    if isinstance(dtype, pd.SparseDtype) and dtype.subtype.kind == "m":
-        from datetime import timedelta
-
-        import numpy as np
-
-        unit, multiplier = np.datetime_data(dtype.subtype)
-        if multiplier == 0:
-            raise EngineError("Sparse durations with a zero unit multiplier are unsupported.")
-        fill = dtype.fill_value
-        if series.array.sp_index.ngaps and not pd.isna(fill):
-            ratio = _NUMPY_DURATION_SECONDS.get(unit)
-            if isinstance(fill, pd.Timedelta):
-                fill = fill.asm8
-            if type(fill) is np.timedelta64:
-                fill_unit, fill_multiplier = np.datetime_data(fill.dtype)
-                fill_ratio = _NUMPY_DURATION_SECONDS.get(fill_unit)
-                if fill_ratio is None or fill_multiplier == 0:
-                    raise EngineError("Sparse duration fills require exact fixed-unit values.")
-                numerator = int(fill.view(np.int64)) * fill_multiplier * fill_ratio[0]
-                denominator = fill_ratio[1]
-            elif isinstance(fill, timedelta):
-                from operator import index
-
-                days, seconds, microseconds = index(fill.days), index(fill.seconds), index(fill.microseconds)
-                numerator = (days * 86_400 + seconds) * 1_000_000 + microseconds
-                denominator = 1_000_000
-            else:
-                raise EngineError("Sparse duration fills require exact fixed-unit values.")
-            if ratio is None:
-                raise EngineError("Sparse duration fills require exact fixed-unit values.")
-            ticks, remainder = divmod(numerator * ratio[1], denominator * multiplier * ratio[0])
-            if remainder or not -(2**63) < ticks < 2**63:
-                raise EngineError("The Sparse duration fill cannot be represented exactly in its stored unit.")
-            canonical = np.asarray(ticks, dtype=dtype.subtype)[()]
-            native = pd.arrays.SparseArray(series.array, dtype=pd.SparseDtype(dtype.subtype, canonical), copy=False)
-            return pd.Series(native, index=series.index, name=series.name, copy=False)
-    if series.dtype == object:
-        if pd.api.types.infer_dtype(series, skipna=True) not in {"mixed", "mixed-integer"}:
-            return series
-        from uuid import UUID
-
-        values = series.to_numpy(copy=False)
-        converted = None
-        for position, value in enumerate(values):
-            if isinstance(value, UUID):
-                if converted is None:
-                    converted = values.copy()
-                converted[position] = str(value)
-        if converted is not None:
-            return pd.Series(converted, dtype=object, index=series.index, name=series.name, copy=False)
-        return series
-    if not isinstance(series.dtype, pd.ArrowDtype):
-        return series
-    import pyarrow as pa
-
-    dtype = series.dtype.pyarrow_dtype
-    if isinstance(dtype, pa.Bool8Type):
-        return series.astype(pd.ArrowDtype(pa.bool_()))
-    if isinstance(dtype, pa.UuidType):
-        values = pd.array(series.array.__arrow_array__().to_pylist(), dtype=pd.StringDtype(storage="python"))
-        return pd.Series(values, index=series.index, name=series.name)
-    return series
-
-
 def _pandas_prepare_dictionary_rows(frame: Any) -> Any:
     import pandas as pd
 
@@ -4312,22 +4145,6 @@ def _pandas_prepare_dictionary_rows(frame: Any) -> Any:
     return result
 
 
-def _pandas_semantic_type(series: Any) -> str:
-    import pandas as pd
-
-    value_type = _pandas_dictionary_value_type(series)
-    dtype = pd.ArrowDtype(value_type) if value_type is not None else series.dtype
-    if isinstance(dtype, pd.ArrowDtype):
-        import pyarrow as pa
-
-        if pa.types.is_date(dtype.pyarrow_dtype):
-            return "date"
-    semantic_type = infer_semantic_type(str(dtype))
-    if semantic_type == "string" and series.dtype == object:
-        return _pandas_object_semantic_type(series, _pandas_is_missing_scalar, _pandas_is_integer_scalar)
-    return semantic_type
-
-
 def _pandas_normalize_integer_series(value: Any, *, enforce_envelope: bool) -> Any:
     import pandas as pd
 
@@ -4351,1013 +4168,6 @@ def _pandas_normalize_integer_result(value: Any) -> Any:
 
 def _pandas_preserve_integer_result(value: Any) -> Any:
     return _pandas_normalize_integer_series(value, enforce_envelope=False)
-
-
-def _pandas_csv_duration_text(series: Any) -> Any:
-    """Durations spelled as the grid shows them, or ``None`` when the series holds none."""
-    import numpy as np
-    import pandas as pd
-    import pyarrow as pa
-    import pyarrow.compute as pc
-
-    dtype = series.dtype
-    if isinstance(dtype, pd.CategoricalDtype):
-        categories = _pandas_csv_duration_text(pd.Series(series.cat.categories, copy=False))
-        if categories is None:
-            return None
-        codes = series.cat.codes.to_numpy()
-        text = categories.array.__arrow_array__().take(pa.array(codes, mask=codes < 0))
-        return pd.Series(pd.arrays.ArrowExtensionArray(text), index=series.index, name=series.name)
-    if isinstance(dtype, np.dtype) and dtype.kind == "O":
-        if pd.api.types.infer_dtype(series, skipna=True) not in {"timedelta", "timedelta64", "mixed"}:
-            return None
-        values = series.to_numpy()
-        converted = None
-        for position, value in enumerate(values):
-            if isinstance(value, timedelta) or (isinstance(value, np.timedelta64) and not np.isnat(value)):
-                if converted is None:
-                    converted = values.copy()
-                converted[position] = normalize_cell(value)["display"]
-        return None if converted is None else pd.Series(converted, dtype=object, index=series.index, name=series.name)
-    if isinstance(dtype, pd.SparseDtype):
-        if dtype.subtype.kind != "m":
-            return None
-        series = series.sparse.to_dense()
-        dtype = series.dtype
-    if isinstance(dtype, np.dtype):
-        if dtype.kind != "m":
-            return None
-        values = series.to_numpy()
-        missing = np.isnat(values)
-        ticks = values.view(np.int64)
-        unit = np.datetime_data(dtype)[0]
-    else:
-        array = _pandas_arrow_temporal_array(series)
-        if array is None or not pa.types.is_duration(array.type):
-            return None
-        missing = np.asarray(array.is_null())
-        ticks = np.asarray(pc.fill_null(array.cast(pa.int64()), 0))
-        unit = array.type.unit
-    # Pandas and Arrow durations, including densified Sparse ones, use only these units.
-    scale = {"s": 1, "ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}[unit]
-    chunks = [
-        _pandas_duration_text_chunk(
-            ticks[start : start + _MAX_CSV_TEMPORAL_CHUNK_VALUES],
-            missing[start : start + _MAX_CSV_TEMPORAL_CHUNK_VALUES],
-            scale,
-        )
-        for start in range(0, len(ticks), _MAX_CSV_TEMPORAL_CHUNK_VALUES)
-    ]
-    result = pd.arrays.ArrowExtensionArray(pa.chunked_array(chunks, type=pa.string()))
-    return pd.Series(result, index=series.index, name=series.name)
-
-
-def _pandas_duration_text_chunk(ticks: Any, missing: Any, scale: int) -> Any:
-    """``duration_display`` for integer ticks at a scale of at most nanoseconds, in native string kernels."""
-    import numpy as np
-    import pyarrow as pa
-    import pyarrow.compute as pc
-
-    days, remainder = np.divmod(ticks, 86_400 * scale)
-    seconds, fraction = np.divmod(remainder, scale)
-    nanoseconds = fraction * (1_000_000_000 // scale)
-
-    def text(values: Any) -> Any:
-        return pc.cast(pa.array(values), pa.string())
-
-    def digits(values: Any, width: int) -> Any:
-        return pc.call_function("utf8_lpad", [text(values)], pc.PadOptions(width, "0"))
-
-    def join(*parts: Any, separator: str = "") -> Any:
-        return pc.call_function("binary_join_element_wise", [*parts, pa.scalar(separator)])
-
-    def choose(condition: Any, chosen: Any, otherwise: Any) -> Any:
-        return pc.call_function("if_else", [pa.array(condition), chosen, otherwise])
-
-    clock = join(text(seconds // 3_600), digits(seconds // 60 % 60, 2), digits(seconds % 60, 2), separator=":")
-    day_word = choose(np.abs(days) == 1, pa.scalar(" day, "), pa.scalar(" days, "))
-    day_text = choose(days == 0, pa.scalar(""), join(text(days), day_word))
-    fraction_digits = choose(nanoseconds % 1_000 == 0, digits(nanoseconds // 1_000, 6), digits(nanoseconds, 9))
-    fraction_text = choose(nanoseconds == 0, pa.scalar(""), join(pa.scalar("."), fraction_digits))
-    return choose(missing, pa.scalar(None, pa.string()), join(day_text, clock, fraction_text))
-
-
-def _pandas_csv_temporal_values(series: Any, *, format_category_values: bool = False) -> Any:
-    import pandas as pd
-
-    categorical = isinstance(series.dtype, pd.CategoricalDtype)
-    values = pd.Series(series.cat.categories.array, copy=False) if categorical else series
-    array = _pandas_arrow_temporal_array(values)
-    if array is None:
-        return series
-    import numpy as np
-    import pyarrow as pa
-    import pyarrow.compute as pc
-
-    ticks = array.cast(pa.int64())
-    bounds = pc.call_function("min_max", [ticks]).as_py()
-    if bounds["min"] is None and not categorical and not format_category_values:
-        return series
-    duration = pa.types.is_duration(array.type)
-    coarse_timestamp = not duration and array.type.unit != "ns"
-    calendar_bounds: tuple[int, int] | None = None
-    coarse_zone = None
-    day_ns = 86_400_000_000_000
-    if bounds["min"] is None:
-        needs_preparation = False
-    elif duration:
-        needs_preparation = bounds["min"] == _INT64_MIN
-    elif coarse_timestamp:
-        scale = {"s": 1, "ms": 1000, "us": 1_000_000}[array.type.unit]
-        lower, upper = -62_135_596_800 * scale, 253_402_300_800 * scale
-        calendar_bounds = lower, upper
-        margin = 86_400 * scale if array.type.tz is not None else 0
-        needs_preparation = bounds["min"] < lower + margin or bounds["max"] >= upper - margin
-    else:
-        # Native boxing can wrap local timestamps near either ns endpoint.
-        needs_preparation = bounds["min"] <= _INT64_MIN + day_ns or bounds["max"] >= _INT64_MAX - day_ns
-        if not needs_preparation and array.type.tz is not None:
-            for start in range(0, len(array), _MAX_CSV_TEMPORAL_CHUNK_VALUES):
-                part = array.slice(start, _MAX_CSV_TEMPORAL_CHUNK_VALUES)
-                try:
-                    local = pc.call_function("local_timestamp", [part])
-                except pa.ArrowInvalid:
-                    # Native Pandas accepts timezone names outside Arrow's namespace.
-                    needs_preparation = True
-                    break
-                local_seconds = pc.call_function("second", [local])
-                utc_seconds = pc.call_function("second", [part.cast(pa.timestamp("ns"))])
-                # Pandas can insert submicrosecond digits into historical offset seconds.
-                historical_fraction = pc.call_function(
-                    "and",
-                    [
-                        pc.call_function("not_equal", [local_seconds, utc_seconds]),
-                        pc.call_function("not_equal", [pc.call_function("nanosecond", [part]), 0]),
-                    ],
-                )
-                if pc.call_function("any", [historical_fraction]).as_py():
-                    needs_preparation = True
-                    break
-    if categorical:
-        missing_codes = (series.cat.codes < 0).any()
-        if not needs_preparation and not missing_codes:
-            return series
-        retained = series.cat.remove_unused_categories() if needs_preparation else series
-        # Native temporal category filling cannot use the CSV writer's empty-string null value.
-        logical = _pandas_csv_temporal_values(
-            pd.Series(retained.cat.categories.array, copy=False), format_category_values=True
-        )
-        categorical_result = pd.Categorical.from_codes(
-            retained.cat.codes, categories=pd.Index(logical.array), ordered=retained.cat.ordered
-        )
-        return pd.Series(categorical_result, index=series.index, name=series.name)
-    if calendar_bounds is not None and needs_preparation:
-        lower, upper = calendar_bounds
-        if bounds["min"] < lower or bounds["max"] >= upper:
-            raise EngineError("CSV export requires Arrow timestamps within years 1 through 9999.")
-        try:
-            local = pc.call_function("local_timestamp", [array])
-        except pa.ArrowInvalid:
-            coarse_zone = pd.Timestamp(0, unit="s", tz=array.type.tz).tzinfo
-        else:
-            local_bounds = pc.call_function("min_max", [local.cast(pa.int64())]).as_py()
-            if local_bounds["min"] < lower or local_bounds["max"] >= upper:
-                raise EngineError("CSV export requires local Arrow timestamps within years 1 through 9999.")
-        if not format_category_values and coarse_zone is None:
-            return series
-    if not needs_preparation and not format_category_values:
-        return series
-
-    # Retain native string chunks; Python boxing and strings live for only one slice.
-    endpoint_zone = None
-    if not duration and not coarse_timestamp:
-        from pytz import UnknownTimeZoneError
-
-        try:
-            _pandas_temporal_text(pd.NaT, pa.scalar(0, type=array.type))
-        except UnknownTimeZoneError:
-            endpoint_zone = pd.Timestamp(0, unit="s", tz=array.type.tz).tzinfo
-    chunks = []
-    sentinel_text = (
-        _pandas_temporal_text(pd.NaT, pa.scalar(_INT64_MIN, type=array.type))
-        if duration and needs_preparation
-        else None
-    )
-    for start in range(0, len(series), _MAX_CSV_TEMPORAL_CHUNK_VALUES):
-        part = array.slice(start, _MAX_CSV_TEMPORAL_CHUNK_VALUES)
-        valid = part.is_valid().to_numpy()
-        forced_mask = None
-        if coarse_timestamp:
-            forced = np.zeros(len(part), dtype=bool)
-        else:
-            part_ticks = part.cast(pa.int64())
-            mask = (
-                pc.call_function("equal", [part_ticks, _INT64_MIN])
-                if duration
-                else pc.call_function(
-                    "or",
-                    [
-                        pc.call_function("less_equal", [part_ticks, _INT64_MIN + day_ns]),
-                        pc.call_function("greater_equal", [part_ticks, _INT64_MAX - day_ns]),
-                    ],
-                )
-            )
-            forced_mask = pc.fill_null(mask, False)
-            forced = forced_mask.to_numpy()
-        if coarse_zone is None:
-            if not duration and not coarse_timestamp and forced_mask is not None and forced.any():
-                # Mask extreme timestamps before boxing so Pandas 3.1's timezone localizer cannot overflow endpoints.
-                safe_part = pc.call_function("if_else", [forced_mask, pa.scalar(None, type=part.type), part])
-                boxed = pd.Series(pd.arrays.ArrowExtensionArray(safe_part)).astype(object)
-            else:
-                boxed = series.iloc[start : start + len(part)].astype(object)
-        else:
-            boxed = None
-        text = []
-        values = boxed.array if boxed is not None else part.cast(pa.timestamp(array.type.unit))
-        for position, value in enumerate(values):
-            if not valid[position]:
-                text.append(None)
-            elif coarse_zone is not None:
-                utc = value.as_py().replace(tzinfo=timezone.utc)
-                try:
-                    text.append(datetime_isoformat(utc.astimezone(coarse_zone), sep=" "))
-                except OverflowError as error:
-                    raise EngineError(
-                        "CSV export requires local Arrow timestamps within years 1 through 9999."
-                    ) from error
-            elif forced[position]:
-                if endpoint_zone is not None:
-                    seconds, nanoseconds = divmod(part[position].value, 1_000_000_000)
-                    utc = pa.scalar(seconds, type=pa.timestamp("s")).as_py().replace(tzinfo=timezone.utc)
-                    text.append(datetime_isoformat(utc.astimezone(endpoint_zone), sep=" ", nanoseconds=nanoseconds))
-                else:
-                    text.append(
-                        sentinel_text
-                        if duration
-                        else _pandas_temporal_text(pd.NaT, part[position]).replace("T", " ", 1)
-                    )
-            else:
-                text.append(_pandas_temporal_text(value, None))
-        chunks.append(pa.array(text, type=pa.string()))
-        del boxed, text, values
-    result = pd.arrays.ArrowExtensionArray(pa.chunked_array(chunks, type=pa.string()))
-    return pd.Series(result, index=series.index, name=series.name)
-
-
-def _pandas_xlsx_rows(
-    df: Any,
-    *,
-    preserve_index: bool,
-) -> tuple[list[str], Any]:
-    if preserve_index:
-        try:
-            frame = df.reset_index()
-        except ValueError as error:
-            raise EngineError(f"Pandas Excel export cannot preserve this index: {error}") from error
-        columns = list(frame.columns)
-        if df.index.nlevels == 1 and df.index.name is None:
-            columns[0] = ""
-    else:
-        frame = df
-        columns = list(frame.columns)
-
-    def rows() -> Any:
-        for values in frame.itertuples(index=False, name=None):
-            yield tuple(None if _pandas_is_missing_scalar(value) else value for value in values)
-
-    return [str(column) for column in columns], rows()
-
-
-def _pandas_write_jsonl(
-    df: Any,
-    destination: Any,
-    *,
-    preserve_index: bool,
-) -> None:
-    if preserve_index:
-        try:
-            frame = df.reset_index()
-        except ValueError as error:
-            raise EngineError(f"Pandas JSON Lines export cannot preserve this index: {error}") from error
-    else:
-        frame = df
-    options: dict[str, Any] = {
-        "orient": "records",
-        "lines": True,
-        "date_format": "iso",
-        "force_ascii": False,
-    }
-    if not isinstance(destination, (str, os.PathLike)):
-        text_writer = io.TextIOWrapper(destination, encoding="utf-8", newline="")
-        try:
-            frame.to_json(text_writer, **options)
-            text_writer.flush()
-        except (TypeError, ValueError) as error:
-            raise EngineError(f"Pandas JSON Lines export failed: {error}") from error
-        finally:
-            text_writer.detach()
-        return
-    try:
-        frame.to_json(destination, **options)
-    except (TypeError, ValueError) as error:
-        raise EngineError(f"Pandas JSON Lines export failed: {error}") from error
-
-
-def _pandas_scalar_export_frame(df: Any, preserve_index: bool, *, for_csv: bool = False) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    if for_csv and len(df) == 0:
-        return df
-
-    def negative_decimal_type(values: Any) -> Any:
-        if not isinstance(values.dtype, pd.ArrowDtype):
-            return None
-        import pyarrow as pa
-
-        native = _pandas_dictionary_value_type(values) or values.dtype.pyarrow_dtype
-        return native if pa.types.is_decimal(native) and native.scale < 0 else None
-
-    def export_values(series: Any) -> Any:
-        if (
-            for_csv
-            and len(df)
-            and isinstance(series.dtype, pd.SparseDtype)
-            and series.dtype.subtype.kind == "m"
-            and np.datetime_data(series.dtype.subtype)[1] != 1
-        ):
-            raise EngineError("CSV export does not support Sparse duration unit multipliers.")
-        logical = _pandas_scalar_values(series)
-        if for_csv:
-            _pandas_require_nested_timestamp_boxing(logical)
-            text = _pandas_csv_duration_text(logical)
-            if text is not None:
-                return text
-        dtype = None if for_csv else negative_decimal_type(logical)
-        if dtype is not None:
-            import pyarrow as pa
-            import pyarrow.compute as pc
-
-            if dtype.scale < -76:
-                raise EngineError("Parquet export supports Arrow Decimal scales down to -76.")
-            precision = dtype.precision - dtype.scale
-            values = logical.array.__arrow_array__()
-            values.validate(full=True)
-            if precision > 76 and dtype.bit_width < 128:
-                raise EngineError(
-                    "Negative-scale Decimal32/64 Parquet export requires a declared range of at most 76 digits."
-                )
-            if dtype.bit_width >= 128:
-                # Native validation and safe rescaling both miss some signed overflow cases.
-                # Widen only the extrema at the same scale to avoid narrow scalar formatting limits.
-                extrema = pc.call_function("min_max", [values])
-                scalar_type = pa.decimal256(dtype.precision, dtype.scale)
-                bounds = [pc.cast(extrema[name], scalar_type, safe=True).as_py() for name in ("min", "max")]
-                capacity = Decimal(10 ** min(precision, 76) - 1)
-                if any(value is not None and value.copy_abs() > capacity for value in bounds):
-                    raise EngineError("Parquet export supports Arrow Decimal values up to 76 digits.")
-            precision = min(precision, 76)
-            target = pa.decimal128(precision, 0) if precision <= 38 else pa.decimal256(precision, 0)
-            converted = pc.cast(values, target, safe=True)
-            logical = pd.Series(pd.arrays.ArrowExtensionArray(converted), index=logical.index, name=logical.name)
-        return _pandas_csv_temporal_values(logical) if for_csv else logical
-
-    result = df
-    for position in range(df.shape[1]):
-        series = df.iloc[:, position]
-        logical = export_values(series)
-        if logical is series:
-            continue
-        if result is df:
-            result = df.copy(deep=False)
-        result.isetitem(position, logical)
-    if preserve_index:
-        index = df.index
-        if isinstance(index, pd.MultiIndex) and (
-            for_csv or any(negative_decimal_type(level) is not None for level in index.levels)
-        ):
-            index = index.remove_unused_levels()
-        levels = list(index.levels) if isinstance(index, pd.MultiIndex) else [index]
-        changed: dict[int, Any] = {}
-        for position, level in enumerate(levels):
-            if isinstance(level, pd.RangeIndex):
-                continue
-            series = pd.Series(level.array, copy=False)
-            logical = export_values(series)
-            if logical is not series:
-                changed[position] = logical.array
-        if changed:
-            if result is df:
-                result = df.copy(deep=False)
-            if isinstance(index, pd.MultiIndex):
-                # Distinct storage entries can have the same logical value.
-                # Rebuild native levels/codes from the actual row labels.
-                arrays = [
-                    changed[position].take(index.codes[position], allow_fill=True)
-                    if position in changed
-                    else index.get_level_values(position).array
-                    for position in range(index.nlevels)
-                ]
-                result.index = pd.MultiIndex.from_arrays(arrays, names=index.names)
-            else:
-                result.index = pd.Index(changed[0], name=index.name)
-    elif for_csv and not isinstance(result.index, pd.RangeIndex):
-        # Pandas 2 formats the index even when CSV output omits it.
-        if result is df:
-            result = df.copy(deep=False)
-        result.index = pd.RangeIndex(len(result))
-    return result
-
-
-def _pandas_arrow_contains_integer(dtype: Any) -> bool:
-    import pyarrow as pa
-
-    if pa.types.is_integer(dtype):
-        return True
-    if pa.types.is_list(dtype) or pa.types.is_large_list(dtype) or pa.types.is_fixed_size_list(dtype):
-        return _pandas_arrow_contains_integer(dtype.value_type)
-    if pa.types.is_struct(dtype):
-        return any(_pandas_arrow_contains_integer(field.type) for field in dtype)
-    if pa.types.is_map(dtype):
-        return _pandas_arrow_contains_integer(dtype.key_type) or _pandas_arrow_contains_integer(dtype.item_type)
-    return False
-
-
-def _pandas_arrow_contains_ns_temporal(dtype: Any, *, for_import: bool = False) -> bool:
-    import builtins
-
-    import pyarrow as pa
-
-    if pa.types.is_timestamp(dtype) or (not for_import and pa.types.is_duration(dtype)):
-        return dtype.unit == "ns"
-    if pa.types.is_struct(dtype):
-        return builtins.any(_pandas_arrow_contains_ns_temporal(field.type, for_import=for_import) for field in dtype)
-    if not for_import and pa.types.is_map(dtype):
-        return _pandas_arrow_contains_ns_temporal(dtype.field(0).type)
-    if pa.types.is_list(dtype) or pa.types.is_large_list(dtype) or pa.types.is_fixed_size_list(dtype):
-        return _pandas_arrow_contains_ns_temporal(dtype.value_type, for_import=for_import)
-    return False
-
-
-def _pandas_arrow_has_ns_minimum(array: Any) -> bool:
-    import builtins
-
-    import pyarrow as pa
-    import pyarrow.compute as pc
-
-    dtype = array.type
-    if pa.types.is_timestamp(dtype) or pa.types.is_duration(dtype):
-        return dtype.unit == "ns" and pc.call_function("min", [array.cast(pa.int64())]).as_py() == -(2**63)
-    if pa.types.is_struct(dtype):
-        # Native field/flatten kernels carry parent validity into the children.
-        return builtins.any(
-            _pandas_arrow_has_ns_minimum(
-                pc.call_function("struct_field", [array], options=pc.StructFieldOptions(position))
-            )
-            for position, field in builtins.enumerate(dtype)
-            if _pandas_arrow_contains_ns_temporal(field.type)
-        )
-    if pa.types.is_map(dtype):
-        # Map-to-list preserves the entry buffers and parent validity.
-        array = array.cast(pa.list_(dtype.field(0)))
-        dtype = array.type
-    if (
-        pa.types.is_list(dtype) or pa.types.is_large_list(dtype) or pa.types.is_fixed_size_list(dtype)
-    ) and _pandas_arrow_contains_ns_temporal(dtype.value_type):
-        return _pandas_arrow_has_ns_minimum(pc.call_function("list_flatten", [array]))
-    return False
-
-
-def _pandas_require_nested_timestamp_boxing(values: Any) -> None:
-    import builtins
-
-    import pandas as pd
-
-    if not builtins.isinstance(values.dtype, pd.ArrowDtype):
-        return
-    import pyarrow as pa
-
-    dtype = values.dtype.pyarrow_dtype
-    if (
-        pa.types.is_struct(dtype)
-        and _pandas_arrow_contains_ns_temporal(dtype, for_import=True)
-        and _pandas_arrow_has_ns_minimum(builtins.getattr(values, "array", values).__arrow_array__())
-    ):
-        raise ValueError(
-            "A present minimum nanosecond timestamp or duration inside a timestamp-containing Struct "
-            "cannot be represented for this output or comparison."
-        )
-
-
-def _pandas_read_sqlite_table(path: str, table: str) -> tuple[list[str], list[tuple[Any, ...]]]:
-    import sqlite3
-
-    absolute = Path(path).expanduser().absolute()
-    if not absolute.is_file():
-        raise EngineError(f"SQLite database file is not available: {absolute.name}")
-    if table.casefold().startswith("sqlite_"):
-        raise EngineError("SQLite internal tables cannot be opened.")
-    connection = None
-    try:
-        connection = sqlite3.connect(f"{absolute.as_uri()}?mode=ro", uri=True)
-        connection.execute("PRAGMA query_only = ON")
-        exists = connection.execute(
-            "SELECT type FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [table]
-        ).fetchone()
-        if exists is None:
-            raise EngineError(f"SQLite table or view {table!r} is not available in {absolute.name}.")
-        quoted = '"' + table.replace('"', '""') + '"'
-        cursor = connection.execute(f"SELECT * FROM {quoted}")
-        columns = [str(description[0]) for description in cursor.description or ()]
-        rows = cursor.fetchall()
-        return columns, rows
-    except EngineError:
-        raise
-    except Exception as error:
-        raise EngineError(f"Pandas could not open SQLite table {table!r}: {error}") from error
-    finally:
-        if connection is not None:
-            connection.close()
-
-
-def _pandas_read_parquet(path: str) -> Any:
-    import json
-
-    import pandas as pd
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
-    with open(path, "rb") as source:
-        descriptor = source.fileno()
-        before = _source_fingerprint(os.fstat(descriptor), descriptor)
-        schema = pq.ParquetFile(source).schema_arrow
-        scalar_types = (pa.Bool8Type, pa.UuidType)
-        has_scalar_fields = any(isinstance(field.type, scalar_types) for field in schema)
-        pandas_metadata = schema.pandas_metadata or {}
-        if has_scalar_fields:
-            metadata = dict(schema.metadata or {})
-            if pandas_metadata:
-                for column in pandas_metadata["columns"]:
-                    name = column.get("field_name", column.get("name"))
-                    position = schema.get_field_index(name) if isinstance(name, str) else -1
-                    if (
-                        position >= 0
-                        and isinstance(schema.field(position).type, scalar_types)
-                        and column.get("numpy_type") == str(pd.ArrowDtype(schema.field(position).type))
-                    ):
-                        # Pandas cannot parse these extension dtype names. Its
-                        # ordinary decoder preserves exact int8/16-byte storage.
-                        column["numpy_type"] = "object"
-                metadata[b"pandas"] = json.dumps(pandas_metadata).encode()
-            frame = pd.read_parquet(source, schema=schema.with_metadata(metadata))
-        else:
-            frame = pd.read_parquet(source)
-        levels = [frame.index.get_level_values(level) for level in range(frame.index.nlevels)]
-        effective_fields: list[Any | None] = []
-        index_positions: set[int] = set()
-        for item in pandas_metadata.get("index_columns", []):
-            if isinstance(item, str):
-                position = schema.get_field_index(item)
-                if position >= 0:
-                    effective_fields.append(schema.field(position))
-                    index_positions.add(position)
-            elif item["kind"] == "range":
-                index = pd.RangeIndex(item["start"], item["stop"], step=item["step"], name=item["name"])
-                if len(index) == len(frame):
-                    effective_fields.append(None)
-        data_fields = [field for position, field in enumerate(schema) if position not in index_positions]
-        if len(data_fields) != len(frame.columns):
-            raise EngineError("Could not match Parquet column metadata to the loaded frame.")
-        selected_data = [
-            (position, field)
-            for position, field in enumerate(data_fields)
-            if (pa.types.is_integer(field.type) and pd.api.types.is_float_dtype(frame.iloc[:, position].dtype))
-            or (
-                frame.iloc[:, position].dtype == object
-                and not pa.types.is_integer(field.type)
-                and (
-                    _pandas_arrow_contains_integer(field.type)
-                    or pa.types.is_struct(field.type)
-                    and _pandas_arrow_contains_ns_temporal(field.type, for_import=True)
-                )
-            )
-        ]
-        if (
-            not has_scalar_fields
-            and not selected_data
-            and not any(field is not None and pa.types.is_integer(field.type) for field in effective_fields)
-        ):
-            return frame
-        if effective_fields and len(effective_fields) != len(levels):
-            raise EngineError("Could not match Parquet index metadata to the loaded frame.")
-        selected = [
-            (level, field)
-            for level, field in enumerate(effective_fields)
-            if field is not None
-            and pa.types.is_integer(field.type)
-            and pd.api.types.is_float_dtype(levels[level].dtype)
-        ]
-        changed_index = bool(selected)
-        # Read affected data and index fields together. Other columns keep
-        # Pandas' native metadata, string options and dtype conversion.
-        selected_fields = [field for _, field in [*selected, *selected_data]]
-        table = (
-            pq.read_table(source, columns=[field.name for field in selected_fields], use_pandas_metadata=False)
-            if selected_fields
-            else None
-        )
-        if (selected_fields or has_scalar_fields) and _source_fingerprint(os.fstat(descriptor), descriptor) != before:
-            raise EngineError("The Parquet source changed while it was being read. Open it again.")
-        if table is not None:
-            if len(table) != len(frame):
-                raise EngineError("Could not match Parquet rows to the loaded frame.")
-            if table.column_names != [field.name for field in selected_fields] or any(
-                actual.type != expected.type for actual, expected in zip(table.schema, selected_fields, strict=True)
-            ):
-                raise EngineError("Could not match the selected Parquet fields to the loaded frame.")
-            for level, field in selected:
-                levels[level] = pd.Index(
-                    table.column(field.name), dtype=pd.ArrowDtype(field.type), name=frame.index.names[level]
-                )
-            for position, field in selected_data:
-                frame.isetitem(position, pd.arrays.ArrowExtensionArray(table.column(field.name)))
-
-        if has_scalar_fields:
-            for position, field in enumerate(data_fields):
-                if isinstance(field.type, scalar_types):
-                    array = pa.array(frame.iloc[:, position], type=field.type, from_pandas=True)
-                    logical = _pandas_scalar_values(pd.Series(pd.arrays.ArrowExtensionArray(array)))
-                    frame.isetitem(position, logical.array)
-            for level, field in enumerate(effective_fields):
-                if field is not None and isinstance(field.type, scalar_types):
-                    array = pa.array(levels[level], type=field.type, from_pandas=True)
-                    logical = _pandas_scalar_values(pd.Series(pd.arrays.ArrowExtensionArray(array)))
-                    levels[level] = pd.Index(logical.array, name=frame.index.names[level])
-                    changed_index = True
-        if changed_index:
-            frame.index = levels[0] if len(levels) == 1 else pd.MultiIndex.from_arrays(levels, names=frame.index.names)
-        return frame
-
-
-def _pandas_parquet_frame(df: Any, preserve_index: bool) -> Any:
-    import pandas as pd
-
-    result = df.copy()
-    if not preserve_index:
-        result.index = pd.RangeIndex(len(result))
-    for position in range(result.shape[1]):
-        series = result.iloc[:, position]
-        if series.dtype != object or _pandas_semantic_type(series) != "integer":
-            continue
-        integer_values = _pandas_integer_values(series)
-        if not integer_values or all(_INT64_MIN <= number <= _INT64_MAX for number in integer_values):
-            continue
-        precision = max(len(str(abs(number))) for number in integer_values)
-        if precision > 76:
-            raise EngineError("Pandas Parquet export supports integer results up to 76 decimal digits.")
-        try:
-            import pyarrow as pa
-        except ImportError as error:
-            raise EngineError("Pandas Parquet export requires PyArrow for widened integer columns.") from error
-        arrow_type = pa.decimal128(precision, 0) if precision <= 38 else pa.decimal256(precision, 0)
-        decimal_values = [None if _pandas_is_missing_scalar(item) else Decimal(int(item)) for item in series.array]
-        converted = pd.Series(
-            pd.array(decimal_values, dtype=pd.ArrowDtype(arrow_type)),
-            index=series.index,
-            name=series.name,
-        )
-        result.isetitem(position, converted)
-    return result
-
-
-def _pandas_row_axis_level_name(value: Any) -> str | None:
-    if value is None:
-        return None
-    return _pandas_row_axis_value(value, "Pandas index level name")
-
-
-def _pandas_row_axis_value(value: Any, purpose: str) -> str:
-    return _PandasRowAxisFormatter(purpose).format(value)
-
-
-class _PandasRowAxisFormatter:
-    def __init__(self, purpose: str) -> None:
-        self._purpose = purpose
-        self._remaining_characters = _MAX_ROW_AXIS_TEXT_CHARACTERS
-        self._remaining_nodes = _MAX_ROW_AXIS_VALUE_NODES
-        self._chunks: list[str] = []
-        self._active_compounds: set[int] = set()
-
-    def format(self, value: Any) -> str:
-        self._write_root_value(value)
-        return "".join(self._chunks)
-
-    def format_separated(self, values: tuple[Any, ...], separator: str) -> str:
-        for index in range(len(values)):
-            if index:
-                self._add(separator)
-            self._write_root_value(values[index])
-        return "".join(self._chunks)
-
-    def _write_root_value(self, value: Any) -> None:
-        value_type = type(value)
-        if value_type is dict or value_type is list or value_type is tuple:
-            self._write_json_value(value, 1)
-        else:
-            self._charge_node(1)
-            self._write_top_level_scalar(value)
-
-    def _fail_text_bound(self) -> None:
-        raise EngineError(f"{self._purpose} exceeds {_MAX_ROW_AXIS_TEXT_CHARACTERS} characters.")
-
-    def _add(self, text: str) -> None:
-        length = len(text)
-        if length > self._remaining_characters:
-            self._fail_text_bound()
-        self._chunks.append(text)
-        self._remaining_characters -= length
-
-    def _charge_node(self, depth: int) -> None:
-        if depth > _MAX_ROW_AXIS_VALUE_DEPTH:
-            raise EngineError(f"{self._purpose} exceeds {_MAX_ROW_AXIS_VALUE_DEPTH} nested values.")
-        if self._remaining_nodes == 0:
-            raise EngineError(f"{self._purpose} exceeds {_MAX_ROW_AXIS_VALUE_NODES} compound values.")
-        self._remaining_nodes -= 1
-
-    def _write_top_level_scalar(self, value: Any) -> None:
-        value_type = type(value)
-        trusted_cell_types, trusted_string_type, trusted_bytes_type = _pandas_row_axis_trusted_scalar_types()
-        if value_type is str or value_type is trusted_string_type:
-            self._add(cast(str, value))
-            return
-        if value_type is bytes or value_type is trusted_bytes_type:
-            self._write_bytes(cast(bytes, value), quoted=False)
-            return
-        if value_type is int:
-            self._add(self._bounded_integer_text(value))
-            return
-        if value_type is Decimal:
-            if Decimal.is_nan(value):
-                self._add("null")
-            else:
-                self._add(self._bounded_decimal_text(value))
-            return
-        cell = self._supported_scalar_cell(value, trusted_cell_types)
-        display = "null" if cell["isNull"] else cell["display"]
-        if not isinstance(display, str):
-            raise EngineError(f"{self._purpose} has an unsupported display value.")
-        self._add(display)
-
-    def _write_json_value(self, value: Any, depth: int) -> None:
-        self._charge_node(depth)
-        value_type = type(value)
-        trusted_cell_types, trusted_string_type, trusted_bytes_type = _pandas_row_axis_trusted_scalar_types()
-        if value_type is list or value_type is tuple:
-            self._write_json_sequence(value, depth)
-            return
-        if value_type is dict:
-            self._write_json_mapping(value, depth)
-            return
-        if value_type is str or value_type is trusted_string_type:
-            self._write_json_string(cast(str, value))
-            return
-        if value_type is bytes or value_type is trusted_bytes_type:
-            self._write_bytes(cast(bytes, value), quoted=True)
-            return
-        if value_type is int:
-            self._add(self._bounded_integer_text(value))
-            return
-        if value_type is Decimal:
-            if Decimal.is_nan(value):
-                self._add("null")
-            else:
-                self._write_json_string(self._bounded_decimal_text(value, reserved_characters=2))
-            return
-        cell = self._supported_scalar_cell(value, trusted_cell_types)
-        kind = cell["kind"]
-        if kind == "null":
-            self._add("null")
-        elif kind == "boolean":
-            self._add("true" if cell["raw"] else "false")
-        elif kind in {"integer", "number"}:
-            self._add(cell["display"])
-        elif kind == "duration" and isinstance(cell["raw"], int | float):
-            self._add(str(cell["raw"]))
-        elif kind in {"decimal", "datetime", "date", "duration", "nan", "infinity"}:
-            self._write_json_string(str(cell["display"] if kind != "duration" else cell["raw"]))
-        else:
-            raise EngineError(f"{self._purpose} has an unsupported compound value.")
-
-    def _write_json_sequence(self, value: list[Any] | tuple[Any, ...], depth: int) -> None:
-        identity = id(value)
-        if identity in self._active_compounds:
-            raise EngineError(f"{self._purpose} contains a cyclic compound value.")
-        self._active_compounds.add(identity)
-        try:
-            self._add("[")
-            for index in range(len(value)):
-                if index:
-                    self._add(",")
-                self._write_json_value(value[index], depth + 1)
-            self._add("]")
-        finally:
-            self._active_compounds.remove(identity)
-
-    def _write_json_mapping(self, value: dict[Any, Any], depth: int) -> None:
-        identity = id(value)
-        if identity in self._active_compounds:
-            raise EngineError(f"{self._purpose} contains a cyclic compound value.")
-        self._active_compounds.add(identity)
-        try:
-            normalized_items: dict[str, Any] = {}
-            for key, item in dict.items(value):
-                self._charge_node(depth + 1)
-                normalized_key = self._mapping_key(key)
-                if normalized_key in normalized_items:
-                    raise EngineError(f"{self._purpose} mapping keys must remain distinct when converted to text.")
-                normalized_items[normalized_key] = item
-            self._add("{")
-            for index, (key, item) in enumerate(normalized_items.items()):
-                if index:
-                    self._add(",")
-                self._write_json_string(key)
-                self._add(":")
-                self._write_json_value(item, depth + 1)
-            self._add("}")
-        finally:
-            self._active_compounds.remove(identity)
-
-    def _mapping_key(self, value: Any) -> str:
-        value_type = type(value)
-        trusted_cell_types, trusted_string_type, _trusted_bytes_type = _pandas_row_axis_trusted_scalar_types()
-        if value_type is str or value_type is trusted_string_type:
-            return cast(str, value)
-        if value_type is int:
-            return self._bounded_integer_text(value, reserved_characters=2)
-        if value_type is Decimal:
-            return self._bounded_decimal_text(value, reserved_characters=2)
-        if value is None or value_type is bool or value_type is float:
-            return str(value)
-        if any(value_type is trusted_type for trusted_type in trusted_cell_types):
-            self._validate_trusted_scalar_internals(value)
-            return str(value)
-        raise EngineError(f"{self._purpose} has an unsupported mapping key.")
-
-    def _write_json_string(self, value: str) -> None:
-        self._add('"')
-        for character in value:
-            escaped = _JSON_CHARACTER_ESCAPES.get(character)
-            if escaped is not None:
-                self._add(escaped)
-            elif ord(character) < 0x20:
-                self._add(f"\\u{ord(character):04x}")
-            else:
-                self._add(character)
-        self._add('"')
-
-    def _write_bytes(self, value: bytes, *, quoted: bool) -> None:
-        encoded_length = ((len(value) + 2) // 3) * 4
-        required_characters = encoded_length + (2 if quoted else 0)
-        if required_characters > self._remaining_characters:
-            self._fail_text_bound()
-        if quoted:
-            self._add('"')
-        self._add(b64encode(value).decode("ascii"))
-        if quoted:
-            self._add('"')
-
-    def _bounded_integer_text(self, value: int, *, reserved_characters: int = 0) -> str:
-        available_digits = self._remaining_characters - reserved_characters - (1 if value < 0 else 0)
-        if available_digits < 1:
-            self._fail_text_bound()
-        limit = 10**available_digits
-        if value >= limit or value <= -limit:
-            self._fail_text_bound()
-        return str(value)
-
-    def _bounded_decimal_text(self, value: Decimal, *, reserved_characters: int = 0) -> str:
-        if Decimal.__sizeof__(value) > _MAX_ROW_AXIS_DECIMAL_STORAGE_BYTES:
-            self._fail_text_bound()
-        decimal_tuple = Decimal.as_tuple(value)
-        if len(decimal_tuple.digits) > _MAX_ROW_AXIS_DECIMAL_DIGITS:
-            self._fail_text_bound()
-        length = self._decimal_text_length(decimal_tuple.sign, len(decimal_tuple.digits), decimal_tuple.exponent)
-        if length > self._remaining_characters - reserved_characters:
-            self._fail_text_bound()
-        text = _pandas_row_axis_decimal_text(value)
-        if len(text) != length:
-            raise EngineError(f"{self._purpose} has an inconsistent decimal display value.")
-        return text
-
-    @staticmethod
-    def _decimal_text_length(sign: int, digit_count: int, exponent: int | str) -> int:
-        if exponent == "F":
-            return sign + len("Infinity")
-        if exponent in {"n", "N"}:
-            return sign + len("NaN" if exponent == "n" else "sNaN") + digit_count
-        if not isinstance(exponent, int):
-            raise EngineError("Pandas row-axis decimal metadata is malformed.")
-        left_digits = exponent + digit_count
-        dot_place = left_digits if exponent <= 0 and left_digits > -6 else 1
-        if dot_place <= 0:
-            mantissa_length = 2 - dot_place + digit_count
-        elif dot_place >= digit_count:
-            mantissa_length = dot_place
-        else:
-            mantissa_length = digit_count + 1
-        if left_digits == dot_place:
-            exponent_length = 0
-        else:
-            exponent_value = abs(left_digits - dot_place)
-            exponent_digits = 1
-            while exponent_value >= 10:
-                exponent_value //= 10
-                exponent_digits += 1
-            exponent_length = 2 + exponent_digits
-        return sign + mantissa_length + exponent_length
-
-    def _supported_scalar_cell(
-        self,
-        value: Any,
-        trusted_cell_types: tuple[type[Any], ...],
-    ) -> dict[str, Any]:
-        value_type = type(value)
-        if not (
-            value is None
-            or value_type is bool
-            or value_type is float
-            or any(value_type is trusted_type for trusted_type in trusted_cell_types)
-        ):
-            raise EngineError(f"{self._purpose} has an unsupported display value.")
-        self._validate_trusted_scalar_internals(value)
-        cell = normalize_cell(value)
-        if cell["kind"] == "unknown":
-            raise EngineError(f"{self._purpose} has an unsupported display value.")
-        return cell
-
-    def _validate_trusted_scalar_internals(self, value: Any) -> None:
-        if not isinstance(value, datetime) or value.tzinfo is None:
-            return
-        timezone_value = value.tzinfo
-        timezone_type = type(timezone_value)
-        if any(timezone_type is trusted_type for trusted_type in _pandas_row_axis_trusted_timezone_types()):
-            return
-
-        timezone_namespace = type.__getattribute__(timezone_type, "__dict__")
-        zone = timezone_namespace.get("zone")
-        if type(zone) is str and 0 < len(zone) <= 255:
-            import pytz
-
-            if zone in pytz.all_timezones_set and type(pytz.timezone(zone)) is timezone_type:
-                return
-        raise EngineError(f"{self._purpose} has an unsupported display value.")
-
-
-def _pandas_row_axis_values(index: Any) -> Iterable[Any]:
-    import pandas as pd
-
-    if isinstance(index.dtype, pd.SparseDtype) and index.dtype.subtype.kind == "m":
-        values = _pandas_scalar_values(pd.Series(index.array, copy=False))
-        yield from _pandas_temporal_output_values(values, None)
-        return
-    multi = isinstance(index, pd.MultiIndex)
-    levels = (index.get_level_values(position) for position in range(index.nlevels)) if multi else (index,)
-    arrays = [_pandas_arrow_temporal_array(level, categorical=True) for level in levels]
-    if all(array is None for array in arrays):
-        yield from index
-        return
-
-    def present_value(value: Any, array: Any, position: int) -> Any:
-        if (value is pd.NaT or value is pd.NA or value is None) and array is not None:
-            scalar = array[position]
-            if scalar.is_valid:
-                return _pandas_temporal_text(pd.NaT, scalar)
-        return value
-
-    for position, value in enumerate(index):
-        if multi:
-            yield tuple(
-                present_value(component, array, position) for component, array in zip(value, arrays, strict=True)
-            )
-        else:
-            yield present_value(value, arrays[0], position)
-
-
-def _pandas_row_axis_label(value: Any, row_axis: RowAxis, *, one_level_multi_index: bool = False) -> str:
-    if one_level_multi_index:
-        if row_axis["kind"] != "index" or not isinstance(value, tuple) or len(value) != 1:
-            raise EngineError("Pandas returned a malformed one-level MultiIndex row label.")
-        label = _pandas_row_axis_value(value[0], "Pandas row-index label")
-    elif row_axis["kind"] == "multiIndex":
-        if not isinstance(value, tuple) or len(value) != len(row_axis["levelNames"]):
-            raise EngineError("Pandas returned a malformed MultiIndex row label.")
-        label = _PandasRowAxisFormatter("Pandas row-index label").format_separated(value, _ROW_AXIS_SEPARATOR)
-    else:
-        label = _pandas_row_axis_value(value, "Pandas row-index label")
-    if len(label) > _MAX_ROW_AXIS_TEXT_CHARACTERS:
-        raise EngineError(f"Pandas row-index label exceeds {_MAX_ROW_AXIS_TEXT_CHARACTERS} characters.")
-    return label
 
 
 def _pandas_float_nan_mask(series: Any) -> Any:
@@ -6809,47 +5619,6 @@ def _pandas_datetime_awareness(series: Any) -> bool:
     return awareness.pop()
 
 
-def _pandas_arrow_temporal_array(series: Any, *, categorical: bool = False) -> Any:
-    import pandas as pd
-
-    # Decode category codes only for output; execution retains native categorical storage.
-    if categorical and isinstance(series.dtype, pd.CategoricalDtype):
-        values = series if isinstance(series, pd.Categorical) else series.array
-        dtype = values.categories.dtype
-        if not isinstance(dtype, pd.ArrowDtype):
-            return None
-        import pyarrow as pa
-
-        if pa.types.is_timestamp(dtype.pyarrow_dtype) or pa.types.is_duration(dtype.pyarrow_dtype):
-            return cast(
-                "pd.arrays.ArrowExtensionArray", values.categories.array.take(values.codes, allow_fill=True)
-            ).__arrow_array__()
-        return None
-    if not isinstance(series.dtype, pd.ArrowDtype):
-        return None
-    import pyarrow as pa
-
-    dtype = _pandas_dictionary_value_type(series) or series.dtype.pyarrow_dtype
-    if not (pa.types.is_timestamp(dtype) or pa.types.is_duration(dtype)):
-        return None
-    return _pandas_dictionary_values(series).array.__arrow_array__()
-
-
-def _pandas_narrow_float_type(dtype: Any) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    if isinstance(dtype, pd.SparseDtype):
-        dtype = dtype.subtype
-    if isinstance(dtype, np.dtype):
-        return dtype.type if dtype.type in (np.float32, np.float16) else None
-    if isinstance(dtype, pd.Float32Dtype):
-        return np.float32
-    if isinstance(dtype, pd.ArrowDtype):
-        return {"float": np.float32, "halffloat": np.float16}.get(str(dtype.pyarrow_dtype))
-    return None
-
-
 def _pandas_page_nan_is_missing(values: Any, column: Any) -> bool:
     """Object NaN is a value only in columns Pandas infers as floating; a page with other values decides alone."""
     import numpy as np
@@ -6867,90 +5636,6 @@ def _pandas_page_nan_is_missing(values: Any, column: Any) -> bool:
     if pd.api.types.infer_dtype(values, skipna=True) not in {*numeric, "integer", "empty"}:
         return True
     return pd.api.types.infer_dtype(column, skipna=True) not in numeric
-
-
-def _pandas_temporal_output_values(values: Any, array: Any, *, nan_is_missing: bool = False) -> Iterable[Any]:
-    import numpy as np
-    import pandas as pd
-
-    _pandas_require_nested_timestamp_boxing(values)
-    categorical = isinstance(values.dtype, pd.CategoricalDtype)
-    # Only float columns hold NaN values; Pandas marks other missing values with NaN.
-    nan_is_missing = nan_is_missing or categorical or isinstance(values.dtype, pd.StringDtype)
-    if array is None:
-        dtype = values.dtype.subtype if isinstance(values.dtype, pd.SparseDtype) else values.dtype
-        if isinstance(dtype, np.dtype) and dtype.kind == "m":
-            unit, multiplier = np.datetime_data(dtype)
-            if multiplier != 1 and unit in {"W", "D", "h", "m", "s", "ms", "us", "ns"}:
-                yield from values.to_numpy(copy=False)
-                return
-        if categorical:
-            categories = cast(pd.CategoricalDtype, values.dtype).categories
-            dtype = categories.dtype
-            if isinstance(dtype, np.dtype) and dtype.kind == "m" and np.datetime_data(dtype)[1] != 1:
-                native = categories.to_numpy(copy=False)
-                codes = values.codes if isinstance(values, pd.Categorical) else values.array.codes
-                yield from (native[code] if code >= 0 else pd.NaT for code in codes)
-                return
-        narrow = _pandas_narrow_float_type(dtype)
-        if not nan_is_missing and narrow is None:
-            yield from values
-            return
-        for value in values:
-            if nan_is_missing and isinstance(value, (float, np.floating)) and value != value:
-                value = None
-            elif narrow is not None and type(value) is float:
-                # Iteration widens to Python floats; cells need the narrow type to show 0.1.
-                value = narrow(value)
-            yield value
-        return
-    import pyarrow as pa
-
-    if not pa.types.is_duration(array.type):
-        if categorical:
-            yield from (
-                pd.Timestamp(scalar.value, unit=array.type.unit, tz=array.type.tz) if scalar.is_valid else pd.NA
-                for scalar in array
-            )
-        else:
-            yield from values
-        return
-
-    dictionary = _pandas_dictionary_value_type(values) is not None or categorical
-    unit = array.type.unit
-    for scalar in array:
-        if not scalar.is_valid:
-            yield pd.NA
-            continue
-        if dictionary and unit != "ns":
-            microseconds = scalar.value * {"s": 1_000_000, "ms": 1_000, "us": 1}[unit]
-            days, remainder = divmod(microseconds, 86_400_000_000)
-            if -999_999_999 <= days <= 999_999_999:
-                yield timedelta(days=days, microseconds=remainder)
-                continue
-        yield pd.Timedelta(np.timedelta64(scalar.value, unit))
-
-
-def _pandas_temporal_cell(value: Any, scalar: Any) -> dict[str, Any]:
-    if scalar is None or type(value).__name__ != "NaTType":
-        return normalize_cell(value)
-    if not scalar.is_valid:
-        return normalize_cell(None)
-    import pyarrow as pa
-
-    scale = {"s": 1, "ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}[scalar.type.unit]
-    if pa.types.is_duration(scalar.type):
-        return {
-            "kind": "duration",
-            "raw": duration_seconds_raw(scalar.value, scale),
-            "display": duration_display(scalar.value, scale),
-            "isNull": False,
-            "isNaN": False,
-        }
-    seconds, remainder = divmod(scalar.value, scale)
-    coarse = pa.scalar(seconds, type=pa.timestamp("s", tz=scalar.type.tz)).as_py()
-    display = datetime_isoformat(coarse, nanoseconds=remainder * (1_000_000_000 // scale))
-    return {"kind": "datetime", "raw": display, "display": display, "isNull": False, "isNaN": False}
 
 
 def _pandas_find_mask(series: Any, query: FindQuery) -> Any:
@@ -7093,25 +5778,6 @@ def _pandas_choice_label(value: Any, scalar: Any) -> str:
     ):
         return str(_pandas_temporal_cell(value, scalar)["display"])
     return _pandas_temporal_text(value, scalar)
-
-
-def _pandas_temporal_text(value: Any, scalar: Any) -> str:
-    if scalar is not None and scalar.is_valid and type(value).__name__ == "NaTType":
-        import pyarrow as pa
-
-        if pa.types.is_duration(scalar.type):
-            # Pandas can't box the minimum tick, so its native text names the ticks and the unit.
-            return f"{scalar.value} {scalar.type.unit}"
-        return str(_pandas_temporal_cell(value, scalar)["display"])
-    import numpy as np
-    import pandas as pd
-
-    if type(value) is pd.Timestamp:
-        return datetime_isoformat(value, sep=" ")
-    if isinstance(value, (float, np.floating)):
-        # Ties rank by the published label, as in 0.1 for single precision and Infinity.
-        return str(normalize_cell(value)["display"])
-    return str(value)
 
 
 def _pandas_native_missing_mask(series: Any, *, nan: bool) -> Any:

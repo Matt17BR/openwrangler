@@ -17,7 +17,7 @@ import pytz
 from dateutil import tz as dateutil_tz
 from dateutil.zoneinfo import get_zonefile_instance
 
-import openwrangler_runtime.engines.pandas_engine as pandas_engine
+import openwrangler_runtime.engines._pandas_row_axis as pandas_row_axis
 import openwrangler_runtime.notebook as notebook
 from openwrangler_runtime.engines import EngineError, EngineRegistry
 from openwrangler_runtime.engines.base import INTERNAL_ROW_ID_PREFIX, RowAxis, normalize_cell
@@ -216,23 +216,23 @@ def test_pandas_row_axis_formatter_preserves_bounded_normalized_displays():
     for value in values:
         cell = normalize_cell(value)
         expected = "null" if cell["isNull"] else cell["display"]
-        assert pandas_engine._pandas_row_axis_value(value, "Pandas row-index label") == expected
+        assert pandas_row_axis._pandas_row_axis_value(value, "Pandas row-index label") == expected
 
-    assert pandas_engine._pandas_row_axis_value("x" * 1_024, "Pandas row-index label") == "x" * 1_024
+    assert pandas_row_axis._pandas_row_axis_value("x" * 1_024, "Pandas row-index label") == "x" * 1_024
     with pytest.raises(EngineError, match="exceeds 1024 characters"):
-        pandas_engine._pandas_row_axis_value("x" * 1_025, "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value("x" * 1_025, "Pandas row-index label")
 
     multi_index_axis: RowAxis = {"kind": "multiIndex", "levelNames": [None, None]}
-    assert len(pandas_engine._pandas_row_axis_label(("x" * 512, "y" * 509), multi_index_axis)) == 1_024
+    assert len(pandas_row_axis._pandas_row_axis_label(("x" * 512, "y" * 509), multi_index_axis)) == 1_024
     with pytest.raises(EngineError, match="exceeds 1024 characters"):
-        pandas_engine._pandas_row_axis_label(("x" * 512, "y" * 510), multi_index_axis)
+        pandas_row_axis._pandas_row_axis_label(("x" * 512, "y" * 510), multi_index_axis)
 
 
 def test_pandas_row_axis_formatter_stops_before_oversized_allocations(monkeypatch):
     normalized = []
     encoded = []
-    original_normalize_cell = pandas_engine.normalize_cell
-    original_b64encode = pandas_engine.b64encode
+    original_normalize_cell = pandas_row_axis.normalize_cell
+    original_b64encode = pandas_row_axis.b64encode
 
     def observe_normalize_cell(value):
         normalized.append(value)
@@ -242,41 +242,41 @@ def test_pandas_row_axis_formatter_stops_before_oversized_allocations(monkeypatc
         encoded.append(value)
         return original_b64encode(value)
 
-    monkeypatch.setattr(pandas_engine, "normalize_cell", observe_normalize_cell)
-    monkeypatch.setattr(pandas_engine, "b64encode", observe_b64encode)
+    monkeypatch.setattr(pandas_row_axis, "normalize_cell", observe_normalize_cell)
+    monkeypatch.setattr(pandas_row_axis, "b64encode", observe_b64encode)
 
     with pytest.raises(EngineError, match="exceeds 1024 characters"):
-        pandas_engine._pandas_row_axis_value(b"x" * 769, "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value(b"x" * 769, "Pandas row-index label")
     assert encoded == []
     assert normalized == []
 
-    assert len(pandas_engine._pandas_row_axis_value(b"x" * 768, "Pandas row-index label")) == 1_024
+    assert len(pandas_row_axis._pandas_row_axis_value(b"x" * 768, "Pandas row-index label")) == 1_024
     assert len(encoded) == 1
-    assert len(pandas_engine._pandas_row_axis_value([b"x" * 765], "Pandas row-index label")) == 1_024
+    assert len(pandas_row_axis._pandas_row_axis_value([b"x" * 765], "Pandas row-index label")) == 1_024
     assert len(encoded) == 2
     with pytest.raises(EngineError, match="exceeds 1024 characters"):
-        pandas_engine._pandas_row_axis_value([b"x" * 766], "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value([b"x" * 766], "Pandas row-index label")
     assert len(encoded) == 2
 
-    assert len(pandas_engine._pandas_row_axis_value(["x" * 1_020], "Pandas row-index label")) == 1_024
+    assert len(pandas_row_axis._pandas_row_axis_value(["x" * 1_020], "Pandas row-index label")) == 1_024
     with pytest.raises(EngineError, match="exceeds 1024 characters"):
-        pandas_engine._pandas_row_axis_value(["x" * 1_021], "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value(["x" * 1_021], "Pandas row-index label")
 
-    assert len(pandas_engine._pandas_row_axis_value(10**1_023, "Pandas row-index label")) == 1_024
+    assert len(pandas_row_axis._pandas_row_axis_value(10**1_023, "Pandas row-index label")) == 1_024
     with pytest.raises(EngineError, match="exceeds 1024 characters"):
-        pandas_engine._pandas_row_axis_value(10**1_024, "Pandas row-index label")
-    assert len(pandas_engine._pandas_row_axis_value(-(10**1_022), "Pandas row-index label")) == 1_024
+        pandas_row_axis._pandas_row_axis_value(10**1_024, "Pandas row-index label")
+    assert len(pandas_row_axis._pandas_row_axis_value(-(10**1_022), "Pandas row-index label")) == 1_024
     with pytest.raises(EngineError, match="exceeds 1024 characters"):
-        pandas_engine._pandas_row_axis_value(-(10**1_023), "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value(-(10**1_023), "Pandas row-index label")
 
     monkeypatch.setattr(
-        pandas_engine,
+        pandas_row_axis,
         "abs",
         lambda _value: (_ for _ in ()).throw(AssertionError("Oversized negative integers must not be copied")),
         raising=False,
     )
     with pytest.raises(EngineError, match="exceeds 1024 characters"):
-        pandas_engine._pandas_row_axis_value(-(1 << 100_000), "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value(-(1 << 100_000), "Pandas row-index label")
 
     compounds = [
         [""] * 400 + [7],
@@ -286,33 +286,33 @@ def test_pandas_row_axis_formatter_stops_before_oversized_allocations(monkeypatc
     for compound in compounds:
         normalized.clear()
         with pytest.raises(EngineError, match="exceeds 1024 characters"):
-            pandas_engine._pandas_row_axis_value(compound, "Pandas row-index label")
+            pandas_row_axis._pandas_row_axis_value(compound, "Pandas row-index label")
         assert normalized == []
 
     nested = "leaf"
     for _ in range(65):
         nested = [nested]
     with pytest.raises(EngineError, match="exceeds 64 nested values"):
-        pandas_engine._pandas_row_axis_value(nested, "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value(nested, "Pandas row-index label")
 
     recursive = []
     recursive.append(recursive)
     with pytest.raises(EngineError, match="cyclic compound value"):
-        pandas_engine._pandas_row_axis_value(recursive, "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value(recursive, "Pandas row-index label")
 
 
 def test_pandas_row_axis_formatter_enforces_the_graph_node_budget_before_reading_the_next_value(monkeypatch):
     normalized = []
-    original_normalize_cell = pandas_engine.normalize_cell
+    original_normalize_cell = pandas_row_axis.normalize_cell
 
     def observe_normalize_cell(value):
         normalized.append(value)
         return original_normalize_cell(value)
 
-    monkeypatch.setattr(pandas_engine, "normalize_cell", observe_normalize_cell)
-    monkeypatch.setattr(pandas_engine, "_MAX_ROW_AXIS_TEXT_CHARACTERS", 10_000)
+    monkeypatch.setattr(pandas_row_axis, "normalize_cell", observe_normalize_cell)
+    monkeypatch.setattr(pandas_row_axis, "_MAX_ROW_AXIS_TEXT_CHARACTERS", 10_000)
     with pytest.raises(EngineError, match="exceeds 1024 compound values"):
-        pandas_engine._pandas_row_axis_value([None] * 1_024, "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value([None] * 1_024, "Pandas row-index label")
     assert len(normalized) == 1_023
 
 
@@ -374,12 +374,12 @@ def test_pandas_row_axis_formatter_rejects_unknown_displays_without_stringifying
     ]
     for value in hostile_values:
         with pytest.raises(EngineError, match="unsupported display value"):
-            pandas_engine._pandas_row_axis_value(value, "Pandas row-index label")
+            pandas_row_axis._pandas_row_axis_value(value, "Pandas row-index label")
     assert conversions == []
 
     for value in hostile_values[:-1]:
         with pytest.raises(EngineError, match="unsupported mapping key"):
-            pandas_engine._pandas_row_axis_value({value: "value"}, "Pandas row-index label")
+            pandas_row_axis._pandas_row_axis_value({value: "value"}, "Pandas row-index label")
     assert conversions == []
 
     class HostileHashKey:
@@ -395,32 +395,32 @@ def test_pandas_row_axis_formatter_rejects_unknown_displays_without_stringifying
     hostile_key = HostileHashKey()
     hostile_mapping = {hostile_key: "value"}
     with pytest.raises(EngineError, match="unsupported mapping key"):
-        pandas_engine._pandas_row_axis_value(hostile_mapping, "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value(hostile_mapping, "Pandas row-index label")
     assert hostile_key.hash_calls == 1
 
 
 def test_pandas_row_axis_formatter_bounds_decimal_text_before_canonical_allocation(monkeypatch):
     canonicalized = []
-    original_decimal_text = pandas_engine._pandas_row_axis_decimal_text
+    original_decimal_text = pandas_row_axis._pandas_row_axis_decimal_text
 
     def observe_decimal_text(value):
         canonicalized.append(value)
         return original_decimal_text(value)
 
-    monkeypatch.setattr(pandas_engine, "_pandas_row_axis_decimal_text", observe_decimal_text)
+    monkeypatch.setattr(pandas_row_axis, "_pandas_row_axis_decimal_text", observe_decimal_text)
     exact_boundary = Decimal("1" * 1_024)
-    assert pandas_engine._pandas_row_axis_value(exact_boundary, "Pandas row-index label") == "1" * 1_024
+    assert pandas_row_axis._pandas_row_axis_value(exact_boundary, "Pandas row-index label") == "1" * 1_024
     assert canonicalized == [exact_boundary]
 
     for oversized in (Decimal("1" * 1_025), Decimal("1" * 10_000)):
         with pytest.raises(EngineError, match="exceeds 1024 characters"):
-            pandas_engine._pandas_row_axis_value(oversized, "Pandas row-index label")
+            pandas_row_axis._pandas_row_axis_value(oversized, "Pandas row-index label")
     with pytest.raises(EngineError, match="exceeds 1024 characters"):
-        pandas_engine._pandas_row_axis_value({Decimal("1" * 1_025): "value"}, "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value({Decimal("1" * 1_025): "value"}, "Pandas row-index label")
     assert canonicalized == [exact_boundary]
 
-    assert pandas_engine._pandas_row_axis_value(Decimal("1E+999999"), "Pandas row-index label") == "1E+999999"
-    assert pandas_engine._pandas_row_axis_value(Decimal("NaN" + ("1" * 10_000)), "Pandas row-index label") == "null"
+    assert pandas_row_axis._pandas_row_axis_value(Decimal("1E+999999"), "Pandas row-index label") == "1E+999999"
+    assert pandas_row_axis._pandas_row_axis_value(Decimal("NaN" + ("1" * 10_000)), "Pandas row-index label") == "null"
 
 
 @pytest.mark.parametrize("key", [1, Decimal("2")])
@@ -431,7 +431,7 @@ def test_pandas_row_axis_formatter_refuses_colliding_mapping_keys(key, reverse):
         entries.reverse()
     value = dict(entries)
     with pytest.raises(EngineError, match="mapping keys.*distinct"):
-        pandas_engine._pandas_row_axis_value([value], "Pandas row-index label")
+        pandas_row_axis._pandas_row_axis_value([value], "Pandas row-index label")
     assert list(value.items()) == entries
 
 
@@ -459,13 +459,13 @@ def test_pandas_notebook_and_page_refuse_colliding_index_mapping_before_publicat
 
 def test_pandas_snapshot_rejects_an_oversized_binary_index_before_base64_allocation(monkeypatch):
     encoded = []
-    original_b64encode = pandas_engine.b64encode
+    original_b64encode = pandas_row_axis.b64encode
 
     def observe_b64encode(value):
         encoded.append(value)
         return original_b64encode(value)
 
-    monkeypatch.setattr(pandas_engine, "b64encode", observe_b64encode)
+    monkeypatch.setattr(pandas_row_axis, "b64encode", observe_b64encode)
     frame = pd.DataFrame(
         {"value": [1]},
         index=pd.Index(pd.Series([b"x" * 769], dtype="object"), name="binary_key"),
