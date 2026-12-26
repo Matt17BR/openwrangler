@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext, suppress
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from decimal import MAX_EMAX, MIN_EMIN, Decimal, DecimalException, Inexact, Rounded, getcontext, localcontext
 from math import isfinite, isnan
 from numbers import Integral, Real
@@ -372,7 +372,7 @@ def _pandas_integer_filter(series: Any, method: str, values: Sequence[Any]) -> A
 
 
 def _pandas_exact_temporal_members(series: Any, values: Any) -> Any:
-    from datetime import datetime
+    from datetime import datetime, timezone
 
     import pandas as pd
 
