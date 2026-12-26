@@ -131,7 +131,7 @@ jobs:
           OPEN_WRANGLER_PACKAGED_EDITORS: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_media && 'vscode' || 'vscode,cursor' }}
           OPEN_WRANGLER_EDITOR_DISPLAY: xvfb
           OPEN_WRANGLER_REAL_JUPYTER_EXTENSION: "1"
-          OPEN_WRANGLER_REAL_REMOTE_JUPYTER: "1"
+          OPEN_WRANGLER_REAL_REMOTE_JUPYTER: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_media && '0' || '1' }}
           OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_media && format('{0}/tmp/public-media-source/editor-acceptance', github.workspace) || '' }}
           OPEN_WRANGLER_TEST_RSCRIPT: ${{ steps.rscript.outputs.executable }}
           VSCODE_TEST_VERSION: stable
@@ -147,7 +147,7 @@ jobs:
           include-hidden-files: false
       - id: packaged_editor_r_interactive
         name: Test the active R terminal in fresh packaged VS Code and Cursor phases
-        if: ${{ inputs.target == 'linux-all' || (github.event_name == 'workflow_dispatch' && inputs.target == 'linux-r') }}
+        if: ${{ (inputs.target == 'linux-all' || (github.event_name == 'workflow_dispatch' && inputs.target == 'linux-r')) && !(github.event_name == 'workflow_dispatch' && inputs.capture_media) }}
         continue-on-error: true
         run: /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs openwrangler.vsix
         env:

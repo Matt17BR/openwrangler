@@ -18,7 +18,10 @@ interface ReleasedREditingMediaCaptureDependencies {
     columnNames: readonly string[],
     scene: string
   ) => Promise<void>;
-  readonly clearReleasedJupyterScreenshotTransientUi: (workbench: Page) => Promise<void>;
+  readonly clearReleasedJupyterScreenshotTransientUi: (
+    workbench: Page,
+    options?: { readonly sendEscape?: boolean }
+  ) => Promise<void>;
   readonly closeVisibleWorkbenchPart: (
     workbench: Page,
     selector: string,
@@ -260,7 +263,7 @@ export function createReleasedREditingMediaCapture({
         firstColumns.map((column) => column.name),
         "The R editing notebook scene"
       );
-      await clearReleasedJupyterScreenshotTransientUi(workbench);
+      await clearReleasedJupyterScreenshotTransientUi(workbench, { sendEscape: false });
       assert.equal(testing.activeSession()?.metadata.draftStep?.kind, "groupBy");
 
       mkdirSync(outputDirectory, { recursive: true });

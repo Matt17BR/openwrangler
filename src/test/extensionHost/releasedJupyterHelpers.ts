@@ -1620,7 +1620,7 @@ export function createReleasedJupyterHelpers(deps: ReleasedJupyterHelpersDepende
     assert.equal(active.metadata.mode, "editing");
     assert.equal(active.metadata.capabilities.notebookInsert, true);
     assert.ok(code, "R notebook insertion requires native generated R code.");
-    assertReleasedRGeneratedCode(code, "case_id");
+    assertReleasedRGeneratedCode(code, "record_id", variableName);
     const before = Array.from({ length: notebook.cellCount }, (_, index) => ({
       text: notebook.cellAt(index).document.getText(),
       languageId: notebook.cellAt(index).document.languageId
