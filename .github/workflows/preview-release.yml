@@ -74,14 +74,12 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup-node
         with:
-          node-version-file: .node-version
-          cache: npm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+          install: "false"
+      - uses: ./.github/actions/setup-python
         with:
           python-version: "3.10"
-          cache: pip
       - id: daily_source
         name: Prepare dated preview version
         run: node scripts/prepare-daily-preview.mjs

@@ -1,0 +1,38 @@
+name: Setup Python
+description: Configure Python and optionally install Open Wrangler Python runtime dependencies
+
+inputs:
+  python-version:
+    description: Python version to install
+    required: true
+  cache:
+    description: Package manager cache ("pip" or "none")
+    required: false
+    default: pip
+  install:
+    description: Optional pip install target (e.g. '-e "python[dev]"' or '-e python')
+    required: false
+    default: ""
+
+outputs:
+  python-path:
+    description: Resolved Python executable path
+    value: ${{ steps.python.outputs.python-path || steps.python_nocache.outputs.python-path }}
+
+runs:
+  using: composite
+  steps:
+    - id: python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      if: ${{ inputs.cache == 'pip' }}
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: pip
+    - id: python_nocache
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      if: ${{ inputs.cache != 'pip' }}
+      with:
+        python-version: ${{ inputs.python-version }}
+    - if: ${{ inputs.install != '' }}
+      shell: bash
+      run: python -m pip install ${{ inputs.install }}

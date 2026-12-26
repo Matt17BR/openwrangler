@@ -26,10 +26,10 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup-node
         with:
-          node-version-file: .node-version
-          package-manager-cache: false
+          cache: none
+          install: "false"
       - id: proof
         name: Verify the exact pull-request merge
         run: node scripts/ci-docs-only.mjs
@@ -49,11 +49,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci --ignore-scripts
+      - uses: ./.github/actions/setup-node
       - name: Formatting
         run: npm run format:check
       - name: Generated protocols and documentation
@@ -99,17 +95,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: npm
+      - uses: ./.github/actions/setup-node
       - id: python_runtime
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        uses: ./.github/actions/setup-python
         with:
           python-version: "3.10"
-          cache: pip
-      - run: npm ci --ignore-scripts
-      - run: python -m pip install -e "python[dev]"
+          install: -e "python[dev]"
       - name: Install Python test dependencies
         run: python -m pip install "pandas>=2.2,<3.0" "python-dateutil<3"
       - name: Python lint and formatting
@@ -160,52 +151,24 @@ jobs:
           - shard: kernel-agent
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup-node
         with:
-          node-version-file: .node-version
-          cache: npm
+          install: ${{ matrix.shard != 'kernel-agent' && 'true' || 'false' }}
       - name: Select Python for Linux process supervision
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        uses: ./.github/actions/setup-python
         with:
           python-version: "3.12"
-      - name: Exclude the unused hosted Chrome repository
-        run: |
-          if [ -f /etc/apt/sources.list.d/google-chrome.sources ]; then
-            chrome_source_backup=$(mktemp "$RUNNER_TEMP/openwrangler-chrome-source.XXXXXX")
-            sudo mv -- /etc/apt/sources.list.d/google-chrome.sources "$chrome_source_backup"
-          fi
-      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
+          cache: none
+      - id: r_env
+        uses: ./.github/actions/setup-r-contract-env
         with:
           r-version: "4.5.3"
-          use-public-rspm: false
-      - name: Install the R lock's system requirement
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libx11-dev
-          dpkg-query --show --showformat='libx11-dev=${Version}\n' libx11-dev
-      - run: npm ci --ignore-scripts
-        if: ${{ matrix.shard != 'kernel-agent' }}
-      - name: Cache R contract library
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/openwrangler-r-contract-4.5-library
-          key: openwrangler-r-contract-ubuntu24-r4.5-2026-08-14
-      - name: Install R contract packages from P3M snapshot
-        env:
-          R_LIBS_USER: ${{ runner.temp }}/openwrangler-r-contract-4.5-library
-        run: |
-          mkdir -p "$R_LIBS_USER"
-          Rscript --vanilla -e '
-            pkgs <- c("jsonlite", "tibble", "readr", "dplyr", "data.table", "bit64", "rlang", "arrow", "clock", "nanoparquet", "readxl", "collapse")
-            missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)]
-            if (length(missing)) install.packages(missing, lib = Sys.getenv("R_LIBS_USER"), repos = "https://packagemanager.posit.co/cran/2026-08-14/bin/linux/noble-x86_64/4.5", Ncpus = 2L)
-            stopifnot(all(vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)))
-          '
+          r-minor: "4.5"
       - name: Native R shard
         run: node scripts/run-r-contract-tests.mjs --shard "$R_CONTRACT_SHARD"
         env:
           R_CONTRACT_SHARD: ${{ matrix.shard }}
-          R_LIBS_USER: ${{ runner.temp }}/openwrangler-r-contract-4.5-library
+          R_LIBS_USER: ${{ steps.r_env.outputs.r-libs-user }}
 
   r:
     name: Native R frame, kernel, and transport contracts
@@ -239,18 +202,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.github/actions/setup-node
+      - uses: ./.github/actions/setup-python
         if: ${{ needs.docs-proof.outputs.docs_only == 'false' }}
         with:
           python-version: "3.12"
-          cache: pip
-      - run: npm ci --ignore-scripts
-      - run: python -m pip install -e python
-        if: ${{ needs.docs-proof.outputs.docs_only == 'false' }}
+          install: -e python
       - run: npm run clean
       - run: npm run build
       - run: npm run package:prepared -- --out openwrangler.vsix
@@ -294,17 +251,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: npm
+      - uses: ./.github/actions/setup-node
       - id: python_runtime
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        uses: ./.github/actions/setup-python
         with:
           python-version: "3.14"
-          cache: pip
-      - run: npm ci --ignore-scripts
-      - run: python -m pip install -e "python[dev]"
+          install: -e "python[dev]"
       - name: Windows export filesystem contracts
         run: |
           python -m pytest -q python/tests/test_export_target.py

@@ -1,0 +1,54 @@
+name: Setup Ubuntu R contract environment
+description: Configure R and cached Posit Package Manager contract packages on Ubuntu 24.04
+
+inputs:
+  r-version:
+    description: Exact R version to install
+    required: true
+  r-minor:
+    description: Major.minor R version for P3M binary repository and cache key
+    required: true
+
+outputs:
+  r-libs-user:
+    description: Path to the cached R contract library
+    value: ${{ runner.temp }}/openwrangler-r-contract-${{ inputs.r-minor }}-library
+
+runs:
+  using: composite
+  steps:
+    - name: Exclude the unused hosted Chrome repository
+      shell: bash
+      run: |
+        if [ -f /etc/apt/sources.list.d/google-chrome.sources ]; then
+          chrome_source_backup=$(mktemp "$RUNNER_TEMP/openwrangler-chrome-source.XXXXXX")
+          sudo mv -- /etc/apt/sources.list.d/google-chrome.sources "$chrome_source_backup"
+        fi
+    - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
+      with:
+        r-version: ${{ inputs.r-version }}
+        use-public-rspm: false
+    - name: Install the R lock's system requirement
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes --no-install-recommends libx11-dev
+        dpkg-query --show --showformat='libx11-dev=${Version}\n' libx11-dev
+    - name: Cache R contract library
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/openwrangler-r-contract-${{ inputs.r-minor }}-library
+        key: openwrangler-r-contract-ubuntu24-r${{ inputs.r-minor }}-2026-08-14
+    - name: Install R contract packages from P3M snapshot
+      shell: bash
+      env:
+        R_LIBS_USER: ${{ runner.temp }}/openwrangler-r-contract-${{ inputs.r-minor }}-library
+        R_MINOR: ${{ inputs.r-minor }}
+      run: |
+        mkdir -p "$R_LIBS_USER"
+        Rscript --vanilla -e '
+          pkgs <- c("jsonlite", "tibble", "readr", "dplyr", "data.table", "bit64", "rlang", "arrow", "clock", "nanoparquet", "readxl", "collapse")
+          missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)]
+          if (length(missing)) install.packages(missing, lib = Sys.getenv("R_LIBS_USER"), repos = sprintf("https://packagemanager.posit.co/cran/2026-08-14/bin/linux/noble-x86_64/%s", Sys.getenv("R_MINOR")), Ncpus = 2L)
+          stopifnot(all(vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)))
+        '

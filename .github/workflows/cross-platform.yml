@@ -32,16 +32,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.github/actions/setup-node
+      - uses: ./.github/actions/setup-python
         with:
           python-version: ${{ matrix.python }}
-          cache: pip
-      - run: npm ci --ignore-scripts
-      - run: python -m pip install -e "python[dev]"
+          install: -e "python[dev]"
       - run: npm run test:python-environment-smoke
       - shell: bash
         run: python -m pytest python/tests -n auto --dist loadfile -q
@@ -79,10 +74,11 @@ jobs:
         python: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.github/actions/setup-python
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install pytest
+          cache: none
+          install: pytest
       - run: python -m pytest python/tests/test_dependency_guard.py -q
 
   # BEGIN GENERATED PYTHON RUNTIME DEPENDENCY COHORTS
@@ -128,43 +124,20 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: npm
+      - uses: ./.github/actions/setup-node
       - name: Select Python for Linux process supervision
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        uses: ./.github/actions/setup-python
         with:
           python-version: "3.12"
-      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
+          cache: none
+      - id: r_env
+        uses: ./.github/actions/setup-r-contract-env
         with:
           r-version: "4.4.3"
-          use-public-rspm: false
-      - name: Install the declared system requirement
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libx11-dev
-          dpkg-query --show --showformat='libx11-dev=${Version}\n' libx11-dev
-      - run: npm ci --ignore-scripts
-      - name: Cache R 4.4 contract library
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/openwrangler-r-contract-4.4-library
-          key: openwrangler-r-contract-ubuntu24-r4.4-2026-08-14
-      - name: Install R 4.4 contract packages from P3M snapshot
-        env:
-          R_LIBS_USER: ${{ runner.temp }}/openwrangler-r-contract-4.4-library
-        run: |
-          mkdir -p "$R_LIBS_USER"
-          Rscript --vanilla -e '
-            pkgs <- c("jsonlite", "tibble", "readr", "dplyr", "data.table", "bit64", "rlang", "arrow", "clock", "nanoparquet", "readxl", "collapse")
-            missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)]
-            if (length(missing)) install.packages(missing, lib = Sys.getenv("R_LIBS_USER"), repos = "https://packagemanager.posit.co/cran/2026-08-14/bin/linux/noble-x86_64/4.4", Ncpus = 2L)
-            stopifnot(all(vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)))
-          '
+          r-minor: "4.4"
       - run: npm run test:r-contract
         env:
-          R_LIBS_USER: ${{ runner.temp }}/openwrangler-r-contract-4.4-library
+          R_LIBS_USER: ${{ steps.r_env.outputs.r-libs-user }}
 
   r-macos:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.installed_only != true) }}
