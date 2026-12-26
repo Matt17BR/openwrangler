@@ -86,7 +86,7 @@ export function createReleasedROperationPreviews(dependencies: ReleasedROperatio
     const exactCodePreview = await ensureCodePreviewHeight(workbench, codePreview, 180);
     recordAcceptanceProgress(`${checkpointPrefix}:size-ready`);
     recordAcceptanceProgress(`${checkpointPrefix}:reveal-start`);
-    const sourceLine = `    keep <- setdiff(names(df), c(${JSON.stringify(sourceName)}))`;
+    const sourceLine = `  keep <- setdiff(names(df), c(${JSON.stringify(sourceName)}))`;
     assertReleasedRDropGeneratedCode(
       await revealCodePreviewExactLogicalLine(exactCodePreview, sourceLine),
       sourceName,
