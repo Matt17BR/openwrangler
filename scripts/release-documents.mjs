@@ -9,9 +9,6 @@ const markdown = new MarkdownIt({
 
 const DOCUMENT_MAX_BYTES = 2 * 1024 * 1024;
 const FEATURE_PARITY_HEADING = "Feature parity matrix";
-const CHANGELOG_CATEGORIES = new Set(["Added", "Changed", "Fixed", "Removed", "Security"]);
-const ISO_DATE = /^(?:0|[1-9]\d{3,})-(\d{2})-(\d{2})$/u;
-const CHANGELOG_HEADING = /^\[([^\]\r\n]+)\] - ([^\r\n]+)$/u;
 const EVIDENCE_REFERENCE = /\b(test|workflow|record):([A-Za-z0-9.][A-Za-z0-9._/-]*)(?:#[A-Za-z0-9._:-]+)?\b/gu;
 const EVIDENCE_REFERENCE_PREFIX = /\b(?:test|workflow|record):/gu;
 const CAPABILITY_STATUSES = new Set(["Done", "Partial", "Planned", "Out of scope"]);
@@ -291,79 +288,4 @@ export function inspectPrimaryParityMatrix(
     }
   }
   return problems;
-}
-
-function isCalendarDate(value) {
-  if (!ISO_DATE.test(value)) {
-    return false;
-  }
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
-}
-
-function substantiveListItem(tokens, start, end) {
-  for (let index = start; index < end; index += 1) {
-    if (tokens[index]?.type !== "list_item_open") {
-      continue;
-    }
-    let text = "";
-    for (let cursor = index + 1; cursor < end && tokens[cursor]?.type !== "list_item_close"; cursor += 1) {
-      if (tokens[cursor]?.type === "inline") {
-        text += ` ${visibleInlineText(tokens[cursor])}`;
-      }
-    }
-    const normalized = text
-      .replace(/[`*_~]/gu, "")
-      .replace(/\s+/gu, " ")
-      .trim();
-    if (normalized.length >= 12 && /[\p{L}\p{N}]/u.test(normalized)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export function inspectChangelog(contents, version) {
-  const parsed = parseMarkdown(contents, "CHANGELOG.md");
-  if (parsed.problem !== undefined || parsed.tokens === undefined) {
-    return [parsed.problem];
-  }
-  const tokens = parsed.tokens;
-  const h1 = topLevelHeadings(tokens, "h1");
-  if (h1.length !== 1 || h1[0]?.index !== 0 || h1[0]?.text !== "Changelog") {
-    return ['CHANGELOG.md must begin with one active top-level "# Changelog" heading.'];
-  }
-
-  const matching = topLevelHeadings(tokens, "h2").filter((heading) => {
-    const match = CHANGELOG_HEADING.exec(heading.text ?? "");
-    return match?.[1] === version;
-  });
-  if (matching.length !== 1) {
-    return [`CHANGELOG.md must contain exactly one active top-level heading for version ${version}.`];
-  }
-  const target = matching[0];
-  const targetMatch = CHANGELOG_HEADING.exec(target.text ?? "");
-  const date = targetMatch?.[2]?.trim() ?? "";
-  if (!isCalendarDate(date)) {
-    return [`CHANGELOG.md version ${version} must use a real YYYY-MM-DD release date instead of "${date}".`];
-  }
-
-  const nextH2 = topLevelHeadings(tokens, "h2").find((heading) => heading.index > target.index);
-  const sectionEnd = nextH2?.index ?? tokens.length;
-  const categories = topLevelHeadings(tokens.slice(target.index + 1, sectionEnd), "h3").map((heading) => ({
-    ...heading,
-    index: heading.index + target.index + 1
-  }));
-  const hasCategorizedChange = categories.some((category, categoryIndex) => {
-    if (!CHANGELOG_CATEGORIES.has(category.text ?? "")) {
-      return false;
-    }
-    const end = categories[categoryIndex + 1]?.index ?? sectionEnd;
-    return substantiveListItem(tokens, category.index + 1, end);
-  });
-  return hasCategorizedChange
-    ? []
-    : [
-        `CHANGELOG.md version ${version} must contain at least one substantive list item under Added, Changed, Fixed, Removed, or Security.`
-      ];
 }
