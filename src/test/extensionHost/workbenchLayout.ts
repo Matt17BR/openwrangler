@@ -112,7 +112,11 @@ export async function closeVisibleWorkbenchPart(
   await part.waitFor({ state: "hidden", timeout: 10_000 });
 }
 
-export async function clearReleasedJupyterScreenshotTransientUi(workbench: Page): Promise<void> {
+export async function clearReleasedJupyterScreenshotTransientUi(
+  workbench: Page,
+  options: { readonly sendEscape?: boolean } = {}
+): Promise<void> {
+  const sendEscape = options.sendEscape ?? true;
   const commands = new Set(await vscode.commands.getCommands(true));
   if (commands.has("notifications.clearAll")) await vscode.commands.executeCommand("notifications.clearAll");
   if (commands.has("notifications.hideList")) await vscode.commands.executeCommand("notifications.hideList");
@@ -120,7 +124,7 @@ export async function clearReleasedJupyterScreenshotTransientUi(workbench: Page)
     Math.floor(PACKAGED_SCREENSHOT_VIEWPORT.width * 0.5),
     PACKAGED_SCREENSHOT_VIEWPORT.height - 24
   );
-  await workbench.evaluate(() => {
+  await workbench.evaluate((shouldSendEscape) => {
     type EventDocument = {
       readonly body: { dispatchEvent(event: unknown): boolean };
       readonly defaultView: {
@@ -132,17 +136,19 @@ export async function clearReleasedJupyterScreenshotTransientUi(workbench: Page)
     eventDocument.body.dispatchEvent(
       new eventDocument.defaultView.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })
     );
-    eventDocument.body.dispatchEvent(
-      new eventDocument.defaultView.KeyboardEvent("keydown", {
-        key: "Escape",
-        code: "Escape",
-        keyCode: 27,
-        which: 27,
-        bubbles: true,
-        cancelable: true
-      })
-    );
-  });
+    if (shouldSendEscape) {
+      eventDocument.body.dispatchEvent(
+        new eventDocument.defaultView.KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          keyCode: 27,
+          which: 27,
+          bubbles: true,
+          cancelable: true
+        })
+      );
+    }
+  }, sendEscape);
   const hoversDismissed = await pollAcceptanceCondition(
     async () => (await workbench.locator(".monaco-hover:visible").count()) === 0,
     { timeoutMs: 3_000, intervalMs: 50 }
