@@ -303,7 +303,7 @@ ONE_STEP_LINE_LIMITS <- c(
   pivotLonger = 162L,
   pivotWider = 154L,
   lookupColumns = 136L,
-  groupBy = 86L,
+  groupBy = 52L,
   byExample = 118L,
   customCode = 56L,
   sliceRows = 150L,

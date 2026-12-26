@@ -438,7 +438,7 @@
   flex: 0 0 auto;
   gap: 8px;
   grid-template-columns: minmax(0, 1fr);
-  max-height: min(24vh, 210px);
+  max-height: min(30vh, 250px);
   overflow: auto;
   padding: 8px 12px;
 }

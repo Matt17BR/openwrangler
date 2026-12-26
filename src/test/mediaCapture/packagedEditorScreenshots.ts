@@ -174,12 +174,15 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     const sourceBytes = readFileSync(fixture.fsPath);
     const workbench = vscode.workspace.getConfiguration("workbench");
     const breadcrumbs = vscode.workspace.getConfiguration("breadcrumbs");
+    const editorConfiguration = vscode.workspace.getConfiguration("editor");
     const windowConfiguration = vscode.workspace.getConfiguration("window");
     const scm = vscode.workspace.getConfiguration("scm");
     const originalTheme = workbench.get<string>("colorTheme");
     const originalStatusBarVisible = workbench.get<boolean>("statusBar.visible");
     const originalActivityBarLocation = workbench.get<string>("activityBar.location");
     const originalBreadcrumbsEnabled = breadcrumbs.get<boolean>("enabled");
+    const originalMinimapEnabled = editorConfiguration.inspect<boolean>("minimap.enabled")?.globalValue;
+    const originalWordWrap = editorConfiguration.inspect<string>("wordWrap")?.globalValue;
     const originalZoom = windowConfiguration.get<number>("zoomLevel");
     const originalCommandCenter = windowConfiguration.get<boolean>("commandCenter");
     const originalAutoDetectColorScheme = windowConfiguration.get<boolean>("autoDetectColorScheme");
@@ -212,6 +215,8 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       await workbench.update("statusBar.visible", true, vscode.ConfigurationTarget.Global);
       await workbench.update("activityBar.location", "default", vscode.ConfigurationTarget.Global);
       await breadcrumbs.update("enabled", false, vscode.ConfigurationTarget.Global);
+      await editorConfiguration.update("minimap.enabled", false, vscode.ConfigurationTarget.Global);
+      await editorConfiguration.update("wordWrap", "on", vscode.ConfigurationTarget.Global);
       await windowConfiguration.update("zoomLevel", 0, vscode.ConfigurationTarget.Global);
       await windowConfiguration.update("commandCenter", false, vscode.ConfigurationTarget.Global);
       await windowConfiguration.update("autoDetectColorScheme", false, vscode.ConfigurationTarget.Global);
@@ -418,6 +423,8 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         await workbench.update("statusBar.visible", originalStatusBarVisible, vscode.ConfigurationTarget.Global);
         await workbench.update("activityBar.location", originalActivityBarLocation, vscode.ConfigurationTarget.Global);
         await breadcrumbs.update("enabled", originalBreadcrumbsEnabled, vscode.ConfigurationTarget.Global);
+        await editorConfiguration.update("minimap.enabled", originalMinimapEnabled, vscode.ConfigurationTarget.Global);
+        await editorConfiguration.update("wordWrap", originalWordWrap, vscode.ConfigurationTarget.Global);
         await windowConfiguration.update("zoomLevel", originalZoom, vscode.ConfigurationTarget.Global);
         await windowConfiguration.update("commandCenter", originalCommandCenter, vscode.ConfigurationTarget.Global);
         await windowConfiguration.update(
@@ -3046,7 +3053,6 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       30_000,
       "the applied-step inspection projection to settle"
     );
-    await inspection.getByText(/confirmed dataframe view and filters are unchanged/u).waitFor({ state: "visible" });
     await inspection.getByText("+1 columns", { exact: true }).waitFor({ state: "visible" });
     await inspection.getByRole("button", { name: "Show confirmed data", exact: true }).waitFor({ state: "visible" });
     await inspection.getByRole("button", { name: "Edit step", exact: true }).waitFor({ state: "visible" });

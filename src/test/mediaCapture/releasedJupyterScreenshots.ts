@@ -731,252 +731,268 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       const pageWindow = globalThis as unknown as { innerHeight: number; innerWidth: number };
       return { width: pageWindow.innerWidth, height: pageWindow.innerHeight };
     });
-    await workbench.setViewportSize(PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT);
-    assert.deepEqual(
-      await workbench.evaluate(() => {
-        const pageWindow = globalThis as unknown as { innerHeight: number; innerWidth: number };
-        return { width: pageWindow.innerWidth, height: pageWindow.innerHeight };
-      }),
-      PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT,
-      "The Polars notebook media scene requires the standard 1440 by 900 editor viewport."
-    );
-    const active = testing.activeSession();
-    assert.equal(active?.sessionId, sessionId, "The Polars notebook screenshot requires the exact live session.");
-    assert.ok(active, "The Polars notebook screenshot requires one active dataframe session.");
-    assert.equal(active.metadata.backend, "polars");
-    assert.equal(active.metadata.source.kind, "notebookVariable");
-    assert.equal(active.metadata.source.variableName, "polars_frame");
-    assert.equal(active.metadata.draftStep?.id, "released-jupyter-double");
-
-    const doubleUnits = columnReference(active.metadata, "double_units");
-    const baselineWidths = new Map(active.metadata.schema.map((column) => [column.id, 230] as const));
-    const doubleUnitsPosition = active.metadata.schema.findIndex((column) => column.id === doubleUnits.id);
-    assert.ok(doubleUnitsPosition >= 0, "The Polars notebook screenshot requires the draft output column.");
-    assert.equal(
-      doubleUnitsPosition,
-      active.metadata.schema.length - 1,
-      "The Polars notebook screenshot requires the computed draft output to remain the final column."
-    );
-    const firstVisibleColumn = columnReference(active.metadata, "priority");
-    const firstVisibleColumnPosition = active.metadata.schema.findIndex(
-      (column) => column.id === firstVisibleColumn.id
-    );
-    assert.ok(
-      firstVisibleColumnPosition >= 0 && firstVisibleColumnPosition < doubleUnitsPosition,
-      "The Polars notebook screenshot requires priority before its computed draft output."
-    );
-    const precedingColumn = active.metadata.schema[firstVisibleColumnPosition - 1];
-    assert.ok(precedingColumn, "The Polars notebook screenshot requires a column before its visible suffix.");
-    await testing.updateViewState(sessionId, {
-      ...active.viewState,
-      columnWidths: baselineWidths,
-      selectedColumnId: columnReference(active.metadata, "units").id,
-      viewport: { firstVisibleRow: 0, scrollLeft: 0 }
-    });
-    assert.equal(await testing.synchronizePanel(sessionId), true);
-    await closeVisibleWorkbenchPart(workbench, ".part.sidebar", [
-      "workbench.action.closeSidebar",
-      "workbench.action.toggleSidebarVisibility"
-    ]);
-    await closeVisibleWorkbenchPart(workbench, ".part.auxiliarybar", [
-      "workbench.action.closeAuxiliaryBar",
-      "workbench.action.toggleAuxiliaryBar"
-    ]);
-    await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
-    const codePreview = await waitForCodePreview(workbench, "double_units");
-    assert.equal(
-      await codePreview.count(),
-      1,
-      "The Polars notebook screenshot must render one native Code Preview editor."
-    );
-    const codeText = await revealCodePreviewText(codePreview, "double_units");
-    assert.equal(codeText, active.code, "The Polars notebook screenshot must retain the exact draft code.");
-    assert.ok(codeText.includes("import polars as pl"), "The generated Polars code must include its native import.");
-    assert.ok(
-      codeText.includes("pl.col('units') * pl.lit(2)"),
-      "The generated Polars code must include its native formula expression."
-    );
-    let target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
-    let app = await exactSessionApp(target.frame, sessionId);
-    assert.ok(app, "The Polars notebook screenshot requires the exact live Open Wrangler renderer.");
-    const backendBadge = app.locator('[data-session-badge="backend"]');
-    const modeBadge = app.locator('[data-session-badge="mode"]');
-    await backendBadge.waitFor({ state: "visible", timeout: 10_000 });
-    await modeBadge.waitFor({ state: "visible", timeout: 10_000 });
-    assert.equal((await backendBadge.innerText()).trim(), "Python · Polars");
-    assert.equal((await modeBadge.innerText()).trim().toUpperCase(), "EDITING");
-    const toolbarBox = await app.locator(".toolbar").boundingBox();
-    const allBadges = app.locator("[data-session-badge]");
-    assert.equal(await allBadges.count(), 2, "The Polars notebook scene must expose only its mode and backend badges.");
-    const badgeBoxes = await Promise.all((await allBadges.all()).map((badge) => badge.boundingBox()));
-    assert.ok(toolbarBox, "The Polars notebook media scene requires a measurable workbench toolbar.");
-    assert.ok(
-      badgeBoxes.every(
-        (badge) =>
-          badge !== null && badge.x >= toolbarBox.x && badge.x + badge.width <= toolbarBox.x + toolbarBox.width + 1
-      ),
-      "The Polars engine and editing badges must remain fully inside the workbench toolbar."
-    );
-    await app.getByRole("button", { name: "Apply step" }).waitFor({ state: "visible", timeout: 10_000 });
-    await app.getByRole("button", { name: "Discard" }).waitFor({ state: "visible", timeout: 10_000 });
-    const columnSearch = app.getByRole("combobox", { name: "Column", exact: true });
-    await columnSearch.fill("double_units");
-    await app.getByRole("option", { name: /^double_units,/u }).waitFor({ state: "visible", timeout: 10_000 });
-    await columnSearch.press("Enter");
-    await waitFor(
-      () => testing.activeSession()?.viewState.selectedColumnId === doubleUnits.id,
-      10_000,
-      "the Polars notebook screenshot to navigate to its computed draft column"
-    );
-    assert.equal(
-      await testing.synchronizePanel(sessionId),
-      true,
-      "The Polars notebook screenshot must synchronize after navigating to the draft column."
-    );
-    target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
-    app = await exactSessionApp(target.frame, sessionId);
-    assert.ok(app, "The Polars notebook screenshot must retain its exact renderer after navigation.");
-    const headerProfiles = app.getByRole("button", { name: "Header profiles", exact: true });
-    await headerProfiles.waitFor({ state: "visible", timeout: 10_000 });
-    assert.equal(await headerProfiles.getAttribute("aria-pressed"), "true");
-    await headerProfiles.click();
-    assert.equal(await headerProfiles.getAttribute("aria-pressed"), "false");
-
-    const gridScroller = app.getByTestId("data-grid-scroller");
-    const measuredGrid = await gridScroller.evaluate((element) => {
-      const scroller = element as {
-        clientWidth: number;
-        querySelector(selector: string): { getBoundingClientRect(): { width: number } } | null;
-      };
-      const rowHeader = scroller.querySelector("th.rowHeader");
-      return {
-        clientWidth: scroller.clientWidth,
-        rowHeaderWidth: rowHeader?.getBoundingClientRect().width ?? 0
-      };
-    });
-    const rowHeaderWidth = Math.round(measuredGrid.rowHeaderWidth);
-    const visibleDataWidth = measuredGrid.clientWidth - rowHeaderWidth;
-    const visibleColumnCount = doubleUnitsPosition - firstVisibleColumnPosition + 1;
-    const alignedBaseWidth = Math.floor(visibleDataWidth / visibleColumnCount);
-    const alignedWidthRemainder = visibleDataWidth % visibleColumnCount;
-    assert.ok(
-      Number.isSafeInteger(visibleDataWidth) &&
-        visibleDataWidth > 0 &&
-        rowHeaderWidth > 0 &&
-        alignedBaseWidth >= 100 &&
-        alignedBaseWidth + Number(alignedWidthRemainder > 0) <= 640,
-      `The native Polars grid cannot fit its complete gallery suffix: ${JSON.stringify({
-        ...measuredGrid,
-        rowHeaderWidth,
-        visibleDataWidth,
-        visibleColumnCount,
-        alignedBaseWidth,
-        alignedWidthRemainder
-      })}`
-    );
-    const alignedWidths = new Map(
-      active.metadata.schema.map((column) => {
-        if (column.position < firstVisibleColumnPosition) return [column.id, 230] as const;
-        const visiblePosition = column.position - firstVisibleColumnPosition;
-        return [column.id, alignedBaseWidth + Number(visiblePosition < alignedWidthRemainder)] as const;
-      })
-    );
-    const alignedScrollLeft = active.metadata.schema
-      .slice(0, firstVisibleColumnPosition)
-      .reduce((total, column) => total + (alignedWidths.get(column.id) ?? 0), 0);
-    const alignedViewState = testing.activeSession()?.viewState;
-    assert.ok(alignedViewState, "The Polars notebook screenshot requires its confirmed presentation state.");
-    await testing.updateViewState(sessionId, {
-      ...alignedViewState,
-      columnWidths: alignedWidths,
-      selectedColumnId: doubleUnits.id,
-      viewport: { firstVisibleRow: 0, scrollLeft: alignedScrollLeft }
-    });
-    assert.equal(
-      await testing.synchronizePanel(sessionId),
-      true,
-      "The Polars notebook screenshot must synchronize its column-aligned gallery viewport."
-    );
-    target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
-    app = await exactSessionApp(target.frame, sessionId);
-    assert.ok(app, "The Polars notebook screenshot must retain its exact renderer after column alignment.");
-    const alignedScroller = app.getByTestId("data-grid-scroller");
-    const addedCells = app.locator(`td[data-grid-column="${doubleUnitsPosition}"][data-grid-row]`);
-    await addedCells.nth(5).waitFor({ state: "visible", timeout: 10_000 });
-    assert.deepEqual(
-      (await addedCells.allInnerTexts()).slice(0, 6).map((value) => value.trim()),
-      ["6", "20", "10", "24", "14", "4"],
-      "The Polars notebook screenshot page must contain six computed draft values."
-    );
-    assert.deepEqual(
-      await Promise.all(Array.from({ length: 6 }, (_, index) => addedCells.nth(index).getAttribute("data-diff-state"))),
-      Array(6).fill("added"),
-      "The computed Polars draft values must retain their added-column diff state."
-    );
-    const gridViewport = await alignedScroller.boundingBox();
-    assert.ok(gridViewport, "The Polars notebook screenshot requires a measurable grid viewport.");
-    const rowHeader = await app.locator("th.rowHeader").first().boundingBox();
-    const firstVisibleHeader = await app.locator(`th[data-column="${firstVisibleColumn.name}"]`).boundingBox();
-    const precedingHeader = await app.locator(`th[data-column="${precedingColumn.name}"]`).boundingBox();
-    const doubleUnitsHeader = await app.locator('th[data-column="double_units"]').boundingBox();
-    assert.ok(rowHeader, "The Polars notebook screenshot requires a measurable row header.");
-    assert.ok(firstVisibleHeader, "The first visible Polars data column must have measurable geometry.");
-    assert.ok(doubleUnitsHeader, "The computed Polars draft header must have measurable geometry.");
-    const dataViewportLeft = rowHeader.x + rowHeader.width;
-    const gridViewportRight = gridViewport.x + gridViewport.width;
-    assert.ok(
-      Math.abs(firstVisibleHeader.x - dataViewportLeft) <= 1,
-      "The Polars notebook screenshot must begin at the complete priority column boundary."
-    );
-    assert.ok(
-      !precedingHeader || precedingHeader.x + precedingHeader.width <= dataViewportLeft + 1,
-      "No partially visible data column may remain to the left of priority in the Polars screenshot."
-    );
-    assert.ok(
-      doubleUnitsHeader.x >= dataViewportLeft - 1 &&
-        doubleUnitsHeader.x + doubleUnitsHeader.width <= gridViewportRight + 1,
-      "The complete computed double_units header must remain inside the Polars screenshot viewport."
-    );
-    await assertMediaColumnTitlesUnclipped(
-      app,
-      active.metadata.schema.slice(firstVisibleColumnPosition).map((column) => column.name),
-      "The Polars notebook media scene"
-    );
-    for (let index = 0; index < 3; index += 1) {
-      const cell = await addedCells.nth(index).boundingBox();
-      assert.ok(cell, `Computed Polars draft row ${index + 1} must have measurable geometry.`);
-      assert.ok(
-        cell.x >= gridViewport.x &&
-          cell.y >= gridViewport.y &&
-          cell.x + cell.width <= gridViewport.x + gridViewport.width &&
-          cell.y + cell.height <= gridViewport.y + gridViewport.height,
-        `Computed Polars draft row ${index + 1} must be fully inside the captured grid viewport.`
+    const editorConfiguration = vscode.workspace.getConfiguration("editor");
+    const previousMinimap = editorConfiguration.inspect("minimap.enabled")?.globalValue;
+    const previousWordWrap = editorConfiguration.inspect("wordWrap")?.globalValue;
+    await editorConfiguration.update("minimap.enabled", false, vscode.ConfigurationTarget.Global);
+    await editorConfiguration.update("wordWrap", "on", vscode.ConfigurationTarget.Global);
+    try {
+      await workbench.setViewportSize(PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT);
+      assert.deepEqual(
+        await workbench.evaluate(() => {
+          const pageWindow = globalThis as unknown as { innerHeight: number; innerWidth: number };
+          return { width: pageWindow.innerWidth, height: pageWindow.innerHeight };
+        }),
+        PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT,
+        "The Polars notebook media scene requires the standard 1440 by 900 editor viewport."
       );
+      const active = testing.activeSession();
+      assert.equal(active?.sessionId, sessionId, "The Polars notebook screenshot requires the exact live session.");
+      assert.ok(active, "The Polars notebook screenshot requires one active dataframe session.");
+      assert.equal(active.metadata.backend, "polars");
+      assert.equal(active.metadata.source.kind, "notebookVariable");
+      assert.equal(active.metadata.source.variableName, "polars_frame");
+      assert.equal(active.metadata.draftStep?.id, "released-jupyter-double");
+
+      const doubleUnits = columnReference(active.metadata, "double_units");
+      const baselineWidths = new Map(active.metadata.schema.map((column) => [column.id, 230] as const));
+      const doubleUnitsPosition = active.metadata.schema.findIndex((column) => column.id === doubleUnits.id);
+      assert.ok(doubleUnitsPosition >= 0, "The Polars notebook screenshot requires the draft output column.");
+      assert.equal(
+        doubleUnitsPosition,
+        active.metadata.schema.length - 1,
+        "The Polars notebook screenshot requires the computed draft output to remain the final column."
+      );
+      const firstVisibleColumn = columnReference(active.metadata, "priority");
+      const firstVisibleColumnPosition = active.metadata.schema.findIndex(
+        (column) => column.id === firstVisibleColumn.id
+      );
+      assert.ok(
+        firstVisibleColumnPosition >= 0 && firstVisibleColumnPosition < doubleUnitsPosition,
+        "The Polars notebook screenshot requires priority before its computed draft output."
+      );
+      const precedingColumn = active.metadata.schema[firstVisibleColumnPosition - 1];
+      assert.ok(precedingColumn, "The Polars notebook screenshot requires a column before its visible suffix.");
+      await testing.updateViewState(sessionId, {
+        ...active.viewState,
+        columnWidths: baselineWidths,
+        selectedColumnId: columnReference(active.metadata, "units").id,
+        viewport: { firstVisibleRow: 0, scrollLeft: 0 }
+      });
+      assert.equal(await testing.synchronizePanel(sessionId), true);
+      await closeVisibleWorkbenchPart(workbench, ".part.sidebar", [
+        "workbench.action.closeSidebar",
+        "workbench.action.toggleSidebarVisibility"
+      ]);
+      await closeVisibleWorkbenchPart(workbench, ".part.auxiliarybar", [
+        "workbench.action.closeAuxiliaryBar",
+        "workbench.action.toggleAuxiliaryBar"
+      ]);
+      await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
+      const codePreview = await waitForCodePreview(workbench, "double_units");
+      assert.equal(
+        await codePreview.count(),
+        1,
+        "The Polars notebook screenshot must render one native Code Preview editor."
+      );
+      const codeText = await revealCodePreviewText(codePreview, "double_units");
+      assert.equal(codeText, active.code, "The Polars notebook screenshot must retain the exact draft code.");
+      assert.ok(codeText.includes("import polars as pl"), "The generated Polars code must include its native import.");
+      assert.ok(
+        codeText.includes("pl.col('units') * pl.lit(2)"),
+        "The generated Polars code must include its native formula expression."
+      );
+      let target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
+      let app = await exactSessionApp(target.frame, sessionId);
+      assert.ok(app, "The Polars notebook screenshot requires the exact live Open Wrangler renderer.");
+      const backendBadge = app.locator('[data-session-badge="backend"]');
+      const modeBadge = app.locator('[data-session-badge="mode"]');
+      await backendBadge.waitFor({ state: "visible", timeout: 10_000 });
+      await modeBadge.waitFor({ state: "visible", timeout: 10_000 });
+      assert.equal((await backendBadge.innerText()).trim(), "Python · Polars");
+      assert.equal((await modeBadge.innerText()).trim().toUpperCase(), "EDITING");
+      const toolbarBox = await app.locator(".toolbar").boundingBox();
+      const allBadges = app.locator("[data-session-badge]");
+      assert.equal(
+        await allBadges.count(),
+        2,
+        "The Polars notebook scene must expose only its mode and backend badges."
+      );
+      const badgeBoxes = await Promise.all((await allBadges.all()).map((badge) => badge.boundingBox()));
+      assert.ok(toolbarBox, "The Polars notebook media scene requires a measurable workbench toolbar.");
+      assert.ok(
+        badgeBoxes.every(
+          (badge) =>
+            badge !== null && badge.x >= toolbarBox.x && badge.x + badge.width <= toolbarBox.x + toolbarBox.width + 1
+        ),
+        "The Polars engine and editing badges must remain fully inside the workbench toolbar."
+      );
+      await app.getByRole("button", { name: "Apply step" }).waitFor({ state: "visible", timeout: 10_000 });
+      await app.getByRole("button", { name: "Discard" }).waitFor({ state: "visible", timeout: 10_000 });
+      const columnSearch = app.getByRole("combobox", { name: "Column", exact: true });
+      await columnSearch.fill("double_units");
+      await app.getByRole("option", { name: /^double_units,/u }).waitFor({ state: "visible", timeout: 10_000 });
+      await columnSearch.press("Enter");
+      await waitFor(
+        () => testing.activeSession()?.viewState.selectedColumnId === doubleUnits.id,
+        10_000,
+        "the Polars notebook screenshot to navigate to its computed draft column"
+      );
+      assert.equal(
+        await testing.synchronizePanel(sessionId),
+        true,
+        "The Polars notebook screenshot must synchronize after navigating to the draft column."
+      );
+      target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
+      app = await exactSessionApp(target.frame, sessionId);
+      assert.ok(app, "The Polars notebook screenshot must retain its exact renderer after navigation.");
+      const headerProfiles = app.getByRole("button", { name: "Header profiles", exact: true });
+      await headerProfiles.waitFor({ state: "visible", timeout: 10_000 });
+      assert.equal(await headerProfiles.getAttribute("aria-pressed"), "true");
+      await headerProfiles.click();
+      assert.equal(await headerProfiles.getAttribute("aria-pressed"), "false");
+
+      const gridScroller = app.getByTestId("data-grid-scroller");
+      const measuredGrid = await gridScroller.evaluate((element) => {
+        const scroller = element as {
+          clientWidth: number;
+          querySelector(selector: string): { getBoundingClientRect(): { width: number } } | null;
+        };
+        const rowHeader = scroller.querySelector("th.rowHeader");
+        return {
+          clientWidth: scroller.clientWidth,
+          rowHeaderWidth: rowHeader?.getBoundingClientRect().width ?? 0
+        };
+      });
+      const rowHeaderWidth = Math.round(measuredGrid.rowHeaderWidth);
+      const visibleDataWidth = measuredGrid.clientWidth - rowHeaderWidth;
+      const visibleColumnCount = doubleUnitsPosition - firstVisibleColumnPosition + 1;
+      const alignedBaseWidth = Math.floor(visibleDataWidth / visibleColumnCount);
+      const alignedWidthRemainder = visibleDataWidth % visibleColumnCount;
+      assert.ok(
+        Number.isSafeInteger(visibleDataWidth) &&
+          visibleDataWidth > 0 &&
+          rowHeaderWidth > 0 &&
+          alignedBaseWidth >= 100 &&
+          alignedBaseWidth + Number(alignedWidthRemainder > 0) <= 640,
+        `The native Polars grid cannot fit its complete gallery suffix: ${JSON.stringify({
+          ...measuredGrid,
+          rowHeaderWidth,
+          visibleDataWidth,
+          visibleColumnCount,
+          alignedBaseWidth,
+          alignedWidthRemainder
+        })}`
+      );
+      const alignedWidths = new Map(
+        active.metadata.schema.map((column) => {
+          if (column.position < firstVisibleColumnPosition) return [column.id, 230] as const;
+          const visiblePosition = column.position - firstVisibleColumnPosition;
+          return [column.id, alignedBaseWidth + Number(visiblePosition < alignedWidthRemainder)] as const;
+        })
+      );
+      const alignedScrollLeft = active.metadata.schema
+        .slice(0, firstVisibleColumnPosition)
+        .reduce((total, column) => total + (alignedWidths.get(column.id) ?? 0), 0);
+      const alignedViewState = testing.activeSession()?.viewState;
+      assert.ok(alignedViewState, "The Polars notebook screenshot requires its confirmed presentation state.");
+      await testing.updateViewState(sessionId, {
+        ...alignedViewState,
+        columnWidths: alignedWidths,
+        selectedColumnId: doubleUnits.id,
+        viewport: { firstVisibleRow: 0, scrollLeft: alignedScrollLeft }
+      });
+      assert.equal(
+        await testing.synchronizePanel(sessionId),
+        true,
+        "The Polars notebook screenshot must synchronize its column-aligned gallery viewport."
+      );
+      target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
+      app = await exactSessionApp(target.frame, sessionId);
+      assert.ok(app, "The Polars notebook screenshot must retain its exact renderer after column alignment.");
+      const alignedScroller = app.getByTestId("data-grid-scroller");
+      const addedCells = app.locator(`td[data-grid-column="${doubleUnitsPosition}"][data-grid-row]`);
+      await addedCells.nth(5).waitFor({ state: "visible", timeout: 10_000 });
+      assert.deepEqual(
+        (await addedCells.allInnerTexts()).slice(0, 6).map((value) => value.trim()),
+        ["6", "20", "10", "24", "14", "4"],
+        "The Polars notebook screenshot page must contain six computed draft values."
+      );
+      assert.deepEqual(
+        await Promise.all(
+          Array.from({ length: 6 }, (_, index) => addedCells.nth(index).getAttribute("data-diff-state"))
+        ),
+        Array(6).fill("added"),
+        "The computed Polars draft values must retain their added-column diff state."
+      );
+      const gridViewport = await alignedScroller.boundingBox();
+      assert.ok(gridViewport, "The Polars notebook screenshot requires a measurable grid viewport.");
+      const rowHeader = await app.locator("th.rowHeader").first().boundingBox();
+      const firstVisibleHeader = await app.locator(`th[data-column="${firstVisibleColumn.name}"]`).boundingBox();
+      const precedingHeader = await app.locator(`th[data-column="${precedingColumn.name}"]`).boundingBox();
+      const doubleUnitsHeader = await app.locator('th[data-column="double_units"]').boundingBox();
+      assert.ok(rowHeader, "The Polars notebook screenshot requires a measurable row header.");
+      assert.ok(firstVisibleHeader, "The first visible Polars data column must have measurable geometry.");
+      assert.ok(doubleUnitsHeader, "The computed Polars draft header must have measurable geometry.");
+      const dataViewportLeft = rowHeader.x + rowHeader.width;
+      const gridViewportRight = gridViewport.x + gridViewport.width;
+      assert.ok(
+        Math.abs(firstVisibleHeader.x - dataViewportLeft) <= 1,
+        "The Polars notebook screenshot must begin at the complete priority column boundary."
+      );
+      assert.ok(
+        !precedingHeader || precedingHeader.x + precedingHeader.width <= dataViewportLeft + 1,
+        "No partially visible data column may remain to the left of priority in the Polars screenshot."
+      );
+      assert.ok(
+        doubleUnitsHeader.x >= dataViewportLeft - 1 &&
+          doubleUnitsHeader.x + doubleUnitsHeader.width <= gridViewportRight + 1,
+        "The complete computed double_units header must remain inside the Polars screenshot viewport."
+      );
+      await assertMediaColumnTitlesUnclipped(
+        app,
+        active.metadata.schema.slice(firstVisibleColumnPosition).map((column) => column.name),
+        "The Polars notebook media scene"
+      );
+      for (let index = 0; index < 3; index += 1) {
+        const cell = await addedCells.nth(index).boundingBox();
+        assert.ok(cell, `Computed Polars draft row ${index + 1} must have measurable geometry.`);
+        assert.ok(
+          cell.x >= gridViewport.x &&
+            cell.y >= gridViewport.y &&
+            cell.x + cell.width <= gridViewport.x + gridViewport.width &&
+            cell.y + cell.height <= gridViewport.y + gridViewport.height,
+          `Computed Polars draft row ${index + 1} must be fully inside the captured grid viewport.`
+        );
+      }
+      await clearReleasedJupyterScreenshotTransientUi(workbench);
+      assert.equal(
+        testing.activeSession()?.metadata.draftStep?.id,
+        "released-jupyter-double",
+        "Screenshot cleanup must not discard the Polars draft."
+      );
+      mkdirSync(outputDirectory, { recursive: true });
+      recordAcceptanceProgress("jupyter-allow:screenshot:polars");
+      await captureNotebookWorkbenchScreenshot(
+        workbench,
+        path.resolve(
+          outputDirectory,
+          packagedScreenshotFileName(process.env.OPEN_WRANGLER_TEST_EDITOR ?? "editor", "notebook-polars", "dark")
+        )
+      );
+      const generatedCodeTab = workbench.locator(".editor-group-container .tab:visible").filter({
+        hasText: "Generated Code.py"
+      });
+      if ((await generatedCodeTab.count()) > 0) {
+        await vscode.commands.executeCommand("workbench.action.closeEditorsInOtherGroups");
+        await generatedCodeTab.first().waitFor({ state: "hidden", timeout: 10_000 });
+      }
+      await workbench.setViewportSize(previousViewport);
+      await workbench.waitForTimeout(500);
+    } finally {
+      await editorConfiguration.update("minimap.enabled", previousMinimap, vscode.ConfigurationTarget.Global);
+      await editorConfiguration.update("wordWrap", previousWordWrap, vscode.ConfigurationTarget.Global);
     }
-    await clearReleasedJupyterScreenshotTransientUi(workbench);
-    assert.equal(
-      testing.activeSession()?.metadata.draftStep?.id,
-      "released-jupyter-double",
-      "Screenshot cleanup must not discard the Polars draft."
-    );
-    mkdirSync(outputDirectory, { recursive: true });
-    recordAcceptanceProgress("jupyter-allow:screenshot:polars");
-    await captureNotebookWorkbenchScreenshot(
-      workbench,
-      path.resolve(
-        outputDirectory,
-        packagedScreenshotFileName(process.env.OPEN_WRANGLER_TEST_EDITOR ?? "editor", "notebook-polars", "dark")
-      )
-    );
-    const generatedCodeTab = workbench.locator(".editor-group-container .tab:visible").filter({
-      hasText: "Generated Code.py"
-    });
-    if ((await generatedCodeTab.count()) > 0) {
-      await vscode.commands.executeCommand("workbench.action.closeEditorsInOtherGroups");
-      await generatedCodeTab.first().waitFor({ state: "hidden", timeout: 10_000 });
-    }
-    await workbench.setViewportSize(previousViewport);
-    await workbench.waitForTimeout(500);
   }
 
   async function captureReleasedJupyterDuckDbRelation(

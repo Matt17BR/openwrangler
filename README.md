@@ -138,7 +138,7 @@ Wrangler: Rename Recipe** renames a saved recipe, and **Open Wrangler: Delete Re
 existing recipe name offers to update that recipe or choose another name. Up to 50 recipes and 256 KiB total are stored
 per workspace, and applying requires Workspace Trust.
 
-<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, a pipeline row-count waterfall, Edit and Delete controls, and generated Polars code in a native Generated Code.py split editor tab" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/applied-step-inspection-detail.png" width="735"></a>
+<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, a pipeline row-count waterfall, Edit and Delete controls, and generated Polars code in a native Generated Code.py split editor tab" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/applied-step-inspection.png" width="960"></a>
 
 _Inspect an applied step's changes, pipeline row-count waterfall, and scoped code in the native Generated Code.py split tab without changing the confirmed data or viewing filters._
 

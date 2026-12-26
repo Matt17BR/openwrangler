@@ -77,6 +77,7 @@ export function createReleasedREditingMediaCapture({
     const previousThemeKind = vscode.window.activeColorTheme.kind;
     const workbenchConfiguration = vscode.workspace.getConfiguration("workbench");
     const breadcrumbs = vscode.workspace.getConfiguration("breadcrumbs");
+    const editorConfiguration = vscode.workspace.getConfiguration("editor");
     const windowConfiguration = vscode.workspace.getConfiguration("window");
     const settings = [
       { configuration: windowConfiguration, key: "autoDetectColorScheme" },
@@ -85,7 +86,9 @@ export function createReleasedREditingMediaCapture({
       { configuration: windowConfiguration, key: "title" },
       { configuration: workbenchConfiguration, key: "colorTheme" },
       { configuration: workbenchConfiguration, key: "statusBar.visible" },
-      { configuration: breadcrumbs, key: "enabled" }
+      { configuration: breadcrumbs, key: "enabled" },
+      { configuration: editorConfiguration, key: "minimap.enabled" },
+      { configuration: editorConfiguration, key: "wordWrap" }
     ] as const;
     const previousSettings = settings.map(({ configuration, key }) => ({
       configuration,
@@ -110,6 +113,8 @@ export function createReleasedREditingMediaCapture({
       );
       await workbenchConfiguration.update("statusBar.visible", false, vscode.ConfigurationTarget.Global);
       await breadcrumbs.update("enabled", false, vscode.ConfigurationTarget.Global);
+      await editorConfiguration.update("minimap.enabled", false, vscode.ConfigurationTarget.Global);
+      await editorConfiguration.update("wordWrap", "on", vscode.ConfigurationTarget.Global);
       await waitFor(
         () => vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark,
         10_000,

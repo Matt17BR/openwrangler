@@ -61,14 +61,9 @@ export function StepInspectionPanel({
   return (
     <section className="inspectionPanel" aria-label="Selected applied-step inspection">
       <header>
-        <div>
-          <strong>
-            {pendingOffset === undefined ? "Inspecting" : "Loading"} {operationTitle ?? "applied step"}
-          </strong>
-          <span>
-            This is that step&apos;s input → output boundary. The confirmed dataframe view and filters are unchanged.
-          </span>
-        </div>
+        <strong>
+          {pendingOffset === undefined ? "Inspecting" : "Loading"} {operationTitle ?? "applied step"}
+        </strong>
         <div className="inspectionActions">
           {canModify && (
             <div

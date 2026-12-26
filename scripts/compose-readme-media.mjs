@@ -106,12 +106,6 @@ const assets = [
     width: 1_440,
     height: 700
   }),
-  nativeCrop("gallery/applied-step-inspection-detail.png", "vscode-applied-step-inspection-dark.png", 1_440, 874, {
-    x: 0,
-    y: 0,
-    width: 735,
-    height: 874
-  }),
   nativeCrop("gallery/export-script-detail.png", "vscode-export-code-dark.png", 1_440, 870, {
     x: 445,
     y: 0,
@@ -130,7 +124,7 @@ const assets = [
     width: 602,
     height: 380
   }),
-  nativeCrop("gallery/notebook-pandas-detail.png", "vscode-notebook-pandas-dark.png", 1_280, 600, {
+  nativeCrop("gallery/notebook-pandas-detail.png", "vscode-notebook-pandas-dark.png", 1_440, 600, {
     x: 55,
     y: 65,
     width: 698,
