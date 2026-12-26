@@ -42,7 +42,6 @@ import { notebookTab } from "./rendererProvenance";
 import { PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT } from "./screenshotEvidence";
 import { classifyRendererUrl } from "./webviewTargetOrdering";
 import type { TestApi } from "./extensionHostTestApi";
-import type { createReleasedJupyterScreenshots } from "./releasedJupyterScreenshots";
 
 export interface NotebookRendererButton {
   readonly page: Page;
@@ -163,9 +162,12 @@ export interface ReleasedJupyterHelpersDependencies {
     isWebview: boolean;
     isOpenWranglerWebview: boolean;
   }>;
-  readonly prepareReleasedJupyterScreenshotWorkbench: ReturnType<
-    typeof createReleasedJupyterScreenshots
-  >["prepareReleasedJupyterScreenshotWorkbench"];
+  readonly prepareReleasedJupyterScreenshotWorkbench: (
+    workbench: Page,
+    notebook: vscode.NotebookDocument,
+    notebookEditor: vscode.NotebookEditor,
+    options?: { readonly isolateShowcaseCell?: boolean }
+  ) => Promise<() => Promise<void>>;
   readonly recordAcceptanceProgress: (checkpoint: string) => void;
   readonly releasedJupyterSessionTabs: () => vscode.Tab[];
   readonly rendererTargetDiagnostic: (

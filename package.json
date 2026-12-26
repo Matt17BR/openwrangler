@@ -71,6 +71,7 @@
     "build": "npm run build:extension && npm run build:webview",
     "build:extension": "tsc -p tsconfig.extension.json --noEmit && node scripts/build-extension.mjs",
     "build:test-extension": "tsc -p tsconfig.extension-test.json",
+    "build:media-capture": "tsc -p tsconfig.media-capture.json",
     "build:webview": "node scripts/build-webviews.mjs",
     "typecheck": "tsc -p tsconfig.extension.json --noEmit && tsc -p tsconfig.webview.json --noEmit",
     "lint": "eslint .",

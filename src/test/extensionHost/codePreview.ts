@@ -9,8 +9,6 @@ import {
 
 const WORKBENCH_TIMEOUT_MS = 10_000;
 
-export type DisposableCodePreviewHandle = Readonly<{ dispose(): Promise<void> }>;
-
 function activeCodePreviewEditor(): vscode.TextEditor | undefined {
   return vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "openwrangler-code");
 }
@@ -154,14 +152,6 @@ export async function revealCodePreviewExactLogicalLine(_codePreview: Locator, e
   throw lastError instanceof Error
     ? lastError
     : new Error("The generated code preview did not contain the expected line.");
-}
-
-export async function releaseExactCodePreviewHandlesAfterFailure(
-  handles: readonly (DisposableCodePreviewHandle | undefined)[]
-): Promise<void> {
-  for (const handle of handles) {
-    if (handle) await handle.dispose();
-  }
 }
 
 export async function ensureCodePreviewHeight(

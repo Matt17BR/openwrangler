@@ -66,32 +66,6 @@ export async function consumeLayoutCommittedRendererValue<T>(
   return value;
 }
 
-export async function reacquireLayoutCommittedRendererTarget<T>(
-  testing: LayoutCommittedRendererApi,
-  sessionId: string,
-  expectedReceipt: LayoutCommittedRendererSynchronizationReceipt,
-  reacquire: () => Promise<T>
-): Promise<T> {
-  const target = await reacquire();
-  assert.equal(
-    testing.panelHydrated(sessionId),
-    true,
-    "The reacquired committed renderer must remain hydrated before its DOM is read."
-  );
-  const current = testing.panelSynchronizationReceipt(sessionId);
-  assert.equal(
-    sameRendererSynchronizationReceipt(expectedReceipt, current),
-    true,
-    "The committed renderer receipt was superseded during reacquisition."
-  );
-  assert.equal(
-    current?.layoutTransitionPending,
-    false,
-    "The reacquired renderer layout must remain committed before its DOM is read."
-  );
-  return target;
-}
-
 export interface CountedLocator {
   count(): Promise<number>;
 }

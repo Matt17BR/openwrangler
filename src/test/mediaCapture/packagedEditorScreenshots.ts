@@ -5,13 +5,13 @@ import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
 import { type Frame, type Locator, type Page } from "playwright-core";
 import type { ColumnReference, SessionMetadata } from "../../shared/protocol";
-import { pollAcceptanceCondition } from "./playwrightLifecycle";
-import { revealCodePreviewText, waitForCodePreview } from "./codePreview";
-import { exactSessionApp } from "./acknowledgedRenderer";
-import { assertExactBytes } from "./acceptanceSourceFixture";
-import { exportCleanedDataThroughWorkbench } from "./cleanedDataExport";
-import { captureWorkbenchScreenshot } from "./evidenceSceneCapture";
-import { packagedScreenshotFileName } from "./evidenceScenes";
+import { pollAcceptanceCondition } from "../extensionHost/playwrightLifecycle";
+import { revealCodePreviewText, waitForCodePreview } from "../extensionHost/codePreview";
+import { exactSessionApp } from "../extensionHost/acknowledgedRenderer";
+import { assertExactBytes } from "../extensionHost/acceptanceSourceFixture";
+import { exportCleanedDataThroughWorkbench } from "../extensionHost/cleanedDataExport";
+import { captureWorkbenchScreenshot } from "../extensionHost/evidenceSceneCapture";
+import { packagedScreenshotFileName } from "../extensionHost/evidenceScenes";
 import {
   PACKAGED_OPERATION_DIALOG_VIEWPORT,
   PACKAGED_PRODUCT_VIEWPORT,
@@ -24,8 +24,9 @@ import {
   packagedScreenshotRow,
   packagedWideSchemaColumns,
   packagedWideSchemaFixtureCsv
-} from "./screenshotEvidence";
-import type { TestApi } from "./extensionHostTestApi";
+} from "../extensionHost/screenshotEvidence";
+import type { TestApi } from "../extensionHost/extensionHostTestApi";
+import { arrangePackagedProductSidebar, ensurePackagedProductSidebarWidth } from "../extensionHost/workbenchLayout";
 
 export interface PackagedEditorScreenshotsDependencies {
   readonly OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS: number;
@@ -2828,80 +2829,6 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     );
   }
 
-  async function arrangePackagedProductSidebar(
-    workbench: Page,
-    scene:
-      | "explore"
-      | "filter-result"
-      | "workflow"
-      | "sidebar-overview"
-      | "operation-catalog"
-      | "data-sources"
-      | "inspection"
-  ): Promise<Locator> {
-    await vscode.commands.executeCommand("workbench.view.extension.openWrangler");
-    if ((process.env.OPEN_WRANGLER_TEST_EDITOR ?? "vscode") !== "cursor") {
-      const activityBar = workbench.locator(".part.activitybar:visible, .activitybar:visible").first();
-      await activityBar.waitFor({ state: "visible", timeout: 10_000 });
-      const activityAction = activityBar.locator('[aria-label*="Open Wrangler" i], [title*="Open Wrangler" i]').first();
-      await activityAction.waitFor({ state: "visible", timeout: 10_000 });
-      assert.equal(
-        await activityAction.evaluate((element) => {
-          type ActivityElement = {
-            readonly classList: { contains(name: string): boolean };
-            readonly parentElement: ActivityElement | null;
-            getAttribute(name: string): string | null;
-          };
-          let current = element as unknown as ActivityElement | null;
-          for (let depth = 0; current && depth < 5; depth += 1, current = current.parentElement) {
-            const selected = current.getAttribute("aria-selected") ?? current.getAttribute("aria-checked");
-            if (selected === "true" || current.classList.contains("checked")) return true;
-          }
-          return false;
-        }),
-        true,
-        "The packaged product scene must visibly select the native Open Wrangler Activity Bar item."
-      );
-    }
-    const sidebar = workbench.locator(".part.sidebar:visible").first();
-    await sidebar.waitFor({ state: "visible", timeout: 10_000 });
-    await ensurePackagedProductSidebarWidth(workbench, sidebar);
-    const sections = [
-      ["Data sources", /Data sources/u],
-      ["Database explorer", /Database explorer/u],
-      ["Operations", /Operations/u],
-      ["Summary", /Summary/u],
-      ["Filters / Sorts", /Filters\s*\/\s*Sorts/u],
-      ["Cleaning Steps", /Cleaning Steps/u]
-    ] as const;
-    for (const [label] of sections) {
-      await sidebar.getByText(label, { exact: true }).first().waitFor({ state: "visible", timeout: 10_000 });
-    }
-    const expanded =
-      scene === "explore" || scene === "sidebar-overview"
-        ? new Set(["Operations", "Summary", "Filters / Sorts", "Cleaning Steps"])
-        : scene === "data-sources"
-          ? new Set(["Data sources"])
-          : scene === "operation-catalog"
-            ? new Set(["Operations"])
-            : scene === "filter-result"
-              ? new Set(["Filters / Sorts"])
-              : new Set(["Filters / Sorts", "Cleaning Steps"]);
-    for (const [label, treeName] of sections) {
-      const tree = sidebar.getByRole("tree", { name: treeName }).first();
-      const isExpanded = await tree.isVisible().catch(() => false);
-      if (isExpanded !== expanded.has(label)) {
-        await sidebar.getByText(label, { exact: true }).first().click();
-        if (expanded.has(label)) await tree.waitFor({ state: "visible", timeout: 10_000 });
-        else await tree.waitFor({ state: "hidden", timeout: 10_000 });
-      }
-    }
-    for (const [label] of sections) {
-      await sidebar.getByText(label, { exact: true }).first().waitFor({ state: "visible", timeout: 10_000 });
-    }
-    return sidebar;
-  }
-
   async function fitPackagedSidebarOverviewGrid(testing: TestApi, workbench: Page, sessionId: string): Promise<void> {
     let target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
     let app = await exactSessionApp(target.frame, sessionId);
@@ -3253,30 +3180,6 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     });
   }
 
-  async function ensurePackagedProductSidebarWidth(workbench: Page, sidebar: Locator): Promise<void> {
-    const targetWidth = 400;
-    const initial = await sidebar.boundingBox();
-    assert.ok(initial, "The packaged product scene requires measurable native sidebar geometry.");
-    if (initial.width >= targetWidth - 2) return;
-    const boundaryX = Math.floor(initial.x + initial.width);
-    const boundaryY = Math.floor(initial.y + initial.height / 2);
-    await workbench.mouse.move(boundaryX, boundaryY);
-    await workbench.mouse.down();
-    await workbench.mouse.move(Math.floor(initial.x + targetWidth), boundaryY, { steps: 8 });
-    await workbench.mouse.up();
-    assert.equal(
-      await pollAcceptanceCondition(
-        async () => {
-          const current = await sidebar.boundingBox();
-          return Boolean(current && current.width >= targetWidth - 2);
-        },
-        { timeoutMs: 3_000, intervalMs: 50 }
-      ),
-      true,
-      "The packaged product scene must widen the native sidebar enough to show complete descriptions."
-    );
-  }
-
   async function assertPackagedExploreScene(
     workbench: Page,
     testing: TestApi,
@@ -3610,7 +3513,6 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
   return {
     capturePackagedEditorScreenshots,
     alignPackagedSceneRowBoundary,
-    arrangePackagedProductSidebar,
     assertPackagedProductSidebarGeometry
   };
 }

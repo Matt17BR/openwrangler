@@ -6,27 +6,27 @@ import * as vscode from "vscode";
 import { type Frame, type Locator, type Page } from "playwright-core";
 import { R_KERNEL_RUNTIME_BINDING } from "../../extension/r/rKernelRuntimeBundle";
 import type { ColumnReference, FilterModel, SessionMetadata } from "../../shared/protocol";
-import { revealCodePreviewText, waitForCodePreview } from "./codePreview";
-import { exactSessionApp } from "./acknowledgedRenderer";
-import { RELEASED_JUPYTER_RESTART_RESULT } from "./releasedJupyterNotebookFixture";
+import { revealCodePreviewText, waitForCodePreview } from "../extensionHost/codePreview";
+import { exactSessionApp } from "../extensionHost/acknowledgedRenderer";
+import { RELEASED_JUPYTER_RESTART_RESULT } from "../extensionHost/releasedJupyterNotebookFixture";
 import {
   captureNotebookWorkbenchScreenshot,
   captureWorkbenchScreenshot,
   publicMediaPixelRatio
-} from "./evidenceSceneCapture";
-import { packagedScreenshotFileName } from "./evidenceScenes";
+} from "../extensionHost/evidenceSceneCapture";
+import { packagedScreenshotFileName } from "../extensionHost/evidenceScenes";
 import {
   RELEASED_JUPYTER_R_BINDING_RESULT,
   RELEASED_JUPYTER_R_KERNEL_RESULT,
   RELEASED_JUPYTER_R_MEDIA_RESULT,
   RELEASED_JUPYTER_R_SETUP_RESULT
-} from "./releasedDocumentFixtures";
+} from "../extensionHost/releasedDocumentFixtures";
 import {
   PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT,
   PACKAGED_PANDAS_NOTEBOOK_OUTPUT,
   PACKAGED_PANDAS_NOTEBOOK_VIEWPORT
-} from "./screenshotEvidence";
-import type { TestApi } from "./extensionHostTestApi";
+} from "../extensionHost/screenshotEvidence";
+import type { TestApi } from "../extensionHost/extensionHostTestApi";
 
 export interface NotebookRendererButton {
   readonly page: Page;

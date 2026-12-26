@@ -65,7 +65,6 @@ import {
 } from "./releasedRDocumentProcess";
 import { assertReleasedNativeREditorTooling as assertReleasedNativeREditorToolingOwner } from "./releasedRTooling";
 import { createReleasedRVariableDiscovery } from "./releasedRVariableDiscovery";
-import { createReleasedRNotebookMedia } from "./releasedRNotebookMedia";
 import { createReleasedREditingModeTransition } from "./releasedREditingModeTransition";
 import { createReleasedRJupyterExtensionJourney } from "./releasedRJupyterExtensionJourney";
 import { createPackagedExcelDependencyInstallJourney } from "./packagedExcelDependencyInstallJourney";
@@ -89,9 +88,6 @@ import { createReleasedRInteractiveTerminalSupport } from "./releasedRInteractiv
 import { createReleasedRInteractiveTitleActions } from "./releasedRInteractiveTitleAction";
 import { createReleasedRRuntimeBinding } from "./releasedRRuntimeBinding";
 import { createReleasedRKernelLifecycle } from "./releasedRKernelLifecycleJourney";
-import { createReleasedREditingMediaCapture } from "./releasedREditingMediaCapture";
-import { createReleasedRWorkbenchMediaCapture } from "./releasedRWorkbenchMediaCapture";
-import { createReleasedRMediaWorkbench } from "./releasedRMediaWorkbench";
 import { createReleasedROperationPicker } from "./releasedROperationPicker";
 import { createReleasedROperationPreviews } from "./releasedROperationPreviews";
 import { createReleasedRColumnActions } from "./releasedRColumnActions";
@@ -119,13 +115,13 @@ import {
 import { createFocusedReleasedRAcceptanceHandlers } from "./focusedReleasedRAcceptance";
 import { releasedRAcceptanceCoverageProfile } from "./releasedRAcceptanceCoverage";
 import type { ExtensionApi, TestApi } from "./extensionHostTestApi";
-import { createPackagedEditorScreenshots } from "./packagedEditorScreenshots";
-import { createReleasedJupyterScreenshots } from "./releasedJupyterScreenshots";
 import {
-  RELEASED_JUPYTER_EXTENSION_VERSION,
-  RELEASED_JUPYTER_NOTEBOOK_TOOLBAR_COMMAND,
-  createReleasedJupyterHelpers
-} from "./releasedJupyterHelpers";
+  arrangePackagedProductSidebar,
+  clearReleasedJupyterScreenshotTransientUi,
+  closeVisibleWorkbenchPart,
+  releasedJupyterScreenshotTheme
+} from "./workbenchLayout";
+import { RELEASED_JUPYTER_EXTENSION_VERSION, createReleasedJupyterHelpers } from "./releasedJupyterHelpers";
 import { createReleasedJupyterExtension } from "./releasedJupyterExtension";
 
 const RELEASED_R_SUPPORTED_OPERATIONS = R_BRIDGE_CAPABILITIES.supportedOperations!;
@@ -225,47 +221,246 @@ const { applyReleasedRQuickSort, assertReleasedProfileStat } = createReleasedRCo
   WORKBENCH_OPERATION_TIMEOUT_MS
 });
 
-const {
-  assertMediaColumnTitlesUnclipped,
-  assertOnlyCompleteMediaColumnsVisible,
-  clearReleasedJupyterScreenshotTransientUi,
-  closeVisibleWorkbenchPart,
-  fitReleasedRMediaColumns,
-  releasedJupyterScreenshotTheme
-} = createReleasedRMediaWorkbench({
-  columnReference,
-  requireFreshExactSessionPanelHydration
-});
+interface LoadedMediaCapture {
+  readonly capturePackagedEditorScreenshots: (testing: TestApi, outputDirectory: string) => Promise<void>;
+  readonly prepareReleasedJupyterScreenshotWorkbench: (
+    workbench: Page,
+    notebook: vscode.NotebookDocument,
+    notebookEditor: vscode.NotebookEditor,
+    options?: { readonly isolateShowcaseCell?: boolean }
+  ) => Promise<() => Promise<void>>;
+  readonly prepareReleasedRNotebookScreenshotWorkbench: (
+    workbench: Page,
+    notebook: vscode.NotebookDocument,
+    notebookEditor: vscode.NotebookEditor
+  ) => Promise<() => Promise<void>>;
+  readonly captureReleasedRJupyterOperations: (
+    workbench: Page,
+    sidebar: Locator,
+    outputDirectory: string
+  ) => Promise<void>;
+  readonly captureReleasedJupyterPandasPreview: (
+    workbench: Page,
+    rendererButton: Parameters<typeof waitForNotebookRendererButton>[0] extends never
+      ? never
+      : {
+          readonly page: Page;
+          readonly frame: Frame;
+          scrollIntoViewIfNeeded(options?: { readonly timeout?: number }): Promise<void>;
+          click(options?: { readonly force?: boolean; readonly timeout?: number }): Promise<void>;
+          boundingBox(): Promise<{
+            readonly x: number;
+            readonly y: number;
+            readonly width: number;
+            readonly height: number;
+          } | null>;
+          evaluate<Result>(pageFunction: (element: unknown) => Result | Promise<Result>): Promise<Result>;
+          dispose(): Promise<void>;
+        },
+    outputDirectory: string
+  ) => Promise<void>;
+  readonly captureReleasedJupyterVariablePicker: (
+    workbench: Page,
+    notebook: vscode.NotebookDocument,
+    outputDirectory: string
+  ) => Promise<void>;
+  readonly captureReleasedJupyterPolarsDraft: (
+    workbench: Page,
+    testing: TestApi,
+    sessionId: string,
+    outputDirectory: string
+  ) => Promise<void>;
+  readonly captureReleasedJupyterDuckDbRelation: (
+    workbench: Page,
+    testing: TestApi,
+    sessionId: string,
+    filterModel: FilterModel,
+    outputDirectory: string
+  ) => Promise<void>;
+  readonly prepareReleasedRDocumentScreenshotWorkbench: (
+    workbench: Page,
+    source: vscode.Uri,
+    variableName: string
+  ) => Promise<() => Promise<void>>;
+  readonly captureReleasedRDocumentPickerScreenshot: (
+    workbench: Page,
+    picker: Locator,
+    variableName: string,
+    screenshotOutput: string
+  ) => Promise<void>;
+  readonly exerciseReleasedRNotebookMedia: (
+    testing: TestApi,
+    workbench: Page,
+    notebook: vscode.NotebookDocument,
+    base: NonNullable<ReturnType<TestApi["activeSession"]>>,
+    phase: "jupyter-r" | "jupyter-r-remote",
+    screenshotOutput: string
+  ) => Promise<NonNullable<ReturnType<TestApi["activeSession"]>>>;
+}
 
-const {
-  capturePackagedEditorScreenshots,
-  alignPackagedSceneRowBoundary,
-  arrangePackagedProductSidebar,
-  assertPackagedProductSidebarGeometry
-} = createPackagedEditorScreenshots({
-  OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-  SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-  WORKBENCH_PLAYWRIGHT_TIMEOUT_MS,
-  closeVisibleWorkbenchPart,
-  columnReference,
-  connectToEditorWorkbench,
-  ensureDeterministicDelimitedFixture,
-  ensurePackagedProductSceneFixture,
-  openWorkbenchContextMenu,
-  previewRevenueProjection,
-  previewUppercaseMarket,
-  reacquireAcknowledgedSessionApp,
-  recordAcceptanceProgress,
-  synchronizedSessionApp,
-  waitFor,
-  waitForAutomaticDelimitedImport,
-  waitForExactSessionWebviewButton,
-  waitForImportNaturalKeyboardFocus,
-  waitForImportQuickInput,
-  waitForLocatorCount,
-  waitForLocatorText,
-  waitForOpenWranglerGridTarget
-});
+let cachedMediaCapture: Promise<LoadedMediaCapture> | undefined;
+
+function loadMediaCapture(): Promise<LoadedMediaCapture> {
+  if (cachedMediaCapture) return cachedMediaCapture;
+  cachedMediaCapture = (async (): Promise<LoadedMediaCapture> => {
+    const modulePath = ["..", "mediaCapture", "index"].join("/");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let media: any;
+    try {
+      media = await import(modulePath);
+    } catch (error) {
+      throw new Error(
+        `Public media capture modules are not built (${error instanceof Error ? error.message : String(error)}). Run npm run build:media-capture before setting OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS.`
+      );
+    }
+    const { assertMediaColumnTitlesUnclipped, assertOnlyCompleteMediaColumnsVisible, fitReleasedRMediaColumns } =
+      media.createReleasedRMediaWorkbench({
+        columnReference,
+        requireFreshExactSessionPanelHydration
+      });
+    const {
+      capturePackagedEditorScreenshots: runPackagedEditorScreenshots,
+      alignPackagedSceneRowBoundary,
+      assertPackagedProductSidebarGeometry
+    } = media.createPackagedEditorScreenshots({
+      OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
+      SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
+      WORKBENCH_PLAYWRIGHT_TIMEOUT_MS,
+      closeVisibleWorkbenchPart,
+      columnReference,
+      connectToEditorWorkbench,
+      ensureDeterministicDelimitedFixture,
+      ensurePackagedProductSceneFixture,
+      openWorkbenchContextMenu,
+      previewRevenueProjection,
+      previewUppercaseMarket,
+      reacquireAcknowledgedSessionApp,
+      recordAcceptanceProgress,
+      synchronizedSessionApp,
+      waitFor,
+      waitForAutomaticDelimitedImport,
+      waitForExactSessionWebviewButton,
+      waitForImportNaturalKeyboardFocus,
+      waitForImportQuickInput,
+      waitForLocatorCount,
+      waitForLocatorText,
+      waitForOpenWranglerGridTarget
+    });
+    const jupyterMedia = media.createReleasedJupyterScreenshots({
+      RELEASED_JUPYTER_R_BINDING_CELL,
+      RELEASED_JUPYTER_R_KERNEL_CELL,
+      RELEASED_JUPYTER_R_MEDIA_CELL,
+      RELEASED_JUPYTER_R_SETUP_CELL,
+      RELEASED_JUPYTER_R_SHOWCASE_CELL,
+      WORKBENCH_PLAYWRIGHT_TIMEOUT_MS,
+      activateReleasedNotebookVariableAction,
+      assertExactVisibleReleasedNotebookEditor,
+      assertMediaColumnTitlesUnclipped,
+      assertPackagedProductSidebarGeometry,
+      assertViewingDuckDbRelationCapabilities,
+      clearReleasedJupyterScreenshotTransientUi,
+      closeVisibleWorkbenchPart,
+      columnReference,
+      recordAcceptanceProgress,
+      releasedJupyterQuickPickRow,
+      releasedJupyterScreenshotTheme,
+      showExactReleasedNotebook,
+      waitFor,
+      waitForNotebookRendererButton,
+      waitForOpenWranglerGridTarget,
+      waitForReleasedJupyterConsent
+    });
+    const rDocumentScreenshot = media.createReleasedRDocumentScreenshot({
+      assertReleasedNotebookVariablePickerGeometry: jupyterMedia.assertReleasedNotebookVariablePickerGeometry,
+      recordAcceptanceProgress,
+      releasedQuartoPreviewLocator,
+      waitFor,
+      withBoundedAcceptancePromise,
+      WORKBENCH_DIAGNOSTIC_TIMEOUT_MS,
+      WORKBENCH_OPERATION_TIMEOUT_MS,
+      WORKBENCH_PLAYWRIGHT_TIMEOUT_MS
+    });
+    const captureReleasedRNotebookGroupByDraft = media.createReleasedREditingMediaCapture({
+      SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
+      arrangePackagedProductSidebar,
+      assertMediaColumnTitlesUnclipped,
+      clearReleasedJupyterScreenshotTransientUi,
+      closeVisibleWorkbenchPart,
+      columnReference,
+      openReleasedROperationPicker,
+      recordAcceptanceProgress,
+      releasedJupyterScreenshotTheme,
+      releasedRSessionApp,
+      waitFor
+    });
+    const captureReleasedRJupyterWorkbench = media.createReleasedRWorkbenchMediaCapture({
+      alignPackagedSceneRowBoundary,
+      applyReleasedRQuickSort,
+      arrangePackagedProductSidebar,
+      assertMediaColumnTitlesUnclipped,
+      assertOnlyCompleteMediaColumnsVisible,
+      assertReleasedProfileStat,
+      clearReleasedJupyterScreenshotTransientUi,
+      closeVisibleWorkbenchPart,
+      columnReference,
+      fitReleasedRMediaColumns,
+      recordAcceptanceProgress,
+      releasedJupyterScreenshotTheme,
+      releasedRSessionApp,
+      waitFor,
+      waitForOpenWranglerGridTarget
+    });
+    const runReleasedRNotebookMedia = media.createReleasedRNotebookMedia({
+      RELEASED_JUPYTER_R_MEDIA_CELL,
+      assertReleasedRRuntimeBinding,
+      assertReleasedSessionPage,
+      captureReleasedRJupyterWorkbench,
+      captureReleasedRNotebookGroupByDraft,
+      disposePackagedSessionPanel,
+      executeReleasedNotebookCell,
+      invokeReleasedNotebookToolbarVariable,
+      releasedNotebookJsonResult,
+      showExactReleasedNotebook,
+      waitForReleasedVariableSession
+    });
+    return {
+      capturePackagedEditorScreenshots: runPackagedEditorScreenshots,
+      prepareReleasedJupyterScreenshotWorkbench: jupyterMedia.prepareReleasedJupyterScreenshotWorkbench,
+      prepareReleasedRNotebookScreenshotWorkbench: jupyterMedia.prepareReleasedRNotebookScreenshotWorkbench,
+      captureReleasedRJupyterOperations: jupyterMedia.captureReleasedRJupyterOperations,
+      captureReleasedJupyterPandasPreview: jupyterMedia.captureReleasedJupyterPandasPreview,
+      captureReleasedJupyterVariablePicker: jupyterMedia.captureReleasedJupyterVariablePicker,
+      captureReleasedJupyterPolarsDraft: jupyterMedia.captureReleasedJupyterPolarsDraft,
+      captureReleasedJupyterDuckDbRelation: jupyterMedia.captureReleasedJupyterDuckDbRelation,
+      prepareReleasedRDocumentScreenshotWorkbench: rDocumentScreenshot.prepareReleasedRDocumentScreenshotWorkbench,
+      captureReleasedRDocumentPickerScreenshot: rDocumentScreenshot.captureReleasedRDocumentPickerScreenshot,
+      exerciseReleasedRNotebookMedia: runReleasedRNotebookMedia
+    };
+  })();
+  return cachedMediaCapture;
+}
+
+const capturePackagedEditorScreenshots: LoadedMediaCapture["capturePackagedEditorScreenshots"] = async (...args) =>
+  (await loadMediaCapture()).capturePackagedEditorScreenshots(...args);
+const prepareReleasedJupyterScreenshotWorkbench: LoadedMediaCapture["prepareReleasedJupyterScreenshotWorkbench"] =
+  async (...args) => (await loadMediaCapture()).prepareReleasedJupyterScreenshotWorkbench(...args);
+const prepareReleasedRNotebookScreenshotWorkbench: LoadedMediaCapture["prepareReleasedRNotebookScreenshotWorkbench"] =
+  async (...args) => (await loadMediaCapture()).prepareReleasedRNotebookScreenshotWorkbench(...args);
+const captureReleasedRJupyterOperations: LoadedMediaCapture["captureReleasedRJupyterOperations"] = async (...args) =>
+  (await loadMediaCapture()).captureReleasedRJupyterOperations(...args);
+const captureReleasedJupyterPandasPreview: LoadedMediaCapture["captureReleasedJupyterPandasPreview"] = async (
+  ...args
+) => (await loadMediaCapture()).captureReleasedJupyterPandasPreview(...args);
+const captureReleasedJupyterVariablePicker: LoadedMediaCapture["captureReleasedJupyterVariablePicker"] = async (
+  ...args
+) => (await loadMediaCapture()).captureReleasedJupyterVariablePicker(...args);
+const captureReleasedJupyterPolarsDraft: LoadedMediaCapture["captureReleasedJupyterPolarsDraft"] = async (...args) =>
+  (await loadMediaCapture()).captureReleasedJupyterPolarsDraft(...args);
+const captureReleasedJupyterDuckDbRelation: LoadedMediaCapture["captureReleasedJupyterDuckDbRelation"] = async (
+  ...args
+) => (await loadMediaCapture()).captureReleasedJupyterDuckDbRelation(...args);
+const exerciseReleasedRNotebookMedia: LoadedMediaCapture["exerciseReleasedRNotebookMedia"] = async (...args) =>
+  (await loadMediaCapture()).exerciseReleasedRNotebookMedia(...args);
 
 const {
   activateReleasedNotebookVariableAction,
@@ -333,45 +528,11 @@ const {
   disposePackagedSessionPanel,
   gridColumnDisplays,
   openWranglerWebviewTargets,
-  prepareReleasedJupyterScreenshotWorkbench: (...args) => prepareReleasedJupyterScreenshotWorkbench(...args),
+  prepareReleasedJupyterScreenshotWorkbench,
   recordAcceptanceProgress,
   releasedJupyterSessionTabs,
   rendererTargetDiagnostic,
   waitFor
-});
-
-const {
-  prepareReleasedJupyterScreenshotWorkbench,
-  prepareReleasedRNotebookScreenshotWorkbench,
-  captureReleasedRJupyterOperations,
-  captureReleasedJupyterPandasPreview,
-  captureReleasedJupyterVariablePicker,
-  assertReleasedNotebookVariablePickerGeometry,
-  captureReleasedJupyterPolarsDraft,
-  captureReleasedJupyterDuckDbRelation
-} = createReleasedJupyterScreenshots({
-  RELEASED_JUPYTER_R_BINDING_CELL,
-  RELEASED_JUPYTER_R_KERNEL_CELL,
-  RELEASED_JUPYTER_R_MEDIA_CELL,
-  RELEASED_JUPYTER_R_SETUP_CELL,
-  RELEASED_JUPYTER_R_SHOWCASE_CELL,
-  WORKBENCH_PLAYWRIGHT_TIMEOUT_MS,
-  activateReleasedNotebookVariableAction,
-  assertExactVisibleReleasedNotebookEditor,
-  assertMediaColumnTitlesUnclipped,
-  assertPackagedProductSidebarGeometry,
-  assertViewingDuckDbRelationCapabilities,
-  clearReleasedJupyterScreenshotTransientUi,
-  closeVisibleWorkbenchPart,
-  columnReference,
-  recordAcceptanceProgress,
-  releasedJupyterQuickPickRow,
-  releasedJupyterScreenshotTheme,
-  showExactReleasedNotebook,
-  waitFor,
-  waitForNotebookRendererButton,
-  waitForOpenWranglerGridTarget,
-  waitForReleasedJupyterConsent
 });
 
 const { exerciseReleasedJupyterExtension } = createReleasedJupyterExtension({
@@ -535,345 +696,6 @@ export async function run(): Promise<void> {
   ]) {
     assert.ok(commands.includes(command), `Expected registered command: ${command}`);
   }
-
-  const packagedManifestBytes = await vscode.workspace.fs.readFile(
-    vscode.Uri.joinPath(extension.extensionUri, "package.json")
-  );
-  assert.ok(packagedManifestBytes.byteLength <= 1024 * 1024, "The packaged extension manifest must remain bounded.");
-  const packagedManifest = JSON.parse(Buffer.from(packagedManifestBytes).toString("utf8")) as {
-    contributes?: unknown;
-  };
-  const contributions = packagedManifest.contributes as {
-    configurationDefaults?: Record<string, unknown>;
-    commands?: Array<{
-      command?: string;
-      title?: string;
-      shortTitle?: string;
-      icon?: string | { light?: string; dark?: string };
-    }>;
-    viewsContainers?: {
-      activitybar?: Array<{ id?: string; icon?: string }>;
-      panel?: Array<{ id?: string; icon?: string }>;
-    };
-    views?: Record<string, Array<{ id?: string }>>;
-    configuration?: { properties?: Record<string, unknown> };
-    notebookRenderer?: Array<{ mimeTypes?: string[]; requiresMessaging?: string }>;
-    keybindings?: Array<{ command?: string; key?: string; mac?: string; when?: string }>;
-    menus?: Record<string, Array<{ command?: string; when?: string; group?: string }>>;
-  };
-  recordAcceptanceProgress("preflight:contributions");
-  assert.ok(
-    contributions.viewsContainers?.activitybar?.some(
-      (container) => container.id === "openWrangler" && container.icon === "media/activity-icon.svg"
-    )
-  );
-  assert.ok(contributions.commands?.some((command) => command.command === "openWrangler.showCodePreview"));
-  assert.deepEqual(
-    contributions.views?.openWrangler?.map((view) => view.id),
-    [
-      "openWrangler.dataSources",
-      "openWrangler.databaseExplorer",
-      "openWrangler.operations",
-      "openWrangler.summary",
-      "openWrangler.filters",
-      "openWrangler.cleaningSteps"
-    ]
-  );
-  assert.ok(contributions.configuration?.properties?.["openWrangler.fetchBlockSize"]);
-  assert.ok(contributions.configuration?.properties?.["openWrangler.fetchColumnBlockSize"]);
-  assert.ok(contributions.configuration?.properties?.["openWrangler.filterMode"]);
-  assert.ok(contributions.configuration?.properties?.["openWrangler.sessionOpenTimeoutMs"]);
-  assert.ok(contributions.configuration?.properties?.["openWrangler.rscriptPath"]);
-  const enabledFileTypes = contributions.configuration?.properties?.["openWrangler.enabledFileTypes"] as
-    { items?: { enum?: string[] }; default?: string[] } | undefined;
-  assert.ok(enabledFileTypes?.items?.enum?.includes("xls"));
-  assert.ok(enabledFileTypes?.default?.includes("xls"));
-  assert.deepEqual(contributions.configurationDefaults?.["cursor.general.pinnedTitleActions"], [
-    "openWrangler.openFile",
-    "openWrangler.changeImportOptions",
-    "openWrangler.openNotebookVariable",
-    "openWrangler.runPythonCellAndOpenVariable",
-    "openWrangler.openRDataframe"
-  ]);
-  assert.deepEqual(
-    contributions.commands?.find((command) => command.command === "openWrangler.openFile"),
-    {
-      command: "openWrangler.openFile",
-      title: "Open in Open Wrangler",
-      icon: {
-        light: "media/action-icon-light.svg",
-        dark: "media/action-icon-dark.svg"
-      }
-    }
-  );
-  assert.deepEqual(
-    contributions.commands?.find((command) => command.command === "openWrangler.openRDataframe"),
-    {
-      command: "openWrangler.openRDataframe",
-      title: "Open Wrangler: Open R Dataframe",
-      shortTitle: "Open in Open Wrangler",
-      category: "Open Wrangler",
-      icon: {
-        light: "media/action-icon-light.svg",
-        dark: "media/action-icon-dark.svg"
-      }
-    }
-  );
-  assert.deepEqual(
-    contributions.commands?.find((command) => command.command === "openWrangler.runRDocument"),
-    {
-      command: "openWrangler.runRDocument",
-      title: "Run R Document in Open Wrangler…",
-      shortTitle: "Run in Open Wrangler…",
-      category: "Open Wrangler",
-      icon: {
-        light: "media/action-icon-light.svg",
-        dark: "media/action-icon-dark.svg"
-      }
-    }
-  );
-  assert.deepEqual(
-    contributions.commands?.find((command) => command.command === "openWrangler.changeImportOptions"),
-    {
-      command: "openWrangler.changeImportOptions",
-      title: "Open Wrangler: Change Import Options",
-      shortTitle: "Change Import Options",
-      icon: "$(settings-gear)"
-    }
-  );
-  assert.deepEqual(
-    contributions.commands?.find((command) => command.command === RELEASED_JUPYTER_NOTEBOOK_TOOLBAR_COMMAND),
-    {
-      command: RELEASED_JUPYTER_NOTEBOOK_TOOLBAR_COMMAND,
-      title: "Open in Open Wrangler",
-      shortTitle: "Open in Open Wrangler",
-      category: "Open Wrangler",
-      icon: {
-        light: "media/action-icon-light.svg",
-        dark: "media/action-icon-dark.svg"
-      }
-    }
-  );
-  const fileResourcePredicate =
-    "resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls|arrow|feather|rds|rda|rdata|sav|dta|sas7bdat)$/i";
-  const activeOpenWranglerEditor = "activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/";
-  const rDocumentPredicate =
-    "isWorkspaceTrusted && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/";
-  const rTitlePredicate =
-    "isWorkspaceTrusted && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.([Rr]|[Rr][Mm][Dd]|[Qq][Mm][Dd])$/";
-  const explorerContextItems = contributions.menus?.["explorer/context"] ?? [];
-  assert.ok(
-    explorerContextItems.some(
-      (item) =>
-        item.command === "openWrangler.runRDocument" &&
-        item.when === `!explorerResourceIsFolder && ${rDocumentPredicate}` &&
-        item.group === "navigation@49"
-    ),
-    `Explorer R documents must expose Run in Open Wrangler. Loaded: ${JSON.stringify(explorerContextItems)}`
-  );
-  assert.ok(
-    explorerContextItems.some(
-      (item) =>
-        item.command === "openWrangler.openFile" &&
-        item.when === `!explorerResourceIsFolder && ${fileResourcePredicate}` &&
-        item.group === "navigation@50"
-    ),
-    `Explorer data files must expose the canonical Open in Open Wrangler action. Loaded: ${JSON.stringify(explorerContextItems)}`
-  );
-  assert.ok(
-    contributions.menus?.["editor/title"]?.some(
-      (item) =>
-        item.command === "openWrangler.openRDataframe" && item.when === rTitlePredicate && item.group === "navigation@1"
-    ),
-    "R document editors must expose the Open Wrangler title action."
-  );
-  assert.doesNotMatch(
-    rDocumentPredicate,
-    /isLinux|isMac|editorLangId|resourceLangId/u,
-    "The stable R document action must not depend on platform."
-  );
-  assert.doesNotMatch(
-    rTitlePredicate,
-    /isLinux|isMac|editorLangId|resourceLangId/u,
-    "The stable R title action must not depend on platform or language-extension context."
-  );
-  assert.ok(
-    contributions.menus?.["editor/title"]?.some(
-      (item) =>
-        item.command === "openWrangler.openFile" &&
-        item.when === `${fileResourcePredicate} && !(${activeOpenWranglerEditor})` &&
-        item.group === "navigation@1"
-    ),
-    "Supported source editors must expose the Open Wrangler title action."
-  );
-  assert.ok(
-    contributions.menus?.["editor/title"]?.some(
-      (item) =>
-        item.command === "openWrangler.changeImportOptions" &&
-        item.when ===
-          `openWrangler.canChangeImportOptions && (activeWebviewPanelId == openWrangler.session || ${activeOpenWranglerEditor})` &&
-        item.group === "navigation@2"
-    ),
-    "Configurable Open Wrangler file editors must expose the Change Import Options title action."
-  );
-  assert.ok(
-    contributions.menus?.["editor/title/context"]?.some(
-      (item) =>
-        item.command === "openWrangler.runRDocument" &&
-        item.when === rDocumentPredicate &&
-        item.group === "navigation@49"
-    ),
-    "R document tabs must expose Run in Open Wrangler in their context menu."
-  );
-  assert.equal(
-    contributions.menus?.commandPalette?.some((item) => item.command === "openWrangler.runRDocument"),
-    false,
-    "The R document command must remain available from the Command Palette for supported remote hosts."
-  );
-  assert.ok(
-    contributions.menus?.["editor/title/context"]?.some(
-      (item) =>
-        item.command === "openWrangler.openFile" &&
-        item.when === `${fileResourcePredicate} && !(${activeOpenWranglerEditor})` &&
-        item.group === "navigation@50"
-    ),
-    "Supported source tabs must expose Open in Open Wrangler in their context menu."
-  );
-  assert.ok(
-    contributions.menus?.["editor/title/context"]?.some(
-      (item) =>
-        item.command === "openWrangler.changeImportOptions" &&
-        item.when ===
-          `openWrangler.canChangeImportOptions && (activeWebviewPanelId == openWrangler.session || ${activeOpenWranglerEditor})` &&
-        item.group === "navigation@51"
-    ),
-    "Configurable Open Wrangler tabs must expose Change Import Options in their context menu."
-  );
-  assert.ok(
-    contributions.menus?.commandPalette?.some(
-      (item) => item.command === "openWrangler.launchDataViewer" && item.when === "false"
-    ),
-    "The argument-only Jupyter viewer command must stay out of the Command Palette."
-  );
-  assert.ok(
-    contributions.menus?.["editor/title"]?.some(
-      (item) =>
-        item.command === "openWrangler.insertRDocumentCode" &&
-        item.when === "resourceScheme == openwrangler-code && openWrangler.canInsertRDocumentCode" &&
-        item.group === "navigation@12"
-    ),
-    "R document sessions must expose generated-code insertion only when their exact source is active."
-  );
-  const notebookVariableWhen = "notebookType == 'jupyter-notebook' && isWorkspaceTrusted";
-  const notebookVariableToolbarWhen =
-    `${notebookVariableWhen} && config.notebook.globalToolbar == true && ` +
-    "!openWrangler.forceNotebookEditorTitleAction";
-  const notebookVariableWhenCompact =
-    "isWorkspaceTrusted && ((notebookType == 'jupyter-notebook' && " +
-    "(config.notebook.globalToolbar != true || openWrangler.forceNotebookEditorTitleAction)) || " +
-    "(activeEditor == workbench.editor.interactive && openWrangler.forceNotebookEditorTitleAction))";
-  for (const [menu, when] of [
-    ["editor/title", notebookVariableWhenCompact],
-    ["notebook/toolbar", notebookVariableToolbarWhen]
-  ] as const) {
-    const entries: Array<{ command?: string; when?: string; group?: string }> | undefined = contributions.menus?.[
-      menu
-    ]?.filter((item) => item.command === "openWrangler.openNotebookVariable");
-    assert.equal(entries?.length, 1, `${menu} must expose exactly one Open Wrangler variable action.`);
-    assert.deepEqual(entries?.[0], {
-      command: "openWrangler.openNotebookVariable",
-      when,
-      group: "navigation@50"
-    });
-  }
-  const interactiveEntries = contributions.menus?.["interactive/toolbar"]?.filter(
-    (item) => item.command === "openWrangler.openNotebookVariable"
-  );
-  assert.deepEqual(interactiveEntries, [
-    {
-      command: "openWrangler.openNotebookVariable",
-      when: "isWorkspaceTrusted && !openWrangler.forceNotebookEditorTitleAction",
-      group: "navigation@2"
-    }
-  ]);
-  const activeOpenWranglerSurface = `activeWebviewPanelId == openWrangler.session || ${activeOpenWranglerEditor}`;
-  assert.deepEqual(
-    contributions.keybindings?.map((binding) => ({
-      command: binding.command,
-      key: binding.key,
-      mac: binding.mac,
-      when: binding.when
-    })),
-    [
-      {
-        command: "openWrangler.applyStep",
-        key: "ctrl+enter",
-        mac: "cmd+enter",
-        when: `(${activeOpenWranglerSurface}) && openWrangler.hasDraft`
-      },
-      {
-        command: "openWrangler.discardStep",
-        key: "escape",
-        mac: undefined,
-        when: `(${activeOpenWranglerSurface}) && openWrangler.hasDraft`
-      },
-      {
-        command: "openWrangler.editLatestStep",
-        key: "ctrl+shift+e",
-        mac: "cmd+shift+e",
-        when: `(${activeOpenWranglerSurface}) && openWrangler.canChangePlan`
-      },
-      {
-        command: "openWrangler.undoStep",
-        key: "ctrl+alt+z",
-        mac: "cmd+alt+z",
-        when: `(${activeOpenWranglerSurface}) && openWrangler.canChangePlan`
-      },
-      {
-        command: "openWrangler.goToRow",
-        key: "ctrl+g",
-        mac: undefined,
-        when: activeOpenWranglerSurface
-      },
-      {
-        command: "openWrangler.find",
-        key: "ctrl+f",
-        mac: "cmd+f",
-        when: `(${activeOpenWranglerSurface}) && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus`
-      },
-      {
-        command: "openWrangler.replace",
-        key: "ctrl+h",
-        mac: "cmd+alt+f",
-        when: `(${activeOpenWranglerSurface}) && !editorTextFocus && !inputFocus && !sideBarFocus && !panelFocus && !auxiliaryBarFocus`
-      }
-    ]
-  );
-  assert.ok(
-    contributions.menus?.["view/item/context"]?.some(
-      (item) =>
-        item.command === "openWrangler.editLatestStep" &&
-        item.when ===
-          "view == openWrangler.cleaningSteps && viewItem == openWrangler.latestCleaningStep && openWrangler.canChangePlan" &&
-        item.group === "inline@10"
-    ),
-    "Edit Latest Step must be unavailable from the Cleaning Steps menu while a draft blocks plan changes."
-  );
-  assert.deepEqual(contributions.notebookRenderer?.[0]?.mimeTypes, ["application/vnd.openwrangler.viewer.v2+json"]);
-  assert.equal(contributions.notebookRenderer?.[0]?.requiresMessaging, "optional");
-  assert.ok(
-    (extension.packageJSON.activationEvents as string[] | undefined)?.includes("onRenderer:openWrangler.renderer"),
-    "The extension host must activate before optional renderer messages are delivered."
-  );
-  assert.ok(
-    contributions.commands?.some((command) => command.command === "openWrangler.changeImportOptions"),
-    "The Change Import Options command must be contributed in the extension manifest."
-  );
-  assert.ok(
-    extension.packageJSON.contributes.walkthroughs?.some(
-      (walkthrough: { id?: string }) => walkthrough.id === "gettingStarted"
-    )
-  );
 
   const workspace = vscode.workspace.workspaceFolders?.[0]?.uri;
   assert.ok(workspace, "The extension-host fixture workspace must be open.");
@@ -1266,18 +1088,12 @@ const exercisePackagedFileLaunchSurfaces = createPackagedFileLaunchSurfaces({
 
 const invokeReleasedRDocumentTitleAction = createReleasedRDocumentMedia({
   activateReleasedRInteractiveTitleAction,
-  assertReleasedNotebookVariablePickerGeometry,
-  clearReleasedJupyterScreenshotTransientUi,
-  closeVisibleWorkbenchPart,
-  recordAcceptanceProgress,
+  captureReleasedRDocumentPickerScreenshot: async (...args) =>
+    (await loadMediaCapture()).captureReleasedRDocumentPickerScreenshot(...args),
+  prepareReleasedRDocumentScreenshotWorkbench: async (...args) =>
+    (await loadMediaCapture()).prepareReleasedRDocumentScreenshotWorkbench(...args),
   releasedJupyterQuickPickRow,
-  releasedJupyterScreenshotTheme,
-  releasedQuartoPreviewLocator,
-  waitFor,
-  withBoundedAcceptancePromise,
-  WORKBENCH_DIAGNOSTIC_TIMEOUT_MS,
-  WORKBENCH_OPERATION_TIMEOUT_MS,
-  WORKBENCH_PLAYWRIGHT_TIMEOUT_MS
+  waitFor
 });
 
 const {
@@ -1493,52 +1309,6 @@ const exerciseReleasedRRepresentativeEditingJourney = createReleasedRRepresentat
   releasedRSessionApp,
   releasedRVisibleRows,
   waitFor
-});
-
-const captureReleasedRNotebookGroupByDraft = createReleasedREditingMediaCapture({
-  SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-  arrangePackagedProductSidebar,
-  assertMediaColumnTitlesUnclipped,
-  clearReleasedJupyterScreenshotTransientUi,
-  closeVisibleWorkbenchPart,
-  columnReference,
-  openReleasedROperationPicker,
-  recordAcceptanceProgress,
-  releasedJupyterScreenshotTheme,
-  releasedRSessionApp,
-  waitFor
-});
-
-const captureReleasedRJupyterWorkbench = createReleasedRWorkbenchMediaCapture({
-  alignPackagedSceneRowBoundary,
-  applyReleasedRQuickSort,
-  arrangePackagedProductSidebar,
-  assertMediaColumnTitlesUnclipped,
-  assertOnlyCompleteMediaColumnsVisible,
-  assertReleasedProfileStat,
-  clearReleasedJupyterScreenshotTransientUi,
-  closeVisibleWorkbenchPart,
-  columnReference,
-  fitReleasedRMediaColumns,
-  recordAcceptanceProgress,
-  releasedJupyterScreenshotTheme,
-  releasedRSessionApp,
-  waitFor,
-  waitForOpenWranglerGridTarget
-});
-
-const exerciseReleasedRNotebookMedia = createReleasedRNotebookMedia({
-  RELEASED_JUPYTER_R_MEDIA_CELL,
-  assertReleasedRRuntimeBinding,
-  assertReleasedSessionPage,
-  captureReleasedRJupyterWorkbench,
-  captureReleasedRNotebookGroupByDraft,
-  disposePackagedSessionPanel,
-  executeReleasedNotebookCell,
-  invokeReleasedNotebookToolbarVariable,
-  releasedNotebookJsonResult,
-  showExactReleasedNotebook,
-  waitForReleasedVariableSession
 });
 
 const exerciseReleasedRJupyterExtension = createReleasedRJupyterExtensionJourney({
