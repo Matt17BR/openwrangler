@@ -70,7 +70,10 @@ export interface ReleasedJupyterScreenshotsDependencies {
     capabilities: SessionMetadata["capabilities"],
     context: string
   ) => void;
-  readonly clearReleasedJupyterScreenshotTransientUi: (workbench: Page) => Promise<void>;
+  readonly clearReleasedJupyterScreenshotTransientUi: (
+    workbench: Page,
+    options?: { readonly sendEscape?: boolean }
+  ) => Promise<void>;
   readonly closeVisibleWorkbenchPart: (
     workbench: Page,
     selector: string,
@@ -798,12 +801,6 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
         "The Polars notebook screenshot must render one native Code Preview editor."
       );
       const codeText = await revealCodePreviewText(codePreview, "double_units");
-      const polarsCodeEditor = vscode.window.visibleTextEditors.find(
-        (editor) => editor.document.uri.scheme === "openwrangler-code" && editor.document.uri.path.endsWith(".py")
-      );
-      if (polarsCodeEditor) {
-        polarsCodeEditor.revealRange(new vscode.Range(0, 0, 0, 0), vscode.TextEditorRevealType.AtTop);
-      }
       assert.equal(codeText, active.code, "The Polars notebook screenshot must retain the exact draft code.");
       assert.ok(codeText.includes("import polars as pl"), "The generated Polars code must include its native import.");
       assert.ok(
@@ -973,7 +970,7 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
           `Computed Polars draft row ${index + 1} must be fully inside the captured grid viewport.`
         );
       }
-      await clearReleasedJupyterScreenshotTransientUi(workbench);
+      await clearReleasedJupyterScreenshotTransientUi(workbench, { sendEscape: false });
       assert.equal(
         testing.activeSession()?.metadata.draftStep?.id,
         "released-jupyter-double",
@@ -1078,7 +1075,7 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
         "workbench.action.closePanel",
         "workbench.action.togglePanel"
       ]);
-      await clearReleasedJupyterScreenshotTransientUi(workbench);
+      await clearReleasedJupyterScreenshotTransientUi(workbench, { sendEscape: false });
 
       const active = testing.activeSession();
       assert.equal(active?.sessionId, sessionId, "The DuckDB notebook screenshot requires the exact live relation.");

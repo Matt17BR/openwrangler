@@ -358,9 +358,11 @@
 .gridClipboardControls {
   align-items: center;
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   gap: 3px;
-  min-width: max-content;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .gridClipboardSelectionStatus {

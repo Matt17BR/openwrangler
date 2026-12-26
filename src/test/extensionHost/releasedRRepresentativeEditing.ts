@@ -333,6 +333,23 @@ export function createReleasedRRepresentativeEditingJourney(
           progress: "jupyter-r:screenshot:code-insertion"
         }
       );
+      const sessionTab = workbench
+        .locator(".editor-group-container .tab:visible")
+        .filter({ hasText: "orders_frame" })
+        .first();
+      await sessionTab.waitFor({ state: "visible", timeout: 10_000 });
+      await sessionTab.click();
+      await waitFor(
+        () => testing.activeSession()?.sessionId === sessionId,
+        10_000,
+        "returning to the representative R session after inserted-code capture"
+      );
+      await releasedRSessionApp(
+        workbench,
+        testing,
+        sessionId,
+        "the representative applied R rename session after inserted-code capture"
+      );
     }
 
     recordAcceptanceProgress(`${phase}:editing:representative:inspect`);

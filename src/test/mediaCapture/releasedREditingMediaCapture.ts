@@ -255,12 +255,6 @@ export function createReleasedREditingMediaCapture({
       });
       assert.equal(await testing.synchronizePanel(sessionId), true);
       await revealCodePreviewOperationLine(codePreview, "df <- group_by_summary(", "total_revenue");
-      const rCodeEditor = vscode.window.visibleTextEditors.find(
-        (editor) => editor.document.uri.scheme === "openwrangler-code" && editor.document.uri.path.endsWith(".R")
-      );
-      if (rCodeEditor) {
-        rCodeEditor.revealRange(new vscode.Range(0, 0, 0, 0), vscode.TextEditorRevealType.AtTop);
-      }
 
       app = await releasedRSessionApp(workbench, testing, sessionId, "the R editing screenshot");
       assert.equal((await app.locator('[data-session-badge="backend"]').innerText()).trim(), "R · base");
