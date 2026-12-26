@@ -137,8 +137,8 @@ export function createReleasedRInteractiveTerminalSupport({
       .first()
       .waitFor({ state: "visible", timeout: 10_000 });
     await columnSearch.press("Enter");
-    await app.getByRole("button", { name: "Column profiles and filters", exact: true }).click();
-    const drawer = app.getByRole("complementary", { name: "Column profiles and filters", exact: true });
+    await app.getByRole("button", { name: "Inspector and filters", exact: true }).click();
+    const drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
     const profile = drawer.getByRole("tabpanel");
     await profile.getByRole("heading", { name: "revenue", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     await assertReleasedProfileStat(profile, "Rows", "240");

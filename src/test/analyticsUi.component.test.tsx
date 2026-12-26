@@ -219,7 +219,7 @@ describe("analytics inspector and data health UI", () => {
     await screen.findByText("Milan, IT");
     postMessage.mockClear();
 
-    const drawerToggle = screen.getByRole("button", { name: /Column profiles/i });
+    const drawerToggle = screen.getByRole("button", { name: /Inspector/i });
     if (drawerToggle.getAttribute("aria-expanded") !== "true") fireEvent.click(drawerToggle);
     fireEvent.click(screen.getByRole("tab", { name: "Compare" }));
 
@@ -252,7 +252,7 @@ describe("analytics inspector and data health UI", () => {
     await screen.findByText("Milan, IT");
     postMessage.mockClear();
 
-    const drawerToggle = screen.getByRole("button", { name: /Column profiles/i });
+    const drawerToggle = screen.getByRole("button", { name: /Inspector/i });
     if (drawerToggle.getAttribute("aria-expanded") !== "true") fireEvent.click(drawerToggle);
     fireEvent.click(screen.getByRole("tab", { name: "Health" }));
 

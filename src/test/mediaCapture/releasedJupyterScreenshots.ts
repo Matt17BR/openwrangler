@@ -1126,9 +1126,9 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       assert.equal(await app.getByRole("button", { name: "Discard" }).count(), 0);
       assert.equal(await app.getByRole("button", { name: "Export", exact: true }).count(), 0);
 
-      const insightsToggle = app.getByRole("button", { name: "Column profiles and filters" });
+      const insightsToggle = app.getByRole("button", { name: "Inspector and filters" });
       if ((await insightsToggle.getAttribute("aria-expanded")) !== "true") await insightsToggle.click();
-      const drawer = app.getByRole("complementary", { name: "Column profiles and filters" });
+      const drawer = app.getByRole("complementary", { name: "Inspector and filters" });
       await drawer.waitFor({ state: "visible", timeout: 10_000 });
 
       // The coordinator assertions above deliberately exercise DuckDB without

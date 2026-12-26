@@ -113,7 +113,7 @@ export async function runInteractionScenarios({ browser, baseUrl }) {
     await page.keyboard.press("Escape");
 
     // Open Insights drawer, switch to Filters tab, and audit accessibility
-    const drawerToggle = page.getByRole("button", { name: /Column profiles/i }).first();
+    const drawerToggle = page.getByRole("button", { name: /Inspector/i }).first();
     if ((await drawerToggle.getAttribute("aria-expanded")) !== "true") {
       await drawerToggle.click();
     }

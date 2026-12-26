@@ -100,7 +100,7 @@ describe("App cleaning-plan keyboard shortcuts", () => {
     expect(screen.getByRole("grid", { name: 'Data grid for "main"."orders" (database)' })).toBeVisible();
     expect(screen.queryByRole("button", { name: /Change dataframe engine/u })).toBeNull();
     expect(screen.queryByRole("button", { name: /Switch to Editing/u })).toBeNull();
-    expect(screen.getByRole("button", { name: "Column profiles and filters" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Inspector and filters" })).toBeEnabled();
   });
 
   it.each(["draft", "drawer"])("closes the column menu before Escape reaches the outer %s shortcut", async (outer) => {
@@ -114,7 +114,7 @@ describe("App cleaning-plan keyboard shortcuts", () => {
         summaries: []
       });
       if (outer === "drawer") {
-        fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+        fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
         expect(screen.getByRole("button", { name: "Close panel" })).toBeInTheDocument();
       }
       const summary = screen.getByLabelText("Column actions for sales");

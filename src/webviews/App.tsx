@@ -1217,10 +1217,10 @@ export function App() {
   const filterPanelLabel = filterSupported ? (sortSupported ? "Filters / Sorts" : "Filters") : "Sorts";
   const sidePanelLabel = profileSupported
     ? filterSupported
-      ? "Column profiles and filters"
+      ? "Inspector and filters"
       : sortSupported
-        ? "Column profiles and sorts"
-        : "Column profiles"
+        ? "Inspector and sorts"
+        : "Inspector"
     : filterPanelLabel;
 
   useEffect(() => {

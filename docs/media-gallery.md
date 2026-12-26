@@ -15,7 +15,7 @@ a row or column limit.
 <a href="images/readme/workbench-explore.gif"><img alt="Animated Open Wrangler demo pinning revenue in the Schema Rail, comparing revenue and margin with a binned scatter, opening Data Health findings, switching a histogram to Log scale, and filtering by market" src="images/readme/workbench-explore.gif" width="960"></a>
 
 Select a numeric column in the Schema Rail to show subtle inline value bars, pin it in place while the grid scrolls,
-open **Column profiles** to compare two columns on demand and scan **Health** findings, toggle histogram scale between
+open **Inspector** to compare two columns on demand and scan **Health** findings, toggle histogram scale between
 **Linear** and **Log**, and click a category to filter the grid live.
 
 <a href="images/readme/workbench-clean.gif"><img alt="Animated Open Wrangler demo teaching Transform by Example in an editable examples table, previewing the new segment_code column in the Schema Rail and Floating Draft Action Dock, applying, and keeping generated Polars code in the native Generated Code.py split editor tab" src="images/readme/workbench-clean.gif" width="960"></a>
@@ -26,17 +26,17 @@ and **Floating Draft Action Dock**, apply the step, and review the generated Pol
 
 ## Grid and sidebar
 
-<a href="images/readme/explore.png"><img alt="Open Wrangler in VS Code with a Polars dataframe, column summaries, Column profiles with Compare and Health tabs, Quick transforms, and native Activity Bar views" src="images/readme/explore.png" width="960"></a>
+<a href="images/readme/explore.png"><img alt="Open Wrangler in VS Code with a Polars dataframe, column summaries, Inspector with Compare and Health tabs, Quick transforms, and native Activity Bar views" src="images/readme/explore.png" width="960"></a>
 
 The workbench places the collapsible Schema Rail, data grid with completeness bars and fitted density curves,
-actionable **Column profiles** inspector with **Compare**, **Health**, and **Quick transforms**, and native Activity
+actionable **Inspector** drawer with **Compare**, **Health**, and **Quick transforms**, and native Activity
 Bar views together.
 
 <a href="images/readme/gallery/sidebar-overview.png"><img alt="Operations, Summary, Filters and Sorts, and Cleaning Steps beside a dataframe draft" src="images/readme/gallery/sidebar-overview.png" width="960"></a>
 
 Native views hold operation shortcuts, summary, viewing state, and cleaning history beside the grid. The Schema Rail
 shows column types, search, completeness bars, and `+NEW` draft badges for added columns; it yields
-automatically below 1340px when **Column profiles** opens so the grid stays roomy. Open sidebars and the native
+automatically below 1340px when **Inspector** opens so the grid stays roomy. Open sidebars and the native
 **Generated Code** split editor reduce the data area, so smaller windows require scrolling or panel resizing. Viewing
 filters and sorts remain separate from cleaning steps.
 
@@ -62,11 +62,11 @@ encoding, quote style, and header automatically. **Import options** is an explic
 
 ## Filters, profiles, sorts, and column search
 
-<a href="images/readme/filter-result.png"><img alt="A Polars file session filtered to 14,287 Benelux rows with Filter and Clear in Column profiles and matching native sidebar state" src="images/readme/filter-result.png" width="960"></a>
+<a href="images/readme/filter-result.png"><img alt="A Polars file session filtered to 14,287 Benelux rows with Filter and Clear in Inspector and matching native sidebar state" src="images/readme/filter-result.png" width="960"></a>
 
 Click a column header or Schema Rail entry to select it (numeric columns render subtle inline value bars), drag a
 categorical header profile handle to show 2 to 5 top values, or click a category or histogram bin to filter. Numeric
-histograms include fitted density curves, and **Column profiles** adds **Linear** and **Log** scale controls, median
+histograms include fitted density curves, and **Inspector** adds **Linear** and **Log** scale controls, median
 and mean markers, and one-click **Quick transforms**. The grid, profiles, and Filters / Sorts view stay synchronized.
 Above the grid, each active rule can be removed, the latest filter can be undone, or all filters can be cleared without
 changing the source.
@@ -77,7 +77,7 @@ changing the source.
     <td width="50%"><a href="images/readme/gallery/sort-priority.png"><img alt="Two ordered sorts with priority, reorder, edit, and remove controls" src="images/readme/gallery/sort-priority.png" width="448"></a></td>
   </tr>
   <tr>
-    <td>Counts / % is shared by header summaries and Column profiles. Focus a histogram bin to see its range, row count, and percentage.</td>
+    <td>Counts / % is shared by header summaries and the Inspector drawer. Focus a histogram bin to see its range, row count, and percentage.</td>
     <td>Reorder sort keys, change their direction and null placement, or remove them.</td>
   </tr>
 </table>
@@ -92,7 +92,7 @@ for very wide dataframes.
 
 ## Compare and data health
 
-<a href="images/readme/gallery/compare-columns.png"><img alt="Column profiles Compare tab showing revenue and margin in a binned scatter with 600 pairs, Pearson r 0.910, and Spearman rho 0.919" src="images/readme/gallery/compare-columns.png" width="960"></a>
+<a href="images/readme/gallery/compare-columns.png"><img alt="Inspector Compare tab showing revenue and margin in a binned scatter with 600 pairs, Pearson r 0.910, and Spearman rho 0.919" src="images/readme/gallery/compare-columns.png" width="960"></a>
 
 **Compare** charts two columns over the current view using bounded server-side aggregates. Numeric pairs show a
 12 by 12 binned scatter with Pearson and Spearman correlation, categorical and numeric pairs show grouped boxplots,

@@ -107,7 +107,7 @@ export function AppInsightsDrawer({
   return (
     <aside id="openwrangler-insights-panel" className="sidebar" aria-label={sidePanelLabel}>
       <div className="drawerHeader">
-        <strong>{profileSupported ? "Column profiles" : filterPanelLabel}</strong>
+        <strong>{profileSupported ? "Inspector" : filterPanelLabel}</strong>
         <button type="button" className="iconButton codicon codicon-close" aria-label="Close panel" onClick={onClose} />
       </div>
       <SummaryPanel

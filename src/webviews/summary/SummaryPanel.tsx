@@ -1070,8 +1070,8 @@ function summaryViewTabsLabel(
   const analytics = [compareSupported ? "compare" : "", healthSupported ? "health" : ""].filter(Boolean);
   const profileLabel =
     analytics.length === 0
-      ? "Column profiles view"
-      : `Column profiles, ${analytics.join(", ")} view${analytics.length === 1 ? "" : "s"}`;
+      ? "Inspector view"
+      : `Inspector, ${analytics.join(", ")} view${analytics.length === 1 ? "" : "s"}`;
   if (!filtersSupported) return profileLabel;
   if (filtersLabel === "Sorts") return `${profileLabel.replace(/ view$/u, "")} and sorts view`;
   if (filtersLabel === "Filters / Sorts") return `${profileLabel.replace(/ view$/u, "")}, filters, and sorts view`;

@@ -13,7 +13,7 @@ export async function runAnalyticsScenarios({ browser, baseUrl }) {
       await page.setViewportSize({ width: 1280, height: 760 });
       await page.goto(`${baseUrl}/harness?theme=${theme}&scenario=analytics`, { waitUntil: "networkidle" });
       await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
-      const drawerToggle = page.getByRole("button", { name: /Column profiles/i }).first();
+      const drawerToggle = page.getByRole("button", { name: /Inspector/i }).first();
       if ((await drawerToggle.getAttribute("aria-expanded")) !== "true") {
         await drawerToggle.click();
       }

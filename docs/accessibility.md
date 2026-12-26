@@ -161,7 +161,7 @@ grid cell. A deliberate focus move is preserved.
 
 When filtering is available, a numeric histogram has one keyboard focus target for the complete chart. Its accessible
 name and tooltip identify the current interval, row count, percentage, and whether the upper boundary is included.
-Numeric histograms plot a fitted density curve, and the **Column profiles** inspector adds **Linear** and **Log**
+Numeric histograms plot a fitted density curve, and the **Inspector** drawer adds **Linear** and **Log**
 scale toggles, median and mean reference markers, and one-click **Quick transforms** buttons for the selected column.
 
 | Key                          | Result                            |

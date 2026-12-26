@@ -3777,7 +3777,7 @@ describe("App file import options", () => {
       expectedSessionId: metadata.sessionId,
       expectedFilterSignature: JSON.stringify([savedFilter])
     });
-    expect(screen.queryByRole("complementary", { name: "Column profiles and filters" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Inspector and filters" })).not.toBeInTheDocument();
     expect(
       webviewPostMessage.mock.calls.some(
         ([message]) =>
@@ -3845,12 +3845,12 @@ describe("App file import options", () => {
     });
 
     expect(await screen.findByRole("cell", { name: "Milan" })).toBeVisible();
-    const toggle = screen.getByRole("button", { name: "Column profiles and sorts" });
+    const toggle = screen.getByRole("button", { name: "Inspector and sorts" });
     expect(toggle).toBeEnabled();
     fireEvent.click(toggle);
-    const drawer = screen.getByRole("complementary", { name: "Column profiles and sorts" });
+    const drawer = screen.getByRole("complementary", { name: "Inspector and sorts" });
     expect(drawer).toBeVisible();
-    expect(within(drawer).getByRole("tablist", { name: "Column profiles and sorts view" })).toBeVisible();
+    expect(within(drawer).getByRole("tablist", { name: "Inspector and sorts view" })).toBeVisible();
   });
 
   it("orders repeated direct-cell filters by their latest typed request", async () => {
@@ -4082,7 +4082,7 @@ describe("App file import options", () => {
 
     dispatchAppMessage({ kind: "editorAction", action: "openFilters", column: "city" });
     expect(await screen.findByRole("tab", { name: "Filters / Sorts" })).toHaveAttribute("aria-selected", "true");
-    const filtersPanel = screen.getByRole("complementary", { name: "Column profiles and filters" });
+    const filtersPanel = screen.getByRole("complementary", { name: "Inspector and filters" });
     expect(within(filtersPanel).getByRole("button", { name: 'Remove equals "Milan" filter from city' })).toBeVisible();
     expect(within(filtersPanel).getByRole("button", { name: 'Remove contains "il" filter from city' })).toBeVisible();
     const sortOrder = screen.getByRole("list", { name: "Active sort order" });
@@ -4246,7 +4246,7 @@ describe("App file import options", () => {
       "city, sorted descending, priority 1 of 2"
     );
     dispatchAppMessage({ kind: "editorAction", action: "openFilters", column: "city" });
-    const filtersPanel = await screen.findByRole("complementary", { name: "Column profiles and filters" });
+    const filtersPanel = await screen.findByRole("complementary", { name: "Inspector and filters" });
     expect(within(filtersPanel).getByRole("button", { name: 'Remove contains "il" filter from city' })).toBeVisible();
     const sortOrder = screen.getByRole("list", { name: "Active sort order" });
     expect(
@@ -4278,7 +4278,7 @@ describe("App file import options", () => {
 
       dispatchAppMessage({ kind: "editorAction", action: "openFilters", column: "sales" });
 
-      expect(await screen.findByRole("complementary", { name: "Column profiles and filters" })).toBeVisible();
+      expect(await screen.findByRole("complementary", { name: "Inspector and filters" })).toBeVisible();
       expect(screen.getByRole("tab", { name: "Filters / Sorts" })).toHaveAttribute("aria-selected", "true");
       expect(screen.getByRole("combobox", { name: "Sort column" })).toHaveValue("c:1");
 
@@ -4332,7 +4332,7 @@ describe("App file import options", () => {
       fireEvent.change(screen.getByPlaceholderText("Value"), { target: { value: "unfinished predicate" } });
       fireEvent.change(screen.getByLabelText("Sort column"), { target: { value: "c:1" } });
       fireEvent.click(screen.getByRole("button", { name: "Prioritize sort" }));
-      const drawer = screen.getByRole("complementary", { name: "Column profiles and filters" });
+      const drawer = screen.getByRole("complementary", { name: "Inspector and filters" });
       expect(within(drawer).getByRole("button", { name: 'Remove equals "Milan" filter from city' })).toBeVisible();
       for (const target of [undefined, "missing"]) {
         dispatchAppMessage({
@@ -5049,7 +5049,7 @@ describe("App file import options", () => {
     render(<App />);
     dispatchAppMessage({ kind: "sessionOpened", metadata, page, summaries: [] });
     await screen.findByRole("cell", { name: "Milan" });
-    fireEvent.click(screen.getByRole("button", { name: "Column profiles and filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
     fireEvent.click(screen.getByRole("tab", { name: "Filters / Sorts" }));
     const cityHeader = document.querySelector<HTMLElement>('th[data-column="city"]');
     expect(cityHeader).not.toBeNull();
@@ -5067,7 +5067,7 @@ describe("App file import options", () => {
 
     dispatchAppMessage({ kind: "importOptionsState", busy: true });
 
-    expect(screen.getByRole("button", { name: "Column profiles and filters" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Inspector and filters" })).toBeDisabled();
     expect(cityControls.getByRole("button", { name: "Filter…" })).toBeDisabled();
     expect(cityControls.getByRole("button", { name: "Sort ascending" })).toBeDisabled();
     expect(cityControls.getByRole("button", { name: "Resize city column" })).toBeDisabled();
@@ -5077,7 +5077,7 @@ describe("App file import options", () => {
 
     dispatchAppMessage({ kind: "importOptionsState", busy: false });
 
-    expect(screen.getByRole("button", { name: "Column profiles and filters" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Inspector and filters" })).toBeEnabled();
     expect(cityControls.getByRole("button", { name: "Filter…" })).toBeEnabled();
     expect(cityControls.getByRole("button", { name: "Resize city column" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Clear all" })).toBeEnabled();

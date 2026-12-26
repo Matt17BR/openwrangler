@@ -1032,7 +1032,7 @@ function writeWebviewHarness(fileName, sessionPayload, columnValues, outputName,
             let attempts = 0;
             const openInsightsTimer = setInterval(() => {
               attempts += 1;
-              const insights = document.querySelector('button[aria-label="Column profiles and filters"]');
+              const insights = document.querySelector('button[aria-label="Inspector and filters"]');
               if (insights instanceof HTMLButtonElement) {
                 if (insights.getAttribute("aria-expanded") !== "true") insights.click();
                 clearInterval(openInsightsTimer);

@@ -273,9 +273,9 @@ export function AppToolbar({
             disabled={inspectionMode || importOptionsPending || (!profileSupported && !filterPanelSupported)}
             title={
               inspectionMode
-                ? "Clear the selected-step inspection to use filters and column profiles."
+                ? "Clear the selected-step inspection to use filters and the inspector."
                 : !profileSupported && !filterPanelSupported
-                  ? "Column profiles, filters, and sorts are unavailable for this dataframe."
+                  ? "Inspector, filters, and sorts are unavailable for this dataframe."
                   : undefined
             }
             onClick={(event) => onToggleSidePanel(profileSupported ? "column" : "filters", event.currentTarget)}
@@ -283,7 +283,7 @@ export function AppToolbar({
             {inspectionMode
               ? "Filters paused during inspection"
               : profileSupported
-                ? "Column profiles"
+                ? "Inspector"
                 : filterPanelSupported
                   ? filterPanelLabel
                   : "Profiles unavailable"}
