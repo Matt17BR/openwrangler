@@ -18,7 +18,7 @@ export const allowedVsixEntryPatterns = [
   /^extension\/dist\/(extension|shared)\/$/u,
   /^extension\/dist\/(extension|shared)\/(?![vV][eE][nN][dD][oO][rR](?:\/|$))(?!.*\/[vV][eE][nN][dD][oO][rR](?:\/|$)).+\.js$/u,
   /^extension\/media\/$/u,
-  /^extension\/media\/(action-icon-(?:dark|light)\.svg|activity-icon\.svg|codicon\.ttf|icon(?:-(?:128|256))?\.png|icon\.svg|notebookRenderer\.js|webview\.(css|js))$/u,
+  /^extension\/media\/(action-icon-(?:dark|light)\.svg|activity-icon\.svg|codicon\.ttf|icon(?:-(?:128|256))?\.png|icon\.svg|notebookRenderer\.js|webview(?:-[A-Za-z0-9_-]+)?\.(css|js))$/u,
   /^extension\/python\/$/u,
   /^extension\/python\/openwrangler_runtime\/$/u,
   /^extension\/python\/openwrangler_runtime\/[^/]+\.py$/u,
