@@ -182,6 +182,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     const originalActivityBarLocation = workbench.get<string>("activityBar.location");
     const originalBreadcrumbsEnabled = breadcrumbs.get<boolean>("enabled");
     const originalMinimapEnabled = editorConfiguration.inspect<boolean>("minimap.enabled")?.globalValue;
+    const originalStickyScrollEnabled = editorConfiguration.inspect<boolean>("stickyScroll.enabled")?.globalValue;
     const originalWordWrap = editorConfiguration.inspect<string>("wordWrap")?.globalValue;
     const originalZoom = windowConfiguration.get<number>("zoomLevel");
     const originalCommandCenter = windowConfiguration.get<boolean>("commandCenter");
@@ -216,6 +217,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       await workbench.update("activityBar.location", "default", vscode.ConfigurationTarget.Global);
       await breadcrumbs.update("enabled", false, vscode.ConfigurationTarget.Global);
       await editorConfiguration.update("minimap.enabled", false, vscode.ConfigurationTarget.Global);
+      await editorConfiguration.update("stickyScroll.enabled", false, vscode.ConfigurationTarget.Global);
       await editorConfiguration.update("wordWrap", "on", vscode.ConfigurationTarget.Global);
       await windowConfiguration.update("zoomLevel", 0, vscode.ConfigurationTarget.Global);
       await windowConfiguration.update("commandCenter", false, vscode.ConfigurationTarget.Global);
@@ -424,6 +426,11 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         await workbench.update("activityBar.location", originalActivityBarLocation, vscode.ConfigurationTarget.Global);
         await breadcrumbs.update("enabled", originalBreadcrumbsEnabled, vscode.ConfigurationTarget.Global);
         await editorConfiguration.update("minimap.enabled", originalMinimapEnabled, vscode.ConfigurationTarget.Global);
+        await editorConfiguration.update(
+          "stickyScroll.enabled",
+          originalStickyScrollEnabled,
+          vscode.ConfigurationTarget.Global
+        );
         await editorConfiguration.update("wordWrap", originalWordWrap, vscode.ConfigurationTarget.Global);
         await windowConfiguration.update("zoomLevel", originalZoom, vscode.ConfigurationTarget.Global);
         await windowConfiguration.update("commandCenter", originalCommandCenter, vscode.ConfigurationTarget.Global);

@@ -733,8 +733,10 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
     });
     const editorConfiguration = vscode.workspace.getConfiguration("editor");
     const previousMinimap = editorConfiguration.inspect("minimap.enabled")?.globalValue;
+    const previousStickyScroll = editorConfiguration.inspect("stickyScroll.enabled")?.globalValue;
     const previousWordWrap = editorConfiguration.inspect("wordWrap")?.globalValue;
     await editorConfiguration.update("minimap.enabled", false, vscode.ConfigurationTarget.Global);
+    await editorConfiguration.update("stickyScroll.enabled", false, vscode.ConfigurationTarget.Global);
     await editorConfiguration.update("wordWrap", "on", vscode.ConfigurationTarget.Global);
     try {
       await workbench.setViewportSize(PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT);
@@ -796,6 +798,12 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
         "The Polars notebook screenshot must render one native Code Preview editor."
       );
       const codeText = await revealCodePreviewText(codePreview, "double_units");
+      const polarsCodeEditor = vscode.window.visibleTextEditors.find(
+        (editor) => editor.document.uri.scheme === "openwrangler-code" && editor.document.uri.path.endsWith(".py")
+      );
+      if (polarsCodeEditor) {
+        polarsCodeEditor.revealRange(new vscode.Range(0, 0, 0, 0), vscode.TextEditorRevealType.AtTop);
+      }
       assert.equal(codeText, active.code, "The Polars notebook screenshot must retain the exact draft code.");
       assert.ok(codeText.includes("import polars as pl"), "The generated Polars code must include its native import.");
       assert.ok(
@@ -991,6 +999,7 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       await workbench.waitForTimeout(500);
     } finally {
       await editorConfiguration.update("minimap.enabled", previousMinimap, vscode.ConfigurationTarget.Global);
+      await editorConfiguration.update("stickyScroll.enabled", previousStickyScroll, vscode.ConfigurationTarget.Global);
       await editorConfiguration.update("wordWrap", previousWordWrap, vscode.ConfigurationTarget.Global);
     }
   }

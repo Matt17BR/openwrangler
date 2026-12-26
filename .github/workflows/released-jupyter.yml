@@ -101,6 +101,12 @@ jobs:
               /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs openwrangler.vsix || [[ "$CAPTURE_MEDIA" == "true" ]]
             unset OPEN_WRANGLER_PACKAGED_PYTHON_JUPYTER_PROFILE
             export OPEN_WRANGLER_REAL_JUPYTER_EXTENSION=0
+            if [[ "$CAPTURE_MEDIA" == "true" ]]; then
+              OPEN_WRANGLER_PACKAGED_MODE=platform-smoke \
+              OPEN_WRANGLER_TEST_SELECTOR=public-media \
+                /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs openwrangler.vsix
+              exit 0
+            fi
           fi
           /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs openwrangler.vsix
         env:

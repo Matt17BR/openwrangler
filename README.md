@@ -48,8 +48,8 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
   regular expressions, and encode categories. Press `Ctrl+H` to replace Find matches in one cell or across the grid.
 - **Bin values:** group a numeric column into equal-width, quartile, decile, or custom threshold bins while previewing
   live cut lines on its histogram.
-- **Inspect nested values:** open a tree drawer for Struct and List cells and click a field or item to start Extract
-  Struct Fields or Explode List.
+- **Inspect nested values:** open a tree drawer for Struct and List cells and click a field or item to start
+  **Extract struct fields** or **Explode list**.
 - **Query with SQL:** open the **SQL** scratchpad in DuckDB or Polars sessions to write one read-only `SELECT` or
   `WITH` statement over `df`, workspace files, or connection tables, use schema-aware `df.` column completion, preview
   the result as a paginated grid and cleaning step, and keep native SQL generated code. SQL queries require Workspace
@@ -183,7 +183,7 @@ _Grouped R results alongside the draft review, cleaning history, and generated R
 **R local files and documents (Stable).** Choose R in the engine picker, or set `openWrangler.defaultBackend` to `r`, to open CSV, TSV, Parquet, JSONL/NDJSON, Excel, RDS, RData, SPSS, Stata, SAS, or SQLite table sources with Rscript alone. Direct `.R`, `.Rmd`, and `.qmd` document runs are Stable on Linux, macOS, and Windows. Auto also uses R when no compatible Python engine is available. R loads the whole file into memory. Parquet and Feather need `arrow` (Parquet also uses `nanoparquet` for metadata and zero-column exports), exact timestamps need `clock`, Excel input needs `readxl`, Excel export needs `writexl`, JSON Lines export needs `jsonlite`, SPSS/Stata/SAS input needs `haven`, and SQLite tables need `RSQLite`. If a package is missing, the file view offers **Install required packages**.
 
 R shows nanosecond and time-zone-free Parquet timestamps exactly, and displays homogeneous list columns and flat
-records. Use **Explode List** or **Extract Struct Fields** to turn nested values into exportable columns. The
+records. Use **Explode list** or **Extract struct fields** to turn nested values into exportable columns. The
 [native R support guide](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#native-r-support)
 lists the operations each library supports, including
 [timestamp limits](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#frames-cleaning-and-export-limits).
@@ -200,7 +200,7 @@ R terminal dataframe sessions on Linux remain Preview, and Cursor support is exp
 | DuckDB CSV / TSV / Parquet / JSONL (experimental)                   | Yes                    | Supported operations, DuckDB Python                                       | CSV, Parquet, JSON Lines, Excel, Feather                     |
 | DuckDB database tables and views (experimental)                     | Yes                    | Unavailable                                                               | Unavailable                                                  |
 | SQLite tables (read-only)                                           | Yes                    | Unavailable                                                               | Unavailable                                                  |
-| DuckDB notebook relations                                           | Yes                    | Supported operations (except Custom Code and Explode List), DuckDB Python | CSV, Parquet, JSON Lines, Excel, Feather                     |
+| DuckDB notebook relations                                           | Yes                    | Supported operations (except Custom Code and Explode list), DuckDB Python | CSV, Parquet, JSON Lines, Excel, Feather                     |
 | R files, documents, live dataframes, and R ecosystem files          | Yes                    | Supported operations, native R                                            | CSV, Parquet, JSON Lines, Excel, Feather, with limits        |
 | Local dataset folders and portable globs (Parquet, CSV, TSV)        | Yes                    | Supported operations in Polars, DuckDB, or native R                       | CSV, Parquet, JSON Lines, Excel, Feather outside the dataset |
 | Local Delta Lake and Apache Iceberg directories (read-only)         | Yes                    | Unavailable                                                               | Unavailable                                                  |
