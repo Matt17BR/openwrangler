@@ -8,45 +8,24 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent
 } from "react";
-import type { DataDiff, LiveGridPage, LookupFile, SessionMetadata, TransformStep } from "../shared/protocol";
+import type { DataDiff, LiveGridPage, SessionMetadata } from "../shared/protocol";
 import { dataBackendLabel, supportsAnalyticsCapability, supportsViewingCapability } from "../shared/protocol";
 import {
-  compactFilterModel,
   emptyFilterModel,
   hasActiveViewQuery,
   prioritizeSortRule,
   replaceViewColumnFilter,
-  viewFilterRemovalSignature,
-  viewSortModelSignature,
   type FilterModel,
   type ViewFilterRemovalTarget
 } from "../shared/filterModel";
 import type { SerializedGridViewState } from "../shared/viewState";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
-import { canEditLatestStep, canStartOperation, operationByKind, supportsOperation } from "../shared/operations";
-import { cleaningUnavailableReason } from "../shared/sessionMode";
-import {
-  arrangeGridColumns,
-  gridColumnOrderDiffersFromSchema,
-  normalizePinnedColumnIds,
-  reconcileGridColumnOrder
-} from "../shared/gridColumns";
+import { canStartOperation, operationByKind } from "../shared/operations";
+import { gridColumnOrderDiffersFromSchema } from "../shared/gridColumns";
 import { ActiveFilterBar, type FilterBarRequestLifecycle } from "./filters/ActiveFilterBar";
-import {
-  buildPromotedFilterStep,
-  buildPromotedSortStep,
-  clearPromotedViewRule,
-  promotedViewHasRule,
-  type PromotedViewKind
-} from "./filters/viewPromotion";
-import {
-  emptyConfirmedFilterHistory,
-  latestConfirmedFilterUndo,
-  sameConfirmedFilters,
-  type ConfirmedFilterHistory
-} from "./filters/filterHistory";
-import { DataGrid, type VisibleColumnRange } from "./grid/DataGrid";
-import { isReplaceShortcut } from "./grid/useGridFind";
+import type { PromotedViewKind } from "./filters/viewPromotion";
+import { emptyConfirmedFilterHistory, type ConfirmedFilterHistory } from "./filters/filterHistory";
+import { DataGrid } from "./grid/DataGrid";
 import type { SummaryPanelView } from "./summary/SummaryPanel";
 import type { ProfileValueMode } from "./profileValueMode";
 import { createByExampleSampleRows } from "./operations/byExampleModel";
@@ -63,44 +42,32 @@ const StepInspectionPanel = lazy(() =>
 import {
   CopiedPlanBanner,
   DraftReviewBanner,
+  EngineAdvisorBanner,
   ForegroundErrorBanner,
+  RequestProgressBanner,
   SessionActivityOverlay,
   SessionEmptyState,
   TerminalOpenErrorView
 } from "./AppBanners";
-import {
-  canRestoreFocusTo,
-  isEditableKeyboardTarget,
-  readWebviewConfig,
-  scheduleWebviewFocusRestoration
-} from "./appWebviewConfig";
+import { canRestoreFocusTo, readWebviewConfig, scheduleWebviewFocusRestoration } from "./appWebviewConfig";
+import { handleAppKeyboardShortcut } from "./appKeyboardShortcuts";
 import { useFindAndReplaceLifecycle } from "./useFindAndReplaceLifecycle";
 import { useStepInspectionLifecycle } from "./useStepInspectionLifecycle";
 import { useRefState } from "./useRefState";
 import { vscode } from "./vscodeApi";
-import {
-  alignedColumnWindow,
-  pageCoversColumnWindow,
-  sameFilterModel,
-  sameFilterRules,
-  sameSortRules,
-  withoutDatasetStats,
-  type ApplyFilterOptions,
-  type ColumnRevealRequest,
-  type ColumnRevealSynchronization,
-  type ColumnWindow,
-  type ConfirmedView,
-  type ConfirmedViewState,
-  type DiffBeforeState,
-  type ForegroundError,
-  type MutationSnapshot,
-  type OperationIntent,
-  type OperationPreviewContext,
-  type PageRequestOptions,
-  type PendingPageRequest,
-  type QueuedOperationIntent,
-  type QueuedStepSelection,
-  type ViewSortActionTarget
+import type {
+  ColumnRevealRequest,
+  ColumnRevealSynchronization,
+  ColumnWindow,
+  ConfirmedView,
+  ConfirmedViewState,
+  DiffBeforeState,
+  ForegroundError,
+  MutationSnapshot,
+  PendingPageRequest,
+  QueuedOperationIntent,
+  QueuedStepSelection,
+  ViewSortActionTarget
 } from "./appState";
 import { useOperationDialogLifecycle } from "./operationDialogLifecycle";
 import { useImportOptionsLifecycle } from "./importOptionsLifecycle";
@@ -108,8 +75,9 @@ import { useInsightsPanelLifecycle } from "./insightsPanelLifecycle";
 import { useProgressiveProfilingLifecycle } from "./progressiveProfilingLifecycle";
 import { useRendererPresentationLifecycle } from "./rendererPresentationLifecycle";
 import { useSessionModeChangeLifecycle } from "./sessionModeChangeLifecycle";
+import { useAppCleaningActions } from "./useAppCleaningActions";
 import { useAppHostMessageHandler } from "./useAppHostMessageHandler";
-import { EngineAdvisorBanner, RequestProgressBanner } from "./AppBanners";
+import { useAppViewQueries } from "./useAppViewQueries";
 import type { RequestProgressNotice } from "../shared/requestProgress";
 import type { EngineAdvisorNotice } from "../shared/engineAdvisor";
 
@@ -117,12 +85,6 @@ const webviewConfig = readWebviewConfig();
 const pageSize = webviewConfig.fetchBlockSize;
 const viewRequestEpoch = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 let lastViewRequestSequence = 0;
-let lastPromotedStepSequence = 0;
-
-function nextLocalStepId(kind: string): string {
-  lastPromotedStepSequence += 1;
-  return `${kind}-${Date.now().toString(36)}-${lastPromotedStepSequence.toString(36)}`;
-}
 
 function effectiveViewportWidth(): number {
   if (typeof window === "undefined") return 0;
@@ -567,427 +529,108 @@ export function App() {
     [confirmView, restartProfilingForConfirmedView, restoreProfileState, storeFilterModel, storeMetadata]
   );
 
-  const requestOperationIntent = useCallback(
-    (intent: OperationIntent, expectedSessionId?: string, expectedRevision?: number) => {
-      const currentMetadata = metadataRef.current;
-      const selectedStep =
-        intent.action === "editStep"
-          ? currentMetadata?.steps.find((step) => step.id === intent.stepId)
-          : intent.action === "editLatest"
-            ? currentMetadata?.steps.at(-1)
-            : undefined;
-      const canOpen =
-        intent.action === "open"
-          ? canStartOperation(currentMetadata, intent.operationKind)
-          : intent.action === "editLatest"
-            ? canEditLatestStep(currentMetadata)
-            : selectedStep !== undefined && canStartOperation(currentMetadata, selectedStep.kind);
-      if (
-        !currentMetadata ||
-        copiedPlanPendingRef.current ||
-        (expectedSessionId !== undefined && expectedSessionId !== currentMetadata.sessionId) ||
-        (expectedRevision !== undefined && expectedRevision !== currentMetadata.revision) ||
-        !canOpen
-      ) {
-        return;
-      }
-      if (isImportOptionsPending()) {
-        setForegroundError({ message: "Wait for the current import-options change to finish." });
-        return;
-      }
-      const pendingForeground = foregroundRequest.current;
-      if (pendingForeground === "mutation") {
-        setForegroundError({
-          message:
-            intent.action === "open"
-              ? "Wait for the current cleaning operation to finish before adding another step."
-              : "Wait for the current cleaning operation to finish before editing a step."
-        });
-        return;
-      }
-      if (pendingForeground) {
-        const pendingPage = latestPageRequest.current;
-        if (!pendingPage || pendingPage.viewRequestId !== pendingForeground.viewRequestId) return;
-        setQueuedStepSelection(undefined);
-        setQueuedOperationIntent({
-          ...intent,
-          sessionId: currentMetadata.sessionId,
-          revision: currentMetadata.revision
-        });
-        return;
-      }
-      setQueuedStepSelection(undefined);
-      setQueuedOperationIntent(undefined);
-      const selectedInputSchema =
-        intent.action === "editStep" && stepInspectionRef.current?.stepId === intent.stepId
-          ? stepInspectionRef.current.inputSchema
-          : undefined;
-      if (intent.action === "editStep" && !selectedInputSchema) return;
-      if (stepInspectionTargetRef.current) clearStepInspection();
-      if (intent.action !== "open" && !selectedStep) return;
-      const kind = intent.action === "open" ? intent.operationKind : selectedStep?.kind;
-      clearOperationError();
-      openOperationDialog({
-        ...(kind === undefined ? {} : { kind }),
-        ...(selectedStep === undefined ? {} : { editingStep: selectedStep }),
-        ...(selectedInputSchema === undefined ? {} : { editingStepInputSchema: selectedInputSchema }),
-        ...(intent.action === "open" && intent.initialParams !== undefined
-          ? { initialParams: intent.initialParams }
-          : {}),
-        ...(intent.action === "open" && intent.allowedKinds !== undefined ? { allowedKinds: intent.allowedKinds } : {})
-      });
-    },
-    [
-      clearOperationError,
-      clearStepInspection,
-      copiedPlanPendingRef,
-      isImportOptionsPending,
-      metadataRef,
-      openOperationDialog,
-      stepInspectionRef,
-      stepInspectionTargetRef
-    ]
-  );
+  const {
+    beginMutation,
+    commitGridColumnOrder,
+    deleteStep,
+    handleLookupFilesDropped,
+    previewStep,
+    promoteViewQuery,
+    requestOperationIntent,
+    sendPlanAction,
+    stageHealthStep,
+    updateGridColumnOrder,
+    updatePinnedColumnIds
+  } = useAppCleaningActions({
+    pageSize,
+    metadataRef,
+    filterModelRef,
+    gridViewStateRef,
+    copiedPlanPendingRef,
+    foregroundRequestRef: foregroundRequest,
+    latestPageRequestRef: latestPageRequest,
+    mutationSnapshotRef: mutationSnapshot,
+    desiredColumnWindowRef: desiredColumnWindow,
+    planActionReturnFocusRef: planActionReturnFocus,
+    pendingPromotedViewRef,
+    stepInspection,
+    stepInspectionRef,
+    stepInspectionTargetRef,
+    pendingStepInspection,
+    pendingStepInspectionRef,
+    stepInspectionError,
+    operationDialog,
+    loading,
+    mutationPending,
+    projectionLoading,
+    importOptionsPending,
+    queuedOperationIntent,
+    queuedStepSelection,
+    isImportOptionsPending,
+    nextViewRequestId,
+    captureConfirmedViewState,
+    clearStepInspection,
+    requestStepInspection,
+    flushGridViewState,
+    publishGridViewState,
+    resetViewProfiling,
+    storeMetadata,
+    storeFailedPageRequest,
+    setForegroundError,
+    setPageRequestLifecycle,
+    setMutationPending,
+    setProjectionLoading,
+    setLoading,
+    setQueuedOperationIntent,
+    setQueuedStepSelection,
+    clearOperationError,
+    openOperationDialog
+  });
 
-  const handleLookupFilesDropped = useCallback(
-    (files: LookupFile[]) => {
-      const currentMetadata = metadataRef.current;
-      if (!currentMetadata) return;
-      if (files.length !== 1) {
-        setForegroundError({
-          message:
-            files.length === 0
-              ? "Drop a CSV, TSV, Parquet, or JSON Lines file onto the grid to append or join rows."
-              : "Drop one file at a time to append or join rows."
-        });
-        return;
-      }
-      if (currentMetadata.mode !== "editing") {
-        setForegroundError({ message: "Switch to Editing before dropping a file to append or join rows." });
-        return;
-      }
-      const availableKinds = (["appendFile", "joinTables"] as const).filter((kind) =>
-        supportsOperation(currentMetadata.capabilities, kind)
-      );
-      if (availableKinds.length === 0) {
-        setForegroundError({ message: "This data source cannot append or join rows." });
-        return;
-      }
-      requestOperationIntent({
-        action: "open",
-        ...(availableKinds.length === 1 ? { operationKind: availableKinds[0] } : { allowedKinds: availableKinds }),
-        initialParams: { file: files[0] }
-      });
-    },
-    [metadataRef, requestOperationIntent]
-  );
-
-  const beginMutation = useCallback(
-    (form?: OperationPreviewContext, redoViewRequestId?: string): boolean => {
-      if (isImportOptionsPending()) {
-        setForegroundError({ message: "Wait for the current import-options change to finish." });
-        return false;
-      }
-      if (foregroundRequest.current) {
-        if (latestPageRequest.current?.reason === "projection") {
-          setForegroundError({
-            message: "Wait for the visible columns to finish loading before changing the cleaning plan."
-          });
-        } else {
-          setForegroundError({
-            message: "Wait for the current data request to finish before changing the cleaning plan."
-          });
-        }
-        return false;
-      }
-      const previous = captureConfirmedViewState();
-      if (!previous) {
-        setForegroundError({
-          message: "Wait for the dataframe view to finish initializing before changing the cleaning plan."
-        });
-        return false;
-      }
-      clearStepInspection(false, false);
-      flushGridViewState();
-      mutationSnapshot.current = {
-        view: previous,
-        ...(form ? { form } : {}),
-        ...(redoViewRequestId ? { redoViewRequestId } : {})
-      };
-      setQueuedOperationIntent(undefined);
-      resetViewProfiling();
-      storeMetadata(withoutDatasetStats(previous.metadata));
-      foregroundRequest.current = "mutation";
-      setPageRequestLifecycle({});
-      setMutationPending(true);
-      storeFailedPageRequest(undefined);
-      setForegroundError(undefined);
-      setProjectionLoading(false);
-      setLoading(true);
-      return true;
-    },
-    [
-      captureConfirmedViewState,
-      clearStepInspection,
-      flushGridViewState,
-      isImportOptionsPending,
-      resetViewProfiling,
-      storeFailedPageRequest,
-      storeMetadata
-    ]
-  );
-
-  const sendPlanAction = useCallback(
-    (action: "applyDraft" | "discardDraft" | "undoStep" | "redoStep", returnTarget?: HTMLButtonElement) => {
-      const current = metadataRef.current;
-      if (copiedPlanPendingRef.current) return;
-      if (action === "redoStep" && (current?.mode !== "editing" || current.draftStep || current.canRedo !== true))
-        return;
-      const redoViewRequestId = action === "redoStep" ? nextViewRequestId() : undefined;
-      if (!beginMutation(undefined, redoViewRequestId)) return;
-      planActionReturnFocus.current =
-        (action === "applyDraft" ||
-          action === "discardDraft" ||
-          action === "redoStep" ||
-          (action === "undoStep" && current?.steps.length === 1 && current.draftStep === undefined)) &&
-        returnTarget !== undefined &&
-        document.hasFocus() &&
-        document.activeElement === returnTarget
-          ? returnTarget
-          : null;
-      const columnWindow = desiredColumnWindow.current;
-      const draftTarget = metadataRef.current?.draftReplacesStepId;
-      const latestStepId = metadataRef.current?.steps.at(-1)?.id;
-      if (action === "applyDraft" && draftTarget !== undefined && draftTarget !== latestStepId) {
-        vscode.postMessage({
-          kind: "rewriteCleaningPlan",
-          action,
-          stepId: draftTarget,
-          offset: 0,
-          limit: pageSize,
-          columnOffset: columnWindow.offset,
-          columnLimit: columnWindow.limit
-        });
-        return;
-      }
-      vscode.postMessage({
-        kind: "runtimeRequest",
-        request: {
-          kind: action,
-          ...(redoViewRequestId ? { viewRequestId: redoViewRequestId } : {}),
-          offset: 0,
-          limit: pageSize,
-          columnOffset: columnWindow.offset,
-          columnLimit: columnWindow.limit
-        }
-      });
-    },
-    [beginMutation, copiedPlanPendingRef, metadataRef, nextViewRequestId]
-  );
-
-  const deleteStep = useCallback(
-    (stepId: string) => {
-      const currentMetadata = metadataRef.current;
-      if (
-        copiedPlanPendingRef.current ||
-        !currentMetadata?.steps.some((step) => step.id === stepId) ||
-        !beginMutation()
-      )
-        return;
-      const columnWindow = desiredColumnWindow.current;
-      vscode.postMessage({
-        kind: "rewriteCleaningPlan",
-        action: "deleteStep",
-        stepId,
-        offset: 0,
-        limit: pageSize,
-        columnOffset: columnWindow.offset,
-        columnLimit: columnWindow.limit
-      });
-    },
-    [beginMutation, copiedPlanPendingRef, metadataRef]
-  );
-
-  const restoreViewAfterPageFailure = useCallback(
-    (pendingPage: PendingPageRequest) => {
-      const previous = pendingPage.previousConfirmedState;
-      if (pendingPage.changesView && previous) {
-        restoreConfirmedViewState(previous);
-      }
-    },
-    [restoreConfirmedViewState]
-  );
-
-  const previewStep = useCallback(
-    (step: TransformStep, replaceStepId?: string): boolean => {
-      if (!supportsOperation(metadataRef.current?.capabilities, step.kind)) {
-        setForegroundError({ message: "That cleaning operation is not available for the current dataframe." });
-        return false;
-      }
-      if (!beginMutation(operationDialog ? { dialog: operationDialog, kind: step.kind } : undefined)) return false;
-      const columnWindow = desiredColumnWindow.current;
-      vscode.postMessage({
-        kind: "runtimeRequest",
-        request: {
-          kind: "previewStep",
-          step,
-          ...(replaceStepId === undefined ? {} : { replaceStepId }),
-          offset: 0,
-          limit: pageSize,
-          columnOffset: columnWindow.offset,
-          columnLimit: columnWindow.limit
-        }
-      });
-      return true;
-    },
-    [beginMutation, metadataRef, operationDialog]
-  );
-
-  const stageHealthStep = useCallback(
-    (step: TransformStep): void => {
-      const current = metadataRef.current;
-      if (!current) return;
-      if (!canStartOperation(current, step.kind)) {
-        setForegroundError({
-          message:
-            current.draftStep !== undefined
-              ? "Apply or discard the current draft before staging another step."
-              : current.mode !== "editing"
-                ? "Switch to editing mode to stage a draft step."
-                : "That cleaning operation is not available for this dataframe."
-        });
-        return;
-      }
-      previewStep(step);
-    },
-    [metadataRef, previewStep]
-  );
-
-  const promoteViewQuery = (kind: PromotedViewKind, expectedSessionId?: string, expectedRevision?: number): void => {
-    const currentMetadata = metadataRef.current;
-    if (!currentMetadata || copiedPlanPendingRef.current) return;
-    if (expectedSessionId !== undefined && expectedSessionId !== currentMetadata.sessionId) return;
-    if (expectedRevision !== undefined && expectedRevision !== currentMetadata.revision) return;
-    if (operationDialog) {
-      setForegroundError({ message: "Close the operation editor before promoting the viewing query." });
-      return;
-    }
-    if (!supportsOperation(currentMetadata.capabilities, kind)) {
-      setForegroundError({ message: "That cleaning operation is not available for the current dataframe." });
-      return;
-    }
-    if (!canStartOperation(currentMetadata, kind)) {
-      setForegroundError({ message: cleaningUnavailableReason(currentMetadata) });
-      return;
-    }
-    const currentModel = filterModelRef.current;
-    if (!promotedViewHasRule(currentModel, kind)) {
-      setForegroundError({
-        message:
-          kind === "filterRows"
-            ? "Add a viewing filter before promoting it to a cleaning step."
-            : "Add a viewing sort before promoting it to a cleaning step."
-      });
-      return;
-    }
-    let step: TransformStep;
-    try {
-      const stepId = nextLocalStepId(kind);
-      step =
-        kind === "filterRows"
-          ? buildPromotedFilterStep(stepId, currentModel, currentMetadata.schema)
-          : buildPromotedSortStep(stepId, currentModel, currentMetadata.schema);
-    } catch (error) {
-      setForegroundError({ message: error instanceof Error ? error.message : String(error) });
-      return;
-    }
-    if (!previewStep(step)) return;
-    pendingPromotedViewRef.current = { stepId: step.id, kind };
-  };
-
-  const updateGridColumnOrder = useCallback(
-    (columnOrder: readonly string[] | undefined): void => {
-      const current = gridViewStateRef.current;
-      const currentMetadata = metadataRef.current;
-      const reconciled =
-        currentMetadata === undefined
-          ? columnOrder
-          : reconcileGridColumnOrder(
-              currentMetadata.schema.map((column) => column.id),
-              columnOrder
-            );
-      publishGridViewState({
-        columnWidths: current.columnWidths,
-        ...(reconciled === undefined ? {} : { columnOrder: reconciled }),
-        ...(current.pinnedColumnIds === undefined ? {} : { pinnedColumnIds: current.pinnedColumnIds }),
-        ...(current.selectedColumnId === undefined ? {} : { selectedColumnId: current.selectedColumnId }),
-        viewport: current.viewport
-      });
-    },
-    [gridViewStateRef, metadataRef, publishGridViewState]
-  );
-
-  const updatePinnedColumnIds = useCallback(
-    (pinnedColumnIds: readonly string[] | undefined): void => {
-      const current = gridViewStateRef.current;
-      const currentMetadata = metadataRef.current;
-      const reconciled =
-        currentMetadata === undefined
-          ? pinnedColumnIds
-          : normalizePinnedColumnIds(
-              currentMetadata.schema.map((column) => column.id),
-              pinnedColumnIds
-            );
-      publishGridViewState({
-        columnWidths: current.columnWidths,
-        ...(current.columnOrder === undefined ? {} : { columnOrder: current.columnOrder }),
-        ...(reconciled === undefined ? {} : { pinnedColumnIds: reconciled }),
-        ...(current.selectedColumnId === undefined ? {} : { selectedColumnId: current.selectedColumnId }),
-        viewport: current.viewport
-      });
-    },
-    [gridViewStateRef, metadataRef, publishGridViewState]
-  );
-
-  const commitGridColumnOrder = useCallback((): void => {
-    const currentMetadata = metadataRef.current;
-    if (!currentMetadata || copiedPlanPendingRef.current) return;
-    if (operationDialog) {
-      setForegroundError({ message: "Close the operation editor before committing the column order." });
-      return;
-    }
-    if (!supportsOperation(currentMetadata.capabilities, "selectColumns")) {
-      setForegroundError({ message: "That cleaning operation is not available for the current dataframe." });
-      return;
-    }
-    if (!canStartOperation(currentMetadata, "selectColumns")) {
-      setForegroundError({ message: cleaningUnavailableReason(currentMetadata) });
-      return;
-    }
-    const currentViewState = gridViewStateRef.current;
-    if (
-      !gridColumnOrderDiffersFromSchema(
-        currentMetadata.schema,
-        currentViewState.columnOrder,
-        currentViewState.pinnedColumnIds
-      )
-    )
-      return;
-    const orderedColumns = arrangeGridColumns(
-      currentMetadata.schema,
-      currentViewState.columnOrder,
-      currentViewState.pinnedColumnIds
-    );
-    const columns = orderedColumns.map((column) => ({ id: column.id, name: column.name }));
-    const [firstColumn, ...remainingColumns] = columns;
-    if (!firstColumn) return;
-    const step: TransformStep = {
-      id: nextLocalStepId("selectColumns"),
-      kind: "selectColumns",
-      params: { columns: [firstColumn, ...remainingColumns] }
-    };
-    previewStep(step);
-  }, [copiedPlanPendingRef, gridViewStateRef, metadataRef, operationDialog, previewStep]);
+  const {
+    applyFilters,
+    handleVisibleColumnRange,
+    requestPage,
+    restoreViewAfterPageFailure,
+    retryFailedPage,
+    undoLatestFilter
+  } = useAppViewQueries({
+    pageSize,
+    fetchColumnBlockSize: webviewConfig.fetchColumnBlockSize,
+    metadataRef,
+    pageRef,
+    filterModelRef,
+    confirmedFilterHistoryRef,
+    confirmedViewRef: confirmedView,
+    latestPageRequestRef: latestPageRequest,
+    lastIssuedPageRequestIdRef: lastIssuedPageRequestId,
+    failedPageRequestRef,
+    foregroundRequestRef: foregroundRequest,
+    restoreGridFocusForPageRef: restoreGridFocusForPage,
+    desiredColumnWindowRef: desiredColumnWindow,
+    stepInspectionRef,
+    stepInspectionTargetRef,
+    pendingStepInspectionRef,
+    inspectionColumnWindowRef,
+    promoteViewQueryRef,
+    applyPromotedViewClearRef,
+    clearFilterColumnActionRef,
+    changeViewSortActionRef,
+    isImportOptionsPending,
+    nextViewRequestId,
+    captureConfirmedViewState,
+    restoreConfirmedViewState,
+    resetViewProfiling,
+    storeMetadata,
+    storeFilterModel,
+    storeFailedPageRequest,
+    setForegroundError,
+    setPageRequestLifecycle,
+    setLoading,
+    setProjectionLoading,
+    requestStepInspection,
+    promoteViewQuery
+  });
 
   const { findRequest, requestFindRef, findCells, settleFindMessage, replaceFromFind, replaceAvailability } =
     useFindAndReplaceLifecycle({
@@ -1102,104 +745,6 @@ export function App() {
     updateImportOptionsPending
   });
 
-  useEffect(() => {
-    if (
-      !queuedOperationIntent ||
-      loading ||
-      mutationPending ||
-      projectionLoading ||
-      importOptionsPending ||
-      foregroundRequest.current
-    ) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      if (foregroundRequest.current || isImportOptionsPending()) return;
-      if (queuedOperationIntent.action === "editStep") {
-        const currentMetadata = metadataRef.current;
-        const selectedStep = currentMetadata?.steps.find((step) => step.id === queuedOperationIntent.stepId);
-        if (
-          !currentMetadata ||
-          currentMetadata.sessionId !== queuedOperationIntent.sessionId ||
-          currentMetadata.revision !== queuedOperationIntent.revision ||
-          !selectedStep ||
-          !canStartOperation(currentMetadata, selectedStep.kind) ||
-          (stepInspectionTargetRef.current?.stepId === queuedOperationIntent.stepId && stepInspectionError)
-        ) {
-          setQueuedOperationIntent(undefined);
-          return;
-        }
-        if (pendingStepInspectionRef.current) return;
-        if (stepInspectionRef.current?.stepId !== queuedOperationIntent.stepId) {
-          requestStepInspection(queuedOperationIntent.stepId);
-          return;
-        }
-      }
-      setQueuedOperationIntent(undefined);
-      requestOperationIntent(queuedOperationIntent, queuedOperationIntent.sessionId, queuedOperationIntent.revision);
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [
-    importOptionsPending,
-    isImportOptionsPending,
-    loading,
-    metadataRef,
-    mutationPending,
-    pendingStepInspection,
-    pendingStepInspectionRef,
-    projectionLoading,
-    queuedOperationIntent,
-    requestOperationIntent,
-    requestStepInspection,
-    stepInspection,
-    stepInspectionError,
-    stepInspectionRef,
-    stepInspectionTargetRef
-  ]);
-
-  useEffect(() => {
-    if (
-      !queuedStepSelection ||
-      loading ||
-      mutationPending ||
-      projectionLoading ||
-      importOptionsPending ||
-      foregroundRequest.current
-    ) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      if (foregroundRequest.current || isImportOptionsPending()) return;
-      setQueuedStepSelection(undefined);
-      const currentMetadata = metadataRef.current;
-      if (
-        !currentMetadata ||
-        currentMetadata.sessionId !== queuedStepSelection.sessionId ||
-        currentMetadata.revision !== queuedStepSelection.revision
-      ) {
-        return;
-      }
-      if (queuedStepSelection.stepId) {
-        if (currentMetadata.steps.some((step) => step.id === queuedStepSelection.stepId)) {
-          requestStepInspection(queuedStepSelection.stepId);
-        }
-        return;
-      }
-      clearStepInspection();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [
-    clearStepInspection,
-    importOptionsPending,
-    isImportOptionsPending,
-    loading,
-    metadataRef,
-    mutationPending,
-    projectionLoading,
-    queuedStepSelection,
-    requestStepInspection
-  ]);
-
   const snapshotMode = metadata?.source.kind === "notebookOutput";
   const filterSupported = metadata ? supportsViewingCapability(metadata.capabilities, "filter") : true;
   const sortSupported = metadata ? supportsViewingCapability(metadata.capabilities, "sort") : true;
@@ -1240,176 +785,6 @@ export function App() {
             ? "Apply or discard the current draft before staging another step."
             : undefined;
 
-  const requestPage = (
-    offset: number,
-    model = filterModelRef.current,
-    options: PageRequestOptions = {}
-  ): string | undefined => {
-    if (isImportOptionsPending() || foregroundRequest.current === "mutation" || stepInspectionTargetRef.current) {
-      return undefined;
-    }
-    const currentMetadata = metadataRef.current;
-    const viewRequestId = nextViewRequestId();
-    const previousContextId = confirmedView.current?.viewContextId;
-    const changesView = options.changesView ?? !previousContextId;
-    const reason = options.reason ?? (changesView ? "view" : "row");
-    const viewContextId = options.viewContextId ?? (changesView ? viewRequestId : (previousContextId ?? viewRequestId));
-    const requestedWindow = options.columnWindow ?? desiredColumnWindow.current;
-    const columnWindow: ColumnWindow = currentMetadata?.schema.length
-      ? {
-          offset: Math.max(0, Math.min(Math.floor(requestedWindow.offset), currentMetadata.schema.length - 1)),
-          limit: Math.max(1, Math.min(256, Math.floor(requestedWindow.limit)))
-        }
-      : { offset: 0, limit: Math.max(1, Math.min(256, Math.floor(requestedWindow.limit))) };
-    const previousConfirmedState = changesView
-      ? (latestPageRequest.current?.previousConfirmedState ?? captureConfirmedViewState())
-      : undefined;
-    const pendingPage: PendingPageRequest = {
-      viewRequestId,
-      viewContextId,
-      changesView,
-      offset,
-      model,
-      columnWindow,
-      reason,
-      previousConfirmedState,
-      ...(options.filterHistoryUndoTarget ? { filterHistoryUndoTarget: options.filterHistoryUndoTarget } : {})
-    };
-    latestPageRequest.current = pendingPage;
-    lastIssuedPageRequestId.current = viewRequestId;
-    foregroundRequest.current = { kind: "page", viewRequestId };
-    setPageRequestLifecycle({ pendingRequestId: viewRequestId, pendingViewContextId: viewContextId });
-    desiredColumnWindow.current = columnWindow;
-    storeFailedPageRequest(undefined);
-    setForegroundError(undefined);
-    if (changesView) {
-      resetViewProfiling({ preserveColumnValuesFor: model });
-      if (currentMetadata) storeMetadata(withoutDatasetStats(currentMetadata));
-    }
-    storeFilterModel(model);
-    if (reason === "projection") setProjectionLoading(true);
-    else {
-      setProjectionLoading(false);
-      setLoading(true);
-    }
-    vscode.postMessage({
-      kind: "runtimeRequest",
-      viewContextId,
-      request: {
-        kind: "getPage",
-        viewRequestId,
-        offset,
-        limit: pageSize,
-        columnOffset: columnWindow.offset,
-        columnLimit: columnWindow.limit,
-        filterModel: model
-      }
-    });
-    return viewRequestId;
-  };
-
-  const handleVisibleColumnRange = (range: VisibleColumnRange): void => {
-    if (isImportOptionsPending()) return;
-    if (stepInspectionTargetRef.current) {
-      const currentInspection = stepInspectionRef.current;
-      const currentMetadata = metadataRef.current;
-      if (!currentInspection || !currentMetadata) return;
-      const inspectionMetadata: SessionMetadata = {
-        ...currentMetadata,
-        schema: currentInspection.outputSchema
-      };
-      const window = alignedColumnWindow(
-        range,
-        currentInspection.outputSchema.length,
-        webviewConfig.fetchColumnBlockSize
-      );
-      inspectionColumnWindowRef.current = window;
-      if (pageCoversColumnWindow(inspectionMetadata, currentInspection.outputPage, window)) return;
-      const pending = pendingStepInspectionRef.current;
-      if (pending) return;
-      requestStepInspection(currentInspection.stepId, currentInspection.outputPage.offset, window, "projection");
-      return;
-    }
-
-    const currentMetadata = metadataRef.current;
-    const currentPage = pageRef.current;
-    if (!currentMetadata || !currentPage) return;
-    const window = alignedColumnWindow(range, currentMetadata.schema.length, webviewConfig.fetchColumnBlockSize);
-    desiredColumnWindow.current = window;
-    if (pageCoversColumnWindow(currentMetadata, currentPage, window)) return;
-    const pending = latestPageRequest.current;
-    if (pending) return;
-    requestPage(currentPage.offset, currentMetadata.filterModel, {
-      changesView: false,
-      viewContextId: confirmedView.current?.viewContextId,
-      columnWindow: window,
-      reason: "projection"
-    });
-  };
-
-  const applyFilters = (model: FilterModel, options: ApplyFilterOptions = {}): string | undefined => {
-    if (isImportOptionsPending() || foregroundRequest.current === "mutation" || stepInspectionTargetRef.current) {
-      return;
-    }
-    const nextModel = compactFilterModel(model);
-    const pendingPage = latestPageRequest.current;
-    let filterHistoryUndoTarget = options.filterHistoryUndoTarget;
-    if (filterHistoryUndoTarget && !sameConfirmedFilters(nextModel, filterHistoryUndoTarget)) return;
-    if (pendingPage?.filterHistoryUndoTarget && sameConfirmedFilters(nextModel, pendingPage.filterHistoryUndoTarget)) {
-      filterHistoryUndoTarget ??= pendingPage.filterHistoryUndoTarget;
-    }
-    const capabilityMetadata = metadataRef.current;
-    if (
-      capabilityMetadata &&
-      ((!supportsViewingCapability(capabilityMetadata.capabilities, "filter") &&
-        !sameFilterRules(nextModel, filterModelRef.current)) ||
-        (!supportsViewingCapability(capabilityMetadata.capabilities, "sort") &&
-          !sameSortRules(nextModel, filterModelRef.current)))
-    ) {
-      return;
-    }
-    const sameDesiredModel = sameFilterModel(nextModel, filterModelRef.current);
-    if (sameDesiredModel && pendingPage && sameFilterModel(nextModel, pendingPage.model)) {
-      return;
-    }
-    storeFilterModel(nextModel);
-    const currentMetadata = metadataRef.current;
-    const failed = failedPageRequestRef.current;
-    if (sameDesiredModel && failed && sameFilterModel(nextModel, failed.model)) {
-      return requestPage(failed.offset, failed.model, {
-        changesView: failed.changesView,
-        viewContextId: failed.viewContextId,
-        columnWindow: failed.columnWindow,
-        reason: failed.reason,
-        ...(failed.filterHistoryUndoTarget
-          ? { filterHistoryUndoTarget: failed.filterHistoryUndoTarget }
-          : filterHistoryUndoTarget
-            ? { filterHistoryUndoTarget }
-            : {})
-      });
-    }
-    if (
-      sameDesiredModel &&
-      !pendingPage &&
-      currentMetadata &&
-      sameFilterModel(nextModel, currentMetadata.filterModel)
-    ) {
-      return;
-    }
-
-    return requestPage(0, nextModel, {
-      changesView: true,
-      ...(filterHistoryUndoTarget ? { filterHistoryUndoTarget } : {})
-    });
-  };
-
-  const undoLatestFilter = (): string | undefined => {
-    if (foregroundRequest.current || isImportOptionsPending() || stepInspectionTargetRef.current) return;
-    const undo = latestConfirmedFilterUndo(confirmedFilterHistoryRef.current, filterModelRef.current);
-    if (!undo) return;
-    return applyFilters(undo.model, { filterHistoryUndoTarget: undo.target });
-  };
-
   useEffect(() => {
     requestGoToRowRef.current = () => {
       if (operationOpen || !metadataRef.current) return false;
@@ -1417,72 +792,6 @@ export function App() {
       return true;
     };
   }, [metadataRef, operationOpen]);
-
-  useEffect(() => {
-    promoteViewQueryRef.current = promoteViewQuery;
-    applyPromotedViewClearRef.current = (kind, model) => {
-      applyFilters(clearPromotedViewRule(model, kind));
-    };
-    clearFilterColumnActionRef.current = (target) => {
-      if (
-        stepInspectionTargetRef.current ||
-        !metadataRef.current ||
-        metadataRef.current.sessionId !== target.expectedSessionId ||
-        viewFilterRemovalSignature(filterModelRef.current.filters, target.column) !== target.expectedFilterSignature ||
-        !supportsViewingCapability(metadataRef.current.capabilities, "filter")
-      )
-        return;
-      const current = filterModelRef.current;
-      applyFilters({
-        ...current,
-        filters: current.filters.filter((filter) => filter.column !== target.column)
-      });
-    };
-
-    changeViewSortActionRef.current = ({
-      column,
-      action,
-      expectedSessionId,
-      expectedSortModelSignature,
-      expectedSortIndex
-    }) => {
-      const current = filterModelRef.current;
-      if (
-        stepInspectionTargetRef.current ||
-        !metadataRef.current ||
-        !supportsViewingCapability(metadataRef.current.capabilities, "sort") ||
-        metadataRef.current?.sessionId !== expectedSessionId ||
-        viewSortModelSignature(current) !== expectedSortModelSignature ||
-        !Number.isInteger(expectedSortIndex) ||
-        current.sort.filter((rule) => rule.column === column).length !== 1 ||
-        current.sort[expectedSortIndex]?.column !== column
-      ) {
-        return;
-      }
-      const index = expectedSortIndex;
-      if (action === "remove") {
-        applyFilters({
-          ...current,
-          sort: current.sort.filter((_, ruleIndex) => ruleIndex !== index)
-        });
-        return;
-      }
-      const nextIndex = index + (action === "moveUp" ? -1 : 1);
-      if (nextIndex < 0 || nextIndex >= current.sort.length) return;
-      const sort = [...current.sort];
-      const currentRule = sort[index];
-      const adjacentRule = sort[nextIndex];
-      if (!currentRule || !adjacentRule) return;
-      applyFilters({
-        ...current,
-        sort: sort.map((rule, ruleIndex) => {
-          if (ruleIndex === index) return adjacentRule;
-          if (ruleIndex === nextIndex) return currentRule;
-          return rule;
-        })
-      });
-    };
-  });
 
   const deleteInspectedStep = () => {
     const target = stepInspectionTargetRef.current;
@@ -1518,87 +827,19 @@ export function App() {
   };
 
   const handleKeyboardShortcut = (event: ReactKeyboardEvent<HTMLElement>) => {
-    const modifier = event.ctrlKey || event.metaKey;
-    const key = event.key.toLowerCase();
-    const editableTarget = isEditableKeyboardTarget(event.target);
-    const activeElement = document.activeElement;
-    const draftReturnTarget =
-      activeElement instanceof HTMLButtonElement && activeElement.hasAttribute("data-cleaning-plan-draft-action")
-        ? activeElement
-        : undefined;
-    let handled = false;
-
-    if (event.key === "Escape") {
-      if (operationOpen) {
-        if (foregroundRequest.current !== "mutation") {
-          closeOperationDialog();
-          handled = true;
-        }
-      } else if (stepInspectionTargetRef.current) {
-        clearStepInspection();
-        handled = true;
-      } else if (closeSidePanel()) {
-        handled = true;
-      } else if (metadata?.draftStep) {
-        if (!projectionLoading) {
-          sendPlanAction("discardDraft", draftReturnTarget);
-          handled = true;
-        }
-      }
-    } else if (
-      modifier &&
-      !event.altKey &&
-      !event.shiftKey &&
-      event.key === "Enter" &&
-      metadata?.draftStep &&
-      !projectionLoading
-    ) {
-      sendPlanAction("applyDraft", draftReturnTarget);
-      handled = true;
-    } else if (!editableTarget && modifier && event.altKey && !event.shiftKey && key === "z") {
-      if (!projectionLoading && !metadata?.draftStep && metadata?.steps.length) {
-        const activeElement = document.activeElement;
-        const planReturnTarget =
-          activeElement instanceof HTMLButtonElement && activeElement.hasAttribute("data-cleaning-plan-undo")
-            ? activeElement
-            : undefined;
-        sendPlanAction("undoStep", planReturnTarget);
-        handled = true;
-      }
-    } else if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && key === "g") {
-      handled = requestGoToRowRef.current();
-    } else if (isReplaceShortcut(event)) {
-      // macOS fields use Ctrl+H to delete backward, so only keep it from the workbench there.
-      if (editableTarget) event.stopPropagation();
-      else handled = requestFindRef.current("replace");
-    } else if (modifier && !event.altKey && !event.shiftKey && key === "f") {
-      // Keep Ctrl+F inside editable fields away from the workbench as well as from grid Find.
-      if (editableTarget) event.stopPropagation();
-      else handled = requestFindRef.current("open");
-    } else if (!editableTarget && !modifier && !event.altKey && event.key === "F3") {
-      handled = requestFindRef.current(event.shiftKey ? "previous" : "next");
-    } else if (!editableTarget && modifier && event.shiftKey && !event.altKey && key === "e") {
-      if (!projectionLoading && !metadata?.draftStep && metadata?.steps.length) {
-        requestOperationIntent({ action: "editLatest" });
-        handled = true;
-      }
-    }
-
-    if (handled) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  };
-
-  const retryFailedPage = () => {
-    const failed = failedPageRequestRef.current;
-    if (!failed) return;
-    restoreGridFocusForPage.current = requestPage(failed.offset, failed.model, {
-      changesView: failed.changesView,
-      viewContextId: failed.viewContextId,
-      columnWindow: failed.columnWindow,
-      reason: failed.reason,
-      ...(failed.filterHistoryUndoTarget ? { filterHistoryUndoTarget: failed.filterHistoryUndoTarget } : {})
+    handleAppKeyboardShortcut(event, {
+      metadata,
+      operationOpen,
+      projectionLoading,
+      foregroundRequest,
+      stepInspectionTargetRef,
+      requestGoToRowRef,
+      requestFindRef,
+      closeOperationDialog,
+      clearStepInspection,
+      closeSidePanel,
+      sendPlanAction,
+      requestOperationIntent
     });
   };
 
