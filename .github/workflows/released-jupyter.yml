@@ -14,6 +14,11 @@ on:
           - linux-r
           - macos-r
           - windows-r
+      capture_media:
+        description: Capture public-media screenshots under Xvfb and upload them as an artifact
+        required: false
+        default: false
+        type: boolean
   workflow_call:
     inputs:
       target:
@@ -78,6 +83,9 @@ jobs:
       - run: npm run clean && npm run build && npm run package:prepared -- --out openwrangler.vsix
       - run: npm run verify:vsix -- openwrangler.vsix
       - run: npm run build:test-extension
+      - name: Build media capture modules
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_media }}
+        run: npm run build:media-capture && mkdir -p tmp/public-media-source/editor-acceptance
       - name: Install Xvfb
         run: command -v Xvfb >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; }
       - id: packaged_editor
@@ -101,6 +109,7 @@ jobs:
           OPEN_WRANGLER_EDITOR_DISPLAY: xvfb
           OPEN_WRANGLER_REAL_JUPYTER_EXTENSION: "1"
           OPEN_WRANGLER_REAL_REMOTE_JUPYTER: "1"
+          OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_media && format('{0}/tmp/public-media-source/editor-acceptance', github.workspace) || '' }}
           VSCODE_TEST_VERSION: stable
       - name: Upload packaged-editor failure diagnostics
         if: ${{ always() && steps.packaged_editor.outcome == 'failure' && steps.packaged_editor.outputs.evidence_ready == 'true' }}
@@ -119,10 +128,11 @@ jobs:
         run: /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs openwrangler.vsix
         env:
           OPEN_WRANGLER_PACKAGED_MODE: r-jupyter
-          OPEN_WRANGLER_PACKAGED_EDITORS: vscode,cursor
+          OPEN_WRANGLER_PACKAGED_EDITORS: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_media && 'vscode' || 'vscode,cursor' }}
           OPEN_WRANGLER_EDITOR_DISPLAY: xvfb
           OPEN_WRANGLER_REAL_JUPYTER_EXTENSION: "1"
           OPEN_WRANGLER_REAL_REMOTE_JUPYTER: "1"
+          OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_media && format('{0}/tmp/public-media-source/editor-acceptance', github.workspace) || '' }}
           OPEN_WRANGLER_TEST_RSCRIPT: ${{ steps.rscript.outputs.executable }}
           VSCODE_TEST_VERSION: stable
       - name: Upload packaged-editor R failure diagnostics
@@ -156,6 +166,16 @@ jobs:
           name: released-jupyter-r-interactive-diagnostics-editors-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.packaged_editor_r_interactive.outputs.evidence_path }}
           if-no-files-found: error
+          retention-days: 7
+          compression-level: 9
+          include-hidden-files: false
+      - name: Upload captured public media
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.capture_media }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: captured-public-media-${{ inputs.target }}-${{ github.run_attempt }}
+          path: tmp/public-media-source/editor-acceptance
+          if-no-files-found: warn
           retention-days: 7
           compression-level: 9
           include-hidden-files: false
