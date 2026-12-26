@@ -2,13 +2,16 @@ import { performance } from "node:perf_hooks";
 import {
   PROTOCOL_VERSION,
   type ColumnSummary,
+  type ExportOptions,
   type LookupFile,
   type RLibrary,
   type ValueCount
 } from "../../shared/protocol";
 import {
   encodeRKernelRequest,
+  R_KERNEL_EXPORT_CHUNK_BYTES,
   type RKernelColumnReference,
+  type RKernelDataExportResult,
   type RKernelDatasetStatsResult,
   type RKernelErrorResponse,
   type RKernelExportFormat,
@@ -27,9 +30,11 @@ import {
   type RKernelTransformStep,
   type RKernelViewQuery
 } from "../../shared/rRuntimeProtocol";
+import { hasControlCharacter, hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
 import { DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS } from "../configuration";
+import { DetachedBridgeRequestError } from "../dataBridge";
 import type { KernelCancellationLike } from "../notebooks/kernelLifecycle";
-import type { RColumnSchema, RFramePageContract } from "./rFrameContract";
+import type { RColumnSchema, RDataframeFlavor, RFramePageContract } from "./rFrameContract";
 
 export interface RKernelRequestOptions {
   readonly library?: RLibrary;
@@ -66,6 +71,209 @@ export function rTransportRequestTimeout(value: number | undefined, label: strin
 
 export function rTransportRemainingTimeout(timeoutMs: number, started: number): number {
   return Math.max(0, timeoutMs - (performance.now() - started));
+}
+
+export function isRTransportCorrelatedClose(response: RKernelResponse, sessionId: string): boolean {
+  return (
+    (response.kind === "closed" && response.sessionId === sessionId) ||
+    (response.kind === "error" && response.code === "unknown_session")
+  );
+}
+
+export function isRTransportMutationRequest(request: RKernelRequest): boolean {
+  return (
+    request.request.kind === "previewStep" ||
+    request.request.kind === "applyDraft" ||
+    request.request.kind === "discardDraft" ||
+    request.request.kind === "undoStep" ||
+    request.request.kind === "redoStep"
+  );
+}
+
+export function settleRTransportPromise(work: Promise<unknown>): Promise<void> {
+  return work.then(
+    () => undefined,
+    () => undefined
+  );
+}
+
+export function delayRTransportUnref(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, milliseconds);
+    timer.unref();
+  });
+}
+
+export function isRTransportBoundedText(value: unknown, maximumBytes: number): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    !hasUnpairedSurrogate(value) &&
+    !hasControlCharacter(value) &&
+    Buffer.byteLength(value, "utf8") <= maximumBytes
+  );
+}
+
+export function isRTransportDataframeFlavor(value: unknown): value is RDataframeFlavor {
+  return value === "r.data.frame" || value === "r.tibble" || value === "r.data.table";
+}
+
+export interface RTransportVariableDescriptor {
+  readonly name: string;
+  readonly backend: "r";
+  readonly dataframeFlavor: RDataframeFlavor;
+}
+
+export function decodeRTransportDiscoveryVariables(
+  rawVariables: readonly unknown[],
+  maxNameBytes: number,
+  malformedErrorMessage: string
+): readonly RTransportVariableDescriptor[] {
+  const names = new Set<string>();
+  const variables = rawVariables.map((candidate): RTransportVariableDescriptor => {
+    if (
+      !isRecord(candidate) ||
+      Object.keys(candidate).length !== 2 ||
+      !isRTransportBoundedText(candidate.name, maxNameBytes) ||
+      !isRTransportDataframeFlavor(candidate.dataframeFlavor) ||
+      names.has(candidate.name)
+    ) {
+      throw new Error(malformedErrorMessage);
+    }
+    names.add(candidate.name);
+    return Object.freeze({ name: candidate.name, backend: "r" as const, dataframeFlavor: candidate.dataframeFlavor });
+  });
+  variables.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+  return Object.freeze(variables);
+}
+
+export interface ChunkedRTransportDataExportOptions {
+  readonly label: string;
+  readonly timeoutLabel: string;
+  readonly cleanupFailureAggregateMessage: string;
+  readonly sessionId: string;
+  readonly revision: number;
+  readonly exportId: string;
+  readonly exportOptions: ExportOptions;
+  readonly writeChunk: (chunk: Uint8Array) => Promise<void>;
+  readonly options: RKernelRequestOptions;
+  readonly createId: () => string;
+  readonly sendMapped: (request: RKernelRequest, options: RKernelRequestOptions) => Promise<RKernelResponse>;
+  readonly closeExport: () => Promise<void>;
+  readonly onCleanupFailure: (cleanupError: unknown) => Promise<void>;
+  readonly wrapDetachedCleanup?: (cleanup: Promise<void>) => Promise<void>;
+}
+
+export async function runChunkedRTransportDataExport({
+  label,
+  timeoutLabel,
+  cleanupFailureAggregateMessage,
+  sessionId,
+  revision,
+  exportId,
+  exportOptions,
+  writeChunk,
+  options,
+  createId,
+  sendMapped,
+  closeExport,
+  onCleanupFailure,
+  wrapDetachedCleanup
+}: ChunkedRTransportDataExportOptions): Promise<RKernelDataExportResult> {
+  const format = exportOptions.format;
+  const started = performance.now();
+  const timeoutMs = rTransportRequestTimeout(options.timeoutMs, timeoutLabel);
+  const remainingOptions = (): RKernelRequestOptions => ({
+    ...options,
+    timeoutMs: Math.floor(rTransportRemainingTimeout(timeoutMs, started))
+  });
+  let failure: unknown;
+  let result: RKernelDataExportResult | undefined;
+
+  try {
+    const begin = buildRTransportRequest(createId, "exportData", {
+      sessionId,
+      revision,
+      exportId,
+      options: exportOptions
+    });
+    encodeRKernelRequest(begin);
+    const ready = await sendMapped(begin, remainingOptions());
+    if (ready.kind === "error") throw new RKernelDiagnosticError(ready);
+    if (
+      ready.kind !== "dataExported" ||
+      ready.sessionId !== sessionId ||
+      ready.revision !== revision ||
+      ready.exportId !== exportId ||
+      ready.format !== format
+    ) {
+      throw new Error(`The ${label} returned a mismatched data export.`);
+    }
+
+    let offset = 0;
+    while (offset < ready.bytes) {
+      const limit = Math.min(R_KERNEL_EXPORT_CHUNK_BYTES, ready.bytes - offset);
+      const chunkRequest = buildRTransportRequest(createId, "readDataExport", {
+        sessionId,
+        revision,
+        exportId,
+        offset,
+        limit
+      });
+      encodeRKernelRequest(chunkRequest);
+      const chunk = await sendMapped(chunkRequest, remainingOptions());
+      if (chunk.kind === "error") throw new RKernelDiagnosticError(chunk);
+      if (
+        chunk.kind !== "dataExportChunk" ||
+        chunk.sessionId !== sessionId ||
+        chunk.revision !== revision ||
+        chunk.exportId !== exportId ||
+        chunk.offset !== offset ||
+        chunk.bytes < 1 ||
+        chunk.bytes > limit ||
+        chunk.data.byteLength !== chunk.bytes ||
+        offset + chunk.bytes > ready.bytes
+      ) {
+        throw new Error(`The ${label} returned a mismatched data-export chunk.`);
+      }
+      await writeChunk(chunk.data);
+      offset += chunk.bytes;
+    }
+    if (offset !== ready.bytes) throw new Error(`The ${label} returned an incomplete data export.`);
+    result = Object.freeze({
+      sessionId,
+      revision,
+      format,
+      rows: ready.rows,
+      columns: ready.columns
+    });
+  } catch (error) {
+    if (error instanceof DetachedBridgeRequestError && error.dispatched) {
+      const baseCleanup = error.settlement.then(async () => {
+        try {
+          await closeExport();
+        } catch (cleanupError) {
+          await onCleanupFailure(cleanupError);
+        }
+      });
+      const cleanup = wrapDetachedCleanup ? wrapDetachedCleanup(baseCleanup) : baseCleanup;
+      throw new DetachedBridgeRequestError(error.message, error.reason, true, cleanup);
+    }
+    failure = error;
+  }
+
+  try {
+    await closeExport();
+  } catch (cleanupError) {
+    await onCleanupFailure(cleanupError);
+    if (failure !== undefined) {
+      throw new AggregateError([failure, cleanupError], cleanupFailureAggregateMessage);
+    }
+    throw cleanupError;
+  }
+  if (failure !== undefined) throw failure;
+  if (!result) throw new Error(`The ${label} did not return a completed data export.`);
+  return result;
 }
 
 export function buildRTransportRequest<K extends RKernelRequestBody["kind"]>(

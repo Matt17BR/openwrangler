@@ -43,12 +43,19 @@ import {
   type RKernelTransformStep,
   type RKernelViewQuery
 } from "../../shared/rRuntimeProtocol";
-import { RKernelDiagnosticError, type RKernelOpenResult, type RKernelRequestOptions } from "./rKernelTransport";
 import {
   buildRTransportRequest,
   createRTransportSessionClient,
-  rTransportRemainingTimeout,
-  rTransportRequestTimeout
+  decodeRTransportDiscoveryVariables,
+  delayRTransportUnref as delay,
+  isRTransportBoundedText as isBoundedText,
+  isRTransportCorrelatedClose as isCorrelatedClose,
+  RKernelDiagnosticError,
+  rTransportRemainingTimeout as remainingTimeout,
+  rTransportRequestTimeout,
+  settleRTransportPromise as settle,
+  type RKernelOpenResult,
+  type RKernelRequestOptions
 } from "./rTransportSessionClient";
 import type { RColumnSchema, RDataframeFlavor, RFramePageContract } from "./rFrameContract";
 import {
@@ -1548,22 +1555,12 @@ function decodeReadyPayload(payload: string): RProcessVariableDiscovery {
   ) {
     throw new Error("Open Wrangler received malformed R process startup data.");
   }
-  const names = new Set<string>();
-  const variables = value.variables.map((candidate): RProcessVariableDescriptor => {
-    if (
-      !isRecord(candidate) ||
-      Object.keys(candidate).length !== 2 ||
-      !isBoundedText(candidate.name, MAX_VARIABLE_NAME_BYTES) ||
-      !isRDataframeFlavor(candidate.dataframeFlavor) ||
-      names.has(candidate.name)
-    ) {
-      throw new Error("Open Wrangler received malformed R process variable data.");
-    }
-    names.add(candidate.name);
-    return Object.freeze({ name: candidate.name, backend: "r" as const, dataframeFlavor: candidate.dataframeFlavor });
-  });
-  variables.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
-  return Object.freeze({ variables: Object.freeze(variables), truncated: value.truncated });
+  const variables = decodeRTransportDiscoveryVariables(
+    value.variables,
+    MAX_VARIABLE_NAME_BYTES,
+    "Open Wrangler received malformed R process variable data."
+  );
+  return Object.freeze({ variables, truncated: value.truncated });
 }
 
 async function stopOwnedProcess(owned: OwnedProcess): Promise<void> {
@@ -1663,19 +1660,8 @@ function processClosedError(owned: OwnedProcess): Error {
   return new Error(`The Open Wrangler R process stopped unexpectedly (${detail}).`);
 }
 
-function isCorrelatedClose(response: RKernelResponse, sessionId: string): boolean {
-  return (
-    (response.kind === "closed" && response.sessionId === sessionId) ||
-    (response.kind === "error" && response.code === "unknown_session")
-  );
-}
-
 function requestTimeout(value: number | undefined): number {
   return rTransportRequestTimeout(value, "R process");
-}
-
-function remainingTimeout(timeoutMs: number, started: number): number {
-  return rTransportRemainingTimeout(timeoutMs, started);
 }
 
 function requestDetachedMessage(reason: DetachedBridgeRequestReason, timeoutMs: number): string {
@@ -1690,34 +1676,6 @@ function startupDetachedMessage(reason: DetachedBridgeRequestReason, timeoutMs: 
     : "Open Wrangler stopped waiting after host cancellation; the R document is still loading.";
 }
 
-function settle(work: Promise<unknown>): Promise<void> {
-  return work.then(
-    () => undefined,
-    () => undefined
-  );
-}
-
-function delay(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, milliseconds);
-    timer.unref();
-  });
-}
-
 function isNoSuchProcess(error: unknown): boolean {
   return isRecord(error) && error.code === "ESRCH";
-}
-
-function isBoundedText(value: unknown, maximumBytes: number): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    !hasUnpairedSurrogate(value) &&
-    !hasControlCharacter(value) &&
-    Buffer.byteLength(value, "utf8") <= maximumBytes
-  );
-}
-
-function isRDataframeFlavor(value: unknown): value is RDataframeFlavor {
-  return value === "r.data.frame" || value === "r.tibble" || value === "r.data.table";
 }
