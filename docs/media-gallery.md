@@ -135,12 +135,11 @@ editor tab before a step joins the plan.
   </tr>
 </table>
 
-<a href="images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, a pipeline row-count waterfall, Edit and Delete controls, and generated Polars code in a native Generated Code.py split editor tab" src="images/readme/gallery/applied-step-inspection-detail.png" width="735"></a>
+<a href="images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, a pipeline row-count waterfall, Edit and Delete controls, and generated Polars code in a native Generated Code.py split editor tab" src="images/readme/gallery/applied-step-inspection.png" width="960"></a>
 
 Inspect an applied step's changes, pipeline row-count waterfall, and scoped code in the native **Generated Code.py**
 split tab, then edit or delete that step or return to confirmed data. Copy or save the displayed code; cleaned-data
-export uses all applied steps and excludes viewing filters and sorts. Open the full image to see the workbench and
-generated code side by side.
+export uses all applied steps and excludes viewing filters and sorts.
 
 <table>
   <tr>

@@ -125,17 +125,18 @@ in the option label.
 The list is virtualized for wide schemas, but its options expose their position and the complete result count. A
 search with no result keeps the controlled list present and announces **No matching columns**.
 
-## Column profiles, filters, and sorts
+## Inspector, filters, and sorts
 
-The toolbar's profiles-and-filters button opens a non-modal drawer. Its label reflects whether the current backend
-offers profiles, filters, sorts, or a combination of them. Focus moves to **Close panel** when the drawer opens.
+The toolbar's Inspector button opens a non-modal drawer. Its label reflects whether the current backend offers
+profiles, filters, sorts, or a combination of them. Focus moves to **Close panel** when the drawer opens.
 `Escape` closes it and returns focus to the control that opened it. If a column-menu opener disappeared, focus returns
 to the toolbar drawer button. The drawer does not trap Tab focus.
 
 Delayed focus restoration occurs only while the webview still owns keyboard focus. Open Wrangler does not pull focus
 back from a workbench prompt, another editor surface, or a deliberate focus move.
 
-The **Column**, **Dataset**, and **Filters / Sorts** tabs use one roving Tab stop:
+The **Column**, **Dataset**, **Filters / Sorts**, and (on Python engines) **Compare** and **Health** tabs use one
+roving Tab stop:
 
 | Key                          | Result                                                                   |
 | ---------------------------- | ------------------------------------------------------------------------ |

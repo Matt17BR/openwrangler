@@ -464,7 +464,7 @@ describe("App applied-step inspection", () => {
     for (const sortButton of screen.getAllByRole("button", { name: "Sort ascending" })) {
       expect(sortButton).toBeDisabled();
     }
-    expect(screen.getByText(/confirmed dataframe view and filters are unchanged/u)).toBeVisible();
+    expect(screen.getByText("Viewing filters paused")).toBeVisible();
     expect(screen.queryByLabelText("Selected step generated Python code")).toBeNull();
     expect(document.querySelector(".draftCode")).toBeNull();
 

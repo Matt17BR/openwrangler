@@ -34,17 +34,17 @@ if (unexpectedArguments.length > 0) {
 
 const assets = [
   nativeAsset("explore.png", "vscode-explore-dark.png", 1_440, 874),
-  nativeAsset("filter-result.png", "vscode-filter-result-dark.png", 1_440, 848),
+  nativeAsset("filter-result.png", "vscode-filter-result-dark.png", 1_440, 853),
   nativeAsset("workflow.png", "vscode-workflow-dark.png", 1_440, 874),
-  nativeCrop("notebook-pandas.png", "vscode-notebook-pandas-dark.png", 1_280, 600, {
+  nativeCrop("notebook-pandas.png", "vscode-notebook-pandas-dark.png", 1_440, 600, {
     x: 45,
     y: 25,
-    width: 1_210,
+    width: 1_395,
     height: 540
   }),
   nativeAsset("gallery/column-search-wide.png", "vscode-column-search-wide-dark.png", 1_440, 865),
   nativeAsset("gallery/file-explorer-action.png", "vscode-file-explorer-action-dark.png", 1_440, 870),
-  nativeAsset("gallery/high-contrast-explore.png", "vscode-high-contrast-explore-high-contrast.png", 1_440, 864),
+  nativeAsset("gallery/high-contrast-explore.png", "vscode-high-contrast-explore-high-contrast.png", 1_440, 859),
   nativeAsset("gallery/import-options.png", "vscode-import-options-dark.png", 1_440, 870),
   nativeAsset("gallery/export-script.png", "vscode-export-code-dark.png", 1_440, 870),
   nativeAsset("gallery/export-data.png", "vscode-export-data-dark.png", 1_440, 870),
@@ -68,8 +68,8 @@ const assets = [
   nativeAsset("gallery/operation-catalog.png", "vscode-operation-catalog-dark.png", 1_280, 874),
   nativeAsset("gallery/operation-configuration.png", "vscode-operation-configuration-dark.png", 1_280, 874),
   nativeAsset("gallery/applied-step-inspection.png", "vscode-applied-step-inspection-dark.png", 1_440, 874),
-  nativeAsset("gallery/latest-step-edited.png", "vscode-latest-step-edited-dark.png", 1_440, 855),
-  nativeAsset("gallery/latest-step-undone.png", "vscode-latest-step-undone-dark.png", 1_440, 851),
+  nativeAsset("gallery/latest-step-edited.png", "vscode-latest-step-edited-dark.png", 1_440, 847),
+  nativeAsset("gallery/latest-step-undone.png", "vscode-latest-step-undone-dark.png", 1_440, 843),
   nativeCrop("gallery/file-explorer-action-detail.png", "vscode-file-explorer-action-dark.png", 1_440, 870, {
     x: 48,
     y: 0,
@@ -82,13 +82,13 @@ const assets = [
     width: 540,
     height: 420
   }),
-  nativeCrop("gallery/latest-step-edited-detail.png", "vscode-latest-step-edited-dark.png", 1_440, 855, {
+  nativeCrop("gallery/latest-step-edited-detail.png", "vscode-latest-step-edited-dark.png", 1_440, 847, {
     x: 0,
     y: 0,
     width: 448,
     height: 440
   }),
-  nativeCrop("gallery/latest-step-undone-detail.png", "vscode-latest-step-undone-dark.png", 1_440, 851, {
+  nativeCrop("gallery/latest-step-undone-detail.png", "vscode-latest-step-undone-dark.png", 1_440, 843, {
     x: 0,
     y: 0,
     width: 448,
@@ -105,12 +105,6 @@ const assets = [
     y: 20,
     width: 1_440,
     height: 700
-  }),
-  nativeCrop("gallery/applied-step-inspection-detail.png", "vscode-applied-step-inspection-dark.png", 1_440, 874, {
-    x: 0,
-    y: 0,
-    width: 735,
-    height: 874
   }),
   nativeCrop("gallery/export-script-detail.png", "vscode-export-code-dark.png", 1_440, 870, {
     x: 445,
@@ -130,7 +124,7 @@ const assets = [
     width: 602,
     height: 380
   }),
-  nativeCrop("gallery/notebook-pandas-detail.png", "vscode-notebook-pandas-dark.png", 1_280, 600, {
+  nativeCrop("gallery/notebook-pandas-detail.png", "vscode-notebook-pandas-dark.png", 1_440, 600, {
     x: 55,
     y: 65,
     width: 698,

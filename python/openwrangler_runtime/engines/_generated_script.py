@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from ..custom_code_scope import custom_code_prelude_lines
 from ..operations import OPERATION_BY_KIND
@@ -18,6 +19,7 @@ class GeneratedScript:
     parameters: str = "df"
     imports: list[str] = field(default_factory=list)
     helpers: dict[str, list[str]] = field(default_factory=dict)
+    helper_state: dict[str, Any] = field(default_factory=dict)
     blocks: list[list[str]] = field(default_factory=list)
 
     def add_import(self, line: str) -> None:

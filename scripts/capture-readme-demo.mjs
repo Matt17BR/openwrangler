@@ -578,18 +578,41 @@ class FrameRecorder {
     this.cursor = { x: targetX, y: targetY };
   }
 
-  async moveAndClick(locator, { moveSteps = 5, holdAfter = 8 } = {}) {
+  async moveAndClick(locator, { moveSteps = 7, holdAfter = 12 } = {}) {
     const box = await locator.boundingBox();
     if (!box) throw new Error("Target locator has no bounding box.");
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
     await this.moveCursorTo(cx, cy, moveSteps);
     await this.page.evaluate(() => document.getElementById("ow-demo-cursor")?.classList.add("pressed"));
-    await this.snap(1);
+    await this.snap(2);
     await locator.click();
     await this.page.evaluate(() => document.getElementById("ow-demo-cursor")?.classList.remove("pressed"));
     await this.page.waitForTimeout(180);
     await this.snap(holdAfter);
+  }
+
+  async typeInto(
+    locator,
+    text,
+    { moveSteps = 6, holdBefore = 3, charsPerSnap = 1, charHold = 1, holdAfter = 10 } = {}
+  ) {
+    await locator.scrollIntoViewIfNeeded();
+    const box = await locator.boundingBox();
+    if (!box) throw new Error("Target input has no bounding box.");
+    await this.moveCursorTo(box.x + Math.min(box.width * 0.5, 80), box.y + box.height / 2, moveSteps);
+    await this.page.evaluate(() => document.getElementById("ow-demo-cursor")?.classList.add("pressed"));
+    await this.snap(1);
+    await locator.click();
+    await this.page.evaluate(() => document.getElementById("ow-demo-cursor")?.classList.remove("pressed"));
+    await locator.fill("");
+    if (holdBefore > 0) await this.snap(holdBefore);
+    for (let i = 0; i < text.length; i += charsPerSnap) {
+      const chunk = text.slice(i, i + charsPerSnap);
+      await locator.pressSequentially(chunk, { delay: 0 });
+      await this.snap(charHold);
+    }
+    if (holdAfter > 0) await this.snap(holdAfter);
   }
 
   encodeGif(outputPath) {
@@ -717,12 +740,12 @@ async function recordExploreGif(browser, mainHtml) {
   const recorder = new FrameRecorder(page, resolve(tmpDir, "frames-explore"));
   try {
     // 1. Resting workbench hero view
-    await recorder.snap(9);
+    await recorder.snap(16);
 
     // 2. Select revenue in Schema Rail -> subtle inline value bars appear
     await recorder.moveAndClick(page.locator(".schemaRailItem", { hasText: "revenue" }), {
-      moveSteps: 5,
-      holdAfter: 6
+      moveSteps: 7,
+      holdAfter: 12
     });
 
     // 3. Pin revenue left from the Schema Rail row actions
@@ -730,21 +753,21 @@ async function recordExploreGif(browser, mainHtml) {
     await revenueRow.hover();
     await page.waitForTimeout(90);
     await recorder.moveAndClick(revenueRow.locator('button[aria-label="Pin revenue left"]'), {
-      moveSteps: 4,
-      holdAfter: 8
+      moveSteps: 6,
+      holdAfter: 14
     });
 
-    // 4. Open Column profiles
+    // 4. Open Inspector
     await recorder.moveAndClick(page.getByRole("button", { name: /Inspector/i }).first(), {
-      moveSteps: 5,
-      holdAfter: 7
+      moveSteps: 7,
+      holdAfter: 14
     });
     await page.locator("#openwrangler-insights-panel").waitFor();
 
     // 5. Compare two numeric columns on demand
     const compareTab = page.locator('button[data-summary-view="compare"]');
     await compareTab.waitFor();
-    await recorder.moveAndClick(compareTab, { moveSteps: 5, holdAfter: 2 });
+    await recorder.moveAndClick(compareTab, { moveSteps: 6, holdAfter: 4 });
     const firstSelect = page.locator('select[aria-label="First comparison column"]');
     const secondSelect = page.locator('select[aria-label="Second comparison column"]');
     await firstSelect.waitFor();
@@ -771,30 +794,30 @@ async function recordExploreGif(browser, mainHtml) {
     await page.waitForTimeout(220);
     const chartBox = await page.locator(".pairScatterChart").boundingBox();
     if (chartBox) {
-      await recorder.moveCursorTo(chartBox.x + chartBox.width * 0.52, chartBox.y + chartBox.height * 0.52, 5);
+      await recorder.moveCursorTo(chartBox.x + chartBox.width * 0.52, chartBox.y + chartBox.height * 0.52, 7);
     }
-    await recorder.snap(12);
+    await recorder.snap(24);
 
     // 6. Open Data Health findings
     const healthTab = page.locator('button[data-summary-view="health"]');
-    await recorder.moveAndClick(healthTab, { moveSteps: 4, holdAfter: 2 });
+    await recorder.moveAndClick(healthTab, { moveSteps: 6, holdAfter: 4 });
     await page.locator(".healthFindingCard").first().waitFor({ timeout: 10000 });
     await page.waitForTimeout(220);
-    await recorder.snap(12);
+    await recorder.snap(22);
 
     // 7. Return to Column, toggle histogram Log scale
     const columnTab = page.locator('button[data-summary-view="column"]');
-    await recorder.moveAndClick(columnTab, { moveSteps: 4, holdAfter: 2 });
+    await recorder.moveAndClick(columnTab, { moveSteps: 6, holdAfter: 4 });
     const logButton = page.locator(".numericHistogramScaleToggle button", { hasText: "Log" });
     await logButton.waitFor();
-    await recorder.moveAndClick(logButton, { moveSteps: 5, holdAfter: 8 });
+    await recorder.moveAndClick(logButton, { moveSteps: 6, holdAfter: 16 });
 
     // 8. Click Benelux category in market header to filter live
     const benelux = page.locator("button.categoryMiniRow", { hasText: "Benelux" }).first();
     await benelux.scrollIntoViewIfNeeded();
-    await recorder.moveAndClick(benelux, { moveSteps: 5, holdAfter: 2 });
+    await recorder.moveAndClick(benelux, { moveSteps: 7, holdAfter: 4 });
     await page.waitForTimeout(480);
-    await recorder.snap(12);
+    await recorder.snap(24);
 
     recorder.encodeGif(resolve(outDir, "workbench-explore.gif"));
   } finally {
@@ -809,26 +832,26 @@ async function recordCleanGif(browser, mainHtml) {
   const recorder = new FrameRecorder(page, resolve(tmpDir, "frames-clean"));
   try {
     // 1. Start from the resting workbench
-    await recorder.snap(9);
+    await recorder.snap(16);
 
     // 2. Open Add step and choose Transform by example
     await recorder.moveAndClick(page.getByRole("button", { name: "Add step", exact: true }).first(), {
-      moveSteps: 5,
-      holdAfter: 5
+      moveSteps: 7,
+      holdAfter: 10
     });
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
     const choice = dialog.locator("#operation-catalog .operationChoice", { hasText: "Transform by example" });
     await choice.waitFor();
-    await recorder.moveAndClick(choice, { moveSteps: 5, holdAfter: 6 });
+    await recorder.moveAndClick(choice, { moveSteps: 7, holdAfter: 12 });
 
-    // 3. Keep account_code as the single source column and fill the examples table
+    // 3. Keep account_code as the single source column and type examples character-by-character
     const orderColumnCheckbox = dialog.getByRole("checkbox", { name: "order_id", exact: true });
     if (await orderColumnCheckbox.isChecked()) {
       await orderColumnCheckbox.uncheck();
     }
     const accountColumnCheckbox = dialog.getByRole("checkbox", { name: "account_code", exact: true });
-    await recorder.moveAndClick(accountColumnCheckbox, { moveSteps: 4, holdAfter: 4 });
+    await recorder.moveAndClick(accountColumnCheckbox, { moveSteps: 6, holdAfter: 10 });
     const newColumn = dialog.getByLabel("New column", { exact: true });
     const input1 = dialog.locator('input[aria-label="Example 1 input account_code"]');
     const input2 = dialog.locator('input[aria-label="Example 2 input account_code"]');
@@ -841,47 +864,34 @@ async function recordCleanGif(browser, mainHtml) {
     const secondOutput = secondCode.split("-")[1] ?? "MID";
     const thirdOutput = thirdCode.split("-")[1] ?? "SELF";
 
-    await recorder.moveAndClick(newColumn, { moveSteps: 5, holdAfter: 0 });
-    await newColumn.fill("segment_code");
-    await recorder.snap(3);
+    await recorder.typeInto(newColumn, "segment_code", { charsPerSnap: 2, charHold: 1, holdAfter: 10 });
 
-    await input1.scrollIntoViewIfNeeded();
-    await recorder.moveAndClick(input1, { moveSteps: 4, holdAfter: 0 });
-    await input1.fill(firstCode);
-    await recorder.snap(3);
-    await input2.scrollIntoViewIfNeeded();
-    await recorder.moveAndClick(input2, { moveSteps: 4, holdAfter: 0 });
-    await input2.fill(secondCode);
-    await recorder.snap(3);
+    if ((await input1.inputValue()).trim() !== firstCode) {
+      await recorder.typeInto(input1, firstCode, { charsPerSnap: 3, charHold: 1, holdAfter: 6 });
+    }
+    if ((await input2.inputValue()).trim() !== secondCode) {
+      await recorder.typeInto(input2, secondCode, { charsPerSnap: 3, charHold: 1, holdAfter: 6 });
+    }
 
     const output1 = dialog.locator('input[aria-label="Example 1 output"]');
     const output2 = dialog.locator('input[aria-label="Example 2 output"]');
-    await output1.scrollIntoViewIfNeeded();
-    await recorder.moveAndClick(output1, { moveSteps: 4, holdAfter: 0 });
-    await output1.fill(firstOutput);
-    await recorder.snap(3);
-    await output2.scrollIntoViewIfNeeded();
-    await recorder.moveAndClick(output2, { moveSteps: 4, holdAfter: 0 });
-    await output2.fill(secondOutput);
-    await recorder.snap(3);
+    await recorder.typeInto(output1, firstOutput, { charsPerSnap: 1, charHold: 2, holdAfter: 10 });
+    await recorder.typeInto(output2, secondOutput, { charsPerSnap: 1, charHold: 2, holdAfter: 10 });
 
     const addExample = dialog.getByRole("button", { name: "Add example", exact: true });
     await addExample.scrollIntoViewIfNeeded();
-    await recorder.moveAndClick(addExample, { moveSteps: 4, holdAfter: 2 });
+    await recorder.moveAndClick(addExample, { moveSteps: 6, holdAfter: 6 });
     const input3 = dialog.locator('input[aria-label="Example 3 input account_code"]');
     const output3 = dialog.locator('input[aria-label="Example 3 output"]');
     await input3.waitFor();
-    await input3.scrollIntoViewIfNeeded();
-    await recorder.moveAndClick(input3, { moveSteps: 4, holdAfter: 0 });
-    await input3.fill(thirdCode);
-    await output3.scrollIntoViewIfNeeded();
-    await recorder.moveAndClick(output3, { moveSteps: 4, holdAfter: 0 });
-    await output3.fill(thirdOutput);
-    await recorder.snap(5);
+    if ((await input3.inputValue()).trim() !== thirdCode) {
+      await recorder.typeInto(input3, thirdCode, { charsPerSnap: 3, charHold: 1, holdAfter: 6 });
+    }
+    await recorder.typeInto(output3, thirdOutput, { charsPerSnap: 1, charHold: 2, holdAfter: 16 });
 
     // 4. Preview changes -> native Generated Code.py split tab opens with draft dock and +NEW column
     const previewButton = dialog.getByRole("button", { name: "Preview changes", exact: true });
-    await recorder.moveAndClick(previewButton, { moveSteps: 5, holdAfter: 2 });
+    await recorder.moveAndClick(previewButton, { moveSteps: 7, holdAfter: 4 });
     await page.locator(".draftReviewFloatingDock").waitFor();
     await page.waitForFunction(
       () => {
@@ -895,18 +905,18 @@ async function recordCleanGif(browser, mainHtml) {
     await page
       .waitForFunction(() => !document.body.textContent?.includes("Profiling\u2026"), null, { timeout: 8000 })
       .catch(() => {});
-    await recorder.snap(14);
+    await recorder.snap(28);
 
     // 5. Apply step and keep generated Polars code visible
     await recorder.moveAndClick(page.getByRole("button", { name: "Apply step", exact: true }), {
-      moveSteps: 5,
-      holdAfter: 2
+      moveSteps: 7,
+      holdAfter: 4
     });
     await page
       .waitForFunction(() => document.querySelector(".draftReviewFloatingDock") === null, null, { timeout: 8000 })
       .catch(() => {});
     await page.waitForTimeout(380);
-    await recorder.snap(13);
+    await recorder.snap(28);
 
     recorder.encodeGif(resolve(outDir, "workbench-clean.gif"));
   } finally {

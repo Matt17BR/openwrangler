@@ -2995,7 +2995,7 @@ def _compile_formula_chain(script: GeneratedScript, params: Mapping[str, Any]) -
             lines.append(f"formula_right = {right_expr}")
             lines.append(f"formula_expression = formula_left {symbol} formula_right")
         if operator != "divide":
-            _add_check_integer_formula_helper(script, include_power=(operator == "power"))
+            _add_check_integer_formula_helper(script, operator=operator, right_is_column=right_is_column)
             lines.append(
                 f"check_integer_formula(df, formula_left, formula_right, {operator!r}, "
                 f"formula_expression, right_is_column={right_is_column!r})"
@@ -3032,7 +3032,7 @@ def _compile_formula(script: GeneratedScript, params: Mapping[str, Any]) -> list
         _add_formula_integer_operands_helper(script)
         lines = [f"left, right = integer_formula_operands(df, {left_column!r}, {value!r}, {operator!r})"]
         if operator in {"add", "subtract", "multiply"}:
-            _add_check_integer_formula_helper(script)
+            _add_check_integer_formula_helper(script, operator=operator, right_is_column=False)
             lines.extend(
                 [
                     f"if df.collect_schema()[{left_column!r}] == pl.Boolean:",
@@ -3054,7 +3054,7 @@ def _compile_formula(script: GeneratedScript, params: Mapping[str, Any]) -> list
     if left_family in {"float", "decimal"} or right_family in {"float", "decimal"} or literal_is_float:
         return [f"df = df.with_columns({expression}.alias({target!r}))"]
 
-    _add_check_integer_formula_helper(script, include_power=(operator == "power"))
+    _add_check_integer_formula_helper(script, operator=operator, right_is_column=bool(right_ref))
     return [
         (
             f"check_integer_formula(df, {left_expr}, {right_expr}, {operator!r}, {expression}, "
@@ -3121,14 +3121,30 @@ def _add_formula_integer_operands_helper(script: GeneratedScript) -> None:
     )
 
 
-def _add_check_integer_formula_helper(script: GeneratedScript, *, include_power: bool = False) -> None:
+def _add_check_integer_formula_helper(
+    script: GeneratedScript,
+    *,
+    operator: str | None = None,
+    right_is_column: bool = True,
+) -> None:
     script.add_import("import polars as pl")
-    if "check_integer_formula" in script.helpers and not include_power:
-        return
-    if "check_integer_formula" in script.helpers and any(
-        "operator == 'power'" in line for line in script.helpers["check_integer_formula"]
-    ):
-        return
+    state = script.helper_state.setdefault(
+        "check_integer_formula",
+        {"ops": set(), "right_is_column": False},
+    )
+    if operator is None:
+        state["ops"].update({"add", "subtract", "multiply", "modulo"})
+    else:
+        state["ops"].add(operator)
+    if right_is_column:
+        state["right_is_column"] = True
+    ops: set[str] = state["ops"]
+    include_power = "power" in ops
+    needs_col_uint128 = state["right_is_column"] and bool(ops & {"add", "subtract", "multiply"})
+    needs_magnitude = bool(ops & {"multiply", "power"})
+    needs_min = bool(ops & {"add", "subtract"})
+    needs_max = bool(ops & {"add", "subtract", "multiply"})
+
     power_lines = (
         [
             "        if operator == 'power':",
@@ -3161,75 +3177,173 @@ def _add_check_integer_formula_helper(script: GeneratedScript, *, include_power:
         else []
     )
     indent = "            " if include_power else "        "
+
+    uint128_lines = (
+        [
+            "    if dtype == pl.UInt128 and operator in {'add', 'subtract', 'multiply'} and right_is_column:",
+            "        parts = pl.__version__.split('.')",
+            (
+                "        if not (len(parts) == 3 and all(p.isdecimal() for p in parts) "
+                "and tuple(int(p) for p in parts[:2]) >= (1, 36)):"
+            ),
+            (
+                "            raise ValueError('Formula producing UInt128 from two columns requires "
+                "stable Polars 1.36 or later.')"
+            ),
+        ]
+        if needs_col_uint128
+        else []
+    )
+
+    bool_guard = (
+        "all(t.is_integer() or t == pl.Boolean for t in (left_type, right_type))"
+        if ops <= {"add", "subtract", "multiply"}
+        else (
+            "operator in {'add', 'subtract', 'multiply'} and "
+            "all(t.is_integer() or t == pl.Boolean for t in (left_type, right_type))"
+        )
+    )
+
+    magnitude_lines = (
+        [
+            "    def magnitude(value):",
+            '        """Return the unsigned 128-bit magnitude of a signed integer expression."""',
+            "        neg = pl.lit(0, dtype=pl.Int128) - (value.clip(upper_bound=-1).cast(pl.Int128) + 1)",
+            (
+                "        return pl.when(value < 0).then(neg.cast(pl.UInt128) + pl.lit('1').cast(pl.UInt128))"
+                ".otherwise(value.clip(lower_bound=0).cast(pl.UInt128))"
+            ),
+        ]
+        if needs_magnitude
+        else []
+    )
+
+    bound_lines: list[str] = []
+    if needs_min and needs_max:
+        bound_lines.append(
+            "        minimum, maximum = pl.lit(str(bottom)).cast(dtype, strict=True), "
+            "pl.lit(str(top)).cast(dtype, strict=True)"
+        )
+    elif needs_max:
+        bound_lines.append("        maximum = pl.lit(str(top)).cast(dtype, strict=True)")
+
+    non_power_ops = ops - {"power"}
+    if non_power_ops == {"multiply"}:
+        unsigned_body = [f"{indent}    within = (cr == 0) | (cl <= maximum // cr.clip(lower_bound=1))"]
+        signed_body = [
+            f"{indent}    la, ra = magnitude(cl), magnitude(cr)",
+            (
+                f"{indent}    cap = pl.when((cl < 0) != (cr < 0)).then(pl.lit(str(-bottom)).cast(pl.UInt128))"
+                ".otherwise(pl.lit(str(top)).cast(pl.UInt128))"
+            ),
+            f"{indent}    within = (ra == 0) | (la <= cap // ra.clip(lower_bound=1))",
+        ]
+    elif non_power_ops == {"add"}:
+        unsigned_body = [f"{indent}    within = cl <= maximum - cr"]
+        signed_body = [
+            f"{indent}    pos, neg = cr.clip(lower_bound=0), cr.clip(upper_bound=0)",
+            f"{indent}    within = (cl <= maximum - pos) & (cl >= minimum - neg)",
+        ]
+    elif non_power_ops == {"subtract"}:
+        unsigned_body = [f"{indent}    within = cl >= cr"]
+        signed_body = [
+            f"{indent}    pos, neg = cr.clip(lower_bound=0), cr.clip(upper_bound=0)",
+            f"{indent}    within = (cl <= maximum + neg) & (cl >= minimum + pos)",
+        ]
+    elif non_power_ops == {"modulo"} or not non_power_ops:
+        unsigned_body = [f"{indent}    within = pl.lit(True)"]
+        signed_body = [f"{indent}    within = pl.lit(True)"]
+    else:
+        unsigned_body = [
+            (
+                f"{indent}    within = (cl <= maximum - cr) if operator == 'add' else (cl >= cr) "
+                "if operator == 'subtract' else ((cr == 0) | (cl <= maximum // cr.clip(lower_bound=1))) "
+                "if operator == 'multiply' else pl.lit(True)"
+            )
+        ]
+        signed_body = [f"{indent}    pos, neg = cr.clip(lower_bound=0), cr.clip(upper_bound=0)"] if needs_min else []
+        first_branch = True
+        for op_name, branch_lines in (
+            ("add", [f"{indent}        within = (cl <= maximum - pos) & (cl >= minimum - neg)"]),
+            ("subtract", [f"{indent}        within = (cl <= maximum + neg) & (cl >= minimum + pos)"]),
+            (
+                "multiply",
+                [
+                    f"{indent}        la, ra = magnitude(cl), magnitude(cr)",
+                    (
+                        f"{indent}        cap = pl.when((cl < 0) != (cr < 0))"
+                        ".then(pl.lit(str(-bottom)).cast(pl.UInt128))"
+                        ".otherwise(pl.lit(str(top)).cast(pl.UInt128))"
+                    ),
+                    f"{indent}        within = (ra == 0) | (la <= cap // ra.clip(lower_bound=1))",
+                ],
+            ),
+        ):
+            if op_name in non_power_ops:
+                kw = "if" if first_branch else "elif"
+                signed_body.append(f"{indent}    {kw} operator == {op_name!r}:")
+                signed_body.extend(branch_lines)
+                first_branch = False
+        signed_body.extend([f"{indent}    else:", f"{indent}        within = pl.lit(True)"])
+
+    exact_map = {"add": "el + er", "subtract": "el - er", "multiply": "el * er", "modulo": "el % er"}
+    float64_ops = [op for op in ("add", "subtract", "multiply", "modulo") if op in non_power_ops]
+    if len(float64_ops) == 1:
+        op_expr = exact_map[float64_ops[0]].replace("el", "left.cast(pl.Int128)").replace("er", "right.cast(pl.Int128)")
+        float64_lines = [
+            (
+                "    elif dtype == pl.Float64 and all("
+                "int(str(t).removeprefix('U').removeprefix('Int')) <= 64 for t in (left_type, right_type)):"
+            ),
+            f"        exact = {op_expr}",
+            "        safe = (result.cast(pl.Int128, strict=False) == exact).fill_null(False) | exact.is_null()",
+        ]
+    elif float64_ops:
+        entries = ", ".join(f"{op!r}: {exact_map[op]}" for op in float64_ops)
+        float64_lines = [
+            (
+                "    elif dtype == pl.Float64 and all("
+                "int(str(t).removeprefix('U').removeprefix('Int')) <= 64 for t in (left_type, right_type)):"
+            ),
+            "        el, er = left.cast(pl.Int128), right.cast(pl.Int128)",
+            f"        exact = {{{entries}}}[operator]",
+            "        safe = (result.cast(pl.Int128, strict=False) == exact).fill_null(False) | exact.is_null()",
+        ]
+    else:
+        float64_lines = []
+
+    within_lines = (
+        [f"{indent}safe = (left.is_null() | right.is_null()) | (cl.is_not_null() & cr.is_not_null())"]
+        if non_power_ops == {"modulo"} or not non_power_ops
+        else [
+            f"{indent}safe = (left.is_null() | right.is_null()) | (cl.is_not_null() & cr.is_not_null())",
+            f"{indent}if unsigned:",
+            *unsigned_body,
+            f"{indent}else:",
+            *signed_body,
+            f"{indent}safe = safe & within.fill_null(True)",
+        ]
+    )
+
     script.helpers["check_integer_formula"] = [
         "def check_integer_formula(frame, left, right, operator, result, *, right_is_column=False):",
         '    """Stop if an integer formula would overflow Polars native integer capacity."""',
         "    query = frame if isinstance(frame, pl.LazyFrame) else frame.lazy()",
         "    schema = query.select(left.alias('left'), right.alias('right'), result.alias('result')).collect_schema()",
         "    left_type, right_type, dtype = schema['left'], schema['right'], schema['result']",
-        "    if dtype == pl.UInt128 and operator in {'add', 'subtract', 'multiply'} and right_is_column:",
-        "        parts = pl.__version__.split('.')",
-        (
-            "        if not (len(parts) == 3 and all(p.isdecimal() for p in parts) "
-            "and tuple(int(p) for p in parts[:2]) >= (1, 36)):"
-        ),
-        (
-            "            raise ValueError('Formula producing UInt128 from two columns requires "
-            "stable Polars 1.36 or later.')"
-        ),
-        (
-            "    if not ((left_type.is_integer() and right_type.is_integer()) or (dtype.is_integer() and "
-            "operator in {'add', 'subtract', 'multiply'} and "
-            "all(t.is_integer() or t == pl.Boolean for t in (left_type, right_type)))):"
-        ),
+        *uint128_lines,
+        f"    if not ((left_type.is_integer() and right_type.is_integer()) or (dtype.is_integer() and {bool_guard})):",
         "        return",
-        "    def magnitude(value):",
-        '        """Return the unsigned 128-bit magnitude of a signed integer expression."""',
-        "        neg = pl.lit(0, dtype=pl.Int128) - (value.clip(upper_bound=-1).cast(pl.Int128) + 1)",
-        (
-            "        return pl.when(value < 0).then(neg.cast(pl.UInt128) + pl.lit('1').cast(pl.UInt128))"
-            ".otherwise(value.clip(lower_bound=0).cast(pl.UInt128))"
-        ),
+        *magnitude_lines,
         "    if dtype.is_integer():",
         "        bits = int(str(dtype).removeprefix('U').removeprefix('Int'))",
         "        unsigned = str(dtype).startswith('U')",
         "        bottom, top = (0, 2**bits - 1) if unsigned else (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1)",
-        (
-            "        minimum, maximum = pl.lit(str(bottom)).cast(dtype, strict=True), "
-            "pl.lit(str(top)).cast(dtype, strict=True)"
-        ),
+        *bound_lines,
         *power_lines,
         f"{indent}cl, cr = left.cast(dtype, strict=False), right.cast(dtype, strict=False)",
-        f"{indent}safe = (left.is_null() | right.is_null()) | (cl.is_not_null() & cr.is_not_null())",
-        f"{indent}if unsigned:",
-        (
-            f"{indent}    within = (cl <= maximum - cr) if operator == 'add' else (cl >= cr) "
-            "if operator == 'subtract' else ((cr == 0) | (cl <= maximum // cr.clip(lower_bound=1))) "
-            "if operator == 'multiply' else pl.lit(True)"
-        ),
-        f"{indent}else:",
-        f"{indent}    pos, neg = cr.clip(lower_bound=0), cr.clip(upper_bound=0)",
-        f"{indent}    if operator == 'add':",
-        f"{indent}        within = (cl <= maximum - pos) & (cl >= minimum - neg)",
-        f"{indent}    elif operator == 'subtract':",
-        f"{indent}        within = (cl <= maximum + neg) & (cl >= minimum + pos)",
-        f"{indent}    elif operator == 'multiply':",
-        f"{indent}        la, ra = magnitude(cl), magnitude(cr)",
-        (
-            f"{indent}        cap = pl.when((cl < 0) != (cr < 0)).then(pl.lit(str(-bottom)).cast(pl.UInt128))"
-            ".otherwise(pl.lit(str(top)).cast(pl.UInt128))"
-        ),
-        f"{indent}        within = (ra == 0) | (la <= cap // ra.clip(lower_bound=1))",
-        f"{indent}    else:",
-        f"{indent}        within = pl.lit(True)",
-        f"{indent}safe = safe & within.fill_null(True)",
-        (
-            "    elif dtype == pl.Float64 and all("
-            "int(str(t).removeprefix('U').removeprefix('Int')) <= 64 for t in (left_type, right_type)):"
-        ),
-        "        el, er = left.cast(pl.Int128), right.cast(pl.Int128)",
-        "        exact = {'add': el + er, 'subtract': el - er, 'multiply': el * er, 'modulo': el % er}[operator]",
-        "        safe = (result.cast(pl.Int128, strict=False) == exact).fill_null(False) | exact.is_null()",
+        *within_lines,
+        *float64_lines,
         "    else:",
         "        raise ValueError('Formula operands exceed native integer capacity.')",
         "    invalid = frame.select((~safe).any().alias('invalid'))",

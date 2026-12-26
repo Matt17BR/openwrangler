@@ -29,7 +29,6 @@ describe("StepInspectionPanel", () => {
     expect(screen.getByText("Loading Round number")).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("Loading inspection rows 201 to 400…");
     expect(screen.getByRole("alert")).toHaveTextContent("Could not inspect this step.");
-    expect(screen.getByText(/confirmed dataframe view and filters are unchanged/u)).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Show confirmed data" }));
     expect(onClear).toHaveBeenCalledOnce();

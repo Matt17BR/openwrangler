@@ -1950,14 +1950,14 @@ export function createReleasedJupyterHelpers(deps: ReleasedJupyterHelpersDepende
       const textEditor = vscode.window.activeTextEditor;
       assert.equal(textEditor?.document, insertedDocument);
       assert.ok(textEditor);
-      const operationText = options.languageId === "python" ? "    df['" : "    df <- rename_column(";
+      const operationText = options.languageId === "python" ? "    df['" : "  df <- rename_column(";
       const operationOffset = code.lastIndexOf(operationText);
       assert.notEqual(
         operationOffset,
         -1,
         "Inserted-code media must reveal the fixture's actual native cleaning step."
       );
-      const resultText = options.languageId === "python" ? "    return df" : "    df";
+      const resultText = options.languageId === "python" ? "    return df" : "  df";
       const resultOffset = code.indexOf(`\n${resultText}\n`, operationOffset) + 1;
       assert.ok(resultOffset > operationOffset, "Inserted-code media must reveal the cleaning step's result.");
       const operationPosition = insertedDocument.positionAt(operationOffset);

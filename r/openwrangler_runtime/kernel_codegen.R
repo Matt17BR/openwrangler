@@ -2401,50 +2401,178 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     all_ops <- unique(c(if (is.null(script$group_by_ops)) character() else script$group_by_ops, as.character(ops)))
     if (length(all_ops) == 0L) all_ops <- c("count", "nUnique", "sum", "mean", "median", "min", "max", "first", "last", "std")
     script$group_by_ops <- all_ops
-    group_expr <- switch(
+    group_lines <- switch(
       library,
-      dplyr = "  grp_ids <- vctrs::vec_group_id(key_frame)",
-      data.table = "  grp_ids <- data.table::frankv(key_frame, ties.method = \"dense\", na.last = TRUE); grp_ids <- match(grp_ids, unique(grp_ids))",
-      collapse = "  grp_ids <- collapse::group(key_frame)",
-      "  grp_keys <- do.call(paste, c(lapply(key_frame, function(v) ifelse(is.na(v), \"<NA>\", as.character(v))), sep = intToUtf8(31L))); grp_ids <- match(grp_keys, unique(grp_keys))"
+      dplyr = c(
+        "  key_frame <- as.data.frame(lapply(keys, function(k) { v <- df[[k]]; if (is.factor(v)) as.character(v) else v }), stringsAsFactors = FALSE, optional = TRUE)",
+        "  grp_ids <- vctrs::vec_group_id(key_frame)"
+      ),
+      data.table = c(
+        "  key_frame <- as.data.frame(lapply(keys, function(k) { v <- df[[k]]; if (is.factor(v)) as.character(v) else v }), stringsAsFactors = FALSE, optional = TRUE)",
+        "  grp_ids <- data.table::frankv(key_frame, ties.method = \"dense\", na.last = TRUE)",
+        "  grp_ids <- match(grp_ids, unique(grp_ids))"
+      ),
+      collapse = c(
+        "  key_frame <- as.data.frame(lapply(keys, function(k) { v <- df[[k]]; if (is.factor(v)) as.character(v) else v }), stringsAsFactors = FALSE, optional = TRUE)",
+        "  grp_ids <- collapse::group(key_frame)"
+      ),
+      c(
+        "  key_strs <- lapply(keys, function(k) ifelse(is.na(df[[k]]), \"<NA>\", as.character(df[[k]])))",
+        "  grp_keys <- do.call(paste, c(key_strs, sep = intToUtf8(31L)))",
+        "  grp_ids <- match(grp_keys, unique(grp_keys))"
+      )
     )
-    switch_arms <- character()
-    if ("sum" %in% all_ops) {
-      switch_arms <- c(switch_arms, "        sum = if (is.integer(src)) { s <- sum(as.double(present)); if (!is.finite(s) || s < -2147483647 || s > 2147483647) stop(sprintf(\"Group sum for %s is outside R's integer range\", a$alias), call. = FALSE); as.integer(s) } else sum(as.double(present))")
+
+    if (identical(all_ops, "sum")) {
+      script$helpers[["group_by_summary"]] <- NULL
+      script$add_helper(
+        "group_by_summary",
+        "Group rows in first-seen order and sum each aggregation column.",
+        c(
+          "group_by_summary <- function(df, keys, aggs) {",
+          "  wrap <- function(cols) {",
+          "    names(cols) <- c(keys, vapply(aggs, `[[`, \"\", \"alias\"))",
+          "    out <- as.data.frame(cols, stringsAsFactors = FALSE, check.names = FALSE)",
+          "    if (inherits(df, \"data.table\")) return(data.table::as.data.table(out))",
+          "    if (inherits(df, \"tbl_df\")) return(structure(out, class = c(\"tbl_df\", \"tbl\", \"data.frame\")))",
+          "    out",
+          "  }",
+          "  if (nrow(df) == 0L) {",
+          "    empty <- lapply(aggs, function(a) if (is.integer(df[[a$col]])) integer() else numeric())",
+          "    return(wrap(c(lapply(keys, function(k) df[[k]][0L]), empty)))",
+          "  }",
+          group_lines,
+          "  groups <- split(seq_len(nrow(df)), grp_ids)",
+          "  vals <- lapply(aggs, function(a) {",
+          "    src <- df[[a$col]]",
+          "    if (is.integer(src)) {",
+          "      vapply(groups, function(i) {",
+          "        s <- sum(as.double(src[i]), na.rm = TRUE)",
+          "        if (!is.finite(s) || abs(s) > 2147483647) stop(sprintf(\"Group sum for %s is outside R's integer range\", a$alias), call. = FALSE)",
+          "        as.integer(s)",
+          "      }, integer(1L), USE.NAMES = FALSE)",
+          "    } else {",
+          "      vapply(groups, function(i) sum(as.double(src[i]), na.rm = TRUE), numeric(1L), USE.NAMES = FALSE)",
+          "    }",
+          "  })",
+          "  wrap(c(lapply(keys, function(k) df[[k]][!duplicated(grp_ids)]), vals))",
+          "}"
+        )
+      )
+      return(invisible(NULL))
+    }
+
+    has_count <- any(c("count", "nUnique") %in% all_ops)
+    has_sum <- "sum" %in% all_ops
+    has_double_stat <- any(c("mean", "median", "std") %in% all_ops)
+    has_minmax <- any(c("min", "max") %in% all_ops)
+    has_passthrough <- any(c("first", "last") %in% all_ops) || has_minmax
+
+    switch_arms <- list()
+    if (has_sum) {
+      switch_arms$sum <- "if (is.integer(src)) { s <- sum(as.double(present)); if (!is.finite(s) || abs(s) > 2147483647) stop(sprintf(\"Group sum for %s is outside R's integer range\", a$alias), call. = FALSE); as.integer(s) } else sum(as.double(present))"
     }
     if ("mean" %in% all_ops) {
-      switch_arms <- c(switch_arms, "        mean = { v <- as.double(present); if (length(v) == 1L) { if (v[[1L]] == 0) 0 else v[[1L]] } else if (any(is.infinite(v))) mean(v) else { partials <- numeric(); for (xi in v) { i <- 1L; for (p in partials) { if (abs(xi) < abs(p)) { tmp <- xi; xi <- p; p <- tmp }; hi <- xi + p; lo <- p - (hi - xi); if (lo != 0) { partials[[i]] <- lo; i <- i + 1L }; xi <- hi }; partials <- c(partials[seq_len(i - 1L)], xi) }; sum(partials) / length(v) } }")
+      switch_arms$mean <- "{ v <- as.double(present); if (length(v) == 1L) { if (v[[1L]] == 0) 0 else v[[1L]] } else if (any(is.infinite(v))) mean(v) else { partials <- numeric(); for (xi in v) { i <- 1L; for (p in partials) { if (abs(xi) < abs(p)) { tmp <- xi; xi <- p; p <- tmp }; hi <- xi + p; lo <- p - (hi - xi); if (lo != 0) { partials[[i]] <- lo; i <- i + 1L }; xi <- hi }; partials <- c(partials[seq_len(i - 1L)], xi) }; sum(partials) / length(v) } }"
     }
     if ("median" %in% all_ops) {
-      switch_arms <- c(switch_arms, "        median = { s <- sort(as.double(present)); m <- length(s); if (m %% 2L == 1L) s[[(m + 1L) %/% 2L]] else { lo <- s[[m %/% 2L]]; hi <- s[[m %/% 2L + 1L]]; if (lo == hi) lo else if (is.finite(lo + hi)) (lo + hi) / 2 else lo / 2 + hi / 2 } }")
+      switch_arms$median <- "{ s <- sort(as.double(present)); m <- length(s); if (m %% 2L == 1L) s[[(m + 1L) %/% 2L]] else { lo <- s[[m %/% 2L]]; hi <- s[[m %/% 2L + 1L]]; if (lo == hi) lo else if (is.finite(lo + hi)) (lo + hi) / 2 else lo / 2 + hi / 2 } }"
     }
     if ("min" %in% all_ops) {
-      switch_arms <- c(switch_arms, "        min = if (is_unord_fac) min(as.character(present)) else if (is.logical(src)) as.logical(min(present)) else min(present)")
+      switch_arms$min <- "if (is_unord_fac) min(as.character(present)) else if (is.logical(src)) as.logical(min(present)) else min(present)"
     }
     if ("max" %in% all_ops) {
-      switch_arms <- c(switch_arms, "        max = if (is_unord_fac) max(as.character(present)) else if (is.logical(src)) as.logical(max(present)) else max(present)")
+      switch_arms$max <- "if (is_unord_fac) max(as.character(present)) else if (is.logical(src)) as.logical(max(present)) else max(present)"
     }
     if ("first" %in% all_ops) {
-      switch_arms <- c(switch_arms, "        first = present[[1L]]")
+      switch_arms$first <- "present[[1L]]"
     }
     if ("last" %in% all_ops) {
-      switch_arms <- c(switch_arms, "        last = present[[length(present)]]")
+      switch_arms$last <- "present[[length(present)]]"
     }
     if ("std" %in% all_ops) {
-      switch_arms <- c(switch_arms, "        std = if (length(present) < 2L) NA_real_ else stats::sd(as.double(present))")
+      switch_arms$std <- "if (length(present) < 2L) NA_real_ else stats::sd(as.double(present))"
     }
+
+    empty_agg_expr <- if (all(all_ops %in% c("count", "nUnique"))) {
+      "integer()"
+    } else if (all(all_ops %in% c("mean", "median", "std"))) {
+      "numeric()"
+    } else {
+      parts <- character()
+      if (has_count && has_sum) {
+        parts <- c(parts, "if (a$op %in% c(\"count\", \"nUnique\") || (identical(a$op, \"sum\") && is.integer(src))) return(integer())")
+      } else if (has_count) {
+        parts <- c(parts, "if (a$op %in% c(\"count\", \"nUnique\")) return(integer())")
+      } else if (has_sum) {
+        parts <- c(parts, "if (identical(a$op, \"sum\") && is.integer(src)) return(integer())")
+      }
+      if (has_double_stat && has_sum) {
+        parts <- c(parts, "if (a$op %in% c(\"mean\", \"median\", \"std\") || identical(a$op, \"sum\")) return(numeric())")
+      } else if (has_double_stat) {
+        parts <- c(parts, "if (a$op %in% c(\"mean\", \"median\", \"std\")) return(numeric())")
+      } else if (has_sum) {
+        parts <- c(parts, "if (identical(a$op, \"sum\")) return(numeric())")
+      }
+      if (has_minmax) {
+        parts <- c(parts, "if (a$op %in% c(\"min\", \"max\") && is.factor(src) && !is.ordered(src)) return(character())")
+      }
+      paste0("{ src <- df[[a$col]]; ", paste(c(parts, "src[0L]"), collapse = "; "), " }")
+    }
+
+    out_col_expr <- if (all(all_ops %in% c("count", "nUnique"))) {
+      "integer(g)"
+    } else if (all(all_ops %in% c("mean", "median", "std"))) {
+      "rep.int(NA_real_, g)"
+    } else {
+      branches <- character()
+      if (has_count && has_sum) {
+        branches <- c(branches, "if (a$op %in% c(\"count\", \"nUnique\") || (identical(a$op, \"sum\") && is.integer(src))) integer(g)")
+      } else if (has_count) {
+        branches <- c(branches, "if (a$op %in% c(\"count\", \"nUnique\")) integer(g)")
+      } else if (has_sum) {
+        branches <- c(branches, "if (identical(a$op, \"sum\") && is.integer(src)) integer(g)")
+      }
+      if (has_sum) branches <- c(branches, "if (identical(a$op, \"sum\")) numeric(g)")
+      if (has_double_stat) branches <- c(branches, "if (a$op %in% c(\"mean\", \"median\", \"std\")) rep.int(NA_real_, g)")
+      if (has_minmax) branches <- c(branches, "if (a$op %in% c(\"min\", \"max\") && is.factor(src) && !is.ordered(src)) rep.int(NA_character_, g)")
+      if (has_passthrough || length(branches) == 0L) {
+        paste(c(branches, "src[rep.int(NA_integer_, g)]"), collapse = " else ")
+      } else {
+        paste(branches, collapse = " else ")
+      }
+    }
+
+    arm_lines <- if (length(switch_arms) == 1L && !has_count) {
+      sprintf("      out_col[gi] <- %s", switch_arms[[1L]])
+    } else if (length(switch_arms) > 0L) {
+      arm_names <- names(switch_arms)
+      c(
+        "      out_col[gi] <- switch(a$op,",
+        vapply(seq_along(switch_arms), function(i) {
+          suffix <- if (i < length(switch_arms)) "," else ""
+          sprintf("        %s = %s%s", arm_names[[i]], switch_arms[[i]], suffix)
+        }, character(1L)),
+        "      )"
+      )
+    } else {
+      character()
+    }
+
+    empty_group_line <- if (has_sum) {
+      "      if (length(present) == 0L) { if (identical(a$op, \"sum\")) out_col[gi] <- if (is.integer(src)) 0L else 0; next }"
+    } else {
+      "      if (length(present) == 0L) next"
+    }
+
     loop_lines <- c(
       "    for (gi in seq_len(g)) {",
       "      x <- src[groups[[gi]]]",
-      "      present <- if (is.double(x) && !is.object(x)) x[!is.na(x) & !is.nan(x)] else x[!is.na(x)]",
+      "      present <- x[!is.na(x)]",
       if ("count" %in% all_ops) "      if (a$op == \"count\") { out_col[gi] <- as.integer(length(present)); next }",
       if ("nUnique" %in% all_ops) "      if (a$op == \"nUnique\") { out_col[gi] <- as.integer(length(unique(present))); next }",
-      if ("sum" %in% all_ops) "      if (length(present) == 0L) { if (identical(a$op, \"sum\")) out_col[gi] <- if (is.integer(src)) 0L else 0; next }" else "      if (length(present) == 0L) next",
-      if (length(switch_arms) > 0L) c(
-        "      out_col[gi] <- switch(a$op,",
-        paste0(switch_arms, c(rep(",", length(switch_arms) - 1L), "")),
-        "      )"
-      ),
+      empty_group_line,
+      arm_lines,
       "    }"
     )
     script$helpers[["group_by_summary"]] <- NULL
@@ -2453,35 +2581,27 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       "Group rows by key columns in first-seen order and compute per-group summaries.",
       c(
         "group_by_summary <- function(df, keys, aggs) {",
-        "  n <- nrow(df)",
-        "  if (n == 0L) {",
-        "    empty_agg <- function(a) {",
-        "      src <- df[[a$col]]",
-        "      if (a$op %in% c(\"count\", \"nUnique\") || (identical(a$op, \"sum\") && is.integer(src))) return(integer())",
-        "      if (a$op %in% c(\"mean\", \"median\", \"std\") || identical(a$op, \"sum\")) return(numeric())",
-        "      if (a$op %in% c(\"min\", \"max\") && is.factor(src) && !is.ordered(src)) return(character())",
-        "      src[0L]",
-        "    }",
-        "    out_cols <- c(lapply(keys, function(k) df[[k]][0L]), lapply(aggs, empty_agg))",
-        "    names(out_cols) <- c(keys, vapply(aggs, `[[`, character(1L), \"alias\"))",
-        "    out <- as.data.frame(out_cols, stringsAsFactors = FALSE, check.names = FALSE)",
-        "    return(if (inherits(df, \"data.table\")) data.table::as.data.table(out) else if (inherits(df, \"tbl_df\")) structure(out, class = c(\"tbl_df\", \"tbl\", \"data.frame\")) else out)",
+        "  wrap <- function(cols) {",
+        "    names(cols) <- c(keys, vapply(aggs, `[[`, \"\", \"alias\"))",
+        "    out <- as.data.frame(cols, stringsAsFactors = FALSE, check.names = FALSE)",
+        "    if (inherits(df, \"data.table\")) return(data.table::as.data.table(out))",
+        "    if (inherits(df, \"tbl_df\")) return(structure(out, class = c(\"tbl_df\", \"tbl\", \"data.frame\")))",
+        "    out",
         "  }",
-        "  key_frame <- as.data.frame(lapply(keys, function(k) { v <- df[[k]]; if (is.factor(v)) as.character(v) else v }), stringsAsFactors = FALSE, optional = TRUE)",
-        group_expr,
+        "  n <- nrow(df)",
+        sprintf("  if (n == 0L) return(wrap(c(lapply(keys, function(k) df[[k]][0L]), lapply(aggs, function(a) %s))))", empty_agg_expr),
+        group_lines,
         "  groups <- split(seq_len(n), grp_ids)",
         "  g <- length(groups)",
-        "  out_cols <- lapply(keys, function(k) df[[k]][which(!duplicated(grp_ids))])",
+        "  out_cols <- lapply(keys, function(k) df[[k]][!duplicated(grp_ids)])",
         "  for (a in aggs) {",
         "    src <- df[[a$col]]",
-        if (any(c("min", "max") %in% all_ops)) "    is_unord_fac <- is.factor(src) && !is.ordered(src)",
-        "    out_col <- if (a$op %in% c(\"count\", \"nUnique\") || (identical(a$op, \"sum\") && is.integer(src))) integer(g) else if (identical(a$op, \"sum\")) numeric(g) else if (a$op %in% c(\"mean\", \"median\", \"std\")) rep.int(NA_real_, g) else if (a$op %in% c(\"min\", \"max\") && is.factor(src) && !is.ordered(src)) rep.int(NA_character_, g) else src[rep.int(NA_integer_, g)]",
+        if (has_minmax) "    is_unord_fac <- is.factor(src) && !is.ordered(src)",
+        sprintf("    out_col <- %s", out_col_expr),
         loop_lines,
         "    out_cols[[length(out_cols) + 1L]] <- out_col",
         "  }",
-        "  names(out_cols) <- c(keys, vapply(aggs, `[[`, character(1L), \"alias\"))",
-        "  out <- as.data.frame(out_cols, stringsAsFactors = FALSE, check.names = FALSE)",
-        "  if (inherits(df, \"data.table\")) data.table::as.data.table(out) else if (inherits(df, \"tbl_df\")) structure(out, class = c(\"tbl_df\", \"tbl\", \"data.frame\")) else out",
+        "  wrap(out_cols)",
         "}"
       )
     )
@@ -4149,7 +4269,14 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       step$kind %in% c("cloneColumn", "conditionalColumn", "expression", "denseRank", "markDuplicates", "customCode", "extractStructFields", "explodeList")
     }, logical(1L)))
     has_custom_code <- any(vapply(bound_plan, function(step) identical(step$kind, "customCode"), logical(1L)))
-    r_add_copy_frame_helper(script, preserve_dt_names = preserve_dt_names, canonical_names = !has_custom_code, standalone = standalone)
+    first_allocates_fresh <- length(bound_plan) > 0L &&
+      identical(bound_plan[[1L]]$kind, "groupBy") &&
+      !r_step_uses_exotic(bound_plan[[1L]]) &&
+      !positional &&
+      !standalone
+    if (!first_allocates_fresh || has_custom_code) {
+      r_add_copy_frame_helper(script, preserve_dt_names = preserve_dt_names, canonical_names = !has_custom_code, standalone = standalone)
+    }
 
     # Helper emitters for sanitized complex helpers (added only when a step needs them)
     add_clock_helpers <- function() {
@@ -4234,7 +4361,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     }
 
     n_steps <- length(bound_plan)
-    copied <- FALSE
+    copied <- first_allocates_fresh
     for (idx in seq_len(n_steps)) {
       step <- bound_plan[[idx]]
       kind <- step$kind
