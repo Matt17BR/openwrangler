@@ -17,7 +17,16 @@ const editorImages = process.env.OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS
 const browserImages = resolve(root, "tmp", "public-media-source", "browser");
 const readmeImages = resolve(root, "docs", "images", "readme");
 const verify = process.argv.includes("--verify");
-const unexpectedArguments = process.argv.slice(2).filter((argument) => argument !== "--verify");
+const browserOnly = process.argv.includes("--browser-only");
+const onlyPrefix = "--only=";
+const onlyFilters = process.argv
+  .slice(2)
+  .filter((argument) => argument.startsWith(onlyPrefix))
+  .map((argument) => argument.slice(onlyPrefix.length))
+  .filter(Boolean);
+const unexpectedArguments = process.argv
+  .slice(2)
+  .filter((argument) => argument !== "--verify" && argument !== "--browser-only" && !argument.startsWith(onlyPrefix));
 
 if (unexpectedArguments.length > 0) {
   throw new Error(`Unknown README media option: ${unexpectedArguments.join(", ")}`);
@@ -226,11 +235,20 @@ const assets = [
 
 assertUniqueDestinations(assets);
 
+const selectedAssets = assets.filter((asset) => {
+  if (browserOnly && asset.kind === "native") return false;
+  if (onlyFilters.length > 0 && !onlyFilters.some((filter) => asset.destination.includes(filter))) return false;
+  return true;
+});
+if (selectedAssets.length === 0) {
+  throw new Error("No README media assets matched the requested filters.");
+}
+
 let totalBytes = 0;
-for (const asset of assets) {
+for (const asset of selectedAssets) {
   totalBytes += materializeAsset(asset, readmeImages);
 }
-if (totalBytes > PUBLIC_MEDIA_MAX_TOTAL_BYTES) {
+if (!browserOnly && onlyFilters.length === 0 && totalBytes > PUBLIC_MEDIA_MAX_TOTAL_BYTES) {
   throw new Error("The complete lossless public-media inventory exceeds its bounded size budget.");
 }
 
@@ -268,6 +286,7 @@ function materializeAsset(asset, destinationRoot) {
 
 function nativeAsset(destination, sourceName, width, height) {
   return {
+    kind: "native",
     destination,
     source: resolve(editorImages, sourceName),
     sourceWidth: width,
@@ -289,6 +308,7 @@ function assertUniqueDestinations(actualAssets) {
 
 function nativeCrop(destination, sourceName, sourceWidth, sourceHeight, crop) {
   return {
+    kind: "native",
     destination,
     source: resolve(editorImages, sourceName),
     sourceWidth,
@@ -301,6 +321,7 @@ function nativeCrop(destination, sourceName, sourceWidth, sourceHeight, crop) {
 
 function browserAsset(destination, sourceName, width, height) {
   return {
+    kind: "browser",
     destination,
     source: resolve(browserImages, sourceName),
     sourceWidth: width,
@@ -312,6 +333,7 @@ function browserAsset(destination, sourceName, width, height) {
 
 function browserCrop(destination, sourceName, sourceWidth, sourceHeight, crop) {
   return {
+    kind: "browser",
     destination,
     source: resolve(browserImages, sourceName),
     sourceWidth,
@@ -324,6 +346,7 @@ function browserCrop(destination, sourceName, sourceWidth, sourceHeight, crop) {
 
 function readmeCrop(destination, sourceName, sourceWidth, sourceHeight, crop) {
   return {
+    kind: "readme",
     destination,
     source: resolve(readmeImages, sourceName),
     sourceWidth,
