@@ -67,10 +67,6 @@ export const PACKAGED_EVIDENCE_SCENES = [
 
 export type PackagedEvidenceSceneId = (typeof PACKAGED_EVIDENCE_SCENES)[number]["id"];
 
-export const PACKAGED_SCREENSHOT_SCENES: readonly PackagedEvidenceSceneId[] = PACKAGED_EVIDENCE_SCENES.map(
-  ({ id }) => id
-);
-
 const packagedEvidenceScenesById = new Map<PackagedEvidenceSceneId, (typeof PACKAGED_EVIDENCE_SCENES)[number]>(
   PACKAGED_EVIDENCE_SCENES.map((scene) => [scene.id, scene])
 );
