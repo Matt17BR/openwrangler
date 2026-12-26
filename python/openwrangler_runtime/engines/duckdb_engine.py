@@ -5,11 +5,8 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
 from decimal import Decimal
-from functools import cache
-from glob import escape as escape_glob
-from math import copysign, frexp, inf, isfinite, isinf, isnan, ldexp, nextafter
+from math import copysign, frexp, isfinite, isnan, ldexp
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
@@ -29,7 +26,6 @@ from ..duckdb_tables import (
     validated_database_tables,
 )
 from ..export_target import ExportWriterPath
-from ..expression_ir import expression_node_type
 from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
 from ..local_sources import (
     LocalSourceError,
@@ -40,37 +36,23 @@ from ..local_sources import (
     validate_sqlite_table_name,
 )
 from ..lookup import check_lookup_columns, lookup_duplicate_message
-from ..operations import formula_scalar_value, formula_terms
+from ..operations import formula_terms
 from ..parquet_durations import (
-    ARROW_BINARY,
-    ARROW_BOOL,
-    ARROW_DATE,
     ARROW_SCHEMA_KEY,
-    ARROW_UTF8,
-    MAX_ARROW_SCHEMA_BYTES,
     ArrowType,
     arrow_decimal,
     arrow_duration,
-    arrow_duration_units,
-    arrow_float,
-    arrow_integer,
-    arrow_list,
     arrow_schema_metadata,
-    arrow_struct,
-    arrow_time,
-    arrow_timestamp,
 )
 from ..pivot_longer import (
     PivotLongerContractError,
     checked_pivot_longer_row_count,
-    portable_pivot_longer_name_key,
 )
 from ..pivot_wider import pivot_wider_key_value, portable_pivot_wider_name_key
 from ..portable_regex import (
     MAX_PORTABLE_REGEX_TEXT_CODE_POINTS,
     MAX_PORTABLE_REGEX_TEXT_UTF8_BYTES,
     PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
-    portable_regex_contract,
 )
 from ..progress import active_request_id, check_request_cancelled, report_progress
 from ..sql_query import SqlQueryError, compose_duckdb_query, validate_read_only_sql_query
@@ -82,6 +64,70 @@ from ._duckdb_datetime_helpers import (
     _duckdb_date_diff_expression,
     _duckdb_datetime_part_expression,
     _duckdb_truncate_datetime_expression,
+)
+from ._duckdb_expressions import (
+    _ASCII_LOWER,
+    _ASCII_TO_LOWER,
+    _ASCII_UPPER,
+    _aggregation_expression,
+    _bound_duckdb_filter_model,
+    _bound_duckdb_group_params,
+    _by_example_expression,
+    _duckdb_expression_sql,
+    _duckdb_formula_scalar,
+    _duckdb_round_exact_expression,
+    _duckdb_round_expression,
+    _filter_query,
+    _formula_expression,
+    _guard_duckdb_integer_formula,
+    _predicate_expression,
+    _regex_extract_expression,
+    _sort_clause,
+    _sorted_order_query,
+)
+from ._duckdb_script_templates import (
+    _DUCKDB_INTERVAL_HELPER,
+    _DUCKDB_PARQUET_SCRIPT_HELPERS,
+)
+from ._duckdb_sql_primitives import (
+    _case_sensitive_group_value,
+    _duckdb_cast_target,
+    _duckdb_datetime_format_expression,
+    _duckdb_datetime_is_aware,
+    _duckdb_decimal_literal,
+    _duckdb_decimal_spec,
+    _duckdb_float_text,
+    _duckdb_interpolation_coordinate_projection,
+    _duckdb_interval_text,
+    _duckdb_numeric_zero,
+    _duckdb_pivot_wider_identifier_expression,
+    _duckdb_query_cell,
+    _duckdb_runtime_errors,
+    _duckdb_scalar_cast_expression,
+    _duckdb_slice_key_expression,
+    _duckdb_struct_field_projection,
+    _duckdb_temporal_cast_expression,
+    _duckdb_timestamp_text,
+    _ensure_duckdb_output_columns_available,
+    _ensure_duckdb_pivot_output_columns_available,
+    _finite_float,
+    _finite_predicate,
+    _identifier_list,
+    _is_float_type,
+    _is_integer_type,
+    _literal_file_path,
+    _nan_predicate,
+    _numeric_histogram_counts,
+    _numeric_histogram_plan,
+    _parquet_arrow_type,
+    _parquet_duration_replacements,
+    _parquet_temporal_condition,
+    _quote_ident,
+    _semantic_type,
+    _slice_row_quotas,
+    _sql_literal,
+    _unique_internal,
+    _valid_predicate,
 )
 from ._duckdb_window_helpers import window_function_query as _duckdb_window_function_query
 from .base import (
@@ -99,7 +145,6 @@ from .base import (
     _open_wrangler_replace_pattern,
     bound_column_name,
     categorical_visualization,
-    coerce_typed_view_value,
     counted_value,
     datetime_visualization,
     decimal_at_scale,
@@ -109,27 +154,16 @@ from .base import (
     exact_decimal_median,
     exact_integer_median,
     is_internal_row_id_label,
-    narrow_float_cell,
     normalize_cell,
     normalize_page_projection,
     normalize_summary_projection,
     normalized_numeric_sum,
-    numeric_histogram_bin_count,
-    numeric_histogram_edges,
     numeric_visualization_from_bin_counts,
     require_datetime_fill_awareness,
     selected_bound_columns,
     typed_cell_selection_value,
-    validate_view_predicate_operator,
 )
 
-_ASCII_LOWER = "abcdefghijklmnopqrstuvwxyz"
-_ASCII_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-_ASCII_TO_LOWER = str.maketrans(_ASCII_UPPER, _ASCII_LOWER)
-_DUCKDB_EXPRESSION_TRIM_CHARACTERS = " \t\n\r\v\f"
-_PORTABLE_INTEGER_MAX = 10**38 - 1
-_PORTABLE_INTEGER_MIN = -_PORTABLE_INTEGER_MAX
-_DUCKDB_DECIMAL_TYPE = re.compile(r"^DECIMAL\((\d+),\s*(\d+)\)$", re.IGNORECASE)
 _STRUCTURAL_TRANSFORM_KINDS = frozenset({"renameColumn", "selectColumns", "dropColumns"})
 # Steps that keep each remaining row's private ID and relative order, so rows read in row-ID order stay in it.
 # Filter Rows may also sort, so its filter model decides.
@@ -225,33 +259,6 @@ def _release_database(reservation: _DuckDBDatabaseReservation) -> None:
     reservation.temporary.cleanup()
 
 
-def _literal_file_path(path: str) -> str:
-    if os.name == "nt":
-        if any(character in Path(path).anchor for character in "*?["):
-            raise EngineError("DuckDB cannot read a Windows drive or share containing glob characters.")
-        return escape_glob(path)
-    if "\\" in path and any(character in path for character in "*?["):
-        raise EngineError("DuckDB cannot read a Unix path containing both backslashes and glob characters.")
-    if path.startswith("/"):
-        # DuckDB takes the first absolute component literally and only globs its tail.
-        end = path.find("/", len(path) - len(path.lstrip("/")))
-        if end < 0:
-            return path
-        return path[:end] + escape_glob(path[end:])
-    return escape_glob(path)
-
-
-def _duckdb_cast_target(dtype: str) -> str:
-    return {
-        "string": "VARCHAR",
-        "integer": "BIGINT",
-        "float": "DOUBLE",
-        "boolean": "BOOLEAN",
-        "date": "DATE",
-        "datetime": "TIMESTAMP",
-    }[dtype]
-
-
 @dataclass(eq=False)
 class _DuckDBCheckpoint:
     temporary: TemporaryDirectory[str]
@@ -276,13 +283,6 @@ class _DuckDBCheckpoint:
         if not self.closed:
             self.temporary.cleanup()
             self.closed = True
-
-
-@cache
-def _duckdb_runtime_errors() -> tuple[type[Exception], ...]:
-    import duckdb
-
-    return (duckdb.Error, OSError, ValueError, RuntimeError)
 
 
 @dataclass(frozen=True, slots=True)
@@ -4686,26 +4686,6 @@ def literal_file_path(path):
         return self._relation(frame, query)
 
 
-def _duckdb_slice_key_expression(position_sql: str, seed: int) -> str:
-    x = f"((((CAST({position_sql} AS BIGINT) + {seed}) % 94906249) * 48271) % 94906249)"
-    return f"(({x} * {x}) % 94906249)"
-
-
-def _slice_row_quotas(sizes: list[int], firsts: list[int], target: int, size: int) -> list[int]:
-    quotas = [0] * len(sizes)
-    remainders = [0] * len(sizes)
-    assigned = 0
-    for group, group_size in enumerate(sizes):
-        share = target * group_size
-        quotas[group] = share // size
-        remainders[group] = share % size
-        assigned += quotas[group]
-    order = sorted(range(len(sizes)), key=lambda group: (-remainders[group], firsts[group]))
-    for group in order[: target - assigned]:
-        quotas[group] += 1
-    return quotas
-
-
 def _compose_sql(source_sql: str, query: str) -> str:
     stripped = query.lstrip()
     if stripped.upper().startswith("WITH "):
@@ -4921,60 +4901,6 @@ def _materialize_native_relation(connection: Any, relation: Any, query: str) -> 
         return connection.sql("SELECT * FROM (" + sql + ") AS captured WHERE ?::BOOLEAN", params=[True])
 
 
-def _parquet_temporal_condition(
-    expression: str,
-    dtype: Any,
-    utc_timetz_writer: bool | None,
-    depth: int = 0,
-    map_key: bool = False,
-) -> str | None:
-    """Reject lossy leaves without reconstructing the original nested value."""
-
-    from duckdb.sqltypes import DuckDBPyType
-
-    if dtype.id in {"hugeint", "uhugeint"}:
-        raise EngineError(
-            "DuckDB Parquet export cannot preserve nested 128-bit integers. Convert them explicitly or export CSV."
-        )
-    if dtype.id == "interval":
-        # These parts recover only the stored micros component, without folding in months or days.
-        micros = (
-            f"(datepart('hour', {expression}) * 3600000000 + "
-            f"datepart('minute', {expression}) * 60000000 + datepart('microsecond', {expression}))"
-        )
-        return f"datepart('microsecond', {expression}) % 1000 != 0 OR {micros} > 4294967295000"
-    if dtype.id == "time with time zone":
-        if utc_timetz_writer is None:
-            raise EngineError("DuckDB Parquet TIMETZ export requires a recognized stable DuckDB version.")
-        if map_key and utc_timetz_writer:
-            return f"{expression} IS DISTINCT FROM timezone('UTC', {expression})"
-        if map_key or not utc_timetz_writer:
-            return f"datepart('timezone', {expression}) != 0"
-        return None
-    if dtype.id not in {"list", "array", "struct", "map", "union"}:
-        return None
-    children = [(name, child) for name, child in dtype.children if isinstance(child, DuckDBPyType)]
-    item = _quote_ident(f"_ow_nested_{depth}")
-    if dtype.id in {"list", "array"}:
-        condition = _parquet_temporal_condition(item, children[0][1], utc_timetz_writer, depth + 1, map_key)
-        return f"list_bool_or(list_transform({expression}, lambda {item}: ({condition})))" if condition else None
-    conditions = []
-    for name, child in children:
-        if dtype.id == "map":
-            condition = _parquet_temporal_condition(item, child, utc_timetz_writer, depth + 1, map_key or name == "key")
-            if condition:
-                values = f"map_{'keys' if name == 'key' else 'values'}({expression})"
-                conditions.append(f"list_bool_or(list_transform({values}, lambda {item}: ({condition})))")
-        else:
-            field = (
-                f"{'union_extract' if dtype.id == 'union' else 'struct_extract'}({expression}, {_sql_literal(name)})"
-            )
-            condition = _parquet_temporal_condition(field, child, utc_timetz_writer, depth + 1, map_key)
-            if condition:
-                conditions.append(f"({condition})")
-    return " OR ".join(conditions) or None
-
-
 @contextmanager
 def _export_sink(path: str | os.PathLike[str]) -> Iterator[BinaryIO]:
     if isinstance(path, ExportWriterPath):
@@ -5014,8 +4940,9 @@ def _write_relation_export(
             from ..export_helpers import write_xlsx_rows
 
             def relation_rows() -> Iterator[Sequence[Any]]:
+                reader = connection.execute(sql)
                 while True:
-                    rows = relation.fetchmany(4096)
+                    rows = reader.fetchmany(4096)
                     if not rows:
                         return
                     yield from rows
@@ -5155,62 +5082,6 @@ def _write_parquet(
     )
 
 
-# DuckDB's Parquet writer stores these types as the Arrow type that pyarrow and Polars read back.
-_PARQUET_ARROW_TYPES: dict[str, ArrowType] = {
-    "boolean": ARROW_BOOL,
-    **{
-        name: arrow_integer(bits, signed)
-        for name, bits, signed in (
-            ("tinyint", 8, True),
-            ("smallint", 16, True),
-            ("integer", 32, True),
-            ("bigint", 64, True),
-            ("utinyint", 8, False),
-            ("usmallint", 16, False),
-            ("uinteger", 32, False),
-            ("ubigint", 64, False),
-        )
-    },
-    "float": arrow_float(32),
-    "double": arrow_float(64),
-    "enum": ARROW_UTF8,
-    "blob": ARROW_BINARY,
-    "date": ARROW_DATE,
-    "time": arrow_time("us"),
-    "time with time zone": arrow_time("us"),
-    "timestamp_s": arrow_timestamp("us"),
-    "timestamp": arrow_timestamp("us"),
-    "timestamp_ms": arrow_timestamp("ms"),
-    "timestamp_ns": arrow_timestamp("ns"),
-    "timestamp with time zone": arrow_timestamp("us", "UTC"),
-}
-
-
-def _parquet_arrow_type(dtype: Any) -> ArrowType | None:
-    """The Arrow type of DuckDB's Parquet column for ``dtype``, or ``None`` when its Arrow reading isn't known."""
-
-    from duckdb.sqltypes import DuckDBPyType
-
-    if dtype.id == "varchar":
-        # JSON shares the VARCHAR id and is stored as a JSON Parquet column.
-        return ARROW_UTF8 if str(dtype) == "VARCHAR" else None
-    if dtype.id == "decimal":
-        parameters = dict(dtype.children)
-        return arrow_decimal(int(parameters["precision"]), int(parameters["scale"]))
-    if dtype.id in {"list", "array"}:
-        child = _parquet_arrow_type(dtype.children[0][1])
-        return None if child is None else arrow_list(child)
-    if dtype.id == "struct":
-        fields = []
-        for name, child in dtype.children:
-            arrow_type = _parquet_arrow_type(child) if isinstance(child, DuckDBPyType) else None
-            if arrow_type is None:
-                return None
-            fields.append((str(name), arrow_type))
-        return arrow_struct(fields)
-    return _PARQUET_ARROW_TYPES.get(dtype.id)
-
-
 def _execute_rows(connection: Any, source_sql: str, query: str) -> list[tuple[Any, ...]]:
     return list(connection.execute(_compose_sql(source_sql, query)).fetchall())
 
@@ -5234,84 +5105,6 @@ def _duckdb_timestamp_ns_text(identifier: str) -> str:
         f'CASE WHEN system.main."%"({ticks}, 1000) = 0 '
         f"THEN '' ELSE system.main.lpad(CAST({remainder} AS VARCHAR), 3, '0') END) END "
         f"ELSE CAST({identifier} AS VARCHAR) END"
-    )
-
-
-def _duckdb_timestamp_text(identifier: str, aware: bool) -> str:
-    micros = f"system.main.epoch_us({identifier})"
-    text = (
-        f'CASE WHEN system.main."%"({micros}, 1000000) = 0 '
-        f"THEN system.main.strftime({identifier}, '%Y-%m-%dT%H:%M:%S') "
-        f"ELSE system.main.strftime({identifier}, '%Y-%m-%dT%H:%M:%S.%f') END"
-    )
-    if aware:
-        # Whole-hour offsets need Python's minutes, as in +00:00.
-        offset = f"system.main.regexp_replace(system.main.strftime({identifier}, '%z'), '^([+-][0-9]{{2}})$', '\\1:00')"
-        text = f'system.main."||"({text}, {offset})'
-    return f"CASE WHEN system.main.isfinite({identifier}) THEN {text} ELSE CAST({identifier} AS VARCHAR) END"
-
-
-def _duckdb_float_text(identifier: str) -> str:
-    """Single-precision text with the shortest digits that read back, spelled like a double."""
-    wide = f"CAST({identifier} AS DOUBLE)"
-    exponent = f"CAST(system.main.floor(system.main.log10(system.main.abs({wide}))) AS INTEGER)"
-
-    def scale(value: str, power: str, up: bool) -> str:
-        # Powers of ten are exact only when positive, so negative scales divide instead.
-        grow, shrink = ("*", "/") if up else ("/", "*")
-        return (
-            f'CASE WHEN {power} >= 0 THEN system.main."{grow}"({value}, system.main.pow(10, {power})) '
-            f'ELSE system.main."{shrink}"({value}, system.main.pow(10, system.main."-"({power}))) END'
-        )
-
-    def candidates(width: int) -> tuple[str, str]:
-        power = f'system.main."-"({exponent}, {width - 1})'
-        scaled = scale(wide, power, up=False)
-        nearest = f"system.main.round_even({scaled}, 0)"
-        # Beside a power of two the nearest digits can miss while the neighbor across the value reads back.
-        across = f'system.main."+"({nearest}, system.main.sign(system.main."-"({scaled}, {nearest})))'
-        return scale(nearest, power, up=True), scale(across, power, up=True)
-
-    def reads_back(candidate: str) -> str:
-        return f"TRY_CAST({candidate} AS FLOAT) = {identifier}"
-
-    def shortest(low: int, high: int) -> str:
-        # A width that reads back makes every wider width read back too.
-        if low == high:
-            nearest, across = candidates(low)
-            return f"CASE WHEN {reads_back(nearest)} THEN CAST({nearest} AS VARCHAR) ELSE CAST({across} AS VARCHAR) END"
-        middle = (low + high) // 2
-        nearest, across = candidates(middle)
-        return (
-            f"CASE WHEN {reads_back(nearest)} OR {reads_back(across)} "
-            f"THEN {shortest(low, middle)} ELSE {shortest(middle + 1, high)} END"
-        )
-
-    return f"CASE WHEN {identifier} = 0 THEN CAST({wide} AS VARCHAR) ELSE {shortest(1, 9)} END"
-
-
-def _duckdb_interval_text(identifier: str) -> str:
-    """SQL text spelled like ``duration_display`` for the Python timedelta a DuckDB interval fetches as."""
-    # Fetching counts a month as 30 days; HUGEINT holds every interval's microseconds exactly.
-    total = (
-        f"((CAST(system.main.datepart('year', {identifier}) AS HUGEINT) * 12 "
-        f"+ system.main.datepart('month', {identifier})) * 30 + system.main.datepart('day', {identifier})) "
-        f"* 86400000000 + CAST(system.main.datepart('hour', {identifier}) AS HUGEINT) * 3600000000 "
-        f"+ system.main.datepart('minute', {identifier}) * 60000000 "
-        f"+ system.main.datepart('microsecond', {identifier})"
-    )
-    # DuckDB's % keeps the dividend's sign, so the clock starts from the floored day.
-    clock = f"((({total}) % 86400000000 + 86400000000) % 86400000000)"
-    days = f"((({total}) - {clock}) // 86400000000)"
-    seconds = f"({clock} // 1000000)"
-    fraction = f"({clock} % 1000000)"
-    return (
-        f"CASE WHEN {days} = 0 THEN '' WHEN {days} IN (1, -1) THEN CAST({days} AS VARCHAR) || ' day, ' "
-        f"ELSE CAST({days} AS VARCHAR) || ' days, ' END "
-        f"|| CAST({seconds} // 3600 AS VARCHAR) "
-        f"|| ':' || system.main.lpad(CAST({seconds} // 60 % 60 AS VARCHAR), 2, '0') "
-        f"|| ':' || system.main.lpad(CAST({seconds} % 60 AS VARCHAR), 2, '0') "
-        f"|| CASE WHEN {fraction} = 0 THEN '' ELSE '.' || system.main.lpad(CAST({fraction} AS VARCHAR), 6, '0') END"
     )
 
 
@@ -5583,39 +5376,6 @@ def _duckdb_lookup_reader(path: str, file_format: str) -> str:
     return f"system.main.read_json({literal}, format = 'newline_delimited')"
 
 
-_DURATION_MICROSECONDS = {
-    "s": "system.main.to_microseconds({} * 1000000)",
-    "ms": "system.main.to_microseconds({} * 1000)",
-    "us": "system.main.to_microseconds({})",
-    "ns": "system.main.to_microseconds({} // 1000)",
-}
-
-
-def _parquet_duration_replacements(connection: Any, path: str) -> str:
-    """The ``* REPLACE`` list reading a Parquet file's Arrow Duration columns as INTERVAL, or ``""`` for none.
-
-    Arrow writers store durations as plain INT64 values. Nanoseconds truncate toward zero to microseconds, as DuckDB
-    casts TIMESTAMP_NS to TIMESTAMP.
-    """
-    literal = _sql_literal(_literal_file_path(path))
-    metadata_rows = connection.execute(
-        f"SELECT value FROM system.main.parquet_kv_metadata({literal}) WHERE key = ? "
-        f"AND system.main.octet_length(value) <= {MAX_ARROW_SCHEMA_BYTES}",
-        [ARROW_SCHEMA_KEY],
-    ).fetchall()
-    metadata = metadata_rows[0] if metadata_rows else None
-    if metadata is None:
-        return ""
-    described = connection.sql(f"SELECT * FROM system.main.read_parquet({literal}) LIMIT 0")
-    names = [str(name) for name in described.columns]
-    units = arrow_duration_units(bytes(metadata[0]), names)
-    return ", ".join(
-        f"{_DURATION_MICROSECONDS[units[name]].format(_quote_ident(name))} AS {_quote_ident(name)}"
-        for name, kind in zip(names, described.types, strict=True)
-        if name in units and str(kind) == "BIGINT"
-    )
-
-
 def _duckdb_lookup_columns(frame, columns, types, path, lookup_sql, keys, outputs, relation, rows, order=None):
     """Append looked-up columns to ``frame``, keeping every row and its order.
 
@@ -5830,16 +5590,6 @@ def _duckdb_query_output(expression: str, raw_type: str) -> tuple[str | None, bo
     return output, True
 
 
-def _duckdb_query_cell(value: Any, raw_type: str, map_cardinality: int | None = None) -> dict[str, Any]:
-    if map_cardinality is not None and len(value) != map_cardinality:
-        raise EngineError("DuckDB Map entries cannot remain distinct when converted for display.")
-    if raw_type == "FLOAT":
-        return narrow_float_cell(value)
-    if raw_type != "TIMESTAMP_NS" or value is None:
-        return normalize_cell(value)
-    return {"kind": "datetime", "raw": value, "display": value, "isNull": False, "isNaN": False}
-
-
 def _relation_first_row(relation: Any) -> tuple[Any, ...] | None:
     rows = relation.limit(1).fetchall()
     return rows[0] if rows else None
@@ -5848,569 +5598,6 @@ def _relation_first_row(relation: Any) -> tuple[Any, ...] | None:
 def _execute_scalar(connection: Any, source_sql: str, query: str) -> Any:
     rows = connection.execute(_compose_sql(source_sql, query)).fetchall()
     return None if not rows else rows[0][0]
-
-
-def _duckdb_struct_field_projection(columns: list[str], types: Any, column: str, fields: list[dict[str, str]]) -> str:
-    from typing import cast
-
-    from duckdb import sqltype
-    from duckdb.sqltypes import DuckDBPyType
-
-    if column not in columns:
-        raise ValueError("Extract Struct Fields requires a current native Struct column.")
-    dtype = sqltype(str(types[columns.index(column)]))
-    if dtype.id != "struct":
-        raise ValueError("Extract Struct Fields requires a current native Struct column.")
-    selected = [field["field"] for field in fields]
-    outputs = [field["newColumn"] for field in fields]
-    if not 1 <= len(fields) <= 64 or len(set(selected)) != len(selected):
-        raise ValueError("Extract Struct Fields requires 1 to 64 distinct direct fields.")
-    keys = [name.casefold() for name in outputs]
-    if len(set(keys)) != len(keys) or set(keys).intersection(name.casefold() for name in columns):
-        raise ValueError("Extract Struct Fields would create duplicate DuckDB column names.")
-    if any(name.casefold().startswith(INTERNAL_ROW_ID_PREFIX.casefold()) for name in [column, *outputs]):
-        raise ValueError("Extract Struct Fields cannot address private row-identity columns.")
-    children = cast(dict[str, DuckDBPyType], dict(dtype.children))
-    for name in selected:
-        if name not in children:
-            raise ValueError("Extract Struct Fields requires exact current direct field names.")
-        if children[name].id not in {
-            "tinyint",
-            "smallint",
-            "integer",
-            "bigint",
-            "hugeint",
-            "utinyint",
-            "usmallint",
-            "uinteger",
-            "ubigint",
-            "uhugeint",
-            "float",
-            "double",
-            "decimal",
-            "varchar",
-            "enum",
-            "uuid",
-            "boolean",
-            "date",
-            "timestamp",
-            "timestamp_s",
-            "timestamp_ms",
-            "timestamp_ns",
-            "timestamp with time zone",
-            "interval",
-            "blob",
-            "bit",
-        }:
-            raise ValueError("Extract Struct Fields supports only native scalar fields.")
-    projections = ["*"]
-    for name, output in zip(selected, outputs, strict=True):
-        literal = "'" + name.replace("'", "''") + "'"
-        projections.append(f"system.main.struct_extract({_quote_ident(column)}, {literal}) AS {_quote_ident(output)}")
-    return ", ".join(projections)
-
-
-def _quote_ident(value: Any) -> str:
-    return '"' + str(value).replace('"', '""') + '"'
-
-
-def _identifier_list(values: Iterable[Any]) -> str:
-    return ", ".join(_quote_ident(value) for value in values)
-
-
-def _sql_literal(value: Any) -> str:
-    if value is None:
-        return "NULL"
-    if isinstance(value, bool):
-        return "TRUE" if value else "FALSE"
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        if isnan(value):
-            return "CAST('NaN' AS DOUBLE)"
-        if isinf(value):
-            return "CAST('-Infinity' AS DOUBLE)" if value < 0 else "CAST('Infinity' AS DOUBLE)"
-        return repr(value)
-    if isinstance(value, Decimal):
-        return str(value)
-    if isinstance(value, datetime):
-        timestamp_type = "TIMESTAMPTZ" if value.tzinfo is not None and value.utcoffset() is not None else "TIMESTAMP"
-        return f"{timestamp_type} {_sql_literal(value.isoformat(sep=' '))}"
-    if isinstance(value, date):
-        return f"DATE {_sql_literal(value.isoformat())}"
-    if isinstance(value, timedelta):
-        return f"INTERVAL {_sql_literal(_timedelta_seconds_text(value) + ' seconds')}"
-    if isinstance(value, bytes):
-        return f"system.main.from_hex({_sql_literal(value.hex())})"
-    if isinstance(value, (list, tuple)):
-        return "[" + ", ".join(_sql_literal(item) for item in value) + "]"
-    text = str(value)
-    if "\0" in text:
-        return f"system.main.decode(system.main.from_hex('{text.encode('utf-8').hex()}'))"
-    text = text.replace("'", "''")
-    return f"'{text}'"
-
-
-def _duckdb_decimal_literal(value: Any) -> str:
-    decimal_value = value if isinstance(value, Decimal) else Decimal(value)
-    fixed = format(decimal_value, "f")
-    exponent = decimal_value.as_tuple().exponent
-    if not isinstance(exponent, int):
-        raise ValueError("Decimal replacement must be finite")
-    scale = max(-exponent, 0)
-    return f"CAST({_sql_literal(fixed)} AS DECIMAL(38, {scale}))"
-
-
-def _duckdb_decimal_spec(raw_type: str) -> tuple[int, int]:
-    match = _DUCKDB_DECIMAL_TYPE.fullmatch(raw_type.strip())
-    if match is None:
-        raise EngineError(f"DuckDB decimal type has no portable precision and scale: {raw_type}")
-    return int(match.group(1)), int(match.group(2))
-
-
-def _duckdb_datetime_is_aware(raw_type: str) -> bool:
-    normalized = raw_type.upper().replace("_", " ")
-    return "WITH TIME ZONE" in normalized or "TIMESTAMPTZ" in normalized
-
-
-def _duckdb_temporal_cast_expression(
-    column: str, raw_type: str, target_type: str, input_format: str | None = None
-) -> str:
-    if input_format is not None:
-        if raw_type != "VARCHAR":
-            raise ValueError("Datetime input format requires a text column. Convert the column to Text first.")
-        format, pattern, year_start = {
-            "DD/MM/YYYY": ("%d/%m/%Y", r"[0-9]{2}/[0-9]{2}/[0-9]{4}", 7),
-            "MM/DD/YYYY": ("%m/%d/%Y", r"[0-9]{2}/[0-9]{2}/[0-9]{4}", 7),
-            "YYYY-MM-DD": ("%Y-%m-%d", r"[0-9]{4}-[0-9]{2}-[0-9]{2}", 1),
-        }[input_format]
-        return (
-            f"system.main.try_strptime(CASE WHEN system.main.regexp_full_match({column}, '{pattern}') "
-            f"AND system.main.substr({column}, {year_start}, 4) <> '0000' THEN {column} END, '{format}')"
-        )
-    if target_type == "TIMESTAMP" and _semantic_type(raw_type) == "datetime":
-        return column
-    native_cast = f"try_cast({column} AS {target_type})"
-    if target_type != "DATE" or raw_type != "TIMESTAMP_NS":
-        return native_cast
-    ticks = f"system.main.epoch_ns({column})"
-    days = f"({ticks} // 86400000000000) - CASE WHEN {ticks} % 86400000000000 < 0 THEN 1 ELSE 0 END"
-    return (
-        f"CASE WHEN system.main.isfinite({column}) "
-        f"THEN DATE '1970-01-01' + CAST(({days}) AS INTEGER) ELSE {native_cast} END"
-    )
-
-
-def _duckdb_scalar_cast_expression(column: str, raw_type: str, target: str) -> str:
-    semantic_type = _semantic_type(raw_type)
-    native = {"integer": "BIGINT", "float": "DOUBLE", "boolean": "BOOLEAN"}[target]
-    if semantic_type == "string":
-        whitespace = "system.main.concat(' ', system.main.chr(9), system.main.chr(13), system.main.chr(10))"
-        text = f"system.main.trim(CAST({column} AS VARCHAR), {whitespace})"
-        if target == "boolean":
-            return (
-                f"CASE WHEN system.main.regexp_full_match({text}, '[Tt][Rr][Uu][Ee]') THEN true "
-                f"WHEN system.main.regexp_full_match({text}, '[Ff][Aa][Ll][Ss][Ee]') THEN false END"
-            )
-        pattern = "[+-]?[0-9]+" if target == "integer" else r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
-        parsed = f"try_cast(CASE WHEN system.main.regexp_full_match({text}, '{pattern}') THEN {text} END AS {native})"
-        return parsed if target == "integer" else f"CASE WHEN system.main.isfinite({parsed}) THEN {parsed} END"
-    if semantic_type == "boolean":
-        return f"CAST({column} AS {native})"
-    if semantic_type not in {"integer", "float", "decimal"}:
-        raise ValueError("Convert type cannot turn values of this column type into the selected type.")
-    if target == "boolean":
-        if semantic_type == "float":
-            return f"CASE WHEN system.main.isnan({column}) THEN NULL ELSE {column} <> 0 END"
-        return f"{column} <> 0"
-    if target == "integer" and semantic_type != "integer":
-        return f"try_cast(system.main.trunc({column}) AS BIGINT)"
-    return f"try_cast({column} AS {native})"
-
-
-def _duckdb_datetime_format_expression(column: str, raw_type: str, format_literal: str) -> str:
-    if raw_type == "TIMESTAMP_NS":
-        # The native nanosecond formatter rejects some lower endpoints that
-        # remain exactly representable by the existing microsecond formatter.
-        return (
-            f"CASE WHEN system.main.epoch_ns({column}) % 1000 = 0 "
-            f"THEN strftime(try_cast({column} AS TIMESTAMP), {format_literal}) "
-            f"ELSE strftime({column}, {format_literal}) END"
-        )
-    value = column if _semantic_type(raw_type) in {"date", "datetime"} else f"try_cast({column} AS TIMESTAMP)"
-    return f"strftime({value}, {format_literal})"
-
-
-def _timedelta_seconds_text(value: timedelta) -> str:
-    total_microseconds = ((value.days * 86_400) + value.seconds) * 1_000_000 + value.microseconds
-    sign = "-" if total_microseconds < 0 else ""
-    whole_seconds, microseconds = divmod(abs(total_microseconds), 1_000_000)
-    if microseconds == 0:
-        return f"{sign}{whole_seconds}"
-    fraction = f"{microseconds:06d}".rstrip("0")
-    return f"{sign}{whole_seconds}.{fraction}"
-
-
-def _semantic_type(raw_type: str) -> str:
-    lowered = raw_type.lower()
-    if re.search(r"\[\d*\]$", lowered):
-        return "list"
-    lowered = lowered.split("(", 1)[0]
-    if lowered.startswith(("list", "array")):
-        return "list"
-    if lowered.startswith(("struct", "map", "union")):
-        return "struct"
-    integer_tokens = (
-        "tinyint",
-        "smallint",
-        "integer",
-        "bigint",
-        "hugeint",
-        "utinyint",
-        "usmallint",
-        "uinteger",
-        "ubigint",
-    )
-    if any(token in lowered for token in integer_tokens):
-        return "integer"
-    if "decimal" in lowered:
-        return "decimal"
-    if any(token in lowered for token in ("float", "double", "real")):
-        return "float"
-    if "bool" in lowered:
-        return "boolean"
-    if "timestamp" in lowered:
-        return "datetime"
-    if lowered == "date":
-        return "date"
-    if "interval" in lowered:
-        return "duration"
-    if lowered in {"blob", "bit"}:
-        return "binary"
-    if any(token in lowered for token in ("varchar", "char", "enum", "uuid")):
-        return "string"
-    return "unknown"
-
-
-def _duckdb_pivot_wider_identifier_expression(name: str, raw_type: str) -> str:
-    semantic_type = _semantic_type(raw_type)
-    if semantic_type not in {
-        "string",
-        "integer",
-        "float",
-        "decimal",
-        "boolean",
-        "datetime",
-        "date",
-        "duration",
-        "binary",
-    }:
-        raise EngineError(
-            "Pivot wider identifier columns must use the portable group-key scalar family; "
-            f"{name!r} is {semantic_type!r}."
-        )
-    identifier = _quote_ident(name)
-    grouped = _case_sensitive_group_value(identifier, raw_type)
-    return f"CASE WHEN {_valid_predicate(identifier, raw_type)} THEN {grouped} ELSE NULL END"
-
-
-def _is_float_type(raw_type: str) -> bool:
-    return raw_type.strip().lower() in {"float", "double", "real"}
-
-
-def _is_integer_type(raw_type: str) -> bool:
-    return _semantic_type(raw_type) == "integer"
-
-
-def _case_sensitive_group_value(identifier: str, raw_type: str) -> str:
-    """Return a collation-free value for public exact grouping semantics."""
-    lowered = raw_type.strip().lower()
-    if lowered in {"varchar", "char"} or lowered.startswith(("varchar(", "char(")):
-        return f"encode({identifier})"
-    return identifier
-
-
-def _nan_predicate(identifier: str, raw_type: str) -> str:
-    return f"({identifier} IS NOT NULL AND system.main.isnan({identifier}))" if _is_float_type(raw_type) else "FALSE"
-
-
-def _valid_predicate(identifier: str, raw_type: str) -> str:
-    if _is_float_type(raw_type):
-        return f"({identifier} IS NOT NULL AND NOT system.main.isnan({identifier}))"
-    return f"{identifier} IS NOT NULL"
-
-
-def _finite_predicate(identifier: str, raw_type: str) -> str:
-    if _is_float_type(raw_type):
-        return f"({identifier} IS NOT NULL AND system.main.isfinite({identifier}))"
-    return f"{identifier} IS NOT NULL"
-
-
-def _duckdb_interpolation_coordinate_projection(
-    identifier: str,
-    raw_type: str,
-    minimum: str,
-) -> tuple[str, str]:
-    semantic_type = _semantic_type(raw_type)
-    if semantic_type == "float":
-        return f"CAST({identifier} AS DOUBLE)", "TRUE"
-    if semantic_type == "integer":
-        exact = f"(CAST({identifier} AS HUGEINT) - CAST({minimum} AS HUGEINT))"
-        projected = f"CAST({exact} AS DOUBLE)"
-        return projected, f"CAST({projected} AS HUGEINT) = {exact}"
-    if semantic_type == "decimal":
-        exact = f"({identifier} - {minimum})"
-        projected = f"CAST({exact} AS DOUBLE)"
-        return projected, f"CAST({projected} AS {raw_type}) = {exact}"
-    if semantic_type == "date":
-        exact = f"date_diff('day', {minimum}, {identifier})"
-    elif raw_type.strip().lower().startswith("timestamp_ns"):
-        exact = f"(epoch_ns({identifier}) - epoch_ns({minimum}))"
-    else:
-        exact = f"date_diff('microsecond', {minimum}, {identifier})"
-    projected = f"CAST({exact} AS DOUBLE)"
-    return projected, f"CAST({projected} AS BIGINT) = {exact}"
-
-
-def _numeric_histogram_plan(
-    identifier: str,
-    raw_type: str,
-    *,
-    minimum: Any,
-    maximum: Any,
-    finite_count: int,
-    distinct_count: int,
-) -> tuple[dict[str, Any] | None, float, float, list[str], int | None]:
-    finite = _finite_predicate(identifier, raw_type)
-    bin_count = numeric_histogram_bin_count(finite_count, distinct_count)
-    minimum_float = _finite_float(minimum)
-    maximum_float = _finite_float(maximum)
-    edges = numeric_histogram_edges(minimum_float, maximum_float, bin_count)
-    if minimum_float is None or maximum_float is None or not edges:
-        return {"kind": "numeric", "bins": []}, 0.0, 0.0, [], None
-    if minimum_float == maximum_float:
-        return (
-            numeric_visualization_from_bin_counts(
-                minimum_float,
-                maximum_float,
-                [finite_count],
-            ),
-            minimum_float,
-            maximum_float,
-            [],
-            None,
-        )
-
-    numeric_value = f"CAST({identifier} AS DOUBLE)"
-    # DuckDB's native histogram uses right-closed upper bounds. Move each
-    # internal edge down by one DuckDB DOUBLE so it matches the existing
-    # left-closed/right-open bins, then read the bounded counts in map order.
-    # Adjacent extreme floats can collapse those boundaries; keep the exact
-    # predicate fallback for that case.
-    boundaries = tuple([nextafter(edge, -inf) for edge in edges[1:-1]] + [maximum_float])
-    if all(left < right for left, right in zip(boundaries, boundaries[1:], strict=False)):
-        boundary_sql = ", ".join(
-            [
-                f"system.main.nextafter(CAST({_sql_literal(edge)} AS DOUBLE), CAST('-Infinity' AS DOUBLE))"
-                for edge in edges[1:-1]
-            ]
-            + [f"CAST({_sql_literal(maximum_float)} AS DOUBLE)"]
-        )
-        return (
-            None,
-            minimum_float,
-            maximum_float,
-            [
-                f"system.main.map_values(system.main.histogram({numeric_value}, [{boundary_sql}]) "
-                f"FILTER (WHERE {finite}))"
-            ],
-            len(boundaries),
-        )
-
-    count_expressions = []
-    for bin_index in range(bin_count):
-        if bin_index == 0:
-            interval = f"{numeric_value} < {_sql_literal(edges[1])}"
-        elif bin_index == bin_count - 1:
-            interval = f"{numeric_value} >= {_sql_literal(edges[bin_index])}"
-        else:
-            interval = (
-                f"{numeric_value} >= {_sql_literal(edges[bin_index])} "
-                f"AND {numeric_value} < {_sql_literal(edges[bin_index + 1])}"
-            )
-        count_expressions.append(f"system.main.count(*) FILTER (WHERE {finite} AND ({interval}))")
-    return None, minimum_float, maximum_float, count_expressions, None
-
-
-def _numeric_histogram_counts(values: Sequence[Any], native_bin_count: int | None) -> list[Any]:
-    if native_bin_count is None:
-        return list(values)
-    if len(values) != 1 or not isinstance(values[0], list) or len(values[0]) < native_bin_count:
-        raise EngineError("DuckDB returned an invalid numeric histogram.")
-    counts = [int(count or 0) for count in values[0][:native_bin_count]]
-    counts[-1] += sum(int(count or 0) for count in values[0][native_bin_count:])
-    return counts
-
-
-def _finite_float(value: Any) -> float | None:
-    try:
-        result = None if value is None else float(value)
-        return result if result is None or isfinite(result) else None
-    except (TypeError, ValueError, OverflowError):
-        return None
-
-
-def _duckdb_numeric_zero(semantic_type: str, raw_type: str) -> int | float | Decimal:
-    if semantic_type == "integer":
-        return 0
-    if semantic_type == "decimal":
-        match = _DUCKDB_DECIMAL_TYPE.fullmatch(raw_type)
-        scale = int(match.group(2)) if match is not None else 0
-        return Decimal((0, (0,), -scale))
-    return 0.0
-
-
-def _unique_internal(existing: Iterable[str], base: str) -> str:
-    names = {str(name).casefold() for name in existing}
-    candidate = base
-    index = 0
-    while candidate.casefold() in names:
-        index += 1
-        candidate = f"{base}_{index}"
-    return candidate
-
-
-def _ensure_duckdb_output_columns_available(existing: Iterable[Any], generated: Iterable[Any], operation: str) -> None:
-    existing_names = [str(name) for name in existing]
-    generated_names = [str(name) for name in generated]
-    ensure_output_columns_available(existing_names, generated_names, operation)
-    existing_folded = {name.casefold() for name in existing_names}
-    generated_by_fold: dict[str, str] = {}
-    collisions: set[str] = set()
-    for name in generated_names:
-        folded = name.casefold()
-        if folded in existing_folded:
-            collisions.add(name)
-        previous = generated_by_fold.get(folded)
-        if previous is not None:
-            collisions.update((previous, name))
-        else:
-            generated_by_fold[folded] = name
-    if collisions:
-        raise EngineError(
-            f"{operation} would create DuckDB column names that differ only by case: "
-            f"{', '.join(sorted(collisions))}. Choose distinct output names."
-        )
-
-
-def _ensure_duckdb_pivot_output_columns_available(existing: Iterable[Any], generated: Iterable[Any]) -> None:
-    existing_names = [str(name) for name in existing]
-    generated_names = [str(name) for name in generated]
-    if any(is_internal_row_id_label(name) for name in generated_names):
-        raise EngineError("Pivot longer would create Open Wrangler's reserved private row-identity column.")
-    existing_by_key = {portable_pivot_longer_name_key(name): name for name in existing_names}
-    generated_by_key: dict[str, str] = {}
-    collisions: set[str] = set()
-    for name in generated_names:
-        key = portable_pivot_longer_name_key(name)
-        if key in existing_by_key:
-            collisions.update((existing_by_key[key], name))
-        previous = generated_by_key.get(key)
-        if previous is not None:
-            collisions.update((previous, name))
-        generated_by_key[key] = name
-    if collisions:
-        raise EngineError("Pivot longer would create duplicate column names: " + ", ".join(sorted(collisions)))
-    _ensure_duckdb_output_columns_available(existing_names, generated_names, "Pivot longer")
-
-
-def _bound_duckdb_filter_model(model: Mapping[str, Any]) -> dict[str, Any]:
-    return {
-        **model,
-        "filters": [
-            {**column_filter, "column": bound_column_name(column_filter["column"], "filterRows")}
-            for column_filter in model.get("filters", [])
-        ],
-        "sort": [{**rule, "column": bound_column_name(rule["column"], "filterRows")} for rule in model.get("sort", [])],
-    }
-
-
-def _filter_query(columns: Iterable[str], model: Mapping[str, Any], *, tiebreak: str | None = None) -> str:
-    available = set(columns)
-    column_conditions: list[str] = []
-    for column_filter in model.get("filters", []):
-        column = column_filter.get("column")
-        if available and column not in available:
-            continue
-        identifier = _quote_ident(column)
-        conditions: list[str] = []
-        value_filter = column_filter.get("valueFilter")
-        column_type = column_filter.get("type")
-        if value_filter and (
-            value_filter.get("selectedValues") or value_filter.get("includeNulls") or value_filter.get("includeNaN")
-        ):
-            alternatives: list[str] = []
-            selected = [coerce_typed_view_value(value, column_type) for value in value_filter.get("selectedValues", [])]
-            if selected:
-                alternatives.append(f"{identifier} IN ({', '.join(_sql_literal(value) for value in selected)})")
-            if value_filter.get("includeNulls"):
-                alternatives.append(f"{identifier} IS NULL")
-            if value_filter.get("includeNaN") and column_filter.get("type") == "float":
-                alternatives.append(f"coalesce(system.main.isnan({identifier}), FALSE)")
-            if not alternatives:
-                alternatives.append("FALSE")
-            conditions.append("(" + " OR ".join(alternatives) + ")")
-        conditions.extend(
-            _predicate_expression(identifier, predicate, column_type)
-            for predicate in column_filter.get("predicates", [])
-        )
-        if conditions:
-            operator = " OR " if column_filter.get("logic") == "or" else " AND "
-            column_conditions.append("(" + operator.join(conditions) + ")")
-
-    where = ""
-    if column_conditions:
-        operator = " OR " if model.get("logic") == "or" else " AND "
-        where = " WHERE " + operator.join(column_conditions)
-
-    order = _sort_clause(available, model)
-    if order is None:
-        return f"SELECT * FROM ow{where}"
-    if tiebreak is not None:
-        return f"SELECT * FROM ow{where} ORDER BY {order}, {_quote_ident(tiebreak)}"
-    order_name = _unique_internal(available, "__ow_sort_order")
-    return (
-        f"SELECT * EXCLUDE ({_quote_ident(order_name)}) FROM "
-        f"(SELECT *, row_number() OVER () AS {_quote_ident(order_name)} FROM ow{where}) AS sorted "
-        f"ORDER BY {order}, {_quote_ident(order_name)}"
-    )
-
-
-def _sorted_order_query(available: set[str], order: str, row_id: str, row_id_order: bool) -> str:
-    """Number rows exactly as ``_filter_query`` sorts them, breaking ties by row ID or by source position."""
-
-    identity = _quote_ident(row_id)
-    if row_id_order:
-        return (
-            f'SELECT system.main."-"(row_number() OVER (ORDER BY {order}, {identity}), 1) AS pos, '
-            f"{identity} AS rid FROM ow"
-        )
-    ordinal = _quote_ident(_unique_internal(available, "__ow_sort_order"))
-    return (
-        f'SELECT system.main."-"(row_number() OVER (ORDER BY {order}, {ordinal}), 1) AS pos, {identity} AS rid '
-        f"FROM (SELECT *, row_number() OVER () AS {ordinal} FROM ow) AS numbered"
-    )
-
-
-def _sort_clause(available: set[str], model: Mapping[str, Any]) -> str | None:
-    rules = [rule for rule in model.get("sort", []) if not available or rule.get("column") in available]
-    if not rules:
-        return None
-    return ", ".join(
-        f"{_quote_ident(rule['column'])} {str(rule.get('direction', 'asc')).upper()} "
-        f"NULLS {str(rule.get('nulls', 'last')).upper()}"
-        for rule in rules
-    )
 
 
 def _unordered_view(frame: Any) -> Any:
@@ -6438,983 +5625,3 @@ def _unordered_rows(frame: Any) -> Any:
     if rows_sql is None:
         return frame
     return replace(frame, sql=rows_sql, row_id_order=False, sorted_order_sql=None, unordered_rows_sql=None)
-
-
-def _predicate_expression(identifier: str, predicate: Mapping[str, Any], column_type: str | None) -> str:
-    operator = validate_view_predicate_operator(column_type, predicate.get("operator"))
-    value = (
-        coerce_typed_view_value(predicate.get("value"), column_type)
-        if operator not in {"contains", "startsWith", "endsWith", "isNull", "isNotNull", "isNaN", "isNotNaN"}
-        else predicate.get("value")
-    )
-    if operator == "isNull":
-        return f"{identifier} IS NULL"
-    if operator == "isNotNull":
-        return f"{identifier} IS NOT NULL"
-    if operator == "isNaN":
-        return f"coalesce(system.main.isnan({identifier}), FALSE)" if column_type == "float" else "FALSE"
-    if operator == "isNotNaN":
-        return f"coalesce(NOT system.main.isnan({identifier}), TRUE)" if column_type == "float" else "TRUE"
-    if operator == "equals":
-        result = f"{identifier} = {_sql_literal(value)}"
-    elif operator == "notEquals":
-        result = f"{identifier} <> {_sql_literal(value)}"
-    elif operator == "contains":
-        result = (
-            f"system.main.contains(system.main.translate(CAST({identifier} AS VARCHAR), {_sql_literal(_ASCII_UPPER)}, "
-            f"{_sql_literal(_ASCII_LOWER)}), {_sql_literal(str(value).translate(_ASCII_TO_LOWER))})"
-        )
-    elif operator == "startsWith":
-        result = f"system.main.starts_with(CAST({identifier} AS VARCHAR), {_sql_literal(str(value))})"
-    elif operator == "endsWith":
-        result = f"system.main.ends_with(CAST({identifier} AS VARCHAR), {_sql_literal(str(value))})"
-    elif operator in {"gt", "gte", "lt", "lte"}:
-        symbol = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[operator]
-        result = f"{identifier} {symbol} {_sql_literal(value)}"
-    else:
-        second = _sql_literal(coerce_typed_view_value(predicate.get("secondValue"), column_type))
-        result = f"({identifier} >= {_sql_literal(value)} AND {identifier} <= {second})"
-    valid = f"{identifier} IS NOT NULL"
-    if column_type == "float":
-        valid += f" AND coalesce(NOT system.main.isnan({identifier}), FALSE)"
-    return f"(({result}) AND {valid})"
-
-
-def _duckdb_expression_sql(
-    frame: Any,
-    columns: Sequence[str],
-    raw_types: Sequence[Any],
-    node: Mapping[str, Any],
-    expected: str | None = None,
-) -> tuple[str, str]:
-    kind = node["kind"]
-    if kind == "literal":
-        value = node["value"]
-        if value is None:
-            dtype = expected or "number"
-            sql_type = {"number": "DOUBLE", "float": "DOUBLE", "string": "VARCHAR", "boolean": "BOOLEAN"}[dtype]
-            return f"CAST(NULL AS {sql_type})", "null"
-        if isinstance(value, bool):
-            return f"CAST({_sql_literal(value)} AS BOOLEAN)", "boolean"
-        if isinstance(value, str):
-            return f"CAST({_sql_literal(value)} AS VARCHAR)", "string"
-        return f"CAST({_sql_literal(float(value))} AS DOUBLE)", "number"
-    if kind in {"column", "condition"}:
-        column = bound_column_name(node["column"], "expression")
-        if column not in columns:
-            raise EngineError("Expression references a column outside the active dataframe.")
-        raw_type = str(raw_types[columns.index(column)])
-        if _semantic_type(raw_type) != node["columnType"]:
-            raise EngineError("Expression input type no longer matches its declared type.")
-        identifier = _quote_ident(column)
-        if kind == "condition":
-            return _predicate_expression(identifier, node["predicate"], node["columnType"]), "boolean"
-        if node["columnType"] in {"integer", "float", "decimal"}:
-            numeric = f"CAST({identifier} AS DOUBLE)"
-            return f"CASE WHEN isfinite({numeric}) THEN {numeric} ELSE CAST(NULL AS DOUBLE) END", "number"
-        if node["columnType"] == "string":
-            return f"CAST({identifier} AS VARCHAR)", "string"
-        return f"CAST({identifier} AS BOOLEAN)", "boolean"
-    if kind == "binary":
-        left, _ = _duckdb_expression_sql(frame, columns, raw_types, node["left"], "number")
-        right, _ = _duckdb_expression_sql(frame, columns, raw_types, node["right"], "number")
-        operator = node["operator"]
-        if operator == "add":
-            result = f"({left} + {right})"
-        elif operator == "subtract":
-            result = f"({left} - {right})"
-        elif operator == "multiply":
-            result = f"({left} * {right})"
-        elif operator == "divide":
-            result = f"({left} / {right})"
-        elif operator == "modulo":
-            result = f"({left} - {right} * floor({left} / {right}))"
-        else:
-            result = f"power({left}, {right})"
-        return (
-            f"CASE WHEN isfinite({result}) THEN {result} ELSE CAST(NULL AS DOUBLE) END",
-            "number",
-        )
-    if kind == "call":
-        function = node["function"]
-        arguments = node["arguments"]
-        if function in {"abs", "round", "clip", "log", "sqrt"}:
-            value, _ = _duckdb_expression_sql(frame, columns, raw_types, arguments[0], "number")
-            if function == "abs":
-                return f"abs({value})", "number"
-            if function == "round":
-                digits = int(arguments[1]["value"]) if len(arguments) == 2 else 0
-                return f"round_even({value}, {digits})", "number"
-            if function == "clip":
-                minimum = f"CAST({_sql_literal(float(arguments[1]['value']))} AS DOUBLE)"
-                maximum = f"CAST({_sql_literal(float(arguments[2]['value']))} AS DOUBLE)"
-                return (
-                    f"CASE WHEN {value} < {minimum} THEN {minimum} "
-                    f"WHEN {value} > {maximum} THEN {maximum} ELSE {value} END",
-                    "number",
-                )
-            if function == "log":
-                return (
-                    f"CASE WHEN {value} > 0 THEN ln({value}) ELSE CAST(NULL AS DOUBLE) END",
-                    "number",
-                )
-            return (
-                f"CASE WHEN {value} >= 0 THEN sqrt({value}) ELSE CAST(NULL AS DOUBLE) END",
-                "number",
-            )
-        if function == "coalesce":
-            values = [
-                _duckdb_expression_sql(frame, columns, raw_types, argument, expected)[0] for argument in arguments
-            ]
-            node_type = expression_node_type(node)
-            return f"coalesce({', '.join(values)})", (
-                "boolean" if node_type == "boolean" else "string" if node_type == "string" else "number"
-            )
-        if function in {"lower", "upper", "trim"}:
-            value, _ = _duckdb_expression_sql(frame, columns, raw_types, arguments[0], "string")
-            if function == "lower":
-                return f"lower({value})", "string"
-            if function == "upper":
-                return f"upper({value})", "string"
-            return f"trim({value}, {_sql_literal(_DUCKDB_EXPRESSION_TRIM_CHARACTERS)})", "string"
-        if function == "length":
-            value, _ = _duckdb_expression_sql(frame, columns, raw_types, arguments[0], "string")
-            return f"CAST(length({value}) AS DOUBLE)", "number"
-        if function == "concat":
-            values = [
-                _duckdb_expression_sql(frame, columns, raw_types, argument, "string")[0] for argument in arguments
-            ]
-            return "(" + " || ".join(values) + ")", "string"
-        raise EngineError(f"Unsupported expression function: {function}")
-    if kind == "logic":
-        operands = [
-            _duckdb_expression_sql(frame, columns, raw_types, operand, "boolean")[0] for operand in node["operands"]
-        ]
-        if node["operator"] == "not":
-            return f"(NOT coalesce({operands[0]}, FALSE))", "boolean"
-        joiner = " AND " if node["operator"] == "and" else " OR "
-        return "(" + joiner.join(f"coalesce({operand}, FALSE)" for operand in operands) + ")", "boolean"
-    if kind == "case":
-        branches = []
-        branch_type = expected or "number"
-        for branch in node["branches"]:
-            condition, _ = _duckdb_expression_sql(frame, columns, raw_types, branch["when"], "boolean")
-            value, _ = _duckdb_expression_sql(frame, columns, raw_types, branch["then"], branch_type)
-            branches.append(f"WHEN coalesce({condition}, FALSE) THEN {value}")
-        otherwise, _ = _duckdb_expression_sql(frame, columns, raw_types, node["otherwise"], branch_type)
-        return f"CASE {' '.join(branches)} ELSE {otherwise} END", (
-            "boolean" if branch_type == "boolean" else "string" if branch_type == "string" else "number"
-        )
-    raise EngineError(f"Unsupported expression node: {kind}")
-
-
-def _duckdb_formula_scalar(value: Any) -> int | float:
-    literal = formula_scalar_value(value)
-    if isinstance(value, str) and not -(2**127) <= literal < 2**128:
-        raise EngineError("DuckDB Formula integer text exceeds native 128-bit literal capacity.")
-    return literal
-
-
-def _guard_duckdb_integer_formula(
-    left: str,
-    right: str,
-    operator: str,
-    types: "Sequence[Any]",  # noqa: UP037 - Avoid caller globals in emitted annotations.
-    expression: str,
-) -> str:
-    left_type, right_type, result_type = map(str, types)
-    integer_types = {
-        "TINYINT",
-        "SMALLINT",
-        "INTEGER",
-        "BIGINT",
-        "HUGEINT",
-        "UTINYINT",
-        "USMALLINT",
-        "UINTEGER",
-        "UBIGINT",
-        "UHUGEINT",
-    }
-    bignum = operator in {"multiply", "modulo"} and "BIGNUM" in {left_type, right_type}
-    if bignum:
-        integer_types.add("BIGNUM")
-    if left_type not in integer_types or right_type not in integer_types or result_type != "DOUBLE":
-        return expression
-
-    def native(function: str, *arguments: str) -> str:
-        # All names below are fixed guard primitives, independent of caller macros.
-        return f'system.main."{function}"(' + ", ".join(arguments) + ")"
-
-    symbol = {"add": "+", "subtract": "-", "multiply": "*", "modulo": "%"}[operator]
-    # Preserve the actual Formula operator lookup. Only the guard's own
-    # arithmetic uses explicit builtins, so a wrong actual result is refused.
-    query = (
-        f"WITH operands AS (SELECT l, r, (l {symbol} r) AS actual FROM (SELECT {left} AS l, {right} AS r) AS selected)"
-    )
-    relation = "operands"
-    bounded = []
-    magnitude_inputs = {"l": "l", "r": "r"}
-    checked_inputs = {"l": "l", "r": "r"}
-    if bignum:
-        checks = []
-        for value, raw_type in (("l", left_type), ("r", right_type)):
-            if raw_type == "BIGNUM":
-                # Compare BIGNUM with BIGNUM before formatting; admitted text is at most 40 bytes.
-                in_range = (
-                    f"{value} >= '-170141183460469231731687303715884105728'::BIGNUM AND "
-                    f"{value} <= '170141183460469231731687303715884105727'::BIGNUM"
-                )
-                checks.append(
-                    f"CASE WHEN {in_range} THEN TRY_CAST(CAST({value} AS VARCHAR) AS HUGEINT) END AS {value}_checked"
-                )
-                checked_inputs[value] = f"{value}_checked"
-                bounded.append(f"{value}_checked IS NOT NULL")
-                magnitude_inputs[value] = f"coalesce({value}_checked, 0::HUGEINT)"
-        query += ", checked_inputs AS (SELECT *, " + ", ".join(checks) + " FROM operands)"
-        relation = "checked_inputs"
-    if operator in {"add", "subtract"}:
-        exact = native(symbol, "CAST(l AS BIGNUM)", "CAST(r AS BIGNUM)")
-        valid = f"CAST({exact} AS VARCHAR) = CAST(CAST(actual AS BIGNUM) AS VARCHAR)"
-    else:
-
-        def magnitude(value: str, raw_type: str) -> str:
-            value = magnitude_inputs[value]
-            if raw_type.startswith("U"):
-                return f"CAST({value} AS UHUGEINT)"
-            # -(MIN + 1) fits the signed type; the unsigned +1 restores abs(MIN).
-            positive = native("-", native("+", value, "1"))
-            unsigned = native("+", f"CAST({positive} AS UHUGEINT)", "1::UHUGEINT")
-            return f"CASE WHEN {value}<0 THEN {unsigned} ELSE CAST({value} AS UHUGEINT) END"
-
-        query += (
-            f", magnitudes AS (SELECT *, {magnitude('l', left_type)} AS lm, "
-            f"{magnitude('r', right_type)} AS rm FROM {relation})"
-        )
-        relation = "magnitudes"
-        if operator == "modulo":
-            remainder = native("%", "lm", native("nullif", "rm", "0::UHUGEINT"))
-            negative = native("-", f"CAST({remainder} AS BIGNUM)")
-            sign = magnitude_inputs["l"]
-            exact = f"CASE WHEN {sign}<0 THEN {negative} ELSE CAST({remainder} AS BIGNUM) END"
-            valid = f"CAST(({exact}) AS VARCHAR) = CAST(CAST(actual AS BIGNUM) AS VARCHAR)"
-        else:
-
-            def trailing_zeros(value: str) -> str:
-                # For a positive 128-bit integer, popcount((v xor (v-1)) >> 1)
-                # counts its trailing zero bits. The shifted mask fits HUGEINT.
-                mask = native(">>", native("xor", value, native("-", value, "1::UHUGEINT")), "1::UHUGEINT")
-                count = native("bit_count", f"CAST({mask} AS HUGEINT)")
-                return f"CAST({count} AS UHUGEINT)"
-
-            left_odd = native(">>", "lm", trailing_zeros("lm"))
-            right_odd = native(">>", "rm", trailing_zeros("rm"))
-            query += (
-                f", odd_factors AS (SELECT *, CASE WHEN lm=0 THEN 0::UHUGEINT ELSE {left_odd} END AS lo, "
-                f"CASE WHEN rm=0 THEN 0::UHUGEINT ELSE {right_odd} END AS ro FROM magnitudes)"
-            )
-            relation = "odd_factors"
-            # Fixed 128-bit inputs have a finite DOUBLE product. It is exact
-            # precisely when zero or its odd product fits 53 significant bits.
-            bound = native("//", "9007199254740991::UHUGEINT", "ro")
-            capacity = f"CASE WHEN lm=0 OR rm=0 THEN true ELSE lo <= {bound} END"
-            # Once representable, builtin DOUBLE multiplication is an exact
-            # oracle even beyond 128 bits; do not trust a caller's * macro.
-            product = native("*", "CAST(l AS DOUBLE)", "CAST(r AS DOUBLE)")
-            valid = f"({capacity}) AND actual = {product}"
-    if operator != "multiply":
-        # BIGNUM conversion alone discards fractions. Verify the represented
-        # DOUBLE is integral before comparing its exact integer value.
-        valid = f"(actual = CAST(CAST(actual AS BIGNUM) AS DOUBLE)) AND ({valid})"
-    bypass = "l IS NULL OR r IS NULL" + (f" OR {checked_inputs['r']}=0" if operator == "modulo" else "")
-    refusal = native("error", "'Open Wrangler integer Formula result is not exact.'")
-    if bignum:
-        # Nullable checked inputs preserve identities without formatting excluded values.
-        identity = (
-            f"{checked_inputs['l']}=0 OR {checked_inputs['r']}=0"
-            if operator == "multiply"
-            else f"{checked_inputs['r']} IN (-1, 1)"
-        )
-        in_range = " AND ".join(bounded)
-        valid = f"CASE WHEN {in_range} THEN ({valid}) ELSE ({identity}) AND actual=0 END"
-        unavailable = native(
-            "error", "'Open Wrangler BIGNUM Formula exactness is unavailable outside the signed 128-bit operand range.'"
-        )
-        refusal = f"CASE WHEN {in_range} THEN {refusal} ELSE {unavailable} END"
-    return (
-        "(" + query + f" SELECT CASE WHEN {bypass} THEN actual WHEN ({valid}) THEN actual "
-        "ELSE " + refusal + " END FROM " + relation + ")"
-    )
-
-
-def _formula_expression(left: str, right: str, operator: str) -> str:
-    if operator == "power":
-        return f"power({left}, {right})"
-    symbol = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/", "modulo": "%"}.get(operator)
-    if symbol is None:
-        raise EngineError(f"Unsupported formula operator: {operator}")
-    return f"({left} {symbol} {right})"
-
-
-def _bound_duckdb_group_params(params: Mapping[str, Any]) -> dict[str, Any]:
-    return {
-        "keys": [bound_column_name(reference, "groupBy") for reference in params["keys"]],
-        "aggregations": [
-            {
-                **aggregation,
-                "column": bound_column_name(aggregation["column"], "groupBy"),
-            }
-            for aggregation in params["aggregations"]
-        ],
-    }
-
-
-def _aggregation_expression(frame: Any, aggregation: Mapping[str, Any], order: str) -> str:
-    column = _quote_ident(aggregation["column"])
-    types = dict(zip((str(item) for item in frame.columns), (str(item) for item in frame.types), strict=True))
-    raw_type = types[aggregation["column"]]
-    value = (
-        f"CASE WHEN {_valid_predicate(column, raw_type)} THEN {column} ELSE NULL END"
-        if _is_float_type(raw_type)
-        else column
-    )
-    operation = aggregation["operation"]
-    if operation == "sum":
-        if _is_integer_type(raw_type):
-            # BIGNUM keeps accumulation exact even when intermediate partial
-            # sums exceed HUGEINT or the portable result envelope.  The final
-            # value is checked and narrowed below, so cancellation remains
-            # deterministic and independent of input order.
-            total = f"coalesce(sum(CAST({value} AS BIGNUM)), 0::BIGNUM)"
-            return _checked_duckdb_integer_result(total)
-        return f"coalesce(sum({value}), 0)"
-    if operation == "mean":
-        return f"avg({value})"
-    if operation in {"min", "max"}:
-        return f"{operation}({value})"
-    if operation == "median":
-        expression = f"median({value})"
-        return f"CAST({expression} AS DOUBLE)" if "decimal" in raw_type.lower() else expression
-    if operation == "count":
-        return f"count({value})"
-    if operation == "nUnique":
-        return f"count(DISTINCT {value})"
-    if operation in {"first", "last"}:
-        direction = "ASC" if operation == "first" else "DESC"
-        return f"first({value} ORDER BY {order} {direction}) FILTER (WHERE {value} IS NOT NULL)"
-    raise EngineError(f"Unsupported DuckDB aggregation: {operation}")
-
-
-def _by_example_expression(program: Mapping[str, Any]) -> str:
-    kind = program["kind"]
-    if kind == "column":
-        return _quote_ident(bound_column_name(program["column"], "byExample"))
-    if kind == "literal":
-        return _sql_literal(program.get("value"))
-    if kind == "slice":
-        value = f"CAST({_by_example_expression(program['input'])} AS VARCHAR)"
-        start = int(program["start"])
-        stop = program.get("stop")
-        return f"substr({value}, {start + 1})" if stop is None else f"substr({value}, {start + 1}, {int(stop) - start})"
-    if kind == "split":
-        value = f"CAST({_by_example_expression(program['input'])} AS VARCHAR)"
-        return f"string_split({value}, {_sql_literal(program['delimiter'])})[{int(program['index']) + 1}]"
-    if kind == "concat":
-        return " || ".join(f"CAST({_by_example_expression(part)} AS VARCHAR)" for part in program["parts"])
-    if kind == "regexExtract":
-        value = f"CAST({_by_example_expression(program['input'])} AS VARCHAR)"
-        pattern = _sql_literal(program["pattern"])
-        group = int(program["group"])
-        return (
-            f"CASE WHEN regexp_matches({value}, {pattern}) "
-            f"THEN regexp_extract({value}, {pattern}, {group}) ELSE NULL END"
-        )
-    if kind == "regexReplace":
-        value = f"CAST({_by_example_expression(program['input'])} AS VARCHAR)"
-        replacement = str(program["replacement"]).replace("\\", "\\\\")
-        return f"regexp_replace({value}, {_sql_literal(program['pattern'])}, {_sql_literal(replacement)}, 'g')"
-    if kind == "case":
-        value = f"CAST({_by_example_expression(program['input'])} AS VARCHAR)"
-        if program["style"] == "lower":
-            return f"translate({value}, {_sql_literal(_ASCII_UPPER)}, {_sql_literal(_ASCII_LOWER)})"
-        if program["style"] == "upper":
-            return f"translate({value}, {_sql_literal(_ASCII_LOWER)}, {_sql_literal(_ASCII_UPPER)})"
-        return (
-            f"translate(substr({value}, 1, 1), {_sql_literal(_ASCII_LOWER)}, {_sql_literal(_ASCII_UPPER)}) || "
-            f"translate(substr({value}, 2), {_sql_literal(_ASCII_UPPER)}, {_sql_literal(_ASCII_LOWER)})"
-        )
-    if kind == "datetimeFormat":
-        value = f"CAST({_by_example_expression(program['input'])} AS VARCHAR)"
-        return (
-            f"strftime(try_strptime({value}, {_sql_literal(program['inputFormat'])}), "
-            f"{_sql_literal(program['outputFormat'])})"
-        )
-    if kind == "arithmetic":
-        left = _by_example_expression(program["left"])
-        right = _by_example_expression(program["right"])
-        widens_integer = program.get("_owResultType") == "integer"
-        if widens_integer:
-            return _checked_duckdb_integer_formula(left, right, str(program["operator"]))
-        return _formula_expression(
-            left,
-            right,
-            program["operator"],
-        )
-    raise EngineError(f"Unsupported DuckDB by-example expression: {kind}")
-
-
-def _checked_duckdb_integer_result(expression: str) -> str:
-    minimum = f"'{_PORTABLE_INTEGER_MIN}'::BIGNUM"
-    maximum = f"'{_PORTABLE_INTEGER_MAX}'::BIGNUM"
-    # DuckDB 1.5 cannot cast BIGNUM directly to HUGEINT, even for small
-    # values.  Its lossless VARCHAR bridge does support the full HUGEINT
-    # domain, and the explicit range check runs before that narrowing cast.
-    return (
-        f"CAST(CASE WHEN ({expression}) IS NULL THEN NULL "
-        f"WHEN ({expression}) BETWEEN {minimum} AND {maximum} "
-        f"THEN CAST(({expression}) AS VARCHAR) "
-        "ELSE error('Open Wrangler integer result exceeds the portable 38-digit envelope.') END AS HUGEINT)"
-    )
-
-
-def _checked_duckdb_integer_formula(left: str, right: str, operator: str) -> str:
-    if operator not in {"add", "subtract", "multiply"}:
-        raise EngineError(f"Unsupported checked DuckDB integer operator: {operator}")
-    left_bignum = f"CAST({left} AS BIGNUM)"
-    right_bignum = f"CAST({right} AS BIGNUM)"
-    if operator == "multiply":
-        # DuckDB 1.5's BIGNUM multiplication currently rounds large products
-        # through scientific notation.  BIGNUM still preserves each operand
-        # losslessly, though, and unlike HUGEINT it can hold the full UHUGEINT
-        # domain for the exact string conversion below.
-        # Normalize only in-envelope operands to DECIMAL(38, 0), then perform
-        # the guarded multiplication there.  This also preserves the valid
-        # UHUGEINT.max * 0 and UHUGEINT.max * NULL cases without narrowing the
-        # wide operand before the zero/null guard can run.
-        maximum_integer = f"{_PORTABLE_INTEGER_MAX}::HUGEINT"
-        zero = "CAST(0 AS DECIMAL(38, 0))"
-        # DuckDB 1.4/1.5 mis-binds some BIGNUM comparisons against column
-        # expressions, while abs(BIGNUM) narrows to DOUBLE.  A lossless VARCHAR
-        # bridge followed by TRY_CAST is an exact in-envelope test for integer
-        # operands and safely rejects the rest of the UHUGEINT/BIGNUM domain.
-        left_decimal = f"TRY_CAST(CAST({left_bignum} AS VARCHAR) AS DECIMAL(38, 0))"
-        right_decimal = f"TRY_CAST(CAST({right_bignum} AS VARCHAR) AS DECIMAL(38, 0))"
-        left_in_range = f"({left_decimal} IS NOT NULL)"
-        right_in_range = f"({right_decimal} IS NOT NULL)"
-        normalized_left = (
-            f"CASE WHEN {left_bignum} IS NULL THEN NULL::DECIMAL(38, 0) ELSE coalesce({left_decimal}, {zero}) END"
-        )
-        normalized_right = (
-            f"CASE WHEN {right_bignum} IS NULL THEN NULL::DECIMAL(38, 0) ELSE coalesce({right_decimal}, {zero}) END"
-        )
-        left_magnitude = f"abs(CAST({normalized_left} AS HUGEINT))"
-        right_magnitude = f"abs(CAST({normalized_right} AS HUGEINT))"
-        divisor = f"CASE WHEN {right_magnitude} <> 0 THEN {right_magnitude} ELSE 1::HUGEINT END"
-        safe = (
-            f"({left_bignum} IS NULL OR {right_bignum} IS NULL OR {left_bignum} = 0 OR {right_bignum} = 0 OR "
-            f"({left_in_range} AND {right_in_range} AND "
-            f"{left_magnitude} <= {maximum_integer} // ({divisor})))"
-        )
-        checked_left = f"CASE WHEN {safe} THEN {normalized_left} ELSE {zero} END"
-        checked_right = f"CASE WHEN {safe} THEN {normalized_right} ELSE {zero} END"
-        result = _formula_expression(checked_left, checked_right, operator)
-        return (
-            f"CAST(CASE WHEN {safe} THEN {result} "
-            "ELSE error('Open Wrangler integer result exceeds the portable 38-digit envelope.') END AS HUGEINT)"
-        )
-    return _checked_duckdb_integer_result(_formula_expression(left_bignum, right_bignum, operator))
-
-
-def _regex_extract_expression(column: str, pattern: str, group: int) -> str:
-    contract = portable_regex_contract(pattern, group)
-    source = f"CAST({_quote_ident(column)} AS VARCHAR)"
-    extracted = f"regexp_extract({source}, {_sql_literal(pattern)}, {group})"
-    if contract.participation_pattern != pattern:
-        extracted = (
-            f"CASE WHEN regexp_full_match(regexp_extract({source}, {_sql_literal(pattern)}, 0), "
-            f"{_sql_literal(contract.participation_pattern)}) THEN {extracted} ELSE NULL END"
-        )
-    return (
-        f"CASE WHEN {source} IS NULL THEN NULL "
-        f"WHEN regexp_matches({source}, {_sql_literal(pattern)}) THEN {extracted} ELSE NULL END"
-    )
-
-
-def _duckdb_round_exact_expression(value: str, raw_type: str, decimals: int) -> str | None:
-    integer_types = [
-        (prefix + name, bits, unsigned)
-        for unsigned, prefix in ((False, ""), (True, "U"))
-        for name, bits in (("TINYINT", 8), ("SMALLINT", 16), ("INTEGER", 32), ("BIGINT", 64), ("HUGEINT", 128))
-    ]
-    raw_type = raw_type.upper()
-    integer = next((item for item in integer_types if item[0] == raw_type), None)
-    if integer is not None:
-        if decimals >= 0:
-            return value
-        if decimals <= -40:
-            return f"{value} * 0::{raw_type}"
-        _, bits, unsigned = integer
-        minimum = 0 if unsigned else -(2 ** (bits - 1))
-        maximum = 2**bits - 1 if unsigned else 2 ** (bits - 1) - 1
-        low, high = round(minimum, decimals), round(maximum, decimals)
-        target = raw_type
-        for name, width, candidate_unsigned in integer_types:
-            if candidate_unsigned != unsigned or width < bits:
-                continue
-            minimum = 0 if unsigned else -(2 ** (width - 1))
-            maximum = 2**width - 1 if unsigned else 2 ** (width - 1) - 1
-            if low >= minimum and high <= maximum:
-                target = name
-                break
-        precision, scale = 39, 0
-    else:
-        match = re.fullmatch(r"DECIMAL\((\d+),\s*(\d+)\)", raw_type)
-        if match is None:
-            return None
-        precision, scale = map(int, match.groups())
-        if decimals >= scale:
-            return value
-        target = f"DECIMAL(38,{max(decimals, 0)})"
-    if decimals < -(precision - scale):
-        return f"CASE WHEN {value} IS NULL THEN NULL::{target} ELSE 0::{target} END"
-    # Decimal digits preserve exact coefficients and half-even ties. DuckDB's
-    # native integer rounding can wrap, and native Decimal round is half-away.
-    places = scale - decimals
-    digits = f"replace(ltrim(CAST({value} AS VARCHAR), '-'), '.', '')"
-    quotient = f"CAST(coalesce(nullif(left({digits}, greatest(length({digits}) - {places}, 0)), ''), '0') AS BIGNUM)"
-    remainder = f"lpad(right({digits}, {places}), {places}, '0')"
-    half = "5" + "0" * (places - 1)
-    parity = f"CAST(right(CAST({quotient} AS VARCHAR), 1) AS INTEGER) % 2"
-    up = f"({remainder} > '{half}' OR ({remainder} = '{half}' AND {parity} = 1))"
-    coefficient = f"(CAST(({quotient} + CAST({up} AS INTEGER)) AS VARCHAR) || repeat('0', {max(-decimals, 0)}))"
-    if decimals > 0:
-        padded = f"lpad({coefficient}, CAST(greatest(length({coefficient}), {decimals + 1}) AS INTEGER), '0')"
-        coefficient = f"(left({padded}, length({padded}) - {decimals}) || '.' || right({padded}, {decimals}))"
-    result = f"CAST((CASE WHEN {value} < 0 THEN '-' ELSE '' END) || {coefficient} AS {target})"
-    if target == "UHUGEINT":
-        # Windows DuckDB can wrap an overflowing VARCHAR-to-UHUGEINT cast.
-        return (
-            f"CASE WHEN {value} IS NULL THEN NULL::{target} "
-            f"WHEN CAST({coefficient} AS BIGNUM) > CAST('{2**128 - 1}' AS BIGNUM) "
-            f"THEN error('Round result exceeds DuckDB UHUGEINT capacity.') ELSE {result} END"
-        )
-    return result
-
-
-def _duckdb_round_expression(value: str, decimals: int) -> str:
-    if decimals >= 324:
-        return value
-    if decimals <= -309:
-        return f"CASE WHEN isfinite({value}) THEN {value} * 0.0 ELSE {value} END"
-    if decimals >= 309:
-        limit = 2**54 * float(f"1e{-decimals}")
-        return (
-            f"CASE WHEN isfinite({value}) AND abs({value}) < {limit!r} "
-            f"THEN round_even({value} * 1e308, {decimals - 308}) / 1e308 ELSE {value} END"
-        )
-    if decimals >= 0:
-        return f"round_even({value}, {decimals})"
-    places = -decimals
-    unit = float(10**places)
-    upper = unit * 2**54
-    upper_sql = repr(upper) if isfinite(upper) else "'inf'::DOUBLE"
-    if places <= 22:
-        # These decimal units are exactly representable. Native remainder keeps
-        # finite inputs and half-even ties away from round_even's scaling macro.
-        remainder = f"(abs({value}) % {unit!r})"
-        down = (
-            f"({remainder} < {unit / 2!r} OR ({remainder} = {unit / 2!r} AND abs({value}) % {unit * 2!r} < {unit!r}))"
-        )
-        rounded = f"(abs({value}) + CASE WHEN {down} THEN -{remainder} ELSE {unit!r} - {remainder} END)"
-    else:
-        # Every eligible coarse input is an integral Float64. BIGNUM captures
-        # its exact integer before decimal digit rounding; a binary unit would
-        # move the midpoint. Only the final rounded result converts to DOUBLE.
-        digits = f"CAST(CAST(abs({value}) AS BIGNUM) AS VARCHAR)"
-        quotient = (
-            f"CAST(coalesce(nullif(left({digits}, greatest(length({digits}) - {places}, 0)), ''), '0') AS BIGINT)"
-        )
-        remainder = f"lpad(right({digits}, {places}), {places}, '0')"
-        half = "5" + "0" * (places - 1)
-        up = f"({remainder} > '{half}' OR ({remainder} = '{half}' AND {quotient} % 2 = 1))"
-        rounded = f"CAST(CAST(({quotient} + CAST({up} AS INTEGER)) AS VARCHAR) || repeat('0', {places}) AS DOUBLE)"
-    return (
-        f"CASE WHEN NOT isfinite({value}) OR abs({value}) >= {upper_sql} THEN {value} "
-        f"WHEN abs({value}) < {unit / 4!r} THEN {value} * 0.0 "
-        f"ELSE {rounded} * CASE WHEN {value} < 0 THEN -1.0 ELSE 1.0 END END"
-    )
-
-
-_DUCKDB_INTERVAL_HELPER = '''def interval_text(identifier):
-    """Build SQL text that formats a DuckDB interval like the Python timedelta display."""
-    total = (
-        f"((CAST(system.main.datepart('year', {identifier}) AS HUGEINT) * 12 "
-        f"+ system.main.datepart('month', {identifier})) * 30 + system.main.datepart('day', {identifier})) "
-        f"* 86400000000 + CAST(system.main.datepart('hour', {identifier}) AS HUGEINT) * 3600000000 "
-        f"+ system.main.datepart('minute', {identifier}) * 60000000 "
-        f"+ system.main.datepart('microsecond', {identifier})"
-    )
-    clock = f"((({total}) % 86400000000 + 86400000000) % 86400000000)"
-    days = f"((({total}) - {clock}) // 86400000000)"
-    seconds = f"({clock} // 1000000)"
-    fraction = f"({clock} % 1000000)"
-    return (
-        f"CASE WHEN {days} = 0 THEN '' WHEN {days} IN (1, -1) THEN CAST({days} AS VARCHAR) || ' day, ' "
-        f"ELSE CAST({days} AS VARCHAR) || ' days, ' END "
-        f"|| CAST({seconds} // 3600 AS VARCHAR) "
-        f"|| ':' || system.main.lpad(CAST({seconds} // 60 % 60 AS VARCHAR), 2, '0') "
-        f"|| ':' || system.main.lpad(CAST({seconds} % 60 AS VARCHAR), 2, '0') "
-        f"|| CASE WHEN {fraction} = 0 THEN '' ELSE '.' || system.main.lpad(CAST({fraction} AS VARCHAR), 6, '0') END"
-    )'''
-
-_DUCKDB_PARQUET_SCRIPT_HELPERS = """ARROW_SCHEMA_KEY = "ARROW:schema"
-MAX_ARROW_SCHEMA_BYTES = 8 * 1024 * 1024
-_CONTINUATION = 0xFFFFFFFF
-_METADATA_VERSION_V5 = 4
-_MESSAGE_HEADER_SCHEMA = 1
-_TYPE_INT = 2
-_TYPE_FLOATING_POINT = 3
-_TYPE_BINARY = 4
-_TYPE_UTF8 = 5
-_TYPE_BOOL = 6
-_TYPE_DECIMAL = 7
-_TYPE_DATE = 8
-_TYPE_TIME = 9
-_TYPE_TIMESTAMP = 10
-_TYPE_LIST = 12
-_TYPE_STRUCT = 13
-_TYPE_DURATION = 18
-_TIME_UNITS = {0: "s", 1: "ms", 2: "us", 3: "ns"}
-_TIME_UNIT_CODES = {unit: code for code, unit in _TIME_UNITS.items()}
-_DEFAULT_TIME_UNIT = 1
-_FLOAT_PRECISIONS = {16: 0, 32: 1, 64: 2}
-
-
-class _FlatBuffer:
-    def __init__(self, data):
-        self._data = data
-
-    def _read(self, layout, position):
-        if position < 0 or position + struct.calcsize(layout) > len(self._data):
-            raise ValueError("The Arrow schema metadata is truncated.")
-        return struct.unpack_from(layout, self._data, position)[0]
-
-    def u8(self, position):
-        return self._read("<B", position)
-
-    def i16(self, position):
-        return self._read("<h", position)
-
-    def u32(self, position):
-        return self._read("<I", position)
-
-    def target(self, position):
-        return position + self.u32(position)
-
-    def field(self, table, index):
-        vtable = table - self._read("<i", table)
-        entry = 4 + 2 * index
-        if entry + 2 > self._read("<H", vtable):
-            return None
-        offset = self._read("<H", vtable + entry)
-        return table + offset if offset else None
-
-    def text(self, position):
-        length = self.u32(position)
-        if position + 4 + length > len(self._data):
-            raise ValueError("The Arrow schema metadata is truncated.")
-        return self._data[position + 4 : position + 4 + length].decode("utf-8")
-
-    def vector(self, position):
-        count = self.u32(position)
-        if position + 4 + 4 * count > len(self._data):
-            raise ValueError("The Arrow schema metadata is truncated.")
-        return [self.target(position + 4 + 4 * index) for index in range(count)]
-
-
-def _top_level_fields(message):
-    envelope = _FlatBuffer(message)
-    start = 4 if envelope.u32(0) == _CONTINUATION else 0
-    length = envelope.u32(start)
-    start += 4
-    if length == 0 or start + length > len(message):
-        raise ValueError("The Arrow schema metadata is truncated.")
-    buffer = _FlatBuffer(message[start : start + length])
-    root = buffer.target(0)
-    header_type = buffer.field(root, 1)
-    header = buffer.field(root, 2)
-    if header_type is None or header is None or buffer.u8(header_type) != _MESSAGE_HEADER_SCHEMA:
-        raise ValueError("The Arrow schema metadata is not a schema message.")
-    schema = buffer.target(header)
-    fields = buffer.field(schema, 1)
-    if fields is None:
-        return []
-    result = []
-    for field in buffer.vector(buffer.target(fields)):
-        name = buffer.field(field, 0)
-        type_type = buffer.field(field, 2)
-        unit = None
-        if type_type is not None and buffer.u8(type_type) == _TYPE_DURATION and buffer.field(field, 4) is None:
-            duration_type = buffer.field(field, 3)
-            if duration_type is None:
-                raise ValueError("The Arrow schema metadata has a Duration field without a type.")
-            unit_field = buffer.field(buffer.target(duration_type), 0)
-            code = _DEFAULT_TIME_UNIT if unit_field is None else buffer.i16(unit_field)
-            if code not in _TIME_UNITS:
-                raise ValueError("The Arrow schema metadata has an unknown Duration unit.")
-            unit = _TIME_UNITS[code]
-        result.append(("" if name is None else buffer.text(buffer.target(name)), unit))
-    return result
-
-
-def arrow_duration_units(metadata, column_names):
-    if len(metadata) > MAX_ARROW_SCHEMA_BYTES:
-        return {}
-    try:
-        fields = _top_level_fields(base64.b64decode(metadata, validate=True))
-    except (binascii.Error, ValueError):
-        return {}
-    if [name for name, _unit in fields] != list(column_names):
-        return {}
-    return {name: unit for name, unit in fields if unit is not None}
-
-
-def _arrow_type(code, slots=(), children=()):
-    return (code, slots, children)
-
-
-def _arrow_integer(bits, signed):
-    return _arrow_type(_TYPE_INT, (("i", bits), ("?", signed)))
-
-
-def _arrow_float(bits):
-    return _arrow_type(_TYPE_FLOATING_POINT, (("h", _FLOAT_PRECISIONS[bits]),))
-
-
-def _arrow_decimal(precision, scale):
-    return _arrow_type(_TYPE_DECIMAL, (("i", precision), ("i", scale), ("i", 128)))
-
-
-def _arrow_time(unit):
-    return _arrow_type(_TYPE_TIME, (("h", _TIME_UNIT_CODES[unit]), ("i", 64 if unit in {"us", "ns"} else 32)))
-
-
-def _arrow_timestamp(unit, timezone=None):
-    slots = (("h", _TIME_UNIT_CODES[unit]),)
-    return _arrow_type(_TYPE_TIMESTAMP, slots if timezone is None else (*slots, ("str", timezone)))
-
-
-def _arrow_duration(unit):
-    return _arrow_type(_TYPE_DURATION, (("h", _TIME_UNIT_CODES[unit]),))
-
-
-def _arrow_list(child):
-    return _arrow_type(_TYPE_LIST, children=(("element", child),))
-
-
-def _arrow_struct(fields):
-    return _arrow_type(_TYPE_STRUCT, children=tuple(fields))
-
-
-class _FlatBufferWriter:
-    _SIZES = {"ref": 4, "str": 4, "i": 4, "h": 2, "B": 1, "?": 1}
-
-    def __init__(self):
-        self.data = bytearray(4)
-
-    def _align(self, size):
-        self.data.extend(bytes(-len(self.data) % size))
-
-    def _point(self, slot, target):
-        struct.pack_into("<I", self.data, slot, target - slot)
-
-    def root(self, write):
-        self._point(0, write())
-        return bytes(self.data)
-
-    def table(self, slots):
-        present = [(index, slot) for index, slot in enumerate(slots) if slot is not None]
-        offsets = {}
-        size = 4
-        for index, (layout, _value) in sorted(present, key=lambda item: -self._SIZES[item[1][0]]):
-            offsets[index] = size
-            size += self._SIZES[layout]
-        self._align(4)
-        vtable = len(self.data)
-        self.data += struct.pack(
-            f"<HH{len(slots)}H", 4 + 2 * len(slots), size, *(offsets.get(index, 0) for index in range(len(slots)))
-        )
-        self._align(4)
-        table = len(self.data)
-        self.data += struct.pack("<i", table - vtable) + bytes(size - 4)
-        references = []
-        for index, (layout, value) in present:
-            if layout == "ref":
-                references.append((table + offsets[index], value))
-            elif layout == "str":
-                references.append((table + offsets[index], partial(self.string, value)))
-            else:
-                struct.pack_into("<" + layout, self.data, table + offsets[index], value)
-        for slot, write in references:
-            self._point(slot, write())
-        return table
-
-    def string(self, text):
-        encoded = text.encode("utf-8")
-        self._align(4)
-        position = len(self.data)
-        self.data += struct.pack("<I", len(encoded)) + encoded + b"\\0"
-        return position
-
-    def vector(self, writers):
-        self._align(4)
-        position = len(self.data)
-        self.data += struct.pack("<I", len(writers)) + bytes(4 * len(writers))
-        for index, write in enumerate(writers):
-            self._point(position + 4 + 4 * index, write())
-        return position
-
-    def field(self, name, arrow_type):
-        code, slots, children = arrow_type
-        child_writers = [partial(self.field, child_name, child) for child_name, child in children]
-        return self.table(
-            [
-                ("str", name),
-                ("?", True),
-                ("B", code),
-                ("ref", partial(self.table, slots)),
-                None,
-                ("ref", partial(self.vector, child_writers)),
-            ]
-        )
-
-
-def arrow_schema_metadata(fields):
-    writer = _FlatBufferWriter()
-    columns = [partial(writer.field, name, arrow_type) for name, arrow_type in fields]
-    schema = partial(writer.table, [("h", 0), ("ref", partial(writer.vector, columns))])
-    message = writer.root(
-        partial(writer.table, [("h", _METADATA_VERSION_V5), ("B", _MESSAGE_HEADER_SCHEMA), ("ref", schema)])
-    )
-    message += bytes(-len(message) % 8)
-    return base64.b64encode(struct.pack("<Ii", _CONTINUATION, len(message)) + message).decode("ascii")
-
-
-_PARQUET_ARROW_TYPES = {
-    "boolean": _arrow_type(_TYPE_BOOL),
-    "tinyint": _arrow_integer(8, True),
-    "smallint": _arrow_integer(16, True),
-    "integer": _arrow_integer(32, True),
-    "bigint": _arrow_integer(64, True),
-    "utinyint": _arrow_integer(8, False),
-    "usmallint": _arrow_integer(16, False),
-    "uinteger": _arrow_integer(32, False),
-    "ubigint": _arrow_integer(64, False),
-    "float": _arrow_float(32),
-    "double": _arrow_float(64),
-    "enum": _arrow_type(_TYPE_UTF8),
-    "blob": _arrow_type(_TYPE_BINARY),
-    "date": _arrow_type(_TYPE_DATE, (("h", 0),)),
-    "time": _arrow_time("us"),
-    "time with time zone": _arrow_time("us"),
-    "timestamp_s": _arrow_timestamp("us"),
-    "timestamp": _arrow_timestamp("us"),
-    "timestamp_ms": _arrow_timestamp("ms"),
-    "timestamp_ns": _arrow_timestamp("ns"),
-    "timestamp with time zone": _arrow_timestamp("us", "UTC"),
-}
-
-
-def parquet_arrow_type(dtype):
-    from duckdb.sqltypes import DuckDBPyType
-
-    if dtype.id == "varchar":
-        return _arrow_type(_TYPE_UTF8) if str(dtype) == "VARCHAR" else None
-    if dtype.id == "decimal":
-        parameters = dict(dtype.children)
-        return _arrow_decimal(int(parameters["precision"]), int(parameters["scale"]))
-    if dtype.id in {"list", "array"}:
-        child = parquet_arrow_type(dtype.children[0][1])
-        return None if child is None else _arrow_list(child)
-    if dtype.id == "struct":
-        fields = []
-        for name, child in dtype.children:
-            arrow_type = parquet_arrow_type(child) if isinstance(child, DuckDBPyType) else None
-            if arrow_type is None:
-                return None
-            fields.append((str(name), arrow_type))
-        return _arrow_struct(fields)
-    return _PARQUET_ARROW_TYPES.get(dtype.id)
-
-
-def parquet_temporal_condition(expression, dtype, utc_timetz_writer, depth=0, map_key=False):
-    from duckdb.sqltypes import DuckDBPyType
-
-    if dtype.id in {"hugeint", "uhugeint"}:
-        raise ValueError(
-            "DuckDB Parquet export cannot preserve nested 128-bit integers. Convert them explicitly or export CSV."
-        )
-    if dtype.id == "interval":
-        micros = (
-            f"(datepart('hour', {expression}) * 3600000000 + "
-            f"datepart('minute', {expression}) * 60000000 + datepart('microsecond', {expression}))"
-        )
-        return f"datepart('microsecond', {expression}) % 1000 != 0 OR {micros} > 4294967295000"
-    if dtype.id == "time with time zone":
-        if utc_timetz_writer is None:
-            raise ValueError("DuckDB Parquet TIMETZ export requires a recognized stable DuckDB version.")
-        if map_key and utc_timetz_writer:
-            return f"{expression} IS DISTINCT FROM timezone('UTC', {expression})"
-        if map_key or not utc_timetz_writer:
-            return f"datepart('timezone', {expression}) != 0"
-        return None
-    if dtype.id not in {"list", "array", "struct", "map", "union"}:
-        return None
-    children = [(name, child) for name, child in dtype.children if isinstance(child, DuckDBPyType)]
-    item = quote_identifier(f"_ow_nested_{depth}")
-    if dtype.id in {"list", "array"}:
-        condition = parquet_temporal_condition(item, children[0][1], utc_timetz_writer, depth + 1, map_key)
-        return f"list_bool_or(list_transform({expression}, lambda {item}: ({condition})))" if condition else None
-    conditions = []
-    for name, child in children:
-        if dtype.id == "map":
-            condition = parquet_temporal_condition(item, child, utc_timetz_writer, depth + 1, map_key or name == "key")
-            if condition:
-                values = f"map_{'keys' if name == 'key' else 'values'}({expression})"
-                conditions.append(f"list_bool_or(list_transform({values}, lambda {item}: ({condition})))")
-        else:
-            field = f"{'union_extract' if dtype.id == 'union' else 'struct_extract'}({expression}, {sql_literal(name)})"
-            condition = parquet_temporal_condition(field, child, utc_timetz_writer, depth + 1, map_key)
-            if condition:
-                conditions.append(f"({condition})")
-    return " OR ".join(conditions) or None
-
-
-def sql_literal(value):
-    return "'" + str(value).replace("'", "''") + "'"
-
-
-def parquet_duration_replacements(connection, path_text):
-    literal = sql_literal(literal_file_path(path_text))
-    metadata_rows = connection.execute(
-        f"SELECT value FROM system.main.parquet_kv_metadata({literal}) WHERE key = ? "
-        f"AND system.main.octet_length(value) <= {MAX_ARROW_SCHEMA_BYTES}",
-        [ARROW_SCHEMA_KEY.encode("ascii")],
-    ).fetchall()
-    metadata = metadata_rows[0] if metadata_rows else None
-    if metadata is None:
-        return ""
-    described = connection.sql(f"SELECT * FROM system.main.read_parquet({literal}) LIMIT 0")
-    names = [str(name) for name in described.columns]
-    units = arrow_duration_units(bytes(metadata[0]), names)
-    patterns = {
-        "s": "system.main.to_microseconds({} * 1000000)",
-        "ms": "system.main.to_microseconds({} * 1000)",
-        "us": "system.main.to_microseconds({})",
-        "ns": "system.main.to_microseconds({} // 1000)",
-    }
-    return ", ".join(
-        f"{patterns[units[name]].format(quote_identifier(name))} AS {quote_identifier(name)}"
-        for name, kind in zip(names, described.types, strict=True)
-        if name in units and str(kind) == "BIGINT"
-    )
-"""
