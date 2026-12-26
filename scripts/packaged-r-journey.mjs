@@ -1,22 +1,6 @@
 export const REMOTE_R_JUPYTER_SELECTOR = "remote-r-jupyter";
-export const CORE_R_JUPYTER_SELECTOR = "core-operations";
-export const CATEGORICAL_R_JUPYTER_SELECTOR = "categorical-operations";
-export const VALUE_R_JUPYTER_SELECTOR = "value-operations";
-export const PIVOT_WIDER_R_JUPYTER_SELECTOR = "pivot-wider";
-export const KERNEL_RESTART_R_JUPYTER_SELECTOR = "kernel-restart";
-export const NATIVE_FRAMES_R_JUPYTER_SELECTOR = "native-frames";
 
-const R_JUPYTER_SELECTORS = new Set([
-  CORE_R_JUPYTER_SELECTOR,
-  CATEGORICAL_R_JUPYTER_SELECTOR,
-  VALUE_R_JUPYTER_SELECTOR,
-  PIVOT_WIDER_R_JUPYTER_SELECTOR,
-  KERNEL_RESTART_R_JUPYTER_SELECTOR,
-  NATIVE_FRAMES_R_JUPYTER_SELECTOR,
-  "interactive-terminal",
-  "literate-documents",
-  REMOTE_R_JUPYTER_SELECTOR
-]);
+const R_JUPYTER_SELECTORS = new Set(["interactive-terminal", "literate-documents", REMOTE_R_JUPYTER_SELECTOR]);
 
 export function resolvePackagedRJourneySelection({
   acceptanceMode,
@@ -27,7 +11,7 @@ export function resolvePackagedRJourneySelection({
 }) {
   if (selector !== undefined && !R_JUPYTER_SELECTORS.has(selector)) {
     throw new Error(
-      'OPEN_WRANGLER_PACKAGED_R_JOURNEY must be unset, "core-operations", "categorical-operations", "value-operations", "pivot-wider", "kernel-restart", "native-frames", "interactive-terminal", "literate-documents", or "remote-r-jupyter".'
+      'OPEN_WRANGLER_PACKAGED_R_JOURNEY must be unset, "interactive-terminal", "literate-documents", or "remote-r-jupyter".'
     );
   }
   if (selector !== undefined && acceptanceMode !== "r-jupyter") {

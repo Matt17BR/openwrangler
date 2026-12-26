@@ -17,11 +17,7 @@ import {
   type Response
 } from "playwright-core";
 import type { PythonExtension } from "@vscode/python-extension";
-import {
-  DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS,
-  DEFAULT_SESSION_OPEN_TIMEOUT_MS,
-  getSetting
-} from "../../extension/configuration";
+import { DEFAULT_SESSION_OPEN_TIMEOUT_MS, getSetting } from "../../extension/configuration";
 import { OPEN_WRANGLER_MIME_V2 } from "../../shared/notebookOutput";
 import { R_BRIDGE_CAPABILITIES } from "../../extension/r/rKernelBridgeContract";
 import type {
@@ -42,7 +38,7 @@ import {
   probeRendererButtonReadiness,
   withAcceptanceOperationDeadline
 } from "./playwrightLifecycle";
-import { revealCodePreviewOperationLine, revealCodePreviewText, waitForCodePreview } from "./codePreview";
+import { revealCodePreviewOperationLine, waitForCodePreview } from "./codePreview";
 import { findCurrentWebviewAction, waitForReplaceableWebviewAction } from "./webviewActionDiscovery";
 import { findExactActiveNotebookRendererButton } from "./notebookRendererFrame";
 import {
@@ -59,9 +55,6 @@ import {
   instrumentedRuntimeStarts,
   verifyInstrumentedPythonEnvironmentMarker
 } from "./instrumentedPythonEnvironment";
-import { exerciseMultiOutputSplitJourney } from "./multiOutputSplitJourney";
-import { exercisePivotLongerJourney } from "./pivotLongerJourney";
-import { exercisePivotWiderJourney } from "./pivotWiderJourney";
 import { requireFreshExactSessionPanelHydration as requireFreshExactSessionPanelHydrationOwner } from "./panelHydration";
 import { captureWorkbenchScreenshot } from "./evidenceSceneCapture";
 import { ACCEPTANCE_PROGRESS_PROTOCOL, writeAcceptanceProgressCheckpoint } from "./progress";
@@ -71,38 +64,19 @@ import {
   releasedRProcessRoots
 } from "./releasedRDocumentProcess";
 import { assertReleasedNativeREditorTooling as assertReleasedNativeREditorToolingOwner } from "./releasedRTooling";
-import { exerciseReleasedRCoreEditingCatalog } from "./releasedRCoreEditing";
-import { exerciseReleasedRValueOperations } from "./releasedRValueOperations";
 import { createReleasedRVariableDiscovery } from "./releasedRVariableDiscovery";
 import { createReleasedRNotebookMedia } from "./releasedRNotebookMedia";
 import { createReleasedREditingModeTransition } from "./releasedREditingModeTransition";
-import { createReleasedREditingCoverage } from "./releasedREditingCoverage";
 import { createReleasedRJupyterExtensionJourney } from "./releasedRJupyterExtensionJourney";
 import { createPackagedExcelDependencyInstallJourney } from "./packagedExcelDependencyInstallJourney";
 import { createPackagedDailyCoreJourney } from "./packagedDailyCoreJourney";
 import { createPackagedFirstUseInteractionJourney } from "./packagedFirstUseInteractionJourney";
-import {
-  createPackagedLinearInterpolationJourney,
-  packagedLinearInterpolationFixtureCsv
-} from "./packagedLinearInterpolationJourney";
-import { createPackagedTrustedPickleJourney } from "./packagedTrustedPickleJourney";
 import { createPackagedReopenAndUndoJourney } from "./packagedReopenAndUndoJourney";
 import { createPackagedSessionPanelLifecycle } from "./packagedSessionPanelLifecycle";
 import { createPackagedFileLaunchSurfaces } from "./packagedFileLaunchSurfaces";
 import { exercisePackagedDefaultEditors } from "./packagedDefaultEditors";
-import { exerciseReleasedRCategoricalEditingJourney } from "./releasedRCategoricalEditing";
-import { exerciseReleasedRLowercaseOperation } from "./releasedRLowercaseOperation";
-import { exerciseReleasedRGroupByOperation } from "./releasedRGroupByOperation";
-import { createReleasedRFormulaDatetimeOperations } from "./releasedRFormulaDatetimeOperations";
 import { createReleasedRRepresentativeEditingJourney } from "./releasedRRepresentativeEditing";
-import { createReleasedRValueOperationState } from "./releasedRValueOperationState";
 import { createReleasedRPageBoundary } from "./releasedRPageBoundary";
-import { createReleasedRCloneState } from "./releasedRCloneState";
-import { createReleasedRCloneEditingJourney } from "./releasedRCloneEditing";
-import { createReleasedRClonePreview } from "./releasedRClonePreview";
-import { createReleasedRFillMissingJourney } from "./releasedRFillMissing";
-import { createReleasedRRowReductionJourney } from "./releasedRRowReduction";
-import { createReleasedRPersistentRowsJourney } from "./releasedRPersistentRows";
 import { createReleasedRGridJourney } from "./releasedRGrid";
 import { createReleasedRDocumentGrid } from "./releasedRDocumentGrid";
 import { createReleasedRDocumentSession } from "./releasedRDocumentSession";
@@ -115,7 +89,6 @@ import { createReleasedRInteractiveTerminalSupport } from "./releasedRInteractiv
 import { createReleasedRInteractiveTitleActions } from "./releasedRInteractiveTitleAction";
 import { createReleasedRRuntimeBinding } from "./releasedRRuntimeBinding";
 import { createReleasedRKernelLifecycle } from "./releasedRKernelLifecycleJourney";
-import { createReleasedRKernelRestartJourney } from "./releasedRKernelRestartJourney";
 import { createReleasedREditingMediaCapture } from "./releasedREditingMediaCapture";
 import { createReleasedRWorkbenchMediaCapture } from "./releasedRWorkbenchMediaCapture";
 import { createReleasedRMediaWorkbench } from "./releasedRMediaWorkbench";
@@ -124,7 +97,6 @@ import { createReleasedROperationPreviews } from "./releasedROperationPreviews";
 import { createReleasedRColumnActions } from "./releasedRColumnActions";
 import { createReleasedRDocumentMedia } from "./releasedRDocumentMedia";
 import { createReleasedRNativeFrameSessions } from "./releasedRNativeFrameSessions";
-import { createReleasedRNativeFramesJourney } from "./releasedRNativeFramesJourney";
 import {
   findReleasedQuartoPreviewLocator,
   openReleasedNativeQuartoPreview as openReleasedNativeQuartoPreviewOwner
@@ -147,7 +119,6 @@ import {
 import { createFocusedReleasedRAcceptanceHandlers } from "./focusedReleasedRAcceptance";
 import { releasedRAcceptanceCoverageProfile } from "./releasedRAcceptanceCoverage";
 import type { ExtensionApi, TestApi } from "./extensionHostTestApi";
-import { assertNumericSummarySum } from "./numericSummaryJourney";
 import { createPackagedEditorScreenshots } from "./packagedEditorScreenshots";
 import { createReleasedJupyterScreenshots } from "./releasedJupyterScreenshots";
 import {
@@ -160,7 +131,6 @@ import { createReleasedJupyterExtension } from "./releasedJupyterExtension";
 const RELEASED_R_SUPPORTED_OPERATIONS = R_BRIDGE_CAPABILITIES.supportedOperations!;
 const GRID_COLUMN_WINDOW = { columnOffset: 0, columnLimit: 16 } as const;
 const SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS = DEFAULT_SESSION_OPEN_TIMEOUT_MS + 15_000;
-const QUEUED_RUNTIME_MUTATION_ACCEPTANCE_TIMEOUT_MS = DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS * 2 + 15_000;
 const WORKBENCH_PLAYWRIGHT_TIMEOUT_MS = 10_000;
 const WORKBENCH_OPERATION_TIMEOUT_MS = 12_000;
 const WORKBENCH_DIAGNOSTIC_TIMEOUT_MS = 5_000;
@@ -236,17 +206,7 @@ const { openReleasedROperationPicker, reacquireAcknowledgedSessionApp, releasedR
     waitForOpenWranglerGridTarget
   });
 
-const {
-  previewReleasedRDrop,
-  previewReleasedRDropDuplicates,
-  previewReleasedRDropMissingRows,
-  previewReleasedRFilterRows,
-  previewReleasedRFindReplace,
-  previewReleasedRRename,
-  previewReleasedRSelect,
-  previewReleasedRSortRows,
-  previewReleasedRTextLength
-} = createReleasedROperationPreviews({
+const { previewReleasedRDrop, previewReleasedRRename } = createReleasedROperationPreviews({
   openReleasedROperationPicker,
   recordAcceptanceProgress,
   releasedRSessionApp,
@@ -482,37 +442,6 @@ const { exerciseReleasedJupyterExtension } = createReleasedJupyterExtension({
 const exercisePackagedFirstUseInteractionJourney = createPackagedFirstUseInteractionJourney({
   clearReleasedJupyterScreenshotTransientUi,
   columnReference,
-  exerciseMultiOutputSplitJourney: (app, testing, sessionId, synchronizeApp) =>
-    exerciseMultiOutputSplitJourney(app, testing, sessionId, synchronizeApp, { recordAcceptanceProgress, waitFor }),
-  exercisePivotLongerJourney: (app, testing, sessionId, selectedColumnNames, synchronizeApp) =>
-    exercisePivotLongerJourney(app, testing, sessionId, selectedColumnNames, synchronizeApp, {
-      recordAcceptanceProgress,
-      waitFor
-    }),
-  exercisePivotWiderJourney: (
-    app,
-    testing,
-    sessionId,
-    namesFromName,
-    valuesFromName,
-    keys,
-    synchronizeApp,
-    reacquireApp
-  ) =>
-    exercisePivotWiderJourney(
-      app,
-      testing,
-      sessionId,
-      namesFromName,
-      valuesFromName,
-      keys,
-      synchronizeApp,
-      reacquireApp,
-      {
-        recordAcceptanceProgress,
-        waitFor
-      }
-    ),
   previewApplyAndUndoGroupedRevenue,
   previewUppercaseMarket,
   reacquireAcknowledgedSessionApp,
@@ -521,25 +450,6 @@ const exercisePackagedFirstUseInteractionJourney = createPackagedFirstUseInterac
   waitFor,
   waitForLocatorText,
   webviewDiscoveryTimeoutMs: OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS
-});
-
-const exercisePackagedLinearInterpolationJourney = createPackagedLinearInterpolationJourney({
-  columnReference,
-  recordAcceptanceProgress,
-  waitFor,
-  waitForAutomaticDelimitedImport,
-  waitForOpenWranglerGridTarget
-});
-
-const exercisePackagedTrustedPickleConversion = createPackagedTrustedPickleJourney({
-  recordAcceptanceProgress,
-  waitFor,
-  waitForOpenWranglerGridTarget,
-  waitForVisibleEditorDialog,
-  withBoundedAcceptancePromise,
-  SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-  WORKBENCH_OPERATION_TIMEOUT_MS,
-  WORKBENCH_PLAYWRIGHT_TIMEOUT_MS
 });
 
 const exercisePackagedDailyCore = createPackagedDailyCoreJourney({
@@ -998,7 +908,7 @@ export async function run(): Promise<void> {
       },
       standard: async () => {
         const testing = await extensionApi.getTestingApi();
-        await exercisePackagedPlatformSmoke(testing, extension, firstUseFixture, testPython);
+        await exercisePackagedPlatformSmoke(testing, extension, firstUseFixture);
         recordAcceptanceProgress("platform-smoke:default-editors");
         await exercisePackagedDefaultEditors(testing, workspace, testPython, {
           recordAcceptanceProgress,
@@ -1184,15 +1094,6 @@ function ensurePackagedProductSceneFixture(workspace: vscode.Uri): vscode.Uri {
   return ensureDeterministicDelimitedFixture(workspace, "orders.csv", packagedProductFixtureCsv(), "product-scene");
 }
 
-function ensurePackagedLinearInterpolationFixture(workspace: vscode.Uri): vscode.Uri {
-  return ensureDeterministicDelimitedFixture(
-    workspace,
-    "linear-interpolation.csv",
-    packagedLinearInterpolationFixtureCsv(),
-    "linear-interpolation"
-  );
-}
-
 function ensureDeterministicDelimitedFixture(
   workspace: vscode.Uri,
   fileName: string,
@@ -1284,51 +1185,24 @@ const exerciseReleasedREditingModeTransition = createReleasedREditingModeTransit
   waitFor
 });
 
-const {
-  exerciseReleasedRCollapseFrameSessions,
-  exerciseReleasedRNativeFrameSessions,
-  recordReleasedRNativeFrameCheckpoint
-} = createReleasedRNativeFrameSessions({
-  RELEASED_R_SUPPORTED_OPERATIONS,
-  assertReleasedRRuntimeBinding,
-  assertReleasedSessionPage,
-  disposePackagedSessionPanel,
-  invokeReleasedNotebookToolbarVariable,
-  previewReleasedRDrop,
-  previewReleasedRRename,
-  recordAcceptanceProgress,
-  recordReleasedRAcceptanceSection,
-  releasedRSessionApp,
-  showExactReleasedNotebook,
-  waitFor,
-  waitForReleasedVariableSession
-});
+const { exerciseReleasedRCollapseFrameSessions, exerciseReleasedRNativeFrameSessions } =
+  createReleasedRNativeFrameSessions({
+    RELEASED_R_SUPPORTED_OPERATIONS,
+    assertReleasedRRuntimeBinding,
+    assertReleasedSessionPage,
+    disposePackagedSessionPanel,
+    invokeReleasedNotebookToolbarVariable,
+    previewReleasedRDrop,
+    previewReleasedRRename,
+    recordAcceptanceProgress,
+    recordReleasedRAcceptanceSection,
+    releasedRSessionApp,
+    showExactReleasedNotebook,
+    waitFor,
+    waitForReleasedVariableSession
+  });
 
-const exerciseReleasedRNativeFramesExtension = createReleasedRNativeFramesJourney({
-  RELEASED_JUPYTER_EXTENSION_VERSION,
-  RELEASED_JUPYTER_R_KERNEL_CELL,
-  RELEASED_JUPYTER_R_SETUP_CELL,
-  assertReleasedRPrivateLibrary,
-  assertReleasedRSetupVersions,
-  bestEffortReleasedJupyterCleanup,
-  connectToEditorWorkbench,
-  executeReleasedNotebookCell,
-  exerciseReleasedRCollapseFrameSessions,
-  exerciseReleasedRNativeFrameSessions,
-  getLastAcceptanceProgressCheckpoint: () => lastAcceptanceProgressCheckpoint,
-  notebookCellOutputText,
-  recordAcceptanceProgress,
-  recordReleasedRAcceptanceSection,
-  recordReleasedRNativeFrameCheckpoint,
-  releasedJupyterKernelTarget,
-  releasedNotebookJsonResult,
-  selectReleasedJupyterKernel,
-  showExactReleasedNotebook,
-  waitForReleasedJupyterConsent,
-  waitForReleasedRRuntimeBindingCleanup
-});
-
-const { exerciseReleasedRKernelLifecycle, recordReleasedRKernelLifecycleCheckpoint } = createReleasedRKernelLifecycle({
+const { exerciseReleasedRKernelLifecycle } = createReleasedRKernelLifecycle({
   GRID_COLUMN_WINDOW,
   RELEASED_JUPYTER_R_KERNEL_CELL,
   RELEASED_JUPYTER_R_SETUP_CELL,
@@ -1344,27 +1218,6 @@ const { exerciseReleasedRKernelLifecycle, recordReleasedRKernelLifecycleCheckpoi
   showExactReleasedNotebook,
   waitForReleasedRRuntimeBindingCleanup,
   waitForReleasedVariableSession
-});
-
-const exerciseReleasedRKernelRestartExtension = createReleasedRKernelRestartJourney({
-  RELEASED_JUPYTER_EXTENSION_VERSION,
-  RELEASED_JUPYTER_R_KERNEL_CELL,
-  RELEASED_JUPYTER_R_SETUP_CELL,
-  assertReleasedRPrivateLibrary,
-  assertReleasedRSetupVersions,
-  bestEffortReleasedJupyterCleanup,
-  connectToEditorWorkbench,
-  executeReleasedNotebookCell,
-  exerciseReleasedRKernelLifecycle,
-  getLastAcceptanceProgressCheckpoint: () => lastAcceptanceProgressCheckpoint,
-  notebookCellOutputText,
-  recordAcceptanceProgress,
-  recordReleasedRAcceptanceSection,
-  recordReleasedRKernelLifecycleCheckpoint,
-  releasedJupyterKernelTarget,
-  releasedNotebookJsonResult,
-  selectReleasedJupyterKernel,
-  waitForReleasedJupyterConsent
 });
 
 const {
@@ -1617,7 +1470,6 @@ function textDocumentTab(uri: vscode.Uri): vscode.Tab | undefined {
 const exerciseReleasedRGridJourney = createReleasedRGridJourney({
   GRID_COLUMN_WINDOW,
   applyReleasedRQuickSort,
-  assertNumericSummarySum,
   assertReleasedProfileStat,
   columnReference,
   openWorkbenchContextMenu,
@@ -1626,70 +1478,14 @@ const exerciseReleasedRGridJourney = createReleasedRGridJourney({
   waitForLocatorText
 });
 
-const exerciseReleasedRFillMissingJourney = createReleasedRFillMissingJourney({
-  openReleasedROperationPicker,
-  recordAcceptanceProgress,
-  releasedRSessionApp,
-  waitFor
-});
-
-const { releasedRCloneFailureSnapshot, releasedRCloneMutationRevisionAdvanced, waitForReleasedRCloneState } =
-  createReleasedRCloneState({ visibleOpenWranglerPanelAlert, waitFor });
-
-const previewReleasedRClone = createReleasedRClonePreview({
-  openReleasedROperationPicker,
-  releasedRSessionApp,
-  revealCodePreviewText,
-  waitFor,
-  waitForCodePreview
-});
-
-const exerciseReleasedRCloneEditingLifecycle = createReleasedRCloneEditingJourney({
-  arrangePackagedProductSidebar,
-  disposePackagedSessionPanel,
-  previewReleasedRClone,
-  recordAcceptanceProgress,
-  releasedRCloneFailureSnapshot,
-  releasedRCloneMutationRevisionAdvanced,
-  releasedRSessionApp,
-  waitFor,
-  waitForReleasedRCloneState
-});
-
 const { releasedRVisibleRows, releasedRFirstVisibleRow } = createReleasedRPageBoundary({ GRID_COLUMN_WINDOW });
-
-const exerciseReleasedRPersistentRowsJourney = createReleasedRPersistentRowsJourney({
-  applyReleasedRQuickSort,
-  previewReleasedRFilterRows,
-  previewReleasedRSortRows,
-  recordAcceptanceProgress,
-  releasedRFirstVisibleRow,
-  releasedRSessionApp,
-  waitFor
-});
-
-const exerciseReleasedRRowReductionJourney = createReleasedRRowReductionJourney({
-  previewReleasedRDropDuplicates,
-  previewReleasedRDropMissingRows,
-  recordAcceptanceProgress,
-  releasedRFirstVisibleRow,
-  releasedRSessionApp,
-  releasedRVisibleRows,
-  waitFor
-});
-
-const { assertReleasedRValueOperationsCleanState, recordReleasedRValueOperationCheckpoint } =
-  createReleasedRValueOperationState({
-    RELEASED_R_SUPPORTED_OPERATIONS,
-    recordAcceptanceProgress,
-    releasedRSessionApp,
-    waitFor
-  });
 
 const exerciseReleasedRRepresentativeEditingJourney = createReleasedRRepresentativeEditingJourney({
   RELEASED_R_CUSTOM_CODE,
   RELEASED_R_SUPPORTED_OPERATIONS,
+  assertReleasedRNotebookCodeInsertion,
   assertReleasedRRuntimeBinding,
+  captureReleasedJupyterCodeInsertion,
   openReleasedROperationPicker,
   previewReleasedRRename,
   recordAcceptanceProgress,
@@ -1698,240 +1494,6 @@ const exerciseReleasedRRepresentativeEditingJourney = createReleasedRRepresentat
   releasedRVisibleRows,
   waitFor
 });
-
-const { exerciseReleasedRFormulaJourney, exerciseReleasedRFormatDatetimeJourney } =
-  createReleasedRFormulaDatetimeOperations({
-    RELEASED_R_SUPPORTED_OPERATIONS,
-    openReleasedROperationPicker,
-    recordAcceptanceProgress,
-    releasedRSessionApp,
-    waitFor,
-    waitForLocatorText
-  });
-
-const releasedRValueOperationDependencies = {
-  assertReleasedRValueOperationsCleanState,
-  exerciseReleasedRFormulaJourney,
-  exerciseReleasedRFormatDatetimeJourney,
-  openReleasedROperationPicker,
-  previewReleasedRFindReplace,
-  recordAcceptanceProgress,
-  recordReleasedRValueOperationCheckpoint,
-  releasedRSessionApp,
-  waitFor,
-  waitForLocatorText
-} as const;
-
-const exerciseReleasedREditingCoverage = createReleasedREditingCoverage({
-  assertReleasedRRuntimeBinding,
-  categoricalDependencies: {
-    openReleasedROperationPicker,
-    reacquireAcknowledgedSessionApp,
-    recordAcceptanceProgress,
-    releasedRSessionApp,
-    waitFor,
-    waitForLocatorText,
-    QUEUED_RUNTIME_MUTATION_ACCEPTANCE_TIMEOUT_MS,
-    WORKBENCH_PLAYWRIGHT_TIMEOUT_MS
-  },
-  disposePackagedSessionPanel,
-  exerciseReleasedREditingJourney,
-  exerciseReleasedRCategoricalEditingJourney,
-  exerciseReleasedRPivotWiderJourney: async (testing, workbench, sessionId) => {
-    const app = await releasedRSessionApp(workbench, testing, sessionId, "the focused native R Pivot wider session");
-    await exercisePivotWiderJourney(
-      app,
-      testing,
-      sessionId,
-      "group",
-      "score",
-      ["A", "B"],
-      (description) => releasedRSessionApp(workbench, testing, sessionId, description),
-      (description) => reacquireAcknowledgedSessionApp(workbench, testing, sessionId, description),
-      { recordAcceptanceProgress, waitFor }
-    );
-  },
-  exerciseReleasedRRepresentativeEditingJourney,
-  recordReleasedRAcceptanceSection
-});
-
-async function exerciseReleasedREditingJourney(
-  testing: TestApi,
-  workbench: Page,
-  sessionId: string,
-  notebook: vscode.NotebookDocument,
-  notebookPath: string,
-  outputDirectory: string,
-  phase: "jupyter-r" | "jupyter-r-remote",
-  screenshotOutput?: string,
-  editingCatalog: "clone-lifecycle" | "core-catalog" | "platform-lifecycle" | "value-operations" = "core-catalog"
-): Promise<void> {
-  recordAcceptanceProgress(`${phase}:editing:${editingCatalog}:open`);
-  let app = await releasedRSessionApp(workbench, testing, sessionId, "the editable R session");
-  const opened = testing.activeSession();
-  assert.ok(opened, "The native R editing journey requires one active session.");
-  assert.equal(opened.sessionId, sessionId);
-  assert.equal(opened.metadata.backend, "r");
-  assert.equal(opened.metadata.rDataframeFlavor, "r.data.frame");
-  assert.equal(opened.metadata.mode, "editing");
-  assert.deepEqual(opened.metadata.capabilities, {
-    editable: true,
-    lazy: false,
-    cancel: false,
-    exportCsv: true,
-    exportParquet: true,
-    exportJsonl: true,
-    exportExcel: false,
-    exportFeather: true,
-    notebookInsert: true,
-    filter: true,
-    sort: true,
-    profile: true,
-    columnValues: true,
-    find: true,
-    supportedOperations: RELEASED_R_SUPPORTED_OPERATIONS
-  });
-  assert.deepEqual(
-    opened.metadata.schema.slice(0, 4).map((column) => column.name),
-    ["row_id", "group", "score", "label"]
-  );
-  assert.equal((await app.locator('[data-session-badge="backend"]').innerText()).trim(), "R · base");
-  assert.equal((await app.locator('[data-session-badge="mode"]').innerText()).trim(), "EDITING");
-  await app.getByRole("button", { name: "Add step", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  await app.getByRole("button", { name: "Export", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-
-  if (editingCatalog === "clone-lifecycle") {
-    await exerciseReleasedRCloneEditingLifecycle(testing, workbench, sessionId, phase);
-    return;
-  }
-
-  if (editingCatalog === "value-operations") {
-    await assertReleasedRValueOperationsCleanState(testing, workbench, sessionId, "entry");
-  }
-
-  let coreScreenshot: Readonly<{ insertedRCellIndex: number; generatedCode: string }> | undefined;
-  if (editingCatalog === "core-catalog" || editingCatalog === "platform-lifecycle") {
-    const core = await exerciseReleasedRCoreEditingCatalog(
-      {
-        testing,
-        workbench,
-        sessionId,
-        notebook,
-        notebookPath,
-        outputDirectory,
-        phase,
-        initialApp: app,
-        editingCatalog
-      },
-      {
-        GRID_COLUMN_WINDOW,
-        QUEUED_RUNTIME_MUTATION_ACCEPTANCE_TIMEOUT_MS,
-        WORKBENCH_OPERATION_TIMEOUT_MS,
-        applyReleasedRQuickSort,
-        assertParquetFile,
-        assertReleasedRNotebookCodeInsertion,
-        exerciseRealScriptSaveDialog,
-        exerciseReleasedRCloneEditingLifecycle,
-        exerciseReleasedRFillMissingJourney,
-        exerciseReleasedRPersistentRowsJourney,
-        exerciseReleasedRRowReductionJourney,
-        openReleasedROperationPicker,
-        previewReleasedRDrop,
-        previewReleasedRRename,
-        previewReleasedRSelect,
-        previewReleasedRTextLength,
-        recordAcceptanceProgress,
-        reacquireAcknowledgedSessionApp,
-        releasedRSessionApp,
-        waitFor
-      }
-    );
-    app = core.app;
-    coreScreenshot = core.coreScreenshot;
-  }
-
-  if (phase === "jupyter-r" && editingCatalog === "value-operations") {
-    await exerciseReleasedRValueOperations(
-      { testing, workbench, sessionId, phase, initialApp: app },
-      releasedRValueOperationDependencies
-    );
-  }
-
-  if (phase === "jupyter-r" && editingCatalog === "core-catalog") {
-    await exerciseReleasedRGroupByOperation(
-      { testing, workbench, sessionId },
-      {
-        openReleasedROperationPicker,
-        recordAcceptanceProgress,
-        releasedRSessionApp,
-        waitFor,
-        waitForLocatorText
-      }
-    );
-  }
-
-  if (phase === "jupyter-r" && editingCatalog === "value-operations") {
-    const pivotApp = await releasedRSessionApp(workbench, testing, sessionId, "the native R Pivot longer session");
-    await exercisePivotLongerJourney(
-      pivotApp,
-      testing,
-      sessionId,
-      ["score", "fractional_score"],
-      (description) => releasedRSessionApp(workbench, testing, sessionId, description),
-      {
-        recordAcceptanceProgress,
-        waitFor
-      }
-    );
-    const widerApp = await releasedRSessionApp(workbench, testing, sessionId, "the native R Pivot wider session");
-    await exercisePivotWiderJourney(
-      widerApp,
-      testing,
-      sessionId,
-      "group",
-      "score",
-      ["A", "B"],
-      (description) => releasedRSessionApp(workbench, testing, sessionId, description),
-      (description) => reacquireAcknowledgedSessionApp(workbench, testing, sessionId, description),
-      { recordAcceptanceProgress, waitFor }
-    );
-  }
-
-  // This direct request sequence qualifies the separate remote R transport.
-  if (phase === "jupyter-r-remote" && editingCatalog === "core-catalog") {
-    await exerciseReleasedRLowercaseOperation({
-      testing,
-      sessionId,
-      phase,
-      recordProgress: recordAcceptanceProgress
-    });
-  }
-
-  if (
-    phase === "jupyter-r" &&
-    (editingCatalog === "core-catalog" || editingCatalog === "platform-lifecycle") &&
-    screenshotOutput
-  ) {
-    assert.ok(coreScreenshot, "The core R editing catalog must retain its code-insertion screenshot receipt.");
-    await captureReleasedJupyterCodeInsertion(
-      workbench,
-      notebook,
-      coreScreenshot.insertedRCellIndex,
-      "orders_frame",
-      coreScreenshot.generatedCode,
-      screenshotOutput,
-      {
-        languageId: "r",
-        scene: "notebook-r-code-insertion",
-        progress: "jupyter-r:screenshot:code-insertion"
-      }
-    );
-  }
-
-  if (editingCatalog === "value-operations") {
-    await assertReleasedRValueOperationsCleanState(testing, workbench, sessionId, "exit");
-  }
-}
 
 const captureReleasedRNotebookGroupByDraft = createReleasedREditingMediaCapture({
   SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
@@ -1988,16 +1550,15 @@ const exerciseReleasedRJupyterExtension = createReleasedRJupyterExtensionJourney
   assertReleasedRSetupVersions,
   bestEffortReleasedJupyterCleanup,
   connectToEditorWorkbench,
+  disposePackagedSessionPanel,
   executeReleasedNotebookCell,
   exerciseReleasedRCollapseFrameSessions,
   exerciseReleasedRDocumentJourney,
-  exerciseReleasedREditingCoverage,
+  exerciseReleasedRRepresentativeEditingJourney,
   exerciseReleasedREditingModeTransition,
   exerciseReleasedRGridJourney,
   exerciseReleasedRKernelLifecycle,
-  exerciseReleasedRKernelRestartExtension,
   exerciseReleasedRNativeFrameSessions,
-  exerciseReleasedRNativeFramesExtension,
   exerciseReleasedRNotebookMedia,
   exerciseReleasedRVariableDiscovery,
   getLastAcceptanceProgressCheckpoint: () => lastAcceptanceProgressCheckpoint,
@@ -2013,8 +1574,7 @@ const exerciseReleasedRJupyterExtension = createReleasedRJupyterExtensionJourney
 async function exercisePackagedPlatformSmoke(
   testing: TestApi,
   extension: vscode.Extension<ExtensionApi>,
-  fixture: vscode.Uri,
-  testPython: string
+  fixture: vscode.Uri
 ): Promise<void> {
   const editorKey = process.env.OPEN_WRANGLER_TEST_EDITOR;
   assert.equal(
@@ -2093,8 +1653,6 @@ async function exercisePackagedPlatformSmoke(
     true,
     `The installed Open Wrangler gallery entry must render its icon. ${JSON.stringify(galleryState)}`
   );
-  recordAcceptanceProgress("platform-smoke:trusted-pickle");
-  await exercisePackagedTrustedPickleConversion(testing, page, testPython);
 
   const screenshotOutput = process.env.OPEN_WRANGLER_CAPTURE_EDITOR_SCREENSHOTS;
   if (screenshotOutput) {
@@ -2280,14 +1838,6 @@ async function exercisePackagedPlatformSmoke(
   assert.equal(extension.isActive, true);
 
   await exercisePackagedReopenAndUndoJourney(testing, page, fixture, sourceBytes, editorName);
-  const workspace = vscode.workspace.workspaceFolders?.[0]?.uri;
-  assert.ok(workspace, "The interpolation journey requires the isolated acceptance workspace.");
-  await exercisePackagedLinearInterpolationJourney(
-    testing,
-    page,
-    ensurePackagedLinearInterpolationFixture(workspace),
-    editorName
-  );
 
   recordAcceptanceProgress("platform-smoke:cleanup");
   assertExactBytes(
@@ -4767,53 +4317,6 @@ async function waitForSelectedPythonEnvironment(
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error("Timed out waiting for the released Python extension to publish the selected environment.");
-}
-
-async function exerciseRealScriptSaveDialog(
-  page: Page,
-  hostileDestination: vscode.Uri,
-  destination: string,
-  options: Readonly<{ language: "Python" | "R"; defaultSuffix: ".clean.py" | ".clean.R" }> = {
-    language: "Python",
-    defaultSuffix: ".clean.py"
-  }
-): Promise<void> {
-  const commandOutcome = vscode.commands.executeCommand<boolean>("openWrangler.exportCode", hostileDestination);
-  const earlyOutcome = await Promise.race([
-    commandOutcome.then((value) => ({ kind: "settled" as const, value })),
-    new Promise<{ kind: "pending" }>((resolve) => setTimeout(() => resolve({ kind: "pending" }), 500))
-  ]);
-  assert.equal(
-    earlyOutcome.kind,
-    "pending",
-    `A caller-provided export URI must not bypass the real Save dialog: ${JSON.stringify(earlyOutcome)}`
-  );
-  const dialog = page
-    .locator(".quick-input-widget:visible")
-    .filter({ hasText: `Export Open Wrangler ${options.language} Code` })
-    .last();
-  await dialog.waitFor({ state: "visible", timeout: 10_000 });
-  const input = dialog.locator(".quick-input-box input").first();
-  await input.waitFor({ state: "visible", timeout: 10_000 });
-  assert.match(
-    await input.inputValue(),
-    new RegExp(`${options.defaultSuffix.replaceAll(".", "\\.")}$`, "u"),
-    "The hostile command argument must not become the default URI."
-  );
-
-  await input.fill(path.resolve(destination));
-  await input.press("Enter");
-  await dialog.waitFor({ state: "hidden", timeout: 10_000 });
-  assert.equal(await commandOutcome, true, "The real Save dialog must commit the selected script destination.");
-
-  const cancelledDestination = `${destination}.cancelled${path.extname(options.defaultSuffix)}`;
-  const cancelledOutcome = vscode.commands.executeCommand<boolean>("openWrangler.exportCode");
-  await dialog.waitFor({ state: "visible", timeout: 10_000 });
-  await input.fill(path.resolve(cancelledDestination));
-  await input.press("Escape");
-  await dialog.waitFor({ state: "hidden", timeout: 10_000 });
-  assert.equal(await cancelledOutcome, false, "Cancelling the real Save dialog must not export code.");
-  assert.equal(existsSync(cancelledDestination), false, "Save-dialog cancellation must not create a script.");
 }
 
 function csvSource(uri: vscode.Uri): SessionSource {

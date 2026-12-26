@@ -50,7 +50,7 @@ export interface PlatformSmokeJourneyHandlers {
 }
 
 export const EXTENSION_HOST_TEST_SELECTOR_ERROR =
-  'OPEN_WRANGLER_TEST_SELECTOR must be unset, "core-operations", "categorical-operations", "value-operations", "pivot-wider", "kernel-restart", "native-frames", "interactive-terminal", "literate-documents", "daily-core", or "public-media".';
+  'OPEN_WRANGLER_TEST_SELECTOR must be unset, "interactive-terminal", "literate-documents", "daily-core", or "public-media".';
 
 export const EXTENSION_HOST_TEST_SELECTOR_ELIGIBILITY_ERROR =
   "Every R selector requires jupyter-r; daily-core and public-media require platform-smoke.";

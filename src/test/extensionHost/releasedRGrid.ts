@@ -2,9 +2,14 @@ import * as assert from "node:assert/strict";
 import * as vscode from "vscode";
 import type { Locator, Page } from "playwright-core";
 import type { ColumnReference, SessionMetadata } from "../../shared/protocol";
-import type { NumericSummaryValueExpectation } from "./numericSummaryJourney";
 import type { ReleasedRAcceptanceCoverageProfile } from "./releasedRAcceptanceCoverage";
 import type { TestApi } from "./extensionHostTestApi";
+
+interface NumericSummaryValueExpectation {
+  readonly text: string;
+  readonly ariaLabel?: string;
+  readonly exact?: boolean;
+}
 
 interface ReleasedRGridDependencies {
   readonly GRID_COLUMN_WINDOW: Readonly<{ columnOffset: number; columnLimit: number }>;
@@ -15,7 +20,6 @@ interface ReleasedRGridDependencies {
     direction: "ascending" | "descending",
     expectedPriority: readonly string[]
   ) => Promise<void>;
-  readonly assertNumericSummarySum: (panel: Locator, expected: NumericSummaryValueExpectation) => Promise<void>;
   readonly assertReleasedProfileStat: (panel: Locator, label: string, expected: string) => Promise<void>;
   readonly columnReference: (metadata: SessionMetadata, name: string) => ColumnReference;
   readonly openWorkbenchContextMenu: (
@@ -47,7 +51,6 @@ interface ReleasedRGridDependencies {
 export function createReleasedRGridJourney({
   GRID_COLUMN_WINDOW,
   applyReleasedRQuickSort,
-  assertNumericSummarySum,
   assertReleasedProfileStat,
   columnReference,
   openWorkbenchContextMenu,
@@ -55,6 +58,25 @@ export function createReleasedRGridJourney({
   waitFor,
   waitForLocatorText
 }: ReleasedRGridDependencies) {
+  async function assertNumericSummarySum(panel: Locator, expected: NumericSummaryValueExpectation): Promise<void> {
+    const term = panel.getByText("Sum", { exact: true });
+    await term.waitFor({ state: "visible", timeout: 30_000 });
+    assert.equal(await term.evaluate((element) => element.tagName), "DT", "Sum must retain its accessible term.");
+    const value = term.locator("xpath=following-sibling::dd[1]");
+    await value.waitFor({ state: "visible", timeout: 30_000 });
+    assert.equal(await value.evaluate((element) => element.tagName), "DD", "Sum must retain its accessible value.");
+    await waitForLocatorText(
+      value,
+      (text) => text.trim() === expected.text,
+      30_000,
+      "the exact numeric Sum presentation"
+    );
+    assert.equal(await value.getAttribute("aria-label"), expected.ariaLabel ?? null);
+    assert.equal(
+      await value.evaluate((element) => element.classList.contains("exactNumericExtremum")),
+      expected.exact ?? false
+    );
+  }
   return async function exerciseReleasedRGridJourney(
     testing: TestApi,
     workbench: Page,

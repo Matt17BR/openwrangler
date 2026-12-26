@@ -20,12 +20,6 @@ import {
   assertEditorAcceptancePrivateRootReceipt,
   createEditorAcceptancePrivateRootReceipt
 } from "./packaged-editor-orchestration.mjs";
-import {
-  CATEGORICAL_R_JUPYTER_SELECTOR,
-  CORE_R_JUPYTER_SELECTOR,
-  VALUE_R_JUPYTER_SELECTOR,
-  PIVOT_WIDER_R_JUPYTER_SELECTOR
-} from "./packaged-r-journey.mjs";
 import { acquireExactArtifact } from "./r-editor-acceptance-tooling.mjs";
 
 const CORE_DEPENDENCIES = Object.freeze(["ipykernel", "jupyter-client", "pandas"]);
@@ -63,8 +57,7 @@ export const R_ACCEPTANCE_PACKAGE_VERSIONS = Object.freeze({
   arrow: "23.0.1.1",
   clock: "0.7.4",
   readxl: "1.4.5",
-  bit64: "4.6.0.1", // packageVersion() renders the archive's 4.6.0-1 with dots.
-  dplyr: "1.2.1"
+  bit64: "4.6.0.1" // packageVersion() renders the archive's 4.6.0-1 with dots.
 });
 const R_ACCEPTANCE_MACOS_COLLAPSE_BINARY = Object.freeze({
   version: "2.1.9",
@@ -367,9 +360,7 @@ export function rAcceptanceRepositories(platform = process.platform, osReleaseTe
 }
 
 function rAcceptanceInstall({ repository, supplementalRepository }, platform, packages, collapseBinaryPath) {
-  const supplementalPackages = ["collapse", "nanoparquet", "dplyr"].filter((packageName) =>
-    packages.includes(packageName)
-  );
+  const supplementalPackages = ["collapse", "nanoparquet"].filter((packageName) => packages.includes(packageName));
   const binarySupplementalPackages = supplementalPackages.filter(
     (packageName) => platform !== "darwin" || packageName !== "collapse"
   );
@@ -649,16 +640,8 @@ export async function prepareJupyterAcceptanceREnvironment(
     acquireArtifact = acquireExactArtifact
   } = {}
 ) {
-  const focusedNotebook =
-    purpose === CATEGORICAL_R_JUPYTER_SELECTOR ||
-    purpose === VALUE_R_JUPYTER_SELECTOR ||
-    purpose === PIVOT_WIDER_R_JUPYTER_SELECTOR;
-  const notebook = purpose === "notebook" || purpose === CORE_R_JUPYTER_SELECTOR;
-  if (
-    !focusedNotebook &&
-    !notebook &&
-    !["interactive-terminal", "literate-documents", "source-contracts"].includes(purpose)
-  ) {
+  const notebook = purpose === "notebook";
+  if (!notebook && !["interactive-terminal", "literate-documents", "source-contracts"].includes(purpose)) {
     throw new Error("R acceptance requires a known preparation purpose.");
   }
   if (
@@ -685,17 +668,15 @@ export async function prepareJupyterAcceptanceREnvironment(
   }
 
   const packageEntries = Object.entries(R_ACCEPTANCE_PACKAGE_VERSIONS).filter(([packageName]) => {
-    if (packageName === "dplyr") return purpose === CORE_R_JUPYTER_SELECTOR;
     if (purpose === "source-contracts") return ["jsonlite", "bit64"].includes(packageName);
     if (packageName === "readxl" || packageName === "nanoparquet") return notebook && platform === "win32";
     if (packageName === "bit64") return notebook;
-    if (focusedNotebook && ["Rcpp", "collapse"].includes(packageName)) return false;
     if (
       purpose === "interactive-terminal" &&
       ["IRkernel", "Rcpp", "collapse", "rmarkdown", "languageserver", "knitr"].includes(packageName)
     )
       return false;
-    return (!notebook && !focusedNotebook) || !["languageserver", "rmarkdown", "knitr"].includes(packageName);
+    return !notebook || !["languageserver", "rmarkdown", "knitr"].includes(packageName);
   });
   const packages = Object.freeze(packageEntries.map(([packageName]) => packageName));
   const repositories = rAcceptanceRepositories(platform, osReleaseText);

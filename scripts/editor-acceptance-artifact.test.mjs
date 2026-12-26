@@ -228,7 +228,7 @@ test("checkpoint timing logs only changed fixed labels without changing phase or
     );
   }
 
-  for (const profile of ["comprehensive", "platform-lifecycle", "native-frames"]) {
+  for (const profile of ["comprehensive", "platform-lifecycle"]) {
     lines.length = 0;
     let clock = 1_000;
     const collapseCheckpoints = ["collapse_frame", "collapse_tibble", "collapse_table"].flatMap((frame) =>

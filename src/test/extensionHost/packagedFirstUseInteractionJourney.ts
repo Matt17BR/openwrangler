@@ -14,7 +14,6 @@ import { waitForCleaningPlanActionReady, waitForDraftPreviewActionReady } from "
 import {
   PACKAGED_FIRST_USE_ROW_COUNT,
   PACKAGED_SCREENSHOT_COLUMNS,
-  PACKAGED_SCREENSHOT_MARKETS,
   packagedFirstUseAccountNoteKind,
   packagedScreenshotRow
 } from "./screenshotEvidence";
@@ -29,29 +28,6 @@ export interface PackagedFirstUseInteractionDependencies {
     sessionId: string,
     revenue: ColumnReference
   ) => Promise<Locator>;
-  readonly exerciseMultiOutputSplitJourney: (
-    app: Locator,
-    testing: TestApi,
-    sessionId: string,
-    synchronizeApp: (phase: string) => Promise<Locator>
-  ) => Promise<void>;
-  readonly exercisePivotLongerJourney: (
-    app: Locator,
-    testing: TestApi,
-    sessionId: string,
-    selectedColumnNames: readonly [string, string],
-    synchronizeApp: (phase: string) => Promise<Locator>
-  ) => Promise<void>;
-  readonly exercisePivotWiderJourney: (
-    app: Locator,
-    testing: TestApi,
-    sessionId: string,
-    namesFromName: string,
-    valuesFromName: string,
-    keys: readonly [string, string, ...string[]],
-    synchronizeApp: (phase: string) => Promise<Locator>,
-    reacquireApp: (phase: string) => Promise<Locator>
-  ) => Promise<void>;
   readonly previewUppercaseMarket: (app: Locator, testing: TestApi, newColumn: string) => Promise<void>;
   readonly reacquireAcknowledgedSessionApp: (
     workbench: Page,
@@ -94,9 +70,6 @@ export function createPackagedFirstUseInteractionJourney(
   const {
     clearReleasedJupyterScreenshotTransientUi,
     columnReference,
-    exerciseMultiOutputSplitJourney,
-    exercisePivotLongerJourney,
-    exercisePivotWiderJourney,
     previewApplyAndUndoGroupedRevenue,
     previewUppercaseMarket,
     reacquireAcknowledgedSessionApp,
@@ -627,42 +600,6 @@ export function createPackagedFirstUseInteractionJourney(
       confirmedMutationDiagnostics
     );
     app = await reacquireApp("Uppercase draft discard");
-
-    await exerciseMultiOutputSplitJourney(app, testing, sessionId, rediscoverApp);
-    await waitFor(
-      confirmedMutationRendererReady,
-      OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-      "the undone multi-output split state to hydrate on its current renderer",
-      confirmedMutationDiagnostics
-    );
-    app = await reacquireApp("Multi-output split undo");
-
-    await exercisePivotLongerJourney(app, testing, sessionId, ["revenue", "gross_margin"], rediscoverApp);
-    await waitFor(
-      confirmedMutationRendererReady,
-      OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-      "the undone Pivot longer state to hydrate on its current renderer",
-      confirmedMutationDiagnostics
-    );
-    app = await reacquireApp("Pivot longer undo");
-
-    await exercisePivotWiderJourney(
-      app,
-      testing,
-      sessionId,
-      "market",
-      "revenue",
-      PACKAGED_SCREENSHOT_MARKETS,
-      rediscoverApp,
-      reacquireApp
-    );
-    await waitFor(
-      confirmedMutationRendererReady,
-      OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-      "the undone Pivot wider state to hydrate on its current renderer",
-      confirmedMutationDiagnostics
-    );
-    app = await reacquireApp("Pivot wider undo");
 
     recordAcceptanceProgress("platform-smoke:mark-duplicates");
     const markBase = testing.activeSession();

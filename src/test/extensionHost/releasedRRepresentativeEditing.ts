@@ -8,10 +8,28 @@ import { assertReleasedRCustomCodeGeneratedCode, assertReleasedRGeneratedCode } 
 export interface ReleasedRRepresentativeEditingDependencies {
   readonly RELEASED_R_CUSTOM_CODE: string;
   readonly RELEASED_R_SUPPORTED_OPERATIONS: readonly string[];
+  readonly assertReleasedRNotebookCodeInsertion: (
+    testing: TestApi,
+    notebook: vscode.NotebookDocument,
+    active: NonNullable<ReturnType<TestApi["activeSession"]>>,
+    code: string,
+    variableName: string,
+    phase: "jupyter-r" | "jupyter-r-remote",
+    outputDirectory: string
+  ) => Promise<number>;
   readonly assertReleasedRRuntimeBinding: (
     notebook: vscode.NotebookDocument,
     expected: boolean,
     checkpoint: string
+  ) => Promise<void>;
+  readonly captureReleasedJupyterCodeInsertion: (
+    workbench: Page,
+    notebook: vscode.NotebookDocument,
+    insertedCellIndex: number,
+    variableName: string,
+    expectedCode: string,
+    outputDirectory: string,
+    options: Readonly<{ languageId: "r"; scene: "notebook-r-code-insertion"; progress: string }>
   ) => Promise<void>;
   readonly openReleasedROperationPicker: (
     testing: TestApi,
@@ -54,12 +72,16 @@ export function createReleasedRRepresentativeEditingJourney(
   workbench: Page,
   sessionId: string,
   notebook: vscode.NotebookDocument,
-  phase: "jupyter-r" | "jupyter-r-remote"
+  outputDirectory: string,
+  phase: "jupyter-r" | "jupyter-r-remote",
+  screenshotOutput?: string
 ) => Promise<void> {
   const {
     RELEASED_R_CUSTOM_CODE,
     RELEASED_R_SUPPORTED_OPERATIONS,
+    assertReleasedRNotebookCodeInsertion,
     assertReleasedRRuntimeBinding,
+    captureReleasedJupyterCodeInsertion,
     openReleasedROperationPicker,
     previewReleasedRRename,
     recordAcceptanceProgress,
@@ -195,7 +217,9 @@ export function createReleasedRRepresentativeEditingJourney(
     workbench: Page,
     sessionId: string,
     notebook: vscode.NotebookDocument,
-    phase: "jupyter-r" | "jupyter-r-remote"
+    outputDirectory: string,
+    phase: "jupyter-r" | "jupyter-r-remote",
+    screenshotOutput?: string
   ): Promise<void> {
     recordAcceptanceProgress(`${phase}:editing:representative:open`);
     let app = await releasedRSessionApp(workbench, testing, sessionId, "the representative editable R session");
@@ -282,7 +306,34 @@ export function createReleasedRRepresentativeEditingJourney(
       sessionId,
       "The representative applied R rename must be acknowledged before inspection."
     );
-    assertReleasedRGeneratedCode(testing.activeSession()?.code ?? "", "record_id");
+    const appliedRename = testing.activeSession();
+    assert.ok(appliedRename, "The representative applied R rename must retain its session.");
+    const renameCode = appliedRename.code ?? "";
+    assertReleasedRGeneratedCode(renameCode, "record_id");
+    const insertedRCellIndex = await assertReleasedRNotebookCodeInsertion(
+      testing,
+      notebook,
+      appliedRename,
+      renameCode,
+      "orders_frame",
+      phase,
+      outputDirectory
+    );
+    if (phase === "jupyter-r" && screenshotOutput) {
+      await captureReleasedJupyterCodeInsertion(
+        workbench,
+        notebook,
+        insertedRCellIndex,
+        "orders_frame",
+        renameCode,
+        screenshotOutput,
+        {
+          languageId: "r",
+          scene: "notebook-r-code-insertion",
+          progress: "jupyter-r:screenshot:code-insertion"
+        }
+      );
+    }
 
     recordAcceptanceProgress(`${phase}:editing:representative:inspect`);
     await vscode.commands.executeCommand("openWrangler.selectStep", previewed.stepId);

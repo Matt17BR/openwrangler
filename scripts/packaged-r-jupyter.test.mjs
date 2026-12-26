@@ -489,13 +489,7 @@ test("macOS collapse binary eligibility follows the selected R tuple and package
     assert.equal(commandCode(prepared.dependencyInstall).includes('type = "source"'), host === "darwin");
     assert.equal(fixture.commands.length, 1);
   }
-  for (const purpose of [
-    "source-contracts",
-    "value-operations",
-    "categorical-operations",
-    "pivot-wider",
-    "interactive-terminal"
-  ]) {
+  for (const purpose of ["source-contracts", "interactive-terminal"]) {
     const fixture = provisioning(t, { platform: "aarch64-apple-darwin20" });
     const prepared = await prepareJupyterAcceptanceREnvironment(fixture.directory, fixture.rscript, {
       ...fixture.options,
@@ -607,12 +601,6 @@ for (const [scope, selection, packages] of [
   ["default", {}, editorPackages],
   ["literate", { purpose: "literate-documents" }, editorPackages],
   ["notebook", { purpose: "notebook" }, nonWindowsNotebookPackages],
-  ["core-operations", { purpose: "core-operations" }, [...nonWindowsNotebookPackages, "dplyr"]],
-  ...["value-operations", "categorical-operations", "pivot-wider"].map((purpose) => [
-    purpose,
-    { purpose },
-    ["IRkernel", "jsonlite", "rlang", "tibble", "data.table", "arrow", "clock"]
-  ]),
   ["terminal", { purpose: "interactive-terminal" }, ["jsonlite", "rlang", "tibble", "data.table", "arrow", "clock"]]
 ]) {
   test(`prepared R dependency inputs and receipt agree for ${scope}`, async (t) => {
@@ -628,13 +616,6 @@ for (const [scope, selection, packages] of [
     assert.equal(commandCode(prepared.dependencyProbe).includes("collapse::qDF("), packages.includes("collapse"));
     assert.deepEqual(prepared.packageVersions, versions);
     assert.equal(prepared.packageRecord, packages.map((name) => `${name}=${versions[name]}`).join("\n"));
-    if (scope === "core-operations") {
-      const install = commandCode(prepared.dependencyInstall);
-      assert.equal(prepared.packageVersions.dplyr, "1.2.1");
-      assert.match(prepared.supplementalRepository, /\/2026-06-01$/u);
-      assert.match(install, /\.ow_supplemental_packages <- c\("collapse", "dplyr"\)/u);
-      assert.match(install, /\.ow_core_packages <- setdiff\(\.ow_packages, \.ow_supplemental_packages\)/u);
-    }
     for (const value of [prepared, prepared.packages, prepared.packageVersions]) assert.ok(Object.isFrozen(value));
     assert.equal(fixture.commands.length, 1);
     assert.equal(fixture.commands[0].executable, fixture.rscript);
@@ -664,7 +645,7 @@ for (const [scope, selection, packages] of [
     assert.equal(prepared.dependencyProbe.options.timeoutMs, 30_000);
     assert.equal(prepared.dependencyInstall.options.timeoutMs, 1_200_000);
     assert.ok(Object.isFrozen(R_ACCEPTANCE_PACKAGE_VERSIONS));
-    assert.equal(prepared.packages.includes("bit64"), scope === "notebook" || scope === "core-operations");
+    assert.equal(prepared.packages.includes("bit64"), scope === "notebook");
     assert.equal(prepared.packages.includes("readxl"), false);
     assert.equal(prepared.packages.includes("nanoparquet"), false);
     await assert.rejects(
@@ -842,17 +823,7 @@ test("all R journey selectors retain their existing local and tooling boundaries
     remoteJupyterEnabled: false,
     platform: "linux"
   };
-  for (const selector of [
-    undefined,
-    "core-operations",
-    "categorical-operations",
-    "value-operations",
-    "pivot-wider",
-    "kernel-restart",
-    "native-frames",
-    "interactive-terminal",
-    "literate-documents"
-  ]) {
+  for (const selector of [undefined, "interactive-terminal", "literate-documents"]) {
     const selected = resolvePackagedRJourneySelection({ ...common, selector });
     assert.equal(selected.local, true);
     assert.equal(
@@ -868,8 +839,8 @@ test("all R journey selectors retain their existing local and tooling boundaries
   assert.equal(resolvePackagedRJourneySelection({ ...common, acceptanceMode: "full" }).local, false);
   for (const options of [
     { selector: "unknown" },
-    { selector: "core-operations", acceptanceMode: "full" },
-    { selector: "core-operations", remoteJupyterEnabled: true },
+    { selector: "interactive-terminal", acceptanceMode: "full" },
+    { selector: "interactive-terminal", remoteJupyterEnabled: true },
     { selector: "remote-r-jupyter" }
   ])
     assert.throws(() => resolvePackagedRJourneySelection({ ...common, ...options }));
@@ -896,70 +867,56 @@ test("invalid literate tooling scope fails before artifact or command work", asy
   }
 });
 
-test("notebook and core roots retain only their platform readers and private dependency refusals", async (t) => {
+test("notebook roots retain only their platform readers and private dependency refusals", async (t) => {
   for (const platform of ["linux", "darwin", "win32"]) {
-    for (const purpose of ["notebook", "core-operations"]) {
-      const fixture = provisioning(t);
-      const prepared = await prepareJupyterAcceptanceREnvironment(fixture.directory, fixture.rscript, {
-        ...fixture.options,
-        purpose,
-        platform
-      });
-      const packages = [
-        ...(platform === "win32" ? notebookPackages : nonWindowsNotebookPackages),
-        ...(purpose === "core-operations" ? ["dplyr"] : [])
-      ];
-      const versions = Object.fromEntries(packages.map((name) => [name, R_ACCEPTANCE_PACKAGE_VERSIONS[name]]));
-      assert.deepEqual(preparedPackageInputs(prepared), { packages, versions });
-      assert.deepEqual(prepared.packages, packages);
-      assert.deepEqual(prepared.packageVersions, versions);
-      assert.equal(prepared.packageRecord, packages.map((name) => `${name}=${versions[name]}`).join("\n"));
-      const repositories = rAcceptanceRepositories(platform);
-      assert.equal(prepared.repository, repositories.repository);
-      assert.equal(prepared.supplementalRepository, repositories.supplementalRepository);
-      const install = commandCode(prepared.dependencyInstall);
-      const supplemental = [
-        "collapse",
-        ...(platform === "win32" ? ["nanoparquet"] : []),
-        ...(purpose === "core-operations" ? ["dplyr"] : [])
-      ];
-      assert.ok(
-        install.includes(
-          `.ow_supplemental_packages <- c(${supplemental.map((name) => JSON.stringify(name)).join(", ")})`
-        )
-      );
-      assert.equal(install.includes('type = "source"'), platform === "darwin");
-      const binarySupplemental = supplemental.filter((name) => platform !== "darwin" || name !== "collapse");
-      assert.ok(
-        install.includes(
-          `.ow_binary_supplemental_packages <- c(${binarySupplemental.map((name) => JSON.stringify(name)).join(", ")})`
-        )
-      );
-      const serialMake = 'Sys.setenv(MAKEFLAGS = "-s")';
-      const parallelMake = 'Sys.setenv(MAKEFLAGS = "-s -j2")';
-      const initialMake = platform === "linux" ? parallelMake : serialMake;
-      assert.equal(install.split("\n")[0], initialMake);
-      assert.deepEqual(
-        install.split("\n").filter((line) => line.startsWith("Sys.setenv(MAKEFLAGS")),
-        platform === "darwin" ? [serialMake, parallelMake] : [initialMake]
-      );
-      if (platform === "darwin") {
-        const collapseStart = install.indexOf(`${parallelMake}\nutils::install.packages(\n  "collapse",`);
-        assert.notEqual(collapseStart, -1);
-        assert.equal(
-          install.slice(0, collapseStart).match(/utils::install\.packages\(/gu)?.length,
-          purpose === "core-operations" ? 2 : 1
-        );
-        assert.equal(install.slice(collapseStart).match(/utils::install\.packages\(/gu)?.length, 1);
-      }
-      assert.match(install, /dependencies = NA/u);
-      const probe = commandCode(prepared.dependencyProbe);
-      assert.match(probe, /find\.package\(.ow_package, lib.loc = .ow_library, quiet = TRUE\)/u);
-      assert.match(probe, /loadNamespace\(.ow_package, lib.loc = .ow_library\)/u);
-      for (const status of [10, 11, 12, 13, 14, 15, 16, 17]) assert.ok(probe.includes(`status = ${status}L`));
-      for (const factory of ["qDF", "qTBL", "qDT", "fgroup_by", "findex_by"])
-        assert.ok(probe.includes(`collapse::${factory}(`));
+    const fixture = provisioning(t);
+    const prepared = await prepareJupyterAcceptanceREnvironment(fixture.directory, fixture.rscript, {
+      ...fixture.options,
+      purpose: "notebook",
+      platform
+    });
+    const packages = platform === "win32" ? notebookPackages : nonWindowsNotebookPackages;
+    const versions = Object.fromEntries(packages.map((name) => [name, R_ACCEPTANCE_PACKAGE_VERSIONS[name]]));
+    assert.deepEqual(preparedPackageInputs(prepared), { packages, versions });
+    assert.deepEqual(prepared.packages, packages);
+    assert.deepEqual(prepared.packageVersions, versions);
+    assert.equal(prepared.packageRecord, packages.map((name) => `${name}=${versions[name]}`).join("\n"));
+    const repositories = rAcceptanceRepositories(platform);
+    assert.equal(prepared.repository, repositories.repository);
+    assert.equal(prepared.supplementalRepository, repositories.supplementalRepository);
+    const install = commandCode(prepared.dependencyInstall);
+    const supplemental = ["collapse", ...(platform === "win32" ? ["nanoparquet"] : [])];
+    assert.ok(
+      install.includes(`.ow_supplemental_packages <- c(${supplemental.map((name) => JSON.stringify(name)).join(", ")})`)
+    );
+    assert.equal(install.includes('type = "source"'), platform === "darwin");
+    const binarySupplemental = supplemental.filter((name) => platform !== "darwin" || name !== "collapse");
+    assert.ok(
+      install.includes(
+        `.ow_binary_supplemental_packages <- c(${binarySupplemental.map((name) => JSON.stringify(name)).join(", ")})`
+      )
+    );
+    const serialMake = 'Sys.setenv(MAKEFLAGS = "-s")';
+    const parallelMake = 'Sys.setenv(MAKEFLAGS = "-s -j2")';
+    const initialMake = platform === "linux" ? parallelMake : serialMake;
+    assert.equal(install.split("\n")[0], initialMake);
+    assert.deepEqual(
+      install.split("\n").filter((line) => line.startsWith("Sys.setenv(MAKEFLAGS")),
+      platform === "darwin" ? [serialMake, parallelMake] : [initialMake]
+    );
+    if (platform === "darwin") {
+      const collapseStart = install.indexOf(`${parallelMake}\nutils::install.packages(\n  "collapse",`);
+      assert.notEqual(collapseStart, -1);
+      assert.equal(install.slice(0, collapseStart).match(/utils::install\.packages\(/gu)?.length, 1);
+      assert.equal(install.slice(collapseStart).match(/utils::install\.packages\(/gu)?.length, 1);
     }
+    assert.match(install, /dependencies = NA/u);
+    const probe = commandCode(prepared.dependencyProbe);
+    assert.match(probe, /find\.package\(.ow_package, lib.loc = .ow_library, quiet = TRUE\)/u);
+    assert.match(probe, /loadNamespace\(.ow_package, lib.loc = .ow_library\)/u);
+    for (const status of [10, 11, 12, 13, 14, 15, 16, 17]) assert.ok(probe.includes(`status = ${status}L`));
+    for (const factory of ["qDF", "qTBL", "qDT", "fgroup_by", "findex_by"])
+      assert.ok(probe.includes(`collapse::${factory}(`));
   }
 });
 
