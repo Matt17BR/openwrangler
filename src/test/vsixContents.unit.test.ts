@@ -91,7 +91,7 @@ describe("VSIX production entry allowlist", () => {
   });
 
   it("requires and narrowly permits the production webview assets", () => {
-    const result = inspectVsixEntries(requiredVsixEntries);
+    const result = inspectVsixEntries([...requiredVsixEntries, "extension/media/webview-OperationBuilder.js"]);
 
     expect(result).toEqual({ forbidden: [], missing: [], duplicates: [] });
   });

@@ -944,42 +944,45 @@ describe("App progressive profiling and view correlation", () => {
     });
   });
 
-  it.each(["host", "dataset"] as const)("clears applied-step inspection from %s without stale profiling", (origin) => {
-    const step = {
-      id: "round-sales",
-      kind: "roundNumber",
-      params: { column: { id: "c:1", name: "sales" }, decimals: 0 }
-    } as const;
-    render(<App />);
-    dispatch({
-      kind: "sessionOpened",
-      metadata: { ...metadata, steps: [step], latestStepInputSchema: metadata.schema },
-      page,
-      summaries: []
-    });
-    postMessage.mockClear();
-    dispatch({ kind: "editorAction", action: "selectStep", stepId: step.id });
-    expect(screen.getByLabelText("Selected applied-step inspection")).toBeInTheDocument();
-    expect(requestsOfKind("inspectStep")).toHaveLength(1);
-
-    postMessage.mockClear();
-    if (origin === "host") dispatch({ kind: "stepInspectionCleared", resumeProfiling: true });
-    else
+  it.each(["host", "dataset"] as const)(
+    "clears applied-step inspection from %s without stale profiling",
+    async (origin) => {
+      const step = {
+        id: "round-sales",
+        kind: "roundNumber",
+        params: { column: { id: "c:1", name: "sales" }, decimals: 0 }
+      } as const;
+      render(<App />);
       dispatch({
-        kind: "editorAction",
-        action: "openDatasetSummary",
-        expectedSessionId: metadata.sessionId,
-        expectedRevision: metadata.revision
+        kind: "sessionOpened",
+        metadata: { ...metadata, steps: [step], latestStepInputSchema: metadata.schema },
+        page,
+        summaries: []
       });
+      postMessage.mockClear();
+      dispatch({ kind: "editorAction", action: "selectStep", stepId: step.id });
+      expect(await screen.findByLabelText("Selected applied-step inspection")).toBeInTheDocument();
+      expect(requestsOfKind("inspectStep")).toHaveLength(1);
 
-    expect(screen.queryByLabelText("Selected applied-step inspection")).not.toBeInTheDocument();
-    if (origin === "host") expect(postMessage).not.toHaveBeenCalledWith({ kind: "clearStepInspection" });
-    else {
-      expect(postMessage).toHaveBeenCalledWith({ kind: "clearStepInspection" });
-      expect(requestsOfKind("getDatasetStats")).toHaveLength(1);
-      expect(screen.getByRole("tab", { name: "Dataset" })).toHaveAttribute("aria-selected", "true");
+      postMessage.mockClear();
+      if (origin === "host") dispatch({ kind: "stepInspectionCleared", resumeProfiling: true });
+      else
+        dispatch({
+          kind: "editorAction",
+          action: "openDatasetSummary",
+          expectedSessionId: metadata.sessionId,
+          expectedRevision: metadata.revision
+        });
+
+      expect(screen.queryByLabelText("Selected applied-step inspection")).not.toBeInTheDocument();
+      if (origin === "host") expect(postMessage).not.toHaveBeenCalledWith({ kind: "clearStepInspection" });
+      else {
+        expect(postMessage).toHaveBeenCalledWith({ kind: "clearStepInspection" });
+        expect(requestsOfKind("getDatasetStats")).toHaveLength(1);
+        expect(screen.getByRole("tab", { name: "Dataset" })).toHaveAttribute("aria-selected", "true");
+      }
     }
-  });
+  );
 
   it("accepts only the newest page across A to B to A and out-of-order completion", async () => {
     render(<App />);

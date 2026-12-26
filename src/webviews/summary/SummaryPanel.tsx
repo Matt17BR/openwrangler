@@ -1,4 +1,4 @@
-import { memo, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { lazy, memo, Suspense, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type {
   ColumnPairAnalysisResponse,
   ColumnSchema,
@@ -28,8 +28,9 @@ import {
 import { formatNumericSummaryNumber, numericExtremumDisplay, numericSumDisplay } from "../numericSummary";
 import { ProfileValueToggle } from "../ProfileValueToggle";
 import { NumericHistogram } from "../visualizations/NumericHistogram";
-import { CompareView } from "./CompareView";
-import { HealthView } from "./HealthView";
+
+const CompareView = lazy(() => import("./CompareView").then((module) => ({ default: module.CompareView })));
+const HealthView = lazy(() => import("./HealthView").then((module) => ({ default: module.HealthView })));
 import {
   describeProfileValue,
   formatProfilePercent,
@@ -195,15 +196,17 @@ function SummaryPanelComponent({
           role="tabpanel"
           aria-labelledby={summaryTabId("compare")}
         >
-          <CompareView
-            schema={metadata?.schema ?? []}
-            columnIds={compareColumnIds}
-            analysis={pairAnalysis}
-            pending={pairAnalysisPending}
-            error={pairAnalysisError}
-            onColumnIdsChange={onCompareColumnIdsChange ?? (() => undefined)}
-            onRetry={onRequestPairAnalysis}
-          />
+          <Suspense fallback={null}>
+            <CompareView
+              schema={metadata?.schema ?? []}
+              columnIds={compareColumnIds}
+              analysis={pairAnalysis}
+              pending={pairAnalysisPending}
+              error={pairAnalysisError}
+              onColumnIdsChange={onCompareColumnIdsChange ?? (() => undefined)}
+              onRetry={onRequestPairAnalysis}
+            />
+          </Suspense>
         </div>
       )}
 
@@ -214,17 +217,19 @@ function SummaryPanelComponent({
           role="tabpanel"
           aria-labelledby={summaryTabId("health")}
         >
-          <HealthView
-            metadata={metadata}
-            schema={metadata?.schema ?? []}
-            summaries={summaries}
-            dataHealth={dataHealth}
-            pending={dataHealthPending}
-            error={dataHealthError}
-            stagingDisabledReason={healthStagingDisabledReason}
-            onRescan={onScanDataHealth ?? (() => undefined)}
-            onStageStep={onStageHealthStep ?? (() => undefined)}
-          />
+          <Suspense fallback={null}>
+            <HealthView
+              metadata={metadata}
+              schema={metadata?.schema ?? []}
+              summaries={summaries}
+              dataHealth={dataHealth}
+              pending={dataHealthPending}
+              error={dataHealthError}
+              stagingDisabledReason={healthStagingDisabledReason}
+              onRescan={onScanDataHealth ?? (() => undefined)}
+              onStageStep={onStageHealthStep ?? (() => undefined)}
+            />
+          </Suspense>
         </div>
       )}
 

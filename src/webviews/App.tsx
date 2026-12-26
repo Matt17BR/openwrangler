@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent
+} from "react";
 import type { DataDiff, LiveGridPage, LookupFile, SessionMetadata, TransformStep } from "../shared/protocol";
 import { dataBackendLabel, supportsAnalyticsCapability, supportsViewingCapability } from "../shared/protocol";
 import {
@@ -40,12 +49,17 @@ import { DataGrid, type VisibleColumnRange } from "./grid/DataGrid";
 import { isReplaceShortcut } from "./grid/useGridFind";
 import type { SummaryPanelView } from "./summary/SummaryPanel";
 import type { ProfileValueMode } from "./profileValueMode";
-import { OperationBuilder } from "./operations/OperationBuilder";
 import { createByExampleSampleRows } from "./operations/byExampleModel";
-import { StepInspectionPanel } from "./StepInspectionPanel";
 import { AppToolbar } from "./AppToolbar";
 import { AppInsightsDrawer } from "./AppInsightsDrawer";
 import { SchemaRail, defaultSchemaRailOpen } from "./SchemaRail";
+
+const OperationBuilder = lazy(() =>
+  import("./operations/OperationBuilder").then((module) => ({ default: module.OperationBuilder }))
+);
+const StepInspectionPanel = lazy(() =>
+  import("./StepInspectionPanel").then((module) => ({ default: module.StepInspectionPanel }))
+);
 import {
   CopiedPlanBanner,
   DraftReviewBanner,
@@ -1762,33 +1776,35 @@ export function App() {
           />
         )}
         {metadata && inspectionMode && (
-          <StepInspectionPanel
-            key={JSON.stringify([metadata.sessionId, stepInspectionTarget?.stepId])}
-            operationTitle={selectedInspectionStep ? operationByKind(selectedInspectionStep.kind).title : undefined}
-            pendingOffset={pendingStepInspection?.offset}
-            pageSize={pageSize}
-            error={stepInspectionError}
-            diff={stepInspection?.diff}
-            pipeline={stepInspection?.pipeline}
-            shifts={stepInspection?.shifts}
-            activeStepIndex={stepInspection?.stepIndex}
-            canModify={Boolean(
-              selectedInspectionStep &&
-              stepInspection &&
-              metadata.mode === "editing" &&
-              !copiedPlanPending &&
-              !metadata.draftStep &&
-              !loading &&
-              !projectionLoading &&
-              !importOptionsPending
-            )}
-            onEdit={() => {
-              if (selectedInspectionStep)
-                requestOperationIntent({ action: "editStep", stepId: selectedInspectionStep.id });
-            }}
-            onDelete={deleteInspectedStep}
-            onClear={clearStepInspection}
-          />
+          <Suspense fallback={null}>
+            <StepInspectionPanel
+              key={JSON.stringify([metadata.sessionId, stepInspectionTarget?.stepId])}
+              operationTitle={selectedInspectionStep ? operationByKind(selectedInspectionStep.kind).title : undefined}
+              pendingOffset={pendingStepInspection?.offset}
+              pageSize={pageSize}
+              error={stepInspectionError}
+              diff={stepInspection?.diff}
+              pipeline={stepInspection?.pipeline}
+              shifts={stepInspection?.shifts}
+              activeStepIndex={stepInspection?.stepIndex}
+              canModify={Boolean(
+                selectedInspectionStep &&
+                stepInspection &&
+                metadata.mode === "editing" &&
+                !copiedPlanPending &&
+                !metadata.draftStep &&
+                !loading &&
+                !projectionLoading &&
+                !importOptionsPending
+              )}
+              onEdit={() => {
+                if (selectedInspectionStep)
+                  requestOperationIntent({ action: "editStep", stepId: selectedInspectionStep.id });
+              }}
+              onDelete={deleteInspectedStep}
+              onClear={clearStepInspection}
+            />
+          </Suspense>
         )}
 
         <section
@@ -2051,31 +2067,33 @@ export function App() {
         onCancelImportChange={() => vscode.postMessage({ kind: "cancelImportChange" })}
       />
       {metadata && operationDialog && (
-        <OperationBuilder
-          key={`${operationDialog.kind ?? "none"}:${operationDialog.editingStep?.id ?? "new"}:${
-            operationDialog.initialParams === undefined ? "" : JSON.stringify(operationDialog.initialParams)
-          }`}
-          metadata={metadata}
-          filterModel={filterModel}
-          initialKind={operationDialog.kind}
-          initialStep={operationDialog.editingStep}
-          initialParams={operationDialog.initialParams}
-          allowedKinds={operationDialog.allowedKinds}
-          editInputSchema={operationDialog.editingStepInputSchema}
-          sampleRows={operationDialog.editingStep === undefined ? byExampleSampleRows : undefined}
-          summaries={inspectionMode ? [] : summaries}
-          busy={loading || mutationPending || projectionLoading || importOptionsPending}
-          previewError={
-            foregroundError?.form?.dialog === operationDialog
-              ? { kind: foregroundError.form.kind, message: foregroundError.message }
-              : undefined
-          }
-          onOperationChange={clearOperationError}
-          onClose={() => {
-            if (foregroundRequest.current !== "mutation") closeOperationDialog();
-          }}
-          onPreview={previewStep}
-        />
+        <Suspense fallback={null}>
+          <OperationBuilder
+            key={`${operationDialog.kind ?? "none"}:${operationDialog.editingStep?.id ?? "new"}:${
+              operationDialog.initialParams === undefined ? "" : JSON.stringify(operationDialog.initialParams)
+            }`}
+            metadata={metadata}
+            filterModel={filterModel}
+            initialKind={operationDialog.kind}
+            initialStep={operationDialog.editingStep}
+            initialParams={operationDialog.initialParams}
+            allowedKinds={operationDialog.allowedKinds}
+            editInputSchema={operationDialog.editingStepInputSchema}
+            sampleRows={operationDialog.editingStep === undefined ? byExampleSampleRows : undefined}
+            summaries={inspectionMode ? [] : summaries}
+            busy={loading || mutationPending || projectionLoading || importOptionsPending}
+            previewError={
+              foregroundError?.form?.dialog === operationDialog
+                ? { kind: foregroundError.form.kind, message: foregroundError.message }
+                : undefined
+            }
+            onOperationChange={clearOperationError}
+            onClose={() => {
+              if (foregroundRequest.current !== "mutation") closeOperationDialog();
+            }}
+            onPreview={previewStep}
+          />
+        </Suspense>
       )}
     </main>
   );
