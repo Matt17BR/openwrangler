@@ -48,7 +48,6 @@ const assets = [
   nativeAsset("gallery/import-options.png", "vscode-import-options-dark.png", 1_440, 870),
   nativeAsset("gallery/export-script.png", "vscode-export-code-dark.png", 1_440, 870),
   nativeAsset("gallery/export-data.png", "vscode-export-data-dark.png", 1_440, 870),
-  nativeAsset("gallery/cursor-explore.png", "cursor-explore-dark.png", 1_440, 865),
   nativeCrop("gallery/notebook-variable-picker.png", "vscode-notebook-variable-picker-dark.png", 1_440, 900, {
     x: 45,
     y: 20,
@@ -153,18 +152,6 @@ const assets = [
     y: 60,
     width: 448,
     height: 480
-  }),
-  browserCrop("gallery/by-example-setup.png", "by-example-dialog.png", 1_280, 960, {
-    x: 100,
-    y: 100,
-    width: 1_080,
-    height: 760
-  }),
-  browserCrop("gallery/by-example-setup-detail.png", "by-example-dialog.png", 1_280, 960, {
-    x: 100,
-    y: 100,
-    width: 660,
-    height: 760
   }),
   browserCrop("gallery/by-example-preview.png", "by-example-preview.png", 1_280, 760, {
     x: 0,

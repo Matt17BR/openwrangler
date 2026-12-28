@@ -713,7 +713,9 @@ describe("Fill Missing operation fields", () => {
     expect(first).toHaveValue("c:1");
     expect(within(first).queryByRole("option", { name: "value" })).toBeNull();
     expect(within(first).queryByRole("option", { name: "amount" })).toBeNull();
-    expect(screen.getByText(/Only columns with the same type are available/u)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Uses the first non-missing value from matching-type columns in order/u)
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Add fallback column" }));
     expect(screen.getByLabelText("Fallback 2")).toHaveValue("c:2");
