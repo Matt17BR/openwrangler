@@ -551,7 +551,9 @@ const byExampleTableReadiness = createSceneTextReadiness("by-example examples ta
   { selector: ".byExampleTable", minCount: 1 },
   { selector: 'input[aria-label="New column"]', value: "country_code" },
   { selector: 'input[aria-label="Example 1 output"]', value: "DE" },
-  { selector: 'input[aria-label="Example 2 output"]', value: "SE" }
+  { selector: 'input[aria-label="Example 2 output"]', value: "SE" },
+  { selector: "[data-by-example-live-code]", minCount: 1 },
+  { selector: '.byExampleLivePreview[data-preview-scrolled="true"]', minCount: 1 }
 ]);
 const joinTablesReadiness = createSceneTextReadiness("Join tables form", [
   { selector: ".operationDialog", text: "Join tables" },
@@ -780,14 +782,17 @@ function harnessDriveScript(appearance) {
           const input = document.querySelector('input[aria-label="Example 2 output"]');
           if (!input) return false;
           setHarnessInput(input, ${JSON.stringify(outputs[1])});
-          if (${JSON.stringify(Boolean(config.scrollPreviewIntoView))}) {
-            requestAnimationFrame(() => {
-              requestAnimationFrame(() => {
-                const preview = document.querySelector(".byExampleLivePreview");
-                preview?.scrollIntoView({ block: "end" });
-              });
-            });
-          }
+          return true;
+        },
+        () => {
+          if (!${JSON.stringify(Boolean(config.scrollPreviewIntoView))}) return true;
+          const preview = document.querySelector(".byExampleLivePreview");
+          const code = document.querySelector("[data-by-example-live-code]");
+          if (!preview || !code) return false;
+          const scroller = preview.closest(".operationDialogBody, .operationForm");
+          if (scroller) scroller.scrollTop = scroller.scrollHeight;
+          preview.scrollIntoView({ block: "end" });
+          preview.setAttribute("data-preview-scrolled", "true");
           return true;
         }
       ]);

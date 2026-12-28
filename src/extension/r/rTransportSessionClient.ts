@@ -29,7 +29,7 @@ import {
   type RKernelStepPreviewResult,
   type RKernelTransformStep,
   type RKernelViewQuery
-} from "../../shared/rRuntimeProtocol";
+} from "./rRuntimeProtocol";
 import { hasControlCharacter, hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
 import { DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS } from "../configuration";
 import { DetachedBridgeRequestError } from "../dataBridge";

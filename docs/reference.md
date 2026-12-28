@@ -23,13 +23,13 @@
 | `openWrangler.openNotebookVariable`           | Open in Open Wrangler                                            |
 | `openWrangler.openNotebookCellResult`         | Open Executed Dataframe Result in Open Wrangler                  |
 | `openWrangler.runPythonCellAndOpenVariable`   | Open in Open Wrangler                                            |
-| `openWrangler.refreshLiveDataframes`          | Open Wrangler: Refresh Live Dataframes                           |
-| `openWrangler.refreshNotebookVariables`       | Open Wrangler: Refresh Notebook Dataframes                       |
+| `openWrangler.refreshLiveDataframes`          | Refresh Live Dataframes                                          |
+| `openWrangler.refreshNotebookVariables`       | Refresh Notebook Dataframes                                      |
 | `openWrangler.openCachedNotebookVariable`     | Open Wrangler: Open Live Dataframe                               |
-| `openWrangler.openRDataframe`                 | Open Wrangler: Open R Dataframe                                  |
+| `openWrangler.openRDataframe`                 | Open R Dataframe                                                 |
 | `openWrangler.runRDocument`                   | Run R Document in Open Wrangler…                                 |
-| `openWrangler.openRInteractiveVariable`       | Open Wrangler: Open Dataframe from Active R Session…             |
-| `openWrangler.refreshRInteractiveVariables`   | Open Wrangler: Refresh R Dataframes                              |
+| `openWrangler.openRInteractiveVariable`       | Open Dataframe from Active R Session…                            |
+| `openWrangler.refreshRInteractiveVariables`   | Refresh R Dataframes                                             |
 | `openWrangler.openCachedRInteractiveVariable` | Open Wrangler: Open R Dataframe                                  |
 | `openWrangler.checkJupyterIntegration`        | Open Wrangler: Check Jupyter Integration                         |
 | `openWrangler.chooseNotebookPreviewProvider`  | Open Wrangler: Choose Notebook Preview Provider                  |

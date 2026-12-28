@@ -1,11 +1,11 @@
-import type { RDependencyRequirement } from "../extension/r/rDependencyRequirements";
+import type { RDependencyRequirement } from "./rDependencyRequirements";
 import {
   R_FRAME_CONTRACT_LIMITS,
   type RColumnSchema,
   type RColumnType,
   type RFramePageContract
-} from "../extension/r/rFrameContract";
-import { MAX_VIEW_VALUE_TEXT_CHARACTERS } from "./viewValueLimits";
+} from "./rFrameContract";
+import { MAX_VIEW_VALUE_TEXT_CHARACTERS } from "../../shared/viewValueLimits";
 import type {
   ByExampleProgram,
   ColumnReference,
@@ -20,8 +20,13 @@ import type {
   TransformSortRule,
   TransformStep,
   ValueCount
-} from "./protocol";
-import type { RRuntimeRequestEnvelope, RRuntimeRequest, RDiagnosticCode, RExportFormat } from "./protocol.generated";
+} from "../../shared/protocol";
+import type {
+  RRuntimeRequestEnvelope,
+  RRuntimeRequest,
+  RDiagnosticCode,
+  RExportFormat
+} from "../../shared/protocol.generated";
 
 export const R_KERNEL_MAX_REQUEST_BYTES = 16 * 1_024 * 1_024;
 export const R_KERNEL_MAX_RESPONSE_BYTES = 17 * 1_024 * 1_024;

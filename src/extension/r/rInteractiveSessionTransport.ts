@@ -31,7 +31,7 @@ import {
   type RKernelStepPreviewResult,
   type RKernelTransformStep,
   type RKernelViewQuery
-} from "../../shared/rRuntimeProtocol";
+} from "./rRuntimeProtocol";
 import {
   buildRTransportRequest,
   createRTransportSessionClient,

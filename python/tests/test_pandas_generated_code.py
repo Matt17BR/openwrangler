@@ -634,9 +634,10 @@ def test_compact_pandas_pivot_wider_excludes_internal_row_id_column() -> None:
             lineage,
         )
         assert step.get("_owCompactPivot") is True
-        clean_data = _compile_fn(engine.compile_plan([step]))
-        with_internal = src.assign(**{f"{INTERNAL_ROW_ID_PREFIX}0": [10, 20]})
-        result = clean_data(with_internal)
+        code = engine.compile_plan([step])
+        assert INTERNAL_ROW_ID_PREFIX not in code
+        clean_data = _compile_fn(code)
+        result = clean_data(src)
         assert list(result.columns) == ["grp", "x_out", "y_out"]
         assert result["x_out"].to_list() == [1]
         assert result["y_out"].to_list() == [2]

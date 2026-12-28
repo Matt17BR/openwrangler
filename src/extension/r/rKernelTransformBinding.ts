@@ -23,7 +23,7 @@ import {
   type RKernelFillMissingReplacement,
   type RKernelSortRule,
   type RKernelTransformStep
-} from "../../shared/rRuntimeProtocol";
+} from "./rRuntimeProtocol";
 import {
   requireRTransformColumn as requireTransformColumn,
   resolveRTransformFilterModel as resolveTransformFilterModel,

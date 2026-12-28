@@ -28,7 +28,7 @@ import { buildRFileDependencyInstallCode, buildRFileDependencyProbeCode } from "
 import type { SessionSource, TransformStep } from "../shared/protocol";
 import { isOpenWranglerResponse } from "../shared/protocolValidation";
 import { RProcessSessionTransport, type RProcessFileSource } from "../extension/r/rProcessTransport";
-import type { RKernelPageWindow } from "../shared/rRuntimeProtocol";
+import type { RKernelPageWindow } from "../extension/r/rRuntimeProtocol";
 import { rCsvExportOptions, rExportOptions } from "./rExportTestOptions";
 import { rKernelOpenRequest } from "./rKernelBridgeTestFixtures";
 

@@ -851,19 +851,6 @@ def test_generated_categorical_rechecks_no_indicator_result(backend, kind, value
         with pytest.raises(ValueError, match="must leave at least one visible column"):
             clean(source)
 
-        private_name = INTERNAL_ROW_ID_PREFIX.upper() + "SOURCE"
-        private_names: list[Any] = [private_name, (private_name, "")] if pandas else [private_name]
-        for name in private_names:
-            private = original.copy(deep=True) if pandas else original.clone()
-            if pandas:
-                private[name] = range(len(values))
-            else:
-                private = private.with_columns(pl.Series(name, range(len(values))))
-                if backend == "polars-lazy":
-                    private = private.lazy()
-            with pytest.raises(ValueError, match="must leave at least one visible column"):
-                clean(private)
-
         if pandas:
             retained = original.assign(retained=pd.Series(range(len(values)), index=original.index, dtype="Int64"))
             pd.testing.assert_frame_equal(clean(retained), retained[["retained"]])

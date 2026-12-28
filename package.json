@@ -228,14 +228,14 @@
       },
       {
         "command": "openWrangler.refreshLiveDataframes",
-        "title": "Open Wrangler: Refresh Live Dataframes",
+        "title": "Refresh Live Dataframes",
         "shortTitle": "Refresh Live Dataframes",
         "category": "Open Wrangler",
         "icon": "$(refresh)"
       },
       {
         "command": "openWrangler.refreshNotebookVariables",
-        "title": "Open Wrangler: Refresh Notebook Dataframes",
+        "title": "Refresh Notebook Dataframes",
         "shortTitle": "Refresh Notebook Dataframes",
         "category": "Open Wrangler",
         "icon": "$(refresh)"
@@ -246,7 +246,7 @@
       },
       {
         "command": "openWrangler.openRDataframe",
-        "title": "Open Wrangler: Open R Dataframe",
+        "title": "Open R Dataframe",
         "shortTitle": "Open in Open Wrangler",
         "category": "Open Wrangler",
         "icon": {
@@ -266,7 +266,7 @@
       },
       {
         "command": "openWrangler.openRInteractiveVariable",
-        "title": "Open Wrangler: Open Dataframe from Active R Session\u2026",
+        "title": "Open Dataframe from Active R Session\u2026",
         "shortTitle": "Open in Open Wrangler",
         "category": "Open Wrangler",
         "icon": {
@@ -276,7 +276,7 @@
       },
       {
         "command": "openWrangler.refreshRInteractiveVariables",
-        "title": "Open Wrangler: Refresh R Dataframes",
+        "title": "Refresh R Dataframes",
         "shortTitle": "Refresh R Dataframes",
         "category": "Open Wrangler",
         "icon": "$(refresh)"
@@ -1326,7 +1326,6 @@
     "jsdom": "^29.1.1",
     "json-schema-to-typescript": "^15.0.4",
     "keytar": "file:scripts/npm-shims/keytar",
-    "markdown-it": "^15.0.3",
     "ovsx": "1.2.0",
     "pixelmatch": "^7.2.0",
     "playwright-core": "^1.64.0",

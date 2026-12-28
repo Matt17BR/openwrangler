@@ -132,7 +132,8 @@ def test_sql_query_preview_apply_pagination_and_generated_code(tmp_path: Path, b
             assert "WITH df AS (\\n{source}\\n) SELECT * FROM (\\n{query}\\n) AS query_result" in code
         else:
             assert "def clean_data(df):" in code
-            assert 'frame.sql(query, table_name="df")' in code
+            assert "df = df.sql(" in code
+            assert "table_name='df'" in code
 
         applied = manager.apply_draft(session_id, preview["revision"], 0, 10)
         assert applied["metadata"]["steps"] == [preview["metadata"]["draftStep"]]
@@ -185,7 +186,7 @@ def test_sql_query_hides_private_row_ids_and_allows_keywords_in_literals(tmp_pat
         assert not any("__open_wrangler" in column["name"] for column in every_row["metadata"]["schema"])
         assert every_row["page"]["totalRows"] == 3
         assert _raw_rows(every_row["page"]) == [[1, "a", 10.5], [2, "b", 20.0], [3, "c", None]]
-        assert "__open_wrangler_internal_row_id_" in every_row["code"]
+        assert "__open_wrangler_internal_row_id_" not in every_row["code"]
         manager.discard_draft(session_id, every_row["revision"], 0, 10)
     finally:
         manager.close_all()
@@ -316,21 +317,21 @@ def test_sql_query_generated_code_strips_private_row_ids(tmp_path: Path, backend
     finally:
         manager.close_all()
 
-    hidden = "__open_wrangler_internal_row_id_generated"
+    assert "__open_wrangler_internal_row_id_" not in code
     scope: dict[str, Any] = {}
     exec(code, scope)
     if backend == "duckdb":
         connection = duckdb.connect()
         try:
             literal_path = str(path).replace("'", "''")
-            source = connection.sql(f"SELECT *, 1 AS \"{hidden}\" FROM read_csv('{literal_path}')")
+            source = connection.sql(f"SELECT * FROM read_csv('{literal_path}')")
             result = scope["clean_data"](source, connection=connection)
             assert result.columns == ["id", "label", "amount"]
             assert result.fetchall() == [(1, "a", 10.5), (2, "b", 20.0), (3, "c", None)]
         finally:
             connection.close()
     else:
-        source = pl.read_csv(path).with_columns(pl.lit(1).alias(hidden))
+        source = pl.read_csv(path)
         result = scope["clean_data"](source)
         assert result.columns == ["id", "label", "amount"]
         assert result.to_dicts() == [
@@ -398,7 +399,10 @@ def test_sql_query_runnable_script_runs_the_native_query(tmp_path: Path, backend
     finally:
         manager.close_all()
 
-    assert "def run_sql_query(" in script_text
+    if backend == "duckdb":
+        assert "def run_sql_query(" in script_text
+    else:
+        assert "df = df.sql(" in script_text
     assert "SELECT id, label FROM df WHERE amount IS NOT NULL ORDER BY id" in script_text
     if backend == "duckdb":
         assert "result = clean_data(frame, connection=connection)" in script_text

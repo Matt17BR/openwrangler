@@ -423,7 +423,17 @@ function rIdent(name: string): string {
 
 const ARITHMETIC_OPERATOR = { add: "+", subtract: "-", multiply: "*", divide: "/" } as const;
 
-function emitPolarsExpr(program: ByExampleProgram): string {
+function isStringProgram(program: ByExampleProgram, stringColumnIds?: ReadonlySet<string>): boolean {
+  if (program.kind === "column") return Boolean(stringColumnIds?.has(program.column.id));
+  if (program.kind === "literal") return typeof program.value === "string";
+  return program.kind !== "arithmetic";
+}
+
+function emitPolarsExpr(program: ByExampleProgram, stringColumnIds?: ReadonlySet<string>): string {
+  const strInput = (node: ByExampleProgram): string => {
+    const rendered = emitPolarsExpr(node, stringColumnIds);
+    return isStringProgram(node, stringColumnIds) ? rendered : `${rendered}.cast(pl.String)`;
+  };
   switch (program.kind) {
     case "column":
       return `pl.col(${pyQuote(program.column.name)})`;
@@ -438,34 +448,39 @@ function emitPolarsExpr(program: ByExampleProgram): string {
     case "slice": {
       const length =
         program.stop === undefined || program.stop === null ? "" : `, ${Math.max(0, program.stop - program.start)}`;
-      return `${emitPolarsExpr(program.input)}.cast(pl.String).str.slice(${program.start}${length})`;
+      return `${strInput(program.input)}.str.slice(${program.start}${length})`;
     }
     case "split":
-      return `${emitPolarsExpr(program.input)}.cast(pl.String).str.split(${pyQuote(program.delimiter)}).list.get(${program.index}, null_on_oob=True)`;
+      return `${strInput(program.input)}.str.split(${pyQuote(program.delimiter)}).list.get(${program.index}, null_on_oob=True)`;
     case "concat":
-      return `pl.concat_str([${program.parts.map((part) => (part.kind === "literal" ? emitPolarsExpr(part) : `${emitPolarsExpr(part)}.cast(pl.String)`)).join(", ")}])`;
+      return `pl.concat_str([${program.parts.map((part) => (part.kind === "literal" ? emitPolarsExpr(part, stringColumnIds) : strInput(part))).join(", ")}])`;
     case "regexExtract":
-      return `${emitPolarsExpr(program.input)}.cast(pl.String).str.extract(${pyQuote(program.pattern)}, ${program.group})`;
+      return `${strInput(program.input)}.str.extract(${pyQuote(program.pattern)}, ${program.group})`;
     case "regexReplace":
-      return `${emitPolarsExpr(program.input)}.cast(pl.String).str.replace_all(${pyQuote(program.pattern)}, ${pyQuote(program.replacement)})`;
+      return `${strInput(program.input)}.str.replace_all(${pyQuote(program.pattern)}, ${pyQuote(program.replacement)})`;
     case "case": {
-      const method =
-        program.style === "lower" ? "to_lowercase" : program.style === "upper" ? "to_uppercase" : "to_titlecase";
-      return `${emitPolarsExpr(program.input)}.cast(pl.String).str.${method}()`;
+      const value = strInput(program.input);
+      if (program.style === "lower") return `${value}.str.to_lowercase()`;
+      if (program.style === "upper") return `${value}.str.to_uppercase()`;
+      return `(${value}.str.slice(0, 1).str.to_uppercase() + ${value}.str.slice(1).str.to_lowercase())`;
     }
     case "datetimeFormat":
-      return `${emitPolarsExpr(program.input)}.cast(pl.String).str.strptime(pl.Datetime, ${pyQuote(program.inputFormat)}).dt.strftime(${pyQuote(program.outputFormat)})`;
+      return `${strInput(program.input)}.str.strptime(pl.Datetime, ${pyQuote(program.inputFormat)}).dt.strftime(${pyQuote(program.outputFormat)})`;
     case "arithmetic": {
       const right =
         program.right.kind === "literal" && typeof program.right.value === "number"
           ? String(program.right.value)
-          : emitPolarsExpr(program.right);
-      return `(${emitPolarsExpr(program.left)} ${ARITHMETIC_OPERATOR[program.operator]} ${right})`;
+          : emitPolarsExpr(program.right, stringColumnIds);
+      return `(${emitPolarsExpr(program.left, stringColumnIds)} ${ARITHMETIC_OPERATOR[program.operator]} ${right})`;
     }
   }
 }
 
-function emitPandasExpr(program: ByExampleProgram): string {
+function emitPandasExpr(program: ByExampleProgram, stringColumnIds?: ReadonlySet<string>): string {
+  const strInput = (node: ByExampleProgram): string => {
+    const rendered = emitPandasExpr(node, stringColumnIds);
+    return isStringProgram(node, stringColumnIds) ? rendered : `${rendered}.astype("string")`;
+  };
   switch (program.kind) {
     case "column":
       return `df[${pyQuote(program.column.name)}]`;
@@ -481,28 +496,32 @@ function emitPandasExpr(program: ByExampleProgram): string {
             : String(program.value);
     case "slice": {
       const stop = program.stop === undefined || program.stop === null ? "" : `, ${program.stop}`;
-      return `${emitPandasExpr(program.input)}.astype("string").str.slice(${program.start}${stop})`;
+      return `${strInput(program.input)}.str.slice(${program.start}${stop})`;
     }
     case "split":
-      return `${emitPandasExpr(program.input)}.astype("string").str.split(${pyQuote(program.delimiter)}).str[${program.index}]`;
+      return `${strInput(program.input)}.str.split(${pyQuote(program.delimiter)}).str[${program.index}]`;
     case "concat":
       return program.parts
-        .map((part) => (part.kind === "literal" ? emitPandasExpr(part) : `${emitPandasExpr(part)}.astype("string")`))
+        .map((part) => (part.kind === "literal" ? emitPandasExpr(part, stringColumnIds) : strInput(part)))
         .join(" + ");
     case "regexExtract":
-      return `${emitPandasExpr(program.input)}.astype("string").str.extract(${pyQuote(program.pattern)}, expand=False)`;
+      return `${strInput(program.input)}.str.extract(${pyQuote(program.pattern)}, expand=False)`;
     case "regexReplace":
-      return `${emitPandasExpr(program.input)}.astype("string").str.replace(${pyQuote(program.pattern)}, ${pyQuote(program.replacement)}, regex=True)`;
+      return `${strInput(program.input)}.str.replace(${pyQuote(program.pattern)}, ${pyQuote(program.replacement)}, regex=True)`;
     case "case":
-      return `${emitPandasExpr(program.input)}.astype("string").str.${program.style}()`;
+      return `${strInput(program.input)}.str.${program.style}()`;
     case "datetimeFormat":
-      return `pd.to_datetime(${emitPandasExpr(program.input)}, format=${pyQuote(program.inputFormat)}).dt.strftime(${pyQuote(program.outputFormat)})`;
+      return `pd.to_datetime(${emitPandasExpr(program.input, stringColumnIds)}, format=${pyQuote(program.inputFormat)}).dt.strftime(${pyQuote(program.outputFormat)})`;
     case "arithmetic":
-      return `${emitPandasExpr(program.left)} ${ARITHMETIC_OPERATOR[program.operator]} ${emitPandasExpr(program.right)}`;
+      return `${emitPandasExpr(program.left, stringColumnIds)} ${ARITHMETIC_OPERATOR[program.operator]} ${emitPandasExpr(program.right, stringColumnIds)}`;
   }
 }
 
-function emitDuckDbExpr(program: ByExampleProgram): string {
+function emitDuckDbExpr(program: ByExampleProgram, stringColumnIds?: ReadonlySet<string>): string {
+  const strInput = (node: ByExampleProgram): string => {
+    const rendered = emitDuckDbExpr(node, stringColumnIds);
+    return isStringProgram(node, stringColumnIds) ? rendered : `CAST(${rendered} AS VARCHAR)`;
+  };
   switch (program.kind) {
     case "column":
       return sqlIdent(program.column.name);
@@ -520,31 +539,35 @@ function emitDuckDbExpr(program: ByExampleProgram): string {
       const start = program.start + 1;
       const length =
         program.stop === undefined || program.stop === null ? "" : `, ${Math.max(0, program.stop - program.start)}`;
-      return `substr(CAST(${emitDuckDbExpr(program.input)} AS VARCHAR), ${start}${length})`;
+      return `substr(${strInput(program.input)}, ${start}${length})`;
     }
     case "split":
-      return `list_extract(str_split(CAST(${emitDuckDbExpr(program.input)} AS VARCHAR), ${sqlQuote(program.delimiter)}), ${program.index + 1})`;
+      return `list_extract(str_split(${strInput(program.input)}, ${sqlQuote(program.delimiter)}), ${program.index + 1})`;
     case "concat":
-      return program.parts.map((part) => emitDuckDbExpr(part)).join(" || ");
+      return program.parts.map((part) => emitDuckDbExpr(part, stringColumnIds)).join(" || ");
     case "regexExtract":
-      return `regexp_extract(CAST(${emitDuckDbExpr(program.input)} AS VARCHAR), ${sqlQuote(program.pattern)}, ${program.group})`;
+      return `regexp_extract(${strInput(program.input)}, ${sqlQuote(program.pattern)}, ${program.group})`;
     case "regexReplace":
-      return `regexp_replace(CAST(${emitDuckDbExpr(program.input)} AS VARCHAR), ${sqlQuote(program.pattern)}, ${sqlQuote(program.replacement)}, 'g')`;
+      return `regexp_replace(${strInput(program.input)}, ${sqlQuote(program.pattern)}, ${sqlQuote(program.replacement)}, 'g')`;
     case "case": {
       const fn = program.style === "lower" ? "lower" : program.style === "upper" ? "upper" : "upper";
-      const input = `CAST(${emitDuckDbExpr(program.input)} AS VARCHAR)`;
+      const input = strInput(program.input);
       return program.style === "capitalize"
         ? `upper(substr(${input}, 1, 1)) || lower(substr(${input}, 2))`
         : `${fn}(${input})`;
     }
     case "datetimeFormat":
-      return `strftime(strptime(CAST(${emitDuckDbExpr(program.input)} AS VARCHAR), ${sqlQuote(program.inputFormat)}), ${sqlQuote(program.outputFormat)})`;
+      return `strftime(strptime(${strInput(program.input)}, ${sqlQuote(program.inputFormat)}), ${sqlQuote(program.outputFormat)})`;
     case "arithmetic":
-      return `(${emitDuckDbExpr(program.left)} ${ARITHMETIC_OPERATOR[program.operator]} ${emitDuckDbExpr(program.right)})`;
+      return `(${emitDuckDbExpr(program.left, stringColumnIds)} ${ARITHMETIC_OPERATOR[program.operator]} ${emitDuckDbExpr(program.right, stringColumnIds)})`;
   }
 }
 
-function emitRExpr(program: ByExampleProgram, bareColumn: boolean): string {
+function emitRExpr(program: ByExampleProgram, bareColumn: boolean, stringColumnIds?: ReadonlySet<string>): string {
+  const strInput = (node: ByExampleProgram): string => {
+    const rendered = emitRExpr(node, bareColumn, stringColumnIds);
+    return isStringProgram(node, stringColumnIds) ? rendered : `as.character(${rendered})`;
+  };
   switch (program.kind) {
     case "column":
       return bareColumn ? rIdent(program.column.name) : `df[[${rQuote(program.column.name)}]]`;
@@ -559,27 +582,33 @@ function emitRExpr(program: ByExampleProgram, bareColumn: boolean): string {
               : "FALSE"
             : String(program.value);
     case "slice": {
-      const stop = program.stop === undefined || program.stop === null ? "nchar(x)" : String(program.stop);
-      return `substr(${emitRExpr(program.input, bareColumn)}, ${program.start + 1}L, ${stop})`;
+      const input = strInput(program.input);
+      if (program.stop === undefined || program.stop === null) {
+        return `substring(${input}, ${program.start + 1}L)`;
+      }
+      return `substr(${input}, ${program.start + 1}L, ${program.stop}L)`;
     }
     case "split":
-      return `vapply(strsplit(as.character(${emitRExpr(program.input, bareColumn)}), ${rQuote(program.delimiter)}, fixed = TRUE), function(p) if (length(p) >= ${program.index + 1}L) p[[${program.index + 1}L]] else NA_character_, character(1L))`;
+      return `vapply(strsplit(${strInput(program.input)}, ${rQuote(program.delimiter)}, fixed = TRUE), function(p) if (length(p) >= ${program.index + 1}L) p[[${program.index + 1}L]] else NA_character_, character(1L))`;
     case "concat":
-      return `paste0(${program.parts.map((part) => emitRExpr(part, bareColumn)).join(", ")})`;
-    case "regexExtract":
-      return `sub(${rQuote(`.*?${program.pattern}.*`)}, "\\\\1", as.character(${emitRExpr(program.input, bareColumn)}), perl = TRUE)`;
+      return `paste0(${program.parts.map((part) => emitRExpr(part, bareColumn, stringColumnIds)).join(", ")})`;
+    case "regexExtract": {
+      const input = strInput(program.input);
+      const back = program.group > 0 ? `\\\\${program.group}` : "\\\\0";
+      return `ifelse(grepl(${rQuote(program.pattern)}, ${input}, perl = TRUE), sub(${rQuote(`.*?${program.pattern}.*`)}, "${back}", ${input}, perl = TRUE), NA_character_)`;
+    }
     case "regexReplace":
-      return `gsub(${rQuote(program.pattern)}, ${rQuote(program.replacement)}, as.character(${emitRExpr(program.input, bareColumn)}), perl = TRUE)`;
+      return `gsub(${rQuote(program.pattern)}, ${rQuote(program.replacement)}, ${strInput(program.input)}, perl = TRUE)`;
     case "case": {
-      const input = `as.character(${emitRExpr(program.input, bareColumn)})`;
+      const input = strInput(program.input);
       if (program.style === "lower") return `tolower(${input})`;
       if (program.style === "upper") return `toupper(${input})`;
-      return `paste0(toupper(substr(${input}, 1L, 1L)), tolower(substr(${input}, 2L, nchar(${input}))))`;
+      return `paste0(toupper(substr(${input}, 1L, 1L)), tolower(substring(${input}, 2L)))`;
     }
     case "datetimeFormat":
-      return `format(as.POSIXct(${emitRExpr(program.input, bareColumn)}, format = ${rQuote(program.inputFormat)}), ${rQuote(program.outputFormat)})`;
+      return `format(as.POSIXct(${emitRExpr(program.input, bareColumn, stringColumnIds)}, format = ${rQuote(program.inputFormat)}), ${rQuote(program.outputFormat)})`;
     case "arithmetic":
-      return `${emitRExpr(program.left, bareColumn)} ${ARITHMETIC_OPERATOR[program.operator]} ${emitRExpr(program.right, bareColumn)}`;
+      return `${emitRExpr(program.left, bareColumn, stringColumnIds)} ${ARITHMETIC_OPERATOR[program.operator]} ${emitRExpr(program.right, bareColumn, stringColumnIds)}`;
   }
 }
 
@@ -594,23 +623,30 @@ export function emitByExampleCodeSnippet(
   program: ByExampleProgram,
   newColumn: string,
   backend: DataBackend | undefined,
-  rLibrary: RLibrary | undefined
+  rLibrary: RLibrary | undefined,
+  stringColumnIds?: ReadonlySet<string>
 ): string {
   const target = newColumn.trim() || "example_result";
   if (backend === "polars") {
-    return `df = df.with_columns(${emitPolarsExpr(program)}.alias(${pyQuote(target)}))`;
+    return `df = df.with_columns(${emitPolarsExpr(program, stringColumnIds)}.alias(${pyQuote(target)}))`;
   }
   if (backend === "duckdb") {
-    return `df = df.select(${pyQuote(`*, ${emitDuckDbExpr(program)} AS ${sqlIdent(target)}`)})`;
+    return `df = df.select(${pyQuote(`*, ${emitDuckDbExpr(program, stringColumnIds)} AS ${sqlIdent(target)}`)})`;
   }
   if (backend === "r") {
     const lib = rLibrary ?? "base";
-    if (lib === "dplyr") return `df <- dplyr::mutate(df, ${rIdent(target)} = ${emitRExpr(program, true)})`;
-    if (lib === "data.table") return `df[, ${rIdent(target)} := ${emitRExpr(program, true)}]`;
-    if (lib === "collapse") return `df <- collapse::fmutate(df, ${rIdent(target)} = ${emitRExpr(program, true)})`;
-    return `df[[${rQuote(target)}]] <- ${emitRExpr(program, false)}`;
+    if (lib === "dplyr") {
+      return `df <- dplyr::mutate(df, ${rIdent(target)} = ${emitRExpr(program, true, stringColumnIds)})`;
+    }
+    if (lib === "data.table") {
+      return `df[, ${rIdent(target)} := ${emitRExpr(program, true, stringColumnIds)}]`;
+    }
+    if (lib === "collapse") {
+      return `df <- collapse::fmutate(df, ${rIdent(target)} = ${emitRExpr(program, true, stringColumnIds)})`;
+    }
+    return `df[[${rQuote(target)}]] <- ${emitRExpr(program, false, stringColumnIds)}`;
   }
-  return `df[${pyQuote(target)}] = ${emitPandasExpr(program)}`;
+  return `df[${pyQuote(target)}] = ${emitPandasExpr(program, stringColumnIds)}`;
 }
 
 function parseLiveCellScalar(
@@ -767,6 +803,7 @@ export function computeByExampleLivePreview({
     };
   }
 
+  const stringColumnIds = new Set(columns.filter((col) => col.type === "string").map((col) => col.id));
   if (filled.length === 1) {
     const candidates = synthesizeCandidates(columns, filled, false);
     const best = candidates[0]?.program;
@@ -782,7 +819,7 @@ export function computeByExampleLivePreview({
       candidateCount: candidates.length,
       equallySimpleCount: best ? candidates.filter((item) => item.cost === candidates[0]!.cost).length : 0,
       previewRows: best ? buildPreviewRows(best, columns, filled, sampleRows) : [],
-      generatedCode: best ? emitByExampleCodeSnippet(best, newColumn, backend, rLibrary) : undefined,
+      generatedCode: best ? emitByExampleCodeSnippet(best, newColumn, backend, rLibrary, stringColumnIds) : undefined,
       engineLabel
     };
   }
@@ -805,7 +842,7 @@ export function computeByExampleLivePreview({
   const tied = candidates.filter((item) => item.cost === bestCost);
   const best = candidates[0]!.program;
   const previewRows = buildPreviewRows(best, columns, filled, sampleRows);
-  const generatedCode = emitByExampleCodeSnippet(best, newColumn, backend, rLibrary);
+  const generatedCode = emitByExampleCodeSnippet(best, newColumn, backend, rLibrary, stringColumnIds);
   const ruleTokens = byExampleProgramSummaryTokens(best);
 
   if (tied.length > 1) {

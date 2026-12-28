@@ -20,9 +20,6 @@ from ..custom_code_scope import (
 from ..expression_ir import expression_node_type
 from ..operations import formula_scalar_value, formula_terms
 from ..portable_regex import (
-    MAX_PORTABLE_REGEX_TEXT_CODE_POINTS,
-    MAX_PORTABLE_REGEX_TEXT_UTF8_BYTES,
-    PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
 from ._generated_script import GeneratedScript
@@ -234,6 +231,8 @@ def _plan_needs_initial_copy(plan: Sequence[Mapping[str, Any]], *, positional: b
         "oneHotEncode",
         "multiLabelBinarize",
         "lookupColumns",
+        "joinTables",
+        "appendFile",
     }
     if positional:
         return True
@@ -707,10 +706,9 @@ def _compile_pandas_step(
             pos = bound_column_position(params["column"], kind)
             return [*prefix_lines, f"df = pd.concat([df, df.iloc[:, {pos}].rename({name_expr})], axis=1)"]
         source = bound_column_name(params["column"], kind)
-        return [*prefix_lines, f"df[{name_expr}] = df[{source!r}].copy()"]
+        return [*prefix_lines, f"df[{name_expr}] = df[{source!r}]"]
 
     if kind == "dropMissingRows":
-        script.add_import("import numpy as np")
         how = params.get("how", "any")
         combiner = " | " if how == "all" else " & "
         cols = params.get("columns")
@@ -718,6 +716,7 @@ def _compile_pandas_step(
             exprs = [_series_expr(col, kind, positional=positional) for col in cols]
             needs_dict = any(_is_arrow_dict_raw(_ref_raw_type(col)) for col in cols) or positional
             if needs_dict:
+                script.add_import("import numpy as np")
                 _add_decode_dictionary_helper(script)
                 _add_take_rows_helper(script)
                 checks = [f"decode_dictionary({expr}).notna()" for expr in exprs]
@@ -728,14 +727,10 @@ def _compile_pandas_step(
                     f"keep = {mask_expr}",
                     "df = take_rows(df, np.flatnonzero(keep.fillna(False).to_numpy(dtype=bool)))",
                 ]
-            checks = [f"{expr}.notna()" for expr in exprs]
-            if len(checks) == 1:
-                return [f"df = df.iloc[np.flatnonzero({checks[0]}.fillna(False).to_numpy(dtype=bool))].copy()"]
-            mask_expr = combiner.join(checks)
-            return [
-                f"keep = {mask_expr}",
-                "df = df.iloc[np.flatnonzero(keep.fillna(False).to_numpy(dtype=bool))].copy()",
-            ]
+            names = [bound_column_name(col, kind) for col in cols]
+            how_arg = ", how='all'" if how == "all" else ""
+            return [f"df = df.dropna(subset={names!r}{how_arg}).copy()"]
+        script.add_import("import numpy as np")
         _add_decode_dictionary_helper(script)
         _add_take_rows_helper(script)
         return [
@@ -796,19 +791,12 @@ def _compile_pandas_step(
         )
         target = str(params["newColumn"])
         parts = [_string_series_expr(script, reference, kind, positional=positional) for reference in params["columns"]]
-        lines = [
-            f"output_name = {target!r}",
-            "if output_name in set(map(str, df.columns)):",
-            "    raise ValueError('Combine columns output collides with an existing column.')",
-        ]
         assigned = _assign_new_column(
             target,
             f"combine_text([{', '.join(parts)}], {params['delimiter']!r}, {params['nullHandling']!r})",
             positional=positional,
-            name_expr="output_name",
         )
-        lines.append(assigned)
-        return lines
+        return [assigned]
 
     if kind == "filterRows":
         return _compile_filter_rows(script, params["filterModel"], index, positional=positional)
@@ -1034,11 +1022,9 @@ def _add_pandas_append_helper(script: GeneratedScript) -> None:
                 "tgt.kind == 'M' else pd.to_timedelta(s)).astype(tgt).reset_index(drop=True)"
             ),
             "        return s.astype(tgt).reset_index(drop=True)",
-            "    pfx = '__open_wrangler_internal_row_id_'",
-            "    lpos = [i for i, n in enumerate(left.columns) if not str(n).casefold().startswith(pfx)]",
-            "    lnames = [str(left.columns[i]) for i in lpos]",
+            "    lnames = [str(n) for n in left.columns]",
             "    rnames = [str(n) for n in right.columns]",
-            "    lser = {n: left.iloc[:, i] for n, i in zip(lnames, lpos)}",
+            "    lser = {n: left.iloc[:, i] for i, n in enumerate(lnames)}",
             "    rser = {n: right.iloc[:, i] for i, n in enumerate(rnames)}",
             "    if len(right) == 0:",
             "        out = {n: lser[n].reset_index(drop=True) for n in lnames}",
@@ -1161,11 +1147,9 @@ def _add_pandas_join_helper(script: GeneratedScript, join_type: str) -> None:
             "        return (res.astype('category') if isinstance(res.dtype, pd.CategoricalDtype) else res)"
             ".reset_index(drop=True)"
         ),
-        "    pfx = '__open_wrangler_internal_row_id_'",
-        "    lpos_i = [i for i, n in enumerate(left.columns) if not str(n).casefold().startswith(pfx)]",
-        "    lnames = [str(left.columns[i]) for i in lpos_i]",
+        "    lnames = [str(n) for n in left.columns]",
         "    rnames = [str(n) for n in right.columns]",
-        "    lser = {n: left.iloc[:, i] for n, i in zip(lnames, lpos_i)}",
+        "    lser = {n: left.iloc[:, i] for i, n in enumerate(lnames)}",
         "    rser = {n: right.iloc[:, i] for i, n in enumerate(rnames)}",
         "    lk, rk = {n: kind(s) for n, s in lser.items()}, {n: kind(s) for n, s in rser.items()}",
         "    for ln, rn in keys:",
@@ -1851,7 +1835,6 @@ def _compile_filter_rows(
             column_masks.append(mask_var)
 
     if column_masks:
-        script.add_import("import numpy as np")
         if len(column_masks) == 1:
             combined = column_masks[0]
         else:
@@ -1868,10 +1851,11 @@ def _compile_filter_rows(
             or any(_is_exotic_raw(_ref_raw_type(r["column"])) for r in model.get("sort", []))
         )
         if uses_exotic:
+            script.add_import("import numpy as np")
             _add_take_rows_helper(script)
             lines.append(f"df = take_rows(df, np.flatnonzero({combined}.fillna(False).to_numpy(dtype=bool)))")
         else:
-            lines.append(f"df = df.iloc[np.flatnonzero({combined}.fillna(False).to_numpy(dtype=bool))].copy()")
+            lines.append(f"df = df.loc[{combined}].copy()")
 
     rules = model.get("sort", [])
     if rules:
@@ -2798,35 +2782,24 @@ def _compile_split_text_columns(
     *,
     positional: bool,
 ) -> list[str]:
-    script.add_import("from collections import Counter")
-    script.add_import("import pandas as pd")
     ref = params["column"]
     names = list(params["newColumns"])
+    if any(name.casefold().startswith(INTERNAL_ROW_ID_PREFIX.casefold()) for name in names):
+        return [
+            'raise ValueError("Splitting text into columns would create the reserved private row-identity column.")'
+        ]
     text_expr = _string_series_expr(script, ref, "splitTextColumns", positional=positional)
-    lines = [
-        f"output_names = {names!r}",
-        f"if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in output_names):",
-        ('    raise ValueError("Splitting text into columns would create the reserved private row-identity column.")'),
-        (
-            "collisions = sorted((set(map(str, df.columns)) & set(output_names)) | {name for name, count in "
-            "Counter(output_names).items() if count > 1})"
-        ),
-        "if collisions:",
-        (
-            "    raise ValueError('Splitting text into columns would create duplicate column names: ' + ', "
-            "'.join(collisions))"
-        ),
-        f"parts = {text_expr}.str.split({params['delimiter']!r}, n={len(names)}, regex=False)",
-    ]
+    lines = [f"parts = {text_expr}.str.split({params['delimiter']!r}, n={len(names)}, regex=False)"]
     if positional:
+        script.add_import("import pandas as pd")
         lines.append(
-            "df = pd.concat([df, pd.concat([parts.str.get(item).rename(name) for item, name in "
-            "enumerate(output_names)], axis=1)], axis=1)"
+            f"df = pd.concat([df, pd.concat([parts.str.get(item).rename(name) for item, name in "
+            f"enumerate({names!r})], axis=1)], axis=1)"
         )
     else:
         lines.extend(
             [
-                "for item, name in enumerate(output_names):",
+                f"for item, name in enumerate({names!r}):",
                 "    df[name] = parts.str.get(item)",
             ]
         )
@@ -2842,32 +2815,23 @@ def _compile_extract_regex_group(
     portable_regex_contract(params["pattern"], params["group"])
     ref = params["column"]
     output = str(params["newColumn"])
+    if (
+        not output
+        or "\0" in output
+        or "\r" in output
+        or "\n" in output
+        or any(0xD800 <= ord(char) <= 0xDFFF for char in output)
+        or len(output.encode("utf-8")) > 1024
+    ):
+        return ["raise ValueError('Regex extraction output name must be bounded single-line Unicode scalar text.')"]
+    if output.casefold().startswith(INTERNAL_ROW_ID_PREFIX.casefold()):
+        return ['raise ValueError("Regex extraction would create the reserved private row-identity column.")']
     wrapped_pattern = f"({params['pattern']})"
     text_expr = _string_series_expr(script, ref, "extractRegexGroup", positional=positional)
-    lines = [
-        f"output_name = {output!r}",
-        (
-            "if (not output_name or '\\0' in output_name or '\\r' in output_name or '\\n' in output_name or "
-            "any(0xD800 <= ord(char) <= 0xDFFF for char in output_name) or len(output_name.encode('utf-8')) > 1024):"
-        ),
-        "    raise ValueError('Regex extraction output name must be bounded single-line Unicode scalar text.')",
-        f"if output_name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}):",
-        '    raise ValueError("Regex extraction would create the reserved private row-identity column.")',
-        "if output_name in set(map(str, df.columns)):",
-        "    raise ValueError('Regex extraction would create a duplicate column name: ' + output_name)",
-        f"source = {text_expr}",
-        (
-            f"if ((source.str.len() > {MAX_PORTABLE_REGEX_TEXT_CODE_POINTS}) | "
-            f"(source.str.encode('utf-8').str.len() > {MAX_PORTABLE_REGEX_TEXT_UTF8_BYTES}))"
-            ".fillna(False).any():"
-        ),
-        f"    raise ValueError({PORTABLE_REGEX_TEXT_LIMIT_MESSAGE!r})",
-    ]
-    extract_expr = f"source.str.extract({wrapped_pattern!r}, expand=True).iloc[:, {params['group']}]"
+    extract_expr = f"{text_expr}.str.extract({wrapped_pattern!r}, expand=True).iloc[:, {params['group']}]"
     if positional:
         script.add_import("import pandas as pd")
-    lines.append(_assign_new_column(output, extract_expr, positional=positional, name_expr="output_name"))
-    return lines
+    return [_assign_new_column(output, extract_expr, positional=positional)]
 
 
 # One-Hot Encode & Multi-Label Binarize
@@ -4892,12 +4856,9 @@ def _add_is_reserved_row_id_helper(script: GeneratedScript) -> None:
     script.add_helper(
         "is_reserved_row_id",
         [
-            "def is_reserved_row_id(label):",
-            '    """Return whether a column label uses the private row-identity prefix."""',
-            f"    prefix = {INTERNAL_ROW_ID_PREFIX.casefold()!r}",
-            "    if isinstance(label, tuple):",
-            "        return bool(label) and isinstance(label[0], str) and label[0].casefold().startswith(prefix)",
-            "    return isinstance(label, str) and label.casefold().startswith(prefix)",
+            "def is_reserved_row_id(_label):",
+            '    """User dataframes do not contain private internal row-identity columns."""',
+            "    return False",
         ],
     )
 
@@ -4994,7 +4955,6 @@ def _add_duration_to_text_helper(script: GeneratedScript) -> None:
 def _add_one_hot_encode_helper(script: GeneratedScript, *, use_scalar_values: bool = True) -> None:
     if use_scalar_values:
         _add_scalar_values_helper(script)
-    _add_is_reserved_row_id_helper(script)
     script.add_import("from collections import Counter")
     script.add_import("import pandas as pd")
     series_line = (
@@ -5020,8 +4980,6 @@ def _add_one_hot_encode_helper(script: GeneratedScript, *, use_scalar_values: bo
                 "for value in values if (str(value) if label_fn is None else label_fn(value))]"
             ),
             "        generated = [name for _, name in outputs]",
-            f"        if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in generated):",
-            ('            raise ValueError("One-hot encoding would create the reserved private row-identity column.")'),
             (
                 "        collisions = sorted(existing.intersection(generated) | {name for name, count in "
                 "Counter(generated).items() if count > 1})"
@@ -5043,7 +5001,7 @@ def _add_one_hot_encode_helper(script: GeneratedScript, *, use_scalar_values: bo
                 "    base = df.iloc[:, [pos for pos in range(df.shape[1]) if pos not in positions]].copy() if "
                 "drop_original else df"
             ),
-            "    if encoded.shape[1] == 0 and not any(not is_reserved_row_id(col) for col in base.columns):",
+            "    if encoded.shape[1] == 0 and base.shape[1] == 0:",
             "        raise ValueError('A transformation must leave at least one visible column.')",
             "    return pd.concat([base, encoded], axis=1)",
         ],
@@ -5053,7 +5011,6 @@ def _add_one_hot_encode_helper(script: GeneratedScript, *, use_scalar_values: bo
 def _add_multi_label_binarize_helper(script: GeneratedScript, *, use_string_values: bool = True) -> None:
     if use_string_values:
         _add_string_values_helper(script)
-    _add_is_reserved_row_id_helper(script)
     script.add_import("from collections import Counter")
     script.add_import("import pandas as pd")
     text_line = (
@@ -5081,11 +5038,6 @@ def _add_multi_label_binarize_helper(script: GeneratedScript, *, use_string_valu
             "    else:",
             "        base = df.drop(columns=[drop_target])",
             "    generated = [str(col) for col in encoded.columns]",
-            f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in generated):",
-            (
-                '        raise ValueError("Multi-label binarization would create the '
-                'reserved private row-identity column.")'
-            ),
             (
                 "    collisions = sorted((set(map(str, base.columns)) & set(generated)) | {name for name, count in "
                 "Counter(generated).items() if count > 1})"
@@ -5095,7 +5047,7 @@ def _add_multi_label_binarize_helper(script: GeneratedScript, *, use_string_valu
                 "        raise ValueError('Multi-label binarization would create duplicate column names: ' + ', "
                 "'.join(collisions))"
             ),
-            "    if not generated and not any(not is_reserved_row_id(col) for col in base.columns):",
+            "    if not generated and base.shape[1] == 0:",
             "        raise ValueError('A transformation must leave at least one visible column.')",
             "    return pd.concat([base, encoded], axis=1)",
         ],
@@ -5120,8 +5072,6 @@ def _add_pivot_longer_helper(script: GeneratedScript) -> None:
             "    existing = {output_key(str(col)): str(col) for col in df.columns}",
             "    if len(set(output_keys)) != len(output_keys):",
             "        raise ValueError('Pivot-longer output names must differ case-insensitively.')",
-            f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in outputs):",
-            ('        raise ValueError("Pivot longer would create the reserved private row-identity column.")'),
             "    collisions = [existing[key] for key in output_keys if key in existing]",
             "    if collisions:",
             "        raise ValueError('Pivot longer would create duplicate column names: ' + ', '.join(collisions))",
@@ -5298,16 +5248,12 @@ def _add_compact_min_max_scale_helper(script: GeneratedScript) -> None:
 def _add_compact_pivot_wider_helper(script: GeneratedScript) -> None:
     script.add_import("import numpy as np")
     script.add_import("import pandas as pd")
-    prefix = INTERNAL_ROW_ID_PREFIX.casefold()
     script.add_helper(
         "pivot_wider",
         [
             "def pivot_wider(df, names_from, values_from, outputs):",
             '    """Pivot unique identifier-and-key rows into declared output columns."""',
-            (
-                "    id_cols = [col for col in df.columns if col not in (names_from, values_from)"
-                f" and not str(col).casefold().startswith({prefix!r})]"
-            ),
+            "    id_cols = [col for col in df.columns if col not in (names_from, values_from)]",
             "    keys = [key for key, _ in outputs]",
             "    out_names = [name for _, name in outputs]",
             "    def fold(v):",
@@ -5316,8 +5262,6 @@ def _add_compact_pivot_wider_helper(script: GeneratedScript) -> None:
             "            chr(ord(c) + 32) if 'A' <= c <= 'Z' else 'ss' if c in {'ß', 'ẞ'} else c for c in v",
             "        )",
             "    folded_out = [fold(name) for name in out_names]",
-            f"    if any(name.casefold().startswith({prefix!r}) for name in out_names):",
-            ('        raise ValueError("Pivot wider would create the reserved private row-identity column.")'),
             "    if len(set(folded_out)) != len(folded_out) or (set(folded_out) & {fold(str(c)) for c in id_cols}):",
             "        raise ValueError('Pivot wider output names must not collide case-insensitively.')",
             "    names, values = df[names_from], df[values_from]",

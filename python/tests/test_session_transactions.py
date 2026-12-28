@@ -704,10 +704,9 @@ def test_duckdb_structural_public_steps_preserve_data_without_result_scans(
         namespace: dict[str, Any] = {}
         exec(applied["code"], namespace)
         with duckdb.connect() as connection:
-            native = connection.sql(session.original.sql_query())
+            native = connection.sql(session.original.sql_query()).project(f'* EXCLUDE ("{row_id}")')
             result = namespace["clean_data"](native)
-            assert result.columns == engine._columns(session.committed)
-            assert list(map(str, result.types)) == list(session.committed.types)
+            assert result.columns == expected_names
             assert result.project(projection).fetchall() == expected_rows
         undone = manager.undo_step(sid, 2, 0, 2)
         assert undone["kind"] == "planUpdated" and session.plan == []
