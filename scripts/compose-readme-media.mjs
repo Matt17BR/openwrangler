@@ -46,7 +46,12 @@ const assets = [
   nativeAsset("gallery/file-explorer-action.png", "vscode-file-explorer-action-dark.png", 1_440, 870),
   nativeAsset("gallery/high-contrast-explore.png", "vscode-high-contrast-explore-high-contrast.png", 1_440, 859),
   nativeAsset("gallery/import-options.png", "vscode-import-options-dark.png", 1_440, 870),
-  nativeAsset("gallery/export-script.png", "vscode-export-code-dark.png", 1_440, 870),
+  nativeCrop("gallery/export-script.png", "vscode-export-code-dark.png", 1_440, 870, {
+    x: 0,
+    y: 0,
+    width: 1_440,
+    height: 360
+  }),
   nativeAsset("gallery/export-data.png", "vscode-export-data-dark.png", 1_440, 870),
   nativeCrop("gallery/notebook-variable-picker.png", "vscode-notebook-variable-picker-dark.png", 1_440, 900, {
     x: 45,

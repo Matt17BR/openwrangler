@@ -388,13 +388,27 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         "workbench.action.toggleSidebarVisibility"
       ]);
       const codePreview = await waitForCodePreview(capturePage, "projected_revenue");
-      await fitPackagedWorkflowFormulaDraftGrid(testing, capturePage, opened.sessionId);
+      await fitPackagedPairedCodegenGrid(testing, capturePage, opened.sessionId, [
+        "market",
+        "market_upper",
+        "revenue",
+        "projected_revenue"
+      ]);
       await assertPackagedWorkflowScene(capturePage, testing, opened.sessionId, codePreview);
       await clearPackagedProductSceneTransientUi(capturePage);
       await captureWorkbenchScreenshot(
         capturePage,
         path.resolve(outputDirectory, packagedScreenshotFileName(editor, "workflow", "dark"))
       );
+      await vscode.commands.executeCommand("vscode.setEditorLayout", {
+        orientation: 0,
+        groups: [{ size: 0.5 }, { size: 0.5 }]
+      });
+      await testing.updateViewState(opened.sessionId, {
+        ...testing.activeSession()!.viewState,
+        columnOrder: testing.activeSession()!.metadata.schema.map((column) => column.id)
+      });
+      await testing.synchronizePanel(opened.sessionId);
       workflowSidebar = await arrangePackagedProductSidebar(capturePage, "workflow");
       await capturePackagedSortPriorityScene(capturePage, workflowSidebar, outputDirectory, editor);
       await capturePackagedSidebarOverviewScene(capturePage, testing, opened.sessionId, outputDirectory, editor);
@@ -1729,6 +1743,12 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
       const inspectedCode = await waitForCodePreview(workbench, "projected_revenue");
       await generatedCodeTab(workbench).waitFor({ state: "visible", timeout: 10_000 });
+      await fitPackagedPairedCodegenGrid(testing, workbench, sessionId, [
+        "market",
+        "market_upper",
+        "revenue",
+        "projected_revenue"
+      ]);
       assert.equal(
         await revealCodePreviewText(inspectedCode, "pl.col('revenue') + 500"),
         testing.activeSession()?.stepInspection?.code,
@@ -1741,6 +1761,15 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         workbench,
         path.resolve(outputDirectory, packagedScreenshotFileName(editor, "applied-step-inspection", "dark"))
       );
+      await vscode.commands.executeCommand("vscode.setEditorLayout", {
+        orientation: 0,
+        groups: [{ size: 0.5 }, { size: 0.5 }]
+      });
+      await testing.updateViewState(sessionId, {
+        ...testing.activeSession()!.viewState,
+        columnOrder: testing.activeSession()!.metadata.schema.map((column) => column.id)
+      });
+      await testing.synchronizePanel(sessionId);
       const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
       const app = await exactSessionApp(target.frame, sessionId);
       assert.ok(app, "Applied-step capture must retain its exact renderer while restoring confirmed data.");
@@ -2683,6 +2712,72 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     ]);
   }
 
+  async function fitPackagedPairedCodegenGrid(
+    testing: TestApi,
+    workbench: Page,
+    sessionId: string,
+    pairedNames: readonly string[]
+  ): Promise<void> {
+    await vscode.commands.executeCommand("vscode.setEditorLayout", {
+      orientation: 0,
+      groups: [{ size: 0.62 }, { size: 0.38 }]
+    });
+    await workbench.waitForTimeout(300);
+    let target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
+    let app = await exactSessionApp(target.frame, sessionId);
+    assert.ok(app, "Paired codegen grid fit requires the exact production renderer.");
+    const active = testing.activeSession();
+    assert.equal(active?.sessionId, sessionId);
+    assert.ok(active, "Paired codegen grid fit requires an active dataframe session.");
+    const pairedRefs = pairedNames.map((name) => columnReference(active.metadata, name));
+    const pairedIds = new Set(pairedRefs.map((ref) => ref.id));
+    const columnOrder = [
+      ...pairedRefs.map((ref) => ref.id),
+      ...active.metadata.schema.filter((column) => !pairedIds.has(column.id)).map((column) => column.id)
+    ];
+    const selected = pairedRefs.at(-1)!;
+    const dimensions = await app.locator('[data-testid="data-grid-scroller"]').evaluate((scroller) => {
+      const rowHeader = scroller.querySelector("th.rowHeader");
+      if (!rowHeader) throw new Error("Paired codegen row header is unavailable.");
+      return {
+        clientWidth: scroller.clientWidth,
+        rowHeaderWidth: rowHeader.getBoundingClientRect().width
+      };
+    });
+    const available = Math.floor(dimensions.clientWidth - dimensions.rowHeaderWidth);
+    const baseWidth = Math.floor(available / pairedRefs.length);
+    const remainder = available - baseWidth * pairedRefs.length;
+    assert.ok(
+      baseWidth >= 130,
+      `Paired codegen viewport must fit all ${pairedRefs.length} columns: available=${available}.`
+    );
+    const columnWidths = new Map(active.viewState.columnWidths);
+    for (const [index, ref] of pairedRefs.entries()) {
+      columnWidths.set(ref.id, baseWidth + Number(index < remainder));
+    }
+    await testing.updateViewState(sessionId, {
+      ...active.viewState,
+      columnOrder,
+      columnWidths,
+      selectedColumnId: selected.id,
+      viewport: { ...active.viewState.viewport, scrollLeft: 0 }
+    });
+    assert.equal(
+      await testing.synchronizePanel(sessionId),
+      true,
+      "Paired codegen grid must synchronize with its exact renderer."
+    );
+    target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
+    app = await exactSessionApp(target.frame, sessionId);
+    assert.ok(app, "Paired codegen grid must retain its renderer after alignment.");
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      const texts = await Promise.all(pairedNames.map((name) => app.locator(`th[data-column="${name}"]`).innerText()));
+      if (texts.every((text) => !text.includes("Profiling"))) break;
+      await workbench.waitForTimeout(100);
+    }
+  }
+
   async function fitPackagedWorkflowFormulaDraftGrid(
     testing: TestApi,
     workbench: Page,
@@ -3069,7 +3164,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     const geometry = await measurePackagedOverviewGrid(app);
     assert.deepEqual(geometry.partialHeaders, []);
     assert.deepEqual(geometry.clippedTitles, []);
-    assert.deepEqual(geometry.visibleColumns, ["account_note", "market_upper", "projected_revenue"]);
+    assert.deepEqual(geometry.visibleColumns, ["market", "market_upper", "revenue", "projected_revenue"]);
     assert.ok(geometry.completeVisibleRows > 0, "Inspection must retain complete visible data rows beside its code.");
     assert.equal(await workbench.locator(".part.panel:visible").count(), 0);
     await generatedCodeTab(workbench).waitFor({ state: "visible", timeout: 10_000 });
@@ -3425,11 +3520,9 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     assert.ok(measurement.reviewBounds.left >= measurement.appBounds.left - 1);
     assert.ok(measurement.reviewBounds.right <= measurement.appBounds.right + 1);
     assert.equal(measurement.gridVisible, true);
-    assert.ok(measurement.gridScrollLeft > 0, "Workflow must reveal the draft's added columns.");
     assert.deepEqual(measurement.partialHeaders, []);
     assert.deepEqual(measurement.clippedTitles, []);
-    assert.ok(measurement.visibleColumns.includes("market_upper"));
-    assert.ok(measurement.visibleColumns.includes("projected_revenue"));
+    assert.deepEqual(measurement.visibleColumns, ["market", "market_upper", "revenue", "projected_revenue"]);
     const code = await revealCodePreviewText(codePreview, "pl.col('revenue') + 500");
     assert.equal(code, active.code, "Workflow capture must expose the exact current draft code.");
     assert.match(code, /import polars as pl/u);
