@@ -1726,7 +1726,13 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         "workbench.action.closeSidebar",
         "workbench.action.toggleSidebarVisibility"
       ]);
-      await fitPackagedSidebarOverviewGrid(testing, workbench, sessionId);
+      await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
+      await fitPackagedPairedCodegenGrid(testing, workbench, sessionId, [
+        "market",
+        "market_upper",
+        "revenue",
+        "projected_revenue"
+      ]);
       const sidebar = await arrangePackagedProductSidebar(workbench, "inspection");
       const steps = sidebar.getByRole("tree", { name: /Cleaning Steps/u }).first();
       const latest = steps.getByRole("treeitem", { name: /^2\. Formula column/u });
@@ -1743,14 +1749,13 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         "workbench.action.toggleSidebarVisibility"
       ]);
       await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
+      await vscode.commands.executeCommand("vscode.setEditorLayout", {
+        orientation: 0,
+        groups: [{ size: 0.62 }, { size: 0.38 }]
+      });
+      await workbench.waitForTimeout(300);
       const inspectedCode = await waitForCodePreview(workbench, "projected_revenue");
       await generatedCodeTab(workbench).waitFor({ state: "visible", timeout: 10_000 });
-      await fitPackagedPairedCodegenGrid(testing, workbench, sessionId, [
-        "market",
-        "market_upper",
-        "revenue",
-        "projected_revenue"
-      ]);
       assert.equal(
         await revealCodePreviewText(inspectedCode, "pl.col('revenue') + 500"),
         testing.activeSession()?.stepInspection?.code,
@@ -1763,6 +1768,15 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         workbench,
         path.resolve(outputDirectory, packagedScreenshotFileName(editor, "applied-step-inspection", "dark"))
       );
+      const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
+      const app = await exactSessionApp(target.frame, sessionId);
+      assert.ok(app, "Applied-step capture must retain its exact renderer while restoring confirmed data.");
+      await app.getByRole("button", { name: "Show confirmed data", exact: true }).click();
+      await waitFor(
+        () => testing.activeSession()?.stepInspection === undefined,
+        10_000,
+        "the applied-step capture to restore confirmed data"
+      );
       await vscode.commands.executeCommand("vscode.setEditorLayout", {
         orientation: 0,
         groups: [{ size: 0.5 }, { size: 0.5 }]
@@ -1774,15 +1788,6 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
         viewport: { ...testing.activeSession()!.viewState.viewport, scrollLeft: 0 }
       });
       await testing.synchronizePanel(sessionId);
-      const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
-      const app = await exactSessionApp(target.frame, sessionId);
-      assert.ok(app, "Applied-step capture must retain its exact renderer while restoring confirmed data.");
-      await app.getByRole("button", { name: "Show confirmed data", exact: true }).click();
-      await waitFor(
-        () => testing.activeSession()?.stepInspection === undefined,
-        10_000,
-        "the applied-step capture to restore confirmed data"
-      );
     } finally {
       if (testing.activeSession()?.stepInspection !== undefined) {
         await vscode.commands.executeCommand("openWrangler.selectStep");
