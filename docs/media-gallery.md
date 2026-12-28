@@ -1,8 +1,7 @@
 # Product gallery
 
 Open Wrangler targets VS Code and editors based on it. These scenes use generated business data and show the product
-in VS Code, with Cursor as one concrete compatibility example. Dataset sizes in the images describe the example, not
-a row or column limit.
+in desktop VS Code. Dataset sizes in the images describe the example, not a row or column limit.
 
 [Demos](#interactive-demos) · [Workbench](#grid-and-sidebar) · [Files](#file-entry-points) ·
 [Explore](#filters-profiles-sorts-and-column-search) · [Analytics](#compare-and-data-health) ·
@@ -196,13 +195,11 @@ notebook that opened the dataframe.
     <td>Pandas outputs open as live Pandas dataframes.</td>
     <td>Polars dataframes stay native and generate Polars code in the native Generated Code.py split editor tab.</td>
   </tr>
-  <tr>
-    <td width="50%"><a href="images/readme/gallery/notebook-duckdb.png"><img alt="A native DuckDB relation with filtering, paging, profiles, and ordered sorts" src="images/readme/gallery/notebook-duckdb-detail.png" width="872"></a></td>
-  </tr>
-  <tr>
-    <td>Experimental DuckDB relations stay native and never convert to another dataframe library.</td>
-  </tr>
 </table>
+
+<a href="images/readme/gallery/notebook-duckdb.png"><img alt="A native DuckDB relation with filtering, paging, profiles, and ordered sorts" src="images/readme/gallery/notebook-duckdb-detail.png" width="872"></a>
+
+Experimental DuckDB relations stay native and never convert to another dataframe library.
 
 ## R notebooks, files, and documents
 
@@ -253,17 +250,9 @@ Decimal, time-zone-aware timestamp, list, and struct values remain typed through
 
 ## Editor and theme support
 
-<table>
-  <tr>
-    <td width="50%"><a href="images/readme/gallery/cursor-explore.png"><img alt="Open Wrangler running in Cursor" src="images/readme/gallery/cursor-explore.png" width="960"></a></td>
-    <td width="50%"><a href="images/readme/gallery/high-contrast-explore.png"><img alt="Open Wrangler in a high-contrast theme with the operations sidebar, orders grid, and revenue profile outlined in cyan" src="images/readme/gallery/high-contrast-explore.png" width="960"></a></td>
-  </tr>
-  <tr>
-    <td>Open Wrangler is built for VS Code. Cursor is one tested Linux compatibility example that covers representative grid, cleaning, export, and recovery flows, not exhaustive editor parity.</td>
-    <td>The grid, sidebars, profiles, and controls use the editor's high-contrast theme tokens.</td>
-  </tr>
-</table>
+<a href="images/readme/gallery/high-contrast-explore.png"><img alt="Open Wrangler in a high-contrast theme with the operations sidebar, orders grid, and revenue profile outlined in cyan" src="images/readme/gallery/high-contrast-explore.png" width="960"></a>
 
-Support for other VS Code-based editors is currently experimental. The interface supports light, dark, and
-high-contrast themes, 80% to 200% zoom, keyboard-only operation, loading and error states, empty frames, long Unicode
-content, and narrow and wide layouts. The [Testing guide](testing.md) explains how these behaviors are checked.
+The grid, sidebars, profiles, and controls follow VS Code's light, dark, and high-contrast theme tokens. Open Wrangler
+is built for desktop VS Code; Cursor receives bounded Linux smoke coverage and remains experimental. The interface
+supports 80% to 200% zoom, keyboard-only operation, loading and error states, empty frames, long Unicode content, and
+narrow and wide layouts. See the [Testing guide](testing.md) for verification coverage.

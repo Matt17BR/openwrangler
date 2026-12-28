@@ -539,9 +539,8 @@ export function FillMissingFields({
             <small>Fallback 1 is checked first. Move rows to change the priority; each column can appear once.</small>
           </Fieldset>
           <p className="panelNote">
-            For each missing cell, uses the first present value in the same row. Only columns with the same type are
-            available. Rows where every fallback is missing stay missing.
-            {incompatibleFallbackCount > 0 && " Convert another column's type first if you want to use it here."}
+            Uses the first non-missing value from matching-type columns in order.
+            {incompatibleFallbackCount > 0 && " Convert another column's type first to use it here."}
           </p>
         </>
       ) : (

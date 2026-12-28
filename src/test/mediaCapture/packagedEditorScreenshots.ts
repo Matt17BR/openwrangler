@@ -1341,7 +1341,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       await groupBy.getByRole("checkbox", { name: "market", exact: true }).waitFor({ state: "visible" });
       await groupBy.getByText("Selected (2): market, segment", { exact: true }).waitFor({ state: "visible" });
       await dialog
-        .getByText("Filters and sorts in the current view are ignored", { exact: false })
+        .getByText("Computed per group across the cleaning plan, ignoring view filters.", { exact: false })
         .waitFor({ state: "visible" });
       await dialog.getByRole("heading", { name: "Fill missing values", exact: true }).waitFor({ state: "visible" });
       await dialog.getByRole("button", { name: "Preview changes", exact: true }).waitFor({ state: "visible" });
