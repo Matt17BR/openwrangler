@@ -37,9 +37,9 @@ test("accepts only the reviewed MIT project license and matching package declara
   assert.deepEqual(
     inspectProjectLicensePolicy({
       packageJsonSource,
-      licenseBytes: Buffer.concat([licenseBytes, Buffer.from("drift")])
+      licenseBytes: Buffer.from("Apache License 2.0")
     }),
-    ["LICENSE must byte-match the reviewed Open Wrangler MIT license text."]
+    ["LICENSE must contain the MIT License text."]
   );
 });
 

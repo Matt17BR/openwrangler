@@ -8,6 +8,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readFileSync,
   realpathSync,
   renameSync,
   unlinkSync,
@@ -16,7 +17,6 @@ import {
 import { request as httpsRequest } from "node:https";
 import { arch as hostArchitecture, platform as hostPlatform } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { readBoundedRegularFile } from "./bounded-file-read.mjs";
 import { createEditorAcceptanceEnvironment, runBoundedEditorCommand } from "./editor-acceptance.mjs";
 
 export const PINNED_CURSOR_VERSION = "3.13.10";
@@ -514,12 +514,18 @@ function singleHeaderValue(headers, name) {
 }
 
 function readBoundedJson(filePath, maximumBytes, containedBy) {
-  return JSON.parse(
-    readBoundedRegularFile(filePath, maximumBytes, {
-      containedBy,
-      label: "Extracted Cursor metadata"
-    }).toString("utf8")
-  );
+  const canonicalPath = realpathSync(filePath);
+  if (containedBy !== undefined) assertContainedPath(realpathSync(containedBy), canonicalPath);
+  const fd = openSync(canonicalPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const metadata = fstatSync(fd);
+    if (!metadata.isFile() || metadata.size <= 0 || metadata.size > maximumBytes) {
+      throw new Error("Extracted Cursor metadata is not one bounded regular file.");
+    }
+    return JSON.parse(readFileSync(fd, "utf8"));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function assertPrivateDirectory(dirPath, containedBy) {

@@ -15,7 +15,7 @@ import type {
   RKernelStepPreviewResult,
   RKernelTransformStep,
   RKernelViewQuery
-} from "../../shared/rRuntimeProtocol";
+} from "./rRuntimeProtocol";
 import type { RKernelOpenResult, RKernelRequestOptions } from "./rKernelTransport";
 
 export interface RKernelBridgeTransport {

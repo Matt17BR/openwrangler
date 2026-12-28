@@ -34,7 +34,7 @@ import {
   type RKernelStepInspectionResult,
   type RKernelStepPreviewResult,
   type RKernelViewQuery
-} from "../../shared/rRuntimeProtocol";
+} from "./rRuntimeProtocol";
 import {
   buildRKernelBootstrapCode,
   buildRKernelDispatchCode,

@@ -8,7 +8,7 @@ import * as vscode from "vscode";
 import { describe, expect, it, vi } from "vitest";
 import { DetachedBridgeRequestError } from "../extension/dataBridge";
 import { KernelRequestCancelledError } from "../extension/notebooks/kernelLifecycle";
-import { R_KERNEL_EXPORT_CHUNK_BYTES, R_KERNEL_MAX_REQUEST_BYTES } from "../shared/rRuntimeProtocol";
+import { R_KERNEL_EXPORT_CHUNK_BYTES, R_KERNEL_MAX_REQUEST_BYTES } from "../extension/r/rRuntimeProtocol";
 import { R_KERNEL_TRANSPORT_VERSION } from "./rKernelProtocolTestCompat";
 import { RInteractiveSessionTransport } from "../extension/r/rInteractiveSessionTransport";
 import { rStringExpression } from "../extension/r/rCode";

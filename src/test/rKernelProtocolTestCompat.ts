@@ -5,7 +5,7 @@ import {
   type RKernelRequest as CanonicalRKernelRequest,
   type RKernelResponse,
   type RKernelResponseDecodeContext
-} from "../shared/rRuntimeProtocol";
+} from "../extension/r/rRuntimeProtocol";
 
 export const R_KERNEL_TRANSPORT_VERSION = PROTOCOL_VERSION;
 

@@ -1,10 +1,15 @@
-import { decodeRDependencyRequirements } from "../extension/r/rDependencyRequirements";
-import { validateExcelSheetNames } from "../extension/files/excelSheetNames";
-import { decodeRFramePage, R_FRAME_CONTRACT_LIMITS } from "../extension/r/rFrameContract";
-import { isRLibrary, PROTOCOL_VERSION, type RLibrary } from "./protocol";
-import { isFindQuery } from "./find";
-import { isExportOptions, isLookupFile, isLookupFileColumns, isOpenWranglerResponse } from "./protocolValidation";
-import { isRecord } from "./runtimeGuards";
+import { decodeRDependencyRequirements } from "./rDependencyRequirements";
+import { validateExcelSheetNames } from "../files/excelSheetNames";
+import { decodeRFramePage, R_FRAME_CONTRACT_LIMITS } from "./rFrameContract";
+import { isRLibrary, PROTOCOL_VERSION, type RLibrary } from "../../shared/protocol";
+import { isFindQuery } from "../../shared/find";
+import {
+  isExportOptions,
+  isLookupFile,
+  isLookupFileColumns,
+  isOpenWranglerResponse
+} from "../../shared/protocolValidation";
+import { isRecord } from "../../shared/runtimeGuards";
 import {
   R_KERNEL_EXPORT_CHUNK_BYTES,
   R_KERNEL_MAX_REQUEST_BYTES,

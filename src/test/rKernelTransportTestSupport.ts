@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import type { Jupyter, Kernel, KernelStatus } from "@vscode/jupyter-extension";
 import * as vscode from "vscode";
 import { vi } from "vitest";
-import { type RKernelByExampleStep } from "../shared/rRuntimeProtocol";
+import { type RKernelByExampleStep } from "../extension/r/rRuntimeProtocol";
 import { R_KERNEL_TRANSPORT_VERSION, type LegacyRKernelRequest as RKernelRequest } from "./rKernelProtocolTestCompat";
 import {
   buildRDependencyCheckFunctionCode,

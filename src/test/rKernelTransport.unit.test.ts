@@ -2,7 +2,7 @@ import type { Kernel } from "@vscode/jupyter-extension";
 import * as vscode from "vscode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DetachedBridgeRequestError } from "../extension/dataBridge";
-import { R_KERNEL_EXPORT_CHUNK_BYTES } from "../shared/rRuntimeProtocol";
+import { R_KERNEL_EXPORT_CHUNK_BYTES } from "../extension/r/rRuntimeProtocol";
 import { type LegacyRKernelRequest as RKernelRequest } from "./rKernelProtocolTestCompat";
 import { rCsvExportOptions, rExportOptions } from "./rExportTestOptions";
 import {

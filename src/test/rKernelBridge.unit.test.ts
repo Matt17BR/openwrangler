@@ -26,7 +26,7 @@ import {
 import { RKernelDiagnosticError } from "../extension/r/rKernelTransport";
 import { RKernelBridge } from "../extension/r/rKernelBridge";
 import { RDependencyError } from "../extension/r/rDependencyRequirements";
-import type { RKernelStepPreviewResult } from "../shared/rRuntimeProtocol";
+import type { RKernelStepPreviewResult } from "../extension/r/rRuntimeProtocol";
 import type { RColumnSchema, RFrameCell, RFramePageContract } from "../extension/r/rFrameContract";
 import {
   createRKernelBridge as createBridge,

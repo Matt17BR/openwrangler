@@ -8,10 +8,10 @@ Open Wrangler welcomes bug fixes, tests, documentation, and product improvements
 Building the VSIX requires:
 
 - Git.
-- Node.js `24.19.0` with its bundled npm `11.17.0` is the canonical development, CI, and packaging pair. The
+- Node.js `24.19.0` with its bundled npm `11.17.0` is the development, CI, and packaging version. The
   supported development engine range is `^22.17.0 || ^24.0.0`; Node 23 is intentionally unsupported.
 
-Use npm from the selected Node installation. The lockfile is authoritative; do not substitute another package
+Use npm from the selected Node installation and keep `package-lock.json` in sync; do not substitute another package
 manager.
 
 Additional requirements depend on the workflow:
@@ -61,7 +61,7 @@ cursor --install-extension openwrangler-dev.vsix --force
 
 The VSIX bundles Open Wrangler's runtime code. Python or R workflows still need a supported interpreter and dataframe
 dependencies. Runtime execution and dependency installation require Workspace Trust; see
-[compatibility and limits](README.md#compatibility-and-limits).
+[Requirements and limits](README.md#requirements-and-limits).
 
 ## Python development setup
 
@@ -197,8 +197,8 @@ editorial read; do not rely on an AI detector or a word list.
 Use deterministic, license-clean synthetic data. Capture editor integration from one verified VSIX in a disposable,
 zero-window editor profile. Browser-only scenes use the matching production webview bundle and must not imply editor
 integration. Keep useful product controls visible, hide private setup and temporary or acceptance-only UI, and check
-readability and clipping at the rendered width. Use width-only presentation capped at 960 CSS pixels with sufficient
-physical density. Compose exact accepted pixels without scaling, masking, annotations, recoloring or reconstructed UI.
+readability and clipping at the rendered width. Use width-only presentation capped at 960 CSS pixels with crisp
+display density. Compose screenshots directly from captured frames without scaling, masking, annotations, recoloring, or reconstructed UI.
 The [compositor](scripts/compose-readme-media.mjs) owns sources and crops from `tmp/public-media-source/` into
 `docs/images/readme/`; the [shared media contract](scripts/public-media-contract.mjs) owns capture density and lossless
 size budgets. Ordinary browser baselines retain their existing density. Stage fresh raw captures in
@@ -229,4 +229,4 @@ to refresh published assets; follow [Testing](docs/testing.md) for browser and e
   requests run checks when opened and after each pushed commit. Marking an unchanged draft ready does not rerun them.
 
 All required checks must pass before merge. Use [Testing](docs/testing.md) for the checks required by a change;
-[Releasing](docs/releasing.md) defines the separate preview and stable-candidate qualification.
+[Releasing](docs/releasing.md) describes preview and stable release checks.

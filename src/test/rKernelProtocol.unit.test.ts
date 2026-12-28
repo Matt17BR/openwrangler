@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { R_KERNEL_MAX_CUSTOM_CODE_BYTES, type RKernelGroupByStep } from "../shared/rRuntimeProtocol";
+import { R_KERNEL_MAX_CUSTOM_CODE_BYTES, type RKernelGroupByStep } from "../extension/r/rRuntimeProtocol";
 import {
   R_KERNEL_TRANSPORT_VERSION,
   decodeTestRKernelResponseJson as decodeRKernelResponseJson,

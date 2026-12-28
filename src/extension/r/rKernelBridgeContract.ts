@@ -22,7 +22,7 @@ import {
 } from "../../shared/protocol";
 import type { BridgeRequestOptions } from "../dataBridge";
 import { RKernelDiagnosticError, type RKernelRequestOptions } from "./rKernelTransport";
-import type { RKernelDataExportResult, RKernelExportFormat, RKernelViewQuery } from "../../shared/rRuntimeProtocol";
+import type { RKernelDataExportResult, RKernelExportFormat, RKernelViewQuery } from "./rRuntimeProtocol";
 import type { RColumnSchema, RDataframeFlavor, RFramePageContract } from "./rFrameContract";
 import {
   copyRSchema as copySchema,
