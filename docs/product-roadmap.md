@@ -5,16 +5,20 @@
 
 ## Current priorities
 
-Open Wrangler 2.9.0 covers 52 built-in cleaning operations across Pandas, Polars, DuckDB, and native R (base R,
-dplyr, data.table, and collapse), with local files, notebooks, R/Quarto documents, Database Explorer (DuckDB and
-SQLite), Arrow IPC/Feather, read-only Delta Lake and Apache Iceberg, opt-in remote URLs, and dataset folders.
+Open Wrangler covers 52 built-in cleaning operations across Pandas, Polars, DuckDB, and native R (base R, dplyr,
+data.table, and collapse), with local files, notebooks, R/Quarto documents, Database Explorer (DuckDB and SQLite),
+Arrow IPC/Feather, read-only Delta Lake and Apache Iceberg, opt-in remote URLs, and dataset folders.
 
-Active post-2.9 engineering tracks ([issue #1942](https://github.com/Matt17BR/openwrangler/issues/1942)):
+Active release tracks:
 
-- Simplify generated Python and R scripts and keep runtime, protocol, and webview bundles lean.
-- Converge native R wire payloads onto canonical protocol `v5` and reduce transport duplication.
-- Keep packaged editor acceptance focused on real host integration rather than per-operation UI choreography.
-- Validate the expanded source and cleaning surfaces on large real-world datasets before each stable release.
+- **2.10** ([issue #1999](https://github.com/Matt17BR/openwrangler/issues/1999)): faster CI and parallel merges, zero
+  dependency advisories, broader VS Code/fork compatibility, one-click sample dataset and sanitized diagnostics,
+  Markdown and JSON clipboard tables, webview bundle code-splitting, and headless layout checks.
+- **2.11** ([issue #2000](https://github.com/Matt17BR/openwrangler/issues/2000)): native R protocol `v5` convergence,
+  Python runtime modularization, acceptance-harness slimming, and import/export ergonomics.
+- **3.x** ([issue #2001](https://github.com/Matt17BR/openwrangler/issues/2001)): larger product bets including
+  interactive chart/distribution filtering, direct cell editing, richer notebooks/remote UX, and broader format
+  coverage.
 
 ## Performance notes
 
