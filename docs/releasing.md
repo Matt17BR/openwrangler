@@ -59,9 +59,8 @@ npm run package:prepared -- --out openwrangler.vsix
 npm run verify:vsix -- openwrangler.vsix
 ```
 
-`npm run check:pr` runs `npm run check` and `npm test`. `package:prepared` invokes `scripts/package-vsix.mjs` to pack,
-canonicalize with deterministic DEFLATE (`scripts/reproducible-vsix.mjs`), and validate VSIX inventory and channel
-metadata. `verify:vsix` additionally enforces size ceilings for the compressed VSIX and the extension host, webview,
+`npm run check:pr` runs `npm run check` and `npm test`. `package:prepared` invokes `scripts/package-vsix.mjs` to pack
+and validate VSIX inventory and channel metadata. `verify:vsix` additionally enforces size ceilings for the compressed VSIX and the extension host, webview,
 and notebook renderer bundles, and rejects archives that omit one of those bundles. `npm run package:dev` builds and writes `openwrangler-dev.vsix` for local development
 (never commit it).
 
@@ -75,7 +74,7 @@ When `main` has new commits:
 
 1. `scripts/prepare-daily-preview.mjs` computes `x.y.YYYYMMDD` and updates `package.json` (`preview: true`) and
    `python/openwrangler_runtime/version.py`.
-2. The `package` job builds and verifies one deterministic VSIX, writes `openwrangler.vsix.sha256`, attests SLSA build
+2. The `package` job builds and verifies one VSIX, writes `openwrangler.vsix.sha256`, attests SLSA build
    provenance with `actions/attest-build-provenance`, runs the packaged VS Code smoke check (`daily-core`), and uploads
    the VSIX and checksum as workflow artifacts.
 3. The `release` job (environment `preview`) downloads the artifact, verifies `sha256sum -c openwrangler.vsix.sha256`,
