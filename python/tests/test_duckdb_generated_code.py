@@ -46,7 +46,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "oneHotEncode": 122,
     "multiLabelBinarize": 117,
     "findReplace": 9,
-    "replaceMatches": 192,
+    "replaceMatches": 26,
     "stripText": 9,
     "splitText": 9,
     "splitTextColumns": 12,
@@ -75,7 +75,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "appendFile": 281,
     "combineColumns": 8,
     "joinTables": 366,
-    "windowFunction": 200,
+    "windowFunction": 26,
     "binColumn": 64,
     "sqlQuery": 14,
 }

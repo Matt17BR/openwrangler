@@ -2995,7 +2995,12 @@ def _compile_formula_chain(script: GeneratedScript, params: Mapping[str, Any]) -
             lines.append(f"formula_right = {right_expr}")
             lines.append(f"formula_expression = formula_left {symbol} formula_right")
         if operator != "divide":
-            _add_check_integer_formula_helper(script, operator=operator, right_is_column=right_is_column)
+            _add_check_integer_formula_helper(
+                script,
+                operator=operator,
+                right_is_column=right_is_column,
+                narrow_int=False,
+            )
             lines.append(
                 f"check_integer_formula(df, formula_left, formula_right, {operator!r}, "
                 f"formula_expression, right_is_column={right_is_column!r})"
@@ -3032,7 +3037,7 @@ def _compile_formula(script: GeneratedScript, params: Mapping[str, Any]) -> list
         _add_formula_integer_operands_helper(script)
         lines = [f"left, right = integer_formula_operands(df, {left_column!r}, {value!r}, {operator!r})"]
         if operator in {"add", "subtract", "multiply"}:
-            _add_check_integer_formula_helper(script, operator=operator, right_is_column=False)
+            _add_check_integer_formula_helper(script, operator=operator, right_is_column=False, narrow_int=False)
             lines.extend(
                 [
                     f"if df.collect_schema()[{left_column!r}] == pl.Boolean:",
@@ -3054,7 +3059,26 @@ def _compile_formula(script: GeneratedScript, params: Mapping[str, Any]) -> list
     if left_family in {"float", "decimal"} or right_family in {"float", "decimal"} or literal_is_float:
         return [f"df = df.with_columns({expression}.alias({target!r}))"]
 
-    _add_check_integer_formula_helper(script, operator=operator, right_is_column=bool(right_ref))
+    left_raw = str(params["leftColumn"].get("rawType", ""))
+    right_raw = str(right_ref.get("rawType", "")) if right_ref else ""
+    scalar_val = params.get("value")
+    narrow_scalar = (
+        not right_ref
+        and isinstance(scalar_val, int)
+        and not isinstance(scalar_val, bool)
+        and -(2**63) <= scalar_val <= 2**63 - 1
+    )
+    narrow_int = (
+        operator in {"add", "subtract", "multiply"}
+        and left_raw in _POLARS_NARROW_INT_TYPES
+        and ((bool(right_ref) and right_raw in _POLARS_NARROW_INT_TYPES) or narrow_scalar)
+    )
+    _add_check_integer_formula_helper(
+        script,
+        operator=operator,
+        right_is_column=bool(right_ref),
+        narrow_int=narrow_int,
+    )
     return [
         (
             f"check_integer_formula(df, {left_expr}, {right_expr}, {operator!r}, {expression}, "
@@ -3121,16 +3145,20 @@ def _add_formula_integer_operands_helper(script: GeneratedScript) -> None:
     )
 
 
+_POLARS_NARROW_INT_TYPES = frozenset({"Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32"})
+
+
 def _add_check_integer_formula_helper(
     script: GeneratedScript,
     *,
     operator: str | None = None,
     right_is_column: bool = True,
+    narrow_int: bool = False,
 ) -> None:
     script.add_import("import polars as pl")
     state = script.helper_state.setdefault(
         "check_integer_formula",
-        {"ops": set(), "right_is_column": False},
+        {"ops": set(), "right_is_column": False, "narrow_int": True},
     )
     if operator is None:
         state["ops"].update({"add", "subtract", "multiply", "modulo"})
@@ -3138,7 +3166,41 @@ def _add_check_integer_formula_helper(
         state["ops"].add(operator)
     if right_is_column:
         state["right_is_column"] = True
+    if not narrow_int:
+        state["narrow_int"] = False
     ops: set[str] = state["ops"]
+    if state["narrow_int"] and ops <= {"add", "subtract", "multiply"}:
+        exact_map = {"add": "el + er", "subtract": "el - er", "multiply": "el * er"}
+        ordered_ops = [op for op in ("add", "subtract", "multiply") if op in ops]
+        if len(ordered_ops) == 1:
+            op_expr = (
+                exact_map[ordered_ops[0]].replace("el", "left.cast(pl.Int128)").replace("er", "right.cast(pl.Int128)")
+            )
+            exact_lines = [f"    exact = {op_expr}"]
+        else:
+            entries = ", ".join(f"{op!r}: {exact_map[op]}" for op in ordered_ops)
+            exact_lines = [
+                "    el, er = left.cast(pl.Int128), right.cast(pl.Int128)",
+                f"    exact = {{{entries}}}[operator]",
+            ]
+        script.helpers["check_integer_formula"] = [
+            "def check_integer_formula(frame, left, right, operator, result, *, right_is_column=False):",
+            '    """Stop if an integer formula overflows or loses precision."""',
+            "    query = frame if isinstance(frame, pl.LazyFrame) else frame.lazy()",
+            "    schema = query.select(left.alias('l'), right.alias('r'), result.alias('o')).collect_schema()",
+            "    lt, rt, ot = schema['l'], schema['r'], schema['o']",
+            (
+                "    if not ((lt.is_integer() and rt.is_integer()) or "
+                "(ot.is_integer() and all(t.is_integer() or t == pl.Boolean for t in (lt, rt)))):"
+            ),
+            "        return",
+            *exact_lines,
+            "    safe = (result.cast(pl.Int128, strict=False) == exact).fill_null(False) | exact.is_null()",
+            "    invalid = frame.select((~safe).any().alias('invalid'))",
+            "    if (invalid.collect(engine='streaming') if isinstance(invalid, pl.LazyFrame) else invalid).item():",
+            "        raise ValueError('Formula exceeds native integer capacity or loses precision.')",
+        ]
+        return
     include_power = "power" in ops
     needs_col_uint128 = state["right_is_column"] and bool(ops & {"add", "subtract", "multiply"})
     needs_magnitude = bool(ops & {"multiply", "power"})
@@ -3477,12 +3539,42 @@ def _compile_replace_matches(script: GeneratedScript, params: Mapping[str, Any])
     whole_cell = bool(params["wholeCell"])
     row = params.get("row")
     lines: list[str] = []
+    inline_exprs: list[str] = []
+
+    def flush_inline() -> None:
+        if not inline_exprs:
+            return
+        if len(inline_exprs) == 1:
+            lines.append(f"df = df.with_columns({inline_exprs[0]})")
+        else:
+            joined = ", ".join(inline_exprs)
+            lines.append(f"df = df.with_columns([{joined}])")
+        inline_exprs.clear()
 
     for ref in params["columns"]:
         column = bound_column_name(ref, "replaceMatches")
         family, _ = _ref_family(ref)
+        raw_type = str(ref.get("rawType", ""))
         pattern = _open_wrangler_replace_pattern(find_text, match_case, family == "datetime")
 
+        if family == "string" and row is None and find_text != "" and raw_type in {"String", "Utf8"}:
+            col = _col_expr(script, column)
+            if whole_cell:
+                if match_case:
+                    expr = f"pl.when({col} == {find_text!r}).then(pl.lit({replacement!r})).otherwise({col})"
+                else:
+                    full_pat = f"^(?:{pattern})$"
+                    expr = f"pl.when({col}.str.contains({full_pat!r})).then(pl.lit({replacement!r})).otherwise({col})"
+            elif match_case:
+                expr = f"{col}.str.replace_all({find_text!r}, {replacement!r}, literal=True)"
+            else:
+                grouped = f"(?:{pattern})"
+                escaped = replacement.replace("$", "$$")
+                expr = f"{col}.str.replace_all({grouped!r}, {escaped!r})"
+            inline_exprs.append(f"{expr}.alias({column!r})")
+            continue
+
+        flush_inline()
         if family == "string":
             _add_replace_text_helper(script)
             lines.append(
@@ -3494,6 +3586,7 @@ def _compile_replace_matches(script: GeneratedScript, params: Mapping[str, Any])
         else:
             _add_replace_any_helper(script)
             lines.append(f"df = replace_matches(df, {column!r}, {pattern!r}, {replacement!r}, {whole_cell!r}, {row!r})")
+    flush_inline()
     return lines
 
 
@@ -4060,21 +4153,153 @@ def _add_polars_join_helper(script: GeneratedScript) -> None:
 
 
 def _compile_window_function(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
-    _add_polars_window_helper(script)
     function = str(params["function"])
-    partition_by = [bound_column_name(reference, "windowFunction") for reference in params["partitionBy"]]
+    new_column = str(params["newColumn"])
+    partition_refs = list(params["partitionBy"])
+    order_rules = list(params["orderBy"])
+    value_ref = params.get("column")
+    partition_by = [bound_column_name(reference, "windowFunction") for reference in partition_refs]
     order_by = [
         (
             bound_column_name(rule["column"], "windowFunction"),
             str(rule["direction"]),
             str(rule["nulls"]),
         )
-        for rule in params["orderBy"]
+        for rule in order_rules
     ]
+    all_refs = [*partition_refs, *(rule["column"] for rule in order_rules), *([value_ref] if value_ref else [])]
+    all_known = all(_ref_family(ref)[0] is not None for ref in all_refs)
+    used_names = {
+        *(name.casefold() for name in partition_by),
+        *(rule[0].casefold() for rule in order_by),
+        *([] if value_ref is None else [bound_column_name(value_ref, "windowFunction").casefold()]),
+        new_column.casefold(),
+    }
+    if all_known and "window_position" not in used_names:
+        script.add_import("import polars as pl")
+        pos_col = "window_position"
+        temp_cols: list[str] = []
+        prep_exprs: list[str] = []
+
+        def norm_col(ref: Mapping[str, Any], name: str) -> str:
+            expr = _col_expr(script, name)
+            return f"{expr}.fill_nan(None)" if _ref_family(ref)[0] == "float" else expr
+
+        needs_pos = bool(order_by) or function in {"row_number", "rank", "dense_rank"}
+        if needs_pos:
+            temp_cols.append(pos_col)
+            prep_exprs.append(f"pl.int_range(0, pl.len(), dtype=pl.Int64).alias({pos_col!r})")
+
+        part_names: list[str] = []
+        for idx, (ref, name) in enumerate(zip(partition_refs, partition_by, strict=True), start=1):
+            if _ref_family(ref)[0] == "float":
+                tname = f"window_partition_{idx}"
+                while tname.casefold() in used_names:
+                    tname += "_"
+                used_names.add(tname.casefold())
+                temp_cols.append(tname)
+                prep_exprs.append(f"{norm_col(ref, name)}.alias({tname!r})")
+                part_names.append(tname)
+            else:
+                part_names.append(name)
+
+        order_names: list[str] = []
+        for idx, (rule, (name, _dir, _nulls)) in enumerate(zip(order_rules, order_by, strict=True), start=1):
+            ref = rule["column"]
+            if _ref_family(ref)[0] == "float":
+                tname = f"window_order_{idx}"
+                while tname.casefold() in used_names:
+                    tname += "_"
+                used_names.add(tname.casefold())
+                temp_cols.append(tname)
+                prep_exprs.append(f"{norm_col(ref, name)}.alias({tname!r})")
+                order_names.append(tname)
+            else:
+                order_names.append(name)
+
+        def over(expr: str) -> str:
+            if not part_names:
+                return expr
+            if len(part_names) == 1 and not _needs_exact_selector(part_names[0]):
+                return f"{expr}.over({part_names[0]!r})"
+            part_args = ", ".join(_col_expr(script, n) for n in part_names)
+            return f"{expr}.over([{part_args}])"
+
+        lines: list[str] = []
+        if prep_exprs:
+            joined_prep = ", ".join(prep_exprs)
+            lines.append(f"df = df.with_columns([{joined_prep}])")
+        if order_by:
+            sort_cols = [*order_names, pos_col]
+            desc = [*[rule[1] == "desc" for rule in order_by], False]
+            nulls = [*[rule[2] == "last" for rule in order_by], False]
+            lines.append(f"df = df.sort({sort_cols!r}, descending={desc!r}, nulls_last={nulls!r}, maintain_order=True)")
+
+        if function == "row_number":
+            calc = f"{over(f'pl.col({pos_col!r}).cum_count()')}.cast(pl.Int64)"
+        elif function in {"rank", "dense_rank"}:
+            if not order_by:
+                calc = "pl.lit(1, dtype=pl.Int64)"
+            else:
+                lines.append(f"win_row = {over(f'pl.col({pos_col!r}).cum_count()')}")
+                change_parts = ["(win_row == 1)"]
+                for oname in order_names:
+                    oexpr = _col_expr(script, oname)
+                    change_parts.append(f"{oexpr}.ne_missing({over(f'{oexpr}.shift(1)')})")
+                lines.append(f"win_changed = {' | '.join(change_parts)}")
+                if function == "dense_rank":
+                    calc = over("win_changed.cast(pl.Int64).cum_sum()")
+                else:
+                    calc = f"{over('pl.when(win_changed).then(win_row).otherwise(None).forward_fill()')}.cast(pl.Int64)"
+        elif function in {"lag", "lead"}:
+            assert value_ref is not None
+            val_name = bound_column_name(value_ref, "windowFunction")
+            shift_n = int(params.get("offset", 1))
+            shift_arg = shift_n if function == "lag" else -shift_n
+            calc = over(f"{_col_expr(script, val_name)}.shift({shift_arg})")
+        else:
+            assert value_ref is not None
+            val_name = bound_column_name(value_ref, "windowFunction")
+            val_expr = norm_col(value_ref, val_name)
+            num_expr = f"{val_expr}.cast(pl.Float64)"
+            if function in {"cumsum", "cummin", "cummax"}:
+                method = {"cumsum": "cum_sum", "cummin": "cum_min", "cummax": "cum_max"}[function]
+                calc = f"{over(f'{num_expr}.{method}()')}.cast(pl.Float64)"
+            elif function == "cummean":
+                lines.append(f"win_val = {num_expr}")
+                total = over("win_val.cum_sum()")
+                count = f"{over('win_val.cum_count()')}.cast(pl.Float64)"
+                calc = f"pl.when(win_val.is_null()).then(None).otherwise({total} / {count}).cast(pl.Float64)"
+            elif function in {"rolling_sum", "rolling_mean"}:
+                win_size = int(params.get("window", 1))
+                calc = f"{over(f'{num_expr}.{function}({win_size}, min_samples=1)')}.cast(pl.Float64)"
+            elif function == "pct_change":
+                lines.append(f"win_val = {num_expr}")
+                lines.append(f"win_prev = {over('win_val.shift(1)')}")
+                calc = (
+                    "pl.when(win_val.is_null() | win_prev.is_null() | (win_prev == 0).fill_null(False))"
+                    ".then(None).otherwise((win_val - win_prev) / win_prev).cast(pl.Float64)"
+                )
+            else:
+                lines.append(f"win_val = {num_expr}")
+                lines.append(f"win_total = {over('win_val.sum()')}")
+                calc = (
+                    "pl.when(win_val.is_null() | win_total.is_null() | (win_total == 0).fill_null(False))"
+                    ".then(None).otherwise(win_val * 100.0 / win_total).cast(pl.Float64)"
+                )
+
+        lines.append(f"df = df.with_columns({calc}.alias({new_column!r}))")
+        if order_by:
+            lines.append(f"df = df.sort({pos_col!r}, maintain_order=True)")
+        if temp_cols:
+            lines.append(f"df = df.drop({temp_cols!r})")
+        return lines
+
+    _add_polars_window_helper(script)
     arguments = [
         "df",
         repr(function),
-        repr(str(params["newColumn"])),
+        repr(new_column),
         repr(partition_by),
         repr(order_by),
     ]
