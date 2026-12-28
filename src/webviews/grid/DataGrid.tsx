@@ -42,12 +42,18 @@ import {
   type GridProgrammaticViewportTarget,
   type GridScrollInputs
 } from "./useGridViewportScroll";
+import { useGridViewportRestore } from "./useGridViewportRestore";
 import { useGridClipboard } from "./GridClipboardControls";
 import { FindBar } from "./FindBar";
 import { GridDataCell, gridCellControlTarget } from "./GridDataCell";
 import { NestedCellDrawer } from "./NestedCellDrawer";
 import type { OperationIntent } from "../appState";
 import { GridColumnChangesBanner, GridStatusBar } from "./GridStatusBar";
+import {
+  computeColumnRevealScrollLeft,
+  computeNextGridCoordinate,
+  revealGridColumnInAppAncestor
+} from "./gridNavigation";
 import {
   isFindableColumn,
   useGridFind,
@@ -434,128 +440,33 @@ export function DataGrid({
     };
   }, [busy, logicalRowExtent, onPage, page.offset, page.rows.length, pageSize, reportViewState]);
 
-  useLayoutEffect(() => {
-    if (previousViewContext.current === logicalViewContext) return;
-    previousViewContext.current = logicalViewContext;
-    cancelPointerDrag(undefined, false);
-    cancelColumnResize();
-    requestedOffset.current = page.offset;
-    pointerSelectionFocusRequest.current = undefined;
-    preserveGridFocusAfterScroll.current = false;
-    const resetColumns = arrangeGridColumns(
-      metadata.schema,
-      viewStateRef.current.columnOrder,
-      viewStateRef.current.pinnedColumnIds
-    );
-    const column = selectedColumnPosition(resetColumns, viewStateRef.current.selectedColumnId);
-    const selectedColumnId = resetColumns[column]?.id;
-    const authoritativeRestorePending = appliedViewStateRestoreVersion.current !== viewStateRestoreVersion;
-    const firstVisibleRow = authoritativeRestorePending
-      ? Math.max(0, Math.min(viewStateRef.current.viewport.firstVisibleRow, Math.max(0, logicalRowExtent - 1)))
-      : page.offset;
-    const resetCell = {
-      row: authoritativeRestorePending ? firstVisibleRow : (page.rows[0]?.rowNumber ?? page.offset),
-      column
-    };
-    const activeElement = document.activeElement;
-    focusRequested.current =
-      activeElement instanceof HTMLTableCellElement &&
-      activeElement.matches("td[data-grid-row][data-grid-column]") &&
-      scrollerRef.current?.contains(activeElement)
-        ? resetCell
-        : false;
-    setFocusedCell(resetCell);
-    resetGridClipboardSelection(resetCell);
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const scrollTop = scrollTopForLogicalRow(
-      createRowScrollModel(logicalRowExtent, scroller.clientHeight),
-      firstVisibleRow
-    );
-    const scrollLeft = viewStateRef.current.viewport.scrollLeft;
-    writeProgrammaticViewport(scroller, { firstVisibleRow, scrollTop, scrollLeft });
-    setViewport({
-      measured: Math.abs(scroller.scrollLeft - scrollLeft) <= scrollQuantizationTolerance,
-      scrollLeft,
-      scrollTop,
-      firstVisibleRow,
-      width: scroller.clientWidth,
-      height: scroller.clientHeight
-    });
-    // A host snapshot can replace the logical view and restore its confirmed
-    // viewport in the same React commit. The restore effect below owns that
-    // commit; publishing the new page offset here would queue a stale renderer
-    // update that can escape as soon as hydration is acknowledged.
-    if (authoritativeRestorePending) return;
-    reportViewState({
-      ...viewStateRef.current,
-      ...(selectedColumnId ? { selectedColumnId } : {}),
-      viewport: { firstVisibleRow: page.offset, scrollLeft }
-    });
-  }, [
-    cancelColumnResize,
-    cancelPointerDrag,
+  useGridViewportRestore({
     logicalViewContext,
-    resetGridClipboardSelection,
-    metadata.schema,
-    page.offset,
-    page.rows,
+    viewStateRestoreVersion,
+    metadata,
+    page,
     logicalRowExtent,
+    scrollQuantizationTolerance,
+    scrollerRef,
+    viewStateRef,
+    restorationRef,
+    previousViewContextRef: previousViewContext,
+    appliedViewStateRestoreVersionRef: appliedViewStateRestoreVersion,
+    requestedOffsetRef: requestedOffset,
+    focusRequestedRef: focusRequested,
+    pointerSelectionFocusRequestRef: pointerSelectionFocusRequest,
+    preserveGridFocusAfterScrollRef: preserveGridFocusAfterScroll,
+    resetGridClipboardSelection,
+    resetGridClipboardSelectionRef,
+    setFocusedCell,
+    setViewport,
+    writeProgrammaticViewport,
     reportViewState,
-    viewStateRestoreVersion,
-    writeProgrammaticViewport
-  ]);
-
-  useLayoutEffect(() => {
-    const restoration = restorationRef.current;
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const restorationRowExtent = liveGridLogicalRowExtent(restoration.page);
-    const row = Math.max(
-      0,
-      Math.min(restoration.viewState.viewport.firstVisibleRow, Math.max(0, restorationRowExtent - 1))
-    );
-    const restorationColumns = arrangeGridColumns(
-      restoration.metadata.schema,
-      restoration.viewState.columnOrder,
-      restoration.viewState.pinnedColumnIds
-    );
-    const column = selectedColumnPosition(restorationColumns, restoration.viewState.selectedColumnId);
-    requestedOffset.current = restoration.page.offset;
-    pointerSelectionFocusRequest.current = undefined;
-    preserveGridFocusAfterScroll.current = false;
-    dismissCellActionMenu();
-    cancelPointerDrag(undefined, false);
-    cancelColumnResize();
-    const resetCell = { row, column };
-    const activeElement = document.activeElement;
-    focusRequested.current =
-      activeElement instanceof HTMLTableCellElement &&
-      activeElement.matches("td[data-grid-row][data-grid-column]") &&
-      scroller.contains(activeElement)
-        ? resetCell
-        : false;
-    setFocusedCell(resetCell);
-    resetGridClipboardSelectionRef.current(resetCell);
-    const scrollTop = scrollTopForLogicalRow(createRowScrollModel(restorationRowExtent, scroller.clientHeight), row);
-    const scrollLeft = restoration.viewState.viewport.scrollLeft;
-    writeProgrammaticViewport(scroller, { firstVisibleRow: row, scrollTop, scrollLeft });
-    setViewport({
-      measured: Math.abs(scroller.scrollLeft - scrollLeft) <= scrollQuantizationTolerance,
-      scrollLeft,
-      scrollTop,
-      firstVisibleRow: row,
-      width: scroller.clientWidth,
-      height: scroller.clientHeight
-    });
-    appliedViewStateRestoreVersion.current = viewStateRestoreVersion;
-  }, [
-    cancelColumnResize,
     cancelPointerDrag,
+    cancelColumnResize,
     dismissCellActionMenu,
-    viewStateRestoreVersion,
-    writeProgrammaticViewport
-  ]);
+    selectedColumnPosition
+  });
 
   useEffect(() => {
     requestedOffset.current = page.offset;
@@ -698,39 +609,8 @@ export function DataGrid({
   const handleColumnReveal = useCallback(
     (requestId: number, outcome: "revealed" | "interrupted"): void => {
       if (outcome === "revealed" && document.hasFocus()) {
-        const scroller = scrollerRef.current;
-        const app = scroller?.closest<HTMLElement>(".app");
         const column = displayColumns.findIndex((candidate) => candidate.id === goToColumnId);
-        const header = scroller?.querySelector<HTMLElement>(`th[data-grid-column="${column}"]`);
-        const cell = scroller?.querySelector<HTMLElement>(
-          `td[data-grid-row="${focusedCell.row}"][data-grid-column="${column}"]`
-        );
-        if (app && scroller && header && (focusRequested.current || (cell && document.activeElement === cell))) {
-          const appBounds = app.getBoundingClientRect();
-          const scale = app.offsetHeight > 0 ? appBounds.height / app.offsetHeight : 0;
-          if (scale > 0) {
-            const scrollerBounds = scroller.getBoundingClientRect();
-            const headerBounds = header.getBoundingClientRect();
-            const innerTop = scrollerBounds.top + scroller.clientTop * scale;
-            const innerBottom = innerTop + scroller.clientHeight * scale;
-            const top = Math.max(innerTop, headerBounds.top);
-            const bottom = Math.min(
-              innerBottom,
-              Math.max(headerBounds.bottom, cell?.getBoundingClientRect().bottom ?? 0)
-            );
-            const appTop = appBounds.top + app.clientTop * scale;
-            const outerTop = Math.max(0, appTop);
-            const outerBottom = Math.min(document.documentElement.clientHeight, appTop + app.clientHeight * scale);
-            const delta =
-              top < outerTop
-                ? top - outerTop
-                : bottom > outerBottom
-                  ? Math.min(top - outerTop, bottom - outerBottom)
-                  : 0;
-            // Keep the grid's row/column placement and reveal only its scrollable app ancestor.
-            if (bottom > top && delta !== 0) app.scrollTop += delta / scale;
-          }
-        }
+        revealGridColumnInAppAncestor(scrollerRef.current, column, focusedCell.row, Boolean(focusRequested.current));
       }
       onGoToColumnHandled(requestId, outcome);
     },
@@ -911,26 +791,17 @@ export function DataGrid({
     ) {
       goToPage(cell.row);
     }
-    if (scroller && column >= pinnedColumnCount) {
-      let pinnedWidth = 0;
-      for (let index = 0; index < pinnedColumnCount; index += 1) {
-        pinnedWidth += widths[index] ?? defaultColumnWidth;
-      }
-      let columnStart = rowHeaderWidth;
-      for (let index = 0; index < column; index += 1) columnStart += widths[index] ?? defaultColumnWidth;
-      const columnEnd = columnStart + (widths[column] ?? defaultColumnWidth);
-      if (
-        columnStart < scroller.scrollLeft + rowHeaderWidth + pinnedWidth ||
-        columnEnd > scroller.scrollLeft + scroller.clientWidth
-      ) {
-        scroller.scrollLeft = centeredColumnScrollLeft(
-          widths,
-          column,
-          scroller.clientWidth,
-          rowHeaderWidth,
-          defaultColumnWidth,
-          pinnedColumnCount
-        );
+    if (scroller) {
+      const nextScrollLeft = computeColumnRevealScrollLeft(
+        scroller,
+        column,
+        widths,
+        pinnedColumnCount,
+        rowHeaderWidth,
+        defaultColumnWidth
+      );
+      if (nextScrollLeft !== undefined) {
+        scroller.scrollLeft = nextScrollLeft;
         const scrollLeft = scroller.scrollLeft;
         const viewport = viewStateRef.current.viewport;
         programmaticViewportTarget.current = {
@@ -1423,27 +1294,19 @@ export function DataGrid({
     columnCount: number,
     rowCount: number
   ): void {
-    let nextRow = row;
-    let nextColumn = column;
     const measuredViewportHeight = scrollerRef.current?.clientHeight ?? viewport.height;
     const pageRowCount = Math.max(1, Math.floor(measuredViewportHeight / gridRowHeight));
-    if ((event.ctrlKey || event.metaKey) && event.key === "Home") {
-      nextRow = 0;
-      nextColumn = 0;
-    } else if ((event.ctrlKey || event.metaKey) && event.key === "End") {
-      nextRow = rowCount - 1;
-      nextColumn = columnCount - 1;
-    } else if (event.key === "ArrowRight") nextColumn += 1;
-    else if (event.key === "ArrowLeft") nextColumn -= 1;
-    else if (event.key === "ArrowDown") nextRow += 1;
-    else if (event.key === "ArrowUp") nextRow -= 1;
-    else if (event.key === "Home") nextColumn = 0;
-    else if (event.key === "End") nextColumn = columnCount - 1;
-    else if (event.key === "PageDown") nextRow += pageRowCount;
-    else if (event.key === "PageUp") nextRow -= pageRowCount;
-    else return;
-    nextRow = Math.max(0, Math.min(nextRow, rowCount - 1));
-    nextColumn = Math.max(0, Math.min(nextColumn, columnCount - 1));
+    const next = computeNextGridCoordinate(
+      event.key,
+      event.ctrlKey || event.metaKey,
+      row,
+      column,
+      columnCount,
+      rowCount,
+      pageRowCount
+    );
+    if (!next) return;
+    const { row: nextRow, column: nextColumn } = next;
     const block = Math.floor(nextRow / pageSize) * pageSize;
     event.preventDefault();
     if (busy && block !== page.offset) return;
