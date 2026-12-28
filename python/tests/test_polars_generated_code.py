@@ -75,11 +75,11 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "byExample": 12,
     "customCode": 44,
     "sliceRows": 70,
-    "appendFile": 165,
-    "joinTables": 290,
+    "appendFile": 78,
+    "joinTables": 86,
     "combineColumns": 9,
     "windowFunction": 18,
-    "binColumn": 111,
+    "binColumn": 28,
     "sqlQuery": 15,
 }
 

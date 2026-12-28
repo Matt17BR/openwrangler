@@ -886,15 +886,8 @@ def _compile_pandas_step(
         return _compile_lookup_columns(script, params, positional=positional)
 
     if kind == "joinTables":
-        from . import _pandas_join_helpers as join_helpers
-
-        _add_live_helper(
-            script,
-            join_helpers,
-            "_open_wrangler_join_rows",
-            "join_rows",
-            "Join rows from another dataframe by typed keys with deterministic order.",
-        )
+        join_type = str(params["joinType"])
+        _add_pandas_join_helper(script, join_type)
         if "file" in params:
             file_info = params["file"]
             _add_compact_read_lookup_helper(script, str(file_info["format"]))
@@ -914,20 +907,13 @@ def _compile_pandas_step(
         outputs = [(str(column["rightColumn"]), str(column["newColumn"])) for column in params["columns"]]
         return [
             right_line,
-            f"df = join_rows(df, right, {str(params['joinType'])!r}, {keys!r}, {outputs!r})",
+            f"df = join_rows(df, right, {join_type!r}, {keys!r}, {outputs!r})",
         ]
 
     if kind == "appendFile":
         from . import _append_generated_helpers as live_helpers
-        from . import _pandas_append_helpers as append_helpers
 
-        _add_live_helper(
-            script,
-            append_helpers,
-            "_open_wrangler_append_rows",
-            "append_rows",
-            "Append rows with exact column names and strict type widening.",
-        )
+        _add_pandas_append_helper(script)
         if "file" in params:
             file_info = params["file"]
             _add_compact_read_lookup_helper(script, str(file_info["format"]))
@@ -959,15 +945,424 @@ def _compile_pandas_step(
     raise EngineError(f"Pandas cannot compile transformation: {kind}")
 
 
-def _add_binning_helpers(script: GeneratedScript) -> None:
-    from . import _binning_helpers
+def _add_pandas_append_helper(script: GeneratedScript) -> None:
+    if "append_rows" in script.helpers:
+        return
+    script.add_import("import numpy as np")
+    script.add_import("import pandas as pd")
+    script.add_helper(
+        "append_rows",
+        [
+            "def append_rows(left, right):",
+            '    """Append rows with exact column names and strict type widening."""',
+            "    from datetime import date, datetime, timedelta",
+            "    from decimal import Decimal",
+            "    def kind(s):",
+            '        """Classify a Pandas Series into its append semantic family."""',
+            "        dt = s.dtype",
+            "        pa_t = getattr(dt, 'pyarrow_dtype', None)",
+            "        if pa_t is not None:",
+            "            import pyarrow as pa",
+            (
+                "            for check, k in ((pa.types.is_struct, 'struct'), (pa.types.is_boolean, 'boolean'), "
+                "(pa.types.is_integer, 'integer'), (pa.types.is_floating, 'float'), (pa.types.is_decimal, "
+                "'decimal'), (pa.types.is_date, 'date'), (pa.types.is_timestamp, 'datetime'), "
+                "(pa.types.is_duration, 'duration'), (lambda t: pa.types.is_binary(t) or "
+                "pa.types.is_large_binary(t), 'binary'), (lambda t: pa.types.is_string(t) or "
+                "pa.types.is_large_string(t), 'string'), (lambda t: pa.types.is_list(t) or "
+                "pa.types.is_large_list(t), 'list')):"
+            ),
+            "                if check(pa_t): return k",
+            "        if isinstance(dt, pd.CategoricalDtype): return 'string'",
+            (
+                "        for fn, k in ((pd.api.types.is_bool_dtype, 'boolean'), (pd.api.types.is_integer_dtype, "
+                "'integer'), (pd.api.types.is_float_dtype, 'float'), (pd.api.types.is_datetime64_any_dtype, "
+                "'datetime'), (pd.api.types.is_timedelta64_dtype, 'duration')):"
+            ),
+            "            if fn(dt): return k",
+            "        if dt == np.dtype(object):",
+            "            inf = pd.api.types.infer_dtype(s, skipna=True)",
+            (
+                "            m = {'string': 'string', 'unicode': 'string', 'boolean': 'boolean', 'integer': "
+                "'integer', 'floating': 'float', 'mixed-integer-float': 'float', 'decimal': 'decimal', "
+                "'datetime': 'datetime', 'datetime64': 'datetime', 'timedelta': 'duration', 'timedelta64': "
+                "'duration', 'bytes': 'binary'}.get(inf)"
+            ),
+            "            if m: return m",
+            "            if not len(s): return 'string'",
+            (
+                "            vals = [v for v in (s.array.unique() if inf == 'date' else s.array) if v is not "
+                "None and v is not pd.NA and v is not pd.NaT and not (isinstance(v, float) and np.isnan(v))]"
+            ),
+            (
+                "            for ts, ex, k in ((bool, (), 'boolean'), ((int, np.integer), (bool,), 'integer'), "
+                "((float, np.floating), (), 'float'), (Decimal, (), 'decimal'), (datetime, (), 'datetime'), "
+                "(date, (), 'date'), ((timedelta, np.timedelta64), (), 'duration'), ((bytes, bytearray), (), "
+                "'binary'), ((list, tuple), (), 'list'), (dict, (), 'struct')):"
+            ),
+            (
+                "                if vals and all(isinstance(v, ts) and not (ex and isinstance(v, ex)) for v in "
+                "vals): return k"
+            ),
+            "            return 'string'",
+            "        return 'string' if pd.api.types.is_string_dtype(dt) else 'unknown'",
+            "    def nullable(dt):",
+            '        """Return a dtype that can hold missing padding rows."""',
+            "        if isinstance(dt, pd.api.extensions.ExtensionDtype): return dt",
+            (
+                "        return pd.Int64Dtype() if isinstance(dt, np.dtype) and dt.kind in 'iu' else "
+                "pd.BooleanDtype() if isinstance(dt, np.dtype) and dt.kind == 'b' else dt"
+            ),
+            "    def pad(n, dt):",
+            '        """Build a missing-value Series of length n with dtype dt."""',
+            "        if n == 0: return pd.Series([], dtype=dt)",
+            "        if dt == np.dtype(object): return pd.Series([None] * n, dtype=object)",
+            (
+                "        if isinstance(dt, pd.CategoricalDtype): return pd.Series(pd.Categorical([None] * n, "
+                "categories=dt.categories, ordered=dt.ordered))"
+            ),
+            "        return pd.Series(pd.array([None] * n, dtype=dt))",
+            "    def cast(s, tgt):",
+            '        """Cast a Series to tgt while keeping missing values explicit."""',
+            "        if s.dtype == tgt: return s.reset_index(drop=True)",
+            (
+                "        if tgt == np.dtype(object): return pd.Series([None if v is pd.NA or v is pd.NaT else v "
+                "for v in s.astype(object)], dtype=object)"
+            ),
+            (
+                "        if isinstance(tgt, np.dtype) and tgt.kind in 'mM': return (pd.to_datetime(s) if "
+                "tgt.kind == 'M' else pd.to_timedelta(s)).astype(tgt).reset_index(drop=True)"
+            ),
+            "        return s.astype(tgt).reset_index(drop=True)",
+            "    pfx = '__open_wrangler_internal_row_id_'",
+            "    lpos = [i for i, n in enumerate(left.columns) if not str(n).casefold().startswith(pfx)]",
+            "    lnames = [str(left.columns[i]) for i in lpos]",
+            "    rnames = [str(n) for n in right.columns]",
+            "    lser = {n: left.iloc[:, i] for n, i in zip(lnames, lpos)}",
+            "    rser = {n: right.iloc[:, i] for i, n in enumerate(rnames)}",
+            "    if len(right) == 0:",
+            "        out = {n: lser[n].reset_index(drop=True) for n in lnames}",
+            "        for n in rnames:",
+            "            if n not in out: out[n] = pad(len(left), nullable(rser[n].dtype))",
+            "        return pd.DataFrame(out).reset_index(drop=True)",
+            "    lk, rk = {n: kind(s) for n, s in lser.items()}, {n: kind(s) for n, s in rser.items()}",
+            (
+                "    canon = {'string': np.dtype(object), 'integer': pd.Int64Dtype(), 'float': "
+                "np.dtype('float64'), 'boolean': pd.BooleanDtype(), 'date': np.dtype(object), 'decimal': "
+                "np.dtype(object), 'list': np.dtype(object), 'struct': np.dtype(object), 'binary': "
+                "np.dtype(object)}"
+            ),
+            "    ordered = [*lnames, *(n for n in rnames if n not in lser)]",
+            "    out = {}",
+            "    for n in ordered:",
+            "        lp, rp = lser.get(n), rser.get(n)",
+            "        if lp is not None and rp is not None:",
+            "            if lk[n] == rk[n]:",
+            (
+                "                tgt = lp.dtype if lp.dtype == rp.dtype else canon[lk[n]] if lk[n] in canon else "
+                "(np.dtype('datetime64[us]' if lk[n] == 'datetime' else 'timedelta64[us]') if "
+                "isinstance(lp.dtype, pd.ArrowDtype) or isinstance(rp.dtype, pd.ArrowDtype) else lp.dtype)"
+            ),
+            "            elif {lk[n], rk[n]} == {'integer', 'float'}: tgt = np.dtype('float64')",
+            (
+                "            else: raise ValueError(f'Can\\'t append column {n!r}: incompatible types {lk[n]} "
+                "and {rk[n]}.')"
+            ),
+            "        else:",
+            "            s = lp if lp is not None else rp",
+            "            tgt = nullable(s.dtype) if (len(right) if lp is not None else len(left)) else s.dtype",
+            (
+                "        out[n] = pd.concat([cast(lp, tgt) if lp is not None else pad(len(left), tgt), cast(rp, "
+                "tgt) if rp is not None else pad(len(right), tgt)], ignore_index=True)"
+            ),
+            "    return pd.DataFrame(out).reset_index(drop=True)",
+        ],
+    )
 
-    for name, docstring in (
-        ("bin_number", "Return one finite binning number in the exact or floating-point domain, or None."),
-        ("bin_cut_values", "Compute ordered bin cut thresholds, or None when no finite input values exist."),
-        ("bin_column_values", "Return one 1-based integer bin index or None for each input value."),
-    ):
-        _add_live_helper(script, _binning_helpers, name, name, docstring)
+
+def _add_pandas_join_helper(script: GeneratedScript, join_type: str) -> None:
+    used_types: set[str] = getattr(script, "_join_types", set())
+    used_types = used_types | {join_type}
+    script._join_types = used_types  # type: ignore[attr-defined]
+    script.add_import("import numpy as np")
+    script.add_import("import pandas as pd")
+    has_semi = bool(used_types & {"semi", "anti"})
+    has_match = bool(used_types - {"semi", "anti"})
+    has_coalesce = bool(used_types & {"right", "full"})
+    lines = [
+        "def join_rows(left, right, join_type, keys, outputs):",
+        '    """Join right onto left by typed keys with deterministic order and a row-explosion guard."""',
+        "    from datetime import date, datetime",
+        "    def kind(s):",
+        '        """Classify a Pandas Series into its join semantic family."""',
+        "        dt = s.dtype",
+        "        pa_t = getattr(dt, 'pyarrow_dtype', None)",
+        "        if pa_t is not None:",
+        "            import pyarrow as pa",
+        (
+            "            for check, k in ((pa.types.is_boolean, 'boolean'), (pa.types.is_integer, 'integer'), "
+            "(pa.types.is_floating, 'float'), (pa.types.is_decimal, 'decimal'), (pa.types.is_date, 'date'), "
+            "(pa.types.is_timestamp, 'datetime'), (pa.types.is_duration, 'duration'), (lambda t: "
+            "pa.types.is_string(t) or pa.types.is_large_string(t), 'string')):"
+        ),
+        "                if check(pa_t): return k",
+        "        if isinstance(dt, pd.CategoricalDtype): return 'string'",
+        (
+            "        for fn, k in ((pd.api.types.is_bool_dtype, 'boolean'), (pd.api.types.is_integer_dtype, "
+            "'integer'), (pd.api.types.is_float_dtype, 'float'), (pd.api.types.is_datetime64_any_dtype, "
+            "'datetime'), (pd.api.types.is_timedelta64_dtype, 'duration')):"
+        ),
+        "            if fn(dt): return k",
+        "        if dt == np.dtype(object):",
+        "            inf = pd.api.types.infer_dtype(s, skipna=True)",
+        (
+            "            m = {'string': 'string', 'unicode': 'string', 'boolean': 'boolean', 'integer': "
+            "'integer', 'floating': 'float', 'mixed-integer-float': 'float', 'decimal': 'decimal', 'datetime': "
+            "'datetime', 'datetime64': 'datetime', 'timedelta': 'duration', 'date': 'date'}.get(inf)"
+        ),
+        "            if m: return m",
+        "            vals = [v for v in s if v is not None and not (isinstance(v, float) and np.isnan(v))]",
+        "            if not vals and not len(s): return 'string'",
+        (
+            "            for ts, ex, k in ((bool, (), 'boolean'), ((int, np.integer), (bool,), 'integer'), "
+            "((float, np.floating), (), 'float'), (date, (), 'date')):"
+        ),
+        "                if vals and all(isinstance(v, ts) and not (ex and isinstance(v, ex)) for v in vals): return k",
+        "            return 'unknown'",
+        "        return 'string' if pd.api.types.is_string_dtype(dt) else 'unknown'",
+        "    def norm_key(s, k):",
+        '        """Extract comparable object key values and a null mask."""',
+        "        miss = np.asarray(s.isna(), dtype=bool)",
+        "        vals = s.astype(object).to_numpy(dtype=object, na_value=None)",
+        (
+            "        if k == 'date': vals = np.array([None if v is None or miss[i] else (v.date() if "
+            "isinstance(v, datetime) else v if isinstance(v, date) else pd.Timestamp(v).date()) for i, v in "
+            "enumerate(vals)], dtype=object)"
+        ),
+        "        return vals, miss",
+        "    def take(s, pos):",
+        '        """Select rows by position with -1 as a typed missing value."""',
+        "        pos = np.asarray(pos, dtype=np.int64)",
+        "        if not np.any(pos < 0): return s.iloc[pos].reset_index(drop=True)",
+        "        dt = s.dtype",
+        "        if dt == np.dtype(object):",
+        "            raw = s.to_numpy(dtype=object, na_value=None)",
+        "            out = np.full(len(pos), None, dtype=object)",
+        "            m = pos >= 0; out[m] = raw[pos[m]]",
+        "            return pd.Series(out, dtype=object).reset_index(drop=True)",
+        "        if isinstance(dt, np.dtype) and dt.kind in 'iub':",
+        (
+            "            tgt = (pd.Int64Dtype() if dt.kind == 'i' or dt.itemsize < 8 else pd.UInt64Dtype()) if "
+            "dt.kind in 'iu' else pd.BooleanDtype()"
+        ),
+        "            return pd.Series(pd.array(s, dtype=tgt).take(pos, allow_fill=True)).reset_index(drop=True)",
+        "        res = pd.Series(s.array.take(pos, allow_fill=True))",
+        (
+            "        return (res.astype('category') if isinstance(res.dtype, pd.CategoricalDtype) else res)"
+            ".reset_index(drop=True)"
+        ),
+        "    pfx = '__open_wrangler_internal_row_id_'",
+        "    lpos_i = [i for i, n in enumerate(left.columns) if not str(n).casefold().startswith(pfx)]",
+        "    lnames = [str(left.columns[i]) for i in lpos_i]",
+        "    rnames = [str(n) for n in right.columns]",
+        "    lser = {n: left.iloc[:, i] for n, i in zip(lnames, lpos_i)}",
+        "    rser = {n: right.iloc[:, i] for i, n in enumerate(rnames)}",
+        "    lk, rk = {n: kind(s) for n, s in lser.items()}, {n: kind(s) for n, s in rser.items()}",
+        "    for ln, rn in keys:",
+        (
+            "        if ln not in lk or rn not in rk or lk[ln] != rk[rn]: raise ValueError(f'Key columns {ln!r} "
+            "and {rn!r} must exist and have the same type.')"
+        ),
+        "    lv, rv = np.ones(len(left), dtype=bool), np.ones(len(right), dtype=bool)",
+        "    lvals, rvals = [], []",
+        "    for ln, rn in keys:",
+        "        a, am = norm_key(lser[ln], lk[ln]); b, bm = norm_key(rser[rn], rk[rn])",
+        "        lv &= ~am; rv &= ~bm; lvals.append(a); rvals.append(b)",
+        "    kcols = [f'__k{i}' for i in range(len(keys))]",
+        (
+            "    lkf = pd.DataFrame({'__p': np.flatnonzero(lv).astype(np.int64), **{kcols[i]: pd.Series(lvals[i]"
+            "[lv], dtype=object) for i in range(len(keys))}})"
+        ),
+        (
+            "    rkf = pd.DataFrame({'__p': np.flatnonzero(rv).astype(np.int64), **{kcols[i]: pd.Series(rvals[i]"
+            "[rv], dtype=object) for i in range(len(keys))}})"
+        ),
+        "    lrows, rrows = len(left), len(right)",
+    ]
+    if has_semi:
+        cond = "if join_type in ('semi', 'anti'):" if has_match else None
+        ind = "        " if cond else "    "
+        if cond:
+            lines.append(f"    {cond}")
+        lines.extend(
+            [
+                f"{ind}hits = lkf.merge(rkf[kcols].drop_duplicates(), on=kcols, how='inner', sort=False)",
+                f"{ind}mask = np.zeros(lrows, dtype=bool)",
+                f"{ind}if len(hits): mask[hits['__p'].to_numpy(dtype=np.int64)] = True",
+                f"{ind}lp_out = np.flatnonzero(mask if join_type == 'semi' else ~mask)",
+                f"{ind}return pd.DataFrame({{n: take(lser[n], lp_out) for n in lnames}}).reset_index(drop=True)",
+            ]
+        )
+    if has_match:
+        lines.extend(
+            [
+                "    pairs = mleft = mright = 0",
+                "    if len(lkf) and len(rkf):",
+                "        lf = lkf.groupby(kcols, dropna=False, sort=False).size().to_frame('__lc').reset_index()",
+                "        rf = rkf.groupby(kcols, dropna=False, sort=False).size().to_frame('__rc').reset_index()",
+                "        cm = lf.merge(rf, on=kcols, how='inner', sort=False)",
+                "        if len(cm):",
+                (
+                    "            pairs = int((cm['__lc'].to_numpy(dtype=np.int64) * cm['__rc']"
+                    ".to_numpy(dtype=np.int64)).sum())"
+                ),
+                "            mleft, mright = int(cm['__lc'].sum()), int(cm['__rc'].sum())",
+                (
+                    "    pred = pairs + ((lrows - mleft) if join_type in ('left', 'full') else 0) + ((rrows - "
+                    "mright) if join_type in ('right', 'full') else 0)"
+                ),
+                "    if pred > 5_000_000:",
+                (
+                    "        raise ValueError(f'Join would produce {pred:,} rows, exceeding the limit of 5,000,"
+                    "000. Filter the inputs or choose a different join type before trying again.')"
+                ),
+                "    matched = lkf.merge(rkf, on=kcols, how='inner', suffixes=('_l', '_r'), sort=False)",
+                "    mlp, mrp = np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)",
+                "    if len(matched):",
+                "        a, b = matched['__p_l'].to_numpy(dtype=np.int64), matched['__p_r'].to_numpy(dtype=np.int64)",
+                "        ord_m = np.lexsort((b, a)); mlp, mrp = a[ord_m], b[ord_m]",
+                "    if join_type == 'inner':",
+                "        lp_out, rp_out = mlp, mrp",
+                "    else:",
+                "        lh, rh = np.zeros(lrows, dtype=bool), np.zeros(rrows, dtype=bool)",
+                "        lh[mlp] = True; rh[mrp] = True",
+                "        le = np.flatnonzero(~lh) if join_type in ('left', 'full') else np.empty(0, dtype=np.int64)",
+                "        re = np.flatnonzero(~rh) if join_type in ('right', 'full') else np.empty(0, dtype=np.int64)",
+                "        lp_out = np.concatenate([mlp, le, np.full(len(re), -1, dtype=np.int64)])",
+                "        rp_out = np.concatenate([mrp, np.full(len(le), -1, dtype=np.int64), re])",
+                "        ord_all = np.lexsort((rp_out, np.where(lp_out >= 0, lp_out, lrows + rp_out)))",
+                "        lp_out, rp_out = lp_out[ord_all], rp_out[ord_all]",
+            ]
+        )
+        if has_coalesce:
+            lines.extend(
+                [
+                    "    def coal(ls, lp, rs, rp, k):",
+                    '        """Coalesce left and right key values for unmatched right/full rows."""',
+                    (
+                        "        la, ra = ls.astype(object).to_numpy(dtype=object, na_value=None), "
+                        "rs.astype(object).to_numpy(dtype=object, na_value=None)"
+                    ),
+                    "        if k == 'date':",
+                    "            la = np.array([v.date() if isinstance(v, datetime) else v for v in la], dtype=object)",
+                    "            ra = np.array([v.date() if isinstance(v, datetime) else v for v in ra], dtype=object)",
+                    "        arr = np.where(lp >= 0, la[np.maximum(lp, 0)], ra[np.maximum(rp, 0)])",
+                    (
+                        "        miss = any(v is None or v is pd.NA or (isinstance(v, float) and np.isnan(v)) "
+                        "for v in arr)"
+                    ),
+                    (
+                        "        tgts = ['Int64'] if k == 'integer' else ['boolean'] if k == 'boolean' else "
+                        "([ls.dtype] if k in ('date', 'string') and ls.dtype == rs.dtype and isinstance(ls.dtype,"
+                        " pd.api.extensions.ExtensionDtype) and (k == 'date' or not miss) else [])"
+                    ),
+                    "        for dt in (*tgts, object):",
+                    "            try: return pd.Series(pd.array(arr, dtype=dt)).reset_index(drop=True)",
+                    "            except (TypeError, ValueError, OverflowError): continue",
+                    "        return pd.Series(arr, dtype=object).reset_index(drop=True)",
+                    "    kmap = dict(keys)",
+                    (
+                        "    out = {n: coal(lser[n], lp_out, rser[kmap[n]], rp_out, lk[n]) if join_type in "
+                        "('right', 'full') and n in kmap and np.any(lp_out < 0) else take(lser[n], lp_out) for n "
+                        "in lnames}"
+                    ),
+                ]
+            )
+        else:
+            lines.append("    out = {n: take(lser[n], lp_out) for n in lnames}")
+        lines.extend(
+            [
+                "    for rn, col in outputs: out[col] = take(rser[rn], rp_out)",
+                "    return pd.DataFrame(out).reset_index(drop=True)",
+            ]
+        )
+    script.helpers["join_rows"] = lines
+
+
+def _add_pandas_bin_helper(script: GeneratedScript, method: str) -> None:
+    script.add_import("import math")
+    script.add_import("from bisect import bisect_left")
+    script.add_import("from decimal import Decimal")
+    script.add_import("from fractions import Fraction")
+    parse_lines = [
+        "    def to_num(v):",
+        '        """Return one finite numeric value in exact or float domain, or None."""',
+        "        if v is None or isinstance(v, bool): return None",
+        "        if exact:",
+        "            if isinstance(v, Fraction): return v",
+        "            if isinstance(v, Decimal): return Fraction(v) if v.is_finite() else None",
+        "            if isinstance(v, float): return Fraction(v) if math.isfinite(v) else None",
+        "            if isinstance(v, int): return Fraction(v)",
+        "            try: return Fraction(int(v))",
+        "            except (TypeError, ValueError, OverflowError): return None",
+        "        try: f = float(v)",
+        "        except (TypeError, ValueError, OverflowError): return None",
+        "        return f if math.isfinite(f) else None",
+    ]
+    if method == "custom":
+        script.add_helper(
+            "bin_custom_values",
+            [
+                "def bin_custom_values(values, thresholds, exact):",
+                '    """Assign 1-based bins using ordered custom cut thresholds."""',
+                *parse_lines,
+                (
+                    "    cuts = [Fraction(t) if exact and isinstance(t, int) and not isinstance(t, bool) else "
+                    "Fraction(str(float(t))) if exact else float(t) for t in thresholds]"
+                ),
+                "    return [None if (x := to_num(v)) is None else 1 + bisect_left(cuts, x) for v in values]",
+            ],
+        )
+        return
+    if method == "equalWidth":
+        script.add_helper(
+            "bin_equal_width_values",
+            [
+                "def bin_equal_width_values(values, count, exact):",
+                '    """Assign 1-based equal-width bins across finite values."""',
+                *parse_lines,
+                "    parsed = [to_num(v) for v in values]",
+                "    nums = [x for x in parsed if x is not None]",
+                "    if not nums: return [None] * len(values)",
+                "    lo, hi = min(nums), max(nums)",
+                (
+                    "    cuts = [] if lo == hi else [lo + (hi - lo) * Fraction(i, count) if exact else lo * (1.0 "
+                    "- i / count) + hi * (i / count) for i in range(1, count)]"
+                ),
+                "    return [None if x is None else 1 + bisect_left(cuts, x) for x in parsed]",
+            ],
+        )
+        return
+    script.add_helper(
+        "bin_quantile_values",
+        [
+            "def bin_quantile_values(values, count, exact):",
+            '    """Assign 1-based quantile bins across finite values."""',
+            *parse_lines,
+            "    parsed = [to_num(v) for v in values]",
+            "    ordered = sorted(x for x in parsed if x is not None)",
+            "    if not ordered: return [None] * len(values)",
+            "    n = len(ordered)",
+            "    cuts = []",
+            "    for i in range(1, count):",
+            "        pos = Fraction((n - 1) * i, count)",
+            "        lo = pos.numerator // pos.denominator",
+            "        rem = pos - lo",
+            "        a, b = ordered[lo], ordered[lo + 1] if rem else ordered[lo]",
+            "        cuts.append(a + (b - a) * rem if exact else a * (1.0 - float(rem)) + b * float(rem))",
+            "    return [None if x is None else 1 + bisect_left(cuts, x) for x in parsed]",
+        ],
+    )
 
 
 def _compile_bin_column(
@@ -979,22 +1374,22 @@ def _compile_bin_column(
     ref = params["column"]
     target = str(params["newColumn"])
     method = str(params["method"])
-    if method == "equalWidth":
-        options = {"binCount": int(params["binCount"])}
-    elif method == "quantile":
-        options = {"quantile": str(params["quantile"])}
-    else:
-        options = {"thresholds": list(params["thresholds"])}
     exact = _ref_family(ref)[0] in {"integer", "decimal"}
-    _add_binning_helpers(script)
+    _add_pandas_bin_helper(script, method)
     script.add_import("import pandas as pd")
     prefix_lines, name_expr = _long_output_guard(target, positional=positional)
     series_expr = _series_expr(ref, "binColumn", positional=positional)
+    if method == "equalWidth":
+        call = f"bin_equal_width_values(values, {int(params['binCount'])!r}, {exact!r})"
+    elif method == "quantile":
+        count = 4 if str(params["quantile"]) == "quartiles" else 10
+        call = f"bin_quantile_values(values, {count!r}, {exact!r})"
+    else:
+        call = f"bin_custom_values(values, {list(params['thresholds'])!r}, {exact!r})"
     return [
         *prefix_lines,
         f"values = ({series_expr}).tolist()",
-        f"bins = bin_column_values(values, {method!r}, {options!r}, {exact!r})",
-        f"df[{name_expr}] = pd.Series(bins, index=df.index, dtype='Int64')",
+        f"df[{name_expr}] = pd.Series({call}, index=df.index, dtype='Int64')",
     ]
 
 

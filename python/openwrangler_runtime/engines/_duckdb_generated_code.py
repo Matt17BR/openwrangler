@@ -314,7 +314,8 @@ def _compile_duckdb_step(
         ]
 
     if kind == "joinTables":
-        _add_join_helpers(script, has_custom_code=has_custom_code)
+        join_type = str(params["joinType"])
+        _add_join_helpers(script, join_type, has_custom_code=has_custom_code)
         keys = [(bound_column_name(key["column"], kind), str(key["rightColumn"])) for key in params["keys"]]
         outputs = [(str(column["rightColumn"]), str(column["newColumn"])) for column in params["columns"]]
         if "file" in params:
@@ -323,12 +324,12 @@ def _compile_duckdb_step(
             reader = lookup_reader(path, str(file_info["format"]))
             return [
                 f"right_query = {('SELECT * FROM ' + reader)!r}",
-                f"df = join_rows(df, right_query, {str(params['joinType'])!r}, {keys!r}, {outputs!r}, run_query)",
+                f"df = join_rows(df, right_query, {join_type!r}, {keys!r}, {outputs!r}, run_query)",
             ]
         _add_live_dataframe_helper(script)
         return [
             f"right = live_dataframe({str(params['variable'])!r})",
-            (f"df = join_rows(df, right.sql_query(), {str(params['joinType'])!r}, {keys!r}, {outputs!r}, run_query)"),
+            (f"df = join_rows(df, right.sql_query(), {join_type!r}, {keys!r}, {outputs!r}, run_query)"),
         ]
 
     if kind == "appendFile":
@@ -1998,10 +1999,8 @@ def _add_custom_code_capture_helpers(script: GeneratedScript) -> None:
             "def visible_relation(relation):",
             '    """Exclude any private internal row-identity column before running user code."""',
             f"    hidden = next((c for c in relation.columns if c.startswith({INTERNAL_ROW_ID_PREFIX!r})), None)",
-            "    if hidden is None:",
-            "        return relation",
-            "    quoted = '\"' + hidden.replace('\"', '\"\"') + '\"'",
-            "    return relation.project(f'* EXCLUDE ({quoted})')",
+            "    if hidden is None: return relation",
+            "    return relation.project('* EXCLUDE (\"' + hidden.replace('\"', '\"\"') + '\")')",
         ],
     )
     script.add_helper(
@@ -2009,13 +2008,16 @@ def _add_custom_code_capture_helpers(script: GeneratedScript) -> None:
         [
             "def validate_capture(relation):",
             '    """Validate that Custom Code returned at least one addressable non-reserved column."""',
-            "    names = [str(name) for name in relation.columns]",
-            "    if not names:",
-            "        raise ValueError('A transformation must leave at least one visible column.')",
-            f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in names):",
-            ('        raise ValueError("Column names beginning with the private row-identity prefix are reserved.")'),
-            "    if len({name.casefold() for name in names}) != len(names):",
-            "        raise ValueError('DuckDB cannot safely address columns whose names differ only by case.')",
+            "    names = [str(n) for n in relation.columns]",
+            "    if not names: raise ValueError('A transformation must leave at least one visible column.')",
+            (
+                f"    if any(n.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for n in names): "
+                "raise ValueError('Column names beginning with the private row-identity prefix are reserved.')"
+            ),
+            (
+                "    if len({n.casefold() for n in names}) != len(names): raise ValueError('DuckDB cannot safely "
+                "address columns whose names differ only by case.')"
+            ),
         ],
     )
     script.add_helper(
@@ -2024,21 +2026,17 @@ def _add_custom_code_capture_helpers(script: GeneratedScript) -> None:
             "def with_registered_relation(conn, relation, action):",
             '    """Temporarily register a DuckDB relation on conn, run action(alias), and unregister."""',
             "    alias = 'ow_capture_' + uuid4().hex",
-            "    try:",
-            "        conn.register(alias, relation)",
+            "    try: conn.register(alias, relation)",
             "    except duckdb.InvalidInputException as error:",
-            "        msg = str(error)",
-            "        if 'created by another Connection' in msg or 'another database' in msg:",
+            "        if 'created by another Connection' in str(error) or 'another database' in str(error):",
             (
                 "            raise ValueError('The DuckDB result must use the supplied connection. Return a "
                 "relation derived from df.') from error"
             ),
             "        raise",
-            "    try:",
-            "        return action(alias)",
+            "    try: return action(alias)",
             "    finally:",
-            "        with suppress(BaseException):",
-            "            conn.unregister(alias)",
+            "        with suppress(BaseException): conn.unregister(alias)",
         ],
     )
     script.add_helper(
@@ -2050,13 +2048,14 @@ def _add_custom_code_capture_helpers(script: GeneratedScript) -> None:
             '        """Execute query over the registered relation alias."""',
             "        quoted = '\"' + alias.replace('\"', '\"\"') + '\"'",
             "        stripped = query.lstrip()",
-            "        if stripped.upper().startswith('WITH '):",
-            "            sql = f'WITH ow AS (SELECT * FROM {quoted}), ' + stripped[5:]",
-            "        else:",
-            "            sql = f'WITH ow AS (SELECT * FROM {quoted}) ' + query",
-            "        if hasattr(relation, 'materialize'):",
-            "            return conn.sql(sql).materialize()",
-            "        return conn.sql('SELECT * FROM (' + sql + ') AS captured WHERE ?::BOOLEAN', params=[True])",
+            (
+                "        sql = (f'WITH ow AS (SELECT * FROM {quoted}), ' + stripped[5:]) if stripped.upper()"
+                ".startswith('WITH ') else f'WITH ow AS (SELECT * FROM {quoted}) ' + query"
+            ),
+            (
+                "        return conn.sql(sql).materialize() if hasattr(relation, 'materialize') else "
+                "conn.sql('SELECT * FROM (' + sql + ') AS captured WHERE ?::BOOLEAN', params=[True])"
+            ),
             "    return with_registered_relation(conn, relation, run)",
         ],
     )
@@ -3606,51 +3605,284 @@ def _add_window_function_helper(script: GeneratedScript) -> None:
     script.add_helper("window_function_query", textwrap.dedent(source).splitlines())
 
 
-def _add_join_helpers(script: GeneratedScript, *, has_custom_code: bool) -> None:
-    if "join_rows" in script.helpers:
-        return
-    import inspect
-    import textwrap
-
-    from . import _duckdb_join_helpers
-
+def _add_join_helpers(script: GeneratedScript, join_type: str, *, has_custom_code: bool) -> None:
+    used_types: set[str] = getattr(script, "_join_types", set())
+    used_types = used_types | {join_type}
+    script._join_types = used_types  # type: ignore[attr-defined]
     _add_run_query_helper(script, has_custom_code=has_custom_code)
-    for name in (
-        "join_type_family",
-        "join_type_label",
-        "join_sql_quote",
-        "join_integer_type",
-        "join_name_fold",
-        "join_columns_plan",
-        "join_summary_query",
-        "join_main_query",
-        "join_apply_summary",
-        "join_rows",
-    ):
-        source = inspect.getsource(getattr(_duckdb_join_helpers, name))
-        script.add_helper(name, textwrap.dedent(source).splitlines())
+    has_semi = bool(used_types & {"semi", "anti"})
+    has_match = bool(used_types - {"semi", "anti"})
+    has_coalesce = bool(used_types & {"right", "full"})
+    lines = [
+        "def join_rows(frame, right_query, join_type, keys, outputs, run_query):",
+        '    """Join a right SQL source onto frame by typed keys with deterministic order."""',
+        "    def q(name):",
+        '        """Quote one DuckDB SQL identifier."""',
+        "        return '\"' + str(name).replace('\"', '\"\"') + '\"'",
+        "    def fam(raw):",
+        '        """Map a DuckDB type name to its join semantic family."""',
+        "        lo = str(raw).strip().lower()",
+        "        if lo.endswith(']'): return 'list'",
+        "        b = lo.split('(', 1)[0].strip()",
+        "        if b.startswith(('struct', 'map', 'union')): return 'struct'",
+        (
+            "        if any(t in b for t in ('tinyint', 'smallint', 'integer', 'bigint', 'hugeint', 'utinyint', "
+            "'usmallint', 'uinteger', 'ubigint', 'uhugeint')): return 'integer'"
+        ),
+        "        if 'decimal' in b: return 'decimal'",
+        "        if any(t in b for t in ('float', 'double', 'real')): return 'float'",
+        "        if 'bool' in b: return 'boolean'",
+        "        if 'timestamp' in b: return 'datetime'",
+        "        if b == 'date': return 'date'",
+        "        if 'interval' in b: return 'duration'",
+        "        if b in ('blob', 'bit'): return 'binary'",
+        "        return 'string' if any(t in b for t in ('varchar', 'char', 'enum', 'uuid')) else 'unknown'",
+        "    def int_type(a, b):",
+        '        """Choose a DuckDB integer type holding both signed/unsigned ranges."""',
+        (
+            "        w = {'tinyint': (8, True), 'smallint': (16, True), 'integer': (32, True), 'bigint': (64, "
+            "True), 'hugeint': (128, True), 'utinyint': (8, False), 'usmallint': (16, False), 'uinteger': (32, "
+            "False), 'ubigint': (64, False), 'uhugeint': (128, False)}"
+        ),
+        "        la, lb = str(a).strip().lower(), str(b).strip().lower()",
+        "        if la == lb: return str(a)",
+        "        ab, asg = w.get(la, (64, True))",
+        "        bb, bsg = w.get(lb, (64, True))",
+        "        sg = asg or bsg",
+        (
+            "        bits = max(ab, bb, (ab if asg else ab + 1) if sg and not (asg and bsg) else 0, (bb if bsg "
+            "else bb + 1) if sg and not (asg and bsg) else 0)"
+        ),
+        (
+            "        ns = ('TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'HUGEINT') if sg else ('UTINYINT', "
+            "'USMALLINT', 'UINTEGER', 'UBIGINT', 'UHUGEINT')"
+        ),
+        "        return ns[next((i for i, lim in enumerate((8, 16, 32, 64)) if bits <= lim), 4)]",
+        "    pfx = '__open_wrangler_internal_row_id_'",
+        (
+            "    left = [(str(n), str(t)) for n, t in zip(frame.columns, frame.types) if not str(n).casefold()"
+            ".startswith(pfx)]"
+        ),
+        "    probe = run_query(frame, f'SELECT * FROM ({right_query}) AS ow_jp LIMIT 0')",
+        "    lmap, rmap = dict(left), {str(n): str(t) for n, t in zip(probe.columns, probe.types)}",
+        "    lnames = [n for n, _ in left]",
+        "    kplan = []",
+        "    for ln, rn in keys:",
+        "        if ln not in lmap or rn not in rmap or fam(lmap[ln]) != fam(rmap[rn]):",
+        "            raise ValueError(f'Key columns {ln!r} and {rn!r} must exist and have the same type.')",
+        "        fk = fam(lmap[ln])",
+        (
+            "        cm = 'VARCHAR' if fk == 'string' else int_type(lmap[ln], rmap[rn]) if fk == 'integer' else "
+            "'BOOLEAN' if fk == 'boolean' else 'DATE'"
+        ),
+        "        kplan.append((ln, rn, cm))",
+        "    used = {n.casefold() for n in [*lnames, *rmap, *(o for _, o in outputs)]}",
+        "    lp = '__ow_jlpos'",
+        "    while lp.casefold() in used: lp += '_'",
+        "    rp = '__ow_jrpos'",
+        "    while rp.casefold() in used or rp.casefold() == lp.casefold(): rp += '_'",
+        "    lks = [f'__ow_jlk_{i}' for i in range(len(kplan))]",
+        "    rks = [f'__ow_jrk_{i}' for i in range(len(kplan))]",
+        (
+            "    lproj = [f'row_number() OVER () AS {q(lp)}', *[f'ow.{q(n)} AS {q(n)}' for n in lnames], "
+            "*[f'CAST(ow.{q(ln)} AS {cm}) AS {q(lk)}' for (ln, _, cm), lk in zip(kplan, lks)]]"
+        ),
+        "    rneed = list(dict.fromkeys([rn for _, rn, _ in kplan] + [rn for rn, _ in outputs]))",
+        (
+            "    rproj = [f'row_number() OVER () AS {q(rp)}', *[f'ow_jr.{q(n)} AS {q(n)}' for n in rneed], "
+            "*[f'CAST(ow_jr.{q(rn)} AS {cm}) AS {q(rk)}' for (_, rn, cm), rk in zip(kplan, rks)]]"
+        ),
+        "    cond = ' AND '.join(f'l.{q(lk)} = r.{q(rk)}' for lk, rk in zip(lks, rks))",
+        (
+            "    ctes = f\"WITH ls AS (SELECT {', '.join(lproj)} FROM ow), rs AS (SELECT {', '.join(rproj)} FROM "
+            '({right_query}) AS ow_jr)"'
+        ),
+    ]
+    if has_semi:
+        cond_line = "if join_type in ('semi', 'anti'):" if has_match else None
+        ind = "        " if cond_line else "    "
+        if cond_line:
+            lines.append(f"    {cond_line}")
+        lines.extend(
+            [
+                f"{ind}ex = 'EXISTS' if join_type == 'semi' else 'NOT EXISTS'",
+                f"{ind}proj = ', '.join(f'l.{{q(n)}} AS {{q(n)}}' for n in lnames)",
+                (
+                    f"{ind}return run_query(frame, f'{{ctes}} SELECT {{proj}} FROM ls AS l WHERE {{ex}} (SELECT "
+                    f"1 FROM rs AS r WHERE {{cond}}) ORDER BY l.{{q(lp)}}')"
+                ),
+            ]
+        )
+    if has_match:
+        lines.extend(
+            [
+                "    lchk = ' AND '.join(f'l.{q(lk)} IS NOT NULL' for lk in lks)",
+                "    rchk = ' AND '.join(f'r.{q(rk)} IS NOT NULL' for rk in rks)",
+                "    lgb = ', '.join(f'l.{q(lk)} AS {q(f\"__k{i}\")}' for i, lk in enumerate(lks))",
+                "    rgb = ', '.join(f'r.{q(rk)} AS {q(f\"__k{i}\")}' for i, rk in enumerate(rks))",
+                "    kn = ', '.join(q(f'__k{i}') for i in range(len(kplan)))",
+                "    kc = ' AND '.join(f'lf.{q(f\"__k{i}\")} = rf.{q(f\"__k{i}\")}' for i in range(len(kplan)))",
+                (
+                    '    sum_sql = f"{ctes}, lf AS (SELECT {lgb}, COUNT(*) AS lc FROM ls AS l WHERE {lchk} '
+                    "GROUP BY {kn}), rf AS (SELECT {rgb}, COUNT(*) AS rc FROM rs AS r WHERE {rchk} GROUP BY {kn})"
+                    " SELECT (SELECT COUNT(*) FROM ls), (SELECT COUNT(*) FROM rs), COALESCE((SELECT SUM(lf.lc * "
+                    "rf.rc) FROM lf INNER JOIN rf ON {kc}), 0), COALESCE((SELECT SUM(lf.lc) FROM lf INNER JOIN "
+                    'rf ON {kc}), 0), COALESCE((SELECT SUM(rf.rc) FROM lf INNER JOIN rf ON {kc}), 0)"'
+                ),
+                (
+                    "    lrows, rrows, pairs, mleft, mright = (int(v or 0) for v in run_query(frame, sum_sql)"
+                    ".fetchall()[0])"
+                ),
+                (
+                    "    pred = pairs + ((lrows - mleft) if join_type in ('left', 'full') else 0) + ((rrows - "
+                    "mright) if join_type in ('right', 'full') else 0)"
+                ),
+                "    if pred > 5_000_000:",
+                (
+                    "        raise ValueError(f'Join would produce {pred:,} rows, exceeding the limit of 5,000,"
+                    "000. Filter the inputs or choose a different join type before trying again.')"
+                ),
+                (
+                    "    kw = {'inner': 'INNER JOIN', 'left': 'LEFT JOIN', 'right': 'RIGHT JOIN', 'full': 'FULL "
+                    "OUTER JOIN'}[join_type]"
+                ),
+            ]
+        )
+        if has_coalesce:
+            lines.extend(
+                [
+                    "    kmap = {ln: (rn, cm) for ln, rn, cm in kplan}",
+                    (
+                        "    oexprs = [f'COALESCE(CAST(l.{q(n)} AS {kmap[n][1]}), CAST(r.{q(kmap[n][0])} AS "
+                        "{kmap[n][1]})) AS {q(n)}' if join_type in ('right', 'full') and n in kmap else f'l.{q(n)"
+                        "} AS {q(n)}' for n in lnames]"
+                    ),
+                ]
+            )
+        else:
+            lines.append("    oexprs = [f'l.{q(n)} AS {q(n)}' for n in lnames]")
+        lines.extend(
+            [
+                "    oexprs += [f'r.{q(rn)} AS {q(out)}' for rn, out in outputs]",
+                (
+                    "    oexprs += [f'CASE WHEN l.{q(lp)} IS NOT NULL THEN l.{q(lp)} ELSE {lrows} + r.{q(rp)} "
+                    'END AS "__ow_jsl"\', f\'COALESCE(r.{q(rp)}, -1) AS "__ow_jsr"\']'
+                ),
+                "    outer = ', '.join(q(n) for n in [*lnames, *(out for _, out in outputs)])",
+                (
+                    "    return run_query(frame, f\"{ctes} SELECT {outer} FROM (SELECT {', '.join(oexprs)} FROM "
+                    'ls AS l {kw} rs AS r ON {cond}) AS ow_jo ORDER BY \\"__ow_jsl\\", \\"__ow_jsr\\"")'
+                ),
+            ]
+        )
+    script.helpers["join_rows"] = lines
 
 
 def _add_append_helpers(script: GeneratedScript, *, has_custom_code: bool) -> None:
     if "append_rows" in script.helpers:
         return
-    import inspect
-    import textwrap
-
-    from . import _duckdb_append_helpers
-
     _add_run_query_helper(script, has_custom_code=has_custom_code)
-    for name in (
-        "append_type_family",
-        "append_type_label",
-        "append_sql_quote",
-        "append_integer_type",
-        "append_columns_plan",
-        "append_query",
+    script.add_helper(
         "append_rows",
-    ):
-        source = inspect.getsource(getattr(_duckdb_append_helpers, name))
-        script.add_helper(name, textwrap.dedent(source).splitlines())
+        [
+            "def append_rows(frame, right_query, run_query):",
+            '    """Append rows from a SQL source after frame with exact names and strict widening."""',
+            "    def q(name):",
+            '        """Quote one DuckDB SQL identifier."""',
+            "        return '\"' + str(name).replace('\"', '\"\"') + '\"'",
+            "    def fam(raw):",
+            '        """Map a DuckDB type name to its append semantic family."""',
+            "        lo = str(raw).strip().lower()",
+            "        if lo.endswith(']'): return 'list'",
+            "        b = lo.split('(', 1)[0].strip()",
+            "        if b.startswith(('struct', 'map', 'union')): return 'struct'",
+            (
+                "        if any(t in b for t in ('tinyint', 'smallint', 'integer', 'bigint', 'hugeint', "
+                "'utinyint', 'usmallint', 'uinteger', 'ubigint', 'uhugeint')): return 'integer'"
+            ),
+            "        if 'decimal' in b: return 'decimal'",
+            "        if any(t in b for t in ('float', 'double', 'real')): return 'float'",
+            "        if 'bool' in b: return 'boolean'",
+            "        if 'timestamp' in b: return 'datetime'",
+            "        if b == 'date': return 'date'",
+            "        if 'interval' in b: return 'duration'",
+            "        if b in ('blob', 'bit'): return 'binary'",
+            "        return 'string' if any(t in b for t in ('varchar', 'char', 'enum', 'uuid')) else 'unknown'",
+            "    def int_type(a, b):",
+            '        """Choose a DuckDB integer type holding both signed/unsigned ranges."""',
+            (
+                "        w = {'tinyint': (8, True), 'smallint': (16, True), 'integer': (32, True), 'bigint': (64,"
+                " True), 'hugeint': (128, True), 'utinyint': (8, False), 'usmallint': (16, False), 'uinteger': "
+                "(32, False), 'ubigint': (64, False), 'uhugeint': (128, False)}"
+            ),
+            "        la, lb = str(a).strip().lower(), str(b).strip().lower()",
+            "        if la == lb: return str(a)",
+            "        ab, asg = w.get(la, (64, True))",
+            "        bb, bsg = w.get(lb, (64, True))",
+            "        sg = asg or bsg",
+            (
+                "        bits = max(ab, bb, (ab if asg else ab + 1) if sg and not (asg and bsg) else 0, (bb if "
+                "bsg else bb + 1) if sg and not (asg and bsg) else 0)"
+            ),
+            (
+                "        ns = ('TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'HUGEINT') if sg else ('UTINYINT', "
+                "'USMALLINT', 'UINTEGER', 'UBIGINT', 'UHUGEINT')"
+            ),
+            "        return ns[next((i for i, lim in enumerate((8, 16, 32, 64)) if bits <= lim), 4)]",
+            "    probe = run_query(frame, f'SELECT * FROM ({right_query}) AS ow_right LIMIT 1')",
+            "    rnames, rtypes = [str(n) for n in probe.columns], [str(t) for t in probe.types]",
+            "    pfx = '__open_wrangler_internal_row_id_'",
+            (
+                "    left = [(str(n), str(t)) for n, t in zip(frame.columns, frame.types) if not str(n)"
+                ".casefold().startswith(pfx)]"
+            ),
+            "    lmap, rmap = dict(left), dict(zip(rnames, rtypes))",
+            "    ordered = [*[n for n, _ in left], *(n for n in rnames if n not in lmap)]",
+            "    if len({n.casefold() for n in ordered}) != len(ordered):",
+            "        raise ValueError('DuckDB cannot safely address columns whose names differ only by case.')",
+            "    rempty = not probe.fetchall()",
+            (
+                "    canon = {'string': 'VARCHAR', 'float': 'DOUBLE', 'boolean': 'BOOLEAN', 'date': 'DATE', "
+                "'duration': 'INTERVAL', 'binary': 'BLOB'}"
+            ),
+            "    plan = []",
+            "    for n in ordered:",
+            "        lr, rr = lmap.get(n), rmap.get(n)",
+            "        if rempty and lr is not None:",
+            "            plan.append((n, lr, lr, rr)); continue",
+            "        lk, rk = (fam(lr) if lr else None), (fam(rr) if rr else None)",
+            "        if lr is None or rr is None:",
+            "            tgt = lr or rr",
+            "        elif lk == rk and lk != 'unknown':",
+            "            tgt = lr if lr == rr else int_type(lr, rr) if lk == 'integer' else canon.get(lk, lr)",
+            "        elif {lk, rk} == {'integer', 'float'}:",
+            "            tgt = 'DOUBLE'",
+            "        else:",
+            "            raise ValueError(f'Can\\'t append column {n!r}: incompatible types {lk} and {rk}.')",
+            "        plan.append((n, tgt, lr, rr))",
+            "    if rempty:",
+            (
+                "        exprs = [f'CAST(NULL AS {t}) AS {q(n)}' if lr is None else (f'ow.{q(n)} AS {q(n)}' if "
+                "lr == t else f'CAST(ow.{q(n)} AS {t}) AS {q(n)}') for n, t, lr, _ in plan]"
+            ),
+            "        return run_query(frame, 'SELECT ' + ', '.join(exprs) + ' FROM ow')",
+            (
+                "    lexprs = [f'CAST(NULL AS {t}) AS {q(n)}' if lr is None else (f'ow.{q(n)} AS {q(n)}' if lr "
+                "== t else f'CAST(ow.{q(n)} AS {t}) AS {q(n)}') for n, t, lr, _ in plan]"
+            ),
+            (
+                "    rexprs = [f'CAST(NULL AS {t}) AS {q(n)}' if rr is None else (f'ow_r.{q(n)} AS {q(n)}' if rr "
+                "== t else f'CAST(ow_r.{q(n)} AS {t}) AS {q(n)}') for n, t, _, rr in plan]"
+            ),
+            "    outer = ', '.join(q(n) for n, _, _, _ in plan)",
+            "    lsel = ', '.join([*lexprs, '0 AS \"__ow_as\"', 'row_number() OVER () AS \"__ow_ap\"'])",
+            "    rsel = ', '.join([*rexprs, '1 AS \"__ow_as\"', 'row_number() OVER () AS \"__ow_ap\"'])",
+            (
+                "    return run_query(frame, f'SELECT {outer} FROM (SELECT {lsel} FROM ow UNION ALL SELECT "
+                '{rsel} FROM ({right_query}) AS ow_r) AS ow_a ORDER BY "__ow_as", "__ow_ap"\')'
+            ),
+        ],
+    )
 
 
 def _add_live_dataframe_helper(script: GeneratedScript) -> None:

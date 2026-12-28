@@ -503,7 +503,8 @@ def _compile_polars_step(
         return _compile_lookup_columns(script, params)
 
     if kind == "joinTables":
-        _add_polars_join_helper(script)
+        join_type = str(params["joinType"])
+        _add_polars_join_helper(script, join_type)
         if "file" in params:
             file_info = params["file"]
             _add_polars_read_lookup_helper(script, str(file_info["format"]))
@@ -515,7 +516,7 @@ def _compile_polars_step(
         outputs = [(str(column["rightColumn"]), str(column["newColumn"])) for column in params["columns"]]
         return [
             right_line,
-            f"df = join_rows(df, right, {str(params['joinType'])!r}, {keys!r}, {outputs!r})",
+            f"df = join_rows(df, right, {join_type!r}, {keys!r}, {outputs!r})",
         ]
 
     if kind == "windowFunction":
@@ -2399,39 +2400,238 @@ def _compile_text_operation(script: GeneratedScript, kind: str, params: Mapping[
     return [f"df = df.with_columns({expr}.alias({target!r}))"]
 
 
-def _add_binning_helpers(script: GeneratedScript) -> None:
-    if "bin_column_values" in script.helpers:
+def _add_bin_cuts_expr_helper(script: GeneratedScript) -> None:
+    script.add_import("import polars as pl")
+    script.add_helper(
+        "bin_from_cuts",
+        [
+            "def bin_from_cuts(col, cuts, is_float):",
+            '    """Build a 1-based Int64 Polars bin expression from ordered cut thresholds."""',
+            (
+                "    expr = pl.when(col.is_null() | ~col.is_finite()).then(None) if is_float else "
+                "pl.when(col.is_null()).then(None)"
+            ),
+            "    for idx, cut in enumerate(cuts, start=1):",
+            "        expr = expr.when(col <= cut).then(idx)",
+            "    return expr.otherwise(len(cuts) + 1).cast(pl.Int64)",
+        ],
+    )
+
+
+def _add_bin_exact_helper(script: GeneratedScript, method: str) -> None:
+    script.add_import("import math")
+    script.add_import("from bisect import bisect_left")
+    script.add_import("from decimal import Decimal")
+    script.add_import("from fractions import Fraction")
+    if method == "quantile":
+        script.add_helper(
+            "bin_quantile_values",
+            [
+                "def bin_quantile_values(values, count, exact):",
+                '    """Compute 1-based quantile bins for finite exact or floating-point values."""',
+                "    def to_num(v):",
+                '        """Parse one finite numeric scalar or return None."""',
+                "        if v is None or isinstance(v, bool):",
+                "            return None",
+                "        if exact:",
+                "            if isinstance(v, Decimal):",
+                "                return Fraction(v) if v.is_finite() else None",
+                (
+                    "            return Fraction(v) if isinstance(v, int) or (isinstance(v, float) and "
+                    "math.isfinite(v)) else None"
+                ),
+                "        f = float(v)",
+                "        return f if math.isfinite(f) else None",
+                "    parsed = [to_num(v) for v in values]",
+                "    ordered = sorted(x for x in parsed if x is not None)",
+                "    if not ordered:",
+                "        return [None] * len(values)",
+                "    n = len(ordered)",
+                "    cuts = []",
+                "    for i in range(1, count):",
+                "        pos = Fraction((n - 1) * i, count)",
+                "        lo = pos.numerator // pos.denominator",
+                "        rem = pos - lo",
+                "        a, b = ordered[lo], ordered[lo + 1] if rem else ordered[lo]",
+                "        cuts.append(a + (b - a) * rem if exact else a * (1.0 - float(rem)) + b * float(rem))",
+                "    return [None if x is None else 1 + bisect_left(cuts, x) for x in parsed]",
+            ],
+        )
         return
-    import inspect
-    import textwrap
-
-    from . import _binning_helpers
-
-    for name in ("bin_number", "bin_cut_values", "bin_column_values"):
-        source = inspect.getsource(getattr(_binning_helpers, name))
-        script.add_helper(name, textwrap.dedent(source).splitlines())
+    if method == "equalWidth":
+        script.add_helper(
+            "bin_equal_width_exact",
+            [
+                "def bin_equal_width_exact(values, count):",
+                '    """Compute 1-based equal-width bins for exact Decimal values."""',
+                "    parsed = [Fraction(v) if isinstance(v, Decimal) and v.is_finite() else None for v in values]",
+                "    nums = [x for x in parsed if x is not None]",
+                "    if not nums:",
+                "        return [None] * len(values)",
+                "    lo, hi = min(nums), max(nums)",
+                "    cuts = [] if lo == hi else [lo + (hi - lo) * Fraction(i, count) for i in range(1, count)]",
+                "    return [None if x is None else 1 + bisect_left(cuts, x) for x in parsed]",
+            ],
+        )
+        return
+    script.add_helper(
+        "bin_custom_exact",
+        [
+            "def bin_custom_exact(values, thresholds):",
+            '    """Compute 1-based custom-threshold bins for exact Decimal values."""',
+            (
+                "    cuts = [Fraction(t) if isinstance(t, int) and not isinstance(t, bool) else "
+                "Fraction(str(float(t))) for t in thresholds]"
+            ),
+            (
+                "    return [None if not (isinstance(v, Decimal) and v.is_finite()) else 1 + bisect_left(cuts, "
+                "Fraction(v)) for v in values]"
+            ),
+        ],
+    )
 
 
 def _compile_bin_column(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
     column = bound_column_name(params["column"], "binColumn")
     target = str(params["newColumn"])
     method = str(params["method"])
-    if method == "equalWidth":
-        options = {"binCount": int(params["binCount"])}
-    elif method == "quantile":
-        options = {"quantile": str(params["quantile"])}
-    else:
-        options = {"thresholds": list(params["thresholds"])}
-    _add_binning_helpers(script)
+    family, _ = _ref_family(params["column"])
     script.add_import("import polars as pl")
     column_expr = _col_expr(script, column)
+
+    if method == "custom":
+        thresholds = list(params["thresholds"])
+        if family == "decimal":
+            _add_bin_exact_helper(script, "custom")
+            return [
+                (
+                    f"values = (df if isinstance(df, pl.LazyFrame) else df.lazy()).select({column_expr})"
+                    ".collect(engine='streaming').to_series().to_list()"
+                ),
+                (
+                    f"df = df.with_columns(pl.lit(pl.Series({target!r}, bin_custom_exact(values, {thresholds!r}),"
+                    f" dtype=pl.Int64)).alias({target!r}))"
+                ),
+            ]
+        if family == "integer":
+            cuts = [
+                math.floor(float(t)) if not isinstance(t, int) or isinstance(t, bool) else int(t) for t in thresholds
+            ]
+            _add_bin_cuts_expr_helper(script)
+            return [f"df = df.with_columns(bin_from_cuts({column_expr}, {cuts!r}, False).alias({target!r}))"]
+        if family == "float":
+            cuts = [float(t) for t in thresholds]
+            _add_bin_cuts_expr_helper(script)
+            return [f"df = df.with_columns(bin_from_cuts({column_expr}, {cuts!r}, True).alias({target!r}))"]
+        _add_bin_cuts_expr_helper(script)
+        _add_bin_exact_helper(script, "custom")
+        float_cuts = [float(t) for t in thresholds]
+        int_cuts = [
+            math.floor(float(t)) if not isinstance(t, int) or isinstance(t, bool) else int(t) for t in thresholds
+        ]
+        return [
+            f"dtype = (df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema)[{column!r}]",
+            "if dtype.base_type() == pl.Decimal:",
+            (
+                f"    values = (df if isinstance(df, pl.LazyFrame) else df.lazy()).select({column_expr})"
+                ".collect(engine='streaming').to_series().to_list()"
+            ),
+            (
+                f"    df = df.with_columns(pl.lit(pl.Series({target!r}, bin_custom_exact(values, {thresholds!r}),"
+                f" dtype=pl.Int64)).alias({target!r}))"
+            ),
+            "else:",
+            f"    cuts = {int_cuts!r} if dtype.is_integer() else {float_cuts!r}",
+            f"    df = df.with_columns(bin_from_cuts({column_expr}, cuts, dtype.is_float()).alias({target!r}))",
+        ]
+
+    if method == "equalWidth":
+        count = int(params["binCount"])
+        if family == "decimal":
+            _add_bin_exact_helper(script, "equalWidth")
+            return [
+                (
+                    f"values = (df if isinstance(df, pl.LazyFrame) else df.lazy()).select({column_expr})"
+                    ".collect(engine='streaming').to_series().to_list()"
+                ),
+                (
+                    f"df = df.with_columns(pl.lit(pl.Series({target!r}, bin_equal_width_exact(values, {count!r}),"
+                    f" dtype=pl.Int64)).alias({target!r}))"
+                ),
+            ]
+        if family == "float":
+            _add_bin_cuts_expr_helper(script)
+            return [
+                f"col = {column_expr}",
+                "finite = col.filter(col.is_finite())",
+                (
+                    "lo, hi = (df if isinstance(df, pl.LazyFrame) else df.lazy()).select(finite.min().alias('lo')"
+                    ", finite.max().alias('hi')).collect(engine='streaming').row(0)"
+                ),
+                "if lo is None:",
+                f"    df = df.with_columns(pl.lit(None, dtype=pl.Int64).alias({target!r}))",
+                "else:",
+                (
+                    f"    cuts = [] if lo == hi else [lo * (1.0 - i / {count}) + hi * (i / {count}) for i in "
+                    f"range(1, {count})]"
+                ),
+                f"    df = df.with_columns(bin_from_cuts(col, cuts, True).alias({target!r}))",
+            ]
+        if family == "integer":
+            _add_bin_cuts_expr_helper(script)
+            return [
+                f"col = {column_expr}",
+                (
+                    "lo, hi = (df if isinstance(df, pl.LazyFrame) else df.lazy()).select(col.min().alias('lo'), "
+                    "col.max().alias('hi')).collect(engine='streaming').row(0)"
+                ),
+                "if lo is None:",
+                f"    df = df.with_columns(pl.lit(None, dtype=pl.Int64).alias({target!r}))",
+                "else:",
+                f"    cuts = [] if lo == hi else [lo + ((hi - lo) * i) // {count} for i in range(1, {count})]",
+                f"    df = df.with_columns(bin_from_cuts(col, cuts, False).alias({target!r}))",
+            ]
+        _add_bin_cuts_expr_helper(script)
+        _add_bin_exact_helper(script, "equalWidth")
+        return [
+            f"dtype = (df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema)[{column!r}]",
+            "if dtype.base_type() == pl.Decimal:",
+            (
+                f"    values = (df if isinstance(df, pl.LazyFrame) else df.lazy()).select({column_expr})"
+                ".collect(engine='streaming').to_series().to_list()"
+            ),
+            (
+                f"    df = df.with_columns(pl.lit(pl.Series({target!r}, bin_equal_width_exact(values, {count!r}),"
+                f" dtype=pl.Int64)).alias({target!r}))"
+            ),
+            "else:",
+            f"    col = {column_expr}",
+            "    valid = col.filter(col.is_finite()) if dtype.is_float() else col",
+            (
+                "    lo, hi = (df if isinstance(df, pl.LazyFrame) else df.lazy()).select(valid.min().alias('lo'),"
+                " valid.max().alias('hi')).collect(engine='streaming').row(0)"
+            ),
+            "    if lo is None:",
+            f"        df = df.with_columns(pl.lit(None, dtype=pl.Int64).alias({target!r}))",
+            "    else:",
+            (
+                f"        cuts = [] if lo == hi else ([lo + ((hi - lo) * i) // {count} for i in range(1, {count})"
+                f"] if dtype.is_integer() else [lo * (1.0 - i / {count}) + hi * (i / {count}) for i in range(1, "
+                f"{count})])"
+            ),
+            f"        df = df.with_columns(bin_from_cuts(col, cuts, dtype.is_float()).alias({target!r}))",
+        ]
+
+    count = 4 if str(params["quantile"]) == "quartiles" else 10
+    _add_bin_exact_helper(script, "quantile")
     return [
-        "schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema",
-        f"dtype = schema[{column!r}]",
+        f"dtype = (df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema)[{column!r}]",
         "exact = dtype.is_integer() or dtype.base_type() == pl.Decimal",
-        f"values = (df if isinstance(df, pl.LazyFrame) else df.lazy()).select({column_expr}).collect("
-        "engine='streaming').to_series().to_list()",
-        f"bins = bin_column_values(values, {method!r}, {options!r}, exact)",
+        (
+            f"values = (df if isinstance(df, pl.LazyFrame) else df.lazy()).select({column_expr})"
+            ".collect(engine='streaming').to_series().to_list()"
+        ),
+        f"bins = bin_quantile_values(values, {count!r}, exact)",
         f"df = df.with_columns(pl.lit(pl.Series({target!r}, bins, dtype=pl.Int64)).alias({target!r}))",
     ]
 
@@ -4143,13 +4343,179 @@ def _compile_lookup_columns(script: GeneratedScript, params: Mapping[str, Any]) 
     return [f"df = lookup_columns(df, read_lookup({file_info['path']!r}), {keys!r}, {outputs!r})"]
 
 
-def _add_polars_join_helper(script: GeneratedScript) -> None:
-    if "join_rows" in script.helpers:
-        return
-    from . import _polars_join_helpers
-
-    source = inspect.getsource(_polars_join_helpers.join_rows)
-    script.add_helper("join_rows", textwrap.dedent(source).splitlines())
+def _add_polars_join_helper(script: GeneratedScript, join_type: str) -> None:
+    used_types: set[str] = getattr(script, "_join_types", set())
+    used_types = used_types | {join_type}
+    script._join_types = used_types  # type: ignore[attr-defined]
+    script.add_import("import polars as pl")
+    has_semi = bool(used_types & {"semi", "anti"})
+    has_match = bool(used_types - {"semi", "anti"})
+    has_coalesce = bool(used_types & {"right", "full"})
+    lines = [
+        "def join_rows(frame, right, join_type, keys, outputs):",
+        '    """Join right onto frame by typed keys with deterministic order and a row-explosion guard."""',
+        "    def family(dt):",
+        '        """Map a Polars dtype to its join semantic family."""',
+        "        if dt.is_integer(): return 'integer'",
+        "        if dt.is_float(): return 'float'",
+        "        b = dt.base_type()",
+        "        if b in (pl.String, pl.Categorical, pl.Enum): return 'string'",
+        (
+            "        return {pl.Boolean: 'boolean', pl.Date: 'date', pl.Datetime: 'datetime', pl.Decimal: "
+            "'decimal', pl.Duration: 'duration', pl.Binary: 'binary', pl.Struct: 'struct', pl.List: 'list', "
+            "pl.Array: 'list'}.get(b, 'unknown')"
+        ),
+        "    def int_type(a, b):",
+        '        """Choose one integer dtype that holds both ranges."""',
+        "        if a == b: return a",
+        (
+            "        w = {'Int8': 8, 'Int16': 16, 'Int32': 32, 'Int64': 64, 'Int128': 128, 'UInt8': 8, 'UInt16': "
+            "16, 'UInt32': 32, 'UInt64': 64, 'UInt128': 128}"
+        ),
+        "        ns = (str(a), str(b))",
+        "        signed = any(n.startswith('Int') for n in ns)",
+        "        bits = max(w.get(n, 64) for n in ns)",
+        "        if signed:",
+        "            ub = max((w.get(n, 0) for n in ns if n.startswith('UInt')), default=0)",
+        "            bits = max(bits, ub + 1 if ub else 0)",
+        "            return getattr(pl, 'Int128' if bits > 64 else f'Int{bits}', pl.Int64)",
+        "        return getattr(pl, 'UInt128' if bits > 64 else f'UInt{bits}', pl.UInt64)",
+        "    left_lazy = isinstance(frame, pl.LazyFrame)",
+        "    lf = frame if left_lazy else frame.lazy()",
+        "    rf = right if isinstance(right, pl.LazyFrame) else right.lazy()",
+        "    ls, rs = lf.collect_schema(), rf.collect_schema()",
+        "    pfx = '__open_wrangler_internal_row_id_'",
+        "    lnames = [n for n in ls.names() if not n.casefold().startswith(pfx)]",
+        "    rnames = list(rs.names())",
+        "    if any(n.casefold().startswith(pfx) for n in rnames):",
+        "        raise ValueError('Column names beginning with the private row-identity prefix are reserved.')",
+        "    ltypes, rtypes = {n: family(ls[n]) for n in lnames}, {n: family(rs[n]) for n in rnames}",
+        "    kdtypes = []",
+        "    for ln, rn in keys:",
+        "        if ln not in ltypes or rn not in rtypes or ltypes[ln] != rtypes[rn]:",
+        "            raise ValueError(f'Key columns {ln!r} and {rn!r} must exist and have the same type.')",
+        "        k = ltypes[ln]",
+        (
+            "        kdtypes.append(pl.String if k == 'string' else int_type(ls[ln], rs[rn]) if k == 'integer' "
+            "else pl.Boolean if k == 'boolean' else pl.Date)"
+        ),
+        "    rneed = list(dict.fromkeys([rn for _, rn in keys] + [rn for rn, _ in outputs]))",
+        "    lpos, rpos = '__ow_jlpos', '__ow_jrpos'",
+        "    while lpos in ls.names() or lpos in rnames: lpos += '_'",
+        "    while rpos in ls.names() or rpos in rnames or rpos == lpos: rpos += '_'",
+        "    ltmp = {n: f'__ow_jl_{i}' for i, n in enumerate(lnames)}",
+        "    rtmp = {n: f'__ow_jr_{i}' for i, n in enumerate(rneed)}",
+        "    lks = [f'__ow_jlk_{i}' for i in range(len(keys))]",
+        "    rks = [f'__ow_jrk_{i}' for i in range(len(keys))]",
+        (
+            "    lp = lf.with_row_index(lpos).select([pl.col(lpos).cast(pl.Int64), *[pl.col(n).alias(ltmp[n]) "
+            "for n in lnames]]).with_columns([pl.col(ltmp[ln]).cast(dt).alias(lk) for (ln, _), dt, lk in "
+            "zip(keys, kdtypes, lks)])"
+        ),
+        (
+            "    rp = rf.with_row_index(rpos).select([pl.col(rpos).cast(pl.Int64), *[pl.col(n).alias(rtmp[n]) "
+            "for n in rneed]]).with_columns([pl.col(rtmp[rn]).cast(dt).alias(rk) for (_, rn), dt, rk in zip(keys,"
+            " kdtypes, rks)])"
+        ),
+    ]
+    if has_semi:
+        cond = "if join_type in ('semi', 'anti'):" if has_match else None
+        ind = "        " if cond else "    "
+        if cond:
+            lines.append(f"    {cond}")
+        lines.extend(
+            [
+                (
+                    f"{ind}rdist = rp.select([pl.col(rk).alias(lk) for rk, lk in zip(rks, lks)]).unique()"
+                    ".filter(pl.all_horizontal([pl.col(lk).is_not_null() for lk in lks]))"
+                ),
+                *(
+                    [f"{ind}res = lp.join(rdist, on=lks, how='semi').sort(lpos)"]
+                    if used_types & {"semi", "anti"} == {"semi"}
+                    else [
+                        f"{ind}present = pl.all_horizontal([pl.col(lk).is_not_null() for lk in lks])",
+                        (
+                            f"{ind}res = pl.concat([lp.filter(present).join(rdist, on=lks, how='anti'), "
+                            "lp.filter(~present)], how='diagonal_relaxed').sort(lpos)"
+                        ),
+                    ]
+                    if used_types & {"semi", "anti"} == {"anti"}
+                    else [
+                        f"{ind}if join_type == 'semi':",
+                        f"{ind}    res = lp.join(rdist, on=lks, how='semi').sort(lpos)",
+                        f"{ind}else:",
+                        f"{ind}    present = pl.all_horizontal([pl.col(lk).is_not_null() for lk in lks])",
+                        (
+                            f"{ind}    res = pl.concat([lp.filter(present).join(rdist, on=lks, how='anti'), "
+                            "lp.filter(~present)], how='diagonal_relaxed').sort(lpos)"
+                        ),
+                    ]
+                ),
+                f"{ind}res = res.select([pl.col(ltmp[n]).alias(n) for n in lnames])",
+                f"{ind}return res if left_lazy else res.collect()",
+            ]
+        )
+    if has_match:
+        lines.extend(
+            [
+                "    lrows = int(lf.select(pl.len()).collect().item())",
+                "    rrows = int(rf.select(pl.len()).collect().item())",
+                (
+                    "    lfreq = lp.select(lks).filter(pl.all_horizontal([pl.col(k).is_not_null() for k in lks]))"
+                    ".group_by(lks).len().rename({'len': '__lc'})"
+                ),
+                (
+                    "    rfreq = rp.select([pl.col(rk).alias(lk) for rk, lk in zip(rks, lks)])"
+                    ".filter(pl.all_horizontal([pl.col(k).is_not_null() for k in lks])).group_by(lks).len()"
+                    ".rename({'len': '__rc'})"
+                ),
+                (
+                    "    cm = lfreq.join(rfreq, on=lks, how='inner', nulls_equal=False).select([(pl.col('__lc') "
+                    "* pl.col('__rc')).sum().alias('p'), pl.col('__lc').sum().alias('l'), pl.col('__rc').sum()"
+                    ".alias('r')]).collect().row(0)"
+                ),
+                "    pairs, mleft, mright = int(cm[0] or 0), int(cm[1] or 0), int(cm[2] or 0)",
+                (
+                    "    pred = pairs + ((lrows - mleft) if join_type in ('left', 'full') else 0) + ((rrows - "
+                    "mright) if join_type in ('right', 'full') else 0)"
+                ),
+                "    if pred > 5_000_000:",
+                (
+                    "        raise ValueError(f'Join would produce {pred:,} rows, exceeding the limit of 5,000,"
+                    "000. Filter the inputs or choose a different join type before trying again.')"
+                ),
+                (
+                    "    joined = lp.join(rp, left_on=lks, right_on=rks, how=join_type, nulls_equal=False, "
+                    "suffix='__ow_jsuf')"
+                ),
+                (
+                    "    ordered = joined.with_columns(pl.when(pl.col(lpos).is_not_null()).then(pl.col(lpos))"
+                    ".otherwise(lrows + pl.col(rpos)).alias('__ow_jsl'), pl.col(rpos).fill_null(-1)"
+                    ".alias('__ow_jsr')).sort(['__ow_jsl', '__ow_jsr'])"
+                ),
+            ]
+        )
+        if has_coalesce:
+            lines.extend(
+                [
+                    "    kmap = {ln: (rn, dt) for (ln, rn), dt in zip(keys, kdtypes)}",
+                    (
+                        "    exprs = [pl.coalesce([pl.col(ltmp[n]).cast(kmap[n][1]), pl.col(rtmp[kmap[n][0]])"
+                        ".cast(kmap[n][1])]).alias(n) if join_type in ('right', 'full') and n in kmap else "
+                        "pl.col(ltmp[n]).alias(n) for n in lnames]"
+                    ),
+                ]
+            )
+        else:
+            lines.append("    exprs = [pl.col(ltmp[n]).alias(n) for n in lnames]")
+        lines.extend(
+            [
+                "    exprs += [pl.col(rtmp[rn]).alias(out) for rn, out in outputs]",
+                "    res = ordered.select(exprs)",
+                "    return res if left_lazy else res.collect()",
+            ]
+        )
+    script.helpers["join_rows"] = lines
 
 
 def _compile_window_function(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
@@ -4322,12 +4688,90 @@ def _add_polars_window_helper(script: GeneratedScript) -> None:
 
 
 def _add_polars_append_helper(script: GeneratedScript) -> None:
-    if "append_rows" in script.helpers:
-        return
-    from . import _polars_append_helpers
-
-    source = inspect.getsource(_polars_append_helpers.append_rows)
-    script.add_helper("append_rows", textwrap.dedent(source).splitlines())
+    script.add_import("import polars as pl")
+    script.add_helper(
+        "append_rows",
+        [
+            "def append_rows(left, right):",
+            '    """Append rows from right after left with exact names and strict type widening."""',
+            "    def family(dt):",
+            '        """Map a Polars dtype to its append semantic family."""',
+            "        if dt.is_integer(): return 'integer'",
+            "        if dt.is_float(): return 'float'",
+            "        b = dt.base_type()",
+            "        if b in (pl.String, pl.Categorical, pl.Enum): return 'string'",
+            (
+                "        return {pl.Boolean: 'boolean', pl.Date: 'date', pl.Datetime: 'datetime', pl.Decimal: "
+                "'decimal', pl.Duration: 'duration', pl.Binary: 'binary', pl.Struct: 'struct', pl.List: 'list', "
+                "pl.Array: 'list'}.get(b, 'unknown')"
+            ),
+            "    def target_dtype(k, a, b):",
+            '        """Choose a common Polars dtype for two compatible columns."""',
+            "        if a == b: return a",
+            "        if k == 'string': return pl.String",
+            "        if k == 'float': return pl.Float64",
+            "        if k == 'boolean': return pl.Boolean",
+            "        if k == 'date': return pl.Date",
+            "        if k != 'integer': return a",
+            (
+                "        w = {'Int8': 8, 'Int16': 16, 'Int32': 32, 'Int64': 64, 'Int128': 128, 'UInt8': 8, "
+                "'UInt16': 16, 'UInt32': 32, 'UInt64': 64, 'UInt128': 128}"
+            ),
+            "        ns = (str(a), str(b))",
+            "        signed = any(n.startswith('Int') for n in ns)",
+            "        bits = max(w.get(n, 64) for n in ns)",
+            "        if signed:",
+            "            ub = max((w.get(n, 0) for n in ns if n.startswith('UInt')), default=0)",
+            "            bits = max(bits, ub + 1 if ub else 0)",
+            "            return getattr(pl, 'Int128' if bits > 64 else f'Int{bits}', pl.Int64)",
+            "        return getattr(pl, 'UInt128' if bits > 64 else f'UInt{bits}', pl.UInt64)",
+            "    pfx = '__open_wrangler_internal_row_id_'",
+            "    ls = left.collect_schema() if isinstance(left, pl.LazyFrame) else left.schema",
+            "    rs = right.collect_schema() if isinstance(right, pl.LazyFrame) else right.schema",
+            "    litems = [(n, dt) for n, dt in ls.items() if not n.casefold().startswith(pfx)]",
+            "    ritems = list(rs.items())",
+            "    if any(n.casefold().startswith(pfx) for n, _ in ritems):",
+            "        raise ValueError('Column names beginning with the private row-identity prefix are reserved.')",
+            "    lmap = {n: (dt, family(dt)) for n, dt in litems}",
+            "    rmap = {n: (dt, family(dt)) for n, dt in ritems}",
+            "    lnames = [n for n, _ in litems]",
+            "    ordered = [*lnames, *(n for n, _ in ritems if n not in lmap)]",
+            "    if (right.height == 0 if isinstance(right, pl.DataFrame) else right.limit(1).collect().height == 0):",
+            (
+                "        return left.select([*[pl.col(n) for n in lnames], *[pl.lit(None, dtype=rmap[n][0])"
+                ".alias(n) for n, _ in ritems if n not in lmap]])"
+            ),
+            "    lexprs, rexprs = [], []",
+            "    for n in ordered:",
+            "        le, re = lmap.get(n), rmap.get(n)",
+            "        if le and re:",
+            "            if le[1] == re[1] and le[1] != 'unknown':",
+            "                tgt = target_dtype(le[1], le[0], re[0])",
+            "            elif {le[1], re[1]} == {'integer', 'float'}:",
+            "                tgt = pl.Float64",
+            "            else:",
+            "                raise ValueError(f'Can\\'t append column {n!r}: incompatible types {le[1]} and {re[1]}.')",
+            "        else:",
+            "            tgt = (le or re)[0]",
+            (
+                "        lexprs.append(pl.lit(None, dtype=tgt).alias(n) if le is None else (pl.col(n) if le[0] "
+                "== tgt else pl.col(n).cast(tgt)))"
+            ),
+            (
+                "        rexprs.append(pl.lit(None, dtype=tgt).alias(n) if re is None else (pl.col(n) if re[0] "
+                "== tgt else pl.col(n).cast(tgt)))"
+            ),
+            "    if isinstance(left, pl.LazyFrame):",
+            (
+                "        return pl.concat([left.select(lexprs), (right if isinstance(right, pl.LazyFrame) else "
+                "right.lazy()).select(rexprs)], how='vertical')"
+            ),
+            (
+                "    return pl.concat([left.select(lexprs), (right.collect() if isinstance(right, pl.LazyFrame) "
+                "else right).select(rexprs)], how='vertical')"
+            ),
+        ],
+    )
 
 
 def _add_live_dataframe_helper(script: GeneratedScript) -> None:
