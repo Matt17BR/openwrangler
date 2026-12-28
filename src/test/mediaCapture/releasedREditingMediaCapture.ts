@@ -154,16 +154,16 @@ export function createReleasedREditingMediaCapture({
       await engineButton.click();
       const quickPick = workbench.locator(".quick-input-widget:visible");
       await quickPick.waitFor({ state: "visible", timeout: 10_000 });
-      const dplyrItem = quickPick.locator(".monaco-list-row", { hasText: "R · dplyr" }).first();
-      await dplyrItem.waitFor({ state: "visible", timeout: 10_000 });
-      await dplyrItem.click();
+      const collapseItem = quickPick.locator(".monaco-list-row", { hasText: "R · collapse" }).first();
+      await collapseItem.waitFor({ state: "visible", timeout: 10_000 });
+      await collapseItem.click();
       await waitFor(
         () =>
-          testing.activeSession()?.sessionId === sessionId && testing.activeSession()?.metadata.rLibrary === "dplyr",
+          testing.activeSession()?.sessionId === sessionId && testing.activeSession()?.metadata.rLibrary === "collapse",
         SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-        "switching the representative R notebook dataframe to R · dplyr"
+        "switching the representative R notebook dataframe to R · collapse"
       );
-      app = await releasedRSessionApp(workbench, testing, sessionId, "the representative R dplyr editing session");
+      app = await releasedRSessionApp(workbench, testing, sessionId, "the representative R collapse editing session");
       const profileToggle = app.getByRole("button", { name: "Inspector and filters", exact: true });
       if ((await profileToggle.getAttribute("aria-expanded")) !== "true") await profileToggle.click();
       const drawer = app.getByRole("complementary", { name: "Inspector and filters", exact: true });
@@ -225,7 +225,7 @@ export function createReleasedREditingMediaCapture({
       assert.ok(firstColumn, "The R editing screenshot requires at least one visible column.");
       const generatedCode = active.code ?? "";
       assert.match(generatedCode, /# Group and aggregate/u);
-      assert.match(generatedCode, /dplyr::summarise/u);
+      assert.match(generatedCode, /collapse::fsummarise/u);
       assert.match(generatedCode, /total_revenue = sum\(revenue, na\.rm = TRUE\)/u);
       assert.doesNotMatch(generatedCode, /requireNamespace|\b(?:pandas|polars|python|group_by_summary)\b/iu);
       const sidebar = await arrangePackagedProductSidebar(workbench, "workflow");
@@ -276,7 +276,7 @@ export function createReleasedREditingMediaCapture({
       await revealCodePreviewOperationLine(codePreview, "total_revenue = ", "total_revenue");
 
       app = await releasedRSessionApp(workbench, testing, sessionId, "the R editing screenshot");
-      assert.equal((await app.locator('[data-session-badge="backend"]').innerText()).trim(), "R · dplyr");
+      assert.equal((await app.locator('[data-session-badge="backend"]').innerText()).trim(), "R · collapse");
       assert.equal((await app.locator('[data-session-badge="mode"]').innerText()).trim(), "EDITING");
       const review = app.getByRole("region", { name: "Draft review" });
       await review.waitFor({ state: "visible", timeout: 10_000 });
