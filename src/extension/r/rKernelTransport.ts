@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { performance } from "node:perf_hooks";
 import type { Jupyter, Kernel, KernelStatus } from "@vscode/jupyter-extension";
 import * as vscode from "vscode";
-import type { ColumnSummary, ExportOptions, LookupFile, ValueCount } from "../../shared/protocol";
+import type { ExportOptions } from "../../shared/protocol";
 import { DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS } from "../configuration";
 import { DetachedBridgeRequestError, type DetachedBridgeRequestReason } from "../dataBridge";
 import {
@@ -18,22 +18,11 @@ import {
   encodeRKernelRequest,
   R_KERNEL_MAX_RESPONSE_BYTES,
   type RKernelRequestBody,
-  type RKernelDatasetStatsResult,
-  type RKernelFindQuery,
-  type RKernelFindResult,
-  type RKernelLookupFileDescription,
   type RKernelDataExportResult,
-  type RKernelColumnReference,
   type RKernelPageWindow,
-  type RKernelPlanUpdatedResult,
-  type RKernelRunnableScriptResult,
-  type RKernelTransformStep,
   type RKernelRequest,
   type RKernelResponseDecodeContext,
-  type RKernelResponse,
-  type RKernelStepInspectionResult,
-  type RKernelStepPreviewResult,
-  type RKernelViewQuery
+  type RKernelResponse
 } from "./rRuntimeProtocol";
 import {
   buildRKernelBootstrapCode,
@@ -41,27 +30,29 @@ import {
   buildRKernelTeardownCode,
   readRRuntimeFiles
 } from "./rKernelRuntimeBundle";
-import type { RColumnSchema, RFramePageContract } from "./rFrameContract";
 import type { RNotebookKernelSelectionBinding } from "./rNotebookVariableDiscovery";
 import {
   buildRTransportRequest,
   createRTransportSessionClient,
   isRTransportCorrelatedClose as isCorrelatedClose,
   isRTransportMutationRequest as isRMutationRequest,
+  rememberRetiredRSessionId,
   RKernelDiagnosticError,
+  rTransportDetachedMessage,
   rTransportRemainingTimeout as remainingTimeout,
   rTransportRequestTimeout,
+  RTransportSessionBase,
   runChunkedRTransportDataExport,
   settleRTransportPromise as observeSettlement,
   type RKernelOpenResult,
-  type RKernelRequestOptions
+  type RKernelRequestOptions,
+  type RTransportSessionClient
 } from "./rTransportSessionClient";
 
 export { RKernelDiagnosticError, type RKernelOpenResult, type RKernelRequestOptions };
 
 const FAILED_OPEN_CLOSE_TIMEOUT_MS = 5_000;
 const DATA_EXPORT_CLEANUP_TIMEOUT_MS = 5_000;
-const MAX_RETIRED_SESSION_IDS = 1_024;
 const MAX_PENDING_CLEANUP_ATTEMPTS = 64;
 
 interface KernelObservation {
@@ -70,7 +61,7 @@ interface KernelObservation {
   subscription?: vscode.Disposable;
 }
 
-export class RKernelSessionTransport {
+export class RKernelSessionTransport extends RTransportSessionBase {
   private readonly notebookUri: vscode.Uri;
   private readonly bootstrapCode: string;
   private readonly teardownCode: string;
@@ -90,7 +81,7 @@ export class RKernelSessionTransport {
   private resolveOpenIdle: (() => void) | undefined;
   private readonly kernelInvalidatedEmitter = new vscode.EventEmitter<void>();
   readonly onDidInvalidateKernel = this.kernelInvalidatedEmitter.event;
-  private readonly sessionClient: ReturnType<typeof createRTransportSessionClient>;
+  protected readonly sessionClient: RTransportSessionClient;
 
   constructor(
     context: vscode.ExtensionContext,
@@ -99,6 +90,7 @@ export class RKernelSessionTransport {
     runtimeOwnerToken: string = randomUUID(),
     private readonly verifiedSelection?: RNotebookKernelSelectionBinding
   ) {
+    super();
     this.notebookUri = notebookDocument.uri;
     const runtimeFiles = readRRuntimeFiles(path.join(context.extensionPath, "r"));
     this.bootstrapCode = buildRKernelBootstrapCode(runtimeFiles, runtimeOwnerToken);
@@ -266,66 +258,6 @@ export class RKernelSessionTransport {
     }
   }
 
-  getPage(
-    sessionId: string,
-    page: RKernelPageWindow,
-    options: RKernelRequestOptions = {}
-  ): Promise<RFramePageContract> {
-    return this.sessionClient.getPage(sessionId, page, options);
-  }
-
-  getSummary(
-    sessionId: string,
-    columns: readonly RKernelColumnReference[],
-    view: RKernelViewQuery,
-    options: RKernelRequestOptions = {}
-  ): Promise<readonly ColumnSummary[]> {
-    return this.sessionClient.getSummary(sessionId, columns, view, options);
-  }
-
-  getDatasetStats(
-    sessionId: string,
-    view: RKernelViewQuery,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelDatasetStatsResult> {
-    return this.sessionClient.getDatasetStats(sessionId, view, options);
-  }
-
-  getColumnValues(
-    sessionId: string,
-    column: RKernelColumnReference,
-    view: RKernelViewQuery,
-    search: string | undefined,
-    limit: number,
-    options: RKernelRequestOptions = {}
-  ): Promise<Readonly<{ column: string; values: readonly ValueCount[]; hasMore: boolean }>> {
-    return this.sessionClient.getColumnValues(sessionId, column, view, search, limit, options);
-  }
-
-  findCells(
-    sessionId: string,
-    find: RKernelFindQuery,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelFindResult> {
-    return this.sessionClient.findCells(sessionId, find, options);
-  }
-
-  describeLookupFile(
-    sessionId: string,
-    file: LookupFile,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelLookupFileDescription> {
-    return this.sessionClient.describeLookupFile(sessionId, file, options);
-  }
-
-  generateRunnableScript(
-    sessionId: string,
-    revision: number,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelRunnableScriptResult> {
-    return this.sessionClient.generateRunnableScript(sessionId, revision, options);
-  }
-
   async exportData(
     sessionId: string,
     revision: number,
@@ -354,68 +286,6 @@ export class RKernelSessionTransport {
         this.closeMappedDataExport(sessionId, revision, exportId, kernel, DATA_EXPORT_CLEANUP_TIMEOUT_MS),
       onCleanupFailure: (cleanupError) => this.recoverFromExportCleanupFailure(sessionId, kernel, cleanupError)
     });
-  }
-
-  previewStep(
-    sessionId: string,
-    revision: number,
-    step: RKernelTransformStep,
-    page: RKernelPageWindow,
-    inputSchema: readonly RColumnSchema[],
-    replaceStepId?: string,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelStepPreviewResult> {
-    return this.sessionClient.previewStep(sessionId, revision, step, page, inputSchema, replaceStepId, options);
-  }
-
-  redoStep(
-    sessionId: string,
-    revision: number,
-    step: RKernelTransformStep,
-    page: RKernelPageWindow,
-    inputSchema: readonly RColumnSchema[],
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelStepPreviewResult> {
-    return this.sessionClient.redoStep(sessionId, revision, step, page, inputSchema, options);
-  }
-
-  applyDraft(
-    sessionId: string,
-    revision: number,
-    page: RKernelPageWindow,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelPlanUpdatedResult> {
-    return this.sessionClient.applyDraft(sessionId, revision, page, options);
-  }
-
-  discardDraft(
-    sessionId: string,
-    revision: number,
-    page: RKernelPageWindow,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelPlanUpdatedResult> {
-    return this.sessionClient.discardDraft(sessionId, revision, page, options);
-  }
-
-  undoStep(
-    sessionId: string,
-    revision: number,
-    page: RKernelPageWindow,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelPlanUpdatedResult> {
-    return this.sessionClient.undoStep(sessionId, revision, page, options);
-  }
-
-  inspectStep(
-    sessionId: string,
-    revision: number,
-    stepId: string,
-    page: RKernelPageWindow,
-    inputSchema: readonly RColumnSchema[],
-    outputSchema: readonly RColumnSchema[],
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelStepInspectionResult> {
-    return this.sessionClient.inspectStep(sessionId, revision, stepId, page, inputSchema, outputSchema, options);
   }
 
   async close(sessionId: string, options: RKernelRequestOptions = {}): Promise<void> {
@@ -997,12 +867,7 @@ export class RKernelSessionTransport {
   }
 
   private rememberRetiredSessionId(sessionId: string): void {
-    this.retiredSessionIds.add(sessionId);
-    while (this.retiredSessionIds.size > MAX_RETIRED_SESSION_IDS) {
-      const oldest = this.retiredSessionIds.values().next().value as string | undefined;
-      if (oldest === undefined) return;
-      this.retiredSessionIds.delete(oldest);
-    }
+    rememberRetiredRSessionId(this.retiredSessionIds, sessionId);
   }
 
   private invalidateKernel(expected?: KernelObservation): void {
@@ -1089,9 +954,7 @@ function assertDispatchAllowed(cancellation: KernelCancellationLike | undefined,
 }
 
 function detachedRequestMessage(reason: DetachedBridgeRequestReason, timeoutMs: number): string {
-  return reason === "timeout"
-    ? `Open Wrangler stopped waiting after ${timeoutMs} ms; the R kernel request is still finishing.`
-    : "Open Wrangler stopped waiting after host cancellation; the R kernel request is still finishing.";
+  return rTransportDetachedMessage(reason, timeoutMs, "the R kernel request is still finishing");
 }
 
 function isJupyter(value: unknown): value is Jupyter {
