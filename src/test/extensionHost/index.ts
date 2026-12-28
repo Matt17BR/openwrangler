@@ -1643,9 +1643,17 @@ async function exercisePackagedBackendSwitchJourney(
   const initialRevision = initial.metadata.revision;
   const initialSource = initial.metadata.source;
   const selectedColumn = columnReference(initial.metadata, "market");
+  // Drain any debounced viewState postMessage from the prior sort journey before writing the custom backend-switch view.
+  assert.equal(
+    await testing.synchronizePanel(sessionId),
+    true,
+    "The backend-switch journey must settle the active panel before updating its view state."
+  );
+  const settled = testing.activeSession();
+  assert.ok(settled, "The backend-switch journey requires the settled active session.");
   await testing.updateViewState(sessionId, {
-    ...initial.viewState,
-    columnWidths: new Map([...initial.viewState.columnWidths, [selectedColumn.id, 287]]),
+    ...settled.viewState,
+    columnWidths: new Map([...settled.viewState.columnWidths, [selectedColumn.id, 287]]),
     selectedColumnId: selectedColumn.id,
     viewport: { firstVisibleRow: 37, scrollLeft: 113 }
   });
@@ -1656,6 +1664,16 @@ async function exercisePackagedBackendSwitchJourney(
   );
   const expectedViewState = testing.activeSession()?.viewState;
   assert.ok(expectedViewState, "The backend-switch journey must retain its confirmed view state.");
+  assert.equal(
+    expectedViewState.columnWidths.get(selectedColumn.id),
+    287,
+    "The backend-switch journey must retain its custom column width after panel synchronization."
+  );
+  assert.deepEqual(
+    expectedViewState.viewport,
+    { firstVisibleRow: 37, scrollLeft: 113 },
+    "The backend-switch journey must retain its custom viewport after panel synchronization."
+  );
 
   const chooseBackend = async (current: "Polars" | "Pandas", next: "Polars" | "Pandas"): Promise<void> => {
     const before = testing.activeSession();
