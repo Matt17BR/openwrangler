@@ -122,6 +122,7 @@ openwrangler_r_kernel_session_attach <- function(envir) {
         if (!identical(has_clone_session, has_clone_revision)) {
           abort("invalid_request", "R clone source fields must be provided together")
         }
+        source_plain <- FALSE
         source_capture <- if (has_clone_session) {
           clone_session_id <- identifier(payload$cloneFromSessionId, "request.payload.cloneFromSessionId")
           clone_revision <- whole_number(
@@ -139,6 +140,7 @@ openwrangler_r_kernel_session_attach <- function(envir) {
           if (!identical(clone_session$variableName, variable_name)) {
             abort("invalid_request", "The confirmed R clone source variable changed", TRUE)
           }
+          source_plain <- isTRUE(clone_session$sourcePlain)
           confirmed_capture <- if (is.null(clone_session$original)) clone_session$source else clone_session$original
           frame_contract$isolate_capture(confirmed_capture)
         } else {
@@ -155,7 +157,14 @@ openwrangler_r_kernel_session_attach <- function(envir) {
               ) {
                 return(NULL)
               }
-              get(source_name, envir = source, inherits = FALSE)
+              val <- get(source_name, envir = source, inherits = FALSE)
+              an <- base::names(base::attributes(val))
+              source_plain <<- base::identical(base::class(val), "data.frame") &&
+                base::length(an) == 3L &&
+                base::all(base::match(an, c("class", "names", "row.names"), nomatch = 0L) > 0L) &&
+                !base::any(base::Encoding(base::names(val)) == "latin1") &&
+                !base::any(base::vapply(base::unclass(val), function(col) !base::is.null(base::attr(col, "names", exact = TRUE)), logical(1L)))
+              val
             }
           })
           frame_contract$capture_live_frame(source_reader)
@@ -166,6 +175,7 @@ openwrangler_r_kernel_session_attach <- function(envir) {
           library = library,
           fileSource = file_source,
           source = source_capture,
+          sourcePlain = source_plain,
           original = NULL,
           committed = NULL,
           draft = NULL,
@@ -575,7 +585,9 @@ openwrangler_r_kernel_session_attach <- function(envir) {
             frame_contract,
             session$fileSource,
             session$source$descriptor$schema,
-            session$library
+            session$library,
+            source_flavor = session$source$descriptor$dataframeFlavor,
+            source_plain = isTRUE(session$sourcePlain)
           )
         } else {
           NULL
@@ -623,7 +635,9 @@ openwrangler_r_kernel_session_attach <- function(envir) {
             frame_contract,
             candidate$fileSource,
             candidate$source$descriptor$schema,
-            candidate$library
+            candidate$library,
+            source_flavor = candidate$source$descriptor$dataframeFlavor,
+            source_plain = isTRUE(candidate$sourcePlain)
           )
         )
         if (is_custom_code) response$effectiveView <- effective_view
@@ -697,7 +711,9 @@ openwrangler_r_kernel_session_attach <- function(envir) {
               frame_contract,
               session$fileSource,
               session$source$descriptor$schema,
-              session$library
+              session$library,
+              source_flavor = session$source$descriptor$dataframeFlavor,
+              source_plain = isTRUE(session$sourcePlain)
             )
           ))
         }
@@ -918,7 +934,9 @@ openwrangler_r_kernel_session_attach <- function(envir) {
             session$source$descriptor$schema,
             session$library,
             standalone = TRUE,
-            result_schema = if (is.null(session$committed)) NULL else session$committed$descriptor$schema
+            result_schema = if (is.null(session$committed)) NULL else session$committed$descriptor$schema,
+            source_flavor = session$source$descriptor$dataframeFlavor,
+            source_plain = isTRUE(session$sourcePlain)
           )
         )
         preflight_response(request_id, response)

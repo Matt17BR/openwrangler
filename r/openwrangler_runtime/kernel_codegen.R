@@ -2683,206 +2683,222 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     )
   }
 
-  r_add_group_by_summary_helper <- function(script, library, ops = NULL) {
-    all_ops <- unique(c(if (is.null(script$group_by_ops)) character() else script$group_by_ops, as.character(ops)))
-    if (length(all_ops) == 0L) all_ops <- c("count", "nUnique", "sum", "mean", "median", "min", "max", "first", "last", "std")
-    script$group_by_ops <- all_ops
-    group_lines <- switch(
-      library,
-      dplyr = c(
-        "  key_frame <- as.data.frame(lapply(keys, function(k) { v <- df[[k]]; if (is.factor(v)) as.character(v) else v }), stringsAsFactors = FALSE, optional = TRUE)",
-        "  grp_ids <- vctrs::vec_group_id(key_frame)"
-      ),
-      data.table = c(
-        "  key_frame <- as.data.frame(lapply(keys, function(k) { v <- df[[k]]; if (is.factor(v)) as.character(v) else v }), stringsAsFactors = FALSE, optional = TRUE)",
-        "  grp_ids <- data.table::frankv(key_frame, ties.method = \"dense\", na.last = TRUE)",
-        "  grp_ids <- match(grp_ids, unique(grp_ids))"
-      ),
-      collapse = c(
-        "  key_frame <- as.data.frame(lapply(keys, function(k) { v <- df[[k]]; if (is.factor(v)) as.character(v) else v }), stringsAsFactors = FALSE, optional = TRUE)",
-        "  grp_ids <- collapse::group(key_frame)"
-      ),
-      c(
-        "  key_strs <- lapply(keys, function(k) ifelse(is.na(df[[k]]), \"<NA>\", as.character(df[[k]])))",
-        "  grp_keys <- do.call(paste, c(key_strs, sep = intToUtf8(31L)))",
-        "  grp_ids <- match(grp_keys, unique(grp_keys))"
-      )
+  r_ident <- function(name) {
+    reserved <- c(
+      "if", "else", "repeat", "while", "function", "for", "in", "next", "break",
+      "TRUE", "FALSE", "NULL", "Inf", "NaN", "NA", "NA_integer_", "NA_real_", "NA_complex_", "NA_character_"
     )
+    if (grepl("^[A-Za-z.][A-Za-z0-9._]*$", name) && !(name %in% reserved) && !grepl("^\\.\\.(?:\\.|[0-9]+)$", name)) {
+      name
+    } else {
+      paste0("`", gsub("`", "\\\\`", gsub("\\", "\\\\", name, fixed = TRUE), fixed = TRUE), "`")
+    }
+  }
 
-    if (identical(all_ops, "sum")) {
-      script$helpers[["group_by_summary"]] <- NULL
-      script$add_helper(
-        "group_by_summary",
-        "Group rows in first-seen order and sum each aggregation column.",
-        c(
-          "group_by_summary <- function(df, keys, aggs) {",
-          "  wrap <- function(cols) {",
-          "    names(cols) <- c(keys, vapply(aggs, `[[`, \"\", \"alias\"))",
-          "    out <- as.data.frame(cols, stringsAsFactors = FALSE, check.names = FALSE)",
-          "    if (inherits(df, \"data.table\")) return(data.table::as.data.table(out))",
-          "    if (inherits(df, \"tbl_df\")) return(structure(out, class = c(\"tbl_df\", \"tbl\", \"data.frame\")))",
-          "    out",
-          "  }",
-          "  if (nrow(df) == 0L) return(wrap(c(lapply(keys, function(k) df[[k]][0L]), lapply(aggs, function(a) if (is.integer(df[[a$col]])) integer() else numeric()))))",
-          group_lines,
-          "  groups <- split(seq_len(nrow(df)), grp_ids)",
-          "  sum_col <- function(a) {",
-          "    src <- df[[a$col]]",
-          "    sums <- vapply(groups, function(i) sum(as.double(src[i]), na.rm = TRUE), numeric(1L), USE.NAMES = FALSE)",
-          "    if (!is.integer(src)) return(sums)",
-          "    if (any(!is.finite(sums) | abs(sums) > 2147483647)) stop(sprintf(\"Group sum for %s is outside R's integer range\", a$alias), call. = FALSE)",
-          "    as.integer(sums)",
-          "  }",
-          "  wrap(c(lapply(keys, function(k) df[[k]][!duplicated(grp_ids)]), lapply(aggs, sum_col)))",
-          "}"
-        )
+  r_group_by_agg_expr <- function(agg, col_expr, mode = "vec") {
+    op <- agg$operation
+    kind <- agg$semanticsKind
+    is_unord_fac <- identical(kind, "factor") && !isTRUE(agg$ordered)
+    if (identical(op, "sum")) {
+      return(sprintf("sum(%s, na.rm = TRUE)", col_expr))
+    }
+    if (identical(op, "count")) {
+      return(sprintf("sum(!is.na(%s))", col_expr))
+    }
+    if (identical(op, "nUnique")) {
+      return(sprintf("{ x <- %s; length(unique(x[!is.na(x)])) }", col_expr))
+    }
+    if (identical(op, "mean")) {
+      return(sprintf("{ x <- %s; if (all(is.na(x))) NA_real_ else mean(as.double(x), na.rm = TRUE) }", col_expr))
+    }
+    if (identical(op, "median")) {
+      return(sprintf("stats::median(as.double(%s), na.rm = TRUE)", col_expr))
+    }
+    if (identical(op, "std")) {
+      return(sprintf("stats::sd(as.double(%s), na.rm = TRUE)", col_expr))
+    }
+    if (identical(op, "first")) {
+      return(sprintf("{ x <- %s; x <- x[!is.na(x)]; if (length(x)) x[[1L]] else %s[NA_integer_] }", col_expr, col_expr))
+    }
+    if (identical(op, "last")) {
+      return(sprintf("{ x <- %s; x <- x[!is.na(x)]; if (length(x)) x[[length(x)]] else %s[NA_integer_] }", col_expr, col_expr))
+    }
+    if (op %in% c("min", "max")) {
+      if (is_unord_fac) {
+        return(sprintf("{ x <- as.character(%s); x <- x[!is.na(x)]; if (length(x)) %s(x) else NA_character_ }", col_expr, op))
+      }
+      if (identical(kind, "logical")) {
+        return(sprintf("{ x <- %s; x <- x[!is.na(x)]; if (length(x)) as.logical(%s(x)) else NA }", col_expr, op))
+      }
+      return(sprintf("{ x <- %s; x <- x[!is.na(x)]; if (length(x)) %s(x) else %s[NA_integer_] }", col_expr, op, col_expr))
+    }
+    stop(sprintf("Unsupported R group aggregation: %s", op), call. = FALSE)
+  }
+
+  r_group_by_base_agg_expr <- function(agg) {
+    op <- agg$operation
+    kind <- agg$semanticsKind
+    is_unord_fac <- identical(kind, "factor") && !isTRUE(agg$ordered)
+    col_ref <- sprintf("df[[%s]]", r_string(agg$name))
+    if (identical(op, "sum")) {
+      ptype <- if (identical(kind, "integer")) "integer(1L)" else "numeric(1L)"
+      return(sprintf("vapply(groups, function(i) sum(%s[i], na.rm = TRUE), %s)", col_ref, ptype))
+    }
+    if (identical(op, "count")) {
+      return(sprintf("vapply(groups, function(i) sum(!is.na(%s[i])), integer(1L))", col_ref))
+    }
+    if (identical(op, "nUnique")) {
+      return(sprintf("vapply(groups, function(i) { x <- %s[i]; length(unique(x[!is.na(x)])) }, integer(1L))", col_ref))
+    }
+    if (identical(op, "mean")) {
+      return(sprintf("vapply(groups, function(i) { x <- %s[i]; if (all(is.na(x))) NA_real_ else mean(as.double(x), na.rm = TRUE) }, numeric(1L))", col_ref))
+    }
+    if (identical(op, "median")) {
+      return(sprintf("vapply(groups, function(i) stats::median(as.double(%s[i]), na.rm = TRUE), numeric(1L))", col_ref))
+    }
+    if (identical(op, "std")) {
+      return(sprintf("vapply(groups, function(i) stats::sd(as.double(%s[i]), na.rm = TRUE), numeric(1L))", col_ref))
+    }
+    if (identical(op, "first")) {
+      return(sprintf("%s[vapply(groups, function(i) { p <- i[!is.na(%s[i])]; if (length(p)) p[[1L]] else NA_integer_ }, integer(1L))]", col_ref, col_ref))
+    }
+    if (identical(op, "last")) {
+      return(sprintf("%s[vapply(groups, function(i) { p <- i[!is.na(%s[i])]; if (length(p)) p[[length(p)]] else NA_integer_ }, integer(1L))]", col_ref, col_ref))
+    }
+    if (op %in% c("min", "max")) {
+      if (is_unord_fac) {
+        return(sprintf("vapply(groups, function(i) { x <- as.character(%s[i]); x <- x[!is.na(x)]; if (length(x)) %s(x) else NA_character_ }, character(1L))", col_ref, op))
+      }
+      if (identical(kind, "character")) {
+        return(sprintf("vapply(groups, function(i) { x <- %s[i]; x <- x[!is.na(x)]; if (length(x)) %s(x) else NA_character_ }, character(1L))", col_ref, op))
+      }
+      if (identical(kind, "logical")) {
+        return(sprintf("vapply(groups, function(i) { x <- %s[i]; x <- x[!is.na(x)]; if (length(x)) as.logical(%s(x)) else NA }, logical(1L))", col_ref, op))
+      }
+      picker <- if (identical(op, "min")) "which.min" else "which.max"
+      return(sprintf("%s[vapply(groups, function(i) { p <- i[!is.na(%s[i])]; if (length(p)) p[[%s(%s[p])]] else NA_integer_ }, integer(1L))]", col_ref, col_ref, picker, col_ref))
+    }
+    stop(sprintf("Unsupported R group aggregation: %s", op), call. = FALSE)
+  }
+
+  r_compile_group_by_step <- function(step, library, source_flavor = NULL) {
+    key_names <- vapply(step$keys, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    key_kinds <- vapply(step$keys, `[[`, character(1L), "semanticsKind", USE.NAMES = FALSE)
+    key_vec <- r_character_vector(key_names)
+    double_keys <- key_names[key_kinds == "double"]
+    prep_lines <- character()
+    if (length(double_keys) > 0L) {
+      if (identical(source_flavor, "r.data.table") || is.null(source_flavor)) {
+        prep_lines <- c(prep_lines, "if (inherits(df, \"data.table\")) df <- data.table::copy(df)")
+      }
+      for (dk in double_keys) {
+        prep_lines <- c(prep_lines, sprintf("df[[%s]][is.nan(df[[%s]])] <- NA_real_", r_string(dk), r_string(dk)))
+      }
+    }
+
+    aliases <- vapply(step$aggregations, `[[`, character(1L), "alias", USE.NAMES = FALSE)
+    src_cols <- vapply(step$aggregations, `[[`, character(1L), "name", USE.NAMES = FALSE)
+    has_seq_collision <- any(vapply(seq_along(aliases), function(i) {
+      aliases[[i]] %in% key_names || (i < length(src_cols) && aliases[[i]] %in% src_cols[(i + 1L):length(src_cols)])
+    }, logical(1L)))
+    can_use_nse <- !has_seq_collision && all(nzchar(key_names)) && all(nzchar(src_cols)) && all(nzchar(aliases))
+
+    if (identical(library, "dplyr") && can_use_nse) {
+      agg_lines <- vapply(step$aggregations, function(a) {
+        sprintf("  %s = %s,", r_ident(a$alias), r_group_by_agg_expr(a, r_ident(a$name)))
+      }, character(1L))
+      lines <- c(
+        prep_lines,
+        "df <- dplyr::summarise(",
+        "  df,",
+        agg_lines,
+        sprintf("  .by = %s", key_vec),
+        ")"
       )
-      return(invisible(NULL))
+      if (identical(source_flavor, "r.data.table")) {
+        lines <- c(lines, "df <- data.table::as.data.table(df)")
+      } else if (is.null(source_flavor)) {
+        lines <- c(lines, "if (inherits(df, \"data.table\")) df <- data.table::as.data.table(df)")
+      }
+      return(lines)
     }
 
-    has_count <- any(c("count", "nUnique") %in% all_ops)
-    has_sum <- "sum" %in% all_ops
-    has_double_stat <- any(c("mean", "median", "std") %in% all_ops)
-    has_minmax <- any(c("min", "max") %in% all_ops)
-    has_passthrough <- any(c("first", "last") %in% all_ops) || has_minmax
-
-    switch_arms <- list()
-    if (has_sum) {
-      switch_arms$sum <- "if (is.integer(src)) { s <- sum(as.double(present)); if (!is.finite(s) || abs(s) > 2147483647) stop(sprintf(\"Group sum for %s is outside R's integer range\", a$alias), call. = FALSE); as.integer(s) } else sum(as.double(present))"
-    }
-    if ("mean" %in% all_ops) {
-      switch_arms$mean <- "{ v <- as.double(present); if (length(v) == 1L) { if (v[[1L]] == 0) 0 else v[[1L]] } else if (any(is.infinite(v))) mean(v) else { partials <- numeric(); for (xi in v) { i <- 1L; for (p in partials) { if (abs(xi) < abs(p)) { tmp <- xi; xi <- p; p <- tmp }; hi <- xi + p; lo <- p - (hi - xi); if (lo != 0) { partials[[i]] <- lo; i <- i + 1L }; xi <- hi }; partials <- c(partials[seq_len(i - 1L)], xi) }; sum(partials) / length(v) } }"
-    }
-    if ("median" %in% all_ops) {
-      switch_arms$median <- "{ s <- sort(as.double(present)); m <- length(s); if (m %% 2L == 1L) s[[(m + 1L) %/% 2L]] else { lo <- s[[m %/% 2L]]; hi <- s[[m %/% 2L + 1L]]; if (lo == hi) lo else if (is.finite(lo + hi)) (lo + hi) / 2 else lo / 2 + hi / 2 } }"
-    }
-    if ("min" %in% all_ops) {
-      switch_arms$min <- "if (is_unord_fac) min(as.character(present)) else if (is.logical(src)) as.logical(min(present)) else min(present)"
-    }
-    if ("max" %in% all_ops) {
-      switch_arms$max <- "if (is_unord_fac) max(as.character(present)) else if (is.logical(src)) as.logical(max(present)) else max(present)"
-    }
-    if ("first" %in% all_ops) {
-      switch_arms$first <- "present[[1L]]"
-    }
-    if ("last" %in% all_ops) {
-      switch_arms$last <- "present[[length(present)]]"
-    }
-    if ("std" %in% all_ops) {
-      switch_arms$std <- "if (length(present) < 2L) NA_real_ else stats::sd(as.double(present))"
-    }
-
-    empty_agg_expr <- if (all(all_ops %in% c("count", "nUnique"))) {
-      "integer()"
-    } else if (all(all_ops %in% c("mean", "median", "std"))) {
-      "numeric()"
-    } else {
-      parts <- character()
-      if (has_count && has_sum) {
-        parts <- c(parts, "if (a$op %in% c(\"count\", \"nUnique\") || (identical(a$op, \"sum\") && is.integer(src))) return(integer())")
-      } else if (has_count) {
-        parts <- c(parts, "if (a$op %in% c(\"count\", \"nUnique\")) return(integer())")
-      } else if (has_sum) {
-        parts <- c(parts, "if (identical(a$op, \"sum\") && is.integer(src)) return(integer())")
-      }
-      if (has_double_stat && has_sum) {
-        parts <- c(parts, "if (a$op %in% c(\"mean\", \"median\", \"std\") || identical(a$op, \"sum\")) return(numeric())")
-      } else if (has_double_stat) {
-        parts <- c(parts, "if (a$op %in% c(\"mean\", \"median\", \"std\")) return(numeric())")
-      } else if (has_sum) {
-        parts <- c(parts, "if (identical(a$op, \"sum\")) return(numeric())")
-      }
-      if (has_minmax) {
-        parts <- c(parts, "if (a$op %in% c(\"min\", \"max\") && is.factor(src) && !is.ordered(src)) return(character())")
-      }
-      paste0("{ src <- df[[a$col]]; ", paste(c(parts, "src[0L]"), collapse = "; "), " }")
-    }
-
-    out_col_expr <- if (all(all_ops %in% c("count", "nUnique"))) {
-      "integer(g)"
-    } else if (all(all_ops %in% c("mean", "median", "std"))) {
-      "rep.int(NA_real_, g)"
-    } else {
-      branches <- character()
-      if (has_count && has_sum) {
-        branches <- c(branches, "if (a$op %in% c(\"count\", \"nUnique\") || (identical(a$op, \"sum\") && is.integer(src))) integer(g)")
-      } else if (has_count) {
-        branches <- c(branches, "if (a$op %in% c(\"count\", \"nUnique\")) integer(g)")
-      } else if (has_sum) {
-        branches <- c(branches, "if (identical(a$op, \"sum\") && is.integer(src)) integer(g)")
-      }
-      if (has_sum) branches <- c(branches, "if (identical(a$op, \"sum\")) numeric(g)")
-      if (has_double_stat) branches <- c(branches, "if (a$op %in% c(\"mean\", \"median\", \"std\")) rep.int(NA_real_, g)")
-      if (has_minmax) branches <- c(branches, "if (a$op %in% c(\"min\", \"max\") && is.factor(src) && !is.ordered(src)) rep.int(NA_character_, g)")
-      if (has_passthrough || length(branches) == 0L) {
-        paste(c(branches, "src[rep.int(NA_integer_, g)]"), collapse = " else ")
-      } else {
-        paste(branches, collapse = " else ")
-      }
-    }
-
-    arm_lines <- if (length(switch_arms) == 1L && !has_count) {
-      sprintf("      out_col[gi] <- %s", switch_arms[[1L]])
-    } else if (length(switch_arms) > 0L) {
-      arm_names <- names(switch_arms)
-      c(
-        "      out_col[gi] <- switch(a$op,",
-        vapply(seq_along(switch_arms), function(i) {
-          suffix <- if (i < length(switch_arms)) "," else ""
-          sprintf("        %s = %s%s", arm_names[[i]], switch_arms[[i]], suffix)
-        }, character(1L)),
-        "      )"
+    if (identical(library, "data.table") && can_use_nse) {
+      agg_lines <- vapply(seq_along(step$aggregations), function(i) {
+        a <- step$aggregations[[i]]
+        comma <- if (i < length(step$aggregations)) "," else ""
+        sprintf("    %s = %s%s", r_ident(a$alias), r_group_by_agg_expr(a, r_ident(a$name)), comma)
+      }, character(1L))
+      by_expr <- paste(vapply(key_names, r_ident, character(1L)), collapse = ", ")
+      lines <- c(
+        prep_lines,
+        "df <- data.table::as.data.table(df)[",
+        "  , .(",
+        agg_lines,
+        "  ),",
+        sprintf("  by = .(%s)", by_expr),
+        "]"
       )
-    } else {
-      character()
+      if (identical(source_flavor, "r.data.frame")) {
+        lines <- c(lines, "df <- as.data.frame(df)")
+      } else if (identical(source_flavor, "r.tibble")) {
+        lines <- c(lines, "df <- tibble::as_tibble(df)")
+      }
+      return(lines)
     }
 
-    empty_group_line <- if (has_sum) {
-      "      if (length(present) == 0L) { if (identical(a$op, \"sum\")) out_col[gi] <- if (is.integer(src)) 0L else 0; next }"
-    } else {
-      "      if (length(present) == 0L) next"
+    if (identical(library, "collapse") && can_use_nse) {
+      agg_lines <- vapply(seq_along(step$aggregations), function(i) {
+        a <- step$aggregations[[i]]
+        comma <- if (i < length(step$aggregations)) "," else ""
+        sprintf("  %s = %s%s", r_ident(a$alias), r_group_by_agg_expr(a, r_ident(a$name)), comma)
+      }, character(1L))
+      by_expr <- paste(vapply(key_names, r_ident, character(1L)), collapse = ", ")
+      return(c(
+        prep_lines,
+        "df <- collapse::fsummarise(",
+        sprintf("  collapse::fgroup_by(df, %s, sort = FALSE),", by_expr),
+        agg_lines,
+        ")"
+      ))
     }
 
-    loop_lines <- c(
-      "    for (gi in seq_len(g)) {",
-      "      x <- src[groups[[gi]]]",
-      "      present <- x[!is.na(x)]",
-      if ("count" %in% all_ops) "      if (a$op == \"count\") { out_col[gi] <- as.integer(length(present)); next }",
-      if ("nUnique" %in% all_ops) "      if (a$op == \"nUnique\") { out_col[gi] <- as.integer(length(unique(present))); next }",
-      empty_group_line,
-      arm_lines,
-      "    }"
+    # Base R (or fallback for alias-colliding NSE plans)
+    is_plain_df <- identical(source_flavor, "r.data.frame")
+    key_list_expr <- if (is_plain_df) sprintf("df[%s]", key_vec) else sprintf("as.list(df)[%s]", key_vec)
+    key_line <- if (length(key_names) == 1L) {
+      sprintf("key <- as.integer(addNA(df[[%s]], ifany = TRUE))", r_string(key_names[[1L]]))
+    } else {
+      sprintf("key <- do.call(paste, lapply(%s, function(x) as.integer(addNA(x, ifany = TRUE))))", key_list_expr)
+    }
+    first_rows_expr <- if (is_plain_df) {
+      sprintf("df[vapply(groups, `[[`, integer(1L), 1L), %s, drop = FALSE],", key_vec)
+    } else {
+      sprintf("as.data.frame(df)[vapply(groups, `[[`, integer(1L), 1L), %s, drop = FALSE],", key_vec)
+    }
+    agg_lines <- vapply(step$aggregations, function(a) {
+      sprintf("  %s = %s,", r_ident(a$alias), r_group_by_base_agg_expr(a))
+    }, character(1L))
+    out_var <- if (is_plain_df) "df" else "out"
+    lines <- c(
+      prep_lines,
+      key_line,
+      "groups <- split(seq_len(nrow(df)), match(key, unique(key)))",
+      sprintf("%s <- data.frame(", out_var),
+      paste0("  ", first_rows_expr),
+      agg_lines,
+      "  row.names = NULL,",
+      "  check.names = FALSE",
+      ")"
     )
-    script$helpers[["group_by_summary"]] <- NULL
-    script$add_helper(
-      "group_by_summary",
-      "Group rows by key columns in first-seen order and compute per-group summaries.",
-      c(
-        "group_by_summary <- function(df, keys, aggs) {",
-        "  wrap <- function(cols) {",
-        "    names(cols) <- c(keys, vapply(aggs, `[[`, \"\", \"alias\"))",
-        "    out <- as.data.frame(cols, stringsAsFactors = FALSE, check.names = FALSE)",
-        "    if (inherits(df, \"data.table\")) return(data.table::as.data.table(out))",
-        "    if (inherits(df, \"tbl_df\")) return(structure(out, class = c(\"tbl_df\", \"tbl\", \"data.frame\")))",
-        "    out",
-        "  }",
-        "  n <- nrow(df)",
-        sprintf("  if (n == 0L) return(wrap(c(lapply(keys, function(k) df[[k]][0L]), lapply(aggs, function(a) %s))))", empty_agg_expr),
-        group_lines,
-        "  groups <- split(seq_len(n), grp_ids)",
-        "  g <- length(groups)",
-        "  out_cols <- lapply(keys, function(k) df[[k]][!duplicated(grp_ids)])",
-        "  for (a in aggs) {",
-        "    src <- df[[a$col]]",
-        if (has_minmax) "    is_unord_fac <- is.factor(src) && !is.ordered(src)",
-        sprintf("    out_col <- %s", out_col_expr),
-        loop_lines,
-        "    out_cols[[length(out_cols) + 1L]] <- out_col",
-        "  }",
-        "  wrap(out_cols)",
-        "}"
-      )
-    )
+    if (identical(source_flavor, "r.tibble")) {
+      lines <- c(lines, "df <- tibble::as_tibble(out)")
+    } else if (identical(source_flavor, "r.data.table")) {
+      lines <- c(lines, "df <- data.table::as.data.table(out)")
+    } else if (!is_plain_df) {
+      lines <- c(lines, "df <- if (inherits(df, \"data.table\")) data.table::as.data.table(out) else if (inherits(df, \"tbl_df\")) tibble::as_tibble(out) else out")
+    }
+    lines
   }
 
   r_add_extract_struct_fields_helper <- function(script, library = "base") {
@@ -3729,6 +3745,15 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
 
   r_step_uses_exotic <- function(step) {
     kind <- step$kind
+    if (identical(kind, "formula")) {
+      if (identical(step$left$semanticKind, "integer64")) return(TRUE)
+      if (identical(step$operator, "power")) return(TRUE)
+      if (!is.null(step$right) && identical(step$right$semanticKind, "integer64")) return(TRUE)
+      if (!is.null(step$terms) && any(vapply(step$terms, function(t) {
+        identical(t$operator, "power") || (!is.null(t$right) && identical(t$right$semanticKind, "integer64"))
+      }, logical(1L)))) return(TRUE)
+      return(FALSE)
+    }
     if (identical(kind, "fillMissingValues")) {
       return(
         step$replacement$kind %in% c("fallbackColumns", "directional", "groupedStatistic", "linearInterpolation", "mean", "median", "mostFrequent") ||
@@ -4735,7 +4760,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     expanded
   }
 
-  compile_plan <- function(variable_name, bound_plan, frame_contract, file_source = NULL, source_schema = NULL, library, standalone = FALSE, result_schema = NULL) {
+  compile_plan <- function(variable_name, bound_plan, frame_contract, file_source = NULL, source_schema = NULL, library, standalone = FALSE, result_schema = NULL, source_flavor = NULL, source_plain = FALSE) {
     if (length(bound_plan) == 0L) return("")
     bound_plan <- r_expand_bulk_bound_plan(bound_plan)
     source_schema <- unclass(source_schema)
@@ -4834,7 +4859,13 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       !r_step_uses_exotic(bound_plan[[1L]]) &&
       !positional &&
       !standalone
-    if (!first_allocates_fresh || has_custom_code) {
+    is_exact_plain_df <- identical(source_flavor, "r.data.frame") && isTRUE(source_plain)
+    simple_direct <- !standalone && !positional && !script$has_clock && !has_custom_code &&
+      is_exact_plain_df && !preserve_dt_names
+    inline_dt_copy <- simple_direct && !first_allocates_fresh
+    if (!first_allocates_fresh && !inline_dt_copy) {
+      r_add_copy_frame_helper(script, preserve_dt_names = preserve_dt_names, canonical_names = !has_custom_code, standalone = standalone)
+    } else if (has_custom_code) {
       r_add_copy_frame_helper(script, preserve_dt_names = preserve_dt_names, canonical_names = !has_custom_code, standalone = standalone)
     }
 
@@ -4927,7 +4958,11 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       kind <- step$kind
 
       if (!copied) {
-        script$add_block("df <- copy_frame(df)")
+        if (inline_dt_copy) {
+          script$add_block("if (inherits(df, \"data.table\")) df <- data.table::copy(df)")
+        } else {
+          script$add_block("df <- copy_frame(df)")
+        }
         copied <- TRUE
       }
 
@@ -4935,36 +4970,74 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       step_lines <- character()
 
       if (identical(kind, "selectColumns")) {
-        r_add_select_columns_helper(script, library)
-        target <- if (positional) {
-          sprintf("c(%s)", paste(sprintf("%dL", vapply(step$columns, `[[`, integer(1L), "position")), collapse = ", "))
+        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse")) {
+          cols <- r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
+          step_lines <- switch(
+            library,
+            dplyr = sprintf("df <- dplyr::select(df, dplyr::all_of(%s))", cols),
+            collapse = sprintf("df <- collapse::fselect(df, %s)", cols),
+            sprintf("df <- df[, %s, drop = FALSE]", cols)
+          )
         } else {
-          r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
+          r_add_select_columns_helper(script, library)
+          target <- if (positional) {
+            sprintf("c(%s)", paste(sprintf("%dL", vapply(step$columns, `[[`, integer(1L), "position")), collapse = ", "))
+          } else {
+            r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
+          }
+          step_lines <- sprintf("df <- select_columns(df, %s)", target)
         }
-        step_lines <- sprintf("df <- select_columns(df, %s)", target)
       } else if (identical(kind, "dropColumns")) {
-        r_add_select_columns_helper(script, library)
-        if (positional) {
-          drops <- sprintf("c(%s)", paste(sprintf("%dL", vapply(step$columns, `[[`, integer(1L), "position")), collapse = ", "))
-          step_lines <- c(
-            sprintf("keep <- setdiff(seq_len(ncol(df)), %s)", drops),
-            "df <- select_columns(df, keep)"
+        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse")) {
+          drops <- r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
+          step_lines <- switch(
+            library,
+            dplyr = sprintf("df <- dplyr::select(df, -dplyr::all_of(%s))", drops),
+            collapse = sprintf("df <- collapse::fselect(df, setdiff(names(df), %s))", drops),
+            sprintf("df <- df[, setdiff(names(df), %s), drop = FALSE]", drops)
           )
         } else {
-          drops <- r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
-          step_lines <- c(
-            sprintf("keep <- setdiff(names(df), %s)", drops),
-            "df <- select_columns(df, keep)"
-          )
+          r_add_select_columns_helper(script, library)
+          if (positional) {
+            drops <- sprintf("c(%s)", paste(sprintf("%dL", vapply(step$columns, `[[`, integer(1L), "position")), collapse = ", "))
+            step_lines <- c(
+              sprintf("keep <- setdiff(seq_len(ncol(df)), %s)", drops),
+              "df <- select_columns(df, keep)"
+            )
+          } else {
+            drops <- r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
+            step_lines <- c(
+              sprintf("keep <- setdiff(names(df), %s)", drops),
+              "df <- select_columns(df, keep)"
+            )
+          }
         }
       } else if (identical(kind, "renameColumn")) {
-        r_add_rename_column_helper(script, library)
-        old_arg <- if (positional) sprintf("%dL", step$position) else r_string(step$oldName)
-        step_lines <- sprintf("df <- rename_column(df, %s, %s)", old_arg, r_string(step$newName))
+        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse") && nzchar(step$oldName) && nzchar(step$newName)) {
+          step_lines <- switch(
+            library,
+            dplyr = sprintf("df <- dplyr::rename(df, %s = %s)", r_ident(step$newName), r_ident(step$oldName)),
+            collapse = sprintf("df <- collapse::frename(df, %s = %s)", r_ident(step$newName), r_ident(step$oldName)),
+            sprintf("names(df)[names(df) == %s] <- %s", r_string(step$oldName), r_string(step$newName))
+          )
+        } else {
+          r_add_rename_column_helper(script, library)
+          old_arg <- if (positional) sprintf("%dL", step$position) else r_string(step$oldName)
+          step_lines <- sprintf("df <- rename_column(df, %s, %s)", old_arg, r_string(step$newName))
+        }
       } else if (identical(kind, "cloneColumn")) {
-        r_add_assign_column_helper(script, library)
-        src_expr <- r_col_expr(step$oldName, step$position, positional)
-        step_lines <- sprintf("df <- assign_column(df, %s, %s)", r_string(step$newName), src_expr)
+        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse") && nzchar(step$oldName) && nzchar(step$newName)) {
+          step_lines <- switch(
+            library,
+            dplyr = sprintf("df <- dplyr::mutate(df, %s = %s)", r_ident(step$newName), r_ident(step$oldName)),
+            collapse = sprintf("df <- collapse::fmutate(df, %s = %s)", r_ident(step$newName), r_ident(step$oldName)),
+            sprintf("df[[%s]] <- df[[%s]]", r_string(step$newName), r_string(step$oldName))
+          )
+        } else {
+          r_add_assign_column_helper(script, library)
+          src_expr <- r_col_expr(step$oldName, step$position, positional)
+          step_lines <- sprintf("df <- assign_column(df, %s, %s)", r_string(step$newName), src_expr)
+        }
       } else if (identical(kind, "dropMissingRows")) {
         r_add_slice_rows_helper(script, library)
         if (length(step$columns) == 0L) {
@@ -5053,44 +5126,96 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           add_clock_helpers = add_clock_helpers
         )
       } else if (identical(kind, "formula")) {
-        r_add_checked_formula_helper(script)
-        r_add_assign_column_helper(script, library)
-        left_expr <- r_col_expr(step$left$name, step$left$position, positional)
-        term_right_expr <- function(term) {
-          if (is.null(term$right)) r_number(term$value) else r_col_expr(term$right$name, term$right$position, positional)
-        }
-        if (!is.null(step$operator)) {
-          right_expr <- if (is.null(step$right)) r_number(step$value) else r_col_expr(step$right$name, step$right$position, positional)
-          step_lines <- sprintf("df <- assign_column(df, %s, checked_formula(%s, %s, %s))", r_string(step$newName), left_expr, right_expr, r_string(step$operator))
-        } else if (length(step$terms) == 1L) {
-          term <- step$terms[[1L]]
-          step_lines <- sprintf(
-            "df <- assign_column(df, %s, checked_formula(%s, %s, %s))",
-            r_string(step$newName),
-            left_expr,
-            term_right_expr(term),
-            r_string(term$operator)
-          )
-        } else {
-          step_lines <- c(sprintf("formula_value <- %s", left_expr))
-          for (term in step$terms) {
-            step_lines <- c(
-              step_lines,
-              sprintf("formula_value <- checked_formula(formula_value, %s, %s)", term_right_expr(term), r_string(term$operator))
-            )
+        op_symbols <- c(add = "+", subtract = "-", multiply = "*", divide = "/", modulo = "%%", power = "^")
+        if (!exotic && !positional) {
+          terms_list <- if (!is.null(step$operator)) {
+            list(list(operator = step$operator, right = step$right, value = step$value))
+          } else {
+            step$terms
           }
-          step_lines <- c(step_lines, sprintf("df <- assign_column(df, %s, formula_value)", r_string(step$newName)))
+          if (simple_direct && library %in% c("dplyr", "collapse") && nzchar(step$left$name) && nzchar(step$newName) &&
+              all(vapply(terms_list, function(t) is.null(t$right) || nzchar(t$right$name), logical(1L)))) {
+            expr <- r_ident(step$left$name)
+            for (term in terms_list) {
+              rhs <- if (is.null(term$right)) r_number(term$value) else r_ident(term$right$name)
+              sym <- unname(op_symbols[[term$operator]])
+              expr <- if (length(terms_list) == 1L) sprintf("%s %s %s", expr, sym, rhs) else sprintf("(%s %s %s)", expr, sym, rhs)
+            }
+            mutate_fn <- if (identical(library, "dplyr")) "dplyr::mutate" else "collapse::fmutate"
+            step_lines <- sprintf("df <- %s(df, %s = %s)", mutate_fn, r_ident(step$newName), expr)
+          } else {
+            expr <- r_col_expr(step$left$name, step$left$position, FALSE)
+            for (term in terms_list) {
+              rhs <- if (is.null(term$right)) r_number(term$value) else r_col_expr(term$right$name, term$right$position, FALSE)
+              sym <- unname(op_symbols[[term$operator]])
+              expr <- if (length(terms_list) == 1L) sprintf("%s %s %s", expr, sym, rhs) else sprintf("(%s %s %s)", expr, sym, rhs)
+            }
+            if (simple_direct && identical(library, "base")) {
+              step_lines <- sprintf("df[[%s]] <- %s", r_string(step$newName), expr)
+            } else {
+              r_add_assign_column_helper(script, library)
+              step_lines <- sprintf("df <- assign_column(df, %s, %s)", r_string(step$newName), expr)
+            }
+          }
+        } else {
+          r_add_checked_formula_helper(script)
+          r_add_assign_column_helper(script, library)
+          left_expr <- r_col_expr(step$left$name, step$left$position, positional)
+          term_right_expr <- function(term) {
+            if (is.null(term$right)) r_number(term$value) else r_col_expr(term$right$name, term$right$position, positional)
+          }
+          if (!is.null(step$operator)) {
+            right_expr <- if (is.null(step$right)) r_number(step$value) else r_col_expr(step$right$name, step$right$position, positional)
+            step_lines <- sprintf("df <- assign_column(df, %s, checked_formula(%s, %s, %s))", r_string(step$newName), left_expr, right_expr, r_string(step$operator))
+          } else if (length(step$terms) == 1L) {
+            term <- step$terms[[1L]]
+            step_lines <- sprintf(
+              "df <- assign_column(df, %s, checked_formula(%s, %s, %s))",
+              r_string(step$newName),
+              left_expr,
+              term_right_expr(term),
+              r_string(term$operator)
+            )
+          } else {
+            step_lines <- c(sprintf("formula_value <- %s", left_expr))
+            for (term in step$terms) {
+              step_lines <- c(
+                step_lines,
+                sprintf("formula_value <- checked_formula(formula_value, %s, %s)", term_right_expr(term), r_string(term$operator))
+              )
+            }
+            step_lines <- c(step_lines, sprintf("df <- assign_column(df, %s, formula_value)", r_string(step$newName)))
+          }
         }
       } else if (identical(kind, "textLength")) {
-        r_add_assign_column_helper(script, library)
-        src_expr <- r_col_expr(step$oldName, step$position, positional)
-        step_lines <- sprintf("df <- assign_column(df, %s, nchar(as.character(%s), type = \"chars\", allowNA = FALSE, keepNA = TRUE))", r_string(step$newName), src_expr)
+        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse") && nzchar(step$oldName) && nzchar(step$newName)) {
+          step_lines <- switch(
+            library,
+            dplyr = sprintf("df <- dplyr::mutate(df, %s = nchar(as.character(%s), type = \"chars\", keepNA = TRUE))", r_ident(step$newName), r_ident(step$oldName)),
+            collapse = sprintf("df <- collapse::fmutate(df, %s = nchar(as.character(%s), type = \"chars\", keepNA = TRUE))", r_ident(step$newName), r_ident(step$oldName)),
+            sprintf("df[[%s]] <- nchar(as.character(df[[%s]]), type = \"chars\", keepNA = TRUE)", r_string(step$newName), r_string(step$oldName))
+          )
+        } else {
+          r_add_assign_column_helper(script, library)
+          src_expr <- r_col_expr(step$oldName, step$position, positional)
+          step_lines <- sprintf("df <- assign_column(df, %s, nchar(as.character(%s), type = \"chars\", allowNA = FALSE, keepNA = TRUE))", r_string(step$newName), src_expr)
+        }
       } else if (kind %in% c("lowerText", "upperText")) {
-        r_add_assign_column_helper(script, library)
-        src_expr <- r_col_expr(step$oldName, step$position, positional)
         fn <- if (identical(kind, "upperText")) "toupper" else "tolower"
-        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
-        step_lines <- sprintf("df <- assign_column(df, %s, %s(enc2utf8(as.character(%s))))", target, fn, src_expr)
+        target_name <- if (isTRUE(step$inPlace)) step$oldName else step$newName
+        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse") && nzchar(step$oldName) && nzchar(target_name)) {
+          step_lines <- switch(
+            library,
+            dplyr = sprintf("df <- dplyr::mutate(df, %s = %s(enc2utf8(as.character(%s))))", r_ident(target_name), fn, r_ident(step$oldName)),
+            collapse = sprintf("df <- collapse::fmutate(df, %s = %s(enc2utf8(as.character(%s))))", r_ident(target_name), fn, r_ident(step$oldName)),
+            sprintf("df[[%s]] <- %s(enc2utf8(as.character(df[[%s]])))", r_string(target_name), fn, r_string(step$oldName))
+          )
+        } else {
+          r_add_assign_column_helper(script, library)
+          src_expr <- r_col_expr(step$oldName, step$position, positional)
+          target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+          step_lines <- sprintf("df <- assign_column(df, %s, %s(enc2utf8(as.character(%s))))", target, fn, src_expr)
+        }
       } else if (identical(kind, "capitalizeText")) {
         r_add_capitalize_helper(script)
         r_add_assign_column_helper(script, library)
@@ -5640,13 +5765,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         }
       } else if (identical(kind, "groupBy")) {
         if (!exotic && !positional) {
-          used_ops <- vapply(step$aggregations, `[[`, character(1L), "operation", USE.NAMES = FALSE)
-          r_add_group_by_summary_helper(script, library, used_ops)
-          key_vec <- r_character_vector(vapply(step$keys, `[[`, character(1L), "name", USE.NAMES = FALSE))
-          agg_entries <- vapply(step$aggregations, function(a) {
-            sprintf("list(col = %s, op = %s, alias = %s)", r_string(a$name), r_string(a$operation), r_string(a$alias))
-          }, character(1L))
-          step_lines <- sprintf("df <- group_by_summary(df, %s, list(%s))", key_vec, paste(agg_entries, collapse = ", "))
+          step_lines <- r_compile_group_by_step(step, library, source_flavor = source_flavor)
         } else {
           if (needs_clock) add_clock_helpers()
           add_lib_helpers()

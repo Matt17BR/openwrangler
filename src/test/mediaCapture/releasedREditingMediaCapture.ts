@@ -209,9 +209,9 @@ export function createReleasedREditingMediaCapture({
       const firstColumn = firstColumns[0];
       assert.ok(firstColumn, "The R editing screenshot requires at least one visible column.");
       const generatedCode = active.code ?? "";
-      assert.match(generatedCode, /\bgroup_by_summary\(/u);
-      assert.match(generatedCode, /total_revenue/u);
-      assert.doesNotMatch(generatedCode, /\b(?:pandas|polars|python)\b/iu);
+      assert.match(generatedCode, /# Group and aggregate/u);
+      assert.match(generatedCode, /total_revenue = /u);
+      assert.doesNotMatch(generatedCode, /\b(?:pandas|polars|python|group_by_summary)\b/iu);
       const sidebar = await arrangePackagedProductSidebar(workbench, "workflow");
       await sidebar
         .getByRole("tree", { name: /Cleaning Steps/u })
@@ -254,7 +254,7 @@ export function createReleasedREditingMediaCapture({
         viewport: { firstVisibleRow: 0, scrollLeft: 0 }
       });
       assert.equal(await testing.synchronizePanel(sessionId), true);
-      await revealCodePreviewOperationLine(codePreview, "df <- group_by_summary(", "total_revenue");
+      await revealCodePreviewOperationLine(codePreview, "total_revenue = ", "total_revenue");
 
       app = await releasedRSessionApp(workbench, testing, sessionId, "the R editing screenshot");
       assert.equal((await app.locator('[data-session-badge="backend"]').innerText()).trim(), "R · base");

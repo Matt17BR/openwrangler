@@ -591,7 +591,9 @@ openwrangler_r_kernel_wire_attach <- function(envir) {
         frame_contract,
         session$fileSource,
         session$source$descriptor$schema,
-        session$library
+        session$library,
+        source_flavor = session$source$descriptor$dataframeFlavor,
+        source_plain = isTRUE(session$sourcePlain)
       )
     )
   }

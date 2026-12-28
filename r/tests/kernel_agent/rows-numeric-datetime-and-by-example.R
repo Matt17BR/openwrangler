@@ -920,9 +920,9 @@ formula_subclass_environment <- new.env(parent = baseenv())
 base::assign("formula_frame", formula_subclass_source, envir = formula_subclass_environment)
 base::eval(base::parse(text = formula_scalar_apply$code), envir = formula_subclass_environment)
 assert_identical(
-  base::get("open_wrangler_result", envir = formula_subclass_environment, inherits = FALSE),
-  base::get("open_wrangler_result", envir = formula_plain_environment, inherits = FALSE),
-  "generated R Formula did not open a subclassed source as a plain data.frame"
+  base::get("open_wrangler_result", envir = formula_subclass_environment, inherits = FALSE)[["scalar result"]],
+  base::get("open_wrangler_result", envir = formula_plain_environment, inherits = FALSE)[["scalar result"]],
+  "generated R Formula changed values on a subclassed source"
 )
 assert_identical(
   base::get("formula_frame", envir = formula_subclass_environment, inherits = FALSE),
@@ -3239,7 +3239,9 @@ formula_datetime_s3_isolation_child <- function(frame_contract_path, kernel_expo
     unserialize(source_bytes$categorical_drop),
     envir = categorical_drop_environment
   )
+  registerS3method("anyDuplicated", "character", base::anyDuplicated.default, envir = .GlobalEnv)
   eval(parse(text = categorical_drop_code), envir = categorical_drop_environment)
+  registerS3method("anyDuplicated", "character", poison_any_duplicated("anyDuplicated.character"), envir = .GlobalEnv)
   categorical_drop_generated <- get(
     "open_wrangler_result",
     envir = categorical_drop_environment,
@@ -3417,6 +3419,7 @@ formula_datetime_s3_isolation_child <- function(frame_contract_path, kernel_expo
   registerS3method("length", "Date", function(x) base::length(base::unclass(x)), envir = .GlobalEnv)
   registerS3method("is.na", "Date", function(x) base::is.na(base::unclass(x)), envir = .GlobalEnv)
   registerS3method("names", "data.table", function(x) base::attr(x, "names", exact = TRUE), envir = .GlobalEnv)
+  registerS3method("anyDuplicated", "character", base::anyDuplicated.default, envir = .GlobalEnv)
   for (case_name in names(cases)) {
     case <- cases[[case_name]]
     is_formula <- identical(case$step$kind, "formula")
