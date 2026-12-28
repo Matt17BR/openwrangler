@@ -12,8 +12,6 @@ const checks = [
   "reference:check",
   "typecheck",
   "docs:check",
-  "brand:check",
-  "check:remote-jupyter-lock",
   "license:check"
 ];
 

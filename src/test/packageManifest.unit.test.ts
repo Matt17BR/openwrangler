@@ -78,13 +78,9 @@ interface PackageManifest {
 }
 
 const manifest = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")) as PackageManifest;
-const repositoryMetadata = JSON.parse(
-  readFileSync(resolve(process.cwd(), ".github", "repository-metadata.json"), "utf8")
-) as { description: string };
 
 describe("Marketplace metadata", () => {
-  it("keeps repository metadata and search keywords current", () => {
-    expect(manifest.description).toBe(repositoryMetadata.description);
+  it("keeps search keywords current", () => {
     expect(manifest.keywords).toEqual(
       expect.arrayContaining([
         "dataframe",

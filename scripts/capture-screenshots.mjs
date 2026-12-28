@@ -5,8 +5,21 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import pixelmatch from "pixelmatch";
 import { chromium } from "playwright-core";
 import { PNG } from "pngjs";
-import { stringifyForInlineScript } from "./capture-screenshots-json.mjs";
 import { createHeaderProfileScreenshotReadiness } from "./capture-screenshots-readiness.mjs";
+
+const INLINE_SCRIPT_ESCAPES = new Map([
+  ["<", "\\u003c"],
+  [">", "\\u003e"],
+  ["&", "\\u0026"],
+  ["\u2028", "\\u2028"],
+  ["\u2029", "\\u2029"]
+]);
+
+function stringifyForInlineScript(value) {
+  const json = JSON.stringify(value);
+  if (json === undefined) return "undefined";
+  return json.replace(/[<>&\u2028\u2029]/gu, (character) => INLINE_SCRIPT_ESCAPES.get(character));
+}
 import { resolveAndPreflightAcceptancePython } from "./packaged-python-preflight.mjs";
 import { PUBLIC_MEDIA_PIXEL_RATIO } from "./public-media-contract.mjs";
 import { captureWebviewScreenshot, preflightWebviewBrowser } from "./webview-browser.mjs";
