@@ -70,13 +70,13 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "lookupColumns": 158,
     "groupBy": 23,
     "byExample": 9,
-    "customCode": 110,
+    "customCode": 84,
     "sliceRows": 100,
-    "appendFile": 281,
+    "appendFile": 92,
     "combineColumns": 8,
-    "joinTables": 366,
+    "joinTables": 102,
     "windowFunction": 26,
-    "binColumn": 64,
+    "binColumn": 32,
     "sqlQuery": 14,
 }
 
