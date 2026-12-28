@@ -242,4 +242,122 @@ export async function runLayoutScenarios({ browser, baseUrl }) {
     await page.close();
     console.log("PASS browser column layout: narrow pane menu scrolls clipped actions button into view");
   }
+
+  // 9. Layout geometry invariants: non-overlapping workbench panes, zero horizontal overflow, and icon vertical alignment
+  {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => {
+      throw new Error(`Uncaught page error in layout geometry check: ${error.message}`);
+    });
+    page.setDefaultTimeout(15_000);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.goto(`${baseUrl}/harness?theme=dark&scenario=wide`, { waitUntil: "networkidle" });
+    await page.locator('td[data-grid-row="0"][data-grid-column="0"]').waitFor();
+
+    if ((await page.locator("#openwrangler-insights-panel").count()) === 0) {
+      await page
+        .getByRole("button", { name: /Inspector|Summary/u })
+        .first()
+        .click();
+    }
+    await page.locator("#openwrangler-insights-panel").waitFor({ state: "visible" });
+    if ((await page.locator(".schemaRail").count()) === 0) {
+      await page.getByRole("button", { name: "Toggle schema rail" }).click();
+    }
+    await page.locator(".schemaRail").waitFor({ state: "visible" });
+
+    // Open a column menu so menu-item icon alignment is also measured.
+    await page.locator('th[data-column="city"] summary').click();
+    await page.locator("details.columnMenu[open] .columnMenuContent").waitFor({ state: "visible" });
+
+    const geometry = await page.evaluate(() => {
+      const viewportWidth = document.documentElement.clientWidth;
+      const scrollWidth = document.documentElement.scrollWidth;
+      const rail = document.querySelector(".schemaRail")?.getBoundingClientRect();
+      const grid = document.querySelector('[data-testid="data-grid-scroller"]')?.getBoundingClientRect();
+      const inspector = document.querySelector("#openwrangler-insights-panel")?.getBoundingClientRect();
+      const toolbar = document.querySelector(".toolbar")?.getBoundingClientRect();
+
+      const iconMisalignments = [];
+      let checkedIconControls = 0;
+      const controls = document.querySelectorAll("button, summary, [role='tab']");
+      for (const control of controls) {
+        const controlRect = control.getBoundingClientRect();
+        if (controlRect.width <= 0 || controlRect.height <= 0) continue;
+        const icon = control.querySelector(".codicon");
+        if (!icon) continue;
+        // Measure only controls that combine a codicon element with visible text.
+        const textNodes = [];
+        const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode();
+        while (node) {
+          if (node.textContent && node.textContent.trim().length > 0 && !icon.contains(node)) {
+            textNodes.push(node);
+          }
+          node = walker.nextNode();
+        }
+        if (textNodes.length === 0) continue;
+
+        const iconRect = icon.getBoundingClientRect();
+        if (iconRect.width <= 0 || iconRect.height <= 0) continue;
+        const range = document.createRange();
+        range.selectNodeContents(textNodes[0]);
+        const textRect = range.getBoundingClientRect();
+        if (textRect.width <= 0 || textRect.height <= 0) continue;
+
+        checkedIconControls += 1;
+        const iconCenterY = (iconRect.top + iconRect.bottom) / 2;
+        const textCenterY = (textRect.top + textRect.bottom) / 2;
+        const deltaY = Math.abs(iconCenterY - textCenterY);
+        if (deltaY > 2.5) {
+          iconMisalignments.push({
+            label: (control.getAttribute("aria-label") || control.textContent || "").trim().slice(0, 48),
+            deltaY: Number(deltaY.toFixed(2))
+          });
+        }
+      }
+
+      return {
+        viewportWidth,
+        scrollWidth,
+        toolbarHeight: toolbar?.height ?? 0,
+        rail: rail ? { left: rail.left, right: rail.right, width: rail.width } : null,
+        grid: grid ? { left: grid.left, right: grid.right, width: grid.width } : null,
+        inspector: inspector ? { left: inspector.left, right: inspector.right, width: inspector.width } : null,
+        checkedIconControls,
+        iconMisalignments
+      };
+    });
+
+    assert.ok(
+      geometry.scrollWidth <= geometry.viewportWidth + 1,
+      `Expected no horizontal document overflow (${geometry.scrollWidth} > ${geometry.viewportWidth}).`
+    );
+    assert.ok(
+      geometry.toolbarHeight > 24 && geometry.toolbarHeight <= 68,
+      `Unexpected toolbar height: ${geometry.toolbarHeight}`
+    );
+    assert.ok(
+      geometry.rail && geometry.grid && geometry.inspector,
+      "Expected Schema Rail, Data Grid, and Inspector to be visible."
+    );
+    assert.ok(geometry.rail.left >= -1 && geometry.rail.width >= 140);
+    assert.ok(geometry.rail.right <= geometry.grid.left + 1, "Schema Rail must not overlap the Data Grid.");
+    assert.ok(geometry.grid.right <= geometry.inspector.left + 1, "Data Grid must not overlap the Inspector.");
+    assert.ok(geometry.inspector.right <= geometry.viewportWidth + 1, "Inspector must stay inside the viewport.");
+    assert.ok(
+      geometry.checkedIconControls >= 5,
+      `Expected at least 5 icon+text controls checked, got ${geometry.checkedIconControls}.`
+    );
+    assert.deepEqual(
+      geometry.iconMisalignments,
+      [],
+      `Detected vertically misaligned icon+text controls: ${JSON.stringify(geometry.iconMisalignments)}`
+    );
+
+    await page.close();
+    console.log(
+      `PASS browser layout geometry: 0 overflow, non-overlapping 3-pane layout, ${geometry.checkedIconControls} icon+text controls centered <= 2.5px`
+    );
+  }
 }

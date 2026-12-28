@@ -47,7 +47,22 @@ export default defineConfig(({ mode }) => {
           entryFileNames: notebookRendererBuild ? "notebookRenderer.js" : "[name].js",
           chunkFileNames: "webview-[name].js",
           assetFileNames: "[name][extname]",
-          codeSplitting: notebookRendererBuild ? false : undefined
+          codeSplitting: notebookRendererBuild
+            ? false
+            : {
+                groups: [
+                  {
+                    name: "vendor-react",
+                    test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/u,
+                    priority: 20
+                  },
+                  {
+                    name: "insights",
+                    test: /[\\/]src[\\/]webviews[\\/](AppInsightsDrawer\.tsx|(summary|filters)[\\/])/u,
+                    priority: 10
+                  }
+                ]
+              }
         }
       }
     },
