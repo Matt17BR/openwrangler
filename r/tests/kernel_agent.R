@@ -5,7 +5,11 @@ kernel_agent_cases <- c(
   "csv-import",
   "lifecycle-and-structure",
   "text-fill-and-cast",
-  "rows-numeric-datetime-and-by-example",
+  "rows-and-numeric",
+  "formula",
+  "datetime-and-categorical",
+  "by-example",
+  "by-example-isolation",
   "group-pivot-and-export",
   "slice-and-combine",
   "custom-code"
@@ -77,12 +81,60 @@ adversarial_valid_step <- function(id = "by-example-adversarial-valid", new_colu
   )
 }
 
+row_reduction_step <- function(kind, id, columns, mode = NULL) {
+  params <- structure(list(), names = character())
+  if (!missing(columns)) params$columns <- I(columns)
+  if (!is.null(mode)) {
+    params[[if (identical(kind, "dropMissingRows")) "how" else "keep"]] <- mode
+  }
+  list(id = id, kind = kind, params = params)
+}
+
+datetime_format_step <- function(id, position, name, format, new_column = NULL) {
+  params <- list(
+    column = list(id = sprintf("r:c:%d", position - 1L), name = name),
+    format = format
+  )
+  if (!is.null(new_column)) params$newColumn <- new_column
+  list(id = id, kind = "formatDatetime", params = params)
+}
+
+page_column_position <- function(response, name) {
+  match(name, vapply(response$page$schema, `[[`, character(1L), "name", USE.NAMES = FALSE))
+}
+
+numeric_page_values <- function(response, name) {
+  position <- page_column_position(response, name)
+  if (is.na(position)) stop(sprintf("page omitted numeric column %s", name), call. = FALSE)
+  vapply(response$page$page$rows, function(row) {
+    cell <- row$values[[position]]
+    if (identical(cell$kind, "null")) NA_real_ else as.double(cell$raw)
+  }, double(1L), USE.NAMES = FALSE)
+}
+
+text_page_values <- function(response, name) {
+  position <- page_column_position(response, name)
+  if (is.na(position)) stop(sprintf("page omitted text column %s", name), call. = FALSE)
+  vapply(response$page$page$rows, function(row) {
+    cell <- row$values[[position]]
+    if (identical(cell$kind, "null")) NA_character_ else as.character(cell$raw)
+  }, character(1L), USE.NAMES = FALSE)
+}
+
+by_example_assert <- function(condition, message) {
+  if (!isTRUE(condition)) stop(message, call. = FALSE)
+}
+
 case_sources <- c(
   `numeric-portability` = "r/tests/kernel_agent_numeric_portability.R",
   `csv-import` = "r/tests/kernel_agent/csv-import.R",
   `lifecycle-and-structure` = "r/tests/kernel_agent/lifecycle-and-structure.R",
   `text-fill-and-cast` = "r/tests/kernel_agent/text-fill-and-cast.R",
-  `rows-numeric-datetime-and-by-example` = "r/tests/kernel_agent/rows-numeric-datetime-and-by-example.R",
+  `rows-and-numeric` = "r/tests/kernel_agent/rows-and-numeric.R",
+  `formula` = "r/tests/kernel_agent/formula.R",
+  `datetime-and-categorical` = "r/tests/kernel_agent/datetime-and-categorical.R",
+  `by-example` = "r/tests/kernel_agent/by-example.R",
+  `by-example-isolation` = "r/tests/kernel_agent/by-example-isolation.R",
   `group-pivot-and-export` = "r/tests/kernel_agent/group-pivot-and-export.R",
   `slice-and-combine` = "r/tests/kernel_agent/slice-and-combine.R",
   `custom-code` = "r/tests/kernel_agent_custom_code.R"

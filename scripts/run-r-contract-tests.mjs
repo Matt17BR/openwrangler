@@ -36,7 +36,11 @@ export const R_KERNEL_AGENT_CASES = Object.freeze([
   "csv-import",
   "lifecycle-and-structure",
   "text-fill-and-cast",
-  "rows-numeric-datetime-and-by-example",
+  "rows-and-numeric",
+  "formula",
+  "datetime-and-categorical",
+  "by-example",
+  "by-example-isolation",
   "group-pivot-and-export",
   "slice-and-combine",
   "custom-code"
