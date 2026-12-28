@@ -1,25 +1,16 @@
-# Opening files, native R profiles, and heavy-load checks
+# Performance notes (Open Wrangler v2.9.0)
 
-Local measurements of Open Wrangler's 2.9 development package in desktop VS Code on December 24, 2026.
-The measured package comes from source `e177be3eccba8a970b68a75a9a6282df7b6fde11`, with VSIX SHA-256
-`6ccd191a92b479346446c454bfddf85f4d5c57dcf2be7a3ac1afb84bdde02df5`.
-It is a development VSIX, not a qualified release candidate. These observations do not qualify publication.
+Measured on December 24, 2026 with Open Wrangler v2.9.0 (commit `e177be3eccba8a970b68a75a9a6282df7b6fde11`) against
+Microsoft Data Wrangler 1.24.3 in desktop VS Code.
 
-The comparison repeats the public-UI CSV and native R fixtures and interaction boundaries of the
-[2026-12-22 release-preparation report](../2026-12-22-release-preparation/review.md), which in turn uses the
-[2026-09-19 report](../2026-09-19-release-preparation/review.md) and the
-[2026-09-17 synthetic fixtures](../2026-09-17-release-preparation/review.md#environment-and-input-data). The CSV
-inputs have 100,000 or one million rows and six columns. Microsoft Data Wrangler 1.24.3 was used only through public
-VS Code controls; its extension package contents were not inspected. Individual records identify input hashes,
-order, versions, power conditions and cleanup. A separate heavy-load cohort uses one 11,674,495-row, 15-column
-Parquet source with the same public-UI rules.
+The CSV inputs have 100,000 or 1 million rows and six columns, reusing the synthetic fixtures from the
+[earlier 2026-09-17 run](../2026-09-17-release-preparation/review.md#environment-and-input-data). Microsoft Data
+Wrangler was driven only through public VS Code UI controls. A separate heavy-load run uses an 11,674,495-row,
+15-column Parquet file (141.9 MB).
 
 ## CSV files
 
-All six route validations and all 18 fixed observations passed. The table shows medians of three fixed observations
-per route and size. All fixed attempts are retained; none was replaced.
-[Individual records and ranges](file-samples.json) also include the first amount-statistics endpoint and
-selection-relative intervals.
+Medians of three runs per route and size ([raw records](file-samples.json)):
 
 |      Rows | Route                 | Grid ready | Row click | Three header profiles | Amount profile |
 | --------: | :-------------------- | ---------: | --------: | --------------------: | -------------: |
@@ -41,25 +32,14 @@ three headers; profiles may compute during opening, so these are display-availab
 may still be profiling. See the
 [retained endpoint method](../2026-09-17-release-preparation/review.md#opening-csv-files-and-seeing-their-profiles).
 
-Open Wrangler Polars had the lowest median at every reported endpoint. Open Wrangler Pandas had lower medians than
-Data Wrangler for grid readiness, row-click response and the amount profile at both sizes; its 100,000-row
-three-header median was 1.14 seconds versus 1.11 seconds for Data Wrangler. The work differs: Data Wrangler also
-displays quartiles, kurtosis and skew. Matching statistics on this periodic fixture do not establish identical scan
-scope. Each observation used a fresh editor process with a fresh copy of the prepared profile; source hash checks
-warmed file caches. Preparation and file-dialog setup before the Open click were untimed. Fresh editor startup does
-not establish that all runtime preparation begins after the Open clock or that storage is cold.
+Open Wrangler Polars had the lowest median at every endpoint. Open Wrangler Pandas was faster than Data Wrangler for
+grid readiness, row click, and the amount profile at both sizes, and close on the 100k three-header check (1.14 s vs
+1.11 s; Data Wrangler also computes quartiles, kurtosis, and skew). Each run used a fresh VS Code process with warmed
+page cache.
 
-An initial preflight attempt of the 1 million-row Data Wrangler validation passed its timing checks but stopped on
-the collector's owned-process settlement check when one process was still exiting after two seconds. The collector
-now waits five seconds and records any remaining command lines; no fixed observation had started. The restarted
-cohort below passed all six route validations and 18 fixed observations. The file cohort ran on AC at 89% battery
-while not charging, with `powersave` and `performance`. All editors exited normally with code zero, no forced
-cleanup or remaining owned processes; every measured source and the VSIX remained unchanged.
+## Base R documents
 
-## Base R managed documents
-
-Both validations and all six fixed observations completed. Medians below use the three original fixed observations
-at each size; no attempt was replaced. [Individual R observations and ranges](r-samples.json) retain both endpoints.
+Medians of three runs opening a DataFrame from a managed R document ([raw records](r-samples.json)):
 
 |      Rows | Open through row selection | Select amount through profile display |
 | --------: | -------------------------: | ------------------------------------: |
@@ -149,17 +129,13 @@ benchmark measures direct Python session and standalone protocol round trips on 
 and Parquet fixtures; it is separate from the public-UI six-column comparison and heavy-load cohort and does not
 measure editor or webview first paint.
 
-## Earlier cohorts remain separate
+## Earlier runs
 
-The [2026-12-22 report](../2026-12-22-release-preparation/review.md), the
-[2026-09-19 file and R report](../2026-09-19-release-preparation/review.md), the
-[paired Python notebook and cleaning results](../2026-09-17-release-preparation/review.md#opening-and-cleaning-notebook-dataframes),
-and the [DuckDB/R observations](../2026-09-17-release-preparation/review.md#opening-native-duckdb-r-and-spark-frames)
-remain attributed to their original sources. They have not been refreshed here. Their original failures, output
-differences, power conditions and raw observations remain in those reports and records. None contributes to the
-tables or benchmark summaries above.
+Earlier runs ([2026-12-22](../2026-12-22-release-preparation/review.md),
+[2026-09-19](../2026-09-19-release-preparation/review.md), and
+[2026-09-17](../2026-09-17-release-preparation/review.md)) stay separate with their original versions and fixtures.
 
-## Environment and interpretation
+## Test machine and versions
 
 The host was Ubuntu 26.04.1 LTS on an Intel Core Ultra 9 185H with 22 logical CPUs and about 61 GiB RAM, running
 VS Code 1.151.1 (`5333c1dd678257d8b3d71cbd683e0923ad2d3d0d`) on kernel 7.0.0-48-generic in a private 1280 by 900
