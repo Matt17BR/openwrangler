@@ -793,6 +793,11 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
         "workbench.action.toggleAuxiliaryBar"
       ]);
       await vscode.commands.executeCommand("openWrangler.showCodePreview", { preserveFocus: true });
+      await vscode.commands.executeCommand("vscode.setEditorLayout", {
+        orientation: 0,
+        groups: [{ size: 0.6 }, { size: 0.4 }]
+      });
+      await workbench.waitForTimeout(300);
       const codePreview = await waitForCodePreview(workbench, "double_units");
       assert.equal(
         await codePreview.count(),
@@ -852,9 +857,8 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       assert.ok(app, "The Polars notebook screenshot must retain its exact renderer after navigation.");
       const headerProfiles = app.getByRole("button", { name: "Header profiles", exact: true });
       await headerProfiles.waitFor({ state: "visible", timeout: 10_000 });
+      if ((await headerProfiles.getAttribute("aria-pressed")) !== "true") await headerProfiles.click();
       assert.equal(await headerProfiles.getAttribute("aria-pressed"), "true");
-      await headerProfiles.click();
-      assert.equal(await headerProfiles.getAttribute("aria-pressed"), "false");
 
       const gridScroller = app.getByTestId("data-grid-scroller");
       const measuredGrid = await gridScroller.evaluate((element) => {
@@ -959,6 +963,13 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
           doubleUnitsHeader.x + doubleUnitsHeader.width <= gridViewportRight + 1,
         "The complete computed double_units header must remain inside the Polars screenshot viewport."
       );
+      const doubleUnitsHeaderLocator = app.locator('th[data-column="double_units"]');
+      const profileDeadline = Date.now() + 30_000;
+      while (Date.now() < profileDeadline) {
+        const headerText = await doubleUnitsHeaderLocator.innerText();
+        if (!headerText.includes("Profiling")) break;
+        await workbench.waitForTimeout(100);
+      }
       await assertMediaColumnTitlesUnclipped(
         app,
         visiblePrefix.map((column) => column.name),

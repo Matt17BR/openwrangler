@@ -152,9 +152,9 @@ Pick **R · base**, **R · dplyr**, **R · data.table**, or **R · collapse** in
 `openWrangler.defaultRLibrary`) to control how steps run and what R code gets generated. Custom Code can call any
 installed package and return a `data.frame`, tibble, or `data.table`.
 
-<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/notebook-r-editing.png"><img alt="An R dplyr Group and aggregate draft showing grouped regional totals beside the generated dplyr::summarise R code in a split editor tab" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/notebook-r-editing.png" width="960"></a>
+<a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/notebook-r-editing.png"><img alt="An R data.table Group and aggregate draft showing grouped regional totals beside the generated data.table R code in a split editor tab" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/notebook-r-editing.png" width="960"></a>
 
-_Group and aggregate a live R dataframe and keep clean `dplyr` code in the split editor._
+_Group and aggregate a live R dataframe and keep clean `data.table` code in the split editor._
 
 To open CSV, TSV, Parquet, JSONL/NDJSON, Excel, RDS/RData, SPSS, Stata, SAS, or SQLite files using only `Rscript`,
 choose R in the engine picker or set `openWrangler.defaultBackend` to `r`. If an optional package like `arrow`,
