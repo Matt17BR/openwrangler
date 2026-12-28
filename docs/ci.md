@@ -15,7 +15,7 @@ Branch protection requires CodeQL and five fast PR checks:
 - **Native R frame, kernel, and transport contracts** installs the R 4.5 lock on two Ubuntu 24.04 workers (frame,
   catalog, transport, native cancellation and kernel-agent phases).
 - **Packaged VS Code smoke** builds and verifies one VSIX on Ubuntu 24.04, then opens those exact bytes with the
-  `platform-smoke` and `daily-core` selector in minimum VS Code (1.106.0) and current stable VS Code.
+  `platform-smoke` and `daily-core` selector in current stable VS Code.
 - **Windows filesystem and process contracts** runs fast headless Windows contracts: export paths, DuckDB local-drive
   reads, pickle job supervision, dependency guard ACLs, process shutdown, and R private artifact cleanup.
 
