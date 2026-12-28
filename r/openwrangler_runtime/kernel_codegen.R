@@ -4,7 +4,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
   round_integer64_code_helper_lines <- function() {
     c(
       "  .ow_round_integer64 <- function(.ow_values, .ow_digits) {",
-      "    if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required to round an integer64 column\", call. = FALSE)",
+      "    loadNamespace(\"bit64\")",
       "    if (.ow_digits >= 0) return(.ow_values)",
       "    .ow_places <- -.ow_digits",
       "    .ow_present <- !is.na(.ow_values)",
@@ -42,7 +42,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       return(c(
         "  .ow_min_max_scale <- function(.ow_values) {",
         "    if (inherits(.ow_values, \"integer64\")) {",
-        "      if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required to scale an integer64 column\", call. = FALSE)",
+        "      loadNamespace(\"bit64\")",
         "      .ow_present <- !is.na(.ow_values)",
         "      .ow_scaled <- rep.int(NA_real_, length(.ow_values))",
         "      if (!any(.ow_present)) return(.ow_scaled)",
@@ -383,7 +383,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "        .ow_ordered <- sort(.ow_present); .ow_present_count <- length(.ow_ordered)",
         "        .ow_lower <- .ow_ordered[[(.ow_present_count + 1L) %/% 2L]]; .ow_upper <- .ow_ordered[[(.ow_present_count + 2L) %/% 2L]]",
         "        if (.ow_semantic_kind == \"integer64\") {",
-        "          if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for a grouped integer64 median\", call. = FALSE)",
         "          if (.ow_present_count %% 2L == 1L) { .ow_fill <- .ow_lower } else {",
         "            .ow_zero <- bit64::as.integer64(0L); .ow_two <- bit64::as.integer64(2L)",
         "            if ((.ow_lower < .ow_zero && .ow_upper < .ow_zero) || (.ow_lower >= .ow_zero && .ow_upper >= .ow_zero)) {",
@@ -494,7 +493,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "      .ow_present <- .ow_values[!.ow_missing]",
         "      if (length(.ow_present) == 0L) stop(\"Open Wrangler cannot calculate a median without present values\", call. = FALSE)",
         "      if (.ow_semantic_kind == \"integer64\") {",
-        "        if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required to fill an integer64 column\", call. = FALSE)",
         "        .ow_ordered <- sort(.ow_present); .ow_count <- length(.ow_ordered)",
         "        .ow_lower <- .ow_ordered[[(.ow_count + 1L) %/% 2L]]; .ow_upper <- .ow_ordered[[(.ow_count + 2L) %/% 2L]]",
         "        if (.ow_count %% 2L == 1L) { .ow_fill <- .ow_lower } else {",
@@ -546,7 +544,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "      if (!is.finite(.ow_number) || .ow_number != floor(.ow_number) || .ow_number < -2147483647 || .ow_number > 2147483647) stop(\"Open Wrangler replacement is outside the R integer range\", call. = FALSE)",
         "      .ow_fill <- as.integer(.ow_number)",
         "    } else if (.ow_semantic_kind == \"integer64\") {",
-        "      if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required to fill an integer64 column\", call. = FALSE)",
         "      .ow_fill <- suppressWarnings(bit64::as.integer64(.ow_replacement$value))",
         "      if (is.na(.ow_fill)) stop(\"Open Wrangler replacement is outside the integer64 range\", call. = FALSE)",
         "    } else if (.ow_semantic_kind == \"double\") {",
@@ -597,13 +594,11 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "      .ow_converted <- if (.ow_semantic_kind == \"character\") {",
         "        as.character(.ow_fallback[.ow_use])",
         "      } else if (.ow_semantic_kind == \"integer\" && .ow_fallback_kind == \"integer64\") {",
-        "        if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required to fill an integer column from integer64\", call. = FALSE)",
         "        .ow_selected <- .ow_fallback[.ow_use]",
         "        .ow_minimum <- bit64::as.integer64(\"-2147483647\"); .ow_maximum <- bit64::as.integer64(\"2147483647\")",
         "        if (any(.ow_selected < .ow_minimum | .ow_selected > .ow_maximum)) stop(\"Open Wrangler fallback value is outside the R integer range\", call. = FALSE)",
         "        as.integer(as.character(.ow_selected))",
         "      } else if (.ow_semantic_kind == \"integer64\" && .ow_fallback_kind == \"integer\") {",
-        "        if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required to fill an integer64 column\", call. = FALSE)",
         "        bit64::as.integer64(.ow_fallback[.ow_use])",
         "      } else {",
         "        .ow_fallback[.ow_use]",
@@ -1319,13 +1314,11 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     names(.ow_base) <- names(.ow_output)
     row.names(.ow_base) <- NULL
     if (inherits(.ow_frame, "data.table")) {
-      if (!requireNamespace("data.table", quietly = TRUE)) stop("data.table is required", call. = FALSE)
       .ow_result <- data.table::as.data.table(.ow_base)
       data.table::setkeyv(.ow_result, NULL)
       return(.ow_result)
     }
     if (inherits(.ow_frame, "tbl_df")) {
-      if (!requireNamespace("tibble", quietly = TRUE)) stop("tibble is required", call. = FALSE)
       return(tibble::as_tibble(.ow_base, .name_repair = "minimal"))
     }
     .ow_base
@@ -2349,7 +2342,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       c(
         "checked_formula <- function(left, right, op) {",
         "  is_i64 <- inherits(left, \"integer64\") || inherits(right, \"integer64\")",
-        "  if (is_i64 && !requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for integer64 Formula\", call. = FALSE)",
+        "  if (is_i64) loadNamespace(\"bit64\")",
         "  force_dbl <- op %in% c(\"divide\", \"power\") || (is_i64 && ((is.double(left) && !is.object(left)) || (is.double(right) && !is.object(right))))",
         "  left_nan <- if (inherits(left, \"integer64\")) rep.int(FALSE, length(left)) else is.nan(left)",
         "  right_nan <- if (inherits(right, \"integer64\")) rep.int(FALSE, length(right)) else is.nan(right)",
@@ -2824,21 +2817,30 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     }
 
     if (identical(library, "data.table") && can_use_nse) {
-      agg_lines <- vapply(seq_along(step$aggregations), function(i) {
-        a <- step$aggregations[[i]]
-        comma <- if (i < length(step$aggregations)) "," else ""
-        sprintf("    %s = %s%s", r_ident(a$alias), r_group_by_agg_expr(a, r_ident(a$name)), comma)
-      }, character(1L))
       by_expr <- paste(vapply(key_names, r_ident, character(1L)), collapse = ", ")
-      lines <- c(
-        prep_lines,
-        "df <- data.table::as.data.table(df)[",
-        "  , .(",
-        agg_lines,
-        "  ),",
-        sprintf("  by = .(%s)", by_expr),
-        "]"
-      )
+      dt_source <- if (identical(source_flavor, "r.data.table")) "df" else "data.table::as.data.table(df)"
+      if (length(step$aggregations) == 1L) {
+        a <- step$aggregations[[1L]]
+        lines <- c(
+          prep_lines,
+          sprintf("df <- %s[,", dt_source),
+          sprintf("  .(%s = %s),", r_ident(a$alias), r_group_by_agg_expr(a, r_ident(a$name))),
+          sprintf("  by = .(%s)", by_expr),
+          "]"
+        )
+      } else {
+        agg_lines <- vapply(seq_along(step$aggregations), function(i) {
+          a <- step$aggregations[[i]]
+          comma <- if (i < length(step$aggregations)) "," else ""
+          sprintf("  %s = %s%s", r_ident(a$alias), r_group_by_agg_expr(a, r_ident(a$name)), comma)
+        }, character(1L))
+        lines <- c(
+          prep_lines,
+          sprintf("df <- %s[, .(", dt_source),
+          agg_lines,
+          sprintf("), by = .(%s)]", by_expr)
+        )
+      }
       if (identical(source_flavor, "r.data.frame")) {
         lines <- c(lines, "df <- as.data.frame(df)")
       } else if (identical(source_flavor, "r.tibble")) {
@@ -2925,7 +2927,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "      if (!is.null(el) && f %in% names(el) && !is.null(el[[f]])) { proto <- el[[f]]; break }",
         "    }",
         "    out <- if (is.null(proto)) rep.int(NA, n) else proto[rep.int(NA_integer_, n)]",
-        "    if (inherits(proto, \"integer64\") && !requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for integer64 struct fields\", call. = FALSE)",
         "    out_attr <- attributes(out)",
         "    attributes(out) <- NULL",
         "    has_nm <- FALSE",
@@ -2978,7 +2979,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "      if (!is.null(names(el))) has_nm <- TRUE",
         "    }",
         "  }",
-        "  if (inherits(proto, \"integer64\") && !requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for integer64 list columns\", call. = FALSE)",
         "  flat <- if (is.null(proto)) rep.int(NA, total) else proto[rep.int(NA_integer_, total)]",
         "  flat_attr <- attributes(flat)",
         "  attributes(flat) <- NULL",
@@ -3121,7 +3121,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       ),
       c(
         "read_lookup <- function(path) {",
-        "  if (!requireNamespace(\"jsonlite\", quietly = TRUE)) stop(\"Reading JSONL lookup files requires jsonlite.\", call. = FALSE)",
         "  con <- file(path, open = \"r\", encoding = \"UTF-8\"); on.exit(close(con), add = TRUE)",
         "  as.data.frame(jsonlite::stream_in(con, verbose = FALSE), stringsAsFactors = FALSE)",
         "}"
@@ -3210,11 +3209,9 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       "    if (is.list(col)) { for (v in col) if (!is.null(v)) return(if (is.list(v) && !is.null(names(v))) \"struct\" else \"list\"); return(\"list\") }",
       "    switch(typeof(col), logical = \"boolean\", integer = \"integer\", double = \"float\", \"unknown\")",
       "  }",
-      "  jfold <- function(x) chartr(\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\", \"abcdefghijklmnopqrstuvwxyz\", gsub(\"[ßẞ]\", \"ss\", enc2utf8(x), perl = TRUE))",
-      "  pfx <- \"__open_wrangler_internal_row_id_\"",
-      "  all_ln <- if (is.null(names(left))) rep(\"\", length(left)) else names(left)",
-      "  vis_l <- which(!startsWith(vapply(all_ln, jfold, \"\", USE.NAMES = FALSE), pfx))",
-      "  lnames <- all_ln[vis_l]; rnames <- if (is.null(names(right))) rep(\"\", length(right)) else names(right)",
+      "  lnames <- if (is.null(names(left))) rep(\"\", length(left)) else names(left)",
+      "  vis_l <- seq_along(lnames)",
+      "  rnames <- if (is.null(names(right))) rep(\"\", length(right)) else names(right)",
       "  lk <- vapply(vis_l, function(i) jkind(left[[i]]), \"\", USE.NAMES = FALSE)",
       "  rk <- vapply(seq_along(rnames), function(i) jkind(right[[i]]), \"\", USE.NAMES = FALSE)",
       "  kplan <- lapply(keys, function(p) {",
@@ -4843,13 +4840,8 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     script$standalone <- standalone
     script$positional <- isTRUE(positional)
     preamble <- character()
-    if (!identical(library, "base")) {
-      preamble <- c(
-        preamble,
-        sprintf("if (!requireNamespace(%s, quietly = TRUE)) stop(%s, call. = FALSE)", r_string(library), r_string(sprintf("%s is required", library)))
-      )
-    }
-    preserve_dt_names <- any(vapply(bound_plan, function(step) {
+    is_exact_plain_df <- identical(source_flavor, "r.data.frame") && isTRUE(source_plain)
+    preserve_dt_names <- !is_exact_plain_df && any(vapply(bound_plan, function(step) {
       step$kind %in% c("cloneColumn", "conditionalColumn", "expression", "denseRank", "markDuplicates", "customCode", "extractStructFields", "explodeList")
     }, logical(1L)))
     has_custom_code <- any(vapply(bound_plan, function(step) identical(step$kind, "customCode"), logical(1L)))
@@ -4859,7 +4851,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       !r_step_uses_exotic(bound_plan[[1L]]) &&
       !positional &&
       !standalone
-    is_exact_plain_df <- identical(source_flavor, "r.data.frame") && isTRUE(source_plain)
     simple_direct <- !standalone && !positional && !script$has_clock && !has_custom_code &&
       is_exact_plain_df && !preserve_dt_names
     inline_dt_copy <- simple_direct && !first_allocates_fresh
@@ -4867,6 +4858,23 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       r_add_copy_frame_helper(script, preserve_dt_names = preserve_dt_names, canonical_names = !has_custom_code, standalone = standalone)
     } else if (has_custom_code) {
       r_add_copy_frame_helper(script, preserve_dt_names = preserve_dt_names, canonical_names = !has_custom_code, standalone = standalone)
+    }
+
+    r_direct_mutate <- function(target_name, expr_base, expr_nse = NULL) {
+      if (identical(library, "base") || is.null(expr_nse) || !nzchar(target_name)) {
+        return(sprintf("df[[%s]] <- %s", r_string(target_name), expr_base))
+      }
+      if (identical(library, "dplyr")) {
+        return(sprintf("df <- dplyr::mutate(df, %s = %s)", r_ident(target_name), expr_nse))
+      }
+      if (identical(library, "collapse")) {
+        return(sprintf("df <- collapse::fmutate(df, %s = %s)", r_ident(target_name), expr_nse))
+      }
+      c(
+        "dt <- data.table::as.data.table(df)",
+        sprintf("dt[, %s := %s]", r_ident(target_name), expr_nse),
+        "df <- as.data.frame(dt)"
+      )
     }
 
     # Helper emitters for sanitized complex helpers (added only when a step needs them)
@@ -4970,11 +4978,12 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       step_lines <- character()
 
       if (identical(kind, "selectColumns")) {
-        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse")) {
+        if (simple_direct && !exotic) {
           cols <- r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
           step_lines <- switch(
             library,
             dplyr = sprintf("df <- dplyr::select(df, dplyr::all_of(%s))", cols),
+            data.table = sprintf("df <- as.data.frame(data.table::as.data.table(df)[, %s, with = FALSE])", cols),
             collapse = sprintf("df <- collapse::fselect(df, %s)", cols),
             sprintf("df <- df[, %s, drop = FALSE]", cols)
           )
@@ -4988,11 +4997,12 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           step_lines <- sprintf("df <- select_columns(df, %s)", target)
         }
       } else if (identical(kind, "dropColumns")) {
-        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse")) {
+        if (simple_direct && !exotic) {
           drops <- r_character_vector(vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE))
           step_lines <- switch(
             library,
             dplyr = sprintf("df <- dplyr::select(df, -dplyr::all_of(%s))", drops),
+            data.table = sprintf("df <- as.data.frame(data.table::as.data.table(df)[, setdiff(names(df), %s), with = FALSE])", drops),
             collapse = sprintf("df <- collapse::fselect(df, setdiff(names(df), %s))", drops),
             sprintf("df <- df[, setdiff(names(df), %s), drop = FALSE]", drops)
           )
@@ -5013,10 +5023,15 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           }
         }
       } else if (identical(kind, "renameColumn")) {
-        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse") && nzchar(step$oldName) && nzchar(step$newName)) {
+        if (simple_direct && !exotic && nzchar(step$oldName) && nzchar(step$newName)) {
           step_lines <- switch(
             library,
             dplyr = sprintf("df <- dplyr::rename(df, %s = %s)", r_ident(step$newName), r_ident(step$oldName)),
+            data.table = c(
+              "dt <- data.table::as.data.table(df)",
+              sprintf("data.table::setnames(dt, %s, %s)", r_string(step$oldName), r_string(step$newName)),
+              "df <- as.data.frame(dt)"
+            ),
             collapse = sprintf("df <- collapse::frename(df, %s = %s)", r_ident(step$newName), r_ident(step$oldName)),
             sprintf("names(df)[names(df) == %s] <- %s", r_string(step$oldName), r_string(step$newName))
           )
@@ -5026,12 +5041,11 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           step_lines <- sprintf("df <- rename_column(df, %s, %s)", old_arg, r_string(step$newName))
         }
       } else if (identical(kind, "cloneColumn")) {
-        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse") && nzchar(step$oldName) && nzchar(step$newName)) {
-          step_lines <- switch(
-            library,
-            dplyr = sprintf("df <- dplyr::mutate(df, %s = %s)", r_ident(step$newName), r_ident(step$oldName)),
-            collapse = sprintf("df <- collapse::fmutate(df, %s = %s)", r_ident(step$newName), r_ident(step$oldName)),
-            sprintf("df[[%s]] <- df[[%s]]", r_string(step$newName), r_string(step$oldName))
+        if (simple_direct && !exotic && nzchar(step$oldName) && nzchar(step$newName)) {
+          step_lines <- r_direct_mutate(
+            step$newName,
+            sprintf("df[[%s]]", r_string(step$oldName)),
+            r_ident(step$oldName)
           )
         } else {
           r_add_assign_column_helper(script, library)
@@ -5039,23 +5053,38 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           step_lines <- sprintf("df <- assign_column(df, %s, %s)", r_string(step$newName), src_expr)
         }
       } else if (identical(kind, "dropMissingRows")) {
-        r_add_slice_rows_helper(script, library)
-        if (length(step$columns) == 0L) {
-          step_lines <- "df <- slice_rows(df, seq_len(nrow(df)))"
-        } else {
-          checks <- vapply(step$columns, function(c) {
-            expr <- r_col_expr(c$name, c$position, positional)
-            if (c$semanticsKind %in% c("list", "struct")) {
-              sprintf("!vapply(unclass(%s), is.null, logical(1L))", expr)
-            } else {
-              sprintf("!is.na(%s)", expr)
-            }
-          }, character(1L))
+        has_nested <- any(vapply(step$columns, function(c) c$semanticsKind %in% c("list", "struct"), logical(1L)))
+        if (simple_direct && !exotic && !has_nested && length(step$columns) > 0L &&
+            all(vapply(step$columns, function(c) nzchar(c$name), logical(1L)))) {
           join_op <- if (identical(step$mode, "all")) " | " else " & "
-          step_lines <- c(
-            sprintf("keep <- %s", paste(checks, collapse = join_op)),
-            "df <- slice_rows(df, which(keep))"
+          cond_base <- paste(vapply(step$columns, function(c) sprintf("!is.na(df[[%s]])", r_string(c$name)), character(1L)), collapse = join_op)
+          cond_nse <- paste(vapply(step$columns, function(c) sprintf("!is.na(%s)", r_ident(c$name)), character(1L)), collapse = join_op)
+          step_lines <- switch(
+            library,
+            dplyr = sprintf("df <- dplyr::filter(df, %s)", cond_nse),
+            data.table = sprintf("df <- as.data.frame(data.table::as.data.table(df)[%s])", cond_nse),
+            collapse = sprintf("df <- collapse::fsubset(df, %s)", cond_nse),
+            sprintf("df <- df[%s, , drop = FALSE]", cond_base)
           )
+        } else {
+          r_add_slice_rows_helper(script, library)
+          if (length(step$columns) == 0L) {
+            step_lines <- "df <- slice_rows(df, seq_len(nrow(df)))"
+          } else {
+            checks <- vapply(step$columns, function(c) {
+              expr <- r_col_expr(c$name, c$position, positional)
+              if (c$semanticsKind %in% c("list", "struct")) {
+                sprintf("!vapply(unclass(%s), is.null, logical(1L))", expr)
+              } else {
+                sprintf("!is.na(%s)", expr)
+              }
+            }, character(1L))
+            join_op <- if (identical(step$mode, "all")) " | " else " & "
+            step_lines <- c(
+              sprintf("keep <- %s", paste(checks, collapse = join_op)),
+              "df <- slice_rows(df, which(keep))"
+            )
+          }
         }
       } else if (identical(kind, "sortRows")) {
         r_add_sort_order_helper(script, library, r_sort_rules_simple(step$rules))
@@ -5080,19 +5109,34 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         }
         step_lines <- r_compile_filter_rows_step(script, step, library, positional)
       } else if (kind %in% c("dropDuplicates", "markDuplicates")) {
-        r_add_duplicate_mask_helper(script)
         mode <- if (identical(kind, "markDuplicates")) "none" else step$mode
-        col_list <- if (length(step$columns) == 0L) {
-          "as.list(df)"
+        has_nested_or_clock <- any(vapply(step$columns, function(c) c$semanticsKind %in% c("list", "struct", "clock_datetime", "double"), logical(1L)))
+        if (identical(kind, "dropDuplicates") && identical(mode, "first") && simple_direct && !exotic && !has_nested_or_clock &&
+            length(step$columns) > 0L && all(vapply(step$columns, function(c) nzchar(c$name), logical(1L)))) {
+          col_names <- vapply(step$columns, `[[`, character(1L), "name", USE.NAMES = FALSE)
+          cols_vec <- r_character_vector(col_names)
+          cols_nse <- paste(vapply(col_names, r_ident, character(1L)), collapse = ", ")
+          step_lines <- switch(
+            library,
+            dplyr = sprintf("df <- dplyr::distinct(df, %s, .keep_all = TRUE)", cols_nse),
+            data.table = sprintf("df <- as.data.frame(unique(data.table::as.data.table(df), by = %s))", cols_vec),
+            collapse = sprintf("df <- collapse::funique(df, cols = %s)", cols_vec),
+            sprintf("df <- df[!duplicated(df[, %s, drop = FALSE]), , drop = FALSE]", cols_vec)
+          )
         } else {
-          sprintf("list(%s)", paste(vapply(step$columns, function(c) r_col_expr(c$name, c$position, positional), character(1L)), collapse = ", "))
-        }
-        if (identical(kind, "markDuplicates")) {
-          r_add_assign_column_helper(script, library)
-          step_lines <- sprintf("df <- assign_column(df, %s, duplicate_mask(%s, \"none\", nrow(df)))", r_string(step$newName), col_list)
-        } else {
-          r_add_slice_rows_helper(script, library)
-          step_lines <- sprintf("df <- slice_rows(df, which(!duplicate_mask(%s, %s, nrow(df))))", col_list, r_string(mode))
+          r_add_duplicate_mask_helper(script)
+          col_list <- if (length(step$columns) == 0L) {
+            "as.list(df)"
+          } else {
+            sprintf("list(%s)", paste(vapply(step$columns, function(c) r_col_expr(c$name, c$position, positional), character(1L)), collapse = ", "))
+          }
+          if (identical(kind, "markDuplicates")) {
+            r_add_assign_column_helper(script, library)
+            step_lines <- sprintf("df <- assign_column(df, %s, duplicate_mask(%s, \"none\", nrow(df)))", r_string(step$newName), col_list)
+          } else {
+            r_add_slice_rows_helper(script, library)
+            step_lines <- sprintf("df <- slice_rows(df, which(!duplicate_mask(%s, %s, nrow(df))))", col_list, r_string(mode))
+          }
         }
       } else if (identical(kind, "conditionalColumn")) {
         r_add_assign_column_helper(script, library)
@@ -5133,16 +5177,19 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           } else {
             step$terms
           }
-          if (simple_direct && library %in% c("dplyr", "collapse") && nzchar(step$left$name) && nzchar(step$newName) &&
-              all(vapply(terms_list, function(t) is.null(t$right) || nzchar(t$right$name), logical(1L)))) {
-            expr <- r_ident(step$left$name)
+          can_nse <- simple_direct && nzchar(step$left$name) && nzchar(step$newName) &&
+            all(vapply(terms_list, function(t) is.null(t$right) || nzchar(t$right$name), logical(1L)))
+          if (can_nse) {
+            expr_nse <- r_ident(step$left$name)
+            expr_base <- r_col_expr(step$left$name, step$left$position, FALSE)
             for (term in terms_list) {
-              rhs <- if (is.null(term$right)) r_number(term$value) else r_ident(term$right$name)
+              rhs_nse <- if (is.null(term$right)) r_number(term$value) else r_ident(term$right$name)
+              rhs_base <- if (is.null(term$right)) r_number(term$value) else r_col_expr(term$right$name, term$right$position, FALSE)
               sym <- unname(op_symbols[[term$operator]])
-              expr <- if (length(terms_list) == 1L) sprintf("%s %s %s", expr, sym, rhs) else sprintf("(%s %s %s)", expr, sym, rhs)
+              expr_nse <- if (length(terms_list) == 1L) sprintf("%s %s %s", expr_nse, sym, rhs_nse) else sprintf("(%s %s %s)", expr_nse, sym, rhs_nse)
+              expr_base <- if (length(terms_list) == 1L) sprintf("%s %s %s", expr_base, sym, rhs_base) else sprintf("(%s %s %s)", expr_base, sym, rhs_base)
             }
-            mutate_fn <- if (identical(library, "dplyr")) "dplyr::mutate" else "collapse::fmutate"
-            step_lines <- sprintf("df <- %s(df, %s = %s)", mutate_fn, r_ident(step$newName), expr)
+            step_lines <- r_direct_mutate(step$newName, expr_base, expr_nse)
           } else {
             expr <- r_col_expr(step$left$name, step$left$position, FALSE)
             for (term in terms_list) {
@@ -5150,12 +5197,8 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
               sym <- unname(op_symbols[[term$operator]])
               expr <- if (length(terms_list) == 1L) sprintf("%s %s %s", expr, sym, rhs) else sprintf("(%s %s %s)", expr, sym, rhs)
             }
-            if (simple_direct && identical(library, "base")) {
-              step_lines <- sprintf("df[[%s]] <- %s", r_string(step$newName), expr)
-            } else {
-              r_add_assign_column_helper(script, library)
-              step_lines <- sprintf("df <- assign_column(df, %s, %s)", r_string(step$newName), expr)
-            }
+            r_add_assign_column_helper(script, library)
+            step_lines <- sprintf("df <- assign_column(df, %s, %s)", r_string(step$newName), expr)
           }
         } else {
           r_add_checked_formula_helper(script)
@@ -5188,12 +5231,11 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           }
         }
       } else if (identical(kind, "textLength")) {
-        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse") && nzchar(step$oldName) && nzchar(step$newName)) {
-          step_lines <- switch(
-            library,
-            dplyr = sprintf("df <- dplyr::mutate(df, %s = nchar(as.character(%s), type = \"chars\", keepNA = TRUE))", r_ident(step$newName), r_ident(step$oldName)),
-            collapse = sprintf("df <- collapse::fmutate(df, %s = nchar(as.character(%s), type = \"chars\", keepNA = TRUE))", r_ident(step$newName), r_ident(step$oldName)),
-            sprintf("df[[%s]] <- nchar(as.character(df[[%s]]), type = \"chars\", keepNA = TRUE)", r_string(step$newName), r_string(step$oldName))
+        if (simple_direct && !exotic && nzchar(step$oldName) && nzchar(step$newName)) {
+          step_lines <- r_direct_mutate(
+            step$newName,
+            sprintf("nchar(as.character(df[[%s]]), type = \"chars\", keepNA = TRUE)", r_string(step$oldName)),
+            sprintf("nchar(as.character(%s), type = \"chars\", keepNA = TRUE)", r_ident(step$oldName))
           )
         } else {
           r_add_assign_column_helper(script, library)
@@ -5203,12 +5245,11 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       } else if (kind %in% c("lowerText", "upperText")) {
         fn <- if (identical(kind, "upperText")) "toupper" else "tolower"
         target_name <- if (isTRUE(step$inPlace)) step$oldName else step$newName
-        if (simple_direct && !exotic && library %in% c("base", "dplyr", "collapse") && nzchar(step$oldName) && nzchar(target_name)) {
-          step_lines <- switch(
-            library,
-            dplyr = sprintf("df <- dplyr::mutate(df, %s = %s(enc2utf8(as.character(%s))))", r_ident(target_name), fn, r_ident(step$oldName)),
-            collapse = sprintf("df <- collapse::fmutate(df, %s = %s(enc2utf8(as.character(%s))))", r_ident(target_name), fn, r_ident(step$oldName)),
-            sprintf("df[[%s]] <- %s(enc2utf8(as.character(df[[%s]])))", r_string(target_name), fn, r_string(step$oldName))
+        if (simple_direct && !exotic && nzchar(step$oldName) && nzchar(target_name)) {
+          step_lines <- r_direct_mutate(
+            target_name,
+            sprintf("%s(enc2utf8(as.character(df[[%s]])))", fn, r_string(step$oldName)),
+            sprintf("%s(enc2utf8(as.character(%s)))", fn, r_ident(step$oldName))
           )
         } else {
           r_add_assign_column_helper(script, library)
@@ -5217,19 +5258,35 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           step_lines <- sprintf("df <- assign_column(df, %s, %s(enc2utf8(as.character(%s))))", target, fn, src_expr)
         }
       } else if (identical(kind, "capitalizeText")) {
-        r_add_capitalize_helper(script)
-        r_add_assign_column_helper(script, library)
-        src_expr <- r_col_expr(step$oldName, step$position, positional)
-        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
-        step_lines <- sprintf("df <- assign_column(df, %s, capitalize_text(%s))", target, src_expr)
+        target_name <- if (isTRUE(step$inPlace)) step$oldName else step$newName
+        if (simple_direct && !exotic && nzchar(step$oldName) && nzchar(target_name)) {
+          expr_base <- sprintf("{ s <- enc2utf8(as.character(df[[%s]])); ifelse(is.na(s) | !nzchar(s), s, paste0(toupper(substr(s, 1L, 1L)), tolower(substr(s, 2L, nchar(s))))) }", r_string(step$oldName))
+          expr_nse <- sprintf("{ s <- enc2utf8(as.character(%s)); ifelse(is.na(s) | !nzchar(s), s, paste0(toupper(substr(s, 1L, 1L)), tolower(substr(s, 2L, nchar(s))))) }", r_ident(step$oldName))
+          step_lines <- r_direct_mutate(target_name, expr_base, expr_nse)
+        } else {
+          r_add_capitalize_helper(script)
+          r_add_assign_column_helper(script, library)
+          src_expr <- r_col_expr(step$oldName, step$position, positional)
+          target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+          step_lines <- sprintf("df <- assign_column(df, %s, capitalize_text(%s))", target, src_expr)
+        }
       } else if (identical(kind, "stripText")) {
-        r_add_strip_text_helper(script)
-        r_add_assign_column_helper(script, library)
-        src_expr <- r_col_expr(step$oldName, step$position, positional)
-        chars <- if (is.null(step$characters)) default_strip_characters else step$characters
-        chars_expr <- sprintf("intToUtf8(c(%s), multiple = FALSE)", paste0(utf8ToInt(chars), "L", collapse = ", "))
-        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
-        step_lines <- sprintf("df <- assign_column(df, %s, strip_text(%s, %s))", target, src_expr, chars_expr)
+        target_name <- if (isTRUE(step$inPlace)) step$oldName else step$newName
+        if (simple_direct && !exotic && is.null(step$characters) && nzchar(step$oldName) && nzchar(target_name)) {
+          step_lines <- r_direct_mutate(
+            target_name,
+            sprintf("trimws(enc2utf8(as.character(df[[%s]])))", r_string(step$oldName)),
+            sprintf("trimws(enc2utf8(as.character(%s)))", r_ident(step$oldName))
+          )
+        } else {
+          r_add_strip_text_helper(script)
+          r_add_assign_column_helper(script, library)
+          src_expr <- r_col_expr(step$oldName, step$position, positional)
+          chars <- if (is.null(step$characters)) default_strip_characters else step$characters
+          chars_expr <- sprintf("intToUtf8(c(%s), multiple = FALSE)", paste0(utf8ToInt(chars), "L", collapse = ", "))
+          target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+          step_lines <- sprintf("df <- assign_column(df, %s, strip_text(%s, %s))", target, src_expr, chars_expr)
+        }
       } else if (identical(kind, "splitText")) {
         r_add_split_text_helper(script)
         r_add_assign_column_helper(script, library)
@@ -5237,38 +5294,47 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
         step_lines <- sprintf("df <- assign_column(df, %s, split_text_part(%s, %s, %dL))", target, src_expr, r_string(step$delimiter), as.integer(step$index))
       } else if (identical(kind, "findReplace")) {
-        r_add_assign_column_helper(script, library)
-        src_expr <- r_col_expr(step$oldName, step$position, positional)
-        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
-        if (isTRUE(step$regex)) {
-          script$add_raw_helper("prepare_find_replace_regex", r_deparse_helper_lines(frame_contract$prepare_find_replace_regex, "prepare_find_replace_regex", "Compile a bounded portable regex replacer for Find and Replace."))
-          script$add_helper("find_replace_abort", "Raise a clear error when Find and Replace encounters invalid regex or oversized text.",
-            "find_replace_abort <- function(code, message) stop(paste0(\"Open Wrangler \", message), call. = FALSE)")
-          step_lines <- c(
-            sprintf("replacer <- prepare_find_replace_regex(%s, %s, 8192L, find_replace_abort)", r_string(step$find), r_string(step$replacement)),
-            sprintf("src <- as.character(%s)", src_expr),
-            "present <- !is.na(src)",
-            "if (any(present)) src[present] <- vapply(enc2utf8(src[present]), replacer, character(1L), USE.NAMES = FALSE)",
-            sprintf("df <- assign_column(df, %s, src)", target)
+        target_name <- if (isTRUE(step$inPlace)) step$oldName else step$newName
+        if (simple_direct && !exotic && !isTRUE(step$regex) && nzchar(step$find) && nzchar(step$oldName) && nzchar(target_name)) {
+          step_lines <- r_direct_mutate(
+            target_name,
+            sprintf("gsub(%s, %s, enc2utf8(as.character(df[[%s]])), fixed = TRUE)", r_string(step$find), r_string(step$replacement), r_string(step$oldName)),
+            sprintf("gsub(%s, %s, enc2utf8(as.character(%s)), fixed = TRUE)", r_string(step$find), r_string(step$replacement), r_ident(step$oldName))
           )
         } else {
-          step_lines <- c(
-            sprintf("src <- as.character(%s)", src_expr),
-            "present <- !is.na(src)",
-            if (identical(step$find, "")) {
-              c(
-                sprintf("repl_bytes <- %dL", nchar(enc2utf8(step$replacement), type = "bytes")),
-                "if (any(present)) {",
-                "  txt <- enc2utf8(src[present])",
-                "  if (any(nchar(txt, type = \"bytes\") + (nchar(txt, type = \"chars\") + 1L) * repl_bytes > 8192L)) stop(\"Open Wrangler Find and Replace would produce text longer than 8192 UTF-8 bytes\", call. = FALSE)",
-                sprintf("  src[present] <- gsub(\"\", %s, txt, perl = TRUE)", r_string(gsub("\\", "\\\\", step$replacement, fixed = TRUE))),
-                "}"
-              )
-            } else {
-              sprintf("if (any(present)) src[present] <- gsub(%s, %s, enc2utf8(src[present]), fixed = TRUE)", r_string(step$find), r_string(step$replacement))
-            },
-            sprintf("df <- assign_column(df, %s, src)", target)
-          )
+          r_add_assign_column_helper(script, library)
+          src_expr <- r_col_expr(step$oldName, step$position, positional)
+          target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+          if (isTRUE(step$regex)) {
+            script$add_raw_helper("prepare_find_replace_regex", r_deparse_helper_lines(frame_contract$prepare_find_replace_regex, "prepare_find_replace_regex", "Compile a portable regex replacer for Find and Replace."))
+            script$add_helper("find_replace_abort", "Raise an error when Find and Replace encounters invalid regex or oversized text.",
+              "find_replace_abort <- function(code, message) stop(message, call. = FALSE)")
+            step_lines <- c(
+              sprintf("replacer <- prepare_find_replace_regex(%s, %s, 8192L, find_replace_abort)", r_string(step$find), r_string(step$replacement)),
+              sprintf("src <- as.character(%s)", src_expr),
+              "present <- !is.na(src)",
+              "if (any(present)) src[present] <- vapply(enc2utf8(src[present]), replacer, character(1L), USE.NAMES = FALSE)",
+              sprintf("df <- assign_column(df, %s, src)", target)
+            )
+          } else {
+            step_lines <- c(
+              sprintf("src <- as.character(%s)", src_expr),
+              "present <- !is.na(src)",
+              if (identical(step$find, "")) {
+                c(
+                  sprintf("repl_bytes <- %dL", nchar(enc2utf8(step$replacement), type = "bytes")),
+                  "if (any(present)) {",
+                  "  txt <- enc2utf8(src[present])",
+                  "  if (any(nchar(txt, type = \"bytes\") + (nchar(txt, type = \"chars\") + 1L) * repl_bytes > 8192L)) stop(\"Find and Replace would produce text longer than 8192 UTF-8 bytes\", call. = FALSE)",
+                  sprintf("  src[present] <- gsub(\"\", %s, txt, perl = TRUE)", r_string(gsub("\\", "\\\\", step$replacement, fixed = TRUE))),
+                  "}"
+                )
+              } else {
+                sprintf("if (any(present)) src[present] <- gsub(%s, %s, enc2utf8(src[present]), fixed = TRUE)", r_string(step$find), r_string(step$replacement))
+              },
+              sprintf("df <- assign_column(df, %s, src)", target)
+            )
+          }
         }
       } else if (identical(kind, "splitTextColumns")) {
         r_add_split_text_helper(script)
@@ -5282,26 +5348,43 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           sprintf("for (i in seq_along(out_names)) df <- assign_column(df, out_names[[i]], split_text_part(src, %s, i - 1L))", r_string(step$delimiter))
         )
       } else if (identical(kind, "sliceRows")) {
-        r_add_slice_rows_helper(script, library)
-        script$add_raw_helper(
-          "slice_row_positions",
-          r_deparse_helper_lines(
-            frame_contract$slice_row_positions,
+        if (simple_direct && !exotic && step$mode %in% c("first", "last") && !is.null(step$count) && is.null(step$percentage)) {
+          n_val <- as.integer(step$count)
+          if (identical(step$mode, "first")) {
+            step_lines <- switch(
+              library,
+              dplyr = sprintf("df <- dplyr::slice_head(df, n = %dL)", n_val),
+              c(sprintf("df <- utils::head(df, %dL)", n_val), "row.names(df) <- NULL")
+            )
+          } else {
+            step_lines <- switch(
+              library,
+              dplyr = sprintf("df <- dplyr::slice_tail(df, n = %dL)", n_val),
+              c(sprintf("df <- utils::tail(df, %dL)", n_val), "row.names(df) <- NULL")
+            )
+          }
+        } else {
+          r_add_slice_rows_helper(script, library)
+          script$add_raw_helper(
             "slice_row_positions",
-            "Compute first, last, or deterministic random row positions."
+            r_deparse_helper_lines(
+              frame_contract$slice_row_positions,
+              "slice_row_positions",
+              "Compute first, last, or deterministic random row positions."
+            )
           )
-        )
-        args <- r_string(step$mode)
-        if (!is.null(step$count)) args <- c(args, sprintf("count = %.0f", step$count))
-        if (!is.null(step$percentage)) args <- c(args, sprintf("percentage = %s", r_number(step$percentage)))
-        if (!is.null(step$seed)) args <- c(args, sprintf("seed = %.0f", step$seed))
-        if (!is.null(step$stratify)) {
-          args <- c(args, sprintf("strata = %s", r_col_expr(step$stratify$name, step$stratify$position, positional)))
+          args <- r_string(step$mode)
+          if (!is.null(step$count)) args <- c(args, sprintf("count = %.0f", step$count))
+          if (!is.null(step$percentage)) args <- c(args, sprintf("percentage = %s", r_number(step$percentage)))
+          if (!is.null(step$seed)) args <- c(args, sprintf("seed = %.0f", step$seed))
+          if (!is.null(step$stratify)) {
+            args <- c(args, sprintf("strata = %s", r_col_expr(step$stratify$name, step$stratify$position, positional)))
+          }
+          step_lines <- c(
+            sprintf("rows <- slice_row_positions(nrow(df), %s)", paste(args, collapse = ", ")),
+            "df <- slice_rows(df, rows)"
+          )
         }
-        step_lines <- c(
-          sprintf("rows <- slice_row_positions(nrow(df), %s)", paste(args, collapse = ", ")),
-          "df <- slice_rows(df, rows)"
-        )
       } else if (identical(kind, "combineColumns")) {
         r_add_assign_column_helper(script, library)
         script$add_raw_helper(
@@ -5364,38 +5447,60 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
             r_string(step$newName), src_expr, r_string(step$pattern), r_string(step$participationPattern), as.integer(step$group))
         )
       } else if (kind %in% c("roundNumber", "floorNumber", "ceilNumber")) {
-        r_add_assign_column_helper(script, library)
-        src_expr <- r_col_expr(step$oldName, step$position, positional)
-        target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
-        if (identical(kind, "roundNumber")) {
-          if (step$decimals < -22) {
-            for (nm in names(frame_contract$round_coarse_helpers)) {
-              script$add_raw_helper(nm, r_deparse_helper_lines(frame_contract$round_coarse_helpers[[nm]], nm, paste0("Coarse decimal rounding helper: ", nm, ".")))
-            }
-            if (identical(step$semanticKind, "integer64") || identical(step$semanticKind, "integer")) {
+        target_name <- if (isTRUE(step$inPlace)) step$oldName else step$newName
+        is_simple_round <- simple_direct && !exotic && nzchar(step$oldName) && nzchar(target_name) &&
+          !identical(step$semanticKind, "integer64") &&
+          (!identical(kind, "roundNumber") || (step$decimals >= -22 && !identical(step$semanticKind, "integer")))
+        if (is_simple_round) {
+          expr_base <- if (identical(kind, "roundNumber")) {
+            sprintf("round(df[[%s]], digits = %.0f)", r_string(step$oldName), step$decimals)
+          } else if (identical(kind, "floorNumber")) {
+            sprintf("floor(df[[%s]])", r_string(step$oldName))
+          } else {
+            sprintf("ceiling(df[[%s]])", r_string(step$oldName))
+          }
+          expr_nse <- if (identical(kind, "roundNumber")) {
+            sprintf("round(%s, digits = %.0f)", r_ident(step$oldName), step$decimals)
+          } else if (identical(kind, "floorNumber")) {
+            sprintf("floor(%s)", r_ident(step$oldName))
+          } else {
+            sprintf("ceiling(%s)", r_ident(step$oldName))
+          }
+          step_lines <- r_direct_mutate(target_name, expr_base, expr_nse)
+        } else {
+          r_add_assign_column_helper(script, library)
+          src_expr <- r_col_expr(step$oldName, step$position, positional)
+          target <- if (isTRUE(step$inPlace)) { if (positional) sprintf("%dL", step$position) else r_string(step$oldName) } else r_string(step$newName)
+          if (identical(kind, "roundNumber")) {
+            if (step$decimals < -22) {
+              for (nm in names(frame_contract$round_coarse_helpers)) {
+                script$add_raw_helper(nm, r_deparse_helper_lines(frame_contract$round_coarse_helpers[[nm]], nm, paste0("Coarse decimal rounding helper: ", nm, ".")))
+              }
+              if (identical(step$semanticKind, "integer64") || identical(step$semanticKind, "integer")) {
+                ri64 <- r_sanitize_identifier_lines(r_strip_two_spaces(round_integer64_code_helper_lines()))
+                script$add_raw_helper("round_integer64", c("# Round integer64 values to negative decimal places using round-half-to-even.", ri64))
+                val_expr <- sprintf("if (inherits(%s, \"integer64\")) round_integer64(%s, %.0f) else round_coarse(as.double(%s), %.0f)", src_expr, src_expr, step$decimals, src_expr, step$decimals)
+              } else {
+                val_expr <- sprintf("round_coarse(%s, %.0f)", src_expr, step$decimals)
+              }
+            } else if (identical(step$semanticKind, "integer64") || identical(step$semanticKind, "integer")) {
               ri64 <- r_sanitize_identifier_lines(r_strip_two_spaces(round_integer64_code_helper_lines()))
               script$add_raw_helper("round_integer64", c("# Round integer64 values to negative decimal places using round-half-to-even.", ri64))
-              val_expr <- sprintf("if (inherits(%s, \"integer64\")) round_integer64(%s, %.0f) else round_coarse(as.double(%s), %.0f)", src_expr, src_expr, step$decimals, src_expr, step$decimals)
+              val_expr <- sprintf("if (inherits(%s, \"integer64\")) round_integer64(%s, %.0f) else round(%s, digits = %.0f)", src_expr, src_expr, step$decimals, src_expr, step$decimals)
             } else {
-              val_expr <- sprintf("round_coarse(%s, %.0f)", src_expr, step$decimals)
+              val_expr <- sprintf("round(%s, digits = %.0f)", src_expr, step$decimals)
             }
-          } else if (identical(step$semanticKind, "integer64") || identical(step$semanticKind, "integer")) {
-            ri64 <- r_sanitize_identifier_lines(r_strip_two_spaces(round_integer64_code_helper_lines()))
-            script$add_raw_helper("round_integer64", c("# Round integer64 values to negative decimal places using round-half-to-even.", ri64))
-            val_expr <- sprintf("if (inherits(%s, \"integer64\")) round_integer64(%s, %.0f) else round(%s, digits = %.0f)", src_expr, src_expr, step$decimals, src_expr, step$decimals)
+          } else if (identical(kind, "floorNumber")) {
+            val_expr <- sprintf("if (inherits(%s, \"integer64\")) %s else floor(%s)", src_expr, src_expr, src_expr)
           } else {
-            val_expr <- sprintf("round(%s, digits = %.0f)", src_expr, step$decimals)
+            val_expr <- sprintf("if (inherits(%s, \"integer64\")) %s else ceiling(%s)", src_expr, src_expr, src_expr)
           }
-        } else if (identical(kind, "floorNumber")) {
-          val_expr <- sprintf("if (inherits(%s, \"integer64\")) %s else floor(%s)", src_expr, src_expr, src_expr)
-        } else {
-          val_expr <- sprintf("if (inherits(%s, \"integer64\")) %s else ceiling(%s)", src_expr, src_expr, src_expr)
+          step_lines <- c(
+            sprintf("values <- %s", val_expr),
+            "if (!inherits(df, \"tbl_df\")) values <- unname(values)",
+            sprintf("df <- assign_column(df, %s, values)", target)
+          )
         }
-        step_lines <- c(
-          sprintf("values <- %s", val_expr),
-          "if (!inherits(df, \"tbl_df\")) values <- unname(values)",
-          sprintf("df <- assign_column(df, %s, values)", target)
-        )
       } else if (identical(kind, "minMaxScale")) {
         r_add_assign_column_helper(script, library)
         mm <- r_sanitize_identifier_lines(r_strip_two_spaces(min_max_scale_code_helper_lines(identical(step$semanticKind, "integer64"))))
@@ -5491,10 +5596,26 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           sprintf("df <- assign_column(df, %s, values)", r_string(step$newName))
         )
       } else if (identical(kind, "denseRank")) {
-        r_add_assign_column_helper(script, library)
-        script$add_raw_helper("dense_rank_values", r_deparse_helper_lines(frame_contract$dense_rank_values, "dense_rank_values", "Compute dense 1-based integer ranks with missing values preserved."))
-        src_expr <- r_col_expr(step$oldName, step$position, positional)
-        step_lines <- sprintf("df <- assign_column(df, %s, dense_rank_values(%s, %s))", r_string(step$newName), src_expr, r_string(step$direction))
+        if (simple_direct && !exotic && nzchar(step$oldName) && nzchar(step$newName) &&
+            !identical(step$semanticKind, "integer64") && !identical(step$semanticKind, "clock_datetime")) {
+          is_desc <- identical(step$direction, "desc")
+          expr_base <- sprintf(
+            "match(df[[%s]], sort(unique(df[[%s]][!is.na(df[[%s]])]), decreasing = %s))",
+            r_string(step$oldName), r_string(step$oldName), r_string(step$oldName), if (is_desc) "TRUE" else "FALSE"
+          )
+          expr_nse <- switch(
+            library,
+            dplyr = if (is_desc) sprintf("dplyr::dense_rank(dplyr::desc(%s))", r_ident(step$oldName)) else sprintf("dplyr::dense_rank(%s)", r_ident(step$oldName)),
+            data.table = sprintf("data.table::frank(%s%s, ties.method = \"dense\", na.last = \"keep\")", if (is_desc) "-" else "", r_ident(step$oldName)),
+            sprintf("match(%s, sort(unique(%s[!is.na(%s)]), decreasing = %s))", r_ident(step$oldName), r_ident(step$oldName), r_ident(step$oldName), if (is_desc) "TRUE" else "FALSE")
+          )
+          step_lines <- r_direct_mutate(step$newName, expr_base, expr_nse)
+        } else {
+          r_add_assign_column_helper(script, library)
+          script$add_raw_helper("dense_rank_values", r_deparse_helper_lines(frame_contract$dense_rank_values, "dense_rank_values", "Compute dense 1-based integer ranks with missing values preserved."))
+          src_expr <- r_col_expr(step$oldName, step$position, positional)
+          step_lines <- sprintf("df <- assign_column(df, %s, dense_rank_values(%s, %s))", r_string(step$newName), src_expr, r_string(step$direction))
+        }
       } else if (identical(kind, "binColumn")) {
         r_add_assign_column_helper(script, library)
         r_add_bin_column_helper(script, step$method)
@@ -5601,24 +5722,58 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           sprintf("df <- assign_column(df, %s, %s)", target, value_expression)
         )
       } else if (identical(kind, "dateDiff")) {
-        r_add_assign_column_helper(script, library)
-        add_datetime_helpers("datetime_diff_values")
-        start_expr <- r_col_expr(step$startName, step$startPosition, positional)
-        end_expr <- r_col_expr(step$endName, step$endPosition, positional)
-        step_lines <- c(
-          sprintf(
-            "if (%s %%in%% names(df)) stop(\"Date difference output name already exists\", call. = FALSE)",
-            r_string(step$newName)
-          ),
-          sprintf(
-            "values <- datetime_diff_values(%s, %s, %s)",
-            start_expr,
-            end_expr,
-            r_string(step$unit)
-          ),
-          sprintf("df <- assign_column(df, %s, values)", r_string(step$newName))
-        )
+        if (simple_direct && !exotic && step$unit %in% c("day", "days", "hour", "hours", "minute", "minutes", "second", "seconds") &&
+            nzchar(step$startName) && nzchar(step$endName) && nzchar(step$newName)) {
+          unit_arg <- switch(step$unit, second = "secs", seconds = "secs", minute = "mins", minutes = "mins", hour = "hours", hours = "hours", "days")
+          expr_base <- sprintf("as.double(difftime(df[[%s]], df[[%s]], units = %s))", r_string(step$endName), r_string(step$startName), r_string(unit_arg))
+          expr_nse <- sprintf("as.double(difftime(%s, %s, units = %s))", r_ident(step$endName), r_ident(step$startName), r_string(unit_arg))
+          step_lines <- r_direct_mutate(step$newName, expr_base, expr_nse)
+        } else {
+          r_add_assign_column_helper(script, library)
+          add_datetime_helpers("datetime_diff_values")
+          start_expr <- r_col_expr(step$startName, step$startPosition, positional)
+          end_expr <- r_col_expr(step$endName, step$endPosition, positional)
+          step_lines <- c(
+            sprintf(
+              "if (%s %%in%% names(df)) stop(\"Date difference output name already exists\", call. = FALSE)",
+              r_string(step$newName)
+            ),
+            sprintf(
+              "values <- datetime_diff_values(%s, %s, %s)",
+              start_expr,
+              end_expr,
+              r_string(step$unit)
+            ),
+            sprintf("df <- assign_column(df, %s, values)", r_string(step$newName))
+          )
+        }
       } else if (identical(kind, "fillMissingValues")) {
+        rk <- step$replacement$kind
+        rv <- step$replacement$value
+        can_direct_fill <- simple_direct && !exotic && nzchar(step$oldName) &&
+          rk %in% c("integer", "float", "boolean", "string", "date") &&
+          (!identical(rk, "integer") || {
+            rv_s <- as.character(rv)
+            rv_i <- suppressWarnings(as.integer(rv_s))
+            !is.na(rv_i) && identical(as.character(rv_i), rv_s) && identical(step$semanticKind, "integer")
+          }) &&
+          (!identical(rk, "string") || identical(step$semanticKind, "character"))
+        if (can_direct_fill) {
+          lit <- if (identical(rk, "integer")) sprintf("%sL", as.character(rv)) else if (identical(rk, "float")) r_number(as.double(rv)) else if (identical(rk, "boolean")) { if (isTRUE(rv)) "TRUE" else "FALSE" } else if (identical(rk, "date")) sprintf("as.Date(%s)", r_string(rv)) else r_string(rv)
+          na_cond_base <- if (identical(rk, "float")) sprintf("is.na(df[[%s]]) | is.nan(df[[%s]])", r_string(step$oldName), r_string(step$oldName)) else sprintf("is.na(df[[%s]])", r_string(step$oldName))
+          na_cond_nse <- if (identical(rk, "float")) sprintf("is.na(%s) | is.nan(%s)", r_ident(step$oldName), r_ident(step$oldName)) else sprintf("is.na(%s)", r_ident(step$oldName))
+          step_lines <- switch(
+            library,
+            dplyr = sprintf("df <- dplyr::mutate(df, %s = replace(%s, %s, %s))", r_ident(step$oldName), r_ident(step$oldName), na_cond_nse, lit),
+            collapse = sprintf("df <- collapse::fmutate(df, %s = replace(%s, %s, %s))", r_ident(step$oldName), r_ident(step$oldName), na_cond_nse, lit),
+            data.table = c(
+              "dt <- data.table::as.data.table(df)",
+              sprintf("dt[%s, %s := %s]", na_cond_nse, r_ident(step$oldName), lit),
+              "df <- as.data.frame(dt)"
+            ),
+            sprintf("df[[%s]][%s] <- %s", r_string(step$oldName), na_cond_base, lit)
+          )
+        } else {
         r_add_assign_column_helper(script, library)
         src_expr <- r_col_expr(step$oldName, step$position, positional)
         target <- if (positional) sprintf("%dL", step$position) else r_string(step$oldName)
@@ -5763,6 +5918,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
             )
           }
         }
+        }
       } else if (identical(kind, "groupBy")) {
         if (!exotic && !positional) {
           step_lines <- r_compile_group_by_step(step, library, source_flavor = source_flavor)
@@ -5776,7 +5932,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           for (nm in names(frame_contract$integer_sum_helpers)) {
             script$add_raw_helper(nm, r_deparse_helper_lines(frame_contract$integer_sum_helpers[[nm]], nm, paste0("Exact integer aggregation helper: ", nm, ".")))
           }
-          script$add_helper("abort", "Raise an error when an exact aggregation overflows.", "abort <- function(code, message) stop(paste0(\"Open Wrangler \", message), call. = FALSE)")
+          script$add_helper("abort", "Raise an error when an exact aggregation overflows.", "abort <- function(code, message) stop(message, call. = FALSE)")
           gb <- r_sanitize_identifier_lines(r_strip_two_spaces(group_by_code_helper_lines()))
           script$add_raw_helper("group_by", c("# Group rows and compute exact per-group aggregations.", gb))
           key_specs <- vapply(step$keys, r_group_spec, character(1L))
@@ -5794,7 +5950,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           add_lib_helpers()
           if (any(vapply(step$columns, function(c) identical(c$semanticsKind, "integer64"), logical(1L)))) {
             script$add_helper("integer64_is_na", "Look up bit64's native missing-value routine for integer64 encoding.", c(
-              "if (!requireNamespace(\"bit64\", quietly = TRUE)) stop(\"bit64 is required for integer64 encoding\", call. = FALSE)",
               "integer64_is_na <- get(\"C_isna_integer64\", envir = asNamespace(\"bit64\"), inherits = FALSE)",
               "integer64_as_character <- get(\"C_as_character_integer64\", envir = asNamespace(\"bit64\"), inherits = FALSE)"
             ))
@@ -5852,7 +6007,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           "Pivot unique identifier-and-key rows into declared output columns.",
           c(
             "pivot_wider_columns <- function(df, names_col, values_col, keys, out_names) {",
-            "  if (!requireNamespace(\"data.table\", quietly = TRUE)) stop(\"Pivot wider requires data.table\", call. = FALSE)",
             "  names_pos <- if (is.numeric(names_col)) names_col else match(names_col, names(df))",
             "  values_pos <- if (is.numeric(values_col)) values_col else match(values_col, names(df))",
             "  retained <- setdiff(seq_len(ncol(df)), c(names_pos, values_pos))",
@@ -5929,11 +6083,10 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         } else {
           if (needs_clock) add_clock_helpers()
           helpers <- frame_contract$replace_matches_helpers
-          rm_lines <- c("replace_helpers <- evalq({")
+          rm_lines <- character()
           for (nm in names(helpers)) {
-            rm_lines <- c(rm_lines, sprintf("  %s <-", nm), paste0("  ", deparse(helpers[[nm]], width.cutoff = 500L)))
+            rm_lines <- c(rm_lines, sprintf("%s <-", nm), deparse(helpers[[nm]], width.cutoff = 500L))
           }
-          rm_lines <- c(rm_lines, "  list(replace = replace_matches_values)", "}, new.env(parent = baseenv()))")
           script$add_raw_helper("replace_helpers", c("# Replace matching text or formatted scalar values across columns.", rm_lines))
           for (i in seq_along(step$positions)) {
             nm <- step$names[[i]]
@@ -5943,7 +6096,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
             step_lines <- c(
               step_lines,
               sprintf(
-                "replaced <- replace_helpers$replace(%s, %s, %s, %s, %s, %s, %s)",
+                "replaced <- replace_matches_values(%s, %s, %s, %s, %s, %s, %s)",
                 src_expr, r_string(nm), r_string(step$find),
                 if (isTRUE(step$matchCase)) "TRUE" else "FALSE", r_string(step$replacement),
                 if (isTRUE(step$wholeCell)) "TRUE" else "FALSE",
@@ -6052,10 +6205,13 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           )
         }
       } else if (identical(kind, "byExample")) {
-        r_add_assign_column_helper(script, library)
-        r_add_utf8_text_helper(script)
         simple_expr <- if (!positional) r_compile_simple_by_example(step$program, step$sourceColumns, positional, script) else NULL
-        if (!is.null(simple_expr)) {
+        if (!is.null(simple_expr) && simple_direct && !exotic && nzchar(step$newName)) {
+          val_expr <- if (identical(step$resultKind, "character")) sprintf("enc2utf8(as.character(%s))", simple_expr) else simple_expr
+          step_lines <- sprintf("df[[%s]] <- %s", r_string(step$newName), val_expr)
+        } else if (!is.null(simple_expr)) {
+          r_add_assign_column_helper(script, library)
+          r_add_utf8_text_helper(script)
           step_lines <- c(
             sprintf("values <- %s", simple_expr),
             "if (length(values) == 1L && nrow(df) != 1L) values <- rep.int(values, nrow(df))",
@@ -6065,6 +6221,8 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
             sprintf("df <- assign_column(df, %s, values)", r_string(step$newName))
           )
         } else {
+          r_add_assign_column_helper(script, library)
+          r_add_utf8_text_helper(script)
           bh <- r_sanitize_identifier_lines(r_strip_two_spaces(by_example_code_helper_lines()))
           script$add_raw_helper("by_example_helpers", c("# Evaluate a synthesized Column-by-Example program.", bh))
           src_list <- sprintf("list(%s)", paste(vapply(step$sourceColumns, function(c) r_col_expr(c$name, c$position, positional), character(1L)), collapse = ", "))

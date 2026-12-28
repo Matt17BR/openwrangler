@@ -1497,7 +1497,7 @@ generated_regex_warning_error <- tryCatch(
 )
 assert_identical(
   conditionMessage(generated_regex_warning_error),
-  "Open Wrangler Find and Replace could not apply the requested regular expression",
+  "Find and Replace could not apply the requested regular expression",
   "generated R code did not sanitize a regex resource warning"
 )
 assert_identical(
@@ -1527,7 +1527,7 @@ generated_blank_oversize_error <- tryCatch(
 )
 assert_identical(
   conditionMessage(generated_blank_oversize_error),
-  "Open Wrangler Find and Replace would produce text longer than 8192 UTF-8 bytes",
+  "Find and Replace would produce text longer than 8192 UTF-8 bytes",
   "generated R code did not reject blank-find expansion before replacement"
 )
 assert_identical(
@@ -1587,7 +1587,7 @@ generated_zero_width_error <- tryCatch(
 )
 assert_identical(
   conditionMessage(generated_zero_width_error),
-  "Open Wrangler Find and Replace would produce text longer than 8192 UTF-8 bytes",
+  "Find and Replace would produce text longer than 8192 UTF-8 bytes",
   "generated R code did not preflight a zero-width captured backreference"
 )
 assert_identical(
