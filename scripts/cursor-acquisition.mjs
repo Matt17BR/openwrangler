@@ -516,11 +516,16 @@ function singleHeaderValue(headers, name) {
 function readBoundedJson(filePath, maximumBytes, containedBy) {
   const canonicalPath = realpathSync(filePath);
   if (containedBy !== undefined) assertContainedPath(realpathSync(containedBy), canonicalPath);
-  const metadata = lstatSync(filePath);
-  if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size <= 0 || metadata.size > maximumBytes) {
-    throw new Error("Extracted Cursor metadata is not one bounded regular file.");
+  const fd = openSync(canonicalPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const metadata = fstatSync(fd);
+    if (!metadata.isFile() || metadata.size <= 0 || metadata.size > maximumBytes) {
+      throw new Error("Extracted Cursor metadata is not one bounded regular file.");
+    }
+    return JSON.parse(readFileSync(fd, "utf8"));
+  } finally {
+    closeSync(fd);
   }
-  return JSON.parse(readFileSync(filePath, "utf8"));
 }
 
 function assertPrivateDirectory(dirPath, containedBy) {
