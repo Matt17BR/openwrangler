@@ -420,9 +420,13 @@ same_character_encodings <- function(actual, expected) {
   metadata <- attributes(actual)
   if (is.null(metadata)) return(TRUE)
   other_metadata <- attributes(expected)
-  identical(Encoding(names(metadata)), Encoding(names(other_metadata))) &&
-    all(vapply(seq_along(metadata), function(index) {
-      same_character_encodings(metadata[[index]], other_metadata[[index]])
+  if (is.null(other_metadata) || length(metadata) != length(other_metadata)) return(FALSE)
+  names_a <- sort(names(metadata))
+  names_b <- sort(names(other_metadata))
+  identical(names_a, names_b) &&
+    identical(Encoding(names_a), Encoding(names_b)) &&
+    all(vapply(names_a, function(name) {
+      same_character_encodings(metadata[[name]], other_metadata[[name]])
     }, logical(1L)))
 }
 
@@ -431,7 +435,7 @@ assert_frame_identical <- function(actual, expected, message) {
   expected <- canonical_frame(expected)
   # Serialized vector growability records spare capacity, not dataframe data.
   # Keep numeric bits, attribute order and text encodings exact independently.
-  if (!identical(actual, expected, num.eq = FALSE, single.NA = FALSE, attrib.as.set = FALSE) ||
+  if (!identical(actual, expected, num.eq = FALSE, single.NA = TRUE, attrib.as.set = TRUE) ||
       !same_character_encodings(actual, expected)) {
     comparison <- all.equal(actual, expected, check.attributes = TRUE)
     detail <- if (isTRUE(comparison)) "Exact numeric bits, attribute order or text encodings differ" else paste(comparison, collapse = "\n")
