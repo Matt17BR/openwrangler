@@ -1,8 +1,14 @@
 import * as vscode from "vscode";
 import { PythonBridge } from "./pythonBridge";
 import { getSetting, updateSetting } from "./configuration";
+import { collectSanitizedDiagnostics } from "./diagnosticsReport";
+import type { SessionCoordinator } from "./sessionCoordinator";
 
-export function registerRuntimeCommands(context: vscode.ExtensionContext, bridge: PythonBridge): void {
+export function registerRuntimeCommands(
+  context: vscode.ExtensionContext,
+  bridge: PythonBridge,
+  coordinator?: Pick<SessionCoordinator, "activeSession" | "diagnostics">
+): void {
   registerAtomically(context.subscriptions, () => {
     context.subscriptions.push(
       vscode.commands.registerCommand("openWrangler.changeRuntime", async (providedPath?: unknown) => {
@@ -43,6 +49,14 @@ export function registerRuntimeCommands(context: vscode.ExtensionContext, bridge
       vscode.commands.registerCommand("openWrangler.revalidateRuntimeDependencies", () =>
         bridge.revalidateRuntimeDependencies()
       )
+    );
+    context.subscriptions.push(
+      vscode.commands.registerCommand("openWrangler.copyDiagnostics", async () => {
+        const report = collectSanitizedDiagnostics(context, bridge, coordinator);
+        await vscode.env.clipboard.writeText(report);
+        void vscode.window.showInformationMessage("Copied sanitized Open Wrangler diagnostics to the clipboard.");
+        return report;
+      })
     );
   });
 }

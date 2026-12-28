@@ -13,11 +13,24 @@ const runtimeMocks = vi.hoisted(() => ({
   installMissingDependencies: vi.fn(async () => false),
   revalidateRuntimeDependencies: vi.fn(async () => false),
   clearRuntimeSelection: vi.fn(),
-  updateSetting: vi.fn(async () => undefined)
+  updateSetting: vi.fn(async () => undefined),
+  writeClipboardText: vi.fn(async (_text: string) => undefined)
 }));
 
 vi.mock("vscode", () => ({
   ConfigurationTarget: { Workspace: 2 },
+  version: "1.96.0",
+  env: {
+    appName: "Visual Studio Code",
+    remoteName: undefined,
+    clipboard: {
+      writeText: (text: string) => runtimeMocks.writeClipboardText(text)
+    }
+  },
+  workspace: {
+    isTrusted: true,
+    workspaceFolders: []
+  },
   commands: {
     registerCommand: (id: string, handler: CommandHandler) => {
       runtimeMocks.registrationAttempt += 1;
@@ -61,6 +74,7 @@ describe("runtime dependency command", () => {
     runtimeMocks.revalidateRuntimeDependencies.mockResolvedValue(false);
     runtimeMocks.clearRuntimeSelection.mockClear();
     runtimeMocks.updateSetting.mockClear();
+    runtimeMocks.writeClipboardText.mockClear();
   });
 
   it("ignores arbitrary caller arguments and invokes the always-confirming bridge method without arguments", async () => {
@@ -111,6 +125,33 @@ describe("runtime dependency command", () => {
 
     expect(runtimeMocks.updateSetting).toHaveBeenCalledWith("pythonPath", undefined, 2);
     expect(runtimeMocks.clearRuntimeSelection).toHaveBeenCalledOnce();
+  });
+
+  it("copies sanitized diagnostics to the clipboard without leaking runtime paths", async () => {
+    const bridge = {
+      clearRuntimeSelection: runtimeMocks.clearRuntimeSelection,
+      installMissingDependencies: runtimeMocks.installMissingDependencies,
+      revalidateRuntimeDependencies: runtimeMocks.revalidateRuntimeDependencies,
+      runtimeRunning: true,
+      runtimeEnvironment: () => ({
+        executable: "/Users/secret-user/private-venv/bin/python",
+        source: "python-extension",
+        version: "3.12.7"
+      })
+    } as unknown as PythonBridge;
+    const context = {
+      subscriptions: [],
+      extension: { packageJSON: { version: "2.10.0" } }
+    } as unknown as ExtensionContext;
+    registerRuntimeCommands(context, bridge);
+
+    const report = (await command("openWrangler.copyDiagnostics")()) as string;
+
+    expect(runtimeMocks.writeClipboardText).toHaveBeenCalledWith(report);
+    expect(report).toContain("- **Open Wrangler:** 2.10.0");
+    expect(report).toContain("- **Active Python runtime:** 3.12.7 (source: python-extension, running: yes)");
+    expect(report).not.toContain("secret-user");
+    expect(report).not.toContain("private-venv");
   });
 
   it("transactionally disposes every retained command when a later real registration throws", () => {

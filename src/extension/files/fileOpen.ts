@@ -31,6 +31,7 @@ import { formatQuickPickName } from "../quickPickName";
 import { confirmedFileConfiguration } from "./confirmedFileConfigurations";
 import { explorerDatabaseObjectTarget, rememberExplorerDatabase } from "./databaseExplorerStore";
 import { createClipboardScratchTable } from "./clipboardScratchTable";
+import { createSampleDatasetScratch } from "./sampleDataset";
 import { CUSTOM_EDITOR_IDS } from "./customEditorIds";
 import { detectImportOptions } from "./importOptions";
 import { deleteStoredRecipe, loadSavedRecipes, saveStoredRecipe } from "../recipes/recipeStore";
@@ -1459,6 +1460,43 @@ export const registerFileCommands = (
         if (!disposed) {
           await vscode.window.showErrorMessage(
             `Open Wrangler could not create a temporary clipboard table: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+        return;
+      }
+      if (disposed) {
+        await scratch.cleanup();
+        return;
+      }
+      const cleanup = (): Promise<void> => {
+        scratchCleanups.delete(cleanup);
+        return scratch.cleanup();
+      };
+      scratchCleanups.add(cleanup);
+      const library = configuredRLibrary(vscode.Uri.file(scratch.source.path ?? scratch.filePath));
+      await openSource(scratch.source, getConfiguredBackend(), () => !disposed, library, {
+        onPanelDispose: cleanup,
+        cleanup
+      });
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("openWrangler.openSampleDataset", async () => {
+      if (disposed) return;
+      if (!vscode.workspace.isTrusted) {
+        await vscode.window.showInformationMessage("Trust this workspace before opening the sample dataset.");
+        return;
+      }
+      let scratch: Awaited<ReturnType<typeof createSampleDatasetScratch>>;
+      try {
+        scratch = await createSampleDatasetScratch(context);
+      } catch (error) {
+        if (!disposed) {
+          await vscode.window.showErrorMessage(
+            `Open Wrangler could not create the sample dataset: ${
               error instanceof Error ? error.message : String(error)
             }`
           );

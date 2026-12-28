@@ -148,6 +148,10 @@
         "title": "Open Wrangler: Open Table from Clipboard"
       },
       {
+        "command": "openWrangler.openSampleDataset",
+        "title": "Open Wrangler: Open Sample Dataset"
+      },
+      {
         "command": "openWrangler.openDuckDBTable",
         "title": "Open DuckDB Table",
         "category": "Open Wrangler"
@@ -303,6 +307,10 @@
       {
         "command": "openWrangler.revalidateRuntimeDependencies",
         "title": "Open Wrangler: Revalidate Runtime Dependencies"
+      },
+      {
+        "command": "openWrangler.copyDiagnostics",
+        "title": "Open Wrangler: Copy Sanitized Diagnostics"
       },
       {
         "command": "openWrangler.startOperation",
@@ -587,7 +595,7 @@
     "viewsWelcome": [
       {
         "view": "openWrangler.dataSources",
-        "contents": "Open a data file or a dataframe already running in Python or R.\n[Open a data file](command:openWrangler.openPath)\n[Refresh R dataframes](command:openWrangler.refreshRInteractiveVariables)"
+        "contents": "Open a data file, try the built-in sample dataset, or open a dataframe already running in Python or R.\n[Open sample dataset](command:openWrangler.openSampleDataset)\n[Open a data file](command:openWrangler.openPath)\n[Refresh R dataframes](command:openWrangler.refreshRInteractiveVariables)"
       },
       {
         "view": "openWrangler.databaseExplorer",
@@ -706,7 +714,7 @@
           {
             "id": "openData",
             "title": "Open files or notebook variables",
-            "description": "Choose [Open File Path](command:openWrangler.openPath) for CSV, TSV, Parquet, JSONL/NDJSON, Excel, Arrow IPC/Feather, RDS/RData, SPSS/Stata/SAS, or a table from a local DuckDB or SQLite database. Browse local databases in the Database Explorer, or opt in to read-only remote URLs in Settings. Use the notebook toolbar for live Python or R dataframes. Run a trusted .R file or the R cells in an .Rmd/.qmd document from its editor or Explorer menu."
+            "description": "Start right away with [Open Sample Dataset](command:openWrangler.openSampleDataset), or choose [Open File Path](command:openWrangler.openPath) for CSV, TSV, Parquet, JSONL/NDJSON, Excel, Arrow IPC/Feather, RDS/RData, SPSS/Stata/SAS, or a table from a local DuckDB or SQLite database. Browse local databases in the Database Explorer, or opt in to read-only remote URLs in Settings. Use the notebook toolbar for live Python or R dataframes. Run a trusted .R file or the R cells in an .Rmd/.qmd document from its editor or Explorer menu."
           },
           {
             "id": "explore",
