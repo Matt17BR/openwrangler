@@ -159,9 +159,8 @@ export function OperationFields({
           emptyMessage="No List columns are available."
         />
         <p className="panelNote">
-          Each list item becomes a row, repeating the other columns. Empty or null lists keep one row with a missing
-          value. Fixed-size Array columns are unsupported. For lazy dataframes, preview first reads the entire input
-          into memory. The output row limit is not a memory limit.
+          Expands each list item into its own row, repeating other columns. Empty or null lists keep one row with a
+          missing value.
         </p>
       </>
     );
@@ -178,10 +177,7 @@ export function OperationFields({
           defaultValue={initialColumnReference("column", structColumns[0]?.id)}
         />
         <Fieldset legend="Fields to extract">
-          <p className="panelNote">
-            Enter exact field names directly inside the Struct. Only scalar fields can be extracted. The parent column
-            and rows are retained.
-          </p>
+          <p className="panelNote">Enter top-level scalar field names to extract. The parent column stays intact.</p>
           {structFieldRowIds.map((rowId, index) => {
             const field = fieldsById.get(rowId);
             return (
@@ -666,10 +662,7 @@ export function OperationFields({
           ]}
         />
         <TextField name="newColumn" label="New column" defaultValue={param("newColumn", "combined")} required />
-        <p className="panelNote">
-          Join 2 to 16 text columns into a new text column. The delimiter is inserted only between values that are
-          included.
-        </p>
+        <p className="panelNote">Join 2 to 16 text columns into one column.</p>
       </>
     );
   }
@@ -685,10 +678,7 @@ export function OperationFields({
           preserveSelectionOrder
           searchLabel="Find a compatible scalar column"
         />
-        <p className="panelNote">
-          Select 2 to 64 columns with the same exact data type. Rows are emitted once per selected column in the order
-          shown.
-        </p>
+        <p className="panelNote">Select 2 to 64 columns with the same data type.</p>
         <TextField
           name="labelColumn"
           label="Label column"
@@ -743,10 +733,7 @@ export function OperationFields({
           )}
           emptyMessage="No compatible scalar value column is available."
         />
-        <p className="panelNote">
-          Declare every non-missing key in advance. Duplicate identifier-and-key rows are rejected; missing declared
-          combinations become missing values.
-        </p>
+        <p className="panelNote">List each output key in advance. Missing combinations become null.</p>
         <Fieldset legend="Ordered outputs">
           {pivotWiderOutputRowIds.map((rowId, index) => {
             const initial = outputsById.get(rowId);

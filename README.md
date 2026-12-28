@@ -50,30 +50,25 @@ To install a downloaded VSIX, use **Views and More Actions > Install from VSIX..
   live cut lines on its histogram.
 - **Inspect nested values:** open a tree drawer for Struct and List cells and click a field or item to start
   **Extract struct fields** or **Explode list**.
-- **Query with SQL:** open the **SQL** scratchpad in DuckDB or Polars sessions to write one read-only `SELECT` or
-  `WITH` statement over `df`, workspace files, or connection tables, use schema-aware `df.` column completion, preview
-  the result as a paginated grid and cleaning step, and keep native SQL generated code. SQL queries require Workspace
-  Trust, and `PRAGMA`, `COPY`, DDL, DML, and administrative statements are blocked.
-- **Compare and profile:** open **Inspector** to compare two columns with a binned scatter grid, grouped boxplot
-  summaries, or a categorical contingency heatmap over a bounded sample of up to 50,000 rows, and open **Health** for
-  data-quality findings with one-click draft step staging. Toggle per-column numeric heatmaps and outlier highlights
-  from column headers, right-click cells for Filter to value, Exclude value, Replace all occurrences, Split column on
-  delimiter, or Use value in Transform by Example, and select a cleaning step to inspect its row-count waterfall,
-  null-rate shifts, and overlaid before and after distributions.
-- **Calculate values:** write formulas or typed expressions with arithmetic, math and text functions, and multi-branch `CASE WHEN` logic in **Expression column**; rank with ties, scale and round one or more numeric columns, format dates, extract datetime parts, truncate timestamps, measure date differences, add intervals, and convert timezones; or calculate ordered partition-aware ranking, lag, lead, cumulative, rolling, change, and group-share values in **Window function**.
+- **Query with SQL:** run read-only `SELECT` or `WITH` queries over `df`, workspace files, or connection tables in
+  DuckDB or Polars with `df.` column completion, paginated previews, and native SQL codegen.
+- **Compare, inspect, and check data health:** open **Inspector** for two-column charts (binned scatter, grouped
+  boxplots, contingency heatmaps) and **Health** findings with draft staging. Toggle numeric heatmaps or outlier
+  highlights from column headers, right-click cells for quick filters or replacements, and select any step to inspect
+  its row-count waterfall and before/after distributions.
+- **Calculate values:** build formulas, multi-branch `CASE WHEN` expressions (**Expression column**), datetime
+  transforms (extract, truncate, diff, add, timezone conversion), and partition-aware **Window functions** (ranking,
+  lag/lead, cumulative, rolling, percent change).
 - **Create labels and flags:** build Text or Boolean results with **Conditional column**.
 - **Reshape and summarize:** pivot between long and wide tables, or group rows and aggregate values.
 - **Combine files:** add columns from another CSV, TSV, Parquet or JSON Lines file by matching keys with **Look up
   columns**, join another file or live dataframe with **Join tables**, or stack rows with **Append rows**. Drop a
   supported file onto the grid to choose **Append rows** or **Join tables** with that file selected.
 
-**Transform by Example** learns a rule from your input and output examples. Enter examples in a table, with inputs
-typed from each source column and a Text, Number, or Boolean output selector, and use Null when a value is missing.
-For a new step, inputs pre-fill from current page rows, and you can pick another row or edit the examples as JSON before
-filling the outputs. Preview applies the rule to other rows and Draft review shows the inferred rule with column chips
-and any ambiguity warning. **Custom Code** runs your own code in the
-dataframe's engine. Operations and fill methods vary by engine and column type; see
-the [operation support guide](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#cleaning-operations).
+**Transform by Example** infers a rule from your input/output examples, previews it on unseen rows, and explains the
+inferred rule in plain language. **Custom Code** runs arbitrary code directly in the dataframe's engine. See the
+[operation support guide](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#cleaning-operations)
+for engine and column-type coverage.
 
 <a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/operation-catalog.png"><img alt="The searchable cleaning-operation picker in Open Wrangler" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/operation-catalog.png" width="960"></a>
 
@@ -87,24 +82,19 @@ _Search or browse cleaning operations, then configure the selected step._
 2. **Preview a change.** Choose **Add step**, then **Drop missing rows** on **sales**, then **Preview changes**. Paris
    disappears from the draft, leaving Milan, Rome, and Berlin. Review the changed values and generated code, then
    choose **Apply step** or **Discard**.
-3. **Keep the result and code.** Copy the code, save it with **Open Wrangler: Export Generated Script**, or insert it
-   into the notebook or R document that opened the data. For a file session, **Open Wrangler: Export Runnable Script**
-   saves a standalone Python or R script that takes input and output paths and chooses CSV, Parquet, JSON Lines,
-   Excel, or Feather from the output extension; supported inputs are CSV, TSV, Parquet, JSON Lines, and Excel. A simple
-   one-step CSV or Parquet script stays compact, with extra helpers only when the schema needs them. Cleaned data and
-   scripts export to a new destination, so the source is never overwritten.
+3. **Keep the result and code.** Copy the code, save it as a reusable function (**Export Generated Script**) or a
+   standalone CLI script (**Export Runnable Script**), or insert it into the notebook or R document that opened the
+   data. Exports always write to a new destination so source files are never overwritten.
 
-For repeatable pipelines, **Open Wrangler: Export Recipe File (.owplan.json)** writes a committable versioned plan, and
-**Open Wrangler: Open Recipe File (.owplan.json)** validates a shared recipe and prompts for its typed parameters such
-as dates, regions, or numeric thresholds. **Open Wrangler: Export Cleaning Report** saves a parameterized `.ipynb`
-notebook or Quarto `.qmd` report with the cleaning plan, data quality summary, and generated code. Generated `clean_data`
-blocks in `.py`, `.R`, and `.ipynb` or interactive notebook cells show a zero-clutter **Edit in Open Wrangler** CodeLens without metadata
-comments: choose it to reopen the visual steps and update the block in place. You can also link a block to a workspace
-recipe with `# openwrangler:recipe=<relative>.owplan.json`. Quarto `.qmd` and R Markdown `.Rmd` documents are outside the CodeLens scope even though their R chunks can run through Open Wrangler.
+For repeatable pipelines, export parameterized `.owplan.json` recipe files (**Export Recipe File** / **Open Recipe
+File**) or save a parameterized `.ipynb` or Quarto `.qmd` cleaning report (**Export Cleaning Report**). Generated
+`clean_data` functions in `.py`, `.R`, and notebook cells display an **Edit in Open Wrangler** CodeLens to reopen the
+visual steps and update the block in place (or link a recipe with `# openwrangler:recipe=<relative>.owplan.json`).
 
-Parquet, Excel, Arrow IPC/Feather, RDS/RData, and SPSS/Stata/SAS files open in Open Wrangler by default. To use another editor for a file type, choose **Reopen Editor With...**, then **Configure default editor**, or add a `workbench.editorAssociations` entry such as `"*.parquet": "default"`.
-
-Browse local DuckDB and SQLite databases in the **Database Explorer** to inspect schemas, tables, views, and row counts, open tables read-only, or join two DuckDB tables on matching columns. Local **Delta Lake** and **Apache Iceberg** table directories open read-only in Polars or DuckDB when their installed extensions are available. In trusted workspaces, enable `openWrangler.allowRemoteSources` to open read-only `https://`, `s3://`, or `gs://` Parquet, CSV, or TSV URLs with Polars or DuckDB. Remote sessions are never saved to workspace storage and URLs are redacted from diagnostics.
+Parquet, Excel, Arrow IPC/Feather, RDS/RData, and SPSS/Stata/SAS files open in Open Wrangler by default (override via
+**Reopen Editor With...** or `workbench.editorAssociations`). Browse local DuckDB and SQLite databases in **Database
+Explorer**, open local **Delta Lake** and **Apache Iceberg** folders in Polars or DuckDB, or enable
+`openWrangler.allowRemoteSources` in trusted workspaces for read-only `https://`, `s3://`, and `gs://` URLs.
 
 Files open in Editing unless `openWrangler.fileStartMode` is set to `viewing`. The engine picker in the toolbar switches
 a file between Pandas, Polars, DuckDB and the R libraries in the same tab and replays your steps. If a step can't run with
@@ -125,22 +115,14 @@ Choose an applied step in **Cleaning Steps** to inspect its changes, then choose
 edit or delete earlier steps, or use **Undo** and **Redo**. Later steps replay, so the result and code follow the
 updated plan.
 
-**Open Wrangler: Open Another File with This Plan** repeats the confirmed steps on another file with the same columns,
-in any order. If a column was renamed, Open Wrangler asks which column replaces it. The new tab stays a preview until
-you choose **Keep plan**, and neither file changes. Plans with Custom Code, SQL queries, or an unfinished draft can't be
-copied.
-
-**Open Wrangler: Save Plan as Recipe** keeps a confirmed built-in file plan in workspace storage without its source
-path, import options, data, Custom Code, or SQL queries. **Open Wrangler: Apply Recipe** opens another file or previews
-the recipe on the active file through the same column matching flow, using the active or configured engine when every
-step supports it and offering a choice between compatible Python engines while keeping R libraries intact. **Open
-Wrangler: Rename Recipe** renames a saved recipe, and **Open Wrangler: Delete Recipe** removes one. Saving with an
-existing recipe name offers to update that recipe or choose another name. Up to 50 recipes and 256 KiB total are stored
-per workspace, and applying requires Workspace Trust.
+Use **Open Another File with This Plan** to replay confirmed steps on another file (mapping renamed columns when
+needed), or save reusable workspace plans with **Save Plan as Recipe** and **Apply Recipe** (excluding Custom Code and
+SQL queries; see the [reference](https://github.com/Matt17BR/openwrangler/blob/main/docs/reference.md) for recipe
+commands and limits).
 
 <a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, a pipeline row-count waterfall, Edit and Delete controls, and generated Polars code in a native Generated Code.py split editor tab" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/gallery/applied-step-inspection.png" width="960"></a>
 
-_Inspect an applied step's changes, pipeline row-count waterfall, and scoped code in the native Generated Code.py split tab without changing the confirmed data or viewing filters._
+_Inspect an applied step's changes, row-count waterfall, and scoped Polars code in the native split tab._
 
 ## Use notebook data
 
@@ -180,12 +162,15 @@ Code can call any installed package and return a base `data.frame`, tibble or `d
 
 _Grouped R results alongside the draft review, cleaning history, and generated R code in the native split editor tab._
 
-**R local files and documents (Stable).** Choose R in the engine picker, or set `openWrangler.defaultBackend` to `r`, to open CSV, TSV, Parquet, JSONL/NDJSON, Excel, RDS, RData, SPSS, Stata, SAS, or SQLite table sources with Rscript alone. Direct `.R`, `.Rmd`, and `.qmd` document runs are Stable on Linux, macOS, and Windows. Auto also uses R when no compatible Python engine is available. R loads the whole file into memory. Parquet and Feather need `arrow` (Parquet also uses `nanoparquet` for metadata and zero-column exports), exact timestamps need `clock`, Excel input needs `readxl`, Excel export needs `writexl`, JSON Lines export needs `jsonlite`, SPSS/Stata/SAS input needs `haven`, and SQLite tables need `RSQLite`. If a package is missing, the file view offers **Install required packages**.
+**R local files and documents (Stable).** Choose R in the engine picker (or set `openWrangler.defaultBackend` to `r`)
+to open CSV, TSV, Parquet, JSONL/NDJSON, Excel, RDS/RData, SPSS, Stata, SAS, or SQLite tables with `Rscript` alone, or
+run `.R`, `.Rmd`, and `.qmd` documents directly on Linux, macOS, and Windows. When an optional format package (such as
+`arrow`, `readxl`, `haven`, or `RSQLite`) is missing, the file view offers **Install required packages**.
 
-R shows nanosecond and time-zone-free Parquet timestamps exactly, and displays homogeneous list columns and flat
-records. Use **Explode list** or **Extract struct fields** to turn nested values into exportable columns. The
+R displays nanosecond Parquet timestamps, list columns, and flat struct records, and supports **Explode list** and
+**Extract struct fields**. See the
 [native R support guide](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#native-r-support)
-lists the operations each library supports, including
+for per-library operation coverage, optional packages, and
 [timestamp limits](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#frames-cleaning-and-export-limits).
 
 R terminal dataframe sessions on Linux remain Preview, and Cursor support is experimental.

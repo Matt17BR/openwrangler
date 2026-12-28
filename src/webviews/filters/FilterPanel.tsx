@@ -691,10 +691,7 @@ export function FilterPanel({
             {draftSort.some((rule) => rule.column === activeColumn) ? "Prioritize sort" : "Add to sort"}
           </button>
         </div>
-        <p className="panelNote">
-          The newest sort becomes priority 1. Use the arrow controls to change priority; changes stay local until you
-          apply the sort order.
-        </p>
+        <p className="panelNote">Newest sort becomes priority 1; reorder with the arrows, then apply.</p>
         <div className="sortRulesHeader">
           <strong>Active sort order</strong>
           <button

@@ -124,7 +124,7 @@ describe("Fill Missing operation fields", () => {
     expect(within(method).getByRole("option", { name: "Mean" })).toBeInTheDocument();
 
     fireEvent.change(method, { target: { value: "mean" } });
-    expect(screen.getByText(/Uses the mean of all non-missing values/u)).toBeInTheDocument();
+    expect(screen.getByText(/non-missing values in the cleaning plan/u)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview.mock.calls[0][0].params).toEqual({
       columns: [{ id: "c:1", name: "sales" }],
@@ -209,9 +209,7 @@ describe("Fill Missing operation fields", () => {
       "Leave this blank to interpolate runs of any length. A longer run stays missing."
     );
     fireEvent.change(maximumGap, { target: { value: "4" } });
-    expect(screen.getByText(/finite values exist on both sides/u)).toBeInTheDocument();
-    expect(screen.getByText(/Current view filters and sorts are ignored/u)).toBeInTheDocument();
-    expect(screen.getByText(/row order does not change/u)).toBeInTheDocument();
+    expect(screen.getByText(/bounded by finite values on both sides/u)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview.mock.calls[0][0].params).toEqual({
@@ -320,10 +318,7 @@ describe("Fill Missing operation fields", () => {
     fireEvent.click(within(groupBy).getByRole("checkbox", { name: "cohort" }));
     expect(within(groupBy).getByText("Selected (2): region, cohort", { exact: true })).toBeInTheDocument();
     fireEvent.change(groupSearch, { target: { value: "" } });
-    expect(screen.getByText(/Uses data after earlier cleaning steps/u)).toBeInTheDocument();
-    expect(screen.getByText(/Filters and sorts in the current view are ignored/u)).toBeInTheDocument();
-    expect(screen.getByText(/row order stays unchanged/u)).toBeInTheDocument();
-    expect(screen.getByText(/Missing values in a grouping column match/u)).toBeInTheDocument();
+    expect(screen.getByText(/Computed per group across the cleaning plan, ignoring view filters/u)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview.mock.calls[0][0].params).toEqual({
@@ -378,7 +373,7 @@ describe("Fill Missing operation fields", () => {
       "Manual"
     ]);
     fireEvent.change(method, { target: { value: "groupedMedian" } });
-    expect(screen.getByText(/Preview fails if a group median cannot fit the column type/u)).toBeInTheDocument();
+    expect(screen.getByText(/Computed per group across the cleaning plan/u)).toBeInTheDocument();
     expect(within(method).queryByRole("option", { name: "Mean within groups" })).toBeNull();
 
     selectFillTargets("ratio");
@@ -389,7 +384,7 @@ describe("Fill Missing operation fields", () => {
     expect(within(method).getByRole("option", { name: "Most common value within groups" })).toBeInTheDocument();
     expect(within(method).queryByRole("option", { name: "Median within groups" })).toBeNull();
     fireEvent.change(method, { target: { value: "groupedMostFrequent" } });
-    expect(screen.getByText(/no non-missing value or a tie stays missing/u)).toBeInTheDocument();
+    expect(screen.getByText(/Computed per group across the cleaning plan/u)).toBeInTheDocument();
     selectFillTargets("active");
     expect(within(method).getByRole("option", { name: "Most common value within groups" })).toBeInTheDocument();
   });
@@ -499,7 +494,7 @@ describe("Fill Missing operation fields", () => {
     expect(screen.getByLabelText("Method")).toHaveValue("mostFrequent");
     expect(screen.getByRole("option", { name: "Most common value" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Median" })).toBeNull();
-    expect(screen.getByText(/Filters in the current view do not affect/u)).toBeInTheDocument();
+    expect(screen.getByText(/ignoring view filters/u)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview.mock.calls[0][0].params).toEqual({

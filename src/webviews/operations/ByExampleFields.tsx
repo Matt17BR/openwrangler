@@ -334,11 +334,7 @@ export function ByExampleFields({
       />
       <TextField name="newColumn" label="New column" defaultValue={initial?.newColumn ?? "example_result"} required />
       <Fieldset legend="Examples">
-        <p className="panelNote">
-          Provide 2 to 64 examples. Input columns follow the displayed source-column order. Use the Null toggle for
-          missing values so empty text stays distinct from null. Preview confirms the deterministic program and reports
-          ambiguity.
-        </p>
+        <p className="panelNote">Enter 2 to 64 input/output examples. Use Null for missing values.</p>
         <div className="byExampleToolbar">
           <label className="formField byExampleOutputType">
             <span>Output type</span>

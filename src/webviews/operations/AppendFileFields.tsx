@@ -121,10 +121,7 @@ export function AppendFileFields({
               {error}
             </p>
           )}
-          <p className="panelNote">
-            Rows are added after the current rows. Columns match by exact name, absent columns get typed missing values,
-            and shared columns must have equal types or combine integer with float.
-          </p>
+          <p className="panelNote">Matches columns by name; absent columns become missing values.</p>
         </>
       ) : (
         <label className="formField">

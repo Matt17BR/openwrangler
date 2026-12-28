@@ -885,7 +885,7 @@ describe("FilterPanel", () => {
     const ordered = screen.getByRole("list", { name: "Active sort order" });
     expect(within(ordered).getAllByRole("listitem")[0]).toHaveTextContent("cityascending");
     expect(within(ordered).getAllByRole("listitem")[1]).toHaveTextContent("salesdescending");
-    expect(screen.getByText(/The newest sort becomes priority 1/u)).toBeVisible();
+    expect(screen.getByText(/Newest sort becomes priority 1/u)).toBeVisible();
 
     fireEvent.change(screen.getByLabelText("Sort column"), { target: { value: "c:1" } });
     fireEvent.change(screen.getByLabelText("Sort null placement"), { target: { value: "first" } });

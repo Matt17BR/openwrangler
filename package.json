@@ -1096,12 +1096,12 @@
             "r"
           ],
           "default": "auto",
-          "description": "Default file engine. Auto selects the first available Python engine in Polars, DuckDB, then Pandas order, subject to file-format and import-option support. If no compatible Python interpreter or engine is available, Auto tries R for supported files. Explicit Python engine choices, broken configured interpreter paths and unexpected environment errors do not select R. R opens local CSV, TSV, Parquet, JSONL/NDJSON and Excel files natively on Linux, macOS and Windows using Rscript, with format-specific limits and optional packages. It does not fall back to Python for unsupported files. Auto does not switch engines after a file-read error. Open DuckDB Table always uses DuckDB."
+          "description": "Default engine for opening files. Auto tries Polars, DuckDB, Pandas, then Rscript if no Python engine is available."
         },
         "openWrangler.allowRemoteSources": {
           "type": "boolean",
           "default": false,
-          "description": "Allow read-only remote https://, s3://, and gs:// Parquet, CSV, and TSV URLs in trusted workspaces. Remote sources are never persisted to workspace storage and URLs are redacted from diagnostics. Requires Workspace Trust."
+          "description": "Allow read-only https://, s3://, and gs:// Parquet, CSV, and TSV URLs in trusted workspaces (never saved to storage; URLs redacted from logs)."
         },
         "openWrangler.defaultRLibrary": {
           "type": "string",
@@ -1113,7 +1113,7 @@
           ],
           "default": "base",
           "scope": "resource",
-          "description": "R library used for built-in cleaning and generated code when opening a new R dataframe. File restoration keeps its confirmed choice. Imports, profiles and exports use Open Wrangler's shared native R implementations. Optional packages must be installed in the exact R environment that owns the dataframe."
+          "description": "R library for cleaning steps and generated code when opening a new R dataframe. The package must be installed in that R environment."
         },
         "openWrangler.fileStartMode": {
           "type": "string",
@@ -1192,7 +1192,7 @@
             "sqlite",
             "db"
           ],
-          "description": "File types accepted by ordinary file launch commands and offered by their picker. The JSONL option includes both .jsonl and .ndjson files. Open DuckDB Table and Open SQLite Table accept any database filename independently of this setting. The setting doesn't change which editor opens a file: Parquet, Excel, Arrow IPC, Feather, RDS/RData, SPSS/Stata/SAS files still open in Open Wrangler by default, and Reopen Editor With still offers Open Wrangler for every supported type. Set workbench.editorAssociations to choose another editor."
+          "description": "File types accepted by file-open commands and pickers (.jsonl includes .ndjson). Use workbench.editorAssociations to change default editors."
         },
         "openWrangler.insightsOnOpen": {
           "type": "boolean",

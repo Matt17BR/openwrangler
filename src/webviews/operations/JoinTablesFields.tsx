@@ -318,10 +318,7 @@ export function JoinTablesFields({
       {(source === "variable" || described) && (
         <>
           {source === "variable" && (
-            <p className="panelNote">
-              Enter the actual column names from the other live dataframe. Null keys never match, and duplicate right
-              keys emit one row per match.
-            </p>
+            <p className="panelNote">Enter exact column names from the other live dataframe.</p>
           )}
           <Fieldset legend="Match keys">
             {keys.map((key, index) => {

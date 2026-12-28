@@ -146,8 +146,6 @@ describe("OperationBuilder saved-step forms", () => {
     expect(Array.from(selector.options, (option) => option.value)).toEqual([first.id, selected.id]);
     expect(selector).toHaveValue(selected.id);
     expect(screen.getByText(/Empty or null lists keep one row with a missing value/)).toBeVisible();
-    expect(screen.getByText(/Fixed-size Array columns are unsupported/)).toBeVisible();
-    expect(screen.getByText(/For lazy dataframes, preview first reads the entire input into memory/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledExactlyOnceWith(initialStep, initialStep.id);
   });

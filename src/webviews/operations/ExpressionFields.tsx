@@ -249,10 +249,7 @@ export function ExpressionFields({ columns, initial }: { columns: ColumnSchema[]
             <option value="case">CASE WHEN branches</option>
           </select>
         </label>
-        <p>
-          Build typed calculations with columns, arithmetic, functions, and multi-branch CASE WHEN conditions. Every
-          branch can compare different columns.
-        </p>
+        <p>Build typed formulas with arithmetic, functions, and CASE WHEN branches.</p>
         <input type="hidden" name="expression" value={JSON.stringify(root)} />
       </Fieldset>
       <Fieldset legend={mode === "case" ? "CASE WHEN branches" : "Expression"}>

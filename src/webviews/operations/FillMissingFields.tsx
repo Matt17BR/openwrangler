@@ -312,15 +312,9 @@ export function FillMissingFields({
         <small id={methodHelpId}>{methodDescription}</small>
       </label>
       {mode === "median" ? (
-        <p className="panelNote">
-          The median ignores null and NaN cells and keeps the column type. Integer and decimal medians must fit that
-          type exactly. If every cell is missing, choose a specific value.
-        </p>
+        <p className="panelNote">Ignores nulls and NaNs and keeps the column type.</p>
       ) : mode === "mean" ? (
-        <p className="panelNote">
-          Uses the mean of all non-missing values after earlier cleaning steps. Filters in the current view do not
-          affect this calculation. If every cell is missing, choose a specific value.
-        </p>
+        <p className="panelNote">Computed across all non-missing values in the cleaning plan, ignoring view filters.</p>
       ) : mode === "linearInterpolation" ? (
         <>
           <ColumnReferenceSelect
@@ -347,17 +341,11 @@ export function FillMissingFields({
             description="Leave this blank to interpolate runs of any length. A longer run stays missing."
           />
           <p className="panelNote">
-            Fills a missing run only when finite values exist on both sides. The coordinate must contain unique,
-            non-missing numeric, date, or date-time values. Leading and trailing gaps stay missing. Current view filters
-            and sorts are ignored, and row order does not change.
+            Interpolates missing runs bounded by finite values on both sides using unique, non-missing coordinates.
           </p>
         </>
       ) : mode === "mostFrequent" ? (
-        <p className="panelNote">
-          Uses the most common non-missing value in this column after earlier cleaning steps. Filters in the current
-          view do not affect this calculation. If there is no non-missing value or several values tie, choose a specific
-          value.
-        </p>
+        <p className="panelNote">Uses the most common non-missing value in the cleaning plan, ignoring view filters.</p>
       ) : mode === "groupedMedian" || mode === "groupedMean" || mode === "groupedMostFrequent" ? (
         <>
           <ColumnReferencesSelect
@@ -369,16 +357,7 @@ export function FillMissingFields({
             onChange={setGroupedKeyIds}
             searchLabel="Search group columns"
           />
-          <p className="panelNote">
-            Uses data after earlier cleaning steps. Filters and sorts in the current view are ignored, and row order
-            stays unchanged. Missing values in a grouping column match other missing values in that column.
-            {mode === "groupedMostFrequent"
-              ? " A group with no non-missing value or a tie stays missing."
-              : " If every target value in a group is missing, those cells stay missing."}
-            {mode === "groupedMedian" &&
-              (primarySelectedColumn?.type === "integer" || primarySelectedColumn?.type === "decimal") &&
-              " Preview fails if a group median cannot fit the column type."}
-          </p>
+          <p className="panelNote">Computed per group across the cleaning plan, ignoring view filters.</p>
         </>
       ) : mode === "directionalForward" || mode === "directionalBackward" ? (
         <>

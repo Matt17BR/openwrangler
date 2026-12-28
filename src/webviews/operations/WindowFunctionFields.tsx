@@ -174,10 +174,7 @@ export function WindowFunctionFields({
         preserveSelectionOrder
       />
       <Fieldset legend="Order within each partition">
-        <p className="panelNote">
-          Rows with tied order keys use their original row order as the final tie-breaker. Rank functions share ranks
-          for tied order keys, and empty ordering uses original row order.
-        </p>
+        <p className="panelNote">Tied order keys fall back to original row order.</p>
         {orderRows.map((row, index) => {
           const position = index + 1;
           const label = `order column ${position}`;
