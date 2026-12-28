@@ -511,7 +511,7 @@ describe("file launch contributions", () => {
     expect(fileTypes?.items?.enum).not.toContain("ndjson");
     expect(fileTypes?.items?.enum).not.toContain("pkl");
     expect(fileTypes?.items?.enum).not.toContain("pickle");
-    expect(fileTypes?.description).toMatch(/JSONL option includes both \.jsonl and \.ndjson/u);
+    expect(fileTypes?.description).toMatch(/\.jsonl includes \.ndjson/u);
   });
 
   it("offers trusted pickle conversion as a separate local-only action", () => {

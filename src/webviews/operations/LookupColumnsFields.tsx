@@ -132,8 +132,7 @@ export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchem
       {described && (
         <>
           <p className="panelNote">
-            Each row gets the values from the lookup row with the same keys. Rows without a match get missing values,
-            and a key that appears more than once in the lookup file stops the step.
+            Matches each row against unique lookup keys; unmatched rows become missing values.
           </p>
           <Fieldset legend="Match keys">
             {keys.map((key, index) => {
