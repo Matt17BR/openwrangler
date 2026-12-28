@@ -63,7 +63,11 @@
 }
 
 .viewFilterBarTitle > .codicon {
+  align-items: center;
   color: var(--vscode-textLink-foreground, var(--vscode-foreground));
+  display: inline-flex;
+  font-size: 14px;
+  line-height: 1;
 }
 
 .viewFilterBarTitle > strong {
@@ -80,9 +84,18 @@
 }
 
 .viewFilterBarActions button {
+  align-items: center;
+  display: inline-flex;
   font-size: var(--ow-font-size-caption);
+  gap: 4px;
+  line-height: 1.2;
   min-height: 24px;
   padding: 2px 6px;
+}
+
+.viewFilterBarActions button > .codicon {
+  font-size: 13px;
+  line-height: 1;
 }
 
 .viewFilterRows {

@@ -352,7 +352,7 @@
 }
 
 .draftReviewHeading {
-  align-items: baseline;
+  align-items: center;
   display: flex;
   flex: 0 1 auto;
   gap: 6px;
@@ -362,6 +362,8 @@
 
 .draftReviewHeading > .codicon {
   color: var(--vscode-charts-blue, var(--vscode-focusBorder, #3794ff));
+  font-size: 14px;
+  line-height: 1;
 }
 
 .draftReviewLabel {

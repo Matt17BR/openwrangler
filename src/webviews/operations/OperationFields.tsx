@@ -1099,6 +1099,8 @@ export function OperationFields({
     const sourceColumns = compatibleColumns(columns, operationColumnTypes(kind));
     return (
       <ByExampleFields
+        backend={metadata.backend}
+        rLibrary={metadata.rLibrary}
         columns={sourceColumns}
         initial={initialStep?.kind === kind ? initialStep.params : (initialParams as ByExampleParams | undefined)}
         sampleRows={sampleRows}

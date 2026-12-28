@@ -1,6 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ByExampleParams, ColumnSchema, JsonScalar } from "../../shared/protocol";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { ByExampleParams, ColumnSchema, DataBackend, JsonScalar, RLibrary } from "../../shared/protocol";
 import { columnOptionLabels } from "../columnOptionLabels";
+import { computeByExampleLivePreview } from "./byExampleLivePreview";
 import {
   applyByExampleSampleRow,
   byExampleCellErrorKey,
@@ -26,6 +27,8 @@ import {
 import { ColumnReferencesSelect, Fieldset, moveItem, TextField } from "./operationFormControls";
 
 interface ByExampleFieldsProps {
+  backend?: DataBackend;
+  rLibrary?: RLibrary;
   columns: ColumnSchema[];
   initial?: ByExampleParams;
   sampleRows?: readonly ByExampleSampleRow[];
@@ -122,6 +125,8 @@ function CellEditor({
 }
 
 export function ByExampleFields({
+  backend,
+  rLibrary,
   columns,
   initial,
   sampleRows = emptySampleRows,
@@ -152,6 +157,7 @@ export function ByExampleFields({
   const initialOutputType = useMemo(() => inferByExampleOutputType(initialExamples), [initialExamples]);
 
   const [selectedSourceIds, setSelectedSourceIds] = useState(initialSourceIds);
+  const [newColumnName, setNewColumnName] = useState(initial?.newColumn ?? "example_result");
   const [outputType, setOutputType] = useState<ByExampleOutputType>(initialOutputType);
   const [pickerRowId, setPickerRowId] = useState<string>();
   const outputControls = useRef(new Map<string, HTMLInputElement | HTMLSelectElement>());
@@ -185,6 +191,19 @@ export function ByExampleFields({
   const validation = useMemo(
     () => validateByExampleRows(rows, selectedColumns, outputType),
     [outputType, rows, selectedColumns]
+  );
+  const livePreview = useMemo(
+    () =>
+      computeByExampleLivePreview({
+        rows,
+        columns: selectedColumns,
+        outputType,
+        newColumn: newColumnName,
+        sampleRows,
+        backend,
+        rLibrary
+      }),
+    [backend, newColumnName, outputType, rLibrary, rows, sampleRows, selectedColumns]
   );
   const missingSampleColumns = useMemo(
     () => selectedColumns.filter((column) => !sampleRows.every((row) => row.values.has(column.id))),
@@ -252,6 +271,19 @@ export function ByExampleFields({
     setRows((current) => [
       ...current,
       createEmptyByExampleRowState(`by-example-row-${nextRowId.current++}`, selectedColumns, outputType)
+    ]);
+  };
+  const addDistinguishingRow = (sample: ByExampleSampleRow) => {
+    if (rows.length >= 64) return;
+    const newId = `by-example-row-${nextRowId.current++}`;
+    pendingOutputFocusRowId.current = newId;
+    setRows((current) => [
+      ...current,
+      applyByExampleSampleRow(
+        createEmptyByExampleRowState(newId, selectedColumns, outputType),
+        selectedColumns,
+        sample.values
+      )
     ]);
   };
   const removeRow = (rowId: string) => {
@@ -332,9 +364,56 @@ export function ByExampleFields({
         value={selectedSourceIds}
         onChange={handleSourceColumnsChange}
       />
-      <TextField name="newColumn" label="New column" defaultValue={initial?.newColumn ?? "example_result"} required />
+      <TextField
+        name="newColumn"
+        label="New column"
+        defaultValue={initial?.newColumn ?? "example_result"}
+        value={newColumnName}
+        onChange={setNewColumnName}
+        required
+      />
       <Fieldset legend="Examples">
-        <p className="panelNote">Enter 2 to 64 input/output examples. Use Null for missing values.</p>
+        <div className={`byExampleStatus byExampleStatus-${livePreview.status}`} role="status" aria-live="polite">
+          <div className="byExampleStatusHeader">
+            <span
+              className={`codicon ${
+                livePreview.status === "ready"
+                  ? "codicon-pass-filled"
+                  : livePreview.status === "ambiguous"
+                    ? "codicon-warning"
+                    : livePreview.status === "no-match"
+                      ? "codicon-error"
+                      : "codicon-lightbulb"
+              }`}
+              aria-hidden="true"
+            />
+            <strong>{livePreview.headline}</strong>
+            {livePreview.distinguishingSample && rows.length < 64 && (
+              <button
+                type="button"
+                className="secondaryButton byExampleDisambiguateButton"
+                onClick={() => addDistinguishingRow(livePreview.distinguishingSample!)}
+              >
+                Add row {livePreview.distinguishingSample.rowNumber + 1}
+              </button>
+            )}
+          </div>
+          <p className="byExampleStatusDetail">{livePreview.detail}</p>
+          {livePreview.ruleTokens && (
+            <div className="byExampleStatusRule" data-by-example-live-rule>
+              <span className="byExampleStatusRuleLabel">Rule:</span>{" "}
+              {livePreview.ruleTokens.map((token, index) =>
+                token.kind === "column" ? (
+                  <code key={`live-col-${index}`} className="draftReviewRuleColumn">
+                    {token.name}
+                  </code>
+                ) : (
+                  <Fragment key={`live-text-${index}`}>{token.text}</Fragment>
+                )
+              )}
+            </div>
+          )}
+        </div>
         <div className="byExampleToolbar">
           <label className="formField byExampleOutputType">
             <span>Output type</span>
@@ -605,9 +684,76 @@ export function ByExampleFields({
             </tbody>
           </table>
         </div>
-        <button type="button" className="secondaryButton" disabled={rows.length >= 64} onClick={addRow}>
+        <button
+          type="button"
+          className="secondaryButton byExampleAddButton"
+          disabled={rows.length >= 64}
+          onClick={addRow}
+        >
           Add example
         </button>
+        {(livePreview.previewRows.length > 0 || livePreview.generatedCode !== undefined) && (
+          <div className="byExampleLivePreview" aria-label="Live column and code preview">
+            {livePreview.previewRows.length > 0 && (
+              <div className="byExamplePreviewCard">
+                <div className="byExamplePreviewCardHeader">
+                  <strong>Column preview</strong>
+                  <span>
+                    {livePreview.previewRows.filter((entry) => !entry.isExample).length > 0
+                      ? "Sample rows from your data"
+                      : "Example rows"}
+                  </span>
+                </div>
+                <div className="byExamplePreviewTableScroller">
+                  <table className="byExamplePreviewTable">
+                    <thead>
+                      <tr>
+                        {selectedColumns.map((column) => (
+                          <th key={column.id} scope="col">
+                            {columnLabels.get(column.id) ?? column.name}
+                          </th>
+                        ))}
+                        <th scope="col" className="byExamplePreviewNewCol">
+                          {newColumnName.trim() || "example_result"}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {livePreview.previewRows.map((entry) => (
+                        <tr key={entry.id}>
+                          {entry.inputs.map((value, index) => (
+                            <td key={`${entry.id}-in-${index}`}>
+                              {value === null ? <span className="byExampleNullValue">null</span> : String(value)}
+                            </td>
+                          ))}
+                          <td className="byExamplePreviewNewCol">
+                            {entry.output === null ? (
+                              <span className="byExampleNullValue">null</span>
+                            ) : (
+                              String(entry.output)
+                            )}
+                            {entry.isExample && <span className="byExamplePreviewBadge">example</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+            {livePreview.generatedCode !== undefined && (
+              <div className="byExamplePreviewCard">
+                <div className="byExamplePreviewCardHeader">
+                  <strong>Generated code</strong>
+                  <span>{livePreview.engineLabel}</span>
+                </div>
+                <pre className="byExamplePreviewCode" data-by-example-live-code>
+                  <code>{livePreview.generatedCode}</code>
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
       </Fieldset>
     </>
   );

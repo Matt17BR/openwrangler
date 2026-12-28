@@ -620,7 +620,7 @@ writeWebviewHarness(
     pixelRatio: PUBLIC_MEDIA_PIXEL_RATIO,
     editorAction: { kind: "editorAction", action: "openOperation", operationKind: "byExample" },
     drive: "byExampleTable",
-    driveConfig: { newColumn: "country_code", outputs: ["DE", "SE"] },
+    driveConfig: { newColumn: "country_code", outputs: ["DE", "SE"], scrollPreviewIntoView: true },
     readiness: byExampleTableReadiness
   }
 );
@@ -780,6 +780,14 @@ function harnessDriveScript(appearance) {
           const input = document.querySelector('input[aria-label="Example 2 output"]');
           if (!input) return false;
           setHarnessInput(input, ${JSON.stringify(outputs[1])});
+          if (${JSON.stringify(Boolean(config.scrollPreviewIntoView))}) {
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                const preview = document.querySelector(".byExampleLivePreview");
+                preview?.scrollIntoView({ block: "end" });
+              });
+            });
+          }
           return true;
         }
       ]);
