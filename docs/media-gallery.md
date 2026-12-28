@@ -189,7 +189,7 @@ notebook that opened the dataframe.
 <table>
   <tr>
     <td width="50%"><a href="images/readme/notebook-pandas.png"><img alt="A Pandas dataframe previewed inline in a VS Code notebook" src="images/readme/gallery/notebook-pandas-detail.png" width="698"></a></td>
-    <td width="50%"><a href="images/readme/gallery/notebook-polars.png"><img alt="A native Polars notebook session with priority, renewal_date, account_status, and double_units columns, a formula draft in the Floating Draft Action Dock, and generated Polars code in a native Generated Code.py split editor tab" src="images/readme/gallery/notebook-polars-detail.png" width="884"></a></td>
+    <td width="50%"><a href="images/readme/gallery/notebook-polars.png"><img alt="A native Polars notebook session with order_id, market, units, and double_units columns side by side, a formula draft in the Floating Draft Action Dock, and generated Polars code in a native Generated Code.py split editor tab" src="images/readme/gallery/notebook-polars-detail.png" width="884"></a></td>
   </tr>
   <tr>
     <td>Pandas outputs open as live Pandas dataframes.</td>

@@ -1775,8 +1775,8 @@ export function createReleasedJupyterHelpers(deps: ReleasedJupyterHelpersDepende
     );
     const code = insertionActive?.code;
     assert.ok(code, "Released-Jupyter insertion requires the engine's real generated cleaning code.");
-    assert.match(code, /import pandas as pd/u);
     assert.match(code, /def clean_data\(df\):/u);
+    assert.match(code, /df = df\.copy\(\)/u);
     assert.equal(code.includes(outputColumnName), true);
     const before = Array.from({ length: notebook.cellCount }, (_, index) => notebook.cellAt(index).document.getText());
     const decoyPath = path.join(path.dirname(notebook.uri.fsPath), "released-jupyter-insertion-decoy.ipynb");
@@ -1950,7 +1950,12 @@ export function createReleasedJupyterHelpers(deps: ReleasedJupyterHelpersDepende
       const textEditor = vscode.window.activeTextEditor;
       assert.equal(textEditor?.document, insertedDocument);
       assert.ok(textEditor);
-      const operationText = options.languageId === "python" ? "    df['" : "  df <- rename_column(";
+      const operationText =
+        options.languageId === "python"
+          ? "    df['"
+          : code.includes("  names(df)[names(df) == ")
+            ? "  names(df)[names(df) == "
+            : "  df <- rename_column(";
       const operationOffset = code.lastIndexOf(operationText);
       assert.notEqual(
         operationOffset,

@@ -759,6 +759,9 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       assert.equal(active.metadata.source.variableName, "polars_frame");
       assert.equal(active.metadata.draftStep?.id, "released-jupyter-double");
 
+      const orderId = columnReference(active.metadata, "order_id");
+      const market = columnReference(active.metadata, "market");
+      const units = columnReference(active.metadata, "units");
       const doubleUnits = columnReference(active.metadata, "double_units");
       const baselineWidths = new Map(active.metadata.schema.map((column) => [column.id, 230] as const));
       const doubleUnitsPosition = active.metadata.schema.findIndex((column) => column.id === doubleUnits.id);
@@ -768,20 +771,16 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
         active.metadata.schema.length - 1,
         "The Polars notebook screenshot requires the computed draft output to remain the final column."
       );
-      const firstVisibleColumn = columnReference(active.metadata, "priority");
-      const firstVisibleColumnPosition = active.metadata.schema.findIndex(
-        (column) => column.id === firstVisibleColumn.id
-      );
-      assert.ok(
-        firstVisibleColumnPosition >= 0 && firstVisibleColumnPosition < doubleUnitsPosition,
-        "The Polars notebook screenshot requires priority before its computed draft output."
-      );
-      const precedingColumn = active.metadata.schema[firstVisibleColumnPosition - 1];
-      assert.ok(precedingColumn, "The Polars notebook screenshot requires a column before its visible suffix.");
+      const visiblePrefix = [orderId, market, units, doubleUnits];
+      const visiblePrefixIds = new Set(visiblePrefix.map((column) => column.id));
+      const galleryColumnOrder = [
+        ...visiblePrefix.map((column) => column.id),
+        ...active.metadata.schema.filter((column) => !visiblePrefixIds.has(column.id)).map((column) => column.id)
+      ];
       await testing.updateViewState(sessionId, {
         ...active.viewState,
         columnWidths: baselineWidths,
-        selectedColumnId: columnReference(active.metadata, "units").id,
+        selectedColumnId: units.id,
         viewport: { firstVisibleRow: 0, scrollLeft: 0 }
       });
       assert.equal(await testing.synchronizePanel(sessionId), true);
@@ -871,7 +870,7 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       });
       const rowHeaderWidth = Math.round(measuredGrid.rowHeaderWidth);
       const visibleDataWidth = measuredGrid.clientWidth - rowHeaderWidth;
-      const visibleColumnCount = doubleUnitsPosition - firstVisibleColumnPosition + 1;
+      const visibleColumnCount = visiblePrefix.length;
       const alignedBaseWidth = Math.floor(visibleDataWidth / visibleColumnCount);
       const alignedWidthRemainder = visibleDataWidth % visibleColumnCount;
       assert.ok(
@@ -880,7 +879,7 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
           rowHeaderWidth > 0 &&
           alignedBaseWidth >= 100 &&
           alignedBaseWidth + Number(alignedWidthRemainder > 0) <= 640,
-        `The native Polars grid cannot fit its complete gallery suffix: ${JSON.stringify({
+        `The native Polars grid cannot fit its complete gallery columns: ${JSON.stringify({
           ...measuredGrid,
           rowHeaderWidth,
           visibleDataWidth,
@@ -890,22 +889,19 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
         })}`
       );
       const alignedWidths = new Map(
-        active.metadata.schema.map((column) => {
-          if (column.position < firstVisibleColumnPosition) return [column.id, 230] as const;
-          const visiblePosition = column.position - firstVisibleColumnPosition;
-          return [column.id, alignedBaseWidth + Number(visiblePosition < alignedWidthRemainder)] as const;
+        galleryColumnOrder.map((columnId, displayIndex) => {
+          if (displayIndex >= visibleColumnCount) return [columnId, 230] as const;
+          return [columnId, alignedBaseWidth + Number(displayIndex < alignedWidthRemainder)] as const;
         })
       );
-      const alignedScrollLeft = active.metadata.schema
-        .slice(0, firstVisibleColumnPosition)
-        .reduce((total, column) => total + (alignedWidths.get(column.id) ?? 0), 0);
       const alignedViewState = testing.activeSession()?.viewState;
       assert.ok(alignedViewState, "The Polars notebook screenshot requires its confirmed presentation state.");
       await testing.updateViewState(sessionId, {
         ...alignedViewState,
+        columnOrder: galleryColumnOrder,
         columnWidths: alignedWidths,
         selectedColumnId: doubleUnits.id,
-        viewport: { firstVisibleRow: 0, scrollLeft: alignedScrollLeft }
+        viewport: { firstVisibleRow: 0, scrollLeft: 0 }
       });
       assert.equal(
         await testing.synchronizePanel(sessionId),
@@ -916,8 +912,16 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       app = await exactSessionApp(target.frame, sessionId);
       assert.ok(app, "The Polars notebook screenshot must retain its exact renderer after column alignment.");
       const alignedScroller = app.getByTestId("data-grid-scroller");
-      const addedCells = app.locator(`td[data-grid-column="${doubleUnitsPosition}"][data-grid-row]`);
+      const doubleUnitsDisplayIndex = visiblePrefix.length - 1;
+      const unitsDisplayIndex = visiblePrefix.length - 2;
+      const unitsCells = app.locator(`td[data-grid-column="${unitsDisplayIndex}"][data-grid-row]`);
+      const addedCells = app.locator(`td[data-grid-column="${doubleUnitsDisplayIndex}"][data-grid-row]`);
       await addedCells.nth(5).waitFor({ state: "visible", timeout: 10_000 });
+      assert.deepEqual(
+        (await unitsCells.allInnerTexts()).slice(0, 6).map((value) => value.trim()),
+        ["3", "10", "5", "12", "7", "2"],
+        "The Polars notebook screenshot page must display the source units values beside double_units."
+      );
       assert.deepEqual(
         (await addedCells.allInnerTexts()).slice(0, 6).map((value) => value.trim()),
         ["6", "20", "10", "24", "14", "4"],
@@ -933,21 +937,22 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       const gridViewport = await alignedScroller.boundingBox();
       assert.ok(gridViewport, "The Polars notebook screenshot requires a measurable grid viewport.");
       const rowHeader = await app.locator("th.rowHeader").first().boundingBox();
-      const firstVisibleHeader = await app.locator(`th[data-column="${firstVisibleColumn.name}"]`).boundingBox();
-      const precedingHeader = await app.locator(`th[data-column="${precedingColumn.name}"]`).boundingBox();
+      const firstVisibleHeader = await app.locator(`th[data-column="${orderId.name}"]`).boundingBox();
+      const unitsHeader = await app.locator(`th[data-column="${units.name}"]`).boundingBox();
       const doubleUnitsHeader = await app.locator('th[data-column="double_units"]').boundingBox();
       assert.ok(rowHeader, "The Polars notebook screenshot requires a measurable row header.");
       assert.ok(firstVisibleHeader, "The first visible Polars data column must have measurable geometry.");
+      assert.ok(unitsHeader, "The source units header must have measurable geometry.");
       assert.ok(doubleUnitsHeader, "The computed Polars draft header must have measurable geometry.");
       const dataViewportLeft = rowHeader.x + rowHeader.width;
       const gridViewportRight = gridViewport.x + gridViewport.width;
       assert.ok(
         Math.abs(firstVisibleHeader.x - dataViewportLeft) <= 1,
-        "The Polars notebook screenshot must begin at the complete priority column boundary."
+        "The Polars notebook screenshot must begin at the complete order_id column boundary."
       );
       assert.ok(
-        !precedingHeader || precedingHeader.x + precedingHeader.width <= dataViewportLeft + 1,
-        "No partially visible data column may remain to the left of priority in the Polars screenshot."
+        unitsHeader.x >= dataViewportLeft - 1 && unitsHeader.x + unitsHeader.width <= doubleUnitsHeader.x + 1,
+        "The source units column must sit immediately before double_units in the Polars screenshot."
       );
       assert.ok(
         doubleUnitsHeader.x >= dataViewportLeft - 1 &&
@@ -956,7 +961,7 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       );
       await assertMediaColumnTitlesUnclipped(
         app,
-        active.metadata.schema.slice(firstVisibleColumnPosition).map((column) => column.name),
+        visiblePrefix.map((column) => column.name),
         "The Polars notebook media scene"
       );
       for (let index = 0; index < 3; index += 1) {
