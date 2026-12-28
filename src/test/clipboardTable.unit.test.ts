@@ -63,8 +63,12 @@ describe("clipboard table parsing", () => {
 
   it.each([
     ["non-text input", null, "The clipboard does not contain text."],
-    ["empty clipboard", "", "The clipboard is empty. Copy a CSV or TSV table first."],
-    ["whitespace-only clipboard", " \r\n\t ", "The clipboard is empty. Copy a CSV or TSV table first."],
+    ["empty clipboard", "", "The clipboard is empty. Copy a CSV, TSV, Markdown, or JSON table first."],
+    [
+      "whitespace-only clipboard",
+      " \r\n\t ",
+      "The clipboard is empty. Copy a CSV, TSV, Markdown, or JSON table first."
+    ],
     [
       "oversized clipboard",
       "x".repeat(MAX_CLIPBOARD_TABLE_CHARACTERS + 1),
@@ -90,6 +94,69 @@ describe("clipboard table parsing", () => {
     ]
   ])("rejects %s", (_label, value, reason) => {
     expect(parseClipboardTable(value)).toEqual({ ok: false, reason });
+  });
+
+  it("parses GitHub-flavored Markdown pipe tables with alignment markers and escaped pipes", () => {
+    const markdown = [
+      "| city | note | sales |",
+      "| :--- | :---: | ---: |",
+      "| Milan | a \\| b | 10.5 |",
+      "| Rome | plain | 8.25 |"
+    ].join("\n");
+
+    expect(parseClipboardTable(markdown)).toEqual({
+      ok: true,
+      table: {
+        delimiter: "|",
+        rows: [
+          ["city", "note", "sales"],
+          ["Milan", "a | b", "10.5"],
+          ["Rome", "plain", "8.25"]
+        ]
+      }
+    });
+  });
+
+  it("rejects ragged Markdown pipe tables", () => {
+    const ragged = ["| a | b |", "| --- | --- |", "| 1 |"].join("\n");
+    expect(parseClipboardTable(ragged)).toEqual({
+      ok: false,
+      reason: "Row 2 has 1 fields; expected 2."
+    });
+  });
+
+  it("parses JSON arrays of objects with sparse keys, nulls, and nested values", () => {
+    const json = JSON.stringify([
+      { city: "Milan", sales: 10.5, tags: ["a", "b"] },
+      { city: "Paris", sales: null, active: true }
+    ]);
+
+    expect(parseClipboardTable(json)).toEqual({
+      ok: true,
+      table: {
+        delimiter: "json",
+        rows: [
+          ["city", "sales", "tags", "active"],
+          ["Milan", "10.5", '["a","b"]', ""],
+          ["Paris", "", "", "true"]
+        ]
+      }
+    });
+  });
+
+  it("rejects empty or non-object JSON arrays", () => {
+    expect(parseClipboardTable("[]")).toEqual({
+      ok: false,
+      reason: "The JSON array in the clipboard is empty."
+    });
+    expect(parseClipboardTable("[1, 2, 3]")).toEqual({
+      ok: false,
+      reason: "JSON clipboard input must be a non-empty array of objects."
+    });
+    expect(parseClipboardTable("[{}]")).toEqual({
+      ok: false,
+      reason: "JSON clipboard objects must contain at least one field."
+    });
   });
 });
 

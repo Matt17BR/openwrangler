@@ -220,7 +220,7 @@ function initializeOwners(context: vscode.ExtensionContext): ExtensionOwners {
   registerNotebookCellResultAction(context, coordinator, cellResults);
   registerNotebookRendererMessaging(context, coordinator, cellResults, notebookPreview);
   registerRDocumentCommands(context, coordinator, { python: notebookVariables, r: rVariables });
-  registerRuntimeCommands(context, pythonBridge);
+  registerRuntimeCommands(context, pythonBridge, coordinator);
 
   const treeViews = NATIVE_TREE_VIEW_IDS.map((id) => {
     const view = track(vscode.window.createTreeView(id, { treeDataProvider: nativeViews.treeProvider(id) }));

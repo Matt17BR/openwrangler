@@ -77,9 +77,10 @@ _Search or browse cleaning operations, then configure the step._
 
 ## From data to code
 
-1. **Open a file.** Save the [four-row sample CSV](https://raw.githubusercontent.com/Matt17BR/openwrangler/main/fixtures/sample.csv)
-   in your workspace and choose **Open in Open Wrangler** from Explorer, an editor tab, or the editor title bar. TSV,
-   Parquet, JSONL/NDJSON, and Excel files work the same way.
+1. **Open a dataset.** Run **Open Wrangler: Open Sample Dataset** from the Command Palette (or the Data Sources welcome
+   view) to try the built-in sample table right away, or choose **Open in Open Wrangler** on any CSV, TSV, Parquet,
+   JSONL/NDJSON, or Excel file. You can also copy a CSV, TSV, Markdown pipe table, or JSON array of objects and run
+   **Open Wrangler: Open Table from Clipboard**.
 2. **Preview a step.** Click **Add step**, pick **Drop missing rows** on **sales**, and click **Preview changes**.
    Paris drops out of the preview, leaving Milan, Rome, and Berlin. Check the diff and generated code, then click
    **Apply step** or **Discard**.

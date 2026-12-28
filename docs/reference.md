@@ -9,6 +9,7 @@
 | `openWrangler.openFile`                       | Open in Open Wrangler                                            |
 | `openWrangler.openPath`                       | Open Wrangler: Open File Path                                    |
 | `openWrangler.openTableFromClipboard`         | Open Wrangler: Open Table from Clipboard                         |
+| `openWrangler.openSampleDataset`              | Open Wrangler: Open Sample Dataset                               |
 | `openWrangler.openDuckDBTable`                | Open DuckDB Table                                                |
 | `openWrangler.openFileWithPlan`               | Open Another File with This Plan                                 |
 | `openWrangler.saveRecipe`                     | Open Wrangler: Save Plan as Recipe                               |
@@ -37,6 +38,7 @@
 | `openWrangler.clearRuntime`                   | Open Wrangler: Clear Workspace Runtime Override                  |
 | `openWrangler.installRuntimeDependencies`     | Open Wrangler: Install Runtime Dependencies                      |
 | `openWrangler.revalidateRuntimeDependencies`  | Open Wrangler: Revalidate Runtime Dependencies                   |
+| `openWrangler.copyDiagnostics`                | Open Wrangler: Copy Sanitized Diagnostics                        |
 | `openWrangler.startOperation`                 | Open Wrangler: Add Cleaning Step                                 |
 | `openWrangler.applyStep`                      | Open Wrangler: Apply Draft Step                                  |
 | `openWrangler.discardStep`                    | Open Wrangler: Discard Draft Step                                |
