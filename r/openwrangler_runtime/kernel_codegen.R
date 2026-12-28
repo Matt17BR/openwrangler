@@ -1729,7 +1729,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     } else {
       "    out <- data.table::copy(df)"
     }
-    name_line <- if (canonical_names) "  attr(out, \"names\") <- enc2utf8(as.character(names(out)))" else character()
+    name_line <- if (canonical_names) "; attr(out, \"names\") <- enc2utf8(as.character(names(out)))" else ""
     script$add_helper(
       "copy_frame",
       "Copy and normalize the input data frame without modifying the caller's object.",
@@ -1739,21 +1739,17 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "  if (inherits(df, \"data.table\")) {",
         dt_lines,
         "    for (nm in setdiff(names(attributes(out)), c(\"names\", \"row.names\", \"class\", \".internal.selfref\", \"sorted\"))) data.table::setattr(out, nm, NULL)",
-        "    sk <- attr(out, \"sorted\", exact = TRUE); if (!is.null(sk)) { attributes(sk) <- NULL; data.table::setattr(out, \"sorted\", sk) }",
-        "    data.table::setattr(out, \"class\", c(\"data.table\", \"data.frame\"))",
-        "    return(out)",
+        "    sk <- attr(out, \"sorted\", exact = TRUE); if (!is.null(sk)) data.table::setattr(out, \"sorted\", as.character(sk))",
+        "    data.table::setattr(out, \"class\", c(\"data.table\", \"data.frame\")); return(out)",
         "  }",
-        "  out <- df",
-        "  for (nm in setdiff(names(attributes(out)), c(\"names\", \"row.names\", \"class\"))) attr(out, nm) <- NULL",
-        "  class(out) <- if (inherits(df, \"tbl_df\")) c(\"tbl_df\", \"tbl\", \"data.frame\") else \"data.frame\"",
-        name_line,
-        "  out",
+        "  out <- df; for (nm in setdiff(names(attributes(out)), c(\"names\", \"row.names\", \"class\"))) attr(out, nm) <- NULL",
+        sprintf("  class(out) <- if (inherits(df, \"tbl_df\")) c(\"tbl_df\", \"tbl\", \"data.frame\") else \"data.frame\"%s; out", name_line),
         "}"
       )
     )
   }
 
-  r_add_restore_frame_helper <- function(script) {
+  r_add_restore_frame_helper <- function(script, feature = NULL) {
     if (isTRUE(script$standalone)) {
       script$add_helper(
         "restore_frame",
@@ -1766,33 +1762,72 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       )
       return(invisible(NULL))
     }
+    feats <- unique(c(if (is.null(script$restore_features)) character() else script$restore_features, as.character(feature)))
+    script$restore_features <- feats
+    has_rows <- "rows" %in% feats
+    has_kept <- "kept_names" %in% feats
+    has_renamed <- "renamed" %in% feats
+    has_assigned <- "assigned" %in% feats
+    has_clock <- isTRUE(script$has_clock)
+    params <- c(
+      "out", "template",
+      if (has_rows) "rows = NULL",
+      if (has_kept) "kept_names = NULL",
+      if (has_renamed) "renamed = NULL",
+      if (has_assigned) "assigned = NULL"
+    )
+    dt_key_updates <- c(
+      if (has_renamed) "      if (!is.null(renamed)) keys[keys == renamed[[1L]]] <- renamed[[2L]]",
+      if (has_assigned) "      if (!is.null(assigned) && assigned %in% keys) { k <- match(assigned, keys); keys <- if (k == 1L) NULL else keys[seq_len(k - 1L)] }",
+      if (has_kept) "      if (!is.null(kept_names)) { ok <- keys %in% kept_names; keys <- if (all(ok)) keys else if (which(!ok)[[1L]] == 1L) NULL else keys[seq_len(which(!ok)[[1L]] - 1L)] }",
+      if (has_rows) "      if (!is.null(rows) && is.unsorted(rows)) keys <- NULL"
+    )
+    n_out_expr <- if (has_clock) {
+      "if (length(cols) == 0L) nrow(out) else if (inherits(cols[[1L]], \"clock_time_point\")) vctrs::vec_size(cols[[1L]]) else length(unclass(cols[[1L]]))"
+    } else {
+      "nrow(out)"
+    }
+    rn_lines <- if (has_rows) {
+      c(
+        "  rn <- .row_names_info(template, 0L)",
+        sprintf("  out_rn <- if (!identical(cls, \"data.frame\") || (!is.null(rows) && anyDuplicated(rows))) c(NA_integer_, -as.integer(%s)) else if (is.null(rows)) rn else if (is.integer(rn) && length(rn) == 2L && is.na(rn[[1L]])) seq_len(abs(rn[[2L]]))[rows] else rn[rows]", n_out_expr)
+      )
+    } else {
+      sprintf("  out_rn <- if (identical(cls, \"data.frame\")) .row_names_info(template, 0L) else c(NA_integer_, -as.integer(%s))", n_out_expr)
+    }
+    el_src_line <- if (has_renamed) {
+      "    src_nm <- if (!is.null(renamed) && identical(out_names[[i]], renamed[[2L]])) renamed[[1L]] else out_names[[i]]"
+    } else {
+      "    src_nm <- out_names[[i]]"
+    }
+    el_skip_cond <- if (has_assigned) {
+      "(!is.null(assigned) && identical(out_names[[i]], assigned)) || !(src_nm %in% names(template))"
+    } else {
+      "!(src_nm %in% names(template))"
+    }
+    el_assign_expr <- if (has_rows) "if (is.null(rows)) el_nm else el_nm[rows]" else "el_nm"
+    script$helpers[["restore_frame"]] <- NULL
     script$add_helper(
       "restore_frame",
       "Preserve the input data frame class, row names, and data.table key.",
       c(
-        "restore_frame <- function(out, template, rows = NULL, kept_names = NULL, renamed = NULL, assigned = NULL) {",
+        sprintf("restore_frame <- function(%s) {", paste(params, collapse = ", ")),
         "  if (inherits(template, \"data.table\")) {",
         "    nms <- names(out); dt <- unclass(out); attributes(dt) <- NULL; names(dt) <- nms; data.table::setDT(dt); data.table::setnames(dt, nms)",
         "    keys <- attr(template, \"sorted\", exact = TRUE)",
         "    if (!is.null(keys)) {",
-        "      if (!is.null(renamed)) keys[keys == renamed[[1L]]] <- renamed[[2L]]",
-        "      if (!is.null(assigned) && assigned %in% keys) { k <- match(assigned, keys); keys <- if (k == 1L) NULL else keys[seq_len(k - 1L)] }",
-        "      if (!is.null(kept_names)) { ok <- keys %in% kept_names; keys <- if (all(ok)) keys else if (which(!ok)[[1L]] == 1L) NULL else keys[seq_len(which(!ok)[[1L]] - 1L)] }",
-        "      if (!is.null(rows) && is.unsorted(rows)) keys <- NULL",
+        dt_key_updates,
         "      data.table::setattr(dt, \"sorted\", keys)",
         "    }",
         "    return(dt)",
         "  }",
-        "  out_names <- names(out)[seq_along(out)]",
-        "  cols <- unclass(out)[seq_along(out_names)]",
-        "  n_out <- if (length(cols) == 0L) nrow(out) else if (inherits(cols[[1L]], \"clock_time_point\")) vctrs::vec_size(cols[[1L]]) else length(unclass(cols[[1L]]))",
+        "  out_names <- names(out)[seq_along(out)]; cols <- unclass(out)[seq_along(out_names)]",
         "  cls <- if (inherits(template, \"tbl_df\")) c(\"tbl_df\", \"tbl\", \"data.frame\") else \"data.frame\"",
-        "  rn <- .row_names_info(template, 0L)",
-        "  out_rn <- if (!identical(cls, \"data.frame\") || (!is.null(rows) && anyDuplicated(rows))) c(NA_integer_, -as.integer(n_out)) else if (is.null(rows)) rn else if (is.integer(rn) && length(rn) == 2L && is.na(rn[[1L]])) seq_len(abs(rn[[2L]]))[rows] else rn[rows]",
+        rn_lines,
         "  for (i in seq_along(cols)) {",
-        "    src_nm <- if (!is.null(renamed) && identical(out_names[[i]], renamed[[2L]])) renamed[[1L]] else out_names[[i]]",
-        "    if ((!is.null(assigned) && identical(out_names[[i]], assigned)) || !(src_nm %in% names(template))) next",
-        "    el_nm <- attr(template[[src_nm]], \"names\", exact = TRUE); if (!is.null(el_nm) && is.null(attr(cols[[i]], \"names\", exact = TRUE))) attr(cols[[i]], \"names\") <- if (is.null(rows)) el_nm else el_nm[rows]",
+        el_src_line,
+        sprintf("    if (%s) next", el_skip_cond),
+        sprintf("    el_nm <- attr(template[[src_nm]], \"names\", exact = TRUE); if (!is.null(el_nm) && is.null(attr(cols[[i]], \"names\", exact = TRUE))) attr(cols[[i]], \"names\") <- %s", el_assign_expr),
         "  }",
         "  structure(cols, names = out_names, row.names = out_rn, class = cls)",
         "}"
@@ -1822,7 +1857,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else if (identical(library, "dplyr")) {
-      r_add_restore_frame_helper(script)
+      r_add_restore_frame_helper(script, "rows")
       script$add_helper(
         "slice_rows",
         "Select rows with dplyr while preserving the input data frame class.",
@@ -1833,37 +1868,46 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else if (identical(library, "data.table")) {
-      r_add_restore_frame_helper(script)
-      script$add_helper(
-        "slice_rows",
-        "Select rows with data.table while preserving the input data frame class.",
+      r_add_restore_frame_helper(script, "rows")
+      dt_body <- if (isTRUE(script$has_clock)) {
         c(
-          "slice_rows <- function(df, rows) {",
           "  clk <- which(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))",
           "  saved <- if (length(clk) > 0L) lapply(clk, function(i) if (identical(rows, seq_len(nrow(df)))) df[[i]] else vctrs::vec_slice(df[[i]], rows)) else list()",
           "  work <- if (length(clk) > 0L) { tmp <- df; for (i in clk) tmp[[i]] <- seq_len(nrow(df)); tmp } else df",
           "  dt <- if (inherits(work, \"data.table\")) work else data.table::as.data.table(work)",
           "  out <- restore_frame(dt[rows], df, rows = rows)",
           "  if (length(clk) > 0L) { cols <- unclass(out); for (k in seq_along(clk)) cols[[clk[[k]]]] <- saved[[k]]; attributes(cols) <- attributes(out); out <- cols }",
-          "  out",
-          "}"
+          "  out"
         )
-      )
-    } else {
-      r_add_restore_frame_helper(script)
+      } else {
+        c(
+          "  dt <- if (inherits(df, \"data.table\")) df else data.table::as.data.table(df)",
+          "  restore_frame(dt[rows], df, rows = rows)"
+        )
+      }
       script$add_helper(
         "slice_rows",
-        "Select rows with collapse while preserving the input data frame class.",
+        "Select rows with data.table while preserving the input data frame class.",
+        c("slice_rows <- function(df, rows) {", dt_body, "}")
+      )
+    } else {
+      r_add_restore_frame_helper(script, "rows")
+      col_body <- if (isTRUE(script$has_clock)) {
         c(
-          "slice_rows <- function(df, rows) {",
           "  clk <- which(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))",
           "  saved <- if (length(clk) > 0L) lapply(clk, function(i) if (identical(rows, seq_len(nrow(df)))) df[[i]] else vctrs::vec_slice(df[[i]], rows)) else list()",
           "  work <- if (length(clk) > 0L) { tmp <- df; for (i in clk) tmp[[i]] <- seq_len(nrow(df)); tmp } else df",
           "  out <- restore_frame(collapse::ss(work, rows), df, rows = rows)",
           "  if (length(clk) > 0L) { cols <- unclass(out); for (k in seq_along(clk)) cols[[clk[[k]]]] <- saved[[k]]; attributes(cols) <- attributes(out); out <- cols }",
-          "  out",
-          "}"
+          "  out"
         )
+      } else {
+        "  restore_frame(collapse::ss(df, rows), df, rows = rows)"
+      }
+      script$add_helper(
+        "slice_rows",
+        "Select rows with collapse while preserving the input data frame class.",
+        c("slice_rows <- function(df, rows) {", col_body, "}")
       )
     }
   }
@@ -1882,6 +1926,13 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
       return(invisible(NULL))
+    }
+    has_clock <- isTRUE(script$has_clock)
+    is_pos <- isTRUE(script$positional)
+    el_line <- if (has_clock) {
+      "  el_names <- if (inherits(value, \"clock_time_point\")) NULL else attr(value, \"names\", exact = TRUE)"
+    } else {
+      "  el_names <- attr(value, \"names\", exact = TRUE)"
     }
     if (identical(library, "base")) {
       script$add_helper(
@@ -1906,22 +1957,22 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else if (identical(library, "dplyr")) {
-      r_add_restore_frame_helper(script)
+      r_add_restore_frame_helper(script, "assigned")
       script$add_helper(
         "assign_column",
         "Add or replace a column with dplyr while preserving the input data frame class.",
         c(
           "assign_column <- function(df, target, value) {",
-          "  el_names <- if (inherits(value, \"clock_time_point\")) NULL else attr(value, \"names\", exact = TRUE)",
-          "  if (is.numeric(target)) {",
-          "    out <- df",
-          "    out[[target]] <- value",
-          "    out <- restore_frame(out, df, assigned = names(df)[[target]])",
-          "    if (!is.null(el_names)) attr(out[[target]], \"names\") <- el_names",
-          "    return(out)",
-          "  }",
-          "  args <- stats::setNames(list(value), target)",
-          "  out <- restore_frame(do.call(dplyr::mutate, c(list(.data = df), args)), df, assigned = target)",
+          el_line,
+          if (is_pos) c(
+            "  if (is.numeric(target)) {",
+            "    out <- df; out[[target]] <- value",
+            "    out <- restore_frame(out, df, assigned = names(df)[[target]])",
+            "    if (!is.null(el_names)) attr(out[[target]], \"names\") <- el_names",
+            "    return(out)",
+            "  }"
+          ),
+          "  out <- restore_frame(do.call(dplyr::mutate, c(list(.data = df), stats::setNames(list(value), target))), df, assigned = target)",
           "  if (!is.null(el_names) && is.null(attr(out[[target]], \"names\", exact = TRUE))) {",
           "    cols <- unclass(out); attr(cols[[match(target, names(out))]], \"names\") <- el_names; attributes(cols) <- attributes(out); out <- cols",
           "  }",
@@ -1930,21 +1981,24 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else if (identical(library, "data.table")) {
-      r_add_restore_frame_helper(script)
+      r_add_restore_frame_helper(script, "assigned")
+      assigned_nm_line <- if (is_pos) "  assigned_nm <- if (is.numeric(target)) names(df)[[target]] else target" else "  assigned_nm <- target"
       script$add_helper(
         "assign_column",
         "Add or replace a column with data.table while preserving the input data frame class.",
         c(
           "assign_column <- function(df, target, value) {",
-          "  el_names <- if (inherits(value, \"clock_time_point\")) NULL else attr(value, \"names\", exact = TRUE)",
-          "  assigned_nm <- if (is.numeric(target)) names(df)[[target]] else target",
-          "  if (inherits(value, \"clock_time_point\") || any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
-          "    cols <- unclass(df)",
-          "    pos <- if (is.numeric(target)) target else match(target, names(df))",
-          "    if (is.na(pos)) { cols[[length(cols) + 1L]] <- value; nms <- c(names(df), target) } else { cols[[pos]] <- value; nms <- names(df) }",
-          "    out <- structure(cols, names = nms, row.names = .row_names_info(df, 0L), class = class(df))",
-          "    return(restore_frame(out, df, assigned = assigned_nm))",
-          "  }",
+          el_line,
+          assigned_nm_line,
+          if (has_clock) c(
+            "  if (inherits(value, \"clock_time_point\") || any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+            "    cols <- unclass(df)",
+            "    pos <- if (is.numeric(target)) target else match(target, names(df))",
+            "    if (is.na(pos)) { cols[[length(cols) + 1L]] <- value; nms <- c(names(df), target) } else { cols[[pos]] <- value; nms <- names(df) }",
+            "    out <- structure(cols, names = nms, row.names = .row_names_info(df, 0L), class = class(df))",
+            "    return(restore_frame(out, df, assigned = assigned_nm))",
+            "  }"
+          ),
           "  dt <- if (inherits(df, \"data.table\")) df else data.table::as.data.table(df)",
           "  data.table::set(dt, j = target, value = value)",
           "  if (!is.null(el_names)) data.table::setattr(dt[[target]], \"names\", el_names)",
@@ -1957,30 +2011,32 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else {
-      r_add_restore_frame_helper(script)
+      r_add_restore_frame_helper(script, "assigned")
       script$add_helper(
         "assign_column",
         "Add or replace a column with collapse while preserving the input data frame class.",
         c(
           "assign_column <- function(df, target, value) {",
-          "  el_names <- if (inherits(value, \"clock_time_point\")) NULL else attr(value, \"names\", exact = TRUE)",
-          "  assigned_nm <- if (is.numeric(target)) names(df)[[target]] else target",
-          "  if (inherits(value, \"clock_time_point\") || any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
-          "    cols <- unclass(df)",
-          "    pos <- if (is.numeric(target)) target else match(target, names(df))",
-          "    if (is.na(pos)) { cols[[length(cols) + 1L]] <- value; nms <- c(names(df), target) } else { cols[[pos]] <- value; nms <- names(df) }",
-          "    out <- structure(cols, names = nms, row.names = .row_names_info(df, 0L), class = class(df))",
-          "    return(restore_frame(out, df, assigned = assigned_nm))",
-          "  }",
-          "  if (is.numeric(target)) {",
-          "    out <- df",
-          "    out[[target]] <- value",
-          "    out <- restore_frame(out, df, assigned = names(df)[[target]])",
-          "    if (!is.null(el_names)) attr(out[[target]], \"names\") <- el_names",
-          "    return(out)",
-          "  }",
-          "  vals <- stats::setNames(list(value), target)",
-          "  out <- restore_frame(collapse::`ftransform<-`(df, value = vals), df, assigned = target)",
+          el_line,
+          if (has_clock) c(
+            "  assigned_nm <- if (is.numeric(target)) names(df)[[target]] else target",
+            "  if (inherits(value, \"clock_time_point\") || any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+            "    cols <- unclass(df)",
+            "    pos <- if (is.numeric(target)) target else match(target, names(df))",
+            "    if (is.na(pos)) { cols[[length(cols) + 1L]] <- value; nms <- c(names(df), target) } else { cols[[pos]] <- value; nms <- names(df) }",
+            "    out <- structure(cols, names = nms, row.names = .row_names_info(df, 0L), class = class(df))",
+            "    return(restore_frame(out, df, assigned = assigned_nm))",
+            "  }"
+          ),
+          if (is_pos) c(
+            "  if (is.numeric(target)) {",
+            "    out <- df; out[[target]] <- value",
+            "    out <- restore_frame(out, df, assigned = names(df)[[target]])",
+            "    if (!is.null(el_names)) attr(out[[target]], \"names\") <- el_names",
+            "    return(out)",
+            "  }"
+          ),
+          "  out <- restore_frame(collapse::`ftransform<-`(df, value = stats::setNames(list(value), target)), df, assigned = target)",
           "  if (!is.null(el_names) && is.null(attr(out[[target]], \"names\", exact = TRUE))) {",
           "    cols <- unclass(out); attr(cols[[match(target, names(out))]], \"names\") <- el_names; attributes(cols) <- attributes(out); out <- cols",
           "  }",
@@ -1992,6 +2048,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
   }
 
   r_add_select_columns_helper <- function(script, library) {
+    has_clock <- isTRUE(script$has_clock)
     if (identical(library, "base")) {
       script$add_helper(
         "select_columns",
@@ -2005,7 +2062,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else if (identical(library, "dplyr")) {
-      r_add_restore_frame_helper(script)
+      r_add_restore_frame_helper(script, "kept_names")
       script$add_helper(
         "select_columns",
         "Select columns with dplyr while preserving the input data frame class.",
@@ -2017,17 +2074,19 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else if (identical(library, "data.table")) {
-      r_add_restore_frame_helper(script)
+      r_add_restore_frame_helper(script, "kept_names")
       script$add_helper(
         "select_columns",
         "Select columns with data.table while preserving the input data frame class.",
         c(
           "select_columns <- function(df, cols) {",
-          "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
-          "    pos <- if (is.numeric(cols)) cols else match(cols, names(df))",
-          "    out <- structure(unclass(df)[pos], names = names(df)[pos], row.names = .row_names_info(df, 0L), class = class(df))",
-          "    return(restore_frame(out, df, kept_names = names(out)))",
-          "  }",
+          if (has_clock) c(
+            "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+            "    pos <- if (is.numeric(cols)) cols else match(cols, names(df))",
+            "    out <- structure(unclass(df)[pos], names = names(df)[pos], row.names = .row_names_info(df, 0L), class = class(df))",
+            "    return(restore_frame(out, df, kept_names = names(out)))",
+            "  }"
+          ),
           "  dt <- if (inherits(df, \"data.table\")) df else data.table::as.data.table(df)",
           "  out <- dt[, cols, with = FALSE]",
           "  restore_frame(out, df, kept_names = names(out))",
@@ -2035,17 +2094,19 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else {
-      r_add_restore_frame_helper(script)
+      r_add_restore_frame_helper(script, "kept_names")
       script$add_helper(
         "select_columns",
         "Select columns with collapse while preserving the input data frame class.",
         c(
           "select_columns <- function(df, cols) {",
-          "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
-          "    pos <- if (is.numeric(cols)) cols else match(cols, names(df))",
-          "    out <- structure(unclass(df)[pos], names = names(df)[pos], row.names = .row_names_info(df, 0L), class = class(df))",
-          "    return(restore_frame(out, df, kept_names = names(out)))",
-          "  }",
+          if (has_clock) c(
+            "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+            "    pos <- if (is.numeric(cols)) cols else match(cols, names(df))",
+            "    out <- structure(unclass(df)[pos], names = names(df)[pos], row.names = .row_names_info(df, 0L), class = class(df))",
+            "    return(restore_frame(out, df, kept_names = names(out)))",
+            "  }"
+          ),
           "  out <- collapse::ss(df, j = cols)",
           "  restore_frame(out, df, kept_names = names(out))",
           "}"
@@ -2055,6 +2116,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
   }
 
   r_add_rename_column_helper <- function(script, library) {
+    has_clock <- isTRUE(script$has_clock)
     if (identical(library, "base")) {
       script$add_helper(
         "rename_column",
@@ -2072,7 +2134,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else if (identical(library, "dplyr")) {
-      r_add_restore_frame_helper(script)
+      r_add_restore_frame_helper(script, "renamed")
       script$add_helper(
         "rename_column",
         "Rename a column with dplyr while preserving the input data frame class.",
@@ -2086,7 +2148,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else if (identical(library, "data.table")) {
-      r_add_restore_frame_helper(script)
+      r_add_restore_frame_helper(script, "renamed")
       script$add_helper(
         "rename_column",
         "Rename a column with data.table while preserving the input data frame class.",
@@ -2094,10 +2156,12 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           "rename_column <- function(df, old, new_name) {",
           "  pos <- if (is.numeric(old)) old else match(old, names(df))",
           "  old_name <- names(df)[[pos]]",
-          "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
-          "    out <- df; names(out)[[pos]] <- new_name",
-          "    return(restore_frame(out, df, renamed = c(old_name, new_name)))",
-          "  }",
+          if (has_clock) c(
+            "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+            "    out <- df; names(out)[[pos]] <- new_name",
+            "    return(restore_frame(out, df, renamed = c(old_name, new_name)))",
+            "  }"
+          ),
           "  dt <- if (inherits(df, \"data.table\")) df else data.table::as.data.table(df)",
           "  data.table::setnames(dt, old = pos, new = new_name)",
           "  restore_frame(dt, df, renamed = c(old_name, new_name))",
@@ -2105,7 +2169,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         )
       )
     } else {
-      r_add_restore_frame_helper(script)
+      r_add_restore_frame_helper(script, "renamed")
       script$add_helper(
         "rename_column",
         "Rename a column with collapse while preserving the input data frame class.",
@@ -2113,10 +2177,12 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           "rename_column <- function(df, old, new_name) {",
           "  pos <- if (is.numeric(old)) old else match(old, names(df))",
           "  old_name <- names(df)[[pos]]",
-          "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
-          "    out <- df; names(out)[[pos]] <- new_name",
-          "    return(restore_frame(out, df, renamed = c(old_name, new_name)))",
-          "  }",
+          if (has_clock) c(
+            "  if (any(vapply(df, inherits, logical(1L), what = \"clock_time_point\"))) {",
+            "    out <- df; names(out)[[pos]] <- new_name",
+            "    return(restore_frame(out, df, renamed = c(old_name, new_name)))",
+            "  }"
+          ),
           "  out <- collapse::frename(df, new_name, cols = pos, .nse = FALSE)",
           "  restore_frame(out, df, renamed = c(old_name, new_name))",
           "}"
@@ -2397,6 +2463,226 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     )
   }
 
+  r_add_window_function_helper <- function(script, fn_name, has_partition = TRUE, has_order = TRUE) {
+    funcs <- unique(c(if (is.null(script$window_funcs)) character() else script$window_funcs, as.character(fn_name)))
+    script$window_funcs <- funcs
+    script$window_has_partition <- isTRUE(script$window_has_partition) || isTRUE(has_partition)
+    script$window_has_order <- isTRUE(script$window_has_order) || isTRUE(has_order)
+    use_part <- script$window_has_partition
+    use_ord <- script$window_has_order
+    rank_funcs <- intersect(funcs, c("row_number", "rank", "dense_rank"))
+    shift_funcs <- intersect(funcs, c("lag", "lead"))
+    num_funcs <- setdiff(funcs, c("row_number", "rank", "dense_rank", "lag", "lead"))
+    single_kind <- (length(rank_funcs) > 0L) + (length(shift_funcs) > 0L) + (length(num_funcs) > 0L) == 1L
+
+    empty_lines <- if (length(rank_funcs) > 0L && single_kind) {
+      "  if (n == 0L) return(integer())"
+    } else if (length(shift_funcs) > 0L && single_kind) {
+      "  if (n == 0L) return(value[integer()])"
+    } else if (length(num_funcs) > 0L && single_kind) {
+      "  if (n == 0L) return(numeric())"
+    } else {
+      c(
+        "  if (n == 0L) {",
+        if (length(rank_funcs) > 0L) "    if (function_name %in% c(\"row_number\", \"rank\", \"dense_rank\")) return(integer())",
+        if (length(shift_funcs) > 0L) "    if (function_name %in% c(\"lag\", \"lead\")) return(value[integer()])",
+        "    return(numeric())",
+        "  }"
+      )
+    }
+
+    rank_helper_lines <- if (use_part || use_ord) {
+      c(
+        "  asc_ranks <- function(col) {",
+        "    r <- rep.int(NA_integer_, n); p <- which(!is.na(col)); if (length(p) == 0L) return(r)",
+        "    v <- if (is.factor(col) || is.logical(col)) unname(as.integer(col)[p]) else if (inherits(col, c(\"Date\", \"POSIXct\", \"difftime\"))) unname(as.double(unclass(col)[p])) else unname(col[p])",
+        "    r[p] <- match(v, unique(v[order(v, method = \"radix\")])); r",
+        "  }"
+      )
+    } else {
+      character()
+    }
+
+    group_lines <- if (use_part) {
+      c(
+        "  groups <- if (length(partition_columns) == 0L) list(seq_len(n)) else {",
+        "    codes <- lapply(partition_columns, function(col) { r <- asc_ranks(col); r[is.na(col)] <- 0L; r })",
+        "    keys <- do.call(paste, c(codes, sep = \"\\r\"))",
+        "    unname(split(seq_len(n), match(keys, unique(keys))))",
+        "  }"
+      )
+    } else {
+      "  groups <- list(seq_len(n))"
+    }
+
+    order_lines <- if (use_ord) {
+      c(
+        "  order_codes <- lapply(seq_along(order_columns), function(i) {",
+        "    col <- order_columns[[i]]; r <- asc_ranks(col); p <- !is.na(col); sz <- if (any(p)) max(r[p]) else 0L",
+        "    if (identical(order_directions[[i]], \"desc\") && any(p)) r[p] <- sz - r[p] + 1L",
+        "    r[!p] <- if (identical(order_nulls[[i]], \"first\")) 0L else sz + 1L; r",
+        "  })",
+        if (any(c("rank", "dense_rank") %in% rank_funcs)) "  order_keys <- if (length(order_codes) == 0L) NULL else do.call(paste, c(order_codes, sep = \"\\r\"))",
+        "  order_rows <- function(rows) if (length(rows) <= 1L || length(order_codes) == 0L) rows else rows[do.call(order, c(lapply(order_codes, `[`, rows), list(rows, method = \"radix\")))]"
+      )
+    } else {
+      "  order_rows <- function(rows) rows"
+    }
+
+    body <- character()
+    if (length(rank_funcs) > 0L) {
+      ind <- if (single_kind) "  " else "    "
+      if (!single_kind) body <- c(body, "  if (function_name %in% c(\"row_number\", \"rank\", \"dense_rank\")) {")
+      body <- c(body, paste0(ind, "result <- integer(n)"), paste0(ind, "for (rows in groups) {"), paste0(ind, "  ordered <- order_rows(rows); cnt <- length(ordered)"))
+      if (identical(rank_funcs, "row_number")) {
+        body <- c(body, paste0(ind, "  result[ordered] <- seq_len(cnt)"))
+      } else {
+        if ("row_number" %in% rank_funcs) body <- c(body, paste0(ind, "  if (identical(function_name, \"row_number\")) { result[ordered] <- seq_len(cnt); next }"))
+        if (!use_ord) {
+          body <- c(body, paste0(ind, "  result[ordered] <- 1L"))
+        } else {
+          body <- c(
+            body,
+            paste0(ind, "  if (length(order_codes) == 0L || cnt == 1L) { result[ordered] <- 1L; next }"),
+            paste0(ind, "  k <- order_keys[ordered]; ch <- c(TRUE, k[-1L] != k[-cnt])"),
+            if (identical(setdiff(rank_funcs, "row_number"), "rank")) paste0(ind, "  result[ordered] <- seq_len(cnt)[ch][cumsum(ch)]")
+            else if (identical(setdiff(rank_funcs, "row_number"), "dense_rank")) paste0(ind, "  result[ordered] <- cumsum(ch)")
+            else paste0(ind, "  result[ordered] <- if (identical(function_name, \"rank\")) seq_len(cnt)[ch][cumsum(ch)] else cumsum(ch)")
+          )
+        }
+      }
+      body <- c(body, paste0(ind, "}"), paste0(ind, "return(result)"))
+      if (!single_kind) body <- c(body, "  }")
+    }
+
+    if (length(shift_funcs) > 0L) {
+      ind <- if (single_kind) "  " else "    "
+      if (!single_kind) body <- c(body, "  if (function_name %in% c(\"lag\", \"lead\")) {")
+      pos_expr <- if (identical(shift_funcs, "lag")) "pos - step_offset"
+        else if (identical(shift_funcs, "lead")) "pos + step_offset"
+        else "if (identical(function_name, \"lag\")) pos - step_offset else pos + step_offset"
+      body <- c(
+        body,
+        paste0(ind, "result <- value[rep.int(NA_integer_, n)]; step_offset <- as.integer(offset)"),
+        paste0(ind, "for (rows in groups) {"),
+        paste0(ind, "  ordered <- order_rows(rows); pos <- seq_along(ordered); src <- ", pos_expr),
+        paste0(ind, "  keep <- src >= 1L & src <= length(ordered); if (any(keep)) result[ordered[keep]] <- value[ordered[src[keep]]]"),
+        paste0(ind, "}"),
+        paste0(ind, "if (!is.null(attr(result, \"names\", exact = TRUE))) attr(result, \"names\") <- NULL"),
+        paste0(ind, "return(result)")
+      )
+      if (!single_kind) body <- c(body, "  }")
+    }
+
+    if (length(num_funcs) > 0L) {
+      body <- c(body, "  values <- as.double(value); values[is.nan(values)] <- NA_real_; result <- rep.int(NA_real_, n)")
+      single_num <- length(num_funcs) == 1L
+      first_num <- TRUE
+      add_num_branch <- function(cond, branch) {
+        if (single_num) {
+          body <<- c(body, paste0("  ", branch))
+        } else {
+          kw <- if (first_num) "if" else "} else if"
+          first_num <<- FALSE
+          body <<- c(body, sprintf("  %s (%s) {", kw, cond), paste0("    ", branch))
+        }
+      }
+      if (any(c("cumsum", "cummean") %in% num_funcs)) {
+        both <- all(c("cumsum", "cummean") %in% num_funcs)
+        expr <- if (both) "if (identical(function_name, \"cummean\")) totals[p] / cumsum(p)[p] else totals[p]"
+          else if ("cummean" %in% num_funcs) "totals[p] / cumsum(p)[p]" else "totals[p]"
+        add_num_branch(
+          if (both) "function_name %in% c(\"cumsum\", \"cummean\")" else sprintf("identical(function_name, %s)", r_string(intersect(c("cumsum", "cummean"), num_funcs)[[1L]])),
+          c(
+            "for (rows in groups) {",
+            "  ordered <- order_rows(rows); chunk <- values[ordered]; p <- !is.na(chunk); if (!any(p)) next",
+            sprintf("  totals <- cumsum(ifelse(p, chunk, 0)); result[ordered[p]] <- %s", expr),
+            "}"
+          )
+        )
+      }
+      if (any(c("cummin", "cummax") %in% num_funcs)) {
+        both <- all(c("cummin", "cummax") %in% num_funcs)
+        is_min_only <- !both && "cummin" %in% num_funcs
+        add_num_branch(
+          if (both) "function_name %in% c(\"cummin\", \"cummax\")" else sprintf("identical(function_name, %s)", r_string(intersect(c("cummin", "cummax"), num_funcs)[[1L]])),
+          c(
+            "for (rows in groups) {",
+            "  ordered <- order_rows(rows); chunk <- values[ordered]; p <- !is.na(chunk); if (!any(p)) next",
+            if (both) "  is_min <- identical(function_name, \"cummin\"); running <- if (is_min) cummin(ifelse(p, chunk, Inf)) else cummax(ifelse(p, chunk, -Inf))"
+            else if (is_min_only) "  running <- cummin(ifelse(p, chunk, Inf))"
+            else "  running <- cummax(ifelse(p, chunk, -Inf))",
+            "  result[ordered[p]] <- running[p]",
+            "}"
+          )
+        )
+      }
+      if (any(c("rolling_mean", "rolling_sum") %in% num_funcs)) {
+        both <- all(c("rolling_mean", "rolling_sum") %in% num_funcs)
+        out_expr <- if (both) "if (identical(function_name, \"rolling_sum\")) running else running / count"
+          else if ("rolling_sum" %in% num_funcs) "running" else "running / count"
+        add_num_branch(
+          if (both) "function_name %in% c(\"rolling_mean\", \"rolling_sum\")" else sprintf("identical(function_name, %s)", r_string(intersect(c("rolling_mean", "rolling_sum"), num_funcs)[[1L]])),
+          c(
+            "w <- if (is.null(window)) 1L else as.integer(window)",
+            "for (rows in groups) {",
+            "  ordered <- order_rows(rows); chunk <- values[ordered]; running <- 0; count <- 0L",
+            "  for (pos in seq_along(chunk)) {",
+            "    cur <- chunk[[pos]]; if (!is.na(cur)) { running <- running + cur; count <- count + 1L }",
+            "    if (pos > w) { ex <- chunk[[pos - w]]; if (!is.na(ex)) { running <- running - ex; count <- count - 1L } }",
+            sprintf("    if (count > 0L) result[ordered[[pos]]] <- %s", out_expr),
+            "  }",
+            "}"
+          )
+        )
+      }
+      if ("pct_change" %in% num_funcs) {
+        add_num_branch(
+          "identical(function_name, \"pct_change\")",
+          c(
+            "for (rows in groups) {",
+            "  ordered <- order_rows(rows); prev <- NA_real_",
+            "  for (pos in seq_along(ordered)) {",
+            "    cur <- values[ordered[[pos]]]",
+            "    if (pos > 1L && !is.na(prev) && !is.na(cur) && prev != 0) result[ordered[[pos]]] <- (cur - prev) / prev",
+            "    prev <- cur",
+            "  }",
+            "}"
+          )
+        )
+      }
+      if ("percent_of_group" %in% num_funcs) {
+        add_num_branch(
+          "identical(function_name, \"percent_of_group\")",
+          c(
+            "for (rows in groups) {",
+            "  ordered <- order_rows(rows); chunk <- values[ordered]; p <- !is.na(chunk); if (!any(p)) next",
+            "  total <- sum(chunk[p]); if (!is.na(total) && total != 0) result[ordered[p]] <- chunk[p] * 100 / total",
+            "}"
+          )
+        )
+      }
+      if (!single_num) body <- c(body, "  }")
+      body <- c(body, "  result")
+    }
+
+    script$helpers[["window_function_values"]] <- NULL
+    script$add_helper(
+      "window_function_values",
+      "Compute partitioned, ordered window values without changing row order.",
+      c(
+        "window_function_values <- function(function_name, row_count, partition_columns, order_columns, order_directions, order_nulls, value = NULL, offset = 1, window = NULL) {",
+        "  n <- as.integer(row_count)",
+        empty_lines,
+        rank_helper_lines,
+        group_lines,
+        order_lines,
+        body,
+        "}"
+      )
+    )
+  }
+
   r_add_group_by_summary_helper <- function(script, library, ops = NULL) {
     all_ops <- unique(c(if (is.null(script$group_by_ops)) character() else script$group_by_ops, as.character(ops)))
     if (length(all_ops) == 0L) all_ops <- c("count", "nUnique", "sum", "mean", "median", "min", "max", "first", "last", "std")
@@ -2437,25 +2723,17 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           "    if (inherits(df, \"tbl_df\")) return(structure(out, class = c(\"tbl_df\", \"tbl\", \"data.frame\")))",
           "    out",
           "  }",
-          "  if (nrow(df) == 0L) {",
-          "    empty <- lapply(aggs, function(a) if (is.integer(df[[a$col]])) integer() else numeric())",
-          "    return(wrap(c(lapply(keys, function(k) df[[k]][0L]), empty)))",
-          "  }",
+          "  if (nrow(df) == 0L) return(wrap(c(lapply(keys, function(k) df[[k]][0L]), lapply(aggs, function(a) if (is.integer(df[[a$col]])) integer() else numeric()))))",
           group_lines,
           "  groups <- split(seq_len(nrow(df)), grp_ids)",
-          "  vals <- lapply(aggs, function(a) {",
+          "  sum_col <- function(a) {",
           "    src <- df[[a$col]]",
-          "    if (is.integer(src)) {",
-          "      vapply(groups, function(i) {",
-          "        s <- sum(as.double(src[i]), na.rm = TRUE)",
-          "        if (!is.finite(s) || abs(s) > 2147483647) stop(sprintf(\"Group sum for %s is outside R's integer range\", a$alias), call. = FALSE)",
-          "        as.integer(s)",
-          "      }, integer(1L), USE.NAMES = FALSE)",
-          "    } else {",
-          "      vapply(groups, function(i) sum(as.double(src[i]), na.rm = TRUE), numeric(1L), USE.NAMES = FALSE)",
-          "    }",
-          "  })",
-          "  wrap(c(lapply(keys, function(k) df[[k]][!duplicated(grp_ids)]), vals))",
+          "    sums <- vapply(groups, function(i) sum(as.double(src[i]), na.rm = TRUE), numeric(1L), USE.NAMES = FALSE)",
+          "    if (!is.integer(src)) return(sums)",
+          "    if (any(!is.finite(sums) | abs(sums) > 2147483647)) stop(sprintf(\"Group sum for %s is outside R's integer range\", a$alias), call. = FALSE)",
+          "    as.integer(sums)",
+          "  }",
+          "  wrap(c(lapply(keys, function(k) df[[k]][!duplicated(grp_ids)]), lapply(aggs, sum_col)))",
           "}"
         )
       )
@@ -4258,6 +4536,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
 
     script <- new_r_script()
     script$standalone <- standalone
+    script$positional <- isTRUE(positional)
     preamble <- character()
     if (!identical(library, "base")) {
       preamble <- c(
@@ -4269,6 +4548,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       step$kind %in% c("cloneColumn", "conditionalColumn", "expression", "denseRank", "markDuplicates", "customCode", "extractStructFields", "explodeList")
     }, logical(1L)))
     has_custom_code <- any(vapply(bound_plan, function(step) identical(step$kind, "customCode"), logical(1L)))
+    script$has_clock <- isTRUE(needs_clock) || has_custom_code
     first_allocates_fresh <- length(bound_plan) > 0L &&
       identical(bound_plan[[1L]]$kind, "groupBy") &&
       !r_step_uses_exotic(bound_plan[[1L]]) &&
@@ -4720,14 +5000,34 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         step_lines <- sprintf("df <- assign_column(df, %s, min_max_scale(%s))", target, src_expr)
       } else if (identical(kind, "windowFunction")) {
         r_add_assign_column_helper(script, library)
-        script$add_raw_helper(
-          "window_function_values",
-          r_deparse_helper_lines(
-            frame_contract$window_function_values,
-            "window_function_values",
-            "Compute partitioned, ordered window values without changing row order."
-          )
+        win_cols <- c(
+          step$partitionBy,
+          step$orderBy,
+          if (is.null(step$column)) list() else list(step$column)
         )
+        win_exotic <- any(vapply(win_cols, function(col) {
+          sk <- col$semanticsKind
+          is.character(sk) && length(sk) == 1L && sk %in% c("integer64", "clock_datetime")
+        }, logical(1L)))
+        if (win_exotic || isTRUE(script$window_exotic)) {
+          script$window_exotic <- TRUE
+          script$helpers[["window_function_values"]] <- NULL
+          script$add_raw_helper(
+            "window_function_values",
+            r_deparse_helper_lines(
+              frame_contract$window_function_values,
+              "window_function_values",
+              "Compute partitioned, ordered window values without changing row order."
+            )
+          )
+        } else {
+          r_add_window_function_helper(
+            script,
+            step$functionName,
+            has_partition = length(step$partitionBy) > 0L,
+            has_order = length(step$orderBy) > 0L
+          )
+        }
         partition_arg <- if (length(step$partitionBy) == 0L) {
           "list()"
         } else {
