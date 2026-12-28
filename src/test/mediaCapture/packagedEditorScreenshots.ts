@@ -2779,6 +2779,42 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
     app = await exactSessionApp(target.frame, sessionId);
     assert.ok(app, "Paired codegen grid must retain its renderer after alignment.");
+    const widthCorrection = await app.evaluate((root, columnNames) => {
+      type ProductSceneElement = {
+        readonly clientWidth: number;
+        getAttribute(name: string): string | null;
+        getBoundingClientRect(): { left: number; right: number; width: number };
+        querySelector(selector: string): ProductSceneElement | null;
+        querySelectorAll(selector: string): ArrayLike<ProductSceneElement>;
+      };
+      const appRoot = root as unknown as ProductSceneElement;
+      const scroller = appRoot.querySelector('[data-testid="data-grid-scroller"]');
+      const rowHeader = scroller?.querySelector("th.rowHeader");
+      const headers = Array.from(appRoot.querySelectorAll("th[data-column]"));
+      const firstHeader = headers.find((header) => header.getAttribute("data-column") === columnNames[0]);
+      const lastHeader = headers.find((header) => header.getAttribute("data-column") === columnNames.at(-1));
+      if (!scroller || !rowHeader || !firstHeader || !lastHeader) return 0;
+      const availableWidth = scroller.clientWidth - rowHeader.getBoundingClientRect().width;
+      const columnSpan = lastHeader.getBoundingClientRect().right - firstHeader.getBoundingClientRect().left;
+      return availableWidth - columnSpan;
+    }, pairedNames);
+    if (Math.abs(widthCorrection) > 1) {
+      const adjusted = (columnWidths.get(selected.id) ?? baseWidth) + Math.floor(widthCorrection);
+      if (adjusted >= 130 && adjusted <= 640) {
+        columnWidths.set(selected.id, adjusted);
+        await testing.updateViewState(sessionId, {
+          ...testing.activeSession()!.viewState,
+          columnOrder,
+          columnWidths,
+          selectedColumnId: selected.id,
+          viewport: { ...testing.activeSession()!.viewState.viewport, scrollLeft: 0 }
+        });
+        await testing.synchronizePanel(sessionId);
+        target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
+        app = await exactSessionApp(target.frame, sessionId);
+        assert.ok(app, "Paired codegen grid must retain its renderer after exact width correction.");
+      }
+    }
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
       const texts = await Promise.all(pairedNames.map((name) => app.locator(`th[data-column="${name}"]`).innerText()));
