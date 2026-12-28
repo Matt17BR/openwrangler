@@ -4,7 +4,7 @@ import type { OpenSessionRequest, SessionSource } from "../shared/protocol";
 import { isOpenWranglerResponse } from "../shared/protocolValidation";
 import { RKernelBridge } from "../extension/r/rKernelBridge";
 import type { RKernelBridgeTransport } from "../extension/r/rKernelBridgeTransport";
-import type { RKernelRunnableScriptResult } from "../shared/rRuntimeProtocol";
+import type { RKernelRunnableScriptResult } from "../extension/r/rRuntimeProtocol";
 import { RKernelDiagnosticError } from "../extension/r/rKernelTransport";
 import type { RFramePageContract } from "../extension/r/rFrameContract";
 import {

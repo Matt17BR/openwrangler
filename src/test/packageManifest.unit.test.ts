@@ -303,7 +303,7 @@ describe("file launch contributions", () => {
 
     expect(manifest.contributes?.commands).toContainEqual({
       command: "openWrangler.openRDataframe",
-      title: "Open Wrangler: Open R Dataframe",
+      title: "Open R Dataframe",
       shortTitle: "Open in Open Wrangler",
       category: "Open Wrangler",
       icon: {
@@ -353,12 +353,12 @@ describe("file launch contributions", () => {
       expect.arrayContaining([
         expect.objectContaining({
           command: "openWrangler.openRInteractiveVariable",
-          title: "Open Wrangler: Open Dataframe from Active R Session…",
+          title: "Open Dataframe from Active R Session…",
           shortTitle: "Open in Open Wrangler"
         }),
         expect.objectContaining({
           command: "openWrangler.refreshRInteractiveVariables",
-          title: "Open Wrangler: Refresh R Dataframes",
+          title: "Refresh R Dataframes",
           shortTitle: "Refresh R Dataframes",
           icon: "$(refresh)"
         }),
@@ -609,12 +609,12 @@ describe("notebook launch contributions", () => {
         }),
         expect.objectContaining({
           command: "openWrangler.refreshLiveDataframes",
-          title: "Open Wrangler: Refresh Live Dataframes",
+          title: "Refresh Live Dataframes",
           icon: "$(refresh)"
         }),
         expect.objectContaining({
           command: "openWrangler.refreshNotebookVariables",
-          title: "Open Wrangler: Refresh Notebook Dataframes",
+          title: "Refresh Notebook Dataframes",
           icon: "$(refresh)"
         })
       ])

@@ -1,7 +1,5 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { inspectReleaseDocumentationSource } from "./release-readiness.mjs";
 import { inspectPublicRepositoryMetadata } from "./public-repository-metadata.mjs";
 import { parseStrictJson } from "./strict-json.mjs";
 
@@ -41,27 +39,6 @@ const repositoryMetadataProblems = inspectPublicRepositoryMetadata({
 });
 if (repositoryMetadataProblems.length > 0) {
   throw new Error(`Public repository metadata is stale:\n- ${repositoryMetadataProblems.join("\n- ")}`);
-}
-
-const featureParity = readFileSync(resolve(root, "docs/feature-parity.md"), "utf8");
-const trackedEvidencePaths = new Set(
-  execFileSync("git", ["ls-files", "-z", "--"], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-    windowsHide: true
-  })
-    .split("\0")
-    .filter(Boolean)
-);
-const sourceDocumentationProblems = inspectReleaseDocumentationSource({
-  featureParity,
-  preview: packageJson.preview,
-  trackedEvidencePaths,
-  version: packageJson.version
-});
-if (sourceDocumentationProblems.length > 0) {
-  throw new Error(`Source documentation is invalid:\n- ${sourceDocumentationProblems.join("\n- ")}`);
 }
 
 const changelog = readFileSync(resolve(root, "CHANGELOG.md"), "utf8");

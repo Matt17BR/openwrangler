@@ -7,10 +7,10 @@ import {
   type RColumnType,
   type RFrameCell,
   type RFramePageContract
-} from "../extension/r/rFrameContract";
-import { supportsViewPredicate } from "./filterModel";
-import { isFormulaLiteral } from "./formulaLiteral";
-import { hasAtMostViewValueTextCodePoints } from "./viewValueLimits";
+} from "./rFrameContract";
+import { supportsViewPredicate } from "../../shared/filterModel";
+import { isFormulaLiteral } from "../../shared/formulaLiteral";
+import { hasAtMostViewValueTextCodePoints } from "../../shared/viewValueLimits";
 import type {
   CellValue,
   ColumnSummary,
@@ -19,11 +19,11 @@ import type {
   ExpressionNode,
   FillMissingReplacement,
   PredicateFilter
-} from "./protocol";
-import { portableRegexContract, validatePortableRegexOutputName } from "./portableRegex";
-import { isOpenWranglerResponse, isRetainedTransformStep, isTransformStep } from "./protocolValidation";
-import { hasUnpairedSurrogate, isRecord } from "./runtimeGuards";
-import { operationColumnReferences } from "./operationColumnParams";
+} from "../../shared/protocol";
+import { portableRegexContract, validatePortableRegexOutputName } from "../../shared/portableRegex";
+import { isOpenWranglerResponse, isRetainedTransformStep, isTransformStep } from "../../shared/protocolValidation";
+import { hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
+import { operationColumnReferences } from "../../shared/operationColumnParams";
 import {
   R_KERNEL_MAX_CUSTOM_CODE_BYTES,
   identifierPattern,

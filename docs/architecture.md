@@ -90,7 +90,7 @@ Native R has its own runtime (`r/openwrangler_runtime/`) and execution owners; s
 ## Notebook, kernel, terminal, and document provenance
 
 - Notebook variable discovery, inline MIME previews, and code-cell insertion bind strictly to the originating notebook URI, kernel/runtime identity, and session revision.
-- Inline notebook outputs use bounded MIME snapshots (`openwrangler.v4` / Pandas preview MIME) and never silently run code to refresh stale outputs.
+- Inline notebook outputs use bounded MIME snapshots (`application/vnd.openwrangler.viewer.v2+json` / Pandas preview MIME) and never silently run code to refresh stale outputs.
 - R terminal discovery inspects open R terminals without spawning empty R sessions when none exist; managed `.R`/`.Rmd`/`.qmd` document runs remain explicit and Workspace-Trust-gated.
 
 ## Persistence and recovery

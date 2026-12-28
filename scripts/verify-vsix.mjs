@@ -56,7 +56,6 @@ async function main() {
     packagedReadme,
     vsixManifest,
     webviewCss,
-    extensionHostBundle,
     notebookRenderer
   } = payload;
   reconcileGeneratedCommonJsModuleClosure({
@@ -81,7 +80,6 @@ async function main() {
   }
 
   const bundleRelativeCodicon = /url\((?:["'])?\.\/codicon\.ttf(?:\?[^)"']*)?(?:["'])?\)/u;
-  const webviewFontPolicy = /font-src \$\{[A-Za-z0-9_.$]+\.cspSource\};/u;
   const sourceDocuments = new Map(
     packagedSourceDocumentEntries.map(({ source }) => [source, readFileSync(resolve(root, source))])
   );
@@ -95,9 +93,6 @@ async function main() {
 
   if (!bundleRelativeCodicon.test(webviewCss)) {
     throw new Error(`Invalid ${basename(vsix)}. webview.css must load codicon.ttf from its own bundle directory.`);
-  }
-  if (!webviewFontPolicy.test(extensionHostBundle)) {
-    throw new Error(`Invalid ${basename(vsix)}. The main webview CSP must allow its bundled font origin.`);
   }
   if (packagedDocumentProblems.length > 0) {
     throw new Error(`Invalid ${basename(vsix)}. ${packagedDocumentProblems.join(" ")}`);

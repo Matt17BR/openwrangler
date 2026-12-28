@@ -7,7 +7,7 @@ in desktop VS Code. Dataset sizes in the images describe the example, not a row 
 [Explore](#filters-profiles-sorts-and-column-search) · [Analytics](#compare-and-data-health) ·
 [Clean](#cleaning-drafts-and-history) · [Joins and SQL](#joins-and-sql) ·
 [Export](#export-code-and-cleaned-data) · [Notebooks](#notebook-dataframes) ·
-[R](#r-notebooks-and-documents) · [Editors](#editor-and-theme-support)
+[R](#r-notebooks-files-and-documents) · [Editors](#editor-and-theme-support)
 
 ## Interactive demos
 
@@ -244,6 +244,6 @@ Decimal, time-zone-aware timestamp, list, and struct values remain typed through
 <a href="images/readme/gallery/high-contrast-explore.png"><img alt="Open Wrangler in a high-contrast theme with the operations sidebar, orders grid, and revenue profile outlined in cyan" src="images/readme/gallery/high-contrast-explore.png" width="960"></a>
 
 The grid, sidebars, profiles, and controls follow VS Code's light, dark, and high-contrast theme tokens. Open Wrangler
-is built for desktop VS Code; Cursor receives bounded Linux smoke coverage and remains experimental. The interface
+is built for desktop VS Code; Cursor is tested on Linux and remains experimental. The interface
 supports 80% to 200% zoom, keyboard-only operation, loading and error states, empty frames, long Unicode content, and
 narrow and wide layouts. See the [Testing guide](testing.md) for verification coverage.
