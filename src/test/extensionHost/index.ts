@@ -1967,7 +1967,7 @@ async function previewApplyAndUndoGroupedRevenue(
   await groupBy.getByRole("checkbox", { name: "market", exact: true }).check();
   await groupBy.getByRole("checkbox", { name: "segment", exact: true }).check();
   await dialog
-    .getByText("Filters and sorts in the current view are ignored", { exact: false })
+    .getByText("Computed per group across the cleaning plan, ignoring view filters.", { exact: false })
     .waitFor({ state: "visible", timeout: 10_000 });
   await dialog.getByRole("button", { name: "Preview changes", exact: true }).click();
   await waitFor(
