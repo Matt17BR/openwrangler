@@ -15,26 +15,15 @@ A release pull request contains only:
 Use [the writing guide](writing-style.md) for release notes. Land product changes, tests, generated media, and unrelated
 documentation before the release pull request.
 
-## Stable-release media and comparison checklist
+## Before a stable release
 
-Complete this checklist for every stable release, including fixes-only releases. Automated daily previews are excluded.
-Use the final integrated product behavior before preparing release-only metadata or freezing a candidate.
+Before opening the release-only PR:
 
-1. Build and verify a development VSIX from the final source. Record its commit and checksum with the captures and
-   measurements; this is not the later release candidate.
-2. Recapture the relevant README, gallery, and store-facing images with the existing example data and
-   [public screenshot tools](../CONTRIBUTING.md#public-screenshots). Inspect legibility, clipping, settled content, and
-   captions, then compose and verify the README media.
-3. Repeat the advertised public-UI tasks against the identified public Data Wrangler version, using the inputs,
-   fixed attempts, and timing boundaries in the [latest reviewed comparison](product-roadmap.md#released-product-comparison).
-   Use one isolated local editor and public controls. Keep engine routes and loading/conversion costs distinct;
-   preserve failed attempts without replacement. Do not inspect Microsoft Data Wrangler package contents.
-4. Publish a new dated report with a small table or chart, readable conclusions, and linked raw measurements. Record
-   versions, date, machine, and sample count, including slower results and limitations. Preserve earlier reports,
-   update the latest-reviewed pointer and README summary/link, and merge product, media, and report changes before
-   release-only metadata.
-
-If later product changes affect the images or measurements, refresh the affected evidence before candidate freeze.
+1. If the UI or generated code changed noticeably, recapture the affected README and gallery screenshots using
+   [public screenshot tools](../CONTRIBUTING.md#public-screenshots), visually check them, and merge the media update
+   first.
+2. Only rerun performance benchmarks when file-opening, profiling, or large-dataset hot paths changed. Record the
+   Open Wrangler version the numbers were measured on; do not inspect Microsoft Data Wrangler package contents.
 
 ## Version and channel policy
 

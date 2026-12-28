@@ -17,11 +17,10 @@ Select a numeric column in the Schema Rail to show subtle inline value bars, pin
 open **Inspector** to compare two columns on demand and scan **Health** findings, toggle histogram scale between
 **Linear** and **Log**, and click a category to filter the grid live.
 
-<a href="images/readme/workbench-clean.gif"><img alt="Animated Open Wrangler demo teaching Transform by Example in an editable examples table, previewing the new segment_code column in the Schema Rail and Floating Draft Action Dock, applying, and keeping generated Polars code in the native Generated Code.py split editor tab" src="images/readme/workbench-clean.gif" width="960"></a>
+<a href="images/readme/workbench-clean.gif"><img alt="Animated Open Wrangler demo teaching Transform by Example with live disambiguation, column and Polars code preview inside the dialog, applying the draft, and keeping generated Polars code in the Generated Code.py split editor" src="images/readme/workbench-clean.gif" width="960"></a>
 
-Teach **Transform by Example** in the editable examples table, preview the new column with its `+NEW` Schema Rail badge
-and **Floating Draft Action Dock**, apply the step, and review the generated Polars Python code in the native
-**Generated Code.py** split editor tab.
+Teach **Transform by Example** with live example-count guidance, one-click disambiguation, inline column preview, and
+generated Polars code right inside the dialog, then apply the step and keep the code in **Generated Code.py**.
 
 ## Grid and sidebar
 
@@ -93,16 +92,15 @@ for very wide dataframes.
 
 <a href="images/readme/gallery/compare-columns.png"><img alt="Inspector Compare tab showing revenue and margin in a binned scatter with 600 pairs, Pearson r 0.910, and Spearman rho 0.919" src="images/readme/gallery/compare-columns.png" width="960"></a>
 
-**Compare** charts two columns over the current view using bounded server-side aggregates. Numeric pairs show a
-12 by 12 binned scatter with Pearson and Spearman correlation, categorical and numeric pairs show grouped boxplots,
-and categorical pairs show a contingency heatmap. Results state when statistics use a bounded sample of up to
-50,000 rows.
+**Compare** charts two columns over the current view. Numeric pairs show a 12 by 12 binned scatter with Pearson and
+Spearman correlation, categorical and numeric pairs show grouped boxplots, and categorical pairs show a contingency
+heatmap. Pair statistics sample up to 50,000 rows on large datasets.
 
 <a href="images/readme/gallery/data-health.png"><img alt="Data Health tab listing 10 findings across 600 rows for analytics-health.csv, including leading or trailing whitespace, case inconsistency, and mixed date formats with examples and Stage draft step actions" src="images/readme/gallery/data-health.png" width="960"></a>
 
-**Health** combines findings derived from existing column summaries with on-demand bounded value-pattern checks for
-mixed date formats, whitespace, case inconsistencies, and extreme outliers. Each finding shows examples and can stage
-a draft cleaning step. Python engines provide Compare and Health; native R hides both tabs.
+**Health** checks column summaries and samples values for mixed date formats, leading or trailing whitespace, case
+inconsistencies, and extreme outliers. Each finding shows examples and offers a one-click draft fix. Python engines
+provide Compare and Health; native R hides both tabs.
 
 ## Cleaning drafts and history
 
@@ -116,12 +114,10 @@ custom code, and transformations inferred from examples.
 Configure the selected operation at full dialog width. **Choose operation** restores the catalog without clearing
 unfinished fields.
 
-<a href="images/readme/workflow.png"><img alt="A Polars formula draft with ordered viewing sorts, highlighted added values, Apply and Discard, and generated Polars code in a native Generated Code.py split editor tab" src="images/readme/workflow.png" width="960"></a>
+<a href="images/readme/workflow.png"><img alt="A Polars formula draft showing market, market_upper, revenue, and projected_revenue side by side with Apply and Discard and generated Polars code in a split editor tab" src="images/readme/workflow.png" width="960"></a>
 
-Every operation follows draft -> preview -> apply or discard. During preview, the **Floating Draft Action Dock** keeps
-**Apply step** and **Discard** anchored at the bottom of the grid while the Schema Rail marks added columns
-(`+NEW`). The visible result and executable engine-native code are available in the native **Generated Code** split
-editor tab before a step joins the plan.
+Every cleaning step previews its changes before modifying the plan. Review the highlighted output beside its source
+columns and the generated code in the split editor, then click **Apply step** or **Discard**.
 
 <table>
   <tr>
@@ -134,20 +130,19 @@ editor tab before a step joins the plan.
   </tr>
 </table>
 
-<a href="images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection with projected_revenue highlighted, a pipeline row-count waterfall, Edit and Delete controls, and generated Polars code in a native Generated Code.py split editor tab" src="images/readme/gallery/applied-step-inspection.png" width="960"></a>
+<a href="images/readme/gallery/applied-step-inspection.png"><img alt="Applied Formula-step inspection showing market, market_upper, revenue, and projected_revenue side by side with a row-count waterfall, Edit and Delete controls, and generated Polars code in a split editor tab" src="images/readme/gallery/applied-step-inspection.png" width="960"></a>
 
-Inspect an applied step's changes, pipeline row-count waterfall, and scoped code in the native **Generated Code.py**
-split tab, then edit or delete that step or return to confirmed data. Copy or save the displayed code; cleaned-data
-export uses all applied steps and excludes viewing filters and sorts.
+Inspect an applied step's changes, row-count waterfall, and generated code in **Generated Code.py**, then edit or
+delete the step or return to confirmed data.
 
 <table>
   <tr>
-    <td width="55%"><a href="images/readme/gallery/by-example-table.png"><img alt="Transform by Example editable examples table with account_code inputs and DE and SE outputs, Null toggles, and add, reorder, and remove controls" src="images/readme/gallery/by-example-table.png" width="660"></a></td>
+    <td width="55%"><a href="images/readme/gallery/by-example-table.png"><img alt="Transform by Example dialog showing Rule matched from 2 examples, editable examples table, live sample column preview, and live Polars code preview" src="images/readme/gallery/by-example-table.png" width="660"></a></td>
     <td width="45%"><a href="images/readme/gallery/by-example-preview.png"><img alt="Previewing the learned country-code transformation on unseen values" src="images/readme/gallery/by-example-preview-detail.png" width="540"></a></td>
   </tr>
   <tr>
-    <td>Enter exact input and output examples in the editable table with typed cells, Null toggles, and add, reorder, and remove controls.</td>
-    <td>Preview the inferred transformation on unseen rows before applying it.</td>
+    <td>Enter examples in the table and see live rule guidance, a sample column preview, and generated code as you type.</td>
+    <td>Preview the inferred column on unseen rows in the grid before applying it.</td>
   </tr>
 </table>
 
@@ -155,16 +150,13 @@ export uses all applied steps and excludes viewing filters and sorts.
 
 <a href="images/readme/gallery/join-tables.png"><img alt="Join tables dialog configured for a left join against live dataframe customer_directory on the market key, adding account_manager as a new column" src="images/readme/gallery/join-tables.png" width="960"></a>
 
-**Join tables** matches typed keys with inner, left, right, full, semi, or anti joins against another CSV, TSV,
-Parquet, JSON Lines file, or live dataframe. Up to 8 key pairs and 64 right columns can be configured, and draft
-preview warnings report match rate, unmatched rows, fan-out, and duplicate right keys.
+**Join tables** supports inner, left, right, full, semi, and anti joins against another file or live dataframe, with
+draft warnings for match rate, unmatched rows, fan-out, and duplicate right keys.
 
 <a href="images/readme/gallery/sql-scratchpad.png"><img alt="SQL query dialog with a read-only Polars SELECT statement grouping analytics by market and ordering by average revenue" src="images/readme/gallery/sql-scratchpad.png" width="960"></a>
 
-**SQL query** opens a first-class read-only SQL scratchpad for DuckDB and Polars sessions. Write one `SELECT` or
-`WITH` statement over `df`, workspace files, or connection tables, complete `df.` column names from the schema, and
-preview the paginated result before applying it as a cleaning step. Write and administrative statements require
-Workspace Trust.
+**SQL query** opens a read-only SQL scratchpad for DuckDB and Polars sessions. Write a `SELECT` or `WITH` query over
+`df`, workspace files, or database tables with `df.` column completion, and preview the result before applying it.
 
 ## Export code and cleaned data
 
@@ -203,10 +195,9 @@ Experimental DuckDB relations stay native and never convert to another dataframe
 
 ## R notebooks, files, and documents
 
-R support is stable for ordinary base `data.frame`, tibble and `data.table` objects in IRkernel notebooks, local R
-files, and direct `.R`, `.Rmd`, and `.qmd` document runs in desktop VS Code on Linux, macOS and Windows. R terminal
-dataframe sessions remain Preview; Cursor remains experimental. [Support by entry path](feature-parity.md#native-r-support)
-defines the qualified scope.
+R support is stable for base `data.frame`, tibble, and `data.table` objects in IRkernel notebooks, local R files, and
+`.R`, `.Rmd`, and `.qmd` documents on Linux, macOS, and Windows. R terminal sessions on Linux are Preview; Cursor is
+experimental. See [native R support](feature-parity.md#native-r-support) for details.
 
 <a href="images/readme/gallery/notebook-r-operations.png"><img alt="Open Wrangler Data sources listing base data.frame, tibble, data.table, and collapse dataframes from IRkernel" src="images/readme/gallery/notebook-r-operations-detail.png" width="960"></a>
 
