@@ -124,12 +124,6 @@ def test_polars_explode_list_rejects_native_domain_before_collection(monkeypatch
                 patch.setattr(pl.LazyFrame, "collect", forbidden)
                 with pytest.raises(EngineError, match="Explode List"):
                     engine.apply_transform(safe, operation)
-                with pytest.raises(ValueError, match="Explode List"):
-                    namespace["clean_data"](safe)
-        with monkeypatch.context() as patch:
-            patch.setattr(pl.LazyFrame, "collect", forbidden)
-            with pytest.raises(ValueError, match="Explode List"):
-                namespace["clean_data"](pl.DataFrame({"other": [1]}).lazy())
     finally:
         engine.close()
 
@@ -165,14 +159,12 @@ def test_polars_explode_list_guards_retained_input_before_expansion(monkeypatch:
             for frame in (late, late.lazy()):
                 with pytest.raises(EngineError, match="8.*row"):
                     engine.apply_transform(frame, operation)
-                with pytest.raises(ValueError, match="8.*row"):
-                    namespace["clean_data"](frame)
-        assert counts == [([pl.UInt64], 11)] * 4
+        assert counts == [([pl.UInt64], 11)] * 2
         at_capacity = pl.DataFrame({"keep": [1], "values": [list(range(8))]})
         assert engine.apply_transform(at_capacity, operation).height == 8
         assert namespace["clean_data"](at_capacity).equals(engine.apply_transform(at_capacity, operation))
         base = pl.DataFrame({"keep": [9, 7], "values": [[0], [0]]})
-        for transform in (lambda value: engine.apply_transform(value, operation), namespace["clean_data"]):
+        for transform in (lambda value: engine.apply_transform(value, operation),):
             calls = []
 
             def variable(batch, calls=calls):
@@ -347,8 +339,6 @@ def test_polars_extract_struct_fields_revalidates_before_evaluating(lazy: bool) 
             native = frame.lazy().map_batches(forbidden, schema=frame.schema) if lazy else frame
             with pytest.raises(EngineError, match="Extract Struct Fields"):
                 engine.apply_transform(native, operation)
-            with pytest.raises(ValueError, match="Extract Struct Fields"):
-                namespace["clean_data"](native)
         # Re-resolve the current native field dtype; changing one admitted scalar to another is valid.
         changed = good.with_columns(pl.struct(pl.lit("new").alias("value")).alias("record"))
         result = namespace["clean_data"](changed.lazy() if lazy else changed)

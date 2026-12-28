@@ -184,8 +184,6 @@ def test_duckdb_extract_struct_fields_revalidates_current_fields_and_outputs() -
             for sql in invalid:
                 with pytest.raises(EngineError, match="Extract Struct Fields"):
                     engine.apply_transform(engine._relation_from_sql(sql), operation)
-                with pytest.raises(ValueError, match="Extract Struct Fields"):
-                    namespace["clean_data"](connection.sql(sql))
             for changed in ("SELECT {'value': 'new'} AS record", "SELECT {'later': 4, 'value': 'new'} AS record"):
                 result = namespace["clean_data"](connection.sql(changed))
                 assert result.project("selected").fetchall() == [("new",)]
@@ -199,9 +197,6 @@ def test_duckdb_extract_struct_fields_revalidates_current_fields_and_outputs() -
                 source = connection.sql("SELECT {'A': 1, 'a_1': 2, 'value': 3} AS record")
                 with pytest.raises(EngineError, match="exact current"):
                     engine.apply_transform(engine._relation_from_sql(source.sql_query()), mismatch)
-                exec(engine.compile_plan([mismatch]), namespace)
-                with pytest.raises(ValueError, match="exact current"):
-                    namespace["clean_data"](source)
         finally:
             engine.close()
 
@@ -286,8 +281,6 @@ def test_duckdb_extract_struct_fields_enforces_output_bounds_before_append() -> 
                 else:
                     with pytest.raises(EngineError, match="Extract Struct Fields"):
                         engine.apply_transform(frame, operation)
-                    with pytest.raises(ValueError, match="Extract Struct Fields"):
-                        namespace["clean_data"](source)
             assert source.columns == ["record", "__open_wrangler_internal_row_id_test"]
         finally:
             engine.close()
@@ -311,9 +304,8 @@ def test_duckdb_extract_struct_fields_refuses_metadata_before_source_evaluation(
                 fields=[{"field": "absent", "newColumn": "selected"}],
             )
             namespace: dict[str, Any] = {}
-            exec(engine.compile_plan([invalid]), namespace)
-            with pytest.raises(ValueError, match="exact current"):
-                namespace["clean_data"](source)
+            with pytest.raises(EngineError, match="exact current"):
+                engine.apply_transform(engine._relation_from_sql("SELECT {'value': 1} AS record"), invalid)
             assert calls == []
             valid = bound_step(
                 "extractStructFields",

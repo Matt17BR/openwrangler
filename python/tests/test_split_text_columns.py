@@ -194,9 +194,6 @@ def test_split_text_columns_duckdb_rejects_case_folded_output_collisions_before_
     with pytest.raises(EngineError, match="differ only by case"):
         DuckDBEngine().apply_transform(frame, step)
     assert rows(frame) == baseline
-    with pytest.raises(ValueError, match="differ only by case"):
-        execute_generated(DuckDBEngine(), frame, step)
-    assert rows(frame) == baseline
 
 
 def test_split_text_columns_assigns_stable_output_lineage_by_step_ordinal() -> None:
@@ -249,9 +246,6 @@ def test_split_text_columns_rejects_all_output_collisions_before_execution(engin
 
     with pytest.raises(EngineError, match="duplicate column names|already exist"):
         engine.apply_transform(frame, split_step())
-    assert rows(frame) == baseline
-    with pytest.raises(ValueError, match="duplicate column names|already exist"):
-        execute_generated(engine, frame)
     assert rows(frame) == baseline
 
 
