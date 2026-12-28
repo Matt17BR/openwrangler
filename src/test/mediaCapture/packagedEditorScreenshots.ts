@@ -1591,7 +1591,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     assert.match(generatedCode, /import polars as pl/u);
     assert.match(generatedCode, /market_upper/u);
     assert.match(generatedCode, /projected_revenue/u);
-    assert.match(generatedCode, /pl\.col\('revenue'\) \+ pl\.lit\(500\)/u);
+    assert.match(generatedCode, /pl\.col\('revenue'\) \+ 500/u);
     await capturePackagedAppliedStepInspectionScene(
       workbench,
       testing,
@@ -1918,7 +1918,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       "market_upper",
       "market_upper"
     );
-    assert.doesNotMatch(undoneCode, /projected_revenue|pl\.lit\(750\)/u);
+    assert.doesNotMatch(undoneCode, /projected_revenue|\+ 750/u);
     await clearPackagedProductSceneTransientUi(workbench);
     await alignPackagedSceneRowBoundary(workbench, app);
     await captureWorkbenchScreenshot(
