@@ -170,7 +170,7 @@ Do not commit the VSIX, `.venv`, `node_modules`, editor profiles, notebook cache
 Use the narrowest command that covers the change. Do not run memory-intensive suites concurrently.
 
 - `npm run format:check`, `npm run lint`, and `npm run typecheck` run the direct JavaScript/TypeScript static owners.
-- `npm run check` runs the complete static, generated-file, documentation, brand, dependency-lock, and license checks.
+- `npm run check` runs the complete static, generated-file, documentation, and license checks.
   It does not run the source test suites.
 - `npx vitest run src/test/configuration.unit.test.ts` runs one Vitest file. Add `-t "test name"` to select one test.
 - `node scripts/run-python.mjs -m pytest python/tests/test_engine_registry.py -q` runs one Pytest file through the

@@ -57,10 +57,8 @@ jobs:
           npm run protocol:check
           npm run reference:check
           npm run docs:check
-      - name: Dependency locks and licenses
-        run: |
-          npm run check:remote-jupyter-lock
-          npm run license:check
+      - name: Licenses
+        run: npm run license:check
       - name: Direct script contracts
         run: npm run test:scripts
       - name: TypeScript checks

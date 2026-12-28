@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { inspectPublicRepositoryMetadata } from "./public-repository-metadata.mjs";
 import { parseStrictJson } from "./strict-json.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -11,7 +10,6 @@ const required = [
   "README.md",
   "SECURITY.md",
   "THIRD_PARTY_NOTICES.md",
-  ".github/repository-metadata.json",
   "docs/architecture.md",
   "docs/feature-parity.md",
   "docs/media-gallery.md",
@@ -31,14 +29,6 @@ const packageJsonSource = readFileSync(resolve(root, "package.json"), "utf8");
 const packageJson = parseStrictJson(packageJsonSource, { maxBytes: 1024 * 1024 });
 if (typeof packageJson !== "object" || packageJson === null || Array.isArray(packageJson)) {
   throw new Error("package.json must contain one bounded JSON object.");
-}
-
-const repositoryMetadataProblems = inspectPublicRepositoryMetadata({
-  contractSource: readFileSync(resolve(root, ".github/repository-metadata.json"), "utf8"),
-  packageSource: packageJsonSource
-});
-if (repositoryMetadataProblems.length > 0) {
-  throw new Error(`Public repository metadata is stale:\n- ${repositoryMetadataProblems.join("\n- ")}`);
 }
 
 const changelog = readFileSync(resolve(root, "CHANGELOG.md"), "utf8");

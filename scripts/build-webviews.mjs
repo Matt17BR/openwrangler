@@ -12,7 +12,6 @@ const packagedBrandAssets = [
   "activity-icon.svg",
   "icon.svg",
   "icon-128.png",
-  "icon-256.png",
   "icon.png"
 ];
 for (const asset of packagedBrandAssets) {
