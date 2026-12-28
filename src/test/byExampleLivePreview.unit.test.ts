@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ColumnSchema } from "../shared/protocol";
-import { computeByExampleLivePreview } from "../webviews/operations/byExampleLivePreview";
+import { computeByExampleLivePreview, emitByExampleCodeSnippet } from "../webviews/operations/byExampleLivePreview";
 import { createByExampleRowState, type ByExampleSampleRow } from "../webviews/operations/byExampleModel";
 
 const codeColumn: ColumnSchema = {
@@ -95,8 +95,46 @@ describe("computeByExampleLivePreview", () => {
       ["IBERIA-SMB-00912", "SMB", false],
       ["FRANCE-SELF-01120", "SELF", false]
     ]);
-    expect(preview.generatedCode).toContain("pl.col('account_code').cast(pl.String).str.split('-')");
-    expect(preview.generatedCode).toContain(".alias('segment_code')");
+    expect(preview.generatedCode).toBe(
+      "df = df.with_columns(pl.col('account_code').str.split('-').list.get(1, null_on_oob=True).alias('segment_code'))"
+    );
+  });
+
+  it("omits redundant casts on string columns and emits valid R open-stop slice and Polars capitalize", () => {
+    const stringIds = new Set(["col-code"]);
+    expect(
+      emitByExampleCodeSnippet(
+        { kind: "slice", input: { kind: "column", column: { id: "col-code", name: "account_code" } }, start: 2 },
+        "suffix",
+        "r",
+        "dplyr",
+        stringIds
+      )
+    ).toBe("df <- dplyr::mutate(df, suffix = substring(account_code, 3L))");
+    expect(
+      emitByExampleCodeSnippet(
+        {
+          kind: "case",
+          input: { kind: "column", column: { id: "col-code", name: "account_code" } },
+          style: "capitalize"
+        },
+        "title",
+        "polars",
+        undefined,
+        stringIds
+      )
+    ).toBe(
+      "df = df.with_columns((pl.col('account_code').str.slice(0, 1).str.to_uppercase() + pl.col('account_code').str.slice(1).str.to_lowercase()).alias('title'))"
+    );
+    expect(
+      emitByExampleCodeSnippet(
+        { kind: "slice", input: { kind: "column", column: { id: "col-units", name: "units" } }, start: 0, stop: 1 },
+        "first_digit",
+        "polars",
+        undefined,
+        stringIds
+      )
+    ).toBe("df = df.with_columns(pl.col('units').cast(pl.String).str.slice(0, 1).alias('first_digit'))");
   });
 
   it("detects ambiguous ties and suggests a distinguishing sample row", () => {

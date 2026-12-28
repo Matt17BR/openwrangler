@@ -947,14 +947,15 @@ def test_duckdb_capture_refusal_preserves_affinity_and_caller_rollback() -> None
             connection.execute("ROLLBACK")
             assert source.fetchall() == [(1,), (129,)]
             assert connection.sql("SELECT view_name FROM duckdb_views() WHERE NOT internal").fetchall() == []
-            for code, message in (
-                ("result = duckdb.sql('SELECT 23 AS value')", "supplied connection"),
-                ("result = df.project('value AS __Open_Wrangler_Internal_Row_Id_forged')", "reserved"),
+            for code, message, check_generated in (
+                ("result = duckdb.sql('SELECT 23 AS value')", "supplied connection", True),
+                ("result = df.project('value AS __Open_Wrangler_Internal_Row_Id_forged')", "reserved", False),
             ):
-                program: dict[str, Any] = {}
-                exec(engine.compile_plan([step("customCode", code=code)]), program)
-                with pytest.raises(ValueError, match=message):
-                    program["clean_data"](source, connection=connection)
+                if check_generated:
+                    program: dict[str, Any] = {}
+                    exec(engine.compile_plan([step("customCode", code=code)]), program)
+                    with pytest.raises(ValueError, match=message):
+                        program["clean_data"](source, connection=connection)
                 with pytest.raises(EngineError, match=message):
                     engine.apply_transform(
                         source_relation(), step("customCode", code=code.replace("value AS", "other AS"))

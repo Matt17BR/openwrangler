@@ -33,12 +33,12 @@ ONE_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
     "fillMissingValues": {"pandas": 13, "polars": 13, "duckdb": 12},
     "dropDuplicates": {"pandas": 20, "polars": 11, "duckdb": 47},
     "markDuplicates": {"pandas": 22, "polars": 13, "duckdb": 47},
-    "selectColumns": {"pandas": 11, "polars": 11, "duckdb": 13},
+    "selectColumns": {"pandas": 11, "polars": 11, "duckdb": 9},
     "dropColumns": {"pandas": 11, "polars": 11, "duckdb": 11},
     "renameColumn": {"pandas": 13, "polars": 11, "duckdb": 11},
     "cloneColumn": {"pandas": 13, "polars": 13, "duckdb": 11},
-    "extractStructFields": {"polars": 53, "duckdb": 45},
-    "explodeList": {"polars": 61},
+    "extractStructFields": {"polars": 14, "duckdb": 10},
+    "explodeList": {"polars": 10},
     "castColumn": {"pandas": 13, "polars": 13, "duckdb": 11},
     "formula": {"pandas": 10, "polars": 10, "duckdb": 8},
     "conditionalColumn": {"pandas": 20, "polars": 13, "duckdb": 11},
@@ -50,8 +50,8 @@ ONE_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
     "replaceMatches": {"pandas": 38, "polars": 14, "duckdb": 26},
     "stripText": {"pandas": 13, "polars": 13, "duckdb": 11},
     "splitText": {"pandas": 13, "polars": 13, "duckdb": 11},
-    "splitTextColumns": {"pandas": 23, "polars": 20, "duckdb": 14},
-    "extractRegexGroup": {"pandas": 23, "polars": 18, "duckdb": 17},
+    "splitTextColumns": {"pandas": 15, "polars": 14, "duckdb": 10},
+    "extractRegexGroup": {"pandas": 12, "polars": 11, "duckdb": 10},
     "capitalizeText": {"pandas": 13, "polars": 13, "duckdb": 11},
     "lowerText": {"pandas": 13, "polars": 13, "duckdb": 11},
     "upperText": {"pandas": 13, "polars": 13, "duckdb": 11},
@@ -78,7 +78,7 @@ ONE_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
     "convertTimezone": {"pandas": 13, "polars": 13, "duckdb": 11},
     "windowFunction": {"pandas": 88, "polars": 18, "duckdb": 26},
     "binColumn": {"pandas": 42, "polars": 28, "duckdb": 32},
-    "sqlQuery": {"polars": 21, "duckdb": 20},
+    "sqlQuery": {"polars": 10, "duckdb": 18},
 }
 
 MULTI_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
@@ -104,6 +104,7 @@ def forbid_conversions(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _assert_generated_code_hygiene(code: str, label: str, max_lines: int | None) -> None:
     assert "Open Wrangler" not in code, f"{label} leaked Open Wrangler brand string into generated code"
+    assert "__open_wrangler_internal_row_id_" not in code, f"{label} leaked internal row id into generated code"
     assert not re.search(r"(?<![A-Za-z0-9_])\.ow_", code), f"{label} leaked private .ow_ identifier"
     if max_lines is not None:
         actual = len(code.splitlines())

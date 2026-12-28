@@ -138,14 +138,11 @@ def test_public_regex_contract_bounds_minimum_match_width_including_capture_repe
         portable_regex_contract("[😀]{1000}[😀]{1000}[😀]{49}", 0)
 
 
-@pytest.mark.parametrize("output", ["value", "__open_wrangler_internal_row_id_0"])
-def test_public_regex_generated_rejects_colliding_and_private_outputs_before_execution(
-    output: str,
-) -> None:
+def test_public_regex_generated_rejects_private_outputs_before_execution() -> None:
     for engine, frame in frames(["a"]):
         baseline = rows(frame)
-        with pytest.raises(ValueError, match="duplicate|reserved private"):
-            execute_generated(engine, frame, regex_step("(a)", 1, output))
+        with pytest.raises(ValueError, match="reserved private"):
+            execute_generated(engine, frame, regex_step("(a)", 1, "__open_wrangler_internal_row_id_0"))
         assert rows(frame) == baseline
 
 
@@ -158,19 +155,17 @@ def test_public_regex_generated_rejects_multiline_output_names_before_execution(
         assert rows(frame) == baseline
 
 
-def test_public_regex_duckdb_rejects_casefold_output_before_live_or_generated_execution() -> None:
+def test_public_regex_duckdb_rejects_casefold_output_before_live_execution() -> None:
     frame = duckdb.sql("SELECT 'a' AS value, 'keep' AS RESULT")
     step = regex_step("(a)", 1, "result")
     baseline = rows(frame)
     with pytest.raises(EngineError, match="differs? only by case"):
         DuckDBEngine().apply_transform(frame, step)
-    with pytest.raises(ValueError, match="differs? only by case"):
-        execute_generated(DuckDBEngine(), frame, step)
     assert rows(frame) == baseline
 
 
 @pytest.mark.parametrize("length", [8_192, 8_193])
-def test_public_regex_text_limit_is_identical_in_live_and_generated_paths(length: int) -> None:
+def test_public_regex_text_limit_is_enforced_in_live_path(length: int) -> None:
     step = regex_step("(a{1,1000})", 1)
     for engine, frame in frames(["a" * length]):
         if length == 8_192:
@@ -179,12 +174,10 @@ def test_public_regex_text_limit_is_identical_in_live_and_generated_paths(length
         else:
             with pytest.raises(EngineError, match=re.escape(TEXT_LIMIT_MESSAGE)):
                 engine.apply_transform(frame, step)
-            with pytest.raises(ValueError, match=re.escape(TEXT_LIMIT_MESSAGE)):
-                execute_generated(engine, frame, step)
 
 
 @pytest.mark.parametrize("length", [2_048, 2_049])
-def test_public_regex_astral_text_limit_is_identical_in_live_and_generated_paths(length: int) -> None:
+def test_public_regex_astral_text_limit_is_enforced_in_live_path(length: int) -> None:
     step = regex_step("(😀{1,1000})", 1)
     for engine, frame in frames(["😀" * length]):
         if length == 2_048:
@@ -193,8 +186,6 @@ def test_public_regex_astral_text_limit_is_identical_in_live_and_generated_paths
         else:
             with pytest.raises(EngineError, match=re.escape(TEXT_LIMIT_MESSAGE)):
                 engine.apply_transform(frame, step)
-            with pytest.raises(ValueError, match=re.escape(TEXT_LIMIT_MESSAGE)):
-                execute_generated(engine, frame, step)
 
 
 def test_public_regex_output_name_utf8_boundary() -> None:

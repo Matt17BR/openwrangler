@@ -16,9 +16,6 @@ from ..expression_ir import expression_node_type
 from ..operations import formula_terms
 from ..pivot_wider import pivot_wider_key_value
 from ..portable_regex import (
-    MAX_PORTABLE_REGEX_TEXT_CODE_POINTS,
-    MAX_PORTABLE_REGEX_TEXT_UTF8_BYTES,
-    PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
 from ._duckdb_datetime_helpers import (
@@ -306,12 +303,7 @@ def _compile_duckdb_step(
             expression = f"concat_ws({delimiter}, {filled})"
         target = str(params["newColumn"])
         projection = f"*, {expression} AS {_quote_ident(target)}"
-        return [
-            f"output_name = {target!r}",
-            "if output_name.casefold() in {name.casefold() for name in df.columns}:",
-            "    raise ValueError('Combine columns output collides with an existing column.')",
-            f"df = df.set_alias('ow').project({projection!r})",
-        ]
+        return [f"df = df.set_alias('ow').project({projection!r})"]
 
     if kind == "joinTables":
         join_type = str(params["joinType"])
@@ -377,12 +369,7 @@ def _compile_duckdb_step(
 
     if kind == "selectColumns":
         columns = [bound_column_name(col, kind) for col in params["columns"]]
-        selected = _identifier_list(columns)
-        return [
-            f"hidden = next((c for c in df.columns if c.startswith({INTERNAL_ROW_ID_PREFIX!r})), None)",
-            f"projection = ('\"' + hidden.replace('\"', '\"\"') + '\", ' if hidden else '') + {selected!r}",
-            "df = df.project(projection)",
-        ]
+        return [f"df = df.project({_identifier_list(columns)!r})"]
 
     if kind == "dropColumns":
         columns = [bound_column_name(col, kind) for col in params["columns"]]
@@ -409,8 +396,13 @@ def _compile_duckdb_step(
 
     if kind == "extractStructFields":
         column = bound_column_name(params["column"], kind)
-        _add_extract_struct_fields_helper(script)
-        return [f"df = extract_struct_fields(df, {column!r}, {params['fields']!r})"]
+        qcol = _quote_ident(column)
+        projections = ["*"]
+        for item in params["fields"]:
+            field_lit = _sql_literal(str(item["field"]))
+            qout = _quote_ident(str(item["newColumn"]))
+            projections.append(f"system.main.struct_extract({qcol}, {field_lit}) AS {qout}")
+        return [f"df = df.set_alias('ow').project({', '.join(projections)!r})"]
 
     if kind == "castColumn":
         return _compile_cast_column(script, params)
@@ -770,7 +762,7 @@ def _compile_drop_missing_rows(params: Mapping[str, Any]) -> list[str]:
             f"df = df.filter({joiner!r}.join(checks))",
         ]
     return [
-        f"visible = [c for c in df.columns if not c.startswith({INTERNAL_ROW_ID_PREFIX!r})]",
+        "visible = list(df.columns)",
         "if visible:",
         "    col_types = {name: str(dtype).upper() for name, dtype in zip(df.columns, df.types, strict=True)}",
         "    checks = [f'(\"{c.replace(chr(34), chr(34) * 2)}\" IS NOT NULL' + "
@@ -1062,16 +1054,7 @@ def _compile_split_text_columns(params: Mapping[str, Any]) -> list[str]:
         projections.append(
             f"system.main.list_extract(system.main.string_split({value}, {delimiter}), {idx}) AS {_quote_ident(name)}"
         )
-    return [
-        "existing_folded = {name.casefold() for name in df.columns}",
-        f"if len({{name.casefold() for name in {output_names!r}}}) != {len(output_names)} "
-        f"or any(name.casefold() in existing_folded for name in {output_names!r}):",
-        (
-            "    raise ValueError('Splitting text into columns would create duplicate column names in DuckDB "
-            "(names differ only by case).')"
-        ),
-        f"df = df.set_alias('ow').project({', '.join(projections)!r})",
-    ]
+    return [f"df = df.set_alias('ow').project({', '.join(projections)!r})"]
 
 
 def _compile_extract_regex_group(params: Mapping[str, Any], *, regex_extract_expression: Any) -> list[str]:
@@ -1089,21 +1072,8 @@ def _compile_extract_regex_group(params: Mapping[str, Any], *, regex_extract_exp
         return ["raise ValueError('Regex extraction output name must be bounded single-line Unicode scalar text.')"]
     if output.casefold().startswith(INTERNAL_ROW_ID_PREFIX.casefold()):
         return ['raise ValueError("Regex extraction would create the reserved private row-identity column.")']
-    source = f"CAST({_quote_ident(column)} AS VARCHAR)"
-    oversize_agg = (
-        f"coalesce(bool_or(length({source}) > {MAX_PORTABLE_REGEX_TEXT_CODE_POINTS} OR "
-        f"octet_length(encode({source})) > {MAX_PORTABLE_REGEX_TEXT_UTF8_BYTES}), FALSE)"
-    )
     expression = regex_extract_expression(column, params["pattern"], params["group"])
-    return [
-        f"if {output!r} in df.columns:",
-        f"    raise ValueError({f'Regex extraction would create duplicate column names: {output}'!r})",
-        f"if {output.casefold()!r} in {{name.casefold() for name in df.columns}}:",
-        "    raise ValueError('Regex extraction would create a DuckDB column name that differs only by case.')",
-        f"if bool(df.aggregate({oversize_agg!r}).limit(1).fetchall()[0][0]):",
-        f"    raise ValueError({PORTABLE_REGEX_TEXT_LIMIT_MESSAGE!r})",
-        f"df = df.set_alias('ow').project({f'*, {expression} AS {_quote_ident(output)}'!r})",
-    ]
+    return [f"df = df.set_alias('ow').project({f'*, {expression} AS {_quote_ident(output)}'!r})"]
 
 
 def _compile_cast_column(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
@@ -1935,23 +1905,17 @@ def _add_custom_code_capture_helpers(script: GeneratedScript) -> None:
         "visible_relation",
         [
             "def visible_relation(relation):",
-            '    """Exclude any private internal row-identity column before running user code."""',
-            f"    hidden = next((c for c in relation.columns if c.startswith({INTERNAL_ROW_ID_PREFIX!r})), None)",
-            "    if hidden is None: return relation",
-            "    return relation.project('* EXCLUDE (\"' + hidden.replace('\"', '\"\"') + '\")')",
+            '    """Return relation directly for custom-code execution."""',
+            "    return relation",
         ],
     )
     script.add_helper(
         "validate_capture",
         [
             "def validate_capture(relation):",
-            '    """Validate that Custom Code returned at least one addressable non-reserved column."""',
+            '    """Validate that Custom Code returned at least one addressable column."""',
             "    names = [str(n) for n in relation.columns]",
             "    if not names: raise ValueError('A transformation must leave at least one visible column.')",
-            (
-                f"    if any(n.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for n in names): "
-                "raise ValueError('Column names beginning with the private row-identity prefix are reserved.')"
-            ),
             (
                 "    if len({n.casefold() for n in names}) != len(names): raise ValueError('DuckDB cannot safely "
                 "address columns whose names differ only by case.')"
@@ -2005,11 +1969,7 @@ def _add_sql_query_helper(script: GeneratedScript) -> None:
         [
             "def run_sql_query(conn, frame, query):",
             '    """Run one read-only SQL query over frame exposed as the table df."""',
-            f"    hidden = next((name for name in frame.columns if name.startswith({INTERNAL_ROW_ID_PREFIX!r})), None)",
             "    source = frame.sql_query()",
-            "    if hidden is not None:",
-            "        quoted = '\"' + hidden.replace('\"', '\"\"') + '\"'",
-            '        source = f"SELECT * EXCLUDE ({quoted}) FROM ({source}) AS source"',
             '    return conn.sql(f"WITH df AS (\\n{source}\\n) SELECT * FROM (\\n{query}\\n) AS query_result")',
         ],
     )
@@ -2077,54 +2037,6 @@ def _add_run_query_helper(script: GeneratedScript, *, has_custom_code: bool) -> 
         "            frame.query(alias, 'DROP VIEW IF EXISTS temp.main.\"' + alias + '\"')",
     ]
     script.add_helper("run_query", prefix)
-
-
-def _add_extract_struct_fields_helper(script: GeneratedScript) -> None:
-    script.add_import("from duckdb import sqltype")
-    script.add_helper(
-        "extract_struct_fields",
-        [
-            "def extract_struct_fields(frame, column, fields):",
-            '    """Extract direct scalar fields from a DuckDB Struct column."""',
-            "    cols = [str(c) for c in frame.columns]",
-            "    if column not in cols:",
-            "        raise ValueError('Extract Struct Fields requires a current native Struct column.')",
-            "    dtype = sqltype(str(frame.types[cols.index(column)]))",
-            "    if dtype.id != 'struct':",
-            "        raise ValueError('Extract Struct Fields requires a current native Struct column.')",
-            "    selected = [item['field'] for item in fields]",
-            "    outputs = [item['newColumn'] for item in fields]",
-            "    if not 1 <= len(fields) <= 64 or len(set(selected)) != len(selected):",
-            "        raise ValueError('Extract Struct Fields requires 1 to 64 distinct direct fields.')",
-            "    keys = [name.casefold() for name in outputs]",
-            "    if len(set(keys)) != len(keys) or set(keys).intersection(name.casefold() for name in cols):",
-            "        raise ValueError('Extract Struct Fields would create duplicate DuckDB column names.')",
-            (
-                f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) "
-                "for name in [column, *outputs]):"
-            ),
-            "        raise ValueError('Extract Struct Fields cannot address private row-identity columns.')",
-            "    children = dict(dtype.children)",
-            (
-                "    allowed = {'tinyint', 'smallint', 'integer', 'bigint', 'hugeint', 'utinyint', 'usmallint', "
-                "'uinteger', 'ubigint', 'uhugeint', 'float', 'double', 'decimal', 'varchar', 'enum', 'uuid', "
-                "'boolean', 'date', 'timestamp', 'timestamp_s', 'timestamp_ms', 'timestamp_ns', 'timestamp with "
-                "time zone', 'interval', 'blob', 'bit'}"
-            ),
-            "    for name in selected:",
-            "        if name not in children:",
-            "            raise ValueError('Extract Struct Fields requires exact current direct field names.')",
-            "        if children[name].id not in allowed:",
-            "            raise ValueError('Extract Struct Fields supports only native scalar fields.')",
-            "    qcol = '\"' + column.replace('\"', '\"\"') + '\"'",
-            "    projections = ['*']",
-            "    for name, out in zip(selected, outputs, strict=True):",
-            '        lit = "\'" + name.replace("\'", "\'\'") + "\'"',
-            "        qout = '\"' + out.replace('\"', '\"\"') + '\"'",
-            "        projections.append(f'system.main.struct_extract({qcol}, {lit}) AS {qout}')",
-            "    return frame.set_alias('ow').project(', '.join(projections))",
-        ],
-    )
 
 
 def _add_cast_scalar_helper(script: GeneratedScript) -> None:
@@ -3093,10 +3005,7 @@ def _add_drop_duplicates_helper(script: GeneratedScript) -> None:
             "    def ident(name):",
             '        """Quote a DuckDB SQL identifier."""',
             "        return '\"' + str(name).replace('\"', '\"\"') + '\"'",
-            (
-                "    selected = list(columns) if columns else "
-                f"[c for c in frame.columns if not c.startswith({INTERNAL_ROW_ID_PREFIX!r})]"
-            ),
+            "    selected = list(columns) if columns else list(frame.columns)",
             "    if not selected:",
             "        return frame",
             "    used = {c.casefold() for c in [*frame.columns, *selected]}",
@@ -3132,8 +3041,6 @@ def _add_mark_duplicates_helper(script: GeneratedScript) -> None:
             '        """Quote a DuckDB SQL identifier."""',
             "        return '\"' + str(name).replace('\"', '\"\"') + '\"'",
             "    cols = [str(c) for c in frame.columns]",
-            f"    if target.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}):",
-            ('        raise ValueError("Mark duplicates would create the reserved private row-identity column.")'),
             "    if target.casefold() in {c.casefold() for c in cols}:",
             "        raise ValueError('Mark duplicates would create DuckDB column names that differ only by case.')",
             "    used = {c.casefold() for c in [*cols, *columns, target]}",
@@ -3184,8 +3091,6 @@ def _add_one_hot_helper(script: GeneratedScript) -> None:
             "    generated.sort(key=lambda item: item[2])",
             "    base = [c for c in cols if not drop_original or c not in columns]",
             "    names = [name for _, _, name in generated]",
-            f"    if any(n.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for n in names):",
-            ('        raise ValueError("One-hot encoding would create the reserved private row-identity column.")'),
             "    collisions = sorted((set(base) & set(names)) | {n for n, c in Counter(names).items() if c > 1})",
             "    if collisions:",
             (
@@ -3226,11 +3131,6 @@ def _add_multi_label_helper(script: GeneratedScript) -> None:
             "    labels = [str(r[0]) for r in rows]",
             "    base = [c for c in cols if not drop_original or c != column]",
             "    names = [prefix + label for label in labels]",
-            f"    if any(n.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for n in names):",
-            (
-                '        raise ValueError("Multi-label binarization would create the reserved private '
-                'row-identity column.")'
-            ),
             "    collisions = sorted((set(base) & set(names)) | {n for n, c in Counter(names).items() if c > 1})",
             "    if collisions:",
             (
@@ -3271,8 +3171,6 @@ def _add_pivot_longer_helper(script: GeneratedScript) -> None:
             ),
             "    cols = [str(c) for c in frame.columns]",
             "    outputs = [label_col, value_col]",
-            f"    if any(n.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for n in outputs):",
-            ('        raise ValueError("Pivot longer would create the reserved private row-identity column.")'),
             (
                 "    if len({fold(n) for n in outputs}) != 2 or any(fold(n) in {fold(c) for c in cols} for n in "
                 "outputs) or len({n.casefold() for n in outputs}) != 2 or any(n.casefold() in {c.casefold() for c "
@@ -3342,8 +3240,6 @@ def _add_pivot_wider_helper(script: GeneratedScript) -> None:
                 "        raise ValueError('Pivot wider would create a DuckDB column name that is not uniquely "
                 "addressable.')"
             ),
-            f"    if any(n.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for n in out_names):",
-            ('        raise ValueError("Pivot wider would create the reserved private row-identity column.")'),
             "    if types[names_from].upper() != 'VARCHAR' and not types[names_from].upper().startswith('ENUM('):",
             "        raise ValueError('Pivot-wider namesFrom must be a DuckDB text or enum column.')",
             "    def id_expr(name):",
@@ -3491,11 +3387,7 @@ def _add_join_helpers(script: GeneratedScript, join_type: str, *, has_custom_cod
             "'USMALLINT', 'UINTEGER', 'UBIGINT', 'UHUGEINT')"
         ),
         "        return ns[next((i for i, lim in enumerate((8, 16, 32, 64)) if bits <= lim), 4)]",
-        "    pfx = '__open_wrangler_internal_row_id_'",
-        (
-            "    left = [(str(n), str(t)) for n, t in zip(frame.columns, frame.types) if not str(n).casefold()"
-            ".startswith(pfx)]"
-        ),
+        "    left = [(str(n), str(t)) for n, t in zip(frame.columns, frame.types)]",
         "    probe = run_query(frame, f'SELECT * FROM ({right_query}) AS ow_jp LIMIT 0')",
         "    lmap, rmap = dict(left), {str(n): str(t) for n, t in zip(probe.columns, probe.types)}",
         "    lnames = [n for n, _ in left]",
@@ -3664,11 +3556,7 @@ def _add_append_helpers(script: GeneratedScript, *, has_custom_code: bool) -> No
             "        return ns[next((i for i, lim in enumerate((8, 16, 32, 64)) if bits <= lim), 4)]",
             "    probe = run_query(frame, f'SELECT * FROM ({right_query}) AS ow_right LIMIT 1')",
             "    rnames, rtypes = [str(n) for n in probe.columns], [str(t) for t in probe.types]",
-            "    pfx = '__open_wrangler_internal_row_id_'",
-            (
-                "    left = [(str(n), str(t)) for n, t in zip(frame.columns, frame.types) if not str(n)"
-                ".casefold().startswith(pfx)]"
-            ),
+            "    left = [(str(n), str(t)) for n, t in zip(frame.columns, frame.types)]",
             "    lmap, rmap = dict(left), dict(zip(rnames, rtypes))",
             "    ordered = [*[n for n, _ in left], *(n for n in rnames if n not in lmap)]",
             "    if len({n.casefold() for n in ordered}) != len(ordered):",
