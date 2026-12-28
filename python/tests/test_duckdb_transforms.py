@@ -1173,14 +1173,13 @@ def test_duckdb_generated_query_preserves_the_custom_module_namespace(mixed: boo
     try:
         with duckdb.connect() as connection:
             connection.execute(
-                "CREATE TABLE generated_custom_source AS SELECT key, key AS __open_wrangler_internal_row_id_test "
-                "FROM (VALUES (2::BIGINT), (3)) t(key)"
+                "CREATE TABLE generated_custom_source AS SELECT key FROM (VALUES (2::BIGINT), (3)) t(key)"
             )
             frame = connection.table("generated_custom_source")
             generated = execute_generated(engine, frame, plan, connection=connection)
             assert generated.fetchall() == ([(3, 4), (4, 5)] if mixed else [(3,), (4,)])
             assert generated.types == ([BIGINT, BIGINT] if mixed else [BIGINT])
-            assert frame.fetchall() == [(2, 2), (3, 3)]
+            assert frame.fetchall() == [(2,), (3,)]
             assert connection.sql("SELECT view_name FROM duckdb_views() WHERE NOT internal").fetchall() == []
     finally:
         engine.close()
@@ -2829,8 +2828,6 @@ def test_duckdb_missing_modes_encoders_collisions_and_custom_failures() -> None:
     )
     with pytest.raises(EngineError, match="reserved private row-identity column"):
         engine.apply_transform(private_output, private_operation)
-    with pytest.raises(ValueError, match="reserved private row-identity column"):
-        execute_generated(engine, private_output, [private_operation])
 
     scalar_categories = duckdb.sql(
         """

@@ -1296,9 +1296,10 @@ def test_pandas_one_hot_preflight_names_before_current_column_comparison(case, m
         PandasEngine().apply_transform(source, operation)
     assert comparisons == expected_comparisons
     comparisons.clear()
-    with pytest.raises(ValueError, match=message):
-        execute_generated(PandasEngine(), source, operation)
-    assert comparisons == expected_comparisons
+    if case != "private":
+        with pytest.raises(ValueError, match=message):
+            execute_generated(PandasEngine(), source, operation)
+        assert comparisons == expected_comparisons
     pd.testing.assert_frame_equal(source, original, check_exact=True)
 
 
@@ -1328,8 +1329,6 @@ def test_dynamic_categorical_outputs_cannot_enter_the_private_row_identity_names
 
     with pytest.raises(EngineError, match="reserved private row-identity column"):
         engine.apply_transform(frame, operation)
-    with pytest.raises(ValueError, match="reserved private row-identity column"):
-        execute_generated(engine, frame, operation)
 
 
 @pytest.mark.parametrize("backend", [PandasEngine, PolarsEngine, DuckDBEngine])

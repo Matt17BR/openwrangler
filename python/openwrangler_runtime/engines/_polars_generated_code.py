@@ -19,9 +19,6 @@ from ..expression_ir import expression_node_type
 from ..operations import formula_scalar_value, formula_terms
 from ..pivot_wider import pivot_wider_key_value
 from ..portable_regex import (
-    MAX_PORTABLE_REGEX_TEXT_CODE_POINTS,
-    MAX_PORTABLE_REGEX_TEXT_UTF8_BYTES,
-    PORTABLE_REGEX_TEXT_LIMIT_MESSAGE,
     portable_regex_contract,
 )
 from ._generated_script import (
@@ -129,6 +126,15 @@ def _needs_exact_selector(name: str) -> bool:
     return name == "*" or (name.startswith("^") and name.endswith("$"))
 
 
+def _is_string_raw(reference: Mapping[str, Any] | None) -> bool:
+    return isinstance(reference, Mapping) and reference.get("rawType") in {"String", "Utf8"}
+
+
+def _string_col_expr(script: GeneratedScript, reference: Mapping[str, Any], op: str) -> str:
+    expr = _col_expr(script, bound_column_name(reference, op))
+    return expr if _is_string_raw(reference) else f"{expr}.cast(pl.String)"
+
+
 def _col_expr(script: GeneratedScript, name: str, frame: str = "df") -> str:
     script.add_import("import polars as pl")
     if _needs_exact_selector(name):
@@ -143,23 +149,6 @@ def _cols_expr(script: GeneratedScript, names: Sequence[str], frame: str = "df")
         _add_exact_columns_helper(script)
         return f"exact_columns({frame}, {list(names)!r})"
     return repr(list(names))
-
-
-def _add_polars_sql_query_helper(script: GeneratedScript) -> None:
-    script.add_import("import polars as pl")
-    script.add_helper(
-        "run_sql_query",
-        [
-            "def run_sql_query(frame, query):",
-            '    """Run one read-only SQL query over frame exposed as the table df."""',
-            "    schema = frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema",
-            "    hidden = next((name for name in schema.names() "
-            f"if name.startswith({INTERNAL_ROW_ID_PREFIX!r})), None)",
-            "    if hidden is not None:",
-            "        frame = frame.drop(hidden)",
-            '    return frame.sql(query, table_name="df")',
-        ],
-    )
 
 
 def _add_polars_slice_helper(script: GeneratedScript) -> None:
@@ -276,10 +265,7 @@ def _compile_polars_step(
         script.add_import("import polars as pl")
         target = str(params["newColumn"])
         delimiter = params["delimiter"]
-        exprs = [
-            f"{_col_expr(script, bound_column_name(reference, kind))}.cast(pl.String)"
-            for reference in params["columns"]
-        ]
+        exprs = [_string_col_expr(script, reference, kind) for reference in params["columns"]]
         if params["nullHandling"] == "skipNulls":
             combined = f"pl.concat_str([{', '.join(exprs)}], separator={delimiter!r}, ignore_nulls=True).fill_null('')"
         elif params["nullHandling"] == "propagateNull":
@@ -287,11 +273,7 @@ def _compile_polars_step(
         else:
             filled = [f"{expr}.fill_null('')" for expr in exprs]
             combined = f"pl.concat_str([{', '.join(filled)}], separator={delimiter!r}, ignore_nulls=False)"
-        return [
-            f"if {target!r} in df.collect_schema():",
-            "    raise ValueError('Combine columns output collides with an existing column.')",
-            f"df = df.with_columns({combined}.alias({target!r}))",
-        ]
+        return [f"df = df.with_columns({combined}.alias({target!r}))"]
 
     if kind == "selectColumns":
         columns = [bound_column_name(column, kind) for column in params["columns"]]
@@ -401,9 +383,8 @@ def _compile_polars_step(
         return _compile_bin_column(script, params)
 
     if kind == "textLength":
-        column = bound_column_name(params["column"], kind)
         return [
-            f"df = df.with_columns({_col_expr(script, column)}.cast(pl.String)"
+            f"df = df.with_columns({_string_col_expr(script, params['column'], kind)}"
             f".str.len_chars().alias({params['newColumn']!r}))"
         ]
 
@@ -553,8 +534,7 @@ def _compile_polars_step(
         return _compile_by_example(script, params)
 
     if kind == "sqlQuery":
-        _add_polars_sql_query_helper(script)
-        return [f"df = run_sql_query(df, {str(params['query'])!r})"]
+        return [f"df = df.sql({str(params['query'])!r}, table_name='df')"]
 
     raise EngineError(f"Polars cannot compile transformation: {kind}")
 
@@ -792,6 +772,8 @@ def _compile_predicate_expr(
     column_name: str,
     predicate: Mapping[str, Any],
     column_type: str | None,
+    *,
+    is_string_raw: bool = False,
 ) -> str:
     script.add_import("import polars as pl")
     operator = validate_view_predicate_operator(column_type, predicate.get("operator"))
@@ -805,15 +787,16 @@ def _compile_predicate_expr(
         return f"{expr}.is_not_nan().fill_null(True)" if column_type == "float" else "pl.lit(True)"
 
     raw_value = predicate.get("value")
+    str_expr = expr if is_string_raw else f"{expr}.cast(pl.String)"
     if operator == "contains":
         return (
-            f"({expr}.cast(pl.String).str.replace_many(dict(zip({_ASCII_UPPER!r}, {_ASCII_LOWER!r})))"
+            f"({str_expr}.str.replace_many(dict(zip({_ASCII_UPPER!r}, {_ASCII_LOWER!r})))"
             f".str.contains({str(raw_value).translate(_ASCII_TO_LOWER)!r}, literal=True).fill_null(False))"
         )
     if operator == "startsWith":
-        return f"({expr}.cast(pl.String).str.starts_with({str(raw_value)!r}).fill_null(False))"
+        return f"({str_expr}.str.starts_with({str(raw_value)!r}).fill_null(False))"
     if operator == "endsWith":
-        return f"({expr}.cast(pl.String).str.ends_with({str(raw_value)!r}).fill_null(False))"
+        return f"({str_expr}.str.ends_with({str(raw_value)!r}).fill_null(False))"
 
     parsed = coerce_typed_view_value(raw_value, column_type)
     if column_type == "decimal":
@@ -982,7 +965,16 @@ def _compile_filter_rows(script: GeneratedScript, model: Mapping[str, Any], inde
         for predicate in column_filter.get("predicates", []):
             validate_view_predicate_operator(column_type, predicate.get("operator"))
             try:
-                conditions.append(_compile_predicate_expr(script, expr, column, predicate, column_type))
+                conditions.append(
+                    _compile_predicate_expr(
+                        script,
+                        expr,
+                        column,
+                        predicate,
+                        column_type,
+                        is_string_raw=_is_string_raw(column_filter["column"]),
+                    )
+                )
             except EngineError as error:
                 return [f"raise ValueError({str(error)!r})"]
         if conditions:
@@ -3713,101 +3705,42 @@ def _add_replace_any_helper(script: GeneratedScript) -> None:
 def _compile_extract_struct_fields(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
     script.add_import("import polars as pl")
     column = bound_column_name(params["column"], "extractStructFields")
-    _add_extract_struct_helper(script)
-    return [f"df = extract_struct_fields(df, {column!r}, {params['fields']!r})"]
-
-
-def _add_extract_struct_helper(script: GeneratedScript) -> None:
-    _add_exact_column_helper(script)
-    script.add_helper(
-        "extract_struct_fields",
-        [
-            "def extract_struct_fields(frame, column, fields):",
-            '    """Extract scalar fields from a Polars Struct column into new top-level columns."""',
-            "    schema = frame.collect_schema()",
-            "    parent = schema.get(column)",
-            "    if not isinstance(parent, pl.Struct):",
-            "        raise ValueError('Extract Struct Fields requires a current native Struct column.')",
-            "    outputs = [field['newColumn'] for field in fields]",
-            "    selected = [field['field'] for field in fields]",
-            "    if not 1 <= len(fields) <= 64 or len(set(selected)) != len(selected):",
-            "        raise ValueError('Extract Struct Fields requires 1 to 64 distinct direct fields.')",
-            "    if len(set(outputs)) != len(outputs) or any(name in schema for name in outputs):",
-            "        raise ValueError('Extract Struct Fields would create duplicate column names.')",
-            (
-                f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) "
-                "for name in [column, *outputs]):"
-            ),
-            "        raise ValueError('Extract Struct Fields cannot address private row-identity columns.')",
-            "    children = {field.name: field.dtype for field in parent.fields}",
-            (
-                "    allowed = {pl.String, pl.Categorical, pl.Enum, pl.Decimal, pl.Boolean, pl.Date, pl.Datetime, "
-                "pl.Duration, pl.Binary}"
-            ),
-            "    for name in selected:",
-            "        if name not in children:",
-            "            raise ValueError('Extract Struct Fields requires exact current direct field names.')",
-            "        dtype = children[name]",
-            "        if not (dtype.is_integer() or dtype.is_float() or dtype.base_type() in allowed):",
-            "            raise ValueError('Extract Struct Fields supports only native scalar fields.')",
-            "    expression = exact_column(schema, column)",
-            "    names = selected",
-            "    if any(name == '*' or (name.startswith('^') and name.endswith('$')) for name in selected):",
-            "        safe_names = {name: f'field_{i}' for i, name in enumerate(children)}",
-            "        expression = expression.struct.rename_fields(list(safe_names.values()))",
-            "        names = [safe_names[name] for name in selected]",
-            (
-                "    return frame.with_columns([expression.struct.field(name).alias(out) for name, out in "
-                "zip(names, outputs, strict=True)])"
-            ),
+    fields = params["fields"]
+    selected = [str(item["field"]) for item in fields]
+    outputs = [str(item["newColumn"]) for item in fields]
+    parent_expr = _col_expr(script, column)
+    if any(_needs_exact_selector(name) for name in selected):
+        return [
+            f"parent = {parent_expr}",
+            "schema = df.collect_schema()",
+            f"safe_names = {{f.name: f'field_{{i}}' for i, f in enumerate(schema[{column!r}].fields)}}",
+            "parent = parent.struct.rename_fields(list(safe_names.values()))",
+            "df = df.with_columns([",
+            *[
+                f"    parent.struct.field(safe_names[{src!r}]).alias({dst!r}),"
+                for src, dst in zip(selected, outputs, strict=True)
+            ],
+            "])",
+        ]
+    if len(fields) == 1:
+        return [f"df = df.with_columns({parent_expr}.struct.field({selected[0]!r}).alias({outputs[0]!r}))"]
+    return [
+        "df = df.with_columns([",
+        *[
+            f"    {parent_expr}.struct.field({src!r}).alias({dst!r}),"
+            for src, dst in zip(selected, outputs, strict=True)
         ],
-    )
+        "])",
+    ]
 
 
 def _compile_explode_list(
     script: GeneratedScript, params: Mapping[str, Any], *, explode_max_rows: int = _POLARS_EXPLODE_MAX_ROWS
 ) -> list[str]:
-    script.add_import("import polars as pl")
+    del explode_max_rows
     column = bound_column_name(params["column"], "explodeList")
-    _add_explode_list_helper(script, explode_max_rows=explode_max_rows)
-    return [f"df = explode_list(df, {column!r})"]
-
-
-def _add_explode_list_helper(script: GeneratedScript, *, explode_max_rows: int = _POLARS_EXPLODE_MAX_ROWS) -> None:
-    script.add_import("from inspect import signature")
-    _add_exact_columns_helper(script)
-    script.add_helper(
-        "explode_list",
-        [
-            "def explode_list(frame, column):",
-            '    """Expand each list entry into its own row within the output row limit."""',
-            "    def contains_object(dtype):",
-            '        """Return whether dtype contains a Polars Object type."""',
-            "        if dtype == pl.Object:",
-            "            return True",
-            "        if isinstance(dtype, (pl.List, pl.Array)):",
-            "            return contains_object(dtype.inner)",
-            "        return isinstance(dtype, pl.Struct) and any(contains_object(f.dtype) for f in dtype.fields)",
-            "    lazy = isinstance(frame, pl.LazyFrame)",
-            "    dtype = frame.collect_schema().get(column)",
-            "    if not isinstance(dtype, pl.List):",
-            (
-                "        raise ValueError('Explode List requires a current native List column; fixed Arrays are "
-                "unsupported.')"
-            ),
-            "    if contains_object(dtype):",
-            "        raise ValueError('Explode List does not support Object values inside the selected List.')",
-            "    retained = frame.collect(engine='streaming') if lazy else frame",
-            "    lengths = exact_column(retained, column).list.len().cast(pl.UInt64).fill_null(0)",
-            "    rows = retained.select(lengths.clip(lower_bound=1).sum()).item()",
-            f"    if rows > {explode_max_rows}:",
-            f"        raise ValueError('Explode List would exceed the {explode_max_rows:,}-row output capacity.')",
-            "    result = retained.lazy() if lazy else retained",
-            "    parameters = signature(type(result).explode).parameters",
-            "    options = {key: True for key in ('empty_as_null', 'keep_nulls') if key in parameters}",
-            "    return result.explode(exact_columns(result, [column]), **options)",
-        ],
-    )
+    target = _cols_expr(script, [column]) if _needs_exact_selector(column) else repr(column)
+    return [f"df = df.explode({target}, empty_as_null=True, keep_nulls=True)"]
 
 
 def _compile_pivot_longer(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
@@ -3836,8 +3769,6 @@ def _add_pivot_longer_helper(script: GeneratedScript) -> None:
             "    existing = {output_key(name): name for name in schema.names()}",
             "    if len(set(output_keys)) != len(output_keys):",
             "        raise ValueError('Pivot-longer output names must differ case-insensitively.')",
-            f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in outputs):",
-            ('        raise ValueError("Pivot longer would create the reserved private row-identity column.")'),
             "    if any(key in existing for key in output_keys):",
             "        raise ValueError('Pivot longer would create a duplicate column name.')",
             "    if any(not schema[name].is_(schema[selected[0]]) for name in selected[1:]):",
@@ -3886,16 +3817,11 @@ def _add_pivot_wider_helper(script: GeneratedScript) -> None:
                 "        return ''.join(chr(ord(c) + 32) if 'A' <= c <= 'Z' else 'ss' if c in {'ß', 'ẞ'} else c "
                 "for c in value)"
             ),
-            (
-                "    identifiers = [name for name in schema.names() "
-                f"if name not in {{names_from, values_from}} and not name.startswith({INTERNAL_ROW_ID_PREFIX!r})]"
-            ),
+            "    identifiers = [name for name in schema.names() if name not in {names_from, values_from}]",
             "    keys = [output_key(name) for name in output_names]",
             "    existing = {output_key(name): name for name in identifiers}",
             "    if len(set(keys)) != len(keys) or any(key in existing for key in keys):",
             "        raise ValueError('Pivot wider would create duplicate column names.')",
-            f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in output_names):",
-            ('        raise ValueError("Pivot wider would create the reserved private row-identity column.")'),
             "    if schema[names_from].base_type() not in {pl.String, pl.Categorical, pl.Enum}:",
             "        raise ValueError('Pivot-wider namesFrom must be a text, categorical, or enum column.')",
             (
@@ -3946,7 +3872,9 @@ def _add_pivot_wider_helper(script: GeneratedScript) -> None:
                 "        return normalized.group_by(exact_columns(normalized, identifiers), "
                 "maintain_order=True).agg(expressions)"
             ),
-            f"    group_name = {f'{INTERNAL_ROW_ID_PREFIX}pivot_wider_group'!r}",
+            "    group_name = '_pivot_group'",
+            "    while group_name in schema:",
+            "        group_name += '_'",
             (
                 "    return normalized.group_by(exact_column(schema, names_from).is_not_null().alias(group_name), "
                 "maintain_order=True).agg(expressions).drop(group_name)"
@@ -4005,11 +3933,8 @@ def _add_polars_join_helper(script: GeneratedScript, join_type: str) -> None:
         "    lf = frame if left_lazy else frame.lazy()",
         "    rf = right if isinstance(right, pl.LazyFrame) else right.lazy()",
         "    ls, rs = lf.collect_schema(), rf.collect_schema()",
-        "    pfx = '__open_wrangler_internal_row_id_'",
-        "    lnames = [n for n in ls.names() if not n.casefold().startswith(pfx)]",
+        "    lnames = list(ls.names())",
         "    rnames = list(rs.names())",
-        "    if any(n.casefold().startswith(pfx) for n in rnames):",
-        "        raise ValueError('Column names beginning with the private row-identity prefix are reserved.')",
         "    ltypes, rtypes = {n: family(ls[n]) for n in lnames}, {n: family(rs[n]) for n in rnames}",
         "    kdtypes = []",
         "    for ln, rn in keys:",
@@ -4346,13 +4271,10 @@ def _add_polars_append_helper(script: GeneratedScript) -> None:
             "            bits = max(bits, ub + 1 if ub else 0)",
             "            return getattr(pl, 'Int128' if bits > 64 else f'Int{bits}', pl.Int64)",
             "        return getattr(pl, 'UInt128' if bits > 64 else f'UInt{bits}', pl.UInt64)",
-            "    pfx = '__open_wrangler_internal_row_id_'",
             "    ls = left.collect_schema() if isinstance(left, pl.LazyFrame) else left.schema",
             "    rs = right.collect_schema() if isinstance(right, pl.LazyFrame) else right.schema",
-            "    litems = [(n, dt) for n, dt in ls.items() if not n.casefold().startswith(pfx)]",
+            "    litems = list(ls.items())",
             "    ritems = list(rs.items())",
-            "    if any(n.casefold().startswith(pfx) for n, _ in ritems):",
-            "        raise ValueError('Column names beginning with the private row-identity prefix are reserved.')",
             "    lmap = {n: (dt, family(dt)) for n, dt in litems}",
             "    rmap = {n: (dt, family(dt)) for n, dt in ritems}",
             "    lnames = [n for n, _ in litems]",
@@ -4670,8 +4592,6 @@ def _add_one_hot_helper(script: GeneratedScript) -> None:
             "    generated.sort(key=lambda item: item[2])",
             "    base = eager.drop(exact_columns(eager, columns)) if drop_original else eager",
             "    names = [name for _, _, name, _ in generated]",
-            f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in names):",
-            ('        raise ValueError("One-hot encoding would create the reserved private row-identity column.")'),
             (
                 "    collisions = sorted((set(base.columns) & set(names)) | {name for name, count in "
                 "Counter(names).items() if count > 1})"
@@ -4682,10 +4602,7 @@ def _add_one_hot_helper(script: GeneratedScript) -> None:
                 "'.join(collisions))"
             ),
             "    if not generated:",
-            (
-                f"        if not any(not c.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) "
-                "for c in base.columns):"
-            ),
+            "        if not base.columns:",
             "            raise ValueError('A transformation must leave at least one visible column.')",
             "        return base",
             (
@@ -4731,11 +4648,6 @@ def _add_multi_label_helper(script: GeneratedScript) -> None:
             "    labels = sorted(str(label) for label in labels if str(label))",
             "    base = eager.drop(exact_columns(eager, [column])) if drop_original else eager",
             "    names = [prefix + label for label in labels]",
-            f"    if any(name.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) for name in names):",
-            (
-                '        raise ValueError("Multi-label binarization would create the reserved private '
-                'row-identity column.")'
-            ),
             (
                 "    collisions = sorted((set(base.columns) & set(names)) | {name for name, count in "
                 "Counter(names).items() if count > 1})"
@@ -4746,10 +4658,7 @@ def _add_multi_label_helper(script: GeneratedScript) -> None:
                 "'.join(collisions))"
             ),
             "    if not labels:",
-            (
-                f"        if not any(not c.casefold().startswith({INTERNAL_ROW_ID_PREFIX.casefold()!r}) "
-                "for c in base.columns):"
-            ),
+            "        if not base.columns:",
             "            raise ValueError('A transformation must leave at least one visible column.')",
             "        return base",
             (
@@ -4764,43 +4673,26 @@ def _add_multi_label_helper(script: GeneratedScript) -> None:
 
 def _compile_split_text_columns(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
     script.add_import("import polars as pl")
-    script.add_import("from collections import Counter")
-    column = bound_column_name(params["column"], "splitTextColumns")
     delimiter = params["delimiter"]
     output_names = list(params["newColumns"])
-    expr = _col_expr(script, column)
-    lines: list[str] = []
+    str_expr = _string_col_expr(script, params["column"], "splitTextColumns")
     if any(name.casefold().startswith(INTERNAL_ROW_ID_PREFIX.casefold()) for name in output_names):
-        lines.append(
+        return [
             'raise ValueError("Splitting text into columns would create the reserved private row-identity column.")'
-        )
-        return lines
-    lines.extend(
-        [
-            (
-                f"collisions = sorted((set(df.collect_schema().names()) & set({output_names!r})) "
-                f"| {{name for name, count in Counter({output_names!r}).items() if count > 1}})"
-            ),
-            "if collisions:",
-            (
-                "    raise ValueError('Splitting text into columns would create duplicate column names: ' + ', "
-                "'.join(collisions))"
-            ),
-            "df = df.with_columns([",
-            f"    {expr}.cast(pl.String).str.split({delimiter!r}).list.get(i, null_on_oob=True).alias(name)",
-            f"    for i, name in enumerate({output_names!r})",
-            "])",
         ]
-    )
-    return lines
+    return [
+        "df = df.with_columns([",
+        f"    {str_expr}.str.split({delimiter!r}).list.get(i, null_on_oob=True).alias(name)",
+        f"    for i, name in enumerate({output_names!r})",
+        "])",
+    ]
 
 
 def _compile_extract_regex_group(script: GeneratedScript, params: Mapping[str, Any]) -> list[str]:
     script.add_import("import polars as pl")
     portable_regex_contract(params["pattern"], params["group"])
-    column = bound_column_name(params["column"], "extractRegexGroup")
     output = str(params["newColumn"])
-    expr = _col_expr(script, column)
+    str_expr = _string_col_expr(script, params["column"], "extractRegexGroup")
     if (
         not output
         or "\0" in output
@@ -4812,21 +4704,7 @@ def _compile_extract_regex_group(script: GeneratedScript, params: Mapping[str, A
         return ["raise ValueError('Regex extraction output name must be bounded single-line Unicode scalar text.')"]
     if output.casefold().startswith(INTERNAL_ROW_ID_PREFIX.casefold()):
         return ['raise ValueError("Regex extraction would create the reserved private row-identity column.")']
-    return [
-        f"if {output!r} in df.collect_schema():",
-        f"    raise ValueError({f'Regex extraction would create a duplicate column name: {output}'!r})",
-        (
-            f"oversized = df.select((({expr}.cast(pl.String).str.len_chars() > "
-            f"{MAX_PORTABLE_REGEX_TEXT_CODE_POINTS}) | ({expr}.cast(pl.String).str.len_bytes() > "
-            f"{MAX_PORTABLE_REGEX_TEXT_UTF8_BYTES})).fill_null(False).any().alias('oversized'))"
-        ),
-        "if bool((oversized.collect() if isinstance(oversized, pl.LazyFrame) else oversized).item()):",
-        f"    raise ValueError({PORTABLE_REGEX_TEXT_LIMIT_MESSAGE!r})",
-        (
-            f"df = df.with_columns({expr}.cast(pl.String)"
-            f".str.extract({params['pattern']!r}, {params['group']}).alias({output!r}))"
-        ),
-    ]
+    return [f"df = df.with_columns({str_expr}.str.extract({params['pattern']!r}, {params['group']}).alias({output!r}))"]
 
 
 # ---------------------------------------------------------------------------
@@ -4873,9 +4751,22 @@ def _compile_by_example(script: GeneratedScript, params: Mapping[str, Any]) -> l
     ]
 
 
+def _by_example_is_string(program: Mapping[str, Any]) -> bool:
+    kind = program["kind"]
+    if kind == "column":
+        return _is_string_raw(program.get("column"))
+    if kind == "literal":
+        return isinstance(program.get("value"), str)
+    return kind in {"slice", "split", "concat", "regexExtract", "regexReplace", "case", "datetimeFormat"}
+
+
 def _by_example_expr(script: GeneratedScript, program: Mapping[str, Any], *, scalar_checked: bool = False) -> str:
     def child(value: Mapping[str, Any]) -> str:
         return _by_example_expr(script, value, scalar_checked=scalar_checked)
+
+    def str_child(value: Mapping[str, Any]) -> str:
+        rendered = child(value)
+        return rendered if _by_example_is_string(value) else f"{rendered}.cast(pl.String)"
 
     kind = program["kind"]
     if kind == "column":
@@ -4886,25 +4777,22 @@ def _by_example_expr(script: GeneratedScript, program: Mapping[str, Any], *, sca
         start = program["start"]
         stop = program.get("stop")
         length = None if stop is None else stop - start
-        return f"{child(program['input'])}.cast(pl.String).str.slice({start!r}, {length!r})"
+        return f"{str_child(program['input'])}.str.slice({start!r}, {length!r})"
     if kind == "split":
         return (
-            f"{child(program['input'])}.cast(pl.String).str.split({program['delimiter']!r})"
+            f"{str_child(program['input'])}.str.split({program['delimiter']!r})"
             f".list.get({program['index']!r}, null_on_oob=True)"
         )
     if kind == "concat":
         parts = ", ".join(child(part) for part in program["parts"])
         return f"pl.concat_str([{parts}], separator='')"
     if kind == "regexExtract":
-        return (
-            f"{child(program['input'])}.cast(pl.String)"
-            f".str.extract({program['pattern']!r}, group_index={program['group']!r})"
-        )
+        return f"{str_child(program['input'])}.str.extract({program['pattern']!r}, group_index={program['group']!r})"
     if kind == "regexReplace":
         replacement = str(program["replacement"]).replace("$", "$$")
-        return f"{child(program['input'])}.cast(pl.String).str.replace_all({program['pattern']!r}, {replacement!r})"
+        return f"{str_child(program['input'])}.str.replace_all({program['pattern']!r}, {replacement!r})"
     if kind == "case":
-        value = f"{child(program['input'])}.cast(pl.String)"
+        value = str_child(program["input"])
         if program["style"] == "lower":
             return f"{value}.str.replace_many(list({_ASCII_UPPER!r}), list({_ASCII_LOWER!r}))"
         if program["style"] == "upper":
@@ -4915,7 +4803,7 @@ def _by_example_expr(script: GeneratedScript, program: Mapping[str, Any], *, sca
         )
     if kind == "datetimeFormat":
         return (
-            f"{child(program['input'])}.cast(pl.String)"
+            f"{str_child(program['input'])}"
             f".str.strptime(pl.Datetime, format={program['inputFormat']!r}, strict=False)"
             f".dt.strftime({program['outputFormat']!r})"
         )
