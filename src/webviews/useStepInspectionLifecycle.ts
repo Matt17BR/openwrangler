@@ -267,14 +267,25 @@ export function useStepInspectionLifecycle({
 
   const inspectionGridViewState = useMemo<GridViewState>(() => {
     const columnIds = new Set(stepInspection?.outputSchema.map((column) => column.id) ?? []);
+    const columnOrder = gridViewState.columnOrder?.filter((columnId) => columnIds.has(columnId));
+    const pinnedColumnIds = gridViewState.pinnedColumnIds?.filter((columnId) => columnIds.has(columnId));
     return {
       columnWidths: new Map([...gridViewState.columnWidths].filter(([columnId]) => columnIds.has(columnId))),
+      ...(columnOrder && columnOrder.length > 0 ? { columnOrder } : {}),
+      ...(pinnedColumnIds && pinnedColumnIds.length > 0 ? { pinnedColumnIds } : {}),
       viewport: {
         firstVisibleRow: stepInspection?.outputPage.offset ?? stepInspectionTarget?.offset ?? 0,
         scrollLeft: gridViewState.viewport.scrollLeft
       }
     };
-  }, [gridViewState.columnWidths, gridViewState.viewport.scrollLeft, stepInspection, stepInspectionTarget]);
+  }, [
+    gridViewState.columnOrder,
+    gridViewState.columnWidths,
+    gridViewState.pinnedColumnIds,
+    gridViewState.viewport.scrollLeft,
+    stepInspection,
+    stepInspectionTarget
+  ]);
 
   return {
     stepInspection,
