@@ -1,10 +1,10 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createVSIX } from "@vscode/vsce";
 import { inspectReleaseMetadata } from "./release-metadata.mjs";
-import { canonicalizeVsixArchive } from "./reproducible-vsix.mjs";
 import { inspectVsixArchive } from "./vsix-archive.mjs";
 import { inspectVsixPreReleaseMetadata } from "./vsix-contents.mjs";
 
@@ -46,20 +46,20 @@ export async function packageVsix({ cwd = root, outPath, createVsix = createVSIX
       allowUnusedFilesPattern: false
     });
     const rawBytes = readFileSync(rawPath);
-    const canonical = await canonicalizeVsixArchive(rawBytes);
-    const archive = await inspectVsixArchive(canonical.bytes);
+    const archive = await inspectVsixArchive(rawBytes);
     const preReleaseProblems = inspectVsixPreReleaseMetadata(archive.packagedPackageJson, archive.vsixManifest);
     if (preReleaseProblems.length > 0) {
       throw new Error(`Packaged VSIX failed pre-release metadata checks: ${preReleaseProblems.join(" ")}`);
     }
-    writeFileSync(tempDest, canonical.bytes);
+    const sha256 = createHash("sha256").update(rawBytes).digest("hex");
+    writeFileSync(tempDest, rawBytes);
     renameSync(tempDest, destination);
     return Object.freeze({
       outputPath: destination,
       version: metadata.version,
       prerelease: metadata.prerelease,
-      sha256: canonical.receipt.canonicalSha256,
-      bytes: canonical.bytes.length,
+      sha256,
+      bytes: rawBytes.length,
       entries: archive.archiveEntries.length
     });
   } catch (error) {

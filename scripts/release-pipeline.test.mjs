@@ -110,7 +110,7 @@ test("parsePackageVsixArgs handles --out and rejects unknown flags", () => {
   assert.throws(() => parsePackageVsixArgs(["--unknown"]), /Unknown package-vsix option/u);
 });
 
-test("packageVsix returns the canonical receipt SHA-256", async (context) => {
+test("packageVsix returns the packaged SHA-256", async (context) => {
   const dir = mkdtempSync(join(tmpdir(), "ow-package-"));
   context.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "2.8.0", preview: false }));
