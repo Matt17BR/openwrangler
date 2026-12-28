@@ -67,6 +67,22 @@ button:not([class]),
   min-height: 24px;
 }
 
+:where(button:has(> .codicon)) {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+  justify-content: center;
+}
+
+:where(button) > .codicon {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 14px;
+  justify-content: center;
+  line-height: 1;
+}
+
 button:not(:disabled, [aria-disabled="true"]) {
   cursor: pointer;
 }

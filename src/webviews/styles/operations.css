@@ -530,6 +530,174 @@ button.byExampleRowPickerChoice:hover {
   min-width: 26px;
 }
 
+.byExampleStatus {
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border: 1px solid var(--vscode-panel-border);
+  border-left: 3px solid var(--vscode-textLink-foreground, var(--vscode-focusBorder));
+  border-radius: 4px;
+  display: grid;
+  gap: 3px;
+  margin-bottom: 6px;
+  padding: 6px 9px;
+}
+
+.byExampleStatus-ready {
+  border-left-color: var(--vscode-testing-iconPassed, var(--vscode-gitDecoration-addedResourceForeground, #73c991));
+}
+
+.byExampleStatus-ambiguous {
+  border-left-color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.byExampleStatus-no-match {
+  border-left-color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.byExampleStatusHeader {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.byExampleStatusHeader strong {
+  font-size: var(--ow-font-size-body);
+}
+
+.byExampleStatus-ready .byExampleStatusHeader .codicon {
+  color: var(--vscode-testing-iconPassed, var(--vscode-gitDecoration-addedResourceForeground, #73c991));
+}
+
+.byExampleStatus-ambiguous .byExampleStatusHeader .codicon {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.byExampleStatus-no-match .byExampleStatusHeader .codicon {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.byExampleDisambiguateButton {
+  margin-left: auto;
+  padding: 2px 8px;
+}
+
+.byExampleStatusDetail {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--ow-font-size-caption);
+  margin: 0;
+}
+
+.byExampleStatusRule {
+  font-size: var(--ow-font-size-caption);
+  line-height: 1.4;
+}
+
+.byExampleStatusRuleLabel {
+  color: var(--vscode-descriptionForeground);
+  font-weight: 600;
+}
+
+.byExampleAddButton {
+  justify-self: start;
+  margin-top: 6px;
+}
+
+.byExampleLivePreview {
+  align-items: start;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  margin-top: 8px;
+}
+
+.byExamplePreviewCard {
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 4px;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 7px 8px;
+}
+
+.byExamplePreviewCardHeader {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.byExamplePreviewCardHeader strong {
+  font-size: var(--ow-font-size-caption);
+}
+
+.byExamplePreviewCardHeader span {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--ow-font-size-caption);
+}
+
+.byExamplePreviewTableScroller {
+  overflow-x: auto;
+}
+
+.byExamplePreviewTable {
+  border-collapse: collapse;
+  font-size: var(--ow-font-size-caption);
+  width: 100%;
+}
+
+.byExamplePreviewTable th,
+.byExamplePreviewTable td {
+  border: 1px solid var(--vscode-panel-border);
+  padding: 4px 6px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.byExamplePreviewTable th {
+  background: var(--vscode-editorGroupHeader-tabsBackground);
+  font-weight: 600;
+}
+
+.byExamplePreviewTable th.byExamplePreviewNewCol,
+.byExamplePreviewTable td.byExamplePreviewNewCol {
+  background: color-mix(
+    in srgb,
+    var(--vscode-diffEditor-insertedLineBackground, rgba(115, 201, 145, 0.14)) 65%,
+    transparent
+  );
+  font-weight: 500;
+}
+
+.byExamplePreviewBadge {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 3px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 10px;
+  font-weight: 400;
+  margin-left: 6px;
+  padding: 0 4px;
+}
+
+.byExampleNullValue {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.byExamplePreviewCode {
+  background: var(--vscode-editor-background);
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 3px;
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.45;
+  margin: 0;
+  overflow-x: auto;
+  padding: 7px 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .operationRowActions {
   align-items: center;
   display: flex;

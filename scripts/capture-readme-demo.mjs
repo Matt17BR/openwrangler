@@ -26,7 +26,7 @@ const browserIsolation = createWebviewBrowserIsolation({
 
 const VIEWPORT_WIDTH = 1360;
 const VIEWPORT_HEIGHT = 720;
-const GIF_WIDTH = 960;
+const GIF_WIDTH = VIEWPORT_WIDTH;
 const GIF_FPS = 10;
 
 mkdirSync(tmpDir, { recursive: true });
@@ -618,7 +618,8 @@ class FrameRecorder {
   encodeGif(outputPath) {
     const palettePath = resolve(this.dir, "palette.png");
     const inputPattern = resolve(this.dir, "frame-%04d.png");
-    const baseFilter = `fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos`;
+    const baseFilter =
+      GIF_WIDTH === VIEWPORT_WIDTH ? `fps=${GIF_FPS}` : `fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos`;
     execFileSync(
       "ffmpeg",
       [
@@ -630,7 +631,7 @@ class FrameRecorder {
         "-i",
         inputPattern,
         "-vf",
-        `${baseFilter},palettegen=max_colors=128:stats_mode=diff`,
+        `${baseFilter},palettegen=max_colors=192:stats_mode=diff`,
         palettePath
       ],
       { stdio: "inherit" }
@@ -648,7 +649,7 @@ class FrameRecorder {
         "-i",
         palettePath,
         "-lavfi",
-        `${baseFilter}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`,
+        `${baseFilter}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle`,
         "-loop",
         "0",
         outputPath
@@ -859,10 +860,8 @@ async function recordCleanGif(browser, mainHtml) {
     await input2.waitFor();
     const firstCode = (await page.locator('td[data-grid-row="0"][data-grid-column="1"]').innerText()).trim();
     const secondCode = (await page.locator('td[data-grid-row="1"][data-grid-column="1"]').innerText()).trim();
-    const thirdCode = (await page.locator('td[data-grid-row="3"][data-grid-column="1"]').innerText()).trim();
     const firstOutput = firstCode.split("-")[1] ?? "ENT";
     const secondOutput = secondCode.split("-")[1] ?? "MID";
-    const thirdOutput = thirdCode.split("-")[1] ?? "SELF";
 
     await recorder.typeInto(newColumn, "segment_code", { charsPerSnap: 2, charHold: 1, holdAfter: 10 });
 
@@ -876,18 +875,26 @@ async function recordCleanGif(browser, mainHtml) {
     const output1 = dialog.locator('input[aria-label="Example 1 output"]');
     const output2 = dialog.locator('input[aria-label="Example 2 output"]');
     await recorder.typeInto(output1, firstOutput, { charsPerSnap: 1, charHold: 2, holdAfter: 10 });
-    await recorder.typeInto(output2, secondOutput, { charsPerSnap: 1, charHold: 2, holdAfter: 10 });
+    await recorder.typeInto(output2, secondOutput, { charsPerSnap: 1, charHold: 2, holdAfter: 12 });
 
-    const addExample = dialog.getByRole("button", { name: "Add example", exact: true });
-    await addExample.scrollIntoViewIfNeeded();
-    await recorder.moveAndClick(addExample, { moveSteps: 6, holdAfter: 6 });
+    // Two 3-letter codes match both slice and split; click the suggested distinguishing row to narrow it down
+    const disambiguateButton = dialog.locator(".byExampleDisambiguateButton");
+    await disambiguateButton.waitFor({ timeout: 5000 });
+    await disambiguateButton.scrollIntoViewIfNeeded();
+    await recorder.moveAndClick(disambiguateButton, { moveSteps: 6, holdAfter: 8 });
     const input3 = dialog.locator('input[aria-label="Example 3 input account_code"]');
     const output3 = dialog.locator('input[aria-label="Example 3 output"]');
     await input3.waitFor();
-    if ((await input3.inputValue()).trim() !== thirdCode) {
-      await recorder.typeInto(input3, thirdCode, { charsPerSnap: 3, charHold: 1, holdAfter: 6 });
-    }
-    await recorder.typeInto(output3, thirdOutput, { charsPerSnap: 1, charHold: 2, holdAfter: 16 });
+    const thirdCode = (await input3.inputValue()).trim();
+    const thirdOutput = thirdCode.split("-")[1] ?? "SELF";
+    await recorder.typeInto(output3, thirdOutput, { charsPerSnap: 1, charHold: 2, holdAfter: 10 });
+
+    // Scroll the live column + generated code preview inside the dialog into view so viewers see instant feedback
+    const livePreview = dialog.locator(".byExampleLivePreview");
+    await livePreview.waitFor({ timeout: 5000 });
+    await livePreview.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(180);
+    await recorder.snap(24);
 
     // 4. Preview changes -> native Generated Code.py split tab opens with draft dock and +NEW column
     const previewButton = dialog.getByRole("button", { name: "Preview changes", exact: true });
@@ -905,7 +912,13 @@ async function recordCleanGif(browser, mainHtml) {
     await page
       .waitForFunction(() => !document.body.textContent?.includes("Profiling\u2026"), null, { timeout: 8000 })
       .catch(() => {});
-    await recorder.snap(28);
+    // Click the +NEW segment_code item in the Schema Rail so the new green column scrolls right into view beside Generated Code.py
+    const newColItem = page.locator(".schemaRailItem", { hasText: "segment_code" }).first();
+    if (await newColItem.isVisible().catch(() => false)) {
+      await recorder.moveAndClick(newColItem, { moveSteps: 6, holdAfter: 18 });
+    } else {
+      await recorder.snap(24);
+    }
 
     // 5. Apply step and keep generated Polars code visible
     await recorder.moveAndClick(page.getByRole("button", { name: "Apply step", exact: true }), {
