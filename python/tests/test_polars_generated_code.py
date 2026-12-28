@@ -42,7 +42,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "extractStructFields": 52,
     "explodeList": 60,
     "castColumn": 12,
-    "formula": 12,
+    "formula": 10,
     "conditionalColumn": 12,
     "expression": 75,
     "textLength": 12,
@@ -71,7 +71,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "pivotLonger": 52,
     "pivotWider": 72,
     "lookupColumns": 110,
-    "groupBy": 38,
+    "groupBy": 14,
     "byExample": 12,
     "customCode": 44,
     "sliceRows": 70,
@@ -85,10 +85,10 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
 
 MULTI_STEP_LINE_LIMITS: dict[str, int] = {
     "tidy-customer-order": 26,
-    "active-region-summary": 49,
+    "active-region-summary": 26,
     "tag-features": 78,
     "reshape-prices": 64,
-    "chained-formula": 126,
+    "chained-formula": 32,
     "window-analytics": 157,
 }
 

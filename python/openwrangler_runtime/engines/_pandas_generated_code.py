@@ -2321,13 +2321,18 @@ def _compile_formula_chain(
     if positional:
         script.add_import("import pandas as pd")
     lines = [*prefix_lines, f"formula_value = {left_expr}"]
+    current_is_plain_numeric = not needs_arrow and left_family in {"float", "integer"}
     current_is_float = not needs_arrow and left_family == "float"
     for term in terms:
         operator = str(term["operator"])
         right_ref = term.get("rightColumn")
         right_family, _ = _ref_family(right_ref) if right_ref is not None else (None, _UNSET_TZ)
+        right_is_string_literal = right_ref is None and isinstance(term.get("value"), str)
         right_is_float = (right_ref is not None and right_family == "float") or (
-            right_ref is None and isinstance(formula_scalar_value(term["value"]), float)
+            right_ref is None and not right_is_string_literal and isinstance(formula_scalar_value(term["value"]), float)
+        )
+        right_is_plain_numeric = (right_ref is not None and right_family in {"float", "integer"}) or (
+            right_ref is None and not right_is_string_literal
         )
         right_expr = _compile_formula_term_expr(script, term, positional=positional)
         if operator == "modulo":
@@ -2339,10 +2344,12 @@ def _compile_formula_chain(
             current_is_float = current_is_float or right_is_float
         elif not needs_arrow and (
             operator == "divide"
-            or (operator in {"add", "subtract", "multiply", "power"} and (current_is_float or right_is_float))
+            or (operator in {"add", "subtract", "multiply"} and current_is_plain_numeric and right_is_plain_numeric)
+            or (operator == "power" and (current_is_float or right_is_float))
         ):
             lines.append(f"formula_value = formula_value {symbols[operator]} {right_expr}")
-            current_is_float = True
+            if operator == "divide" or right_is_float:
+                current_is_float = True
         else:
             _add_formula_result_helper(script, needs_arrow=needs_arrow)
             lines.append(f"formula_value = formula_result(formula_value, {right_expr}, {operator!r})")
@@ -2399,23 +2406,20 @@ def _compile_formula(
             ),
         ]
 
-    is_plain_float_left = left_family == "float" and not _is_exotic_raw(left_raw)
-    is_plain_int_left = left_family == "integer" and not _is_exotic_raw(left_raw)
-    is_plain_float_right = (right_ref is not None and right_family == "float" and not _is_exotic_raw(right_raw)) or (
-        right_ref is None and isinstance(formula_scalar_value(params["value"]), float)
-    )
-    is_plain_int_right = (right_ref is not None and right_family == "integer" and not _is_exotic_raw(right_raw)) or (
+    is_plain_numeric_left = left_family in {"float", "integer"} and not _is_exotic_raw(left_raw)
+    is_plain_numeric_right = (
+        right_ref is not None and right_family in {"float", "integer"} and not _is_exotic_raw(right_raw)
+    ) or (
         right_ref is None
-        and isinstance(formula_scalar_value(params["value"]), int)
+        and not isinstance(params.get("value"), str)
+        and isinstance(formula_scalar_value(params["value"]), (int, float))
         and not isinstance(formula_scalar_value(params["value"]), bool)
     )
     if (
         not positional
         and operator in {"add", "subtract", "multiply", "divide"}
-        and (
-            (is_plain_float_left and (is_plain_float_right or is_plain_int_right))
-            or (is_plain_int_left and is_plain_float_right)
-        )
+        and is_plain_numeric_left
+        and is_plain_numeric_right
     ):
         symbol = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/"}[operator]
         return [*prefix_lines, f"df[{name_expr}] = {left_expr} {symbol} {right_expr}"]
@@ -3339,21 +3343,38 @@ def _compile_group_by(
     aggregations = params["aggregations"]
 
     if _can_use_compact_group_by(keys, aggregations, positional=positional):
-        include_int_sum = any(
-            str(agg["operation"]) == "sum" and _ref_family(agg["column"])[0] == "integer" for agg in aggregations
-        )
-        _add_compact_group_by_helper(script, include_int_sum=include_int_sum)
+        import keyword
+
+        op_map = {
+            "count": "count",
+            "sum": "sum",
+            "mean": "mean",
+            "median": "median",
+            "min": "min",
+            "max": "max",
+            "first": "first",
+            "last": "last",
+            "std": "std",
+            "nUnique": "nunique",
+        }
         key_names = [bound_column_name(ref, "groupBy") for ref in keys]
-        agg_specs = [
-            (
-                bound_column_name(agg["column"], "groupBy"),
-                str(agg["operation"]),
-                str(agg["alias"]),
-                _ref_family(agg["column"])[0] or "unknown",
-            )
+        key_set = set(key_names)
+        items = [
+            (bound_column_name(agg["column"], "groupBy"), op_map[str(agg["operation"])], str(agg["alias"]))
             for agg in aggregations
         ]
-        return [f"df = group_by_summary(df, {key_names!r}, {agg_specs!r})"]
+        if all(alias.isidentifier() and not keyword.iskeyword(alias) and alias not in key_set for _, _, alias in items):
+            agg_lines = [f"    {alias}=({col!r}, {op!r})," for col, op, alias in items]
+            return [
+                f"df = df.groupby({key_names!r}, dropna=False, sort=False, observed=True).agg(",
+                *agg_lines,
+                ").reset_index()",
+            ]
+        agg_dict = ", ".join(f"{alias!r}: ({col!r}, {op!r})" for col, op, alias in items)
+        return [
+            f"df = df.groupby({key_names!r}, dropna=False, sort=False, observed=True)"
+            f".agg(**{{{agg_dict}}}).reset_index()"
+        ]
 
     _add_group_by_helper(script)
     if positional:
@@ -6163,92 +6184,5 @@ def _add_text_sort_key_helper(script: GeneratedScript) -> None:
             ),
             "        return series.map(lambda v: None if v is None or pd.isna(v) else str(v))",
             "    return series",
-        ],
-    )
-
-
-def _add_compact_group_by_helper(script: GeneratedScript, *, include_int_sum: bool = False) -> None:
-    from . import _pandas_group_sum_helpers as gsh
-
-    script.add_import("import pandas as pd")
-    if include_int_sum:
-        _add_live_helper(
-            script,
-            gsh,
-            "_open_wrangler_native_int64_sum_is_safe",
-            "native_int64_sum_is_safe",
-            "Return whether summing an int64 Series cannot overflow signed 64-bit integers.",
-        )
-    widen_lines = (
-        [
-            "    widened = set()",
-            "    for i, (_, op, _, family) in enumerate(agg_specs):",
-            "        idx = key_count + i",
-            "        if op == 'sum' and family == 'integer' and not native_int64_sum_is_safe(work.iloc[:, idx]):",
-            "            widened.add(i)",
-            (
-                "            work.isetitem(idx, pd.Series([None if pd.isna(v) else int(v) for v in work.iloc[:, "
-                "idx].array], index=work.index, dtype=object))"
-            ),
-        ]
-        if include_int_sum
-        else []
-    )
-    sum_normalize_lines = (
-        [
-            "        if op == 'sum' and family == 'integer':",
-            "            if i in widened:",
-            "                vals = [None if pd.isna(v) else int(v) for v in col.array]",
-            "                if any(v is not None and abs(v) >= 10**38 for v in vals):",
-            "                    raise ValueError('Integer sum exceeded the portable 38-digit integer envelope.')",
-            "                if all(v is None or -(2**63) <= v < 2**63 for v in vals):",
-            "                    result.isetitem(pos, pd.Series(vals, index=result.index, dtype='Int64'))",
-            "                else:",
-            "                    result.isetitem(pos, pd.Series(vals, index=result.index, dtype=object))",
-            "            else:",
-            "                result.isetitem(pos, col.astype('Int64'))",
-        ]
-        if include_int_sum
-        else []
-    )
-    script.add_helper(
-        "group_by_summary",
-        [
-            "def group_by_summary(df, keys, agg_specs):",
-            '    """Group rows by key columns and aggregate native scalar columns cleanly."""',
-            "    import builtins",
-            (
-                "    op_map = {'count': 'count', 'sum': 'sum', 'mean': 'mean', 'median': 'median', 'min': 'min', "
-                "'max': 'max', 'first': 'first', 'last': 'last', 'std': 'std', 'nUnique': 'nunique'}"
-            ),
-            "    key_count = builtins.len(keys)",
-            "    selected = [df[key] for key in keys] + [df[col] for col, _, _, _ in agg_specs]",
-            "    work = pd.concat(selected, axis=1)",
-            "    work.columns = list(range(builtins.len(selected)))",
-            *widen_lines,
-            "    named = {alias: (key_count + i, op_map[op]) for i, (_, op, alias, _) in enumerate(agg_specs)}",
-            "    grouped = work.groupby(list(range(key_count)), dropna=False, sort=False, observed=True)",
-            "    result = grouped.agg(**named).reset_index()",
-            "    result.columns = [*keys, *(alias for _, _, alias, _ in agg_specs)]",
-            "    for pos, key in enumerate(keys):",
-            "        col = result.iloc[:, pos]",
-            "        if isinstance(col.dtype, pd.StringDtype):",
-            "            result.isetitem(pos, col.astype('string'))",
-            "        elif pd.api.types.is_integer_dtype(col.dtype):",
-            "            result.isetitem(pos, col.astype('Int64'))",
-            "    for i, (_, op, _, family) in enumerate(agg_specs):",
-            "        pos = key_count + i",
-            "        col = result.iloc[:, pos]",
-            *sum_normalize_lines,
-            f"        {'elif' if include_int_sum else 'if'} op == 'sum' and family == 'float':",
-            "            result.isetitem(pos, col.astype('Float64'))",
-            "        elif op in {'mean', 'median', 'std'}:",
-            "            empty = grouped[key_count + i].count().reset_index(drop=True).eq(0)",
-            "            result.isetitem(pos, col.astype('Float64').mask(empty, pd.NA))",
-            "        elif op in {'min', 'max', 'first', 'last'} and family == 'integer':",
-            "            result.isetitem(pos, col.astype('Int64'))",
-            "        elif op in {'min', 'max', 'first', 'last'} and family == 'float':",
-            "            result.isetitem(pos, col.astype('Float64'))",
-            "    return result",
         ],
     )

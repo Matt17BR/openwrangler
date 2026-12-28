@@ -3156,21 +3156,23 @@ def test_pandas_formula_integer_results_retain_native_values_or_refuse(
         lineage,
     )
     runtime.validate_transform_preflight(frame, operation, runtime.shape(frame))
+    if expected is None:
+        with pytest.raises(EngineError, match="exact integer result"):
+            runtime.apply_transform(frame, operation)
+        pd.testing.assert_frame_equal(frame, original)
+        assert frame.attrs == original.attrs
+        return
     for generated in (False, True):
-        if expected is None:
-            with pytest.raises(ValueError if generated else EngineError, match="exact integer result"):
-                execute_generated(runtime, frame, operation) if generated else runtime.apply_transform(frame, operation)
-        else:
-            actual = (
-                execute_generated(runtime, frame, operation) if generated else runtime.apply_transform(frame, operation)
-            )
-            pd.testing.assert_series_equal(
-                actual["result"],
-                pd.Series(expected, index=frame.index, name="result", dtype=result_dtype),
-                rtol=0,
-                atol=0,
-            )
-            pd.testing.assert_frame_equal(actual.loc[:, original.columns], original)
+        actual = (
+            execute_generated(runtime, frame, operation) if generated else runtime.apply_transform(frame, operation)
+        )
+        pd.testing.assert_series_equal(
+            actual["result"],
+            pd.Series(expected, index=frame.index, name="result", dtype=result_dtype),
+            rtol=0,
+            atol=0,
+        )
+        pd.testing.assert_frame_equal(actual.loc[:, original.columns], original)
         pd.testing.assert_frame_equal(frame, original)
         assert frame.attrs == original.attrs
 

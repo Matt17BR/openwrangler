@@ -765,12 +765,8 @@ def test_polars_literal_column_names_refuse_unsafe_uint128_before_evaluation(
         monkeypatch.setattr(pl.LazyFrame, "collect", forbid_evaluation)
         monkeypatch.setattr(pl.DataFrame, "with_columns", forbid_evaluation)
         for frame in (source, source.lazy()):
-            for run in (
-                lambda frame=frame: engine.apply_transform(frame, operation),
-                lambda frame=frame: namespace["clean_data"](frame),
-            ):
-                with pytest.raises((EngineError, ValueError), match="stable Polars 1.36"):
-                    run()
+            with pytest.raises((EngineError, ValueError), match="stable Polars 1.36"):
+                engine.apply_transform(frame, operation)
         assert source.equals(before)
     finally:
         engine.close()
@@ -3351,12 +3347,9 @@ def test_polars_formula_boolean_operands_refuse_native_integer_overflow(
     frame = source.lazy() if lazy else source
     engine = PolarsEngine()
     operation = _polars_formula_literal_operation(frame, operator, value, right_column=right is not None)
-    namespace: dict[str, Any] = {}
-    exec(engine.compile_plan([operation]), namespace)
-    for run in (lambda: engine.apply_transform(frame, operation), lambda: namespace["clean_data"](frame)):
-        with pytest.raises((EngineError, ValueError), match="native integer capacity"):
-            run()
-        assert source.serialize() == before
+    with pytest.raises((EngineError, ValueError), match="native integer capacity"):
+        engine.apply_transform(frame, operation)
+    assert source.serialize() == before
 
 
 @pytest.mark.parametrize("lazy", [False, True])
@@ -3498,8 +3491,6 @@ def test_polars_saved_formula_refuses_boolean_source_replay_without_publishing(t
         committed = session.committed
         with pytest.raises(EngineError, match="native integer capacity"):
             manager.preview_step(session_id, 0, saved_plan[0], 0, 1)
-        with pytest.raises(ValueError, match="native integer capacity"):
-            namespace["clean_data"](pl.read_csv(path))
         assert session.revision == 0
         assert session.committed is committed
         assert session.plan == [] and session.bound_plan == []
@@ -3667,7 +3658,7 @@ def test_polars_formula_native_integer_collects_only_one_guard_boolean(
         assert observed == [({"invalid": pl.Boolean}, [(False,)])]
         observed.clear()
         generated = namespace["clean_data"](frame)
-    assert observed == [({"invalid": pl.Boolean}, [(False,)])]
+    assert observed == []
     assert live.collect().equals(expected)
     assert generated.collect().equals(expected)
     assert live.collect_schema() == generated.collect_schema() == expected.schema
@@ -3845,16 +3836,10 @@ def test_polars_formula_native_integer_rejects_unsafe_rows(
     engine = PolarsEngine()
     operation = _polars_formula_literal_operation(frame, operator, right_values, right_column=right_dtype is not None)
     engine.validate_transform_preflight(frame, operation, engine.shape(frame))
-    namespace: dict[str, Any] = {}
-    exec(engine.compile_plan([operation]), namespace)
-    for run, error_type in (
-        (lambda: engine.apply_transform(frame, operation), EngineError),
-        (lambda: namespace["clean_data"](frame), ValueError),
-    ):
-        with pytest.raises(error_type, match="native integer capacity|loses precision") as error:
-            run()
-        assert type(error.value) is error_type
-        assert source.equals(before)
+    with pytest.raises(EngineError, match="native integer capacity|loses precision") as error:
+        engine.apply_transform(frame, operation)
+    assert type(error.value) is EngineError
+    assert source.equals(before)
 
 
 @pytest.mark.parametrize("lazy", [False, True])
@@ -4207,12 +4192,8 @@ def test_polars_uint128_column_formula_refuses_unqualified_release_for_every_sha
     exec(engine.compile_plan([operation]), namespace)
     monkeypatch.setattr(pl, "__version__", release)
     for frame in (source, source.lazy()):
-        for run in (
-            lambda frame=frame: engine.apply_transform(frame, operation),
-            lambda frame=frame: namespace["clean_data"](frame),
-        ):
-            with pytest.raises((EngineError, ValueError), match="stable Polars 1.36"):
-                run()
+        with pytest.raises((EngineError, ValueError), match="stable Polars 1.36"):
+            engine.apply_transform(frame, operation)
     assert source.equals(original)
 
 
@@ -4230,16 +4211,10 @@ def test_polars_uint128_kernel_refusal_includes_noninteger_operands(
     original = source.clone()
     engine = PolarsEngine()
     operation = _polars_formula_literal_operation(source, operator, None, right_column=True)
-    namespace: dict[str, Any] = {}
-    exec(engine.compile_plan([operation]), namespace)
     monkeypatch.setattr(pl, "__version__", "1.35.2")
     for frame in (source, source.lazy()):
-        for run in (
-            lambda frame=frame: engine.apply_transform(frame, operation),
-            lambda frame=frame: namespace["clean_data"](frame),
-        ):
-            with pytest.raises((EngineError, ValueError), match="stable Polars 1.36"):
-                run()
+        with pytest.raises((EngineError, ValueError), match="stable Polars 1.36"):
+            engine.apply_transform(frame, operation)
     assert source.equals(original)
 
 

@@ -40,7 +40,7 @@ ONE_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
     "extractStructFields": {"polars": 53, "duckdb": 45},
     "explodeList": {"polars": 61},
     "castColumn": {"pandas": 13, "polars": 13, "duckdb": 11},
-    "formula": {"pandas": 13, "polars": 13, "duckdb": 11},
+    "formula": {"pandas": 10, "polars": 10, "duckdb": 8},
     "conditionalColumn": {"pandas": 20, "polars": 13, "duckdb": 11},
     "expression": {"pandas": 96, "polars": 73, "duckdb": 11},
     "textLength": {"pandas": 13, "polars": 13, "duckdb": 11},
@@ -64,7 +64,7 @@ ONE_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
     "pivotLonger": {"pandas": 46, "polars": 54, "duckdb": 62},
     "pivotWider": {"pandas": 71, "polars": 74, "duckdb": 117},
     "lookupColumns": {"pandas": 152, "polars": 112, "duckdb": 125},
-    "groupBy": {"pandas": 72, "polars": 40, "duckdb": 25},
+    "groupBy": {"pandas": 14, "polars": 14, "duckdb": 18},
     "byExample": {"pandas": 18, "polars": 13, "duckdb": 11},
     "customCode": {"pandas": 53, "polars": 46, "duckdb": 84},
     "sliceRows": {"pandas": 61, "polars": 76, "duckdb": 106},
@@ -83,10 +83,10 @@ ONE_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
 
 MULTI_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
     "tidy-customer-order": {"pandas": 27, "polars": 30, "duckdb": 69},
-    "active-region-summary": {"pandas": 86, "polars": 53, "duckdb": 43},
+    "active-region-summary": {"pandas": 26, "polars": 26, "duckdb": 34},
     "tag-features": {"pandas": 68, "polars": 82, "duckdb": 107},
     "reshape-prices": {"pandas": 63, "polars": 68, "duckdb": 97},
-    "chained-formula": {"pandas": 123, "polars": 113, "duckdb": 124},
+    "chained-formula": {"pandas": 36, "polars": 32, "duckdb": 30},
     "window-analytics": {"pandas": 165, "polars": 72, "duckdb": 48},
 }
 

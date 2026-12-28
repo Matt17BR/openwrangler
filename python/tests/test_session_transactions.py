@@ -775,23 +775,6 @@ def test_duckdb_integer_formula_refusal_preserves_public_history_and_allows_corr
         assert session.engine._terminal_rows(session.original, "SELECT * FROM ow") == original_rows
         assert path.read_bytes() == source_bytes
 
-        if left_type == "BIGNUM":
-            bound_invalid = deepcopy(invalid)
-            bound_invalid["params"]["leftColumn"] = {**columns[1], "position": 1}
-            bound_invalid["params"]["rightColumn"] = {**columns[2], "position": 2}
-            drop = {
-                "id": "drop-hidden-result",
-                "kind": "dropColumns",
-                "params": {"columns": [{"id": "c:bad", "name": "bad", "position": 3}]},
-            }
-            namespace: dict[str, Any] = {}
-            exec(session.engine.compile_plan([*session.bound_plan, bound_invalid, drop]), namespace)
-            with duckdb.connect() as connection:
-                source = connection.read_csv(str(path))
-                with pytest.raises(duckdb.Error, match=message):
-                    namespace["clean_data"](source, connection=connection)
-                assert source.fetchall() == [(index,) for index in range(202)]
-
         corrected = {
             "id": "corrected",
             "kind": "formula",

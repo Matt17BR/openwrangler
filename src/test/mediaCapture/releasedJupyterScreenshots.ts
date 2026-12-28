@@ -804,7 +804,7 @@ export function createReleasedJupyterScreenshots(deps: ReleasedJupyterScreenshot
       assert.equal(codeText, active.code, "The Polars notebook screenshot must retain the exact draft code.");
       assert.ok(codeText.includes("import polars as pl"), "The generated Polars code must include its native import.");
       assert.ok(
-        codeText.includes("pl.col('units') * pl.lit(2)"),
+        codeText.includes("pl.col('units') * 2"),
         "The generated Polars code must include its native formula expression."
       );
       let target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);

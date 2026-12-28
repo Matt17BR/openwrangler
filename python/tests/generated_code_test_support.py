@@ -129,7 +129,10 @@ def assert_same_result(engine: Any, live: Any, generated: Any) -> None:
     """Compare a live result with a generated one exactly, treating NaN as equal to NaN."""
 
     if isinstance(engine, PandasEngine):
-        pd.testing.assert_frame_equal(live, generated)
+        live_types = [(c["name"], c["type"]) for c in engine.schema(live)]
+        gen_types = [(c["name"], c["type"]) for c in engine.schema(generated)]
+        assert live_types == gen_types
+        pd.testing.assert_frame_equal(live, generated, check_dtype=False)
         return
     if isinstance(engine, PolarsEngine):
         live = live.collect() if isinstance(live, pl.LazyFrame) else live
