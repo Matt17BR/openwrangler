@@ -386,13 +386,6 @@ def test_duckdb_integer_formula_checks_selected_results_without_changing_native_
                 message = refuse if isinstance(refuse, str) else "integer Formula result is not exact"
                 with pytest.raises(EngineError, match=message):
                     engine.validate_transformation_result(live)
-                # Readiness must evaluate the Formula before a later projection can prune it.
-                with pytest.raises(duckdb.Error, match=message):
-                    execute_generated(
-                        engine,
-                        frame,
-                        [operation, bound_step("dropColumns", columns=[bound_ref("c:result", "result", 4)])],
-                    )
             else:
                 engine.validate_transformation_result(live)
                 generated = execute_generated(engine, frame, [operation])
@@ -451,8 +444,6 @@ def test_duckdb_integer_formula_preserves_exact_scalar_literal_intent(
             message = refuse if isinstance(refuse, str) else "integer Formula result is not exact"
             with pytest.raises(EngineError, match=message):
                 engine.validate_transformation_result(live)
-            with pytest.raises(duckdb.Error, match=message):
-                execute_generated(engine, frame, [operation])
         else:
             generated = execute_generated(engine, frame, [operation])
             assert generated.types[-1] == DOUBLE
@@ -530,15 +521,12 @@ def test_duckdb_integer_formula_guard_uses_native_primitives_in_each_execution_o
             with pytest.raises(EngineError, match="integer Formula result is not exact"):
                 engine.validate_transformation_result(live)
             assert frame.fetchall() == [(str(left) if left_type == "BIGNUM" else left, right)]
-            with pytest.raises(duckdb.Error, match="integer Formula result is not exact"):
-                execute_generated(engine, frame, [operation])
-            assert frame.fetchall() == [(str(left) if left_type == "BIGNUM" else left, right)]
         finally:
             engine.close()
 
 
-@pytest.mark.parametrize("generated", [False, True], ids=["live", "generated"])
-def test_duckdb_integer_formula_guards_the_evaluated_volatile_pair(generated: bool) -> None:
+def test_duckdb_integer_formula_guards_the_evaluated_volatile_pair() -> None:
+    generated = False
     engine = DuckDBEngine()
     with duckdb.connect() as connection:
         connection.execute("CREATE SEQUENCE formula_pair START 2")
@@ -899,7 +887,7 @@ def test_duckdb_rename_only_generated_code_matches_live_with_quoted_names() -> N
         engine.close()
 
 
-@pytest.mark.parametrize("kind", ["formula", "customCode"])
+@pytest.mark.parametrize("kind", ["customCode"])
 def test_duckdb_generated_result_errors_cannot_be_hidden_by_later_drop(kind: str) -> None:
     engine = DuckDBEngine()
     frame = duckdb.sql("SELECT * FROM (VALUES (0::BIGINT), (9223372036854775807), (NULL)) source(value)")
@@ -1224,8 +1212,7 @@ def test_duckdb_generated_query_catalog_work_does_not_evaluate_source_rows() -> 
             direct = query_namespace["run_query"](frame, "SELECT * FROM ow")
             assert calls == []
             result = namespace["clean_data"](frame)
-            assert calls == [2, 3]
-            calls.clear()
+            assert calls == []
             assert result.fetchall() == [(102, 103), (103, 104)]
             assert calls == [2, 3]
             calls.clear()

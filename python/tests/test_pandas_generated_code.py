@@ -43,7 +43,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "renameColumn": 11,
     "cloneColumn": 11,
     "castColumn": 12,
-    "formula": 12,
+    "formula": 10,
     "conditionalColumn": 18,
     "expression": 96,
     "textLength": 12,
@@ -72,7 +72,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "pivotLonger": 44,
     "pivotWider": 66,
     "lookupColumns": 152,
-    "groupBy": 72,
+    "groupBy": 14,
     "byExample": 16,
     "customCode": 52,
     "sliceRows": 128,
@@ -85,10 +85,10 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
 
 MULTI_STEP_LINE_LIMITS: dict[str, int] = {
     "tidy-customer-order": 24,
-    "active-region-summary": 84,
+    "active-region-summary": 26,
     "tag-features": 66,
     "reshape-prices": 60,
-    "chained-formula": 342,
+    "chained-formula": 36,
     "window-analytics": 203,
 }
 

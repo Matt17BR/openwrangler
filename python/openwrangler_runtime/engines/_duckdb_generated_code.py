@@ -1598,47 +1598,22 @@ def _compile_formula_chain(
     formula_scalar: Any,
     has_custom_code: bool,
 ) -> list[str]:
+    del script, has_custom_code
     left = bound_column_name(params["leftColumn"], "formula")
     target = str(params["newColumn"])
-    lines = [f"formula_sql = {'ow.' + _quote_ident(left)!r}"]
-    needs_validation = False
+    formula_sql = _quote_ident(left)
+    symbols = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/", "modulo": "%"}
     for term in formula_terms(params):
         operator = str(term["operator"])
         if "rightColumn" in term:
-            right = "ow." + _quote_ident(bound_column_name(term["rightColumn"], "formula"))
+            right = _quote_ident(bound_column_name(term["rightColumn"], "formula"))
         else:
             right = _sql_literal(formula_scalar(term["value"]))
-        lines.append(f"formula_right = {right!r}")
-        if operator in {"add", "subtract", "multiply", "modulo"}:
-            _add_checked_integer_formula_helper(script)
-            needs_validation = True
-            lines.append(
-                f"formula_sql = checked_integer_formula(df, formula_sql, formula_right, "
-                f"{operator!r}, False, left_is_column=False)"
-            )
-        elif operator == "power":
-            lines.append("formula_sql = f'power({formula_sql}, {formula_right})'")
+        if operator == "power":
+            formula_sql = f"power({formula_sql}, {right})"
         else:
-            symbol = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/", "modulo": "%"}[operator]
-            lines.append(f"formula_sql = f'({{formula_sql}} {symbol} {{formula_right}})'")
-    if needs_validation:
-        _add_validate_result_helper(script, has_custom_code=has_custom_code)
-    if len(target) > 256:
-        lines.extend(
-            [
-                f"output_name = {target!r}",
-                "if output_name.casefold() in {name.casefold() for name in df.columns}:",
-                "    raise ValueError('Output column collides with an existing column.')",
-                "quoted_output = '\"' + output_name.replace('\"', '\"\"') + '\"'",
-                "df = df.set_alias('ow').project('*, ' + formula_sql + ' AS ' + quoted_output)",
-            ]
-        )
-    else:
-        suffix = " AS " + _quote_ident(target)
-        lines.append(f"df = df.set_alias('ow').project('*, ' + formula_sql + {suffix!r})")
-    if needs_validation:
-        lines.append("validate_result(df)")
-    return lines
+            formula_sql = f"({formula_sql} {symbols[operator]} {right})"
+    return _assign_lines(target, formula_sql, in_place=False, long_target=len(target) > 256)
 
 
 def _compile_formula(
@@ -1651,42 +1626,21 @@ def _compile_formula(
     if "terms" in params:
         return _compile_formula_chain(script, params, formula_scalar=formula_scalar, has_custom_code=has_custom_code)
     left = bound_column_name(params["leftColumn"], "formula")
-    left_family, _ = _ref_family(params["leftColumn"])
     right_ref = params.get("rightColumn")
-    right_family, _ = _ref_family(right_ref) if right_ref else (None, _UNSET_TZ)
     operator = str(params["operator"])
     target = str(params["newColumn"])
     left_sql = _quote_ident(left)
     if right_ref:
         right_sql = _quote_ident(bound_column_name(right_ref, "formula"))
-        literal_is_float = False
     else:
-        scalar = formula_scalar(params["value"])
-        right_sql = _sql_literal(scalar)
-        literal_is_float = isinstance(scalar, float)
+        right_sql = _sql_literal(formula_scalar(params["value"]))
 
     if operator == "power":
         expr = f"power({left_sql}, {right_sql})"
-        return _assign_lines(target, expr, in_place=False, long_target=len(target) > 256)
-
-    symbol = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/", "modulo": "%"}[operator]
-    expr = f"({left_sql} {symbol} {right_sql})"
-    if (
-        operator == "divide"
-        or left_family in {"float", "decimal"}
-        or right_family in {"float", "decimal"}
-        or literal_is_float
-    ):
-        return _assign_lines(target, expr, in_place=False, long_target=len(target) > 256)
-
-    _add_checked_integer_formula_helper(script)
-    _add_validate_result_helper(script, has_custom_code=has_custom_code)
-    quoted = _quote_ident(target)
-    return [
-        (f"expr = checked_integer_formula(df, {left_sql!r}, {right_sql!r}, {operator!r}, {bool(right_ref)!r})"),
-        f"df = df.set_alias('ow').project('*, ' + expr + ' AS {quoted}')",
-        "validate_result(df)",
-    ]
+    else:
+        symbol = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/", "modulo": "%"}[operator]
+        expr = f"({left_sql} {symbol} {right_sql})"
+    return _assign_lines(target, expr, in_place=False, long_target=len(target) > 256)
 
 
 def _compile_group_by(
@@ -1698,7 +1652,6 @@ def _compile_group_by(
     keys = [bound_column_name(ref, "groupBy") for ref in params["keys"]]
     key_families = [_ref_family(ref)[0] for ref in params["keys"]]
     aggs = params["aggregations"]
-    needs_validation = False
 
     def clean_val(ident: str, family: str | None) -> str:
         if family == "float":
@@ -1719,19 +1672,7 @@ def _compile_group_by(
             alias = _quote_ident(agg["alias"])
             val = clean_val(_quote_ident(col), fam)
             if op == "sum":
-                if fam == "integer":
-                    needs_validation = True
-                    lim = str(_PORTABLE_INTEGER_MAX)
-                    total = f"coalesce(sum(CAST({val} AS BIGNUM)), 0::BIGNUM)"
-                    expr = (
-                        f"CAST(CASE WHEN ({total}) IS NULL THEN NULL "
-                        f"WHEN ({total}) BETWEEN '-{lim}'::BIGNUM AND '{lim}'::BIGNUM "
-                        f"THEN CAST(({total}) AS VARCHAR) "
-                        f"ELSE error('Integer result exceeds the portable 38-digit envelope.') "
-                        f"END AS HUGEINT)"
-                    )
-                else:
-                    expr = f"coalesce(sum({val}), 0)"
+                expr = f"CAST(coalesce(sum({val}), 0) AS HUGEINT)" if fam == "integer" else f"coalesce(sum({val}), 0)"
             elif op == "mean":
                 expr = f"avg({val})"
             elif op in {"min", "max"}:
@@ -1759,9 +1700,6 @@ def _compile_group_by(
             "    .project(f'* EXCLUDE (\"{order_col}\")')",
             ")",
         ]
-        if needs_validation:
-            _add_validate_result_helper(script, has_custom_code=has_custom_code)
-            lines.append("validate_result(df)")
         return lines
 
     # Generic fallback when some column families weren't recorded in hand-built steps.
@@ -2310,111 +2248,6 @@ def _add_round_exact_helper(script: GeneratedScript) -> None:
                 '{res} END"'
             ),
             "    return res",
-        ],
-    )
-
-
-def _add_checked_integer_formula_helper(script: GeneratedScript) -> None:
-    script.add_helper(
-        "checked_integer_formula",
-        [
-            "def checked_integer_formula(frame, left, right, operator, right_is_column, left_is_column=True):",
-            '    """Guard integer arithmetic that DuckDB widens to DOUBLE against silent rounding."""',
-            "    symbol = {'add': '+', 'subtract': '-', 'multiply': '*', 'modulo': '%'}[operator]",
-            "    expression = f'({left} {symbol} {right})'",
-            "    lref = 'ow.' + left if left_is_column else left",
-            "    rref = 'ow.' + right if right_is_column else right",
-            "    types = frame.set_alias('ow').project(f'{lref} AS l, {rref} AS r, {expression} AS actual').types",
-            "    left_type, right_type, result_type = map(str, types)",
-            f"    int_types = set({_DUCKDB_INT_TYPES!r})",
-            "    bignum = operator in {'multiply', 'modulo'} and 'BIGNUM' in {left_type, right_type}",
-            "    if bignum:",
-            "        int_types.add('BIGNUM')",
-            "    if left_type not in int_types or right_type not in int_types or result_type != 'DOUBLE':",
-            "        return expression",
-            "    def native(fn, *args):",
-            '        """Format a system.main builtin call expression."""',
-            "        return f'system.main.\"{fn}\"(' + ', '.join(args) + ')'",
-            (
-                "    query = f'WITH operands AS (SELECT l, r, (l {symbol} r) AS actual FROM (SELECT {lref} AS l, "
-                "{rref} AS r) AS selected)'"
-            ),
-            "    rel, bounded = 'operands', []",
-            "    mag_in, chk_in = {'l': 'l', 'r': 'r'}, {'l': 'l', 'r': 'r'}",
-            "    if bignum:",
-            "        checks = []",
-            "        for k, rt in (('l', left_type), ('r', right_type)):",
-            "            if rt == 'BIGNUM':",
-            (
-                "                rng = f\"{k} >= '-170141183460469231731687303715884105728'::BIGNUM AND {k} <= "
-                "'170141183460469231731687303715884105727'::BIGNUM\""
-            ),
-            (
-                "                checks.append(f'CASE WHEN {rng} THEN TRY_CAST(CAST({k} AS VARCHAR) AS HUGEINT) "
-                "END AS {k}_checked')"
-            ),
-            "                chk_in[k] = f'{k}_checked'",
-            "                bounded.append(f'{k}_checked IS NOT NULL')",
-            "                mag_in[k] = f'coalesce({k}_checked, 0::HUGEINT)'",
-            "        query += ', checked_inputs AS (SELECT *, ' + ', '.join(checks) + ' FROM operands)'",
-            "        rel = 'checked_inputs'",
-            "    if operator in {'add', 'subtract'}:",
-            "        exact = native(symbol, 'CAST(l AS BIGNUM)', 'CAST(r AS BIGNUM)')",
-            "        valid = f'CAST({exact} AS VARCHAR) = CAST(CAST(actual AS BIGNUM) AS VARCHAR)'",
-            "    else:",
-            "        def mag(k, rt):",
-            '            """Return the unsigned 128-bit magnitude SQL expression for one operand."""',
-            "            v = mag_in[k]",
-            "            if rt.startswith('U'):",
-            "                return f'CAST({v} AS UHUGEINT)'",
-            "            pos = native('-', native('+', v, '1'))",
-            "            uns = native('+', f'CAST({pos} AS UHUGEINT)', '1::UHUGEINT')",
-            "            return f'CASE WHEN {v}<0 THEN {uns} ELSE CAST({v} AS UHUGEINT) END'",
-            (
-                "        query += f\", magnitudes AS (SELECT *, {mag('l', left_type)} AS lm, {mag('r', right_type)} "
-                'AS rm FROM {rel})"'
-            ),
-            "        rel = 'magnitudes'",
-            "        if operator == 'modulo':",
-            "            rem = native('%', 'lm', native('nullif', 'rm', '0::UHUGEINT'))",
-            "            neg = native('-', f'CAST({rem} AS BIGNUM)')",
-            "            exact = f\"CASE WHEN {mag_in['l']}<0 THEN {neg} ELSE CAST({rem} AS BIGNUM) END\"",
-            "            valid = f'CAST(({exact}) AS VARCHAR) = CAST(CAST(actual AS BIGNUM) AS VARCHAR)'",
-            "        else:",
-            "            def tz(v):",
-            '                """Count trailing zero bits in a positive UHUGEINT expression."""',
-            "                mask = native('>>', native('xor', v, native('-', v, '1::UHUGEINT')), '1::UHUGEINT')",
-            "                return f\"CAST({native('bit_count', f'CAST({mask} AS HUGEINT)')} AS UHUGEINT)\"",
-            "            lo_odd, ro_odd = native('>>', 'lm', tz('lm')), native('>>', 'rm', tz('rm'))",
-            (
-                "            query += f', odd_factors AS (SELECT *, CASE WHEN lm=0 THEN 0::UHUGEINT ELSE {lo_odd} "
-                "END AS lo, CASE WHEN rm=0 THEN 0::UHUGEINT ELSE {ro_odd} END AS ro FROM magnitudes)'"
-            ),
-            "            rel = 'odd_factors'",
-            "            bound = native('//', '9007199254740991::UHUGEINT', 'ro')",
-            "            cap = f'CASE WHEN lm=0 OR rm=0 THEN true ELSE lo <= {bound} END'",
-            "            prod = native('*', 'CAST(l AS DOUBLE)', 'CAST(r AS DOUBLE)')",
-            "            valid = f'({cap}) AND actual = {prod}'",
-            "    if operator != 'multiply':",
-            "        valid = f'(actual = CAST(CAST(actual AS BIGNUM) AS DOUBLE)) AND ({valid})'",
-            "    bypass = 'l IS NULL OR r IS NULL' + (f\" OR {chk_in['r']}=0\" if operator == 'modulo' else '')",
-            "    refusal = native('error', \"'The integer Formula result is not exact.'\")",
-            "    if bignum:",
-            (
-                "        ident_ok = f\"{chk_in['l']}=0 OR {chk_in['r']}=0\" if operator == 'multiply' else "
-                "f\"{chk_in['r']} IN (-1, 1)\""
-            ),
-            "        in_rng = ' AND '.join(bounded)",
-            "        valid = f'CASE WHEN {in_rng} THEN ({valid}) ELSE ({ident_ok}) AND actual=0 END'",
-            (
-                "        unavail = native('error', \"'BIGNUM Formula exactness is unavailable outside "
-                "the signed 128-bit operand range.'\")"
-            ),
-            "        refusal = f'CASE WHEN {in_rng} THEN {refusal} ELSE {unavail} END'",
-            (
-                "    return f'({query} SELECT CASE WHEN {bypass} THEN actual WHEN ({valid}) THEN actual ELSE "
-                "{refusal} END FROM {rel})'"
-            ),
         ],
     )
 

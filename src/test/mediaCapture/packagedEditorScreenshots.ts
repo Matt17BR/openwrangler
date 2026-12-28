@@ -1730,7 +1730,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       const inspectedCode = await waitForCodePreview(workbench, "projected_revenue");
       await generatedCodeTab(workbench).waitFor({ state: "visible", timeout: 10_000 });
       assert.equal(
-        await revealCodePreviewText(inspectedCode, "pl.col('revenue') + pl.lit(500)"),
+        await revealCodePreviewText(inspectedCode, "pl.col('revenue') + 500"),
         testing.activeSession()?.stepInspection?.code,
         "Applied-step capture must expose the exact inspected code and its Formula expression."
       );
@@ -1865,7 +1865,7 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       sidebar,
       2,
       "projected_revenue",
-      "pl.col('revenue') + pl.lit(750)"
+      "pl.col('revenue') + 750"
     );
     await clearPackagedProductSceneTransientUi(workbench);
     await alignPackagedSceneRowBoundary(workbench, app);
@@ -3430,12 +3430,12 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
     assert.deepEqual(measurement.clippedTitles, []);
     assert.ok(measurement.visibleColumns.includes("market_upper"));
     assert.ok(measurement.visibleColumns.includes("projected_revenue"));
-    const code = await revealCodePreviewText(codePreview, "pl.col('revenue') + pl.lit(500)");
+    const code = await revealCodePreviewText(codePreview, "pl.col('revenue') + 500");
     assert.equal(code, active.code, "Workflow capture must expose the exact current draft code.");
     assert.match(code, /import polars as pl/u);
     assert.match(code, /market_upper/u);
     assert.match(code, /projected_revenue/u);
-    assert.match(code, /pl\.col\('revenue'\) \+ pl\.lit\(500\)/u);
+    assert.match(code, /pl\.col\('revenue'\) \+ 500/u);
     assert.equal(await codePreview.isVisible(), true, "Workflow must keep the generated Polars code visible.");
     const codeBounds = await codePreview.boundingBox();
     assert.ok(
