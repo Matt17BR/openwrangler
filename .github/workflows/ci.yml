@@ -86,14 +86,19 @@ jobs:
         run: npm run build
 
   python-runtime:
-    name: Execute Python runtime contracts
+    name: Execute Python runtime contracts (shard ${{ matrix.shard }}/2)
     needs: docs-proof
     if: ${{ !cancelled() && needs.docs-proof.result == 'success' && needs.docs-proof.outputs.python_omittable == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-node
+        if: ${{ matrix.shard == 1 }}
       - id: python_runtime
         uses: ./.github/actions/setup-python
         with:
@@ -102,18 +107,35 @@ jobs:
       - name: Pin Pandas 2.x and dateutil 2.x on Python 3.10
         run: python -m pip install "pandas>=2.2,<3.0" "python-dateutil<3"
       - name: Python lint and formatting
+        if: ${{ matrix.shard == 1 }}
         run: |
           python -m ruff check python
           python -m ruff format --check python
       - name: Python types
+        if: ${{ matrix.shard == 1 }}
         run: node scripts/run-pyright.mjs python
         env:
           OPEN_WRANGLER_PYTHON: ${{ steps.python_runtime.outputs.python-path }}
-      - name: Python tests
+      - name: Python tests (shard ${{ matrix.shard }}/2)
         env:
           OMP_NUM_THREADS: "1"
           ARROW_IO_THREADS: "1"
-        run: python -m pytest python/tests -n auto --dist loadfile -q --durations=20
+          PYTEST_SHARD: ${{ matrix.shard }}
+          PYTEST_SHARDS: "2"
+        run: |
+          python -c '
+          import glob, os, subprocess, sys
+          shard = int(os.environ["PYTEST_SHARD"])
+          total = int(os.environ["PYTEST_SHARDS"])
+          files = sorted(glob.glob("python/tests/test_*.py"))
+          selected = [f for i, f in enumerate(files) if i % total == shard - 1]
+          assert selected, f"empty shard {shard}/{total}"
+          raise SystemExit(
+              subprocess.call(
+                  [sys.executable, "-m", "pytest", *selected, "-n", "auto", "--dist", "loadfile", "-q", "--durations=20"]
+              )
+          )
+          '
 
   python:
     name: Python runtime contracts
@@ -257,21 +279,16 @@ jobs:
         with:
           python-version: "3.14"
           install: -e "python[dev]"
-      - name: Windows export filesystem contracts
-        run: |
-          python -m pytest -q python/tests/test_export_target.py
-          python -m pytest -q python/tests/test_duckdb_engine.py -k "export"
-      - name: Windows selected-file and database reader contracts
-        run: python -m pytest -q python/tests/test_duckdb_engine.py -k "literal_selected_file or database"
-      - name: Windows trusted-pickle source and process contracts
+      - name: Windows filesystem, process, and dependency pytest contracts
         run: >-
           python -m pytest -q
+          python/tests/test_export_target.py
+          python/tests/test_dependency_guard.py
+          python/tests/test_dependency_guard_exact_version.py
           python/tests/test_trusted_pickle_to_parquet.py::test_windows_source_fingerprint_matches_node_lstat
           python/tests/test_trusted_pickle_to_parquet.py::test_real_helper_job_kills_a_spawned_pickle_descendant
-      - name: Windows dependency filesystem contracts
-        run: |
-          python -m pytest -q python/tests/test_dependency_guard.py
-          python -m pytest -q python/tests/test_dependency_guard_exact_version.py
+      - name: Windows DuckDB export, selected-file, and database contracts
+        run: python -m pytest -q python/tests/test_duckdb_engine.py -k "export or literal_selected_file or database"
       - name: Windows dependency and process cleanup contracts
         run: >-
           npx --no-install vitest run
