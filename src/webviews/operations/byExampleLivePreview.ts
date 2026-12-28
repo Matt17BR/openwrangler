@@ -418,7 +418,9 @@ function sqlIdent(name: string): string {
 }
 
 function rIdent(name: string): string {
-  return /^[A-Za-z.][A-Za-z0-9._]*$/u.test(name) ? name : `\`${name.replace(/`/gu, "\\`")}\``;
+  return /^[A-Za-z.][A-Za-z0-9._]*$/u.test(name)
+    ? name
+    : `\`${name.replace(/\\/gu, "\\\\").replace(/`/gu, "\\`")}\``;
 }
 
 const ARITHMETIC_OPERATOR = { add: "+", subtract: "-", multiply: "*", divide: "/" } as const;
