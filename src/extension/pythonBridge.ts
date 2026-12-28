@@ -42,24 +42,23 @@ import {
   type PythonEnvironment,
   type PythonEnvironmentSelectionChangeEvent
 } from "./pythonEnvironment";
-import {
-  backendImportCapabilityFailure,
-  isFileDataBackend,
-  trustedPickleConversionDependencies,
-  type PythonDependency
-} from "./pythonEnvironmentModel";
+import { backendImportCapabilityFailure, isFileDataBackend, type PythonDependency } from "./pythonEnvironmentModel";
 import { isFullyQualifiedPythonPath } from "./pythonPath";
 import { buildPythonProcessEnvironment } from "./pythonProcessEnvironment";
 import { stopChildProcessGracefully } from "./processShutdown";
-import { discoverExcelSheetNames } from "./files/excelSheetNames";
-import { discoverDuckDBTableNames } from "./files/duckdbTableNames";
-import { discoverDatabaseObjects as discoverDatabaseExplorerObjects } from "./files/databaseExplorerDiscovery";
 import { exportPythonDataSafely, type SafePythonDataExportOptions } from "./files/safePythonDataExport";
+import {
+  discoverDatabaseObjectsDiscovery,
+  discoverDuckDBTablesDiscovery,
+  listExcelSheetsDiscovery,
+  preflightTrustedPickleConversionWorkflow,
+  revalidateTrustedPicklePreflightWorkflow,
+  type PythonBridgeDiscoveryHost
+} from "./pythonBridgeDiscovery";
 import {
   DetachedDependencyProbeError,
   PythonDependencyProbeRegistry,
   dependencyGuardFailureReason,
-  pythonEnvironmentIdentityKey,
   pythonPackageEnvironmentKey,
   samePythonExecutable
 } from "./pythonDependencyState";
@@ -261,256 +260,27 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
     return isCurrent() ? isCurrent : undefined;
   }
 
-  async listExcelSheets(
+  listExcelSheets(
     sessionId: string,
     source: SessionSource,
     backend: DataBackend,
     options: BridgeRequestOptions = {}
   ): Promise<readonly string[] | undefined> {
-    if (
-      this.disposed ||
-      !vscode.workspace.isTrusted ||
-      options.cancellation?.isCancellationRequested ||
-      source.kind !== "file" ||
-      !source.path ||
-      ![".xls", ".xlsx"].includes(path.extname(source.path).toLowerCase()) ||
-      (backend !== "pandas" && backend !== "polars")
-    ) {
-      return undefined;
-    }
-    const sourcePath = source.path;
-    const runtime = this.sessionOwnership.confirmedOwner(sessionId);
-    const processSelection = runtime?.processSelection;
-    if (
-      !runtime?.process ||
-      !processSelection ||
-      pythonSelectionScope(sourceResource(source)).key !== runtime.key ||
-      !this.isCurrentEnvironmentSelection(processSelection.selection)
-    ) {
-      return undefined;
-    }
-
-    const release = this.retainRuntime(runtime);
-    const controller = new AbortController();
-    this.excelSheetReads.add(controller);
-    const cancellation = options.cancellation?.onCancellationRequested(() =>
-      controller.abort(new Error("Excel worksheet discovery was cancelled."))
-    );
-    try {
-      const names = await this.withPythonEnvironmentReadLease(processSelection.environment, () =>
-        discoverExcelSheetNames({
-          pythonPath: processSelection.environment.executable,
-          extensionPath: this.context.extensionPath,
-          sourcePath,
-          backend,
-          signal: controller.signal
-        })
-      );
-      if (
-        controller.signal.aborted ||
-        this.disposed ||
-        !vscode.workspace.isTrusted ||
-        this.sessionOwnership.confirmedOwner(sessionId) !== runtime ||
-        runtime.processSelection !== processSelection ||
-        !this.isCurrentEnvironmentSelection(processSelection.selection)
-      ) {
-        return undefined;
-      }
-      return names;
-    } catch (error) {
-      if (!controller.signal.aborted && !this.disposed) {
-        this.output.appendLine(
-          `Could not list worksheets for ${source.label}: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-      return undefined;
-    } finally {
-      cancellation?.dispose();
-      this.excelSheetReads.delete(controller);
-      release();
-    }
+    return listExcelSheetsDiscovery(this.discoveryHost(), sessionId, source, backend, options);
   }
 
-  async discoverDuckDBTables(
+  discoverDuckDBTables(
     source: SessionSource,
     options: BridgeRequestOptions = {}
   ): Promise<DuckDBTableDiscovery | ErrorResponse | undefined> {
-    if (this.disposed || !vscode.workspace.isTrusted || options.cancellation?.isCancellationRequested) return undefined;
-    if (source.kind !== "file" || !source.path) return undefined;
-    const capturedSource = Object.freeze({ ...source });
-    const selection = this.environmentSelection(sourceResource(capturedSource));
-    const release = this.retainRuntime(this.runtimeSlot(selection.key));
-    const controller = new AbortController();
-    this.duckDBTableReads.add(controller);
-    let packageEnvironmentKey: string | undefined;
-    const cancellation = options.cancellation?.onCancellationRequested(() => {
-      controller.abort();
-      this.abortEnvironmentSelection(selection, new PythonEnvironmentResolutionCancelledError());
-    });
-    const isCurrent = (): boolean =>
-      !this.disposed &&
-      vscode.workspace.isTrusted &&
-      !controller.signal.aborted &&
-      !options.cancellation?.isCancellationRequested &&
-      this.isCurrentEnvironmentSelection(selection) &&
-      (packageEnvironmentKey === undefined || !this.dependencyMutations.has(packageEnvironmentKey));
-    try {
-      // Share ordinary file dependency admission without opening a runtime session.
-      const prepared = await this.prepareRequestForDispatch({
-        kind: "openSession",
-        source: capturedSource,
-        backend: "duckdb",
-        mode: "viewing",
-        pageSize: 1,
-        columnOffset: 0,
-        columnLimit: 1
-      });
-      if (!isCurrent()) return undefined;
-      if (prepared.request.kind === "error") return prepared.request;
-      const processSelection = prepared.processSelection;
-      if (!processSelection || processSelection.selection !== selection) return undefined;
-      packageEnvironmentKey = pythonPackageEnvironmentKey(processSelection.environment);
-      const tables = await this.withPythonEnvironmentReadLease(processSelection.environment, () =>
-        discoverDuckDBTableNames({
-          pythonPath: processSelection.environment.executable,
-          extensionPath: this.context.extensionPath,
-          sourcePath: capturedSource.path!,
-          signal: controller.signal
-        })
-      );
-      if (!isCurrent()) return undefined;
-      return { tables, isCurrent };
-    } catch (error) {
-      if (!controller.signal.aborted && !this.disposed) {
-        this.output.appendLine(
-          `Could not list tables in DuckDB database ${source.label}: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-      if (!isCurrent()) return undefined;
-      return {
-        kind: "error",
-        code: "duckdb_discovery_failed",
-        recoverable: true,
-        message:
-          "Could not list tables in this DuckDB database. Close other viewers or writers using it and check that the file is a readable DuckDB database."
-      };
-    } finally {
-      cancellation?.dispose();
-      this.duckDBTableReads.delete(controller);
-      release();
-    }
+    return discoverDuckDBTablesDiscovery(this.discoveryHost(), source, options);
   }
 
-  async discoverDatabaseObjects(
+  discoverDatabaseObjects(
     source: SessionSource,
     options: BridgeRequestOptions & { readonly includeRowCounts?: boolean } = {}
   ): Promise<DatabaseExplorerDiscovery | ErrorResponse | undefined> {
-    if (this.disposed || !vscode.workspace.isTrusted || options.cancellation?.isCancellationRequested) return undefined;
-    if (source.kind !== "file" || !source.path || isRemoteSource(source)) return undefined;
-    const extension = path.extname(source.path).toLowerCase();
-    const backend =
-      extension === ".duckdb" || extension === ".ddb"
-        ? "duckdb"
-        : extension === ".sqlite" || extension === ".db"
-          ? "sqlite"
-          : undefined;
-    if (!backend) return undefined;
-    const capturedSource = Object.freeze({ ...source });
-    const selection = this.environmentSelection(sourceResource(capturedSource));
-    const release = this.retainRuntime(this.runtimeSlot(selection.key));
-    const controller = new AbortController();
-    this.duckDBTableReads.add(controller);
-    let packageEnvironmentKey: string | undefined;
-    const cancellation = options.cancellation?.onCancellationRequested(() => {
-      controller.abort();
-      this.abortEnvironmentSelection(selection, new PythonEnvironmentResolutionCancelledError());
-    });
-    const isCurrent = (): boolean =>
-      !this.disposed &&
-      vscode.workspace.isTrusted &&
-      !controller.signal.aborted &&
-      !options.cancellation?.isCancellationRequested &&
-      this.isCurrentEnvironmentSelection(selection) &&
-      (packageEnvironmentKey === undefined || !this.dependencyMutations.has(packageEnvironmentKey));
-    try {
-      let environment: PythonEnvironment;
-      if (backend === "duckdb") {
-        const prepared = await this.prepareRequestForDispatch({
-          kind: "openSession",
-          source: capturedSource,
-          backend: "duckdb",
-          mode: "viewing",
-          pageSize: 1,
-          columnOffset: 0,
-          columnLimit: 1
-        });
-        if (!isCurrent()) return undefined;
-        if (prepared.request.kind === "error") return prepared.request;
-        const processSelection = prepared.processSelection;
-        if (!processSelection || processSelection.selection !== selection) return undefined;
-        environment = processSelection.environment;
-      } else {
-        environment = await selection.promise;
-        if (!isCurrent()) return undefined;
-        const mutation = this.dependencyMutations.get(pythonPackageEnvironmentKey(environment));
-        if (mutation) {
-          return {
-            kind: "error",
-            code: "runtime_selection_changed",
-            message: `Open Wrangler is updating dependencies in ${environment.executable}.`,
-            detail: "Wait for the confirmed install process to exit, then retry the request.",
-            recoverable: true
-          };
-        }
-        const dependencyGuardError = await this.dependencyGuardErrorForEnvironment(environment, selection);
-        if (dependencyGuardError) return dependencyGuardError;
-        if (!isCurrent()) return undefined;
-        if (this.dependencyMutations.has(pythonPackageEnvironmentKey(environment))) {
-          return {
-            kind: "error",
-            code: "runtime_selection_changed",
-            message: "The selected Python runtime changed while its metadata was being checked.",
-            detail: "Retry the request with the current Open Wrangler runtime selection.",
-            recoverable: true
-          };
-        }
-      }
-      packageEnvironmentKey = pythonPackageEnvironmentKey(environment);
-      const objects = await this.withPythonEnvironmentReadLease(environment, () =>
-        discoverDatabaseExplorerObjects({
-          pythonPath: environment.executable,
-          extensionPath: this.context.extensionPath,
-          backend,
-          sourcePath: capturedSource.path!,
-          includeRowCounts: options.includeRowCounts !== false,
-          signal: controller.signal
-        })
-      );
-      if (!isCurrent()) return undefined;
-      return { objects, isCurrent };
-    } catch (error) {
-      if (!controller.signal.aborted && !this.disposed) {
-        this.output.appendLine(
-          `Could not browse ${backend === "sqlite" ? "SQLite" : "DuckDB"} database ${source.label}: ${
-            error instanceof Error ? error.message : String(error)
-          }`
-        );
-      }
-      if (!isCurrent()) return undefined;
-      return {
-        kind: "error",
-        code: backend === "sqlite" ? "sqlite_discovery_failed" : "duckdb_discovery_failed",
-        recoverable: true,
-        message:
-          backend === "sqlite"
-            ? "Could not list tables in this SQLite database. Check that the file is a readable SQLite database."
-            : "Could not list tables in this DuckDB database. Close other viewers or writers using it and check that the file is a readable DuckDB database."
-      };
-    } finally {
-      cancellation?.dispose();
-      this.duckDBTableReads.delete(controller);
-      release();
-    }
+    return discoverDatabaseObjectsDiscovery(this.discoveryHost(), source, options);
   }
 
   async request(request: OpenWranglerRequest, options: BridgeRequestOptions = {}): Promise<OpenWranglerResponse> {
@@ -943,76 +713,11 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
     return this.beginDependencyInstallation({ preflight, target: owner.missingTarget });
   }
 
-  async preflightTrustedPickleConversion(
+  preflightTrustedPickleConversion(
     resource: vscode.Uri,
     expected?: TrustedPicklePythonPreflight
   ): Promise<TrustedPicklePythonPreflight> {
-    if (this.disposed) throw new Error("Open Wrangler cannot convert a pickle after its Python bridge disposed.");
-    if (!vscode.workspace.isTrusted) throw new Error("Trust this workspace before converting a pickle.");
-    const expectedOwner = expected ? this.trustedPicklePreflights.get(expected) : undefined;
-    if (expected && (!expectedOwner || expectedOwner.selection.key !== pythonSelectionScope(resource).key)) {
-      throw new Error("The trusted pickle conversion target is no longer available.");
-    }
-
-    const runtime = this.runtimeSlot(pythonSelectionScope(resource).key);
-    const release = this.retainRuntime(runtime);
-    try {
-      const selection = this.environmentSelection(resource);
-      const environment = await selection.promise;
-      if (!this.isCurrentEnvironmentSelection(selection)) throw new PythonEnvironmentResolutionSupersededError();
-      if (
-        expectedOwner &&
-        pythonEnvironmentIdentityKey(environment) !== pythonEnvironmentIdentityKey(expectedOwner.environment)
-      ) {
-        throw new PythonEnvironmentResolutionSupersededError();
-      }
-      if (this.dependencyMutations.has(pythonPackageEnvironmentKey(environment))) {
-        throw new Error(`Open Wrangler is changing Python dependencies in ${environment.executable}.`);
-      }
-      const guardError = await this.dependencyGuardErrorForEnvironment(environment, selection);
-      if (guardError) throw new Error([guardError.message, guardError.detail].filter(Boolean).join(" "));
-      if (!this.isCurrentEnvironmentSelection(selection)) throw new PythonEnvironmentResolutionSupersededError();
-
-      const dependencies = trustedPickleConversionDependencies();
-      const probe = this.dependencyProbes.probe(environment, dependencies);
-      selection.dependencyKeys.add(probe.key);
-      const outcome = probe.result instanceof Promise ? await probe.result : probe.result;
-      if (!outcome.isCurrent() || !this.isCurrentEnvironmentSelection(selection)) {
-        throw new PythonEnvironmentResolutionSupersededError();
-      }
-      if (this.dependencyMutations.has(pythonPackageEnvironmentKey(environment))) {
-        throw new PythonEnvironmentResolutionSupersededError();
-      }
-
-      const missing = [...outcome.missing];
-      let missingTarget: MissingDependencies | undefined;
-      if (missing.length > 0) {
-        const missingSet = new Set(missing);
-        missingTarget = {
-          environment,
-          dependencies: dependencies
-            .filter((dependency) => missingSet.has(dependency.installSpec))
-            .map((dependency) => ({ ...dependency })),
-          requirements: missing,
-          selection,
-          selectionEpoch: selection.epoch
-        };
-      }
-
-      const preflight = Object.freeze({
-        executable: environment.executable,
-        version: environment.version,
-        source: environment.source,
-        missing: Object.freeze(missing)
-      });
-      this.trustedPicklePreflights.set(preflight, { selection, environment, missingTarget });
-      return preflight;
-    } catch (error) {
-      if (error instanceof DetachedDependencyProbeError) throw new PythonEnvironmentResolutionSupersededError();
-      throw error;
-    } finally {
-      release();
-    }
+    return preflightTrustedPickleConversionWorkflow(this.discoveryHost(), resource, expected);
   }
 
   isTrustedPicklePreflightCurrent(preflight: TrustedPicklePythonPreflight): boolean {
@@ -1020,22 +725,35 @@ export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
     return Boolean(owner && this.isTrustedPicklePreflightOwnerCurrent(owner));
   }
 
-  async revalidateTrustedPicklePreflight(preflight: TrustedPicklePythonPreflight): Promise<boolean> {
-    const owner = this.trustedPicklePreflights.get(preflight);
-    if (!owner || !this.isTrustedPicklePreflightOwnerCurrent(owner)) return false;
-    let current: PythonEnvironment;
-    try {
-      current = await resolvePythonEnvironment(this.context, owner.selection.resource, this.environmentApiBroker, {
-        isCurrent: () => this.isTrustedPicklePreflightOwnerCurrent(owner),
-        isTrusted: () => vscode.workspace.isTrusted
-      });
-    } catch {
-      return false;
-    }
-    return (
-      this.isTrustedPicklePreflightOwnerCurrent(owner) &&
-      pythonEnvironmentIdentityKey(current) === pythonEnvironmentIdentityKey(owner.environment)
-    );
+  revalidateTrustedPicklePreflight(preflight: TrustedPicklePythonPreflight): Promise<boolean> {
+    return revalidateTrustedPicklePreflightWorkflow(this.discoveryHost(), preflight);
+  }
+
+  private discoveryHost(): PythonBridgeDiscoveryHost {
+    return {
+      context: this.context,
+      output: this.output,
+      environmentApiBroker: this.environmentApiBroker,
+      sessionOwnership: this.sessionOwnership,
+      dependencyProbes: this.dependencyProbes,
+      dependencyMutations: this.dependencyMutations,
+      excelSheetReads: this.excelSheetReads,
+      duckDBTableReads: this.duckDBTableReads,
+      trustedPicklePreflights: this.trustedPicklePreflights,
+      isDisposed: () => this.disposed,
+      runtimeSlot: (key) => this.runtimeSlot(key),
+      retainRuntime: (runtime) => this.retainRuntime(runtime),
+      environmentSelection: (resource) => this.environmentSelection(resource),
+      isCurrentEnvironmentSelection: (selection) => this.isCurrentEnvironmentSelection(selection),
+      abortEnvironmentSelection: (selection, error) => this.abortEnvironmentSelection(selection, error),
+      prepareRequestForDispatch: (request) => this.prepareRequestForDispatch(request),
+      dependencyGuardErrorForEnvironment: (environment, selection) =>
+        this.dependencyGuardErrorForEnvironment(environment, selection),
+      withPythonEnvironmentReadLease: (environment, run) => this.withPythonEnvironmentReadLease(environment, run),
+      isTrustedPicklePreflightOwnerCurrent: (owner) => this.isTrustedPicklePreflightOwnerCurrent(owner),
+      sourceResource,
+      selectionScopeKey: (resource) => pythonSelectionScope(resource).key
+    };
   }
 
   withTrustedPicklePreflightLease<T>(preflight: TrustedPicklePythonPreflight, run: () => Promise<T>): Promise<T> {
