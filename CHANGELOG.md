@@ -4,6 +4,30 @@ All notable changes to Open Wrangler are documented here. Preview builds remain 
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-28
+
+### Added
+
+- **Open Wrangler: Open Sample Dataset** opens a built-in 12-row sales dataset from the Command Palette, Data Sources welcome view, or Getting Started walkthrough so you can explore profiles, Compare charts, Data Health checks, and cleaning previews immediately without downloading a file. The temporary copy is removed automatically when the editor closes.
+- **Open Wrangler: Copy Sanitized Diagnostics** copies a redacted summary of extension, editor, OS, active Python runtime, and active session metadata to the clipboard with zero local paths, usernames, or workspace data for pasting into bug reports.
+- **Open Table from Clipboard** now parses GitHub-flavored Markdown pipe tables (including alignment colons and escaped pipes) and JSON arrays of objects alongside CSV and TSV.
+- **Transform by Example** shows live guidance on how many examples are needed (or which row to add next when rules tie) and previews both the resulting column values and the generated code directly inside the dialog.
+- Headless browser layout tests now verify zero document horizontal overflow, non-overlapping Schema Rail / Data Grid / Inspector geometry, and icon-to-text vertical centering.
+
+### Changed
+
+- Generated Python and R scripts are substantially cleaner and more idiomatic across Pandas, Polars, DuckDB, and all four R libraries (`base`, `dplyr`, `data.table`, and `collapse`), removing defensive package preambles, `evalq` wrappers, internal row-ID leaks, and helper boilerplate while keeping live execution and generated code in lockstep.
+- Lowered the minimum VS Code compatibility floor (`engines.vscode`) from `^1.106.0` to `^1.96.0` so older VS Code installs and compatible forks can install Open Wrangler directly.
+- Code-split the webview bundle (`vendor-react`, `insights`, and lazy-loaded secondary dialogs/views), reducing the main `media/webview.js` chunk from 532 kB to 267 kB for faster cold panel loads.
+- Renamed the right-hand **Column profiles** drawer to **Inspector**, tightened README and UI copy, and refreshed README screenshots and full-resolution demo GIFs to reflect the updated UI and generated code.
+- Upgraded packaging and release tooling (`@vscode/vsce` 4.x and `ovsx` 1.5.0), clearing all transitive npm advisories and removing the custom VSIX ZIP repacker.
+- Parallelized native R contract test phases and sharded Python PR checks, while decomposing oversized host, runtime, webview, and test modules.
+
+### Fixed
+
+- Fixed vertical icon-to-text alignment across toolbar buttons, menus, and tabs, along with WebviewPanel keybindings, Command Palette guards, double-prefixed command titles, and 200% zoom rendering.
+- Applied-step inspection now preserves column display order accurately.
+
 ## [2.9.0] - 2026-12-24
 
 ### Added
