@@ -16,14 +16,12 @@ Active post-2.9 engineering tracks ([issue #1942](https://github.com/Matt17BR/op
 - Keep packaged editor acceptance focused on real host integration rather than per-operation UI choreography.
 - Validate the expanded source and cleaning surfaces on large real-world datasets before each stable release.
 
-## Released-product comparison
+## Performance notes
 
-The latest checked-in [comparison report](performance/2026-12-24-release-preparation/review.md) measures the final
-development package prepared for Open Wrangler 2.9 against Microsoft Data Wrangler in an isolated local VS Code
-instance, alongside an 11.7M-row Parquet heavy-load check across Polars, DuckDB, Pandas, and native R.
-
-For every stable release, rerun the comparison on the final integrated package and refresh public screenshots under the
-[stable-release checklist](releasing.md#stable-release-media-and-comparison-checklist).
+The latest [benchmark notes](performance/2026-12-24-release-preparation/review.md) were measured on Open Wrangler 2.9
+against Microsoft Data Wrangler 1.24.3 in desktop VS Code, alongside an 11.7M-row Parquet run across Polars, DuckDB,
+Pandas, and native R. Rerun benchmarks only when opening or profiling paths change (see
+[Releasing](releasing.md#before-a-stable-release)).
 
 ## Unscheduled proposals
 
