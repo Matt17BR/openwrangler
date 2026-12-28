@@ -32,9 +32,10 @@ import {
 } from "./rRuntimeProtocol";
 import { hasControlCharacter, hasUnpairedSurrogate, isRecord } from "../../shared/runtimeGuards";
 import { DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS } from "../configuration";
-import { DetachedBridgeRequestError } from "../dataBridge";
+import { DetachedBridgeRequestError, type DetachedBridgeRequestReason } from "../dataBridge";
 import type { KernelCancellationLike } from "../notebooks/kernelLifecycle";
 import type { RColumnSchema, RDataframeFlavor, RFramePageContract } from "./rFrameContract";
+import { readRPrivateArtifact, type RPrivateArtifactOperations } from "./rPrivateArtifactBoundary";
 
 export interface RKernelRequestOptions {
   readonly library?: RLibrary;
@@ -88,6 +89,100 @@ export function isRTransportMutationRequest(request: RKernelRequest): boolean {
     request.request.kind === "undoStep" ||
     request.request.kind === "redoStep"
   );
+}
+
+export const MAX_RETIRED_R_SESSION_IDS = 1_024;
+
+export function rememberRetiredRSessionId(retired: Set<string>, sessionId: string): void {
+  retired.delete(sessionId);
+  while (retired.size >= MAX_RETIRED_R_SESSION_IDS) {
+    const oldest = retired.values().next().value as string | undefined;
+    if (oldest === undefined) break;
+    retired.delete(oldest);
+  }
+  retired.add(sessionId);
+}
+
+export function rTransportDetachedMessage(
+  reason: DetachedBridgeRequestReason,
+  timeoutMs: number,
+  activity: string
+): string {
+  return reason === "timeout"
+    ? `Open Wrangler stopped waiting after ${timeoutMs} ms; ${activity}.`
+    : `Open Wrangler stopped waiting after host cancellation; ${activity}.`;
+}
+
+export async function rTransportBoundedCompletion<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
+        timer.unref();
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function rTransportSettleWithin(
+  work: Promise<unknown>,
+  timeoutMs: number,
+  timeoutMessage = "R transport cleanup timed out."
+): Promise<boolean> {
+  try {
+    await rTransportBoundedCompletion(settleRTransportPromise(work), timeoutMs, timeoutMessage);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface PollRPrivateResponseOptions {
+  readonly responsePath: string;
+  readonly maximumBytes: number;
+  readonly label: string;
+  readonly pollMs: number;
+  readonly checkStop: () => Error | undefined;
+  readonly waitBeforeNextPoll?: () => Promise<void>;
+  readonly operations?: RPrivateArtifactOperations;
+  readonly onCleanupFailure?: (error: unknown) => void;
+  readonly onReadError?: (error: unknown) => void;
+}
+
+export async function pollRPrivateResponse(options: PollRPrivateResponseOptions): Promise<string> {
+  for (;;) {
+    let bytes: Buffer | undefined;
+    try {
+      bytes = await readRPrivateArtifact({
+        filePath: options.responsePath,
+        maximumBytes: options.maximumBytes,
+        label: options.label,
+        missing: "returnUndefined",
+        removeAfterRead: "success",
+        operations: options.operations,
+        onCleanupFailure: options.onCleanupFailure
+      });
+    } catch (error) {
+      options.onReadError?.(error);
+      throw error;
+    }
+    if (bytes !== undefined) return bytes.toString("utf8");
+    const stopError = options.checkStop();
+    if (stopError) throw stopError;
+    if (options.waitBeforeNextPoll) {
+      await options.waitBeforeNextPoll();
+    } else {
+      await delayRTransportUnref(options.pollMs);
+    }
+  }
 }
 
 export function settleRTransportPromise(work: Promise<unknown>): Promise<void> {
@@ -606,4 +701,132 @@ export function createRTransportSessionClient(driver: RTransportSessionDriver) {
       });
     }
   };
+}
+
+export type RTransportSessionClient = ReturnType<typeof createRTransportSessionClient>;
+
+export abstract class RTransportSessionBase {
+  protected abstract readonly sessionClient: RTransportSessionClient;
+
+  getPage(
+    sessionId: string,
+    page: RKernelPageWindow,
+    options: RKernelRequestOptions = {}
+  ): Promise<RFramePageContract> {
+    return this.sessionClient.getPage(sessionId, page, options);
+  }
+
+  getSummary(
+    sessionId: string,
+    columns: readonly RKernelColumnReference[],
+    view: RKernelViewQuery,
+    options: RKernelRequestOptions = {}
+  ): Promise<readonly ColumnSummary[]> {
+    return this.sessionClient.getSummary(sessionId, columns, view, options);
+  }
+
+  getDatasetStats(
+    sessionId: string,
+    view: RKernelViewQuery,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelDatasetStatsResult> {
+    return this.sessionClient.getDatasetStats(sessionId, view, options);
+  }
+
+  getColumnValues(
+    sessionId: string,
+    column: RKernelColumnReference,
+    view: RKernelViewQuery,
+    search: string | undefined,
+    limit: number,
+    options: RKernelRequestOptions = {}
+  ): Promise<Readonly<{ column: string; values: readonly ValueCount[]; hasMore: boolean }>> {
+    return this.sessionClient.getColumnValues(sessionId, column, view, search, limit, options);
+  }
+
+  findCells(
+    sessionId: string,
+    find: RKernelFindQuery,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelFindResult> {
+    return this.sessionClient.findCells(sessionId, find, options);
+  }
+
+  describeLookupFile(
+    sessionId: string,
+    file: LookupFile,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelLookupFileDescription> {
+    return this.sessionClient.describeLookupFile(sessionId, file, options);
+  }
+
+  generateRunnableScript(
+    sessionId: string,
+    revision: number,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelRunnableScriptResult> {
+    return this.sessionClient.generateRunnableScript(sessionId, revision, options);
+  }
+
+  previewStep(
+    sessionId: string,
+    revision: number,
+    step: RKernelTransformStep,
+    page: RKernelPageWindow,
+    inputSchema: readonly RColumnSchema[],
+    replaceStepId?: string,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelStepPreviewResult> {
+    return this.sessionClient.previewStep(sessionId, revision, step, page, inputSchema, replaceStepId, options);
+  }
+
+  redoStep(
+    sessionId: string,
+    revision: number,
+    step: RKernelTransformStep,
+    page: RKernelPageWindow,
+    inputSchema: readonly RColumnSchema[],
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelStepPreviewResult> {
+    return this.sessionClient.redoStep(sessionId, revision, step, page, inputSchema, options);
+  }
+
+  applyDraft(
+    sessionId: string,
+    revision: number,
+    page: RKernelPageWindow,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelPlanUpdatedResult> {
+    return this.sessionClient.applyDraft(sessionId, revision, page, options);
+  }
+
+  discardDraft(
+    sessionId: string,
+    revision: number,
+    page: RKernelPageWindow,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelPlanUpdatedResult> {
+    return this.sessionClient.discardDraft(sessionId, revision, page, options);
+  }
+
+  undoStep(
+    sessionId: string,
+    revision: number,
+    page: RKernelPageWindow,
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelPlanUpdatedResult> {
+    return this.sessionClient.undoStep(sessionId, revision, page, options);
+  }
+
+  inspectStep(
+    sessionId: string,
+    revision: number,
+    stepId: string,
+    page: RKernelPageWindow,
+    inputSchema: readonly RColumnSchema[],
+    outputSchema: readonly RColumnSchema[],
+    options: RKernelRequestOptions = {}
+  ): Promise<RKernelStepInspectionResult> {
+    return this.sessionClient.inspectStep(sessionId, revision, stepId, page, inputSchema, outputSchema, options);
+  }
 }

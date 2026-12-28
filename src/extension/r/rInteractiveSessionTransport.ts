@@ -4,7 +4,7 @@ import { chmod, lstat, mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import type { ColumnSummary, ExportOptions, LookupFile, ValueCount } from "../../shared/protocol";
+import type { ExportOptions } from "../../shared/protocol";
 import { DetachedBridgeRequestError, type DetachedBridgeRequestReason } from "../dataBridge";
 import { KernelRequestCancelledError, withKernelTimeout } from "../notebooks/kernelLifecycle";
 import { assertREvaluationCode } from "./rCode";
@@ -15,41 +15,44 @@ import {
   R_KERNEL_MAX_REQUEST_BYTES,
   R_KERNEL_MAX_RESPONSE_BYTES,
   type RKernelRequestBody,
-  type RKernelColumnReference,
   type RKernelDataExportResult,
-  type RKernelDatasetStatsResult,
-  type RKernelFindQuery,
-  type RKernelFindResult,
-  type RKernelLookupFileDescription,
   type RKernelPageWindow,
-  type RKernelPlanUpdatedResult,
-  type RKernelRunnableScriptResult,
   type RKernelRequest,
   type RKernelResponse,
-  type RKernelResponseDecodeContext,
-  type RKernelStepInspectionResult,
-  type RKernelStepPreviewResult,
-  type RKernelTransformStep,
-  type RKernelViewQuery
+  type RKernelResponseDecodeContext
 } from "./rRuntimeProtocol";
 import {
   buildRTransportRequest,
   createRTransportSessionClient,
-  decodeRTransportDiscoveryVariables,
   delayRTransportUnref as delay,
   isRTransportBoundedText as isBoundedText,
   isRTransportCorrelatedClose as isCorrelatedClose,
   isRTransportMutationRequest as isMutationRequest,
+  pollRPrivateResponse,
+  rememberRetiredRSessionId,
   RKernelDiagnosticError,
+  rTransportBoundedCompletion,
   rTransportRequestTimeout,
+  RTransportSessionBase,
+  rTransportSettleWithin,
   runChunkedRTransportDataExport,
   settleRTransportPromise as settle,
   type RKernelOpenResult,
   type RKernelRequestOptions
 } from "./rTransportSessionClient";
-import type { RColumnSchema, RFramePageContract } from "./rFrameContract";
 import type { RProcessVariableDiscovery } from "./rProcessTransport";
 import { buildRInteractiveDispatchCode, rInteractiveRuntimeBundleId } from "./rInteractiveRuntime";
+import {
+  captureRSelectionTarget,
+  decodeAttachmentResponse,
+  decodeDiscoveryResponse,
+  decodeTeardownResponse,
+  INTERACTIVE_PROTOCOL_VERSION,
+  isOfficialRTerminal,
+  sameDirectoryIdentity,
+  terminalProcessId,
+  validatePrivateDirectory
+} from "./rInteractiveProtocol";
 import {
   captureOpenedRPrivateArtifactReceipt,
   createNodeRPrivateArtifactOperations,
@@ -59,15 +62,10 @@ import {
   type RPrivateArtifactReceipt,
   type RPrivateArtifactOperations
 } from "./rPrivateArtifactBoundary";
-import { isRecord } from "../../shared/runtimeGuards";
 
-const INTERACTIVE_PROTOCOL_VERSION = 1;
 const RESPONSE_POLL_MS = 20;
 const MAX_DISCOVERY_BYTES = 64 * 1_024;
 const MAX_WORKING_DIRECTORY_BYTES = 32 * 1_024;
-const MAX_DISCOVERY_VARIABLES = 256;
-const MAX_VARIABLE_NAME_BYTES = 1_024;
-const MAX_RETIRED_SESSION_IDS = 1_024;
 const DISPOSAL_SETTLEMENT_MS = 5_000;
 const DATA_EXPORT_CLEANUP_TIMEOUT_MS = 5_000;
 const TERMINAL_CHANGED_MESSAGE = "The active R terminal changed.";
@@ -128,7 +126,7 @@ interface RInteractiveEvaluationOptions extends RKernelRequestOptions {
  * interactive terminal. The public R command carries only a short dispatcher;
  * request and response JSON travel through a private, bounded mailbox.
  */
-export class RInteractiveSessionTransport implements RKernelBridgeTransport {
+export class RInteractiveSessionTransport extends RTransportSessionBase implements RKernelBridgeTransport {
   private readonly runtimeRoot: string;
   private readonly runtimeBundleId: string;
   private readonly ownerToken: string;
@@ -149,7 +147,7 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
   private readonly variablesChangedEmitter = new vscode.EventEmitter<RProcessVariableDiscovery>();
   readonly onDidInvalidateKernel = this.invalidatedEmitter.event;
   readonly onDidChangeVariables = this.variablesChangedEmitter.event;
-  private readonly sessionClient = createRTransportSessionClient({
+  protected readonly sessionClient = createRTransportSessionClient({
     label: "interactive R session",
     timeoutLabel: "Interactive R",
     createId: () => this.createId(),
@@ -185,6 +183,7 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
   private mailboxCleanupSafe = true;
 
   constructor(context: vscode.ExtensionContext, options: RInteractiveSessionTransportOptions = {}) {
+    super();
     this.runtimeRoot = path.join(context.extensionPath, "r");
     this.runtimeBundleId = rInteractiveRuntimeBundleId(this.runtimeRoot);
     this.ownerToken = `interactive-${randomUUID()}`;
@@ -360,128 +359,6 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     } finally {
       this.openingSessions.delete(sessionId);
     }
-  }
-
-  getPage(
-    sessionId: string,
-    page: RKernelPageWindow,
-    options: RKernelRequestOptions = {}
-  ): Promise<RFramePageContract> {
-    return this.sessionClient.getPage(sessionId, page, options);
-  }
-
-  getSummary(
-    sessionId: string,
-    columns: readonly RKernelColumnReference[],
-    view: RKernelViewQuery,
-    options: RKernelRequestOptions = {}
-  ): Promise<readonly ColumnSummary[]> {
-    return this.sessionClient.getSummary(sessionId, columns, view, options);
-  }
-
-  getDatasetStats(
-    sessionId: string,
-    view: RKernelViewQuery,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelDatasetStatsResult> {
-    return this.sessionClient.getDatasetStats(sessionId, view, options);
-  }
-
-  getColumnValues(
-    sessionId: string,
-    column: RKernelColumnReference,
-    view: RKernelViewQuery,
-    search: string | undefined,
-    limit: number,
-    options: RKernelRequestOptions = {}
-  ): Promise<Readonly<{ column: string; values: readonly ValueCount[]; hasMore: boolean }>> {
-    return this.sessionClient.getColumnValues(sessionId, column, view, search, limit, options);
-  }
-
-  findCells(
-    sessionId: string,
-    find: RKernelFindQuery,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelFindResult> {
-    return this.sessionClient.findCells(sessionId, find, options);
-  }
-
-  describeLookupFile(
-    sessionId: string,
-    file: LookupFile,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelLookupFileDescription> {
-    return this.sessionClient.describeLookupFile(sessionId, file, options);
-  }
-
-  previewStep(
-    sessionId: string,
-    revision: number,
-    step: RKernelTransformStep,
-    page: RKernelPageWindow,
-    inputSchema: readonly RColumnSchema[],
-    replaceStepId?: string,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelStepPreviewResult> {
-    return this.sessionClient.previewStep(sessionId, revision, step, page, inputSchema, replaceStepId, options);
-  }
-
-  redoStep(
-    sessionId: string,
-    revision: number,
-    step: RKernelTransformStep,
-    page: RKernelPageWindow,
-    inputSchema: readonly RColumnSchema[],
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelStepPreviewResult> {
-    return this.sessionClient.redoStep(sessionId, revision, step, page, inputSchema, options);
-  }
-
-  applyDraft(
-    sessionId: string,
-    revision: number,
-    page: RKernelPageWindow,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelPlanUpdatedResult> {
-    return this.sessionClient.applyDraft(sessionId, revision, page, options);
-  }
-
-  discardDraft(
-    sessionId: string,
-    revision: number,
-    page: RKernelPageWindow,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelPlanUpdatedResult> {
-    return this.sessionClient.discardDraft(sessionId, revision, page, options);
-  }
-
-  undoStep(
-    sessionId: string,
-    revision: number,
-    page: RKernelPageWindow,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelPlanUpdatedResult> {
-    return this.sessionClient.undoStep(sessionId, revision, page, options);
-  }
-
-  inspectStep(
-    sessionId: string,
-    revision: number,
-    stepId: string,
-    page: RKernelPageWindow,
-    inputSchema: readonly RColumnSchema[],
-    outputSchema: readonly RColumnSchema[],
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelStepInspectionResult> {
-    return this.sessionClient.inspectStep(sessionId, revision, stepId, page, inputSchema, outputSchema, options);
-  }
-
-  generateRunnableScript(
-    sessionId: string,
-    revision: number,
-    options: RKernelRequestOptions = {}
-  ): Promise<RKernelRunnableScriptResult> {
-    return this.sessionClient.generateRunnableScript(sessionId, revision, options);
   }
 
   exportData(
@@ -679,23 +556,24 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
         state.dispatched = true;
         const dispatch = this.dispatchSelection(code);
         await dispatch;
-        const response = await waitForResponse(
+        const response = await pollRPrivateResponse({
           responsePath,
-          maximumResponseBytes,
-          () => {
+          maximumBytes: maximumResponseBytes,
+          label: "interactive R response",
+          pollMs: RESPONSE_POLL_MS,
+          checkStop: () => {
             if (this.terminalUnavailable || (this.invalidationPublished && !allowStopping)) {
-              return "The active R terminal changed. Reopen the dataframe from its original R session.";
+              return new Error("The active R terminal changed. Reopen the dataframe from its original R session.");
             }
             if (this.disposed || (this.stopping && !allowStopping)) {
-              return "The interactive R transport was disposed before its response arrived.";
+              return new Error("The interactive R transport was disposed before its response arrived.");
             }
             return undefined;
           },
-          RESPONSE_POLL_MS,
-          this.artifactOperations,
-          (error) => this.recordArtifactCleanupFailure(responsePath, "response", error),
-          (error) => this.recordArtifactOwnershipFailure(error)
-        );
+          operations: this.artifactOperations,
+          onCleanupFailure: (error) => this.recordArtifactCleanupFailure(responsePath, "response", error),
+          onReadError: (error) => this.recordArtifactOwnershipFailure(error)
+        });
         const decoded = decode(response);
         if (bootstrapping && expectedProcessId !== undefined) {
           await this.verifySelectionTarget(expectedProcessId);
@@ -1123,12 +1001,7 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
     this.mappedSessions.delete(sessionId);
     this.openingSessions.delete(sessionId);
     this.abandonedOpenSessions.delete(sessionId);
-    while (this.retiredSessions.size >= MAX_RETIRED_SESSION_IDS) {
-      const oldest = this.retiredSessions.values().next().value as string | undefined;
-      if (oldest === undefined) break;
-      this.retiredSessions.delete(oldest);
-    }
-    this.retiredSessions.add(sessionId);
+    rememberRetiredRSessionId(this.retiredSessions, sessionId);
   }
 
   private assertSessionIdentityAvailable(sessionId: string): void {
@@ -1239,173 +1112,6 @@ export class RInteractiveSessionTransport implements RKernelBridgeTransport {
   }
 }
 
-function captureRSelectionTarget(
-  mode: "active" | "activeOrCreate",
-  expectedTerminal?: vscode.Terminal
-): Readonly<{ terminal?: vscode.Terminal; ambiguous: boolean }> {
-  const candidates = vscode.window.terminals.filter(isOfficialRTerminal);
-  if (expectedTerminal) {
-    if (!candidates.includes(expectedTerminal)) {
-      throw new Error("The selected R terminal changed before Open Wrangler could connect to it.");
-    }
-    return Object.freeze({ terminal: expectedTerminal, ambiguous: false });
-  }
-  const active = vscode.window.activeTerminal;
-  if (active && candidates.includes(active)) return Object.freeze({ terminal: active, ambiguous: false });
-  if (mode === "active") return Object.freeze({ ambiguous: false });
-  if (candidates.length === 1) return Object.freeze({ terminal: candidates[0], ambiguous: false });
-  return Object.freeze({ ambiguous: candidates.length > 1 });
-}
-
-function isOfficialRTerminal(terminal: vscode.Terminal): boolean {
-  return terminal.name === "R" || terminal.name === "R Interactive";
-}
-
-async function terminalProcessId(terminal: vscode.Terminal): Promise<number> {
-  const processId = await terminal.processId;
-  if (!Number.isSafeInteger(processId) || (processId ?? 0) < 1) {
-    throw new Error("Open Wrangler could not verify the selected R terminal process.");
-  }
-  return processId!;
-}
-
-async function waitForResponse(
-  responsePath: string,
-  maximumBytes: number,
-  stopReason: () => string | undefined,
-  pollMs: number,
-  operations: RPrivateArtifactOperations,
-  onCleanupFailure: (error: unknown) => void,
-  onArtifactFailure: (error: unknown) => void
-): Promise<string> {
-  for (;;) {
-    let response: string | undefined;
-    try {
-      response = await tryReadResponse(responsePath, maximumBytes, operations, onCleanupFailure);
-    } catch (error) {
-      onArtifactFailure(error);
-      throw error;
-    }
-    if (response !== undefined) return response;
-    const stopped = stopReason();
-    if (stopped !== undefined) throw new Error(stopped);
-    await delay(pollMs);
-  }
-}
-
-async function tryReadResponse(
-  responsePath: string,
-  maximumBytes: number,
-  operations: RPrivateArtifactOperations,
-  onCleanupFailure: (error: unknown) => void
-): Promise<string | undefined> {
-  const bytes = await readRPrivateArtifact({
-    filePath: responsePath,
-    maximumBytes,
-    label: "interactive R response",
-    missing: "returnUndefined",
-    removeAfterRead: "success",
-    operations,
-    onCleanupFailure
-  });
-  return bytes?.toString("utf8");
-}
-
-function decodeDiscoveryResponse(payload: string, requestId: string): RProcessVariableDiscovery {
-  let value: unknown;
-  try {
-    value = JSON.parse(payload) as unknown;
-  } catch {
-    throw new Error("Open Wrangler received malformed interactive R discovery data.");
-  }
-  if (isRecord(value) && isRecord(value.response) && value.response.kind === "error") {
-    const diagnostic = decodeRKernelResponseJson(payload, requestId);
-    if (diagnostic.kind === "error") throw new RKernelDiagnosticError(diagnostic);
-  }
-  if (
-    !isRecord(value) ||
-    value.protocolVersion !== INTERACTIVE_PROTOCOL_VERSION ||
-    value.requestId !== requestId ||
-    value.status !== "ready" ||
-    typeof value.truncated !== "boolean" ||
-    !Array.isArray(value.variables) ||
-    value.variables.length > MAX_DISCOVERY_VARIABLES ||
-    Object.keys(value).length !== 5
-  ) {
-    throw new Error("Open Wrangler received malformed interactive R discovery data.");
-  }
-  const variables = decodeRTransportDiscoveryVariables(
-    value.variables,
-    MAX_VARIABLE_NAME_BYTES,
-    "Open Wrangler received malformed interactive R variable data."
-  );
-  return Object.freeze({ variables, truncated: value.truncated });
-}
-
-function decodeAttachmentResponse(
-  payload: string,
-  expectedNonce: string,
-  expectedBundleId: string,
-  expectedProcessId: number
-): void {
-  let value: unknown;
-  try {
-    value = JSON.parse(payload) as unknown;
-  } catch {
-    throw new Error("Open Wrangler received malformed R terminal attachment data.");
-  }
-  if (
-    !isRecord(value) ||
-    Object.keys(value).length !== 4 ||
-    value.protocolVersion !== INTERACTIVE_PROTOCOL_VERSION ||
-    value.nonce !== expectedNonce ||
-    value.bundleId !== expectedBundleId ||
-    value.processId !== expectedProcessId
-  ) {
-    throw new Error("Open Wrangler could not verify the selected R terminal process.");
-  }
-}
-
-function decodeTeardownResponse(payload: string, requestId: string): void {
-  let value: unknown;
-  try {
-    value = JSON.parse(payload) as unknown;
-  } catch {
-    throw new Error("Open Wrangler received malformed interactive R teardown data.");
-  }
-  if (isRecord(value) && isRecord(value.response) && value.response.kind === "error") {
-    const diagnostic = decodeRKernelResponseJson(payload, requestId);
-    if (diagnostic.kind === "error") throw new RKernelDiagnosticError(diagnostic);
-  }
-  if (
-    !isRecord(value) ||
-    Object.keys(value).length !== 3 ||
-    value.protocolVersion !== INTERACTIVE_PROTOCOL_VERSION ||
-    value.requestId !== requestId ||
-    value.status !== "closed"
-  ) {
-    throw new Error("Open Wrangler received malformed interactive R teardown data.");
-  }
-}
-
-function validatePrivateDirectory(metadata: BigIntStats, label: string): BigIntStats {
-  if (!metadata.isDirectory() || metadata.isSymbolicLink() || metadata.nlink < 1n) {
-    throw new Error(`Open Wrangler rejected an invalid ${label}.`);
-  }
-  return metadata;
-}
-
-function sameDirectoryIdentity(left: BigIntStats, right: BigIntStats): boolean {
-  return (
-    left.dev === right.dev &&
-    left.ino === right.ino &&
-    left.mode === right.mode &&
-    left.nlink === right.nlink &&
-    left.uid === right.uid &&
-    left.gid === right.gid
-  );
-}
-
 function requestTimeout(value: number | undefined): number {
   return rTransportRequestTimeout(value, "Interactive R");
 }
@@ -1424,26 +1130,10 @@ function isTerminalChangedError(error: unknown): boolean {
   return error instanceof RKernelDiagnosticError && error.message.startsWith(TERMINAL_CHANGED_MESSAGE);
 }
 
-async function boundedCompletion<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("Interactive R cleanup timed out.")), timeoutMs);
-        timer.unref();
-      })
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+function boundedCompletion<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+  return rTransportBoundedCompletion(work, timeoutMs, "Interactive R cleanup timed out.");
 }
 
-async function settleWithin(work: Promise<unknown>, timeoutMs: number): Promise<boolean> {
-  try {
-    await boundedCompletion(settle(work), timeoutMs);
-    return true;
-  } catch {
-    return false;
-  }
+function settleWithin(work: Promise<unknown>, timeoutMs: number): Promise<boolean> {
+  return rTransportSettleWithin(work, timeoutMs, "Interactive R cleanup timed out.");
 }
