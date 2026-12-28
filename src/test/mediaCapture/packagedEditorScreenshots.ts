@@ -406,7 +406,9 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       });
       await testing.updateViewState(opened.sessionId, {
         ...testing.activeSession()!.viewState,
-        columnOrder: testing.activeSession()!.metadata.schema.map((column) => column.id)
+        columnOrder: undefined,
+        selectedColumnId: revenue.id,
+        viewport: { ...testing.activeSession()!.viewState.viewport, scrollLeft: 0 }
       });
       await testing.synchronizePanel(opened.sessionId);
       workflowSidebar = await arrangePackagedProductSidebar(capturePage, "workflow");
@@ -1767,7 +1769,9 @@ export function createPackagedEditorScreenshots(deps: PackagedEditorScreenshotsD
       });
       await testing.updateViewState(sessionId, {
         ...testing.activeSession()!.viewState,
-        columnOrder: testing.activeSession()!.metadata.schema.map((column) => column.id)
+        columnOrder: undefined,
+        selectedColumnId: columnReference(testing.activeSession()!.metadata, "revenue").id,
+        viewport: { ...testing.activeSession()!.viewState.viewport, scrollLeft: 0 }
       });
       await testing.synchronizePanel(sessionId);
       const target = await waitForOpenWranglerGridTarget(workbench, testing, sessionId);
