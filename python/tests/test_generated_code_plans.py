@@ -47,7 +47,7 @@ ONE_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
     "oneHotEncode": {"pandas": 47, "polars": 65, "duckdb": 91},
     "multiLabelBinarize": {"pandas": 44, "polars": 57, "duckdb": 86},
     "findReplace": {"pandas": 13, "polars": 13, "duckdb": 11},
-    "replaceMatches": {"pandas": 38, "polars": 58, "duckdb": 160},
+    "replaceMatches": {"pandas": 38, "polars": 14, "duckdb": 26},
     "stripText": {"pandas": 13, "polars": 13, "duckdb": 11},
     "splitText": {"pandas": 13, "polars": 13, "duckdb": 11},
     "splitTextColumns": {"pandas": 23, "polars": 20, "duckdb": 14},
@@ -76,7 +76,7 @@ ONE_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
     "dateDiff": {"pandas": 13, "polars": 15, "duckdb": 11},
     "dateAdd": {"pandas": 15, "polars": 13, "duckdb": 11},
     "convertTimezone": {"pandas": 13, "polars": 13, "duckdb": 11},
-    "windowFunction": {"pandas": 183, "polars": 137, "duckdb": 168},
+    "windowFunction": {"pandas": 88, "polars": 18, "duckdb": 26},
     "binColumn": {"pandas": 104, "polars": 112, "duckdb": 32},
     "sqlQuery": {"polars": 21, "duckdb": 20},
 }
@@ -87,7 +87,7 @@ MULTI_STEP_LINE_LIMITS: dict[str, dict[str, int]] = {
     "tag-features": {"pandas": 68, "polars": 82, "duckdb": 107},
     "reshape-prices": {"pandas": 63, "polars": 68, "duckdb": 97},
     "chained-formula": {"pandas": 123, "polars": 113, "duckdb": 124},
-    "window-analytics": {"pandas": 206, "polars": 160, "duckdb": 198},
+    "window-analytics": {"pandas": 165, "polars": 72, "duckdb": 48},
 }
 
 

@@ -4066,22 +4066,326 @@ def _compile_datetime_operation(
     return [*prefix_lines, _assign_new_column(str(target), expr, positional=positional, name_expr=name_expr)]
 
 
+def _add_pandas_window_helper(script: GeneratedScript, *, function: str, has_order: bool) -> None:
+    state = script.helper_state.setdefault("window_function", {"funcs": set(), "has_order": False})
+    state["funcs"].add(function)
+    if has_order:
+        state["has_order"] = True
+    funcs: set[str] = state["funcs"]
+    needs_order: bool = state["has_order"]
+    needs_take = bool(funcs & {"lag", "lead"})
+    needs_numeric = bool(funcs - {"row_number", "rank", "dense_rank", "lag", "lead"})
+
+    lines: list[str] = [
+        "def window_function(index, function, values=None, partition_by=(), order_by=(), offset=1, window=None):",
+        '    """Calculate a window function within partitions using the requested sort order."""',
+        "    from decimal import Decimal",
+    ]
+    if needs_order:
+        lines.append("    from functools import cmp_to_key")
+    lines.extend(
+        [
+            "    import numpy as np",
+            "    import pandas as pd",
+            "    n = len(index)",
+            "    def scalar(value):",
+            '        """Normalize one scalar, mapping missing and NaN values to None."""',
+            "        try:",
+            "            absent = pd.isna(value)",
+            "        except (TypeError, ValueError):",
+            "            absent = False",
+            "        if isinstance(absent, (bool, np.bool_)) and bool(absent):",
+            "            return None",
+            "        if isinstance(value, np.generic):",
+            "            value = value.item()",
+            "        if isinstance(value, Decimal) and value.is_nan():",
+            "            return None",
+            "        return 0.0 if isinstance(value, float) and value == 0 else value",
+            "    partition_values = [[scalar(v) for v in series] for series in partition_by]",
+            "    groups = {}",
+            "    for row in range(n):",
+            "        groups.setdefault(tuple(col[row] for col in partition_values), []).append(row)",
+        ]
+    )
+    if needs_order:
+        lines.extend(
+            [
+                "    order_values = [([scalar(v) for v in s], d, nu) for s, d, nu in order_by]",
+                "    def compare_rows(left, right):",
+                '        """Compare two rows by the requested ordering rules."""',
+                "        for vals, direction, nulls in order_values:",
+                "            lv, rv = vals[left], vals[right]",
+                "            if lv is None or rv is None:",
+                "                if lv is None and rv is None:",
+                "                    continue",
+                "                return -1 if (lv is None) == (nulls == 'first') else 1",
+                "            if lv == rv:",
+                "                continue",
+                "            less = lv < rv",
+                "            return -1 if (not less if direction == 'desc' else less) else 1",
+                "        return 0",
+                "    order_key = cmp_to_key(compare_rows)",
+                (
+                    "    ordered_groups = [sorted(rows, key=order_key) if len(rows) > 1 else rows "
+                    "for rows in groups.values()]"
+                ),
+            ]
+        )
+    else:
+        lines.append("    ordered_groups = list(groups.values())")
+
+    if needs_numeric:
+        lines.extend(
+            [
+                "    def numeric_values(series):",
+                '        """Convert a numeric Series to floats with missing values as None."""',
+                "        out = []",
+                "        for raw in series:",
+                "            val = scalar(raw)",
+                "            if val is None:",
+                "                out.append(None)",
+                "                continue",
+                "            try:",
+                "                num = float(val)",
+                "            except (TypeError, ValueError) as error:",
+                "                raise ValueError('Window function requires a numeric column.') from error",
+                "            out.append(0.0 if num == 0 else num)",
+                "        return out",
+            ]
+        )
+    if needs_take:
+        lines.extend(
+            [
+                "    def take_source(series, positions):",
+                '        """Select rows by position with negative positions as typed missing values."""',
+                "        dtype = series.dtype",
+                "        if any(p < 0 for p in positions):",
+                "            if isinstance(dtype, pd.api.extensions.ExtensionDtype):",
+                (
+                    "                return pd.Series([pd.NA if p < 0 else series.iloc[p] for p in positions], "
+                    "index=index, dtype=dtype)"
+                ),
+                "            if pd.api.types.is_integer_dtype(dtype):",
+                (
+                    "                return pd.Series(pd.array([pd.NA if p < 0 else int(series.iloc[p]) "
+                    "for p in positions], dtype='Int64'), index=index)"
+                ),
+                "            if pd.api.types.is_bool_dtype(dtype):",
+                (
+                    "                return pd.Series(pd.array([pd.NA if p < 0 else bool(series.iloc[p]) "
+                    "for p in positions], dtype='boolean'), index=index)"
+                ),
+                (
+                    "            return pd.Series([None if p < 0 else series.iloc[p] for p in positions], "
+                    "index=index, dtype=dtype)"
+                ),
+                "        if isinstance(dtype, pd.api.extensions.ExtensionDtype):",
+                "            return pd.Series([series.iloc[p] for p in positions], index=index, dtype=dtype)",
+                "        return pd.Series(series.to_numpy()[positions], index=index, dtype=dtype)",
+            ]
+        )
+
+    single_func = len(funcs) == 1
+    if funcs & {"row_number", "rank", "dense_rank"}:
+        rank_funcs = funcs & {"row_number", "rank", "dense_rank"}
+        indent = "    " if single_func else "        "
+        if not single_func:
+            lines.append(f"    if function in {sorted(rank_funcs)!r}:")
+        lines.append(f"{indent}result = [1] * n")
+        lines.append(f"{indent}for rows in ordered_groups:")
+        if rank_funcs == {"row_number"}:
+            lines.append(f"{indent}    for position, row in enumerate(rows):")
+            lines.append(f"{indent}        result[row] = position + 1")
+        else:
+            if "row_number" in rank_funcs:
+                lines.append(f"{indent}    if function == 'row_number':")
+                lines.append(f"{indent}        for position, row in enumerate(rows):")
+                lines.append(f"{indent}            result[row] = position + 1")
+                lines.append(f"{indent}        continue")
+            if needs_order:
+                lines.extend(
+                    [
+                        f"{indent}    if not order_values:",
+                        f"{indent}        continue",
+                        f"{indent}    previous_key, current = None, 0",
+                        f"{indent}    for position, row in enumerate(rows):",
+                        f"{indent}        key = tuple(col[row] for col, _, _ in order_values)",
+                        f"{indent}        if position == 0 or key != previous_key:",
+                        (
+                            f"{indent}            current = position + 1"
+                            if rank_funcs == {"rank"}
+                            else (
+                                f"{indent}            current = current + 1"
+                                if rank_funcs == {"dense_rank"}
+                                else (
+                                    f"{indent}            current = position + 1 if function == 'rank' else current + 1"
+                                )
+                            )
+                        ),
+                        f"{indent}            previous_key = key",
+                        f"{indent}        result[row] = current",
+                    ]
+                )
+        lines.append(f"{indent}return pd.Series(pd.array(result, dtype='Int64'), index=index)")
+
+    if needs_take:
+        take_funcs = funcs & {"lag", "lead"}
+        indent = "    " if single_func else "        "
+        if not single_func:
+            lines.append(f"    if function in {sorted(take_funcs)!r}:")
+        src_expr = (
+            "position - offset"
+            if take_funcs == {"lag"}
+            else "position + offset"
+            if take_funcs == {"lead"}
+            else "position - offset if function == 'lag' else position + offset"
+        )
+        lines.extend(
+            [
+                f"{indent}source_positions = [-1] * n",
+                f"{indent}for rows in ordered_groups:",
+                f"{indent}    for position, row in enumerate(rows):",
+                f"{indent}        source = {src_expr}",
+                f"{indent}        if 0 <= source < len(rows):",
+                f"{indent}            source_positions[row] = rows[source]",
+                f"{indent}return take_source(values, source_positions)",
+            ]
+        )
+
+    if needs_numeric:
+        num_funcs = funcs - {"row_number", "rank", "dense_rank", "lag", "lead"}
+        lines.extend(["    converted = numeric_values(values)", "    output = [None] * n"])
+        single_num = len(num_funcs) == 1
+        first_num = True
+
+        def num_branch(cond: str, body: list[str]) -> None:
+            nonlocal first_num
+            if single_num:
+                lines.extend(f"    {line}" for line in body)
+            else:
+                kw = "if" if first_num else "elif"
+                lines.append(f"    {kw} {cond}:")
+                lines.extend(f"        {line}" for line in body)
+                first_num = False
+
+        if "cumsum" in num_funcs:
+            num_branch(
+                "function == 'cumsum'",
+                [
+                    "for rows in ordered_groups:",
+                    "    total = 0.0",
+                    "    for row in rows:",
+                    "        if (value := converted[row]) is not None:",
+                    "            total += value",
+                    "            output[row] = total",
+                ],
+            )
+        if "cummean" in num_funcs:
+            num_branch(
+                "function == 'cummean'",
+                [
+                    "for rows in ordered_groups:",
+                    "    total, count = 0.0, 0",
+                    "    for row in rows:",
+                    "        if (value := converted[row]) is not None:",
+                    "            total += value",
+                    "            count += 1",
+                    "            output[row] = total / count",
+                ],
+            )
+        if num_funcs & {"cummin", "cummax"}:
+            cmp_expr = (
+                "value < current"
+                if (num_funcs & {"cummin", "cummax"}) == {"cummin"}
+                else "value > current"
+                if (num_funcs & {"cummin", "cummax"}) == {"cummax"}
+                else "(value < current if function == 'cummin' else value > current)"
+            )
+            num_branch(
+                f"function in {sorted(num_funcs & {'cummin', 'cummax'})!r}",
+                [
+                    "for rows in ordered_groups:",
+                    "    current = None",
+                    "    for row in rows:",
+                    "        value = converted[row]",
+                    "        if value is not None:",
+                    f"            if current is None or {cmp_expr}:",
+                    "                current = value",
+                    "            output[row] = current",
+                ],
+            )
+        if num_funcs & {"rolling_sum", "rolling_mean"}:
+            roll_funcs = num_funcs & {"rolling_sum", "rolling_mean"}
+            out_expr = (
+                "running"
+                if roll_funcs == {"rolling_sum"}
+                else "running / count"
+                if roll_funcs == {"rolling_mean"}
+                else "running if function == 'rolling_sum' else running / count"
+            )
+            num_branch(
+                f"function in {sorted(roll_funcs)!r}",
+                [
+                    "size = int(window or 1)",
+                    "for rows in ordered_groups:",
+                    "    running, count = 0.0, 0",
+                    "    for position, row in enumerate(rows):",
+                    "        value = converted[row]",
+                    "        if value is not None:",
+                    "            running += value",
+                    "            count += 1",
+                    (
+                        "        if (expired_pos := position - size) >= 0 and "
+                        "(expired := converted[rows[expired_pos]]) is not None:"
+                    ),
+                    "            running -= expired",
+                    "            count -= 1",
+                    "        if count:",
+                    f"            output[row] = {out_expr}",
+                ],
+            )
+        if "pct_change" in num_funcs:
+            num_branch(
+                "function == 'pct_change'",
+                [
+                    "for rows in ordered_groups:",
+                    "    previous = None",
+                    "    for position, row in enumerate(rows):",
+                    "        value = converted[row]",
+                    "        if position > 0 and previous is not None and value is not None and previous != 0:",
+                    "            output[row] = (value - previous) / previous",
+                    "        previous = value",
+                ],
+            )
+        if "percent_of_group" in num_funcs:
+            num_branch(
+                "function == 'percent_of_group'",
+                [
+                    "for rows in ordered_groups:",
+                    "    present = [float(value) for row in rows if (value := converted[row]) is not None]",
+                    "    total = sum(present)",
+                    "    if present and total != 0:",
+                    "        for row in rows:",
+                    "            if (value := converted[row]) is not None:",
+                    "                output[row] = value * 100.0 / total",
+                ],
+            )
+        lines.append(
+            "    return pd.Series([float('nan') if value is None else value for value in output], "
+            "index=index, dtype='float64')"
+        )
+
+    script.helpers["window_function"] = lines
+
+
 def _compile_window_function(
     script: GeneratedScript,
     params: Mapping[str, Any],
     *,
     positional: bool,
 ) -> list[str]:
-    from . import _pandas_window_helpers as window_helpers
-
-    _add_live_helper(
-        script,
-        window_helpers,
-        "_open_wrangler_window_function",
-        "window_function",
-        "Calculate a window function within partitions using the requested sort order.",
-    )
     function = str(params["function"])
+    _add_pandas_window_helper(script, function=function, has_order=bool(params["orderBy"]))
     arguments = ["df.index", repr(function)]
     if "column" in params:
         arguments.append(_series_expr(params["column"], "windowFunction", positional=positional))

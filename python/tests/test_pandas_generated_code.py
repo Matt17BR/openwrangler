@@ -79,7 +79,7 @@ ONE_STEP_LINE_LIMITS: dict[str, int] = {
     "appendFile": 178,
     "combineColumns": 38,
     "joinTables": 260,
-    "windowFunction": 182,
+    "windowFunction": 88,
     "binColumn": 103,
 }
 

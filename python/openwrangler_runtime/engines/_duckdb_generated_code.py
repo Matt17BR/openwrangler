@@ -480,27 +480,56 @@ def _compile_duckdb_step(
 
     if kind == "windowFunction":
         _add_run_query_helper(script, has_custom_code=has_custom_code)
-        _add_window_function_helper(script)
         function = str(params["function"])
-        partition_by = [bound_column_name(reference, kind) for reference in params["partitionBy"]]
+        new_column = str(params["newColumn"])
+        partition_refs = list(params["partitionBy"])
+        order_rules = list(params["orderBy"])
+        value_ref = params.get("column")
+        partition_by = [bound_column_name(reference, kind) for reference in partition_refs]
         order_by = [
             (
                 bound_column_name(rule["column"], kind),
                 str(rule["direction"]),
                 str(rule["nulls"]),
             )
-            for rule in params["orderBy"]
+            for rule in order_rules
         ]
+        all_refs = [*partition_refs, *(rule["column"] for rule in order_rules), *([value_ref] if value_ref else [])]
+        all_known = all(_ref_family(ref)[0] is not None for ref in all_refs)
+        ref_types: dict[str, str] = {}
+        for ref in all_refs:
+            cname = bound_column_name(ref, kind)
+            ref_types[cname] = "DOUBLE" if _ref_family(ref)[0] == "float" else "INTEGER"
+        if all_known and "window_position" not in {c.casefold() for c in (*ref_types, new_column)}:
+            from ._duckdb_window_helpers import window_function_query
+
+            query = window_function_query(
+                list(ref_types.keys()),
+                list(ref_types.values()),
+                function,
+                new_column,
+                partition_by,
+                order_by,
+                column=bound_column_name(value_ref, kind) if value_ref is not None else None,
+                offset=int(params["offset"]) if function in {"lag", "lead"} and "offset" in params else 1,
+                window=(
+                    int(params["window"])
+                    if function in {"rolling_mean", "rolling_sum"} and "window" in params
+                    else None
+                ),
+            )
+            return [f"df = run_query(df, {query!r})"]
+        _add_window_function_helper(script)
         arguments = [
             "list(df.columns)",
             "[str(item) for item in df.types]",
             repr(function),
-            repr(str(params["newColumn"])),
+            repr(new_column),
             repr(partition_by),
             repr(order_by),
         ]
-        if "column" in params:
-            arguments.append(f"column={bound_column_name(params['column'], kind)!r}")
+        if value_ref is not None:
+            arguments.append(f"column={bound_column_name(value_ref, kind)!r}")
         if function in {"lag", "lead"} and "offset" in params:
             arguments.append(f"offset={int(params['offset'])!r}")
         if function in {"rolling_mean", "rolling_sum"} and "window" in params:
@@ -1906,14 +1935,47 @@ def _compile_replace_matches(
     has_custom_code: bool,
 ) -> list[str]:
     _add_run_query_helper(script, has_custom_code=has_custom_code)
-    _add_replace_matches_helper(script)
     find_text = str(params["find"])
     match_case = bool(params["matchCase"])
     replacement = str(params["replacement"])
     whole_cell = bool(params["wholeCell"])
     row = params.get("row")
+    columns = list(params["columns"])
+    all_varchar = (
+        row is None
+        and find_text != ""
+        and bool(columns)
+        and all(_ref_family(ref)[0] == "string" and str(ref.get("rawType", "")).upper() == "VARCHAR" for ref in columns)
+    )
+    if all_varchar:
+        replacements: list[str] = []
+        for ref in columns:
+            col = bound_column_name(ref, "replaceMatches")
+            q = _quote_ident(col)
+            if match_case and not whole_cell:
+                expr = f"system.main.replace({q}, {_sql_literal(find_text)}, {_sql_literal(replacement)})"
+            elif whole_cell and match_case:
+                expr = f"CASE WHEN {q} = {_sql_literal(find_text)} THEN {_sql_literal(replacement)} ELSE {q} END"
+            else:
+                pattern = _open_wrangler_replace_pattern(find_text, match_case, False)
+                if whole_cell:
+                    expr = (
+                        f"CASE WHEN system.main.regexp_full_match({q}, {_sql_literal(pattern)}) "
+                        f"THEN {_sql_literal(replacement)} ELSE {q} END"
+                    )
+                else:
+                    rw = _sql_literal(replacement.replace("\\", "\\\\"))
+                    expr = (
+                        f"CASE WHEN system.main.regexp_matches({q}, {_sql_literal(pattern)}) "
+                        f"THEN system.main.regexp_replace({q}, {_sql_literal(pattern)}, {rw}, 'g') ELSE {q} END"
+                    )
+            replacements.append(f"{expr} AS {q}")
+        query = f"SELECT * REPLACE ({', '.join(replacements)}) FROM ow"
+        return [f"df = run_query(df, {query!r})"]
+
+    _add_replace_matches_helper(script)
     lines: list[str] = []
-    for ref in params["columns"]:
+    for ref in columns:
         col = bound_column_name(ref, "replaceMatches")
         family, _ = _ref_family(ref)
         pattern = _open_wrangler_replace_pattern(find_text, match_case, family == "datetime")
