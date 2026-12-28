@@ -3173,21 +3173,128 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     )
   }
 
-  r_add_join_rows_helper <- function(script, frame_contract) {
-    if (!is.null(script$helpers[["join_rows"]])) return(invisible(NULL))
-    fn <- frame_contract$join_helpers$join_rows
-    body <- deparse(fn, width.cutoff = 500L)
-    body[[1L]] <- paste0("join_rows <- ", body[[1L]])
-    lines <- character()
-    for (line in body) {
-      if (grepl("^[[:space:]]+[a-z][a-z0-9_]* <- function\\(", line, perl = TRUE)) {
-        indent <- sub("^([[:space:]]+).*$", "\\1", line, perl = TRUE)
-        name <- sub("^[[:space:]]+([a-z][a-z0-9_]*) <- function.*$", "\\1", line, perl = TRUE)
-        lines <- c(lines, paste0(indent, "# ", name, " helper for Join tables."))
-      }
-      lines <- c(lines, line)
+  r_add_join_rows_helper <- function(script, join_type) {
+    used_types <- unique(c(if (is.null(script$join_types)) character() else script$join_types, as.character(join_type)))
+    script$join_types <- used_types
+    has_semi <- any(used_types %in% c("semi", "anti"))
+    has_match <- any(!used_types %in% c("semi", "anti"))
+    has_expand <- any(used_types %in% c("left", "full"))
+    has_right <- any(used_types %in% c("right", "full"))
+    lines <- c(
+      "join_rows <- function(left, right, join_type, keys, outputs, library = \"base\") {",
+      "  if (inherits(left, \"indexed_frame\")) left <- collapse::unindex(left)",
+      "  if (inherits(right, \"indexed_frame\")) right <- collapse::unindex(right)",
+      "  jkind <- function(col) {",
+      "    if (is.matrix(col) || is.array(col)) return(\"unknown\")",
+      "    if (inherits(col, \"clock_time_point\") || inherits(col, \"POSIXct\")) return(\"datetime\")",
+      "    if (inherits(col, \"integer64\")) return(\"integer\")",
+      "    if (inherits(col, \"Date\")) return(\"date\")",
+      "    if (inherits(col, \"difftime\")) return(\"duration\")",
+      "    if (is.factor(col) || is.character(col)) return(\"string\")",
+      "    if (is.list(col)) { for (v in col) if (!is.null(v)) return(if (is.list(v) && !is.null(names(v))) \"struct\" else \"list\"); return(\"list\") }",
+      "    switch(typeof(col), logical = \"boolean\", integer = \"integer\", double = \"float\", \"unknown\")",
+      "  }",
+      "  jfold <- function(x) chartr(\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\", \"abcdefghijklmnopqrstuvwxyz\", gsub(\"[ßẞ]\", \"ss\", enc2utf8(x), perl = TRUE))",
+      "  pfx <- \"__open_wrangler_internal_row_id_\"",
+      "  all_ln <- if (is.null(names(left))) rep(\"\", length(left)) else names(left)",
+      "  vis_l <- which(!startsWith(vapply(all_ln, jfold, \"\", USE.NAMES = FALSE), pfx))",
+      "  lnames <- all_ln[vis_l]; rnames <- if (is.null(names(right))) rep(\"\", length(right)) else names(right)",
+      "  lk <- vapply(vis_l, function(i) jkind(left[[i]]), \"\", USE.NAMES = FALSE)",
+      "  rk <- vapply(seq_along(rnames), function(i) jkind(right[[i]]), \"\", USE.NAMES = FALSE)",
+      "  kplan <- lapply(keys, function(p) {",
+      "    lp <- match(p[[1L]], lnames); rp <- match(p[[2L]], rnames)",
+      "    if (is.na(lp) || is.na(rp) || !identical(lk[[lp]], rk[[rp]])) stop(sprintf(\"Key columns '%s' and '%s' must exist and have the same type.\", p[[1L]], p[[2L]]), call. = FALSE)",
+      "    list(lp = lp, rp = rp, kind = lk[[lp]])",
+      "  })",
+      "  oplan <- lapply(outputs, function(p) list(rp = match(p[[1L]], rnames), nm = p[[2L]]))",
+      "  lrows <- nrow(left); rrows <- nrow(right); lcodes <- rep(1, lrows); rcodes <- rep(1, rrows); bound <- 1",
+      "  for (kp in kplan) {",
+      "    lc <- left[[vis_l[[kp$lp]]]]; rc <- right[[kp$rp]]; i64 <- inherits(lc, \"integer64\") || inherits(rc, \"integer64\")",
+      "    norm <- function(col) { m <- is.na(col); v <- if (identical(kp$kind, \"string\")) as.character(col) else if (identical(kp$kind, \"integer\")) { if (i64) as.character(col) else as.integer(col) } else if (identical(kp$kind, \"boolean\")) as.logical(col) else as.double(unclass(col)); v[m] <- NA; list(v = v, m = m) }",
+      "    lp_v <- norm(lc); rp_v <- norm(rc); dist <- unique(c(lp_v$v[!lp_v$m], rp_v$v[!rp_v$m])); w <- max(length(dist), 1L)",
+      "    if (bound * w > 2^53) { seen <- unique(c(lcodes[!is.na(lcodes)], rcodes[!is.na(rcodes)])); lcodes <- match(lcodes, seen); rcodes <- match(rcodes, seen); bound <- max(length(seen), 1) }",
+      "    lcodes <- (lcodes - 1) * w + match(lp_v$v, dist); rcodes <- (rcodes - 1) * w + match(rp_v$v, dist); bound <- bound * w",
+      "  }",
+      "  pl <- which(!is.na(lcodes)); pr <- which(!is.na(rcodes)); ul <- unique(lcodes[pl]); ur <- unique(rcodes[pr])",
+      "  rg_for_l <- if (length(ur) == 0L) rep(NA_integer_, lrows) else match(lcodes, ur)"
+    )
+    if (has_match) {
+      lines <- c(
+        lines,
+        "  lc_cnt <- if (length(pl) > 0L) tabulate(match(lcodes[pl], ul), nbins = length(ul)) else integer()",
+        "  rc_cnt <- if (length(pr) > 0L) tabulate(match(rcodes[pr], ur), nbins = length(ur)) else integer()",
+        "  cr <- if (length(ur) == 0L) integer() else match(ur, ul); sh <- which(!is.na(cr))",
+        "  ml <- sum(as.double(lc_cnt[cr[sh]])); mr <- sum(as.double(rc_cnt[sh])); pairs <- sum(as.double(lc_cnt[cr[sh]]) * as.double(rc_cnt[sh]))",
+        "  pred <- pairs + (if (join_type %in% c(\"left\", \"full\")) lrows - ml else 0) + (if (join_type %in% c(\"right\", \"full\")) rrows - mr else 0)",
+        "  if (pred > 5000000) stop(sprintf(\"Join would produce %s rows, exceeding the limit of 5,000,000. Filter the inputs or choose a different join type before trying again.\", format(pred, big.mark = \",\", scientific = FALSE, trim = TRUE)), call. = FALSE)",
+        "  lmc <- integer(lrows); vg <- which(!is.na(rg_for_l)); if (length(vg) > 0L) lmc[vg] <- rc_cnt[rg_for_l[vg]]",
+        "  rg <- if (length(pr) > 0L) split(pr, factor(match(rcodes[pr], ur), levels = seq_along(ur))) else vector(\"list\", length(ur))",
+        "  mlr <- which(lmc > 0L)",
+        "  mlpos <- if (length(mlr) > 0L) rep(as.integer(mlr), lmc[mlr]) else integer()",
+        "  mrpos <- if (length(mlr) > 0L) as.integer(unlist(rg[rg_for_l[mlr]], use.names = FALSE)) else integer()"
+      )
     }
-    lines <- r_sanitize_identifier_lines(lines)
+    if (has_expand) {
+      lines <- c(
+        lines,
+        "  expand_left <- function() {",
+        "    if (lrows == 0L) return(list(l = integer(), r = integer()))",
+        "    cnt <- pmax(lmc, 1L); lp <- rep(seq_len(lrows), cnt); rp <- rep.int(-1L, length(lp))",
+        "    if (length(mlr) > 0L) { st <- cumsum(c(1L, cnt[-length(cnt)])); rp[sequence(cnt[mlr], from = st[mlr])] <- mrpos }",
+        "    list(l = as.integer(lp), r = rp)",
+        "  }"
+      )
+    }
+    if (has_semi && !has_match) {
+      lines <- c(
+        lines,
+        "  hit <- !is.na(lcodes) & !is.na(rg_for_l)",
+        "  lpos_out <- as.integer(if (identical(join_type, \"semi\")) which(hit) else which(!hit)); rpos_out <- rep.int(-1L, length(lpos_out))"
+      )
+    } else if (identical(used_types, "inner")) {
+      lines <- c(lines, "  lpos_out <- mlpos; rpos_out <- mrpos")
+    } else if (identical(used_types, "left")) {
+      lines <- c(lines, "  ex <- expand_left(); lpos_out <- ex$l; rpos_out <- ex$r")
+    } else if (identical(used_types, "right")) {
+      lines <- c(lines, "  rh <- logical(rrows); if (length(mrpos) > 0L) rh[mrpos] <- TRUE; re <- which(!rh)", "  lpos_out <- c(mlpos, rep.int(-1L, length(re))); rpos_out <- c(mrpos, as.integer(re))")
+    } else if (identical(used_types, "full")) {
+      lines <- c(lines, "  rh <- logical(rrows); if (length(mrpos) > 0L) rh[mrpos] <- TRUE; re <- which(!rh); ex <- expand_left()", "  lpos_out <- c(ex$l, rep.int(-1L, length(re))); rpos_out <- c(ex$r, as.integer(re))")
+    } else {
+      lines <- c(
+        lines,
+        "  if (join_type %in% c(\"semi\", \"anti\")) { hit <- !is.na(lcodes) & !is.na(rg_for_l); lpos_out <- as.integer(if (identical(join_type, \"semi\")) which(hit) else which(!hit)); rpos_out <- rep.int(-1L, length(lpos_out)) }",
+        "  else if (identical(join_type, \"inner\")) { lpos_out <- mlpos; rpos_out <- mrpos }",
+        "  else if (identical(join_type, \"left\")) { ex <- expand_left(); lpos_out <- ex$l; rpos_out <- ex$r }",
+        "  else { rh <- logical(rrows); if (length(mrpos) > 0L) rh[mrpos] <- TRUE; re <- which(!rh); if (identical(join_type, \"right\")) { lpos_out <- c(mlpos, rep.int(-1L, length(re))); rpos_out <- c(mrpos, as.integer(re)) } else { ex <- expand_left(); lpos_out <- c(ex$l, rep.int(-1L, length(re))); rpos_out <- c(ex$r, as.integer(re)) } }"
+      )
+    }
+    lines <- c(lines, "  take <- function(col, pos) { idx <- pos; idx[idx < 0L] <- NA_integer_; col[idx] }")
+    if (has_right) {
+      lines <- c(
+        lines,
+        "  coal <- function(lc, rc, k, lp, rp) {",
+        "    ol <- take(lc, lp); if (!any(lp < 0L)) return(ol)",
+        "    nr <- lp < 0L; or <- take(rc, rp[nr])",
+        "    if (identical(k, \"string\")) { out <- as.character(ol); out[nr] <- as.character(or); if (!is.factor(lc)) return(out); ex <- if (is.factor(rc)) levels(rc) else unique(out[!is.na(out)]); return(factor(out, levels = c(levels(lc), setdiff(ex, levels(lc))), ordered = is.ordered(lc))) }",
+        "    if (identical(k, \"integer\")) { if (inherits(lc, \"integer64\") || inherits(rc, \"integer64\")) { a <- if (inherits(lc, \"integer64\")) ol else bit64::as.integer64(ol); b <- if (inherits(rc, \"integer64\")) or else bit64::as.integer64(or); a[nr] <- b; return(a) }; out <- as.integer(ol); out[nr] <- as.integer(or); return(out) }",
+        "    if (identical(k, \"boolean\")) { out <- as.logical(ol); out[nr] <- as.logical(or); return(out) }",
+        "    out <- as.double(unclass(ol)); out[nr] <- as.double(unclass(or)); structure(out, class = \"Date\")",
+        "  }",
+        "  kpos <- vapply(kplan, `[[`, integer(1L), \"lp\")",
+        "  out_cols <- c(lapply(seq_along(lnames), function(i) { ki <- match(i, kpos); if (join_type %in% c(\"right\", \"full\") && !is.na(ki) && any(lpos_out < 0L)) coal(left[[vis_l[[i]]]], right[[kplan[[ki]]$rp]], kplan[[ki]]$kind, lpos_out, rpos_out) else take(left[[vis_l[[i]]]], lpos_out) }), lapply(oplan, function(e) take(right[[e$rp]], rpos_out)))"
+      )
+    } else {
+      lines <- c(lines, "  out_cols <- c(lapply(seq_along(lnames), function(i) take(left[[vis_l[[i]]]], lpos_out)), lapply(oplan, function(e) take(right[[e$rp]], rpos_out)))")
+    }
+    lines <- c(
+      lines,
+      "  out_nms <- c(lnames, vapply(oplan, `[[`, \"\", \"nm\", USE.NAMES = FALSE)); n_out <- length(lpos_out)",
+      "  if (inherits(left, \"data.table\")) { names(out_cols) <- out_nms; res <- data.table::as.data.table(out_cols); data.table::setnames(res, out_nms); data.table::setattr(res, \"row.names\", .set_row_names(n_out)); return(res) }",
+      "  cls <- if (inherits(left, \"tbl_df\")) class(left) else \"data.frame\"",
+      "  structure(out_cols, names = out_nms, row.names = .set_row_names(n_out), class = cls)",
+      "}"
+    )
+    script$helpers[["join_rows"]] <- NULL
     script$add_helper("join_rows", "Join rows from another dataframe or lookup file after df.", lines)
     invisible(NULL)
   }
@@ -3200,22 +3307,195 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     sprintf("list(%s)", paste(parts, collapse = ", "))
   }
 
-  r_add_append_rows_helper <- function(script, frame_contract) {
+  r_add_append_rows_helper <- function(script) {
     if (!is.null(script$helpers[["append_rows"]])) return(invisible(NULL))
-    fn <- frame_contract$append_helpers$append_rows
-    body <- deparse(fn, width.cutoff = 500L)
-    body[[1L]] <- paste0("append_rows <- ", body[[1L]])
-    lines <- character()
-    for (line in body) {
-      if (grepl("^[[:space:]]+[a-z][a-z0-9_]* <- function\\(", line, perl = TRUE)) {
-        indent <- sub("^([[:space:]]+).*$", "\\1", line, perl = TRUE)
-        name <- sub("^[[:space:]]+([a-z][a-z0-9_]*) <- function.*$", "\\1", line, perl = TRUE)
-        lines <- c(lines, paste0(indent, "# ", name, " helper for Append rows."))
-      }
-      lines <- c(lines, line)
+    script$add_helper(
+      "append_rows",
+      "Append rows from a dataframe or lookup file after df.",
+      c(
+        "append_rows <- function(left, right, library = \"base\") {",
+        "  if (inherits(left, \"indexed_frame\")) left <- collapse::unindex(left)",
+        "  if (inherits(right, \"indexed_frame\")) right <- collapse::unindex(right)",
+        "  akind <- function(col) {",
+        "    if (is.matrix(col) || is.array(col)) return(\"unknown\")",
+        "    if (inherits(col, \"clock_time_point\") || inherits(col, \"POSIXct\")) return(\"datetime\")",
+        "    if (inherits(col, \"integer64\")) return(\"integer\")",
+        "    if (inherits(col, \"Date\")) return(\"date\")",
+        "    if (inherits(col, \"difftime\")) return(\"duration\")",
+        "    if (is.factor(col) || is.character(col)) return(\"string\")",
+        "    if (is.list(col)) { for (v in col) if (!is.null(v)) return(if (is.list(v) && !is.null(names(v))) \"struct\" else \"list\"); return(\"list\") }",
+        "    switch(typeof(col), logical = \"boolean\", integer = \"integer\", double = \"float\", \"unknown\")",
+        "  }",
+        "  lnames <- if (is.null(names(left))) rep(\"\", length(left)) else names(left)",
+        "  rnames <- if (is.null(names(right))) rep(\"\", length(right)) else names(right)",
+        "  lt <- stats::setNames(vapply(left, akind, \"\"), lnames); rt <- stats::setNames(vapply(right, akind, \"\"), rnames)",
+        "  ordered <- c(lnames, rnames[!rnames %in% lnames]); rrows <- as.integer(nrow(right))",
+        "  if (rrows == 0L && identical(ordered, lnames)) return(left)",
+        "  miss <- function(col, n) if (n == 0L) col[integer()] else col[rep(NA_integer_, n)]",
+        "  as_px <- function(col) if (inherits(col, \"POSIXct\")) col else clock::as_date_time(col, zone = \"UTC\")",
+        "  cat_col <- function(a, b, k) {",
+        "    if (identical(k, \"string\")) { if (!is.factor(a) || !is.factor(b)) return(c(as.character(a), as.character(b))); return(factor(c(as.character(a), as.character(b)), levels = c(levels(a), setdiff(levels(b), levels(a))), ordered = is.ordered(a) && is.ordered(b))) }",
+        "    if (identical(k, \"integer\")) { if (inherits(a, \"integer64\") || inherits(b, \"integer64\")) { x <- if (inherits(a, \"integer64\")) a else bit64::as.integer64(a); y <- if (inherits(b, \"integer64\")) b else bit64::as.integer64(b); return(structure(c(unclass(x), unclass(y)), class = \"integer64\")) }; return(as.integer(c(a, b))) }",
+        "    if (identical(k, \"float\")) return(as.double(c(suppressWarnings(as.double(a)), suppressWarnings(as.double(b)))))",
+        "    if (identical(k, \"boolean\")) return(as.logical(c(a, b)))",
+        "    if (identical(k, \"date\")) return(structure(c(as.double(a), as.double(b)), class = \"Date\"))",
+        "    if (identical(k, \"datetime\")) { if (inherits(a, \"clock_time_point\") && inherits(b, \"clock_time_point\")) return(vctrs::vec_c(a, b)); lp <- as_px(a); res <- structure(c(as.double(lp), as.double(as_px(b))), class = c(\"POSIXct\", \"POSIXt\")); tz <- attr(if (inherits(a, \"POSIXct\")) a else lp, \"tzone\", exact = TRUE); if (!is.null(tz)) attr(res, \"tzone\") <- tz; return(res) }",
+        "    if (identical(k, \"duration\")) { u <- attr(a, \"units\", exact = TRUE); if (is.null(u)) u <- \"secs\"; return(as.difftime(c(as.double(a, units = u), as.double(b, units = u)), units = u)) }",
+        "    res <- c(unclass(a), unclass(b)); if (!identical(class(a), \"list\") && !is.null(class(a))) class(res) <- class(a); res",
+        "  }",
+        "  out <- lapply(ordered, function(nm) {",
+        "    lk <- if (nm %in% lnames) lt[[nm]] else NULL; rk <- if (nm %in% rnames) rt[[nm]] else NULL",
+        "    if (rrows == 0L) return(if (!is.null(lk)) left[[nm]] else miss(right[[nm]], nrow(left)))",
+        "    k <- if (!is.null(lk) && !is.null(rk)) { if (identical(lk, rk)) lk else if (lk %in% c(\"integer\", \"float\") && rk %in% c(\"integer\", \"float\")) \"float\" else stop(sprintf(\"Can't append column '%s': incompatible types %s and %s.\", nm, lk, rk), call. = FALSE) } else if (!is.null(lk)) lk else rk",
+        "    if (!is.null(lk) && !is.null(rk)) cat_col(left[[nm]], right[[nm]], k) else if (!is.null(lk)) cat_col(left[[nm]], miss(left[[nm]], rrows), k) else cat_col(miss(right[[nm]], nrow(left)), right[[nm]], k)",
+        "  })",
+        "  names(out) <- ordered; rn <- if (rrows == 0L) attr(left, \"row.names\", exact = TRUE) else .set_row_names(as.integer(nrow(left)) + rrows)",
+        "  if (inherits(left, \"data.table\")) { data.table::setDT(out); data.table::setnames(out, ordered); data.table::setattr(out, \"row.names\", rn); return(out) }",
+        "  structure(out, names = ordered, row.names = rn, class = if (inherits(left, \"tbl_df\")) class(left) else \"data.frame\")",
+        "}"
+      )
+    )
+    invisible(NULL)
+  }
+
+  r_add_bin_column_helper <- function(script, method) {
+    used_methods <- unique(c(if (is.null(script$bin_methods)) character() else script$bin_methods, as.character(method)))
+    script$bin_methods <- used_methods
+    cut_lines <- if (identical(used_methods, "custom")) {
+      "  cuts <- as.double(thresholds)"
+    } else if (identical(used_methods, "equalWidth")) {
+      "  lo <- min(present); hi <- max(present); cuts <- if (identical(lo, hi)) numeric() else lo * (1 - seq_len(bin_count - 1L) / bin_count) + hi * (seq_len(bin_count - 1L) / bin_count)"
+    } else if (identical(used_methods, "quantile")) {
+      c(
+        "  bins <- if (identical(quantile, \"quartiles\")) 4L else 10L; ord <- sort(present); sz <- length(ord)",
+        "  cuts <- vapply(seq_len(bins - 1L), function(i) { p <- (sz - 1) * i / bins; l <- floor(p); r <- p - l; if (r == 0) ord[[l + 1L]] else ord[[l + 1L]] * (1 - r) + ord[[l + 2L]] * r }, double(1L), USE.NAMES = FALSE)"
+      )
+    } else {
+      c(
+        "  if (identical(method, \"custom\")) cuts <- as.double(thresholds)",
+        "  else if (identical(method, \"equalWidth\")) { lo <- min(present); hi <- max(present); cuts <- if (identical(lo, hi)) numeric() else lo * (1 - seq_len(bin_count - 1L) / bin_count) + hi * (seq_len(bin_count - 1L) / bin_count) }",
+        "  else { bins <- if (identical(quantile, \"quartiles\")) 4L else 10L; ord <- sort(present); sz <- length(ord); cuts <- vapply(seq_len(bins - 1L), function(i) { p <- (sz - 1) * i / bins; l <- floor(p); r <- p - l; if (r == 0) ord[[l + 1L]] else ord[[l + 1L]] * (1 - r) + ord[[l + 2L]] * r }, double(1L), USE.NAMES = FALSE) }"
+      )
     }
-    lines <- r_sanitize_identifier_lines(lines)
-    script$add_helper("append_rows", "Append rows from a dataframe or lookup file after df.", lines)
+    script$helpers[["bin_column_values"]] <- NULL
+    script$add_helper(
+      "bin_column_values",
+      "Compute 1-based integer bins from finite numeric values.",
+      c(
+        "bin_column_values <- function(values, method, bin_count = NULL, quantile = NULL, thresholds = NULL) {",
+        "  nums <- suppressWarnings(as.double(values))",
+        "  if (inherits(values, \"integer64\")) nums[bit64::is.na.integer64(values)] <- NA_real_",
+        "  if (length(nums) == 0L) return(integer())",
+        "  valid <- !is.na(nums) & is.finite(nums); present <- nums[valid]",
+        "  if (length(present) == 0L) return(rep.int(NA_integer_, length(nums)))",
+        cut_lines,
+        "  out <- rep.int(NA_integer_, length(nums)); out[valid] <- findInterval(present, cuts, left.open = TRUE) + 1L; out",
+        "}"
+      )
+    )
+    invisible(NULL)
+  }
+
+  r_add_datetime_part_helper <- function(script, part) {
+    parts <- unique(c(if (is.null(script$dt_parts)) character() else script$dt_parts, as.character(part)))
+    script$dt_parts <- parts
+    expr_for <- function(p) {
+      switch(
+        p,
+        year = "as.integer(lt$year + 1900L)",
+        quarter = "as.integer(lt$mon %/% 3L + 1L)",
+        month = "as.integer(lt$mon + 1L)",
+        day = "as.integer(lt$mday)",
+        weekday = "as.integer(ifelse(lt$wday == 0L, 7L, lt$wday))",
+        week = "as.integer(format(lt, \"%V\"))",
+        hour = "if (inherits(x, \"Date\")) integer(length(p)) else as.integer(lt$hour)",
+        minute = "if (inherits(x, \"Date\")) integer(length(p)) else as.integer(lt$min)",
+        second = "if (inherits(x, \"Date\")) integer(length(p)) else as.integer(floor(lt$sec))"
+      )
+    }
+    val_lines <- if (length(parts) == 1L) {
+      sprintf("  out[p] <- %s; out", expr_for(parts[[1L]]))
+    } else {
+      c(
+        "  out[p] <- switch(part,",
+        paste0("    ", vapply(parts, function(p) sprintf("%s = %s", p, expr_for(p)), "", USE.NAMES = FALSE), collapse = ",\n"),
+        "  ); out"
+      )
+    }
+    script$helpers[["extract_datetime_part"]] <- NULL
+    script$add_helper(
+      "extract_datetime_part",
+      "Extract a calendar or clock part from a Date or POSIXct column.",
+      c(
+        "extract_datetime_part <- function(x, part) {",
+        "  out <- rep.int(NA_integer_, length(x)); p <- which(!is.na(x)); if (length(p) == 0L) return(out)",
+        "  tz <- if (inherits(x, \"Date\")) \"UTC\" else { z <- attr(x, \"tzone\", exact = TRUE); if (is.null(z) || !nzchar(z[[1L]])) \"UTC\" else z[[1L]] }",
+        "  lt <- as.POSIXlt(if (inherits(x, \"Date\")) as.double(unclass(x)[p]) * 86400 else floor(as.double(unclass(x)[p])), origin = \"1970-01-01\", tz = tz)",
+        val_lines,
+        "}"
+      )
+    )
+    invisible(NULL)
+  }
+
+  r_add_compact_civil_tz_helpers <- function(script) {
+    script$add_helper(
+      "dt_civil",
+      "Convert epoch days to and from proleptic Gregorian dates and localize wall-clock seconds.",
+      c(
+        "dt_civil <- list(",
+        "  to_days = function(y, m, d) { y <- y - (m <= 2); era <- floor(y / 400); yoe <- y - era * 400; doy <- floor((153 * (m + ifelse(m > 2, -3, 9)) + 2) / 5) + d - 1; era * 146097 + yoe * 365 + floor(yoe / 4) - floor(yoe / 100) + doy - 719468 },",
+        "  from_days = function(days) { z <- floor(days) + 719468; era <- floor(z / 146097); doe <- z - era * 146097; yoe <- floor((doe - floor(doe / 1460) + floor(doe / 36524) - floor(doe / 146096)) / 365); doy <- doe - (365 * yoe + floor(yoe / 4) - floor(yoe / 100)); mp <- floor((5 * doy + 2) / 153); m <- mp + ifelse(mp < 10, 3, -9); list(year = yoe + era * 400 + (m <= 2), month = m, day = doy - floor((153 * mp + 2) / 5) + 1) },",
+        "  offset = function(sec, tz) { out <- rep(NA_real_, length(sec)); p <- !is.na(sec); if (!any(p)) return(out); w <- floor(sec[p]); lt <- as.POSIXlt(w, origin = \"1970-01-01\", tz = tz); out[p] <- dt_civil$to_days(lt$year + 1900, lt$mon + 1, lt$mday) * 86400 + lt$hour * 3600 + lt$min * 60 + floor(lt$sec) - w; out },",
+        "  localize = function(wall, tz) { out <- rep(NA_real_, length(wall)); p <- !is.na(wall); if (!any(p)) return(out); v <- wall[p]; w <- floor(v); fr <- v - w; offs <- cbind(dt_civil$offset(w - 86400, tz), dt_civil$offset(w, tz), dt_civil$offset(w + 86400, tz), dt_civil$offset(w - 21600, tz), dt_civil$offset(w + 21600, tz)); best <- rep(NA_real_, length(w)); for (j in seq_len(ncol(offs))) { o <- offs[, j]; inst <- w - o; ok <- !is.na(o) & !is.na(dt_civil$offset(inst, tz)) & dt_civil$offset(inst, tz) == o; b <- ok & (is.na(best) | inst < best); best[b] <- inst[b] }; m <- is.na(best); if (any(m)) best[m] <- w[m] - dt_civil$offset(w[m] - 2 * 86400, tz); out[p] <- best + fr; out }",
+        ")"
+      )
+    )
+    invisible(NULL)
+  }
+
+  r_add_truncate_datetime_helper <- function(script) {
+    r_add_compact_civil_tz_helpers(script)
+    script$add_helper(
+      "truncate_datetime",
+      "Truncate Date or POSIXct values to the start of the requested calendar or clock unit.",
+      c(
+        "truncate_datetime <- function(x, part) {",
+        "  tday <- function(d) { if (identical(part, \"day\")) return(d); if (identical(part, \"week\")) return(d - ((d + 3) %% 7)); c <- dt_civil$from_days(d); dt_civil$to_days(c$year, if (identical(part, \"year\")) 1 else c$month, 1) }",
+        "  if (inherits(x, \"Date\")) return(if (part %in% c(\"hour\", \"minute\")) x else structure(as.double(tday(floor(as.double(unclass(x))))), class = \"Date\"))",
+        "  sec <- as.double(unclass(x)); tz <- attr(x, \"tzone\", exact = TRUE); aware <- !is.null(tz) && nzchar(tz[[1L]])",
+        "  wall <- if (aware) sec + dt_civil$offset(floor(sec), tz[[1L]]) else sec; out <- rep.int(NA_real_, length(wall)); p <- !is.na(wall)",
+        "  if (any(p)) { w <- floor(wall[p]); d <- floor(w / 86400); cs <- w - d * 86400; hr <- if (part %in% c(\"hour\", \"minute\")) floor(cs / 3600) else 0; mn <- if (identical(part, \"minute\")) floor((cs - hr * 3600) / 60) else 0; tw <- tday(d) * 86400 + hr * 3600 + mn * 60; out[p] <- if (aware) dt_civil$localize(tw, tz[[1L]]) else tw }",
+        "  res <- structure(out, class = c(\"POSIXct\", \"POSIXt\")); if (!is.null(tz)) attr(res, \"tzone\") <- tz; res",
+        "}"
+      )
+    )
+    invisible(NULL)
+  }
+
+  r_add_date_add_helper <- function(script) {
+    r_add_compact_civil_tz_helpers(script)
+    script$add_helper(
+      "date_add_values",
+      "Add calendar or clock intervals to a Date or POSIXct column.",
+      c(
+        "date_add_values <- function(x, amount, unit) {",
+        "  shift_m <- function(d, dm) { c <- dt_civil$from_days(d); tot <- c$year * 12 + (c$month - 1) + dm; ny <- floor(tot / 12); nm <- tot - ny * 12 + 1; dim <- dt_civil$to_days(ny, nm + 1, 1) - dt_civil$to_days(ny, nm, 1); dt_civil$to_days(ny, nm, pmin(c$day, dim)) }",
+        "  mult <- switch(unit, hour = 3600, minute = 60, second = 1, NULL)",
+        "  if (inherits(x, \"Date\")) {",
+        "    d <- as.double(unclass(x))",
+        "    if (is.null(mult)) return(structure(as.double(if (unit %in% c(\"week\", \"day\")) d + amount * if (identical(unit, \"week\")) 7 else 1 else shift_m(floor(d), amount * switch(unit, year = 12, quarter = 3, month = 1))), class = \"Date\"))",
+        "    if (any(!is.na(d) & d != floor(d))) stop(\"Add to date cannot use a fractional Date\", call. = FALSE)",
+        "    return(structure(d * 86400 + amount * mult, class = c(\"POSIXct\", \"POSIXt\")))",
+        "  }",
+        "  sec <- as.double(unclass(x)); tz <- attr(x, \"tzone\", exact = TRUE); aware <- !is.null(tz) && nzchar(tz[[1L]])",
+        "  if (!is.null(mult)) { res <- structure(sec + amount * mult, class = c(\"POSIXct\", \"POSIXt\")); if (!is.null(tz)) attr(res, \"tzone\") <- tz; return(res) }",
+        "  wall <- if (aware) sec + dt_civil$offset(floor(sec), tz[[1L]]) else sec; out <- rep.int(NA_real_, length(wall)); p <- !is.na(wall)",
+        "  if (any(p)) { v <- wall[p]; w <- floor(v); d <- floor(w / 86400); td <- if (unit %in% c(\"week\", \"day\")) d + amount * if (identical(unit, \"week\")) 7 else 1 else shift_m(d, amount * switch(unit, year = 12, quarter = 3, month = 1)); tw <- td * 86400 + (v - d * 86400); out[p] <- if (aware) dt_civil$localize(tw, tz[[1L]]) else tw }",
+        "  res <- structure(out, class = c(\"POSIXct\", \"POSIXt\")); if (!is.null(tz)) attr(res, \"tzone\") <- tz; res",
+        "}"
+      )
+    )
     invisible(NULL)
   }
 
@@ -5092,14 +5372,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         step_lines <- sprintf("df <- assign_column(df, %s, dense_rank_values(%s, %s))", r_string(step$newName), src_expr, r_string(step$direction))
       } else if (identical(kind, "binColumn")) {
         r_add_assign_column_helper(script, library)
-        script$add_raw_helper(
-          "bin_column_values",
-          r_deparse_helper_lines(
-            frame_contract$bin_column_values,
-            "bin_column_values",
-            "Compute 1-based integer bins from finite numeric values and ordered cut thresholds."
-          )
-        )
+        r_add_bin_column_helper(script, step$method)
         src_expr <- r_col_expr(step$oldName, step$position, positional)
         call_args <- if (identical(step$method, "equalWidth")) {
           sprintf("bin_count = %dL", as.integer(step$binCount))
@@ -5146,35 +5419,39 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           convertTimezone = "Convert timezone"
         )
         if (identical(kind, "extractDatetimePart")) {
-          helper <- if (identical(step$semanticKind, "clock_datetime")) {
-            "datetime_part_clock_values"
+          if (identical(step$semanticKind, "clock_datetime")) {
+            add_datetime_helpers("datetime_part_clock_values")
+            value_expression <- sprintf("datetime_part_clock_values(%s, %s)", src_expr, r_string(step$part))
           } else {
-            "datetime_part_standard_values"
+            r_add_datetime_part_helper(script, step$part)
+            value_expression <- sprintf("extract_datetime_part(%s, %s)", src_expr, r_string(step$part))
           }
-          add_datetime_helpers(helper)
-          value_expression <- sprintf("%s(%s, %s)", helper, src_expr, r_string(step$part))
         } else if (identical(kind, "truncateDatetime")) {
-          helper <- if (identical(step$semanticKind, "clock_datetime")) {
-            "truncate_datetime_clock_values"
+          if (identical(step$semanticKind, "clock_datetime")) {
+            add_datetime_helpers("truncate_datetime_clock_values")
+            value_expression <- sprintf("truncate_datetime_clock_values(%s, %s)", src_expr, r_string(step$part))
           } else {
-            "truncate_datetime_standard_values"
+            r_add_truncate_datetime_helper(script)
+            value_expression <- sprintf("truncate_datetime(%s, %s)", src_expr, r_string(step$part))
           }
-          add_datetime_helpers(helper)
-          value_expression <- sprintf("%s(%s, %s)", helper, src_expr, r_string(step$part))
         } else if (identical(kind, "dateAdd")) {
-          helper <- if (identical(step$semanticKind, "clock_datetime")) {
-            "datetime_add_clock_values"
+          if (identical(step$semanticKind, "clock_datetime")) {
+            add_datetime_helpers("datetime_add_clock_values")
+            value_expression <- sprintf(
+              "datetime_add_clock_values(%s, %.0f, %s)",
+              src_expr,
+              as.double(step$amount),
+              r_string(step$unit)
+            )
           } else {
-            "datetime_add_standard_values"
+            r_add_date_add_helper(script)
+            value_expression <- sprintf(
+              "date_add_values(%s, %.0f, %s)",
+              src_expr,
+              as.double(step$amount),
+              r_string(step$unit)
+            )
           }
-          add_datetime_helpers(helper)
-          value_expression <- sprintf(
-            "%s(%s, %.0f, %s)",
-            helper,
-            src_expr,
-            as.double(step$amount),
-            r_string(step$unit)
-          )
         } else {
           add_datetime_helpers("convert_timezone_values")
           value_expression <- sprintf(
@@ -5610,7 +5887,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           )
         }
       } else if (identical(kind, "joinTables")) {
-        r_add_join_rows_helper(script, frame_contract)
+        r_add_join_rows_helper(script, step$joinType)
         key_pairs <- lapply(step$keys, function(key) c(key$name, key$rightColumn))
         output_pairs <- lapply(step$outputs, function(output) c(output$rightColumn, output$newName))
         join_call <- sprintf(
@@ -5636,7 +5913,7 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           )
         }
       } else if (identical(kind, "appendFile")) {
-        r_add_append_rows_helper(script, frame_contract)
+        r_add_append_rows_helper(script)
         if (!is.null(step$file)) {
           r_add_read_lookup_helper(script, step$file$format)
           step_lines <- c(

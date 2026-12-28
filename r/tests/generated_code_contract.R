@@ -295,10 +295,10 @@ ONE_STEP_LINE_LIMITS <- c(
   floorNumber = 68L,
   ceilNumber = 68L,
   formatDatetime = 78L,
-  extractDatetimePart = 152L,
-  truncateDatetime = 213L,
+  extractDatetimePart = 78L,
+  truncateDatetime = 88L,
   dateDiff = 121L,
-  dateAdd = 221L,
+  dateAdd = 95L,
   convertTimezone = 90L,
   pivotLonger = 137L,
   pivotWider = 130L,
@@ -308,10 +308,10 @@ ONE_STEP_LINE_LIMITS <- c(
   customCode = 49L,
   sliceRows = 139L,
   combineColumns = 121L,
-  appendFile = 247L,
-  joinTables = 395L,
+  appendFile = 92L,
+  joinTables = 124L,
   windowFunction = 101L,
-  binColumn = 144L
+  binColumn = 82L
 )
 
 MULTI_STEP_LINE_LIMITS <- c(
