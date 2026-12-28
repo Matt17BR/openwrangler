@@ -162,6 +162,8 @@ openwrangler_r_kernel_session_attach <- function(envir) {
               source_plain <<- base::identical(base::class(val), "data.frame") &&
                 base::length(an) == 3L &&
                 base::all(base::match(an, c("class", "names", "row.names"), nomatch = 0L) > 0L) &&
+                !base::is.object(base::attr(val, "names", exact = TRUE)) &&
+                base::.row_names_info(val, 1L) <= 0L &&
                 !base::any(base::Encoding(base::names(val)) == "latin1") &&
                 !base::any(base::vapply(base::unclass(val), function(col) !base::is.null(base::attr(col, "names", exact = TRUE)), logical(1L)))
               val
