@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
 import type {
   DataBackend,
-  CancelledResponse,
   ErrorResponse,
   LookupFile,
   OpenWranglerRequest,
@@ -17,11 +16,9 @@ import type {
 import { engineLabel, isReadOnlySource, isRemoteSource, sourceDisplayLabel } from "../shared/protocol";
 import {
   isRecoveryViewContextId,
-  RECOVERY_VIEW_CONTEXT_PREFIX,
   SNAPSHOT_VIEW_CONTEXT_PREFIX,
   type SessionPresentation,
-  type SessionRecoveryContext,
-  type SessionRecoveryMessage
+  type SessionRecoveryContext
 } from "../shared/sessionRecovery";
 import { canRequestLiveSessionMode, sessionModeAction } from "../shared/sessionMode";
 import { encodeGridViewState, type GridViewState } from "../shared/viewState";
@@ -33,8 +30,7 @@ import type {
   BridgeRequestOptions,
   FilePlanColumnMappingChooser,
   FileReconfigurationOptions,
-  OpenWranglerBridge,
-  SessionRuntimeReplacement
+  OpenWranglerBridge
 } from "./dataBridge";
 import { configuredRLibrary, getSetting } from "./configuration";
 import { rememberConfirmedFileConfiguration } from "./files/confirmedFileConfigurations";
@@ -62,6 +58,21 @@ import {
   type WebviewPanelReconfigurationHost
 } from "./webviewPanelReconfiguration";
 import {
+  publishPendingRecoveryOffer,
+  publishRecoveryOffer,
+  scheduleRecoveryRefresh,
+  type PendingRuntimeReplacement,
+  type WebviewPanelRecoveryHost
+} from "./webviewPanelRecovery";
+import {
+  isProgressReportingRequest,
+  mergeDatasetStatsIntoSnapshot,
+  mergePageIntoSnapshot,
+  mergeSummariesIntoSnapshot,
+  reportApplyDraftErrorDiagnostic,
+  untrustedRequestError
+} from "./webviewPanelRequestHelpers";
+import {
   canChangeImportOptions,
   correlateViewError,
   fetchGridBlockSize,
@@ -85,16 +96,6 @@ function sameSourceUri(left: vscode.Uri, right: vscode.Uri): boolean {
 const RETIRED_RENDERER_TEST_HTML =
   '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\';"></head><body></body></html>';
 export const SESSION_BOUND_EXPORT_DATA_COMMAND = "openWrangler.internal.exportSessionData";
-
-interface PendingRuntimeReplacement {
-  replacement: SessionRuntimeReplacement;
-  rendererGeneration: number;
-  context: SessionRecoveryContext;
-  error?: ErrorResponse | CancelledResponse;
-  refresh?: Promise<void>;
-  attemptedContext?: SessionRecoveryContext;
-  offer?: { message: SessionRecoveryMessage; snapshot: SessionOpenedResponse; isCurrent(): boolean };
-}
 
 /** Resolves the coordinated bridge that runs a file with an engine. */
 export type FileEngineBridgeSelector = (source: SessionSource, engine: FileEngine) => Promise<OpenWranglerBridge>;
@@ -1509,49 +1510,9 @@ export class OpenWranglerPanel {
     requestOptions?: BridgeRequestOptions,
     openAttemptGeneration?: number
   ): Promise<void> {
-    if (
-      request.kind === "previewStep" &&
-      (request.step.kind === "customCode" || request.step.kind === "sqlQuery") &&
-      !vscode.workspace.isTrusted
-    ) {
-      await this.post({
-        kind: "error",
-        code: "workspace_untrusted",
-        message:
-          request.step.kind === "sqlQuery"
-            ? "Trust this workspace before running a SQL query."
-            : "Trust this workspace before running custom code.",
-        recoverable: true
-      });
-      return;
-    }
-    if (
-      request.kind === "applyDraft" &&
-      (this.snapshot?.metadata.draftStep?.kind === "customCode" ||
-        this.snapshot?.metadata.draftStep?.kind === "sqlQuery") &&
-      !vscode.workspace.isTrusted
-    ) {
-      await this.post({
-        kind: "error",
-        code: "workspace_untrusted",
-        message:
-          this.snapshot.metadata.draftStep.kind === "sqlQuery"
-            ? "Trust this workspace before running a SQL query."
-            : "Trust this workspace before running custom code.",
-        recoverable: true,
-        sessionId: request.sessionId
-      });
-      return;
-    }
-    if (request.kind === "redoStep" && !vscode.workspace.isTrusted) {
-      await this.post({
-        kind: "error",
-        code: "workspace_untrusted",
-        message: "Trust this workspace before redoing a cleaning step.",
-        recoverable: true,
-        sessionId: request.sessionId,
-        viewRequestId: request.viewRequestId
-      });
+    const trustError = untrustedRequestError(request, this.snapshot, vscode.workspace.isTrusted);
+    if (trustError) {
+      await this.post(trustError);
       return;
     }
     const ephemeralPage = request.kind === "getPage" && requestOptions?.ephemeralPage === true;
@@ -1580,19 +1541,7 @@ export class OpenWranglerPanel {
     if (pendingAtStart && isRecoveryForegroundRequest(request, requestOptions)) pendingAtStart.offer = undefined;
     const startedAt = Date.now();
     const progressToken = Symbol("requestProgress");
-    const datasetSource = this.source.kind === "file" && this.source.importOptions?.glob !== undefined;
-    const cancellableKind =
-      request.kind === "openSession"
-        ? datasetSource
-        : request.kind === "getPage" ||
-          request.kind === "getSummary" ||
-          request.kind === "getDatasetStats" ||
-          request.kind === "getColumnValues" ||
-          request.kind === "getColumnPairAnalysis" ||
-          request.kind === "scanDataHealth" ||
-          request.kind === "findCells" ||
-          request.kind === "inspectStep";
-    const reportsProgress = cancellableKind && requestOptions?.ephemeralPage !== true;
+    const reportsProgress = isProgressReportingRequest(request, this.source, requestOptions);
     const ownCancellation =
       reportsProgress && requestOptions?.cancellation === undefined && request.kind !== "openSession"
         ? new vscode.CancellationTokenSource()
@@ -1624,35 +1573,7 @@ export class OpenWranglerPanel {
           : undefined;
       const response = correlateViewError(request, await this.bridge.request(request, bridgeOptions));
       if (request.kind === "applyDraft" && response.kind === "error") {
-        try {
-          // Error codes are arbitrary protocol strings. Retain only known
-          // categories, before recovery or disposal can suppress publication.
-          const code = [
-            "engine_error",
-            "runtime_error",
-            "stale_request",
-            "stale_response",
-            "unknown_session",
-            "invalid_runtime_response",
-            "runtime_recovery_failed",
-            "persistence_unavailable",
-            "live_source_invalidated",
-            "r_kernel_changed"
-          ].includes(response.code)
-            ? response.code
-            : "other";
-          this.bridge.reportDiagnostic?.(
-            `Open Wrangler Apply returned an error: ${JSON.stringify({
-              code,
-              recoverable: response.recoverable,
-              requestedRevision:
-                Number.isSafeInteger(request.revision) && request.revision >= 0 ? request.revision : null,
-              responseSessionMatches: response.sessionId === undefined ? null : response.sessionId === request.sessionId
-            })}`
-          );
-        } catch {
-          // A diagnostic sink must not replace the returned refusal.
-        }
+        reportApplyDraftErrorDiagnostic(this.bridge, request, response);
       }
       if (
         request.kind === "openSession" &&
@@ -1766,16 +1687,7 @@ export class OpenWranglerPanel {
         if (this.snapshot && acceptsPage && !ephemeralPage) {
           const sameView =
             response.kind === "page" && viewContextId !== undefined && viewContextId === this.snapshotViewContextId;
-          const metadata =
-            sameView && this.snapshot.metadata.stats
-              ? { ...response.metadata, stats: this.snapshot.metadata.stats }
-              : withoutDatasetStats(response.metadata);
-          this.snapshot = {
-            ...this.snapshot,
-            metadata,
-            page: response.page,
-            summaries: sameView ? this.snapshot.summaries : []
-          };
+          this.snapshot = mergePageIntoSnapshot(this.snapshot, response, sameView);
           this.snapshotViewContextId = response.kind === "page" ? viewContextId : undefined;
         }
       }
@@ -1787,17 +1699,7 @@ export class OpenWranglerPanel {
         viewContextId !== undefined &&
         viewContextId === this.snapshotViewContextId
       ) {
-        const summaries = new Map(this.snapshot.summaries.map((summary) => [summary.columnId, summary]));
-        for (const summary of response.summaries) summaries.set(summary.columnId, summary);
-        const schemaOrder = new Map(this.snapshot.metadata.schema.map((column, index) => [column.id, index]));
-        this.snapshot = {
-          ...this.snapshot,
-          summaries: [...summaries.values()].sort(
-            (left, right) =>
-              (schemaOrder.get(left.columnId) ?? Number.MAX_SAFE_INTEGER) -
-              (schemaOrder.get(right.columnId) ?? Number.MAX_SAFE_INTEGER)
-          )
-        };
+        this.snapshot = mergeSummariesIntoSnapshot(this.snapshot, response.summaries);
       }
       if (
         response.kind === "datasetStats" &&
@@ -1807,10 +1709,7 @@ export class OpenWranglerPanel {
         viewContextId !== undefined &&
         viewContextId === this.snapshotViewContextId
       ) {
-        this.snapshot = {
-          ...this.snapshot,
-          metadata: { ...this.snapshot.metadata, stats: response.stats }
-        };
+        this.snapshot = mergeDatasetStatsIntoSnapshot(this.snapshot, response.stats);
       }
       if (request.kind === "openSession" && response.kind === "sessionOpened" && this.changingImportOptions) {
         await this.postImportResponse(response);
@@ -1942,139 +1841,36 @@ export class OpenWranglerPanel {
     return pending;
   }
 
+  private recoveryHost(): WebviewPanelRecoveryHost {
+    return {
+      bridge: this.bridge,
+      currentRuntimeReplacement: () => this.currentRuntimeReplacement(),
+      isRendererReady: () => this.rendererSync.rendererReady,
+      isSessionModeChanging: () => this.sessionModeChangeTask !== undefined,
+      hasForwardedForegroundRequests: () =>
+        [...this.forwardedRequests.values()].some(({ generation }) => generation !== undefined),
+      backend: () => this.backend,
+      snapshot: () => this.snapshot,
+      latestPageViewRequestId: () => this.latestPageViewRequestId,
+      post: (response) => this.post(response),
+      postRendererMessage: (message) => this.postRendererMessage(message)
+    };
+  }
+
   private publishPendingRecoveryOffer(): void {
-    const pending = this.currentRuntimeReplacement();
-    if (!pending || !this.rendererSync.rendererReady || this.sessionModeChangeTask) return;
-    if (pending.offer?.isCurrent()) {
-      void this.postRendererMessage(pending.offer.message);
-    } else {
-      pending.offer = undefined;
-      this.scheduleRecoveryRefresh();
-    }
+    publishPendingRecoveryOffer(this.recoveryHost());
   }
 
   private scheduleRecoveryRefresh(): void {
-    const pending = this.currentRuntimeReplacement();
-    if (
-      !pending ||
-      pending.refresh ||
-      pending.attemptedContext === pending.context ||
-      pending.offer ||
-      this.sessionModeChangeTask ||
-      !this.rendererSync.rendererReady ||
-      [...this.forwardedRequests.values()].some(({ generation }) => generation !== undefined)
-    )
-      return;
-    const context = pending.context;
-    pending.attemptedContext = context;
-    const { pageSize: limit, columnLimit } = fetchGridBlockSize(this.backend);
-    const window = {
-      limit,
-      columnOffset: Math.max(
-        0,
-        this.snapshot?.metadata.schema.findIndex((column) => column.id === this.snapshot?.page.columnIds[0]) ?? 0
-      ),
-      columnLimit: this.snapshot?.page.columnIds.length || columnLimit
-    };
-    pending.refresh = (async () => {
-      try {
-        const read = await pending.replacement.readPage(window);
-        if (
-          this.currentRuntimeReplacement() !== pending ||
-          pending.context !== context ||
-          this.sessionModeChangeTask ||
-          [...this.forwardedRequests.values()].some(({ generation }) => generation !== undefined)
-        )
-          return;
-        if (!read || !read.isCurrent()) return;
-        if (read.response.kind === "page") {
-          await this.publishRecovery(
-            pending,
-            { kind: "sessionOpened", metadata: read.response.metadata, page: read.response.page, summaries: [] },
-            read.isCurrent
-          );
-        } else if (pending.error) {
-          // A failed refresh cannot invent a complete replacement. Preserve
-          // the originating terminal failure and let later user work refresh.
-          const error = pending.error;
-          pending.error = undefined;
-          await this.post(error);
-        } else {
-          this.warnRecoveryReadFailure();
-        }
-      } catch {
-        if (
-          this.currentRuntimeReplacement() !== pending ||
-          pending.context !== context ||
-          this.sessionModeChangeTask ||
-          [...this.forwardedRequests.values()].some(({ generation }) => generation !== undefined)
-        )
-          return;
-        if (pending.error) {
-          const error = pending.error;
-          pending.error = undefined;
-          await this.post(error);
-        } else this.warnRecoveryReadFailure();
-      }
-    })().finally(() => {
-      if (this.currentRuntimeReplacement() === pending) {
-        pending.refresh = undefined;
-        // A newer completed request can supersede this read. This is not a
-        // retry of a failed read: only that newly owned outcome is scheduled.
-        if (pending.context !== context) this.scheduleRecoveryRefresh();
-      }
-    });
+    scheduleRecoveryRefresh(this.recoveryHost());
   }
 
-  private warnRecoveryReadFailure(): void {
-    void vscode.window.showWarningMessage(
-      "Open Wrangler recovered the runtime but could not refresh the grid. Try another page or reopen the dataset."
-    );
-  }
-
-  private async publishRecovery(
+  private publishRecovery(
     pending: PendingRuntimeReplacement,
     response: Extract<OpenWranglerResponse, { kind: "sessionOpened" | "page" | "stepPreview" | "planUpdated" }>,
     viewIsCurrent: () => boolean
   ): Promise<void> {
-    const presentation = this.bridge.getSessionPresentation?.(pending.replacement.sessionId);
-    const state = this.bridge.getViewState?.(pending.replacement.sessionId);
-    const viewState = state && encodeGridViewState(state);
-    if (
-      !presentation ||
-      !viewState ||
-      presentation.sessionId !== response.metadata.sessionId ||
-      presentation.revision !== response.metadata.revision ||
-      this.currentRuntimeReplacement() !== pending ||
-      this.sessionModeChangeTask ||
-      !viewIsCurrent()
-    )
-      return;
-    const context = pending.context;
-    const metadata = withoutDatasetStats(response.metadata);
-    const snapshot: SessionOpenedResponse = { kind: "sessionOpened", metadata, page: response.page, summaries: [] };
-    const { code: _code, ...rendererPresentation } = presentation;
-    const message: SessionRecoveryMessage = {
-      kind: "sessionRecovered",
-      offeredViewContextId: `${RECOVERY_VIEW_CONTEXT_PREFIX}${createSecureNonce()}`,
-      context,
-      presentation: rendererPresentation,
-      viewState,
-      ...(response.kind === "sessionOpened" || context.request === null
-        ? { snapshot, ...(pending.error ? { result: pending.error } : {}) }
-        : { result: { ...response, metadata } })
-    };
-    pending.offer = {
-      message,
-      snapshot,
-      isCurrent: () =>
-        this.currentRuntimeReplacement() === pending &&
-        pending.context === context &&
-        (this.latestPageViewRequestId ?? null) === context.lastPageRequestId &&
-        viewIsCurrent()
-    };
-    if (this.rendererSync.rendererReady) await this.postRendererMessage(message);
-    // The exact offered context, not completion of this await, owns retirement.
+    return publishRecoveryOffer(this.recoveryHost(), pending, response, viewIsCurrent);
   }
 
   private post(response: OpenWranglerResponse): Promise<boolean> {
