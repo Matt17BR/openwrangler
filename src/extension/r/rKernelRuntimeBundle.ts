@@ -11,6 +11,8 @@ export const REQUIRED_R_RUNTIME_FILES = Object.freeze([
   "frame_profiling.R",
   "frame_transforms.R",
   "frame_transforms_reshape.R",
+  "frame_contract_views.R",
+  "frame_contract_operations.R",
   "frame_export.R",
   "operation_catalog_generated.R",
   "expression_ir.R",

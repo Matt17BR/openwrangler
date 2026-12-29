@@ -290,6 +290,8 @@ openwrangler_r_interactive_agent <- local({
       sys.source(file.path(runtime_root, "frame_profiling.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "frame_transforms.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "frame_transforms_reshape.R"), envir = runtime, keep.source = FALSE)
+      sys.source(file.path(runtime_root, "frame_contract_views.R"), envir = runtime, keep.source = FALSE)
+      sys.source(file.path(runtime_root, "frame_contract_operations.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "frame_export.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "operation_catalog_generated.R"), envir = runtime, keep.source = FALSE)
       sys.source(file.path(runtime_root, "expression_ir.R"), envir = runtime, keep.source = FALSE)

@@ -38,6 +38,9 @@ export function testRuntimeFiles(): Readonly<Record<string, string>> {
     "frame_profiling.R": "openwrangler_r_frame_profiling_attach <- function(envir) invisible(NULL)\n",
     "frame_transforms.R": "openwrangler_r_frame_transforms_attach <- function(envir) invisible(NULL)\n",
     "frame_transforms_reshape.R": "openwrangler_r_frame_transforms_reshape_attach <- function(envir) invisible(NULL)\n",
+    "frame_contract_views.R": "openwrangler_r_frame_contract_views_attach <- function(envir) invisible(NULL)\n",
+    "frame_contract_operations.R":
+      "openwrangler_r_frame_contract_operations_attach <- function(envir) invisible(NULL)\n",
     "frame_export.R": "openwrangler_r_frame_export_attach <- function(envir) invisible(NULL)\n",
     "frame_contract.R": "openwrangler_r_frame_contract <- list()\n",
     "kernel_exports.R": "openwrangler_r_kernel_exports <- list()\n",
