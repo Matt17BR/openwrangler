@@ -2541,7 +2541,7 @@ def test_live_notebook_lazyframe_stays_lazy_through_bounded_queries_edit_export_
     assert session_id not in manager.sessions
     assert live.collect_schema() == original_schema
     assert live.explain(optimized=False) == original_plan
-    assert captured_heights == [row_count]
+    assert captured_heights == []
     assert collected_heights
     assert max(collected_heights) <= 20
     assert all(length <= 20 for length in to_list_lengths)
@@ -2888,7 +2888,7 @@ def test_live_lazy_polars_profiles_many_horizontal_column_windows_after_capture(
     assert manager.close_session(session_id, 0) == {"kind": "sessionClosed", "sessionId": session_id}
     assert live.collect_schema() == original_schema
     assert live.explain(optimized=False) == original_plan
-    assert captured_heights == [row_count]
+    assert captured_heights == []
     assert collected_heights and max(collected_heights) <= 20
     assert all(length <= 20 for length in to_list_lengths)
 

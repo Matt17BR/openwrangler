@@ -191,7 +191,7 @@ notebook that opened the dataframe.
 
 <a href="images/readme/gallery/notebook-duckdb.png"><img alt="A native DuckDB relation with filtering, paging, profiles, and ordered sorts" src="images/readme/gallery/notebook-duckdb-detail.png" width="872"></a>
 
-Experimental DuckDB relations stay native and never convert to another dataframe library.
+DuckDB relations stay native and never convert to another dataframe library.
 
 ## R notebooks, files, and documents
 
