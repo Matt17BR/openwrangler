@@ -277,16 +277,27 @@ def _compile_duckdb_step(
         mode = str(params["mode"])
         if mode == "first":
             return [f"df = df.limit({int(params['count'])})"]
-        _add_slice_rows_helper(script)
+        if mode == "last":
+            count = int(params["count"])
+            if count <= 0:
+                return ["df = df.filter('FALSE')"]
+            return [
+                "row_count = int(df.aggregate('count(*)').fetchall()[0][0])",
+                f"offset = max(0, row_count - {count})",
+                "df = df.limit(row_count - offset, offset)",
+            ]
         stratify = None
         if "stratifyColumn" in params:
             _add_sql_literal_helper(script)
             stratify = bound_column_name(params["stratifyColumn"], kind)
-        return [
-            f"df = slice_rows(df, {mode!r}, count={params.get('count')!r}, "
-            f"percentage={params.get('percentage')!r}, seed={params.get('seed')!r}, "
-            f"stratify_column={stratify!r})"
+        _add_slice_rows_helper(script, stratified=stratify is not None)
+        args = [
+            f"count={params.get('count')!r}" if "count" in params else f"percentage={params.get('percentage')!r}",
+            f"seed={params.get('seed')!r}",
         ]
+        if stratify is not None:
+            args.append(f"stratify_column={stratify!r}")
+        return [f"df = slice_rows(df, {', '.join(args)})"]
 
     if kind == "combineColumns":
         columns = [bound_column_name(reference, kind) for reference in params["columns"]]
@@ -2159,74 +2170,88 @@ def _add_round_exact_helper(script: GeneratedScript) -> None:
     )
 
 
-def _add_slice_rows_helper(script: GeneratedScript) -> None:
+def _add_slice_rows_helper(script: GeneratedScript, *, stratified: bool) -> None:
+    state = script.helper_state.setdefault("slice_rows", {"stratified": False})
+    if stratified:
+        state["stratified"] = True
+    use_stratified = bool(state["stratified"])
     script.add_import("import math")
-    script.add_helper(
-        "slice_rows",
-        [
-            "def slice_rows(frame, mode, count=None, percentage=None, seed=None, stratify_column=None):",
-            '    """Keep the first or last rows, or a deterministic seeded random sample."""',
-            "    if mode == 'first':",
-            "        return frame.limit(int(count))",
-            "    used = {name.casefold() for name in frame.columns}",
-            "    def unique(base):",
-            '        """Return a case-insensitively unique temporary column name."""',
-            "        candidate = base",
-            "        while candidate.casefold() in used:",
-            "            candidate += '_'",
-            "        used.add(candidate.casefold())",
-            "        return candidate",
-            "    size = int(frame.aggregate('count(*)').fetchall()[0][0])",
-            "    if mode == 'last':",
-            "        offset = max(0, size - int(count))",
-            "        return frame.limit(size - offset, offset)",
-            "    if count is not None:",
-            "        target = min(int(count), size)",
-            "    else:",
-            "        target = min(size, math.ceil(size * percentage / 100))",
-            "    if target <= 0:",
-            "        return frame.filter('FALSE')",
-            "    if target >= size:",
-            "        return frame",
-            "    pos = unique('__ow_slice_pos')",
-            "    qpos = '\"' + pos.replace('\"', '\"\"') + '\"'",
-            "    seed = int(seed)",
-            "    indexed = frame.project(f'*, row_number() OVER () AS {qpos}')",
-            "    x_sql = f'((((CAST({qpos} AS BIGINT) + {seed}) % 94906249) * 48271) % 94906249)'",
-            "    key_sql = f'(({x_sql} * {x_sql}) % 94906249)'",
-            "    if stratify_column is None:",
-            "        key = unique('__ow_slice_key')",
-            "        qkey = '\"' + key.replace('\"', '\"\"') + '\"'",
-            "        keyed = indexed.project(f'*, {key_sql} AS {qkey}')",
-            "        return (keyed.order(f'{qkey}, {qpos}').limit(target).order(qpos)"
-            ".project(f'* EXCLUDE ({qkey}, {qpos})'))",
-            "    qstrat = '\"' + stratify_column.replace('\"', '\"\"') + '\"'",
-            "    groups_sql = f'{qstrat} AS group_value, count(*) AS group_size, min({qpos}) AS first_pos'",
-            "    groups = indexed.aggregate(groups_sql, qstrat).fetchall()",
-            "    sizes = [int(row[1]) for row in groups]",
-            "    firsts = [int(row[2]) for row in groups]",
-            "    quotas = [0] * len(sizes)",
-            "    remainders = [0] * len(sizes)",
-            "    assigned = 0",
-            "    for group, group_size in enumerate(sizes):",
-            "        share = target * group_size",
-            "        quotas[group] = share // size",
-            "        remainders[group] = share % size",
-            "        assigned += quotas[group]",
-            "    order = sorted(range(len(sizes)), key=lambda group: (-remainders[group], firsts[group]))",
-            "    for group in order[: target - assigned]:",
-            "        quotas[group] += 1",
-            "    clauses = ' '.join("
-            "f'WHEN {qstrat} IS NOT DISTINCT FROM {sql_literal(row[0])} THEN {int(quota)}' "
-            "for row, quota in zip(groups, quotas))",
-            "    rank = unique('__ow_slice_rank')",
-            "    qrank = '\"' + rank.replace('\"', '\"\"') + '\"'",
-            "    ranked = indexed.project("
-            "f'*, row_number() OVER (PARTITION BY {qstrat} ORDER BY {key_sql}, {qpos}) AS {qrank}')",
-            "    return (ranked.filter(f'{qrank} <= CASE {clauses} ELSE 0 END').order(qpos)"
-            ".project(f'* EXCLUDE ({qpos}, {qrank})'))",
-        ],
-    )
+    lines = [
+        "def slice_rows(frame, count=None, percentage=None, seed=None, stratify_column=None):"
+        if use_stratified
+        else "def slice_rows(frame, count=None, percentage=None, seed=None):",
+        '    """Return a deterministic seeded random sample of rows."""',
+        "    used = {name.casefold() for name in frame.columns}",
+        "    def unique(base):",
+        '        """Return a case-insensitively unique temporary column name."""',
+        "        candidate = base",
+        "        while candidate.casefold() in used:",
+        "            candidate += '_'",
+        "        used.add(candidate.casefold())",
+        "        return candidate",
+        "    size = int(frame.aggregate('count(*)').fetchall()[0][0])",
+        "    if count is not None:",
+        "        target = min(int(count), size)",
+        "    else:",
+        "        target = min(size, math.ceil(size * percentage / 100))",
+        "    if target <= 0:",
+        "        return frame.filter('FALSE')",
+        "    if target >= size:",
+        "        return frame",
+        "    pos = unique('_slice_pos')",
+        "    qpos = '\"' + pos.replace('\"', '\"\"') + '\"'",
+        "    seed = int(seed)",
+        "    indexed = frame.project(f'*, row_number() OVER () AS {qpos}')",
+        "    x_sql = f'((((CAST({qpos} AS BIGINT) + {seed}) % 94906249) * 48271) % 94906249)'",
+        "    key_sql = f'(({x_sql} * {x_sql}) % 94906249)'",
+    ]
+    if not use_stratified:
+        lines.extend(
+            [
+                "    key = unique('_slice_key')",
+                "    qkey = '\"' + key.replace('\"', '\"\"') + '\"'",
+                "    keyed = indexed.project(f'*, {key_sql} AS {qkey}')",
+                "    return (keyed.order(f'{qkey}, {qpos}').limit(target).order(qpos)"
+                ".project(f'* EXCLUDE ({qkey}, {qpos})'))",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "    if stratify_column is None:",
+                "        key = unique('_slice_key')",
+                "        qkey = '\"' + key.replace('\"', '\"\"') + '\"'",
+                "        keyed = indexed.project(f'*, {key_sql} AS {qkey}')",
+                "        return (keyed.order(f'{qkey}, {qpos}').limit(target).order(qpos)"
+                ".project(f'* EXCLUDE ({qkey}, {qpos})'))",
+                "    qstrat = '\"' + stratify_column.replace('\"', '\"\"') + '\"'",
+                "    groups_sql = f'{qstrat} AS group_value, count(*) AS group_size, min({qpos}) AS first_pos'",
+                "    groups = indexed.aggregate(groups_sql, qstrat).fetchall()",
+                "    sizes = [int(row[1]) for row in groups]",
+                "    firsts = [int(row[2]) for row in groups]",
+                "    quotas = [0] * len(sizes)",
+                "    remainders = [0] * len(sizes)",
+                "    assigned = 0",
+                "    for group, group_size in enumerate(sizes):",
+                "        share = target * group_size",
+                "        quotas[group] = share // size",
+                "        remainders[group] = share % size",
+                "        assigned += quotas[group]",
+                "    order = sorted(range(len(sizes)), key=lambda group: (-remainders[group], firsts[group]))",
+                "    for group in order[: target - assigned]:",
+                "        quotas[group] += 1",
+                "    clauses = ' '.join("
+                "f'WHEN {qstrat} IS NOT DISTINCT FROM {sql_literal(row[0])} THEN {int(quota)}' "
+                "for row, quota in zip(groups, quotas))",
+                "    rank = unique('_slice_rank')",
+                "    qrank = '\"' + rank.replace('\"', '\"\"') + '\"'",
+                "    ranked = indexed.project("
+                "f'*, row_number() OVER (PARTITION BY {qstrat} ORDER BY {key_sql}, {qpos}) AS {qrank}')",
+                "    return (ranked.filter(f'{qrank} <= CASE {clauses} ELSE 0 END').order(qpos)"
+                ".project(f'* EXCLUDE ({qpos}, {qrank})'))",
+            ]
+        )
+    script.helpers["slice_rows"] = lines
 
 
 def _add_group_by_helper(script: GeneratedScript) -> None:
@@ -3397,25 +3422,25 @@ def _add_join_helpers(script: GeneratedScript, join_type: str, *, has_custom_cod
         ),
         "        kplan.append((ln, rn, cm))",
         "    used = {n.casefold() for n in [*lnames, *rmap, *(o for _, o in outputs)]}",
-        "    lp = '__ow_jlpos'",
+        "    lp = '_join_lpos'",
         "    while lp.casefold() in used: lp += '_'",
-        "    rp = '__ow_jrpos'",
+        "    rp = '_join_rpos'",
         "    while rp.casefold() in used or rp.casefold() == lp.casefold(): rp += '_'",
-        "    lks = [f'__ow_jlk_{i}' for i in range(len(kplan))]",
-        "    rks = [f'__ow_jrk_{i}' for i in range(len(kplan))]",
+        "    lks = [f'_join_lk_{i}' for i in range(len(kplan))]",
+        "    rks = [f'_join_rk_{i}' for i in range(len(kplan))]",
         (
             "    lproj = [f'row_number() OVER () AS {q(lp)}', *[f'ow.{q(n)} AS {q(n)}' for n in lnames], "
             "*[f'CAST(ow.{q(ln)} AS {cm}) AS {q(lk)}' for (ln, _, cm), lk in zip(kplan, lks)]]"
         ),
         "    rneed = list(dict.fromkeys([rn for _, rn, _ in kplan] + [rn for rn, _ in outputs]))",
         (
-            "    rproj = [f'row_number() OVER () AS {q(rp)}', *[f'ow_jr.{q(n)} AS {q(n)}' for n in rneed], "
-            "*[f'CAST(ow_jr.{q(rn)} AS {cm}) AS {q(rk)}' for (_, rn, cm), rk in zip(kplan, rks)]]"
+            "    rproj = [f'row_number() OVER () AS {q(rp)}', *[f'right_src.{q(n)} AS {q(n)}' for n in rneed], "
+            "*[f'CAST(right_src.{q(rn)} AS {cm}) AS {q(rk)}' for (_, rn, cm), rk in zip(kplan, rks)]]"
         ),
         "    cond = ' AND '.join(f'l.{q(lk)} = r.{q(rk)}' for lk, rk in zip(lks, rks))",
         (
             "    ctes = f\"WITH ls AS (SELECT {', '.join(lproj)} FROM ow), rs AS (SELECT {', '.join(rproj)} FROM "
-            '({right_query}) AS ow_jr)"'
+            '({right_query}) AS right_src)"'
         ),
     ]
     if has_semi:
@@ -3486,12 +3511,12 @@ def _add_join_helpers(script: GeneratedScript, join_type: str, *, has_custom_cod
                 "    oexprs += [f'r.{q(rn)} AS {q(out)}' for rn, out in outputs]",
                 (
                     "    oexprs += [f'CASE WHEN l.{q(lp)} IS NOT NULL THEN l.{q(lp)} ELSE {lrows} + r.{q(rp)} "
-                    'END AS "__ow_jsl"\', f\'COALESCE(r.{q(rp)}, -1) AS "__ow_jsr"\']'
+                    'END AS "_join_sort_l"\', f\'COALESCE(r.{q(rp)}, -1) AS "_join_sort_r"\']'
                 ),
                 "    outer = ', '.join(q(n) for n in [*lnames, *(out for _, out in outputs)])",
                 (
                     "    return run_query(frame, f\"{ctes} SELECT {outer} FROM (SELECT {', '.join(oexprs)} FROM "
-                    'ls AS l {kw} rs AS r ON {cond}) AS ow_jo ORDER BY \\"__ow_jsl\\", \\"__ow_jsr\\"")'
+                    'ls AS l {kw} rs AS r ON {cond}) AS joined_rows ORDER BY \\"_join_sort_l\\", \\"_join_sort_r\\"")'
                 ),
             ]
         )
@@ -3549,7 +3574,7 @@ def _add_append_helpers(script: GeneratedScript, *, has_custom_code: bool) -> No
                 "'USMALLINT', 'UINTEGER', 'UBIGINT', 'UHUGEINT')"
             ),
             "        return ns[next((i for i, lim in enumerate((8, 16, 32, 64)) if bits <= lim), 4)]",
-            "    probe = run_query(frame, f'SELECT * FROM ({right_query}) AS ow_right LIMIT 1')",
+            "    probe = run_query(frame, f'SELECT * FROM ({right_query}) AS append_probe LIMIT 1')",
             "    rnames, rtypes = [str(n) for n in probe.columns], [str(t) for t in probe.types]",
             "    left = [(str(n), str(t)) for n, t in zip(frame.columns, frame.types)]",
             "    lmap, rmap = dict(left), dict(zip(rnames, rtypes))",
@@ -3587,15 +3612,15 @@ def _add_append_helpers(script: GeneratedScript, *, has_custom_code: bool) -> No
                 "== t else f'CAST(ow.{q(n)} AS {t}) AS {q(n)}') for n, t, lr, _ in plan]"
             ),
             (
-                "    rexprs = [f'CAST(NULL AS {t}) AS {q(n)}' if rr is None else (f'ow_r.{q(n)} AS {q(n)}' if rr "
-                "== t else f'CAST(ow_r.{q(n)} AS {t}) AS {q(n)}') for n, t, _, rr in plan]"
+                "    rexprs = [f'CAST(NULL AS {t}) AS {q(n)}' if rr is None else (f'append_right.{q(n)} AS {q(n)}' "
+                "if rr == t else f'CAST(append_right.{q(n)} AS {t}) AS {q(n)}') for n, t, _, rr in plan]"
             ),
             "    outer = ', '.join(q(n) for n, _, _, _ in plan)",
-            "    lsel = ', '.join([*lexprs, '0 AS \"__ow_as\"', 'row_number() OVER () AS \"__ow_ap\"'])",
-            "    rsel = ', '.join([*rexprs, '1 AS \"__ow_as\"', 'row_number() OVER () AS \"__ow_ap\"'])",
+            "    lsel = ', '.join([*lexprs, '0 AS \"_append_src\"', 'row_number() OVER () AS \"_append_pos\"'])",
+            "    rsel = ', '.join([*rexprs, '1 AS \"_append_src\"', 'row_number() OVER () AS \"_append_pos\"'])",
             (
                 "    return run_query(frame, f'SELECT {outer} FROM (SELECT {lsel} FROM ow UNION ALL SELECT "
-                '{rsel} FROM ({right_query}) AS ow_r) AS ow_a ORDER BY "__ow_as", "__ow_ap"\')'
+                '{rsel} FROM ({right_query}) AS append_right) AS appended ORDER BY "_append_src", "_append_pos"\')'
             ),
         ],
     )
