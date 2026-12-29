@@ -263,66 +263,66 @@ fixture_root <- "fixtures/generated-code-lookup"
 libraries <- c("base", "dplyr", "data.table", "collapse")
 
 ONE_STEP_LINE_LIMITS <- c(
-  sortRows = 80L,
-  filterRows = 66L,
+  sortRows = 16L,
+  filterRows = 16L,
   dropMissingRows = 15L,
   fillMissingValues = 16L,
   dropDuplicates = 15L,
-  markDuplicates = 67L,
+  markDuplicates = 38L,
   selectColumns = 14L,
   dropColumns = 14L,
   renameColumn = 16L,
   cloneColumn = 16L,
   extractStructFields = 58L,
   explodeList = 72L,
-  castColumn = 66L,
+  castColumn = 16L,
   formula = 16L,
-  conditionalColumn = 59L,
-  expression = 121L,
+  conditionalColumn = 16L,
+  expression = 45L,
   textLength = 16L,
-  oneHotEncode = 57L,
+  oneHotEncode = 36L,
   multiLabelBinarize = 51L,
   findReplace = 16L,
-  replaceMatches = 90L,
+  replaceMatches = 60L,
   stripText = 16L,
-  splitText = 69L,
-  splitTextColumns = 72L,
-  extractRegexGroup = 75L,
+  splitText = 40L,
+  splitTextColumns = 44L,
+  extractRegexGroup = 46L,
   capitalizeText = 16L,
   lowerText = 16L,
   upperText = 16L,
   denseRank = 16L,
-  minMaxScale = 62L,
+  minMaxScale = 34L,
   roundNumber = 16L,
   floorNumber = 16L,
   ceilNumber = 16L,
-  formatDatetime = 62L,
-  extractDatetimePart = 59L,
-  truncateDatetime = 69L,
+  formatDatetime = 34L,
+  extractDatetimePart = 24L,
+  truncateDatetime = 40L,
   dateDiff = 16L,
-  dateAdd = 76L,
-  convertTimezone = 74L,
-  pivotLonger = 121L,
-  pivotWider = 113L,
-  lookupColumns = 101L,
+  dateAdd = 48L,
+  convertTimezone = 46L,
+  pivotLonger = 90L,
+  pivotWider = 80L,
+  lookupColumns = 78L,
   groupBy = 20L,
   byExample = 23L,
   customCode = 44L,
-  sliceRows = 123L,
-  combineColumns = 105L,
+  sliceRows = 100L,
+  combineColumns = 32L,
   appendFile = 73L,
   joinTables = 102L,
-  windowFunction = 85L,
-  binColumn = 64L
+  windowFunction = 58L,
+  binColumn = 36L
 )
 
 MULTI_STEP_LINE_LIMITS <- c(
-  `tidy-customer-order` = 115L,
-  `active-region-summary` = 100L,
-  `tag-features` = 126L,
-  `reshape-prices` = 192L,
-  `chained-formula` = 140L,
-  `window-analytics` = 161L
+  `tidy-customer-order` = 52L,
+  `active-region-summary` = 30L,
+  `tag-features` = 76L,
+  `reshape-prices` = 100L,
+  `chained-formula` = 68L,
+  `window-analytics` = 136L
 )
 
 cat("=== Testing all one-step plans across 4 R libraries ===\n")
@@ -334,6 +334,10 @@ for (kind in setdiff(names(plan_doc$oneStep), "sqlQuery")) {
   for (lib in libraries) {
     res <- tryCatch(run_r_plan(frame, spec$steps, lib, fixture_root), error = function(e) stop(sprintf("[%s/%s] %s", lib, kind, conditionMessage(e)), call. = FALSE))
     n_lines <- assert_readable_r(res$code, res$step_kinds, sprintf("%s/%s", lib, kind), max_lines = limit)
+    assert_true(!grepl("restore_frame", res$code, fixed = TRUE), sprintf("%s/%s emitted restore_frame on plain data.frame", lib, kind))
+    if (identical(kind, "expression")) {
+      assert_true(!grepl("expression_value_", res$code, fixed = TRUE), sprintf("%s/%s emitted SSA expression_value_ temporaries", lib, kind))
+    }
     assert_same_frame(res$live, res$generated, sprintf("%s/%s", lib, kind))
     if (identical(lib, "base")) counts_base[[kind]] <- n_lines
   }
@@ -350,6 +354,12 @@ for (spec in plan_doc$multiStep) {
   for (lib in libraries) {
     res <- run_r_plan(frame, spec$steps, lib, fixture_root)
     n_lines <- assert_readable_r(res$code, res$step_kinds, sprintf("%s/%s", lib, spec$name), max_lines = limit)
+    assert_true(!grepl("restore_frame", res$code, fixed = TRUE), sprintf("%s/%s emitted restore_frame on plain data.frame", lib, spec$name))
+    if (identical(lib, "data.table") && spec$name %in% c("active-region-summary", "tidy-customer-order")) {
+      dt_in <- lengths(regmatches(res$code, gregexpr("data\\.table::as\\.data\\.table\\(", res$code, perl = TRUE)))
+      dt_out <- lengths(regmatches(res$code, gregexpr("as\\.data\\.frame\\(df\\)", res$code, perl = TRUE)))
+      assert_true(dt_in <= 1L && dt_out <= 1L, sprintf("data.table/%s round-tripped as.data.table/as.data.frame (%d in, %d out)", spec$name, dt_in, dt_out))
+    }
     assert_same_frame(res$live, res$generated, sprintf("%s/%s", lib, spec$name))
     if (identical(lib, "base")) cat(sprintf("  %-22s %3d lines (base)\n", spec$name, n_lines))
   }

@@ -123,6 +123,7 @@ openwrangler_r_kernel_session_attach <- function(envir) {
           abort("invalid_request", "R clone source fields must be provided together")
         }
         source_plain <- FALSE
+        source_exact <- FALSE
         source_capture <- if (has_clone_session) {
           clone_session_id <- identifier(payload$cloneFromSessionId, "request.payload.cloneFromSessionId")
           clone_revision <- whole_number(
@@ -141,6 +142,7 @@ openwrangler_r_kernel_session_attach <- function(envir) {
             abort("invalid_request", "The confirmed R clone source variable changed", TRUE)
           }
           source_plain <- isTRUE(clone_session$sourcePlain)
+          source_exact <- isTRUE(clone_session$sourceExact)
           confirmed_capture <- if (is.null(clone_session$original)) clone_session$source else clone_session$original
           frame_contract$isolate_capture(confirmed_capture)
         } else {
@@ -159,13 +161,23 @@ openwrangler_r_kernel_session_attach <- function(envir) {
               }
               val <- get(source_name, envir = source, inherits = FALSE)
               an <- base::names(base::attributes(val))
-              source_plain <<- base::identical(base::class(val), "data.frame") &&
-                base::length(an) == 3L &&
-                base::all(base::match(an, c("class", "names", "row.names"), nomatch = 0L) > 0L) &&
+              is_ordinary_df <- base::is.data.frame(val) &&
+                !base::inherits(val, "tbl_df") &&
+                !base::inherits(val, "data.table")
+              rn0 <- base::.row_names_info(val, 0L)
+              positional_rn <- base::.row_names_info(val, 1L) <= 0L ||
+                (base::is.integer(rn0) && base::length(rn0) == 2L && base::is.na(rn0[[1L]]))
+              plain_rows_and_names <- is_ordinary_df &&
                 !base::is.object(base::attr(val, "names", exact = TRUE)) &&
-                base::.row_names_info(val, 1L) <= 0L &&
+                positional_rn &&
                 !base::any(base::Encoding(base::names(val)) == "latin1") &&
                 !base::any(base::vapply(base::unclass(val), function(col) !base::is.null(base::attr(col, "names", exact = TRUE)), logical(1L)))
+              source_plain <<- plain_rows_and_names
+              source_exact <<- plain_rows_and_names &&
+                base::.row_names_info(val, 1L) <= 0L &&
+                base::identical(base::class(val), "data.frame") &&
+                base::length(an) == 3L &&
+                base::all(base::match(an, c("class", "names", "row.names"), nomatch = 0L) > 0L)
               val
             }
           })
@@ -178,6 +190,7 @@ openwrangler_r_kernel_session_attach <- function(envir) {
           fileSource = file_source,
           source = source_capture,
           sourcePlain = source_plain,
+          sourceExact = source_exact,
           original = NULL,
           committed = NULL,
           draft = NULL,
@@ -589,7 +602,8 @@ openwrangler_r_kernel_session_attach <- function(envir) {
             session$source$descriptor$schema,
             session$library,
             source_flavor = session$source$descriptor$dataframeFlavor,
-            source_plain = isTRUE(session$sourcePlain)
+            source_plain = isTRUE(session$sourcePlain),
+            source_exact = isTRUE(session$sourceExact)
           )
         } else {
           NULL
@@ -639,7 +653,8 @@ openwrangler_r_kernel_session_attach <- function(envir) {
             candidate$source$descriptor$schema,
             candidate$library,
             source_flavor = candidate$source$descriptor$dataframeFlavor,
-            source_plain = isTRUE(candidate$sourcePlain)
+            source_plain = isTRUE(candidate$sourcePlain),
+            source_exact = isTRUE(candidate$sourceExact)
           )
         )
         if (is_custom_code) response$effectiveView <- effective_view
@@ -715,7 +730,8 @@ openwrangler_r_kernel_session_attach <- function(envir) {
               session$source$descriptor$schema,
               session$library,
               source_flavor = session$source$descriptor$dataframeFlavor,
-              source_plain = isTRUE(session$sourcePlain)
+              source_plain = isTRUE(session$sourcePlain),
+            source_exact = isTRUE(session$sourceExact)
             )
           ))
         }
@@ -938,7 +954,8 @@ openwrangler_r_kernel_session_attach <- function(envir) {
             standalone = TRUE,
             result_schema = if (is.null(session$committed)) NULL else session$committed$descriptor$schema,
             source_flavor = session$source$descriptor$dataframeFlavor,
-            source_plain = isTRUE(session$sourcePlain)
+            source_plain = isTRUE(session$sourcePlain),
+            source_exact = isTRUE(session$sourceExact)
           )
         )
         preflight_response(request_id, response)
