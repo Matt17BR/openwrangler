@@ -224,6 +224,26 @@ export function decodeAppHostMessage(value: unknown) {
       const advisor = decodeEngineAdvisorNotice(value.advisor);
       return advisor ? { kind: value.kind, advisor } : undefined;
     }
+    case "excelSheets": {
+      if (
+        typeof value.sessionId !== "string" ||
+        !isStringArray(value.sheets) ||
+        (value.activeSheet !== undefined && typeof value.activeSheet !== "string")
+      ) {
+        return undefined;
+      }
+      return {
+        kind: value.kind,
+        sessionId: value.sessionId,
+        sheets: value.sheets,
+        ...(value.activeSheet === undefined ? {} : { activeSheet: value.activeSheet })
+      };
+    }
+    case "sourceFileChanged": {
+      return typeof value.sessionId === "string" && typeof value.changed === "boolean"
+        ? { kind: value.kind, sessionId: value.sessionId, changed: value.changed }
+        : undefined;
+    }
     case "requestImportOptionsChange":
       return typeof value.actionId === "string" ? { kind: value.kind, actionId: value.actionId } : undefined;
     case "importOptionsState": {

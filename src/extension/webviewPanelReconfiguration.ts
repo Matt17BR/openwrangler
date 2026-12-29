@@ -54,6 +54,7 @@ export interface WebviewPanelReconfigurationHost {
   readonly snapshot: SessionOpenedResponse | undefined;
   readonly sessionModeChangeTask: Promise<void> | undefined;
   readonly hasPendingRuntimeReplacement: boolean;
+  readonly cachedExcelSheets?: readonly string[];
   source: SessionSource;
   bridge: OpenWranglerBridge;
   backendPreference: DataBackend | "auto";
@@ -195,9 +196,10 @@ export async function runImportOptionsChange(host: WebviewPanelReconfigurationHo
       const isExcelSource = extension === ".xlsx" || extension === ".xls";
       const sheetNames =
         isExcelSource && host.sessionId && host.snapshot?.metadata.backend
-          ? await host.bridge.listExcelSheets?.(host.sessionId, host.source, host.snapshot.metadata.backend, {
+          ? (host.cachedExcelSheets ??
+            (await host.bridge.listExcelSheets?.(host.sessionId, host.source, host.snapshot.metadata.backend, {
               cancellation: cancellation.token
-            })
+            })))
           : undefined;
       if (host.disposed || generation !== host.openAttemptGeneration) return;
       if (cancellation.token.isCancellationRequested) throw new ImportCancelledError();
@@ -248,6 +250,113 @@ export async function runImportOptionsChange(host: WebviewPanelReconfigurationHo
     const engine = metadata && fileEngine(metadata);
     if (!engine) return;
     host.importActivity = { activity: "Reopening with the new import options…" };
+    await host.postRendererMessage({ kind: "importOptionsState", busy: true, ...host.importActivity });
+    targetBridge = await host.fileEngineBridge(nextSource, engine);
+    if (host.disposed || generation !== host.openAttemptGeneration) return;
+    const response = await host.reconfigureOnBridge(targetBridge, host.sessionId, host.sessionRevision, nextSource, {
+      cancellation: cancellation.token
+    });
+    if (response.kind === "sessionOpened") await host.adoptReconfiguredSession(response);
+    if (host.disposed || generation !== host.openAttemptGeneration) return;
+    if (response.kind !== "sessionOpened") await host.postUnpublishedAuthoritativeSnapshot();
+    await host.postImportResponse(response);
+  } catch (error) {
+    if (host.disposed || generation !== host.openAttemptGeneration) return;
+    await host.postUnpublishedAuthoritativeSnapshot();
+    await host.postImportResponse({
+      kind: "error",
+      code: "bridge_error",
+      message: error instanceof Error ? error.message : String(error),
+      recoverable: true
+    });
+  } finally {
+    if (targetBridge && targetBridge !== host.bridge) targetBridge.onIdle?.();
+    if (host.importChangeCancellation === cancellation) {
+      host.importChangeCancellation = undefined;
+      cancellation.dispose();
+    }
+    await host.finishImportChange(generation);
+  }
+}
+
+export async function runExcelSheetSwitch(
+  host: WebviewPanelReconfigurationHost,
+  generation: number,
+  sheetName: string
+): Promise<void> {
+  if (host.disposed || generation !== host.openAttemptGeneration || !canChangeImportOptions(host.source)) {
+    return;
+  }
+  const uri = fileSourceUri(host.source);
+  const extension = uri ? path.extname(uri.fsPath).toLowerCase() : "";
+  if (!uri || (extension !== ".xlsx" && extension !== ".xls")) return;
+  const nextSource: SessionSource = {
+    ...host.source,
+    importOptions: { sheetName }
+  };
+  await runDirectFileReconfiguration(host, generation, nextSource, `Switching to sheet ${sheetName}…`);
+}
+
+export async function runSourceFileReload(host: WebviewPanelReconfigurationHost, generation: number): Promise<void> {
+  if (
+    host.disposed ||
+    generation !== host.openAttemptGeneration ||
+    host.source.kind !== "file" ||
+    isReadOnlySource(host.source)
+  ) {
+    return;
+  }
+  await runDirectFileReconfiguration(host, generation, host.source, "Reloading file from disk…");
+}
+
+async function runDirectFileReconfiguration(
+  host: WebviewPanelReconfigurationHost,
+  generation: number,
+  nextSource: SessionSource,
+  activity: string
+): Promise<void> {
+  if (host.opening) {
+    host.cancelSessionOpen();
+    await host.opening.catch(() => undefined);
+    if (host.disposed || generation !== host.openAttemptGeneration) return;
+  }
+
+  const cancellation = new vscode.CancellationTokenSource();
+  host.importChangeCancellation?.dispose();
+  host.importChangeCancellation = cancellation;
+  const announceBusy = !host.changingImportOptions;
+  host.changingImportOptions = true;
+  let targetBridge: OpenWranglerBridge | undefined;
+  try {
+    if (announceBusy) {
+      host.importActivity = { activity };
+      await host.postRendererMessage({ kind: "importOptionsState", busy: true, ...host.importActivity });
+    }
+    if (host.sessionId) {
+      await host.drainForwardedRequests();
+      if (host.disposed || generation !== host.openAttemptGeneration) return;
+      if (cancellation.token.isCancellationRequested) {
+        await host.postUnpublishedAuthoritativeSnapshot();
+        await host.postImportResponse(reconfigurationCancelledResponse());
+        return;
+      }
+    } else {
+      const previousSource = host.source;
+      host.source = nextSource;
+      await host.forward(
+        host.fileOpenRequest(nextSource),
+        undefined,
+        { cancellation: cancellation.token, backendPreference: host.backendPreference },
+        generation
+      );
+      if (!host.sessionId) host.source = previousSource;
+      return;
+    }
+
+    const metadata = host.snapshot?.metadata;
+    const engine = metadata && fileEngine(metadata);
+    if (!engine) return;
+    host.importActivity = { activity };
     await host.postRendererMessage({ kind: "importOptionsState", busy: true, ...host.importActivity });
     targetBridge = await host.fileEngineBridge(nextSource, engine);
     if (host.disposed || generation !== host.openAttemptGeneration) return;

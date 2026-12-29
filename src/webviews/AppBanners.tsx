@@ -396,3 +396,30 @@ export function EngineAdvisorBanner({
     </section>
   );
 }
+
+export function SourceFileChangedBanner({
+  sourceLabel,
+  hasSteps,
+  disabled,
+  onReload,
+  onDismiss
+}: {
+  sourceLabel: string;
+  hasSteps: boolean;
+  disabled: boolean;
+  onReload: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <section className="engineAdvisorBanner" aria-label="Source file changed on disk">
+      <span className="codicon codicon-refresh" aria-hidden="true" />
+      <span>{sourceLabel} changed on disk.</span>
+      <button type="button" className="secondaryButton" disabled={disabled} onClick={onReload}>
+        {hasSteps ? "Reload & replay plan" : "Reload file"}
+      </button>
+      <button type="button" className="secondaryButton" aria-label="Dismiss file change notice" onClick={onDismiss}>
+        Dismiss
+      </button>
+    </section>
+  );
+}

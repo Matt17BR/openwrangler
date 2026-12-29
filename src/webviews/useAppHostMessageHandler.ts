@@ -149,6 +149,10 @@ interface AppHostMessageHandlerDependencies {
   setProjectionLoading: Dispatch<SetStateAction<boolean>>;
   setRequestProgress: Dispatch<SetStateAction<RequestProgressNotice | undefined>>;
   setEngineAdvisor: Dispatch<SetStateAction<EngineAdvisorNotice | undefined>>;
+  setExcelSheets: Dispatch<
+    SetStateAction<{ sessionId: string; sheets: readonly string[]; activeSheet?: string } | undefined>
+  >;
+  setSourceFileChangedSessionId: Dispatch<SetStateAction<string | undefined>>;
   setQueuedOperationIntent: Dispatch<SetStateAction<QueuedOperationIntent | undefined>>;
   setQueuedStepSelection: Dispatch<SetStateAction<QueuedStepSelection | undefined>>;
   setRemainingMissingCells: Dispatch<SetStateAction<number | undefined>>;
@@ -249,6 +253,8 @@ export function useAppHostMessageHandler(deps: AppHostMessageHandlerDependencies
         setProjectionLoading,
         setRequestProgress,
         setEngineAdvisor,
+        setExcelSheets,
+        setSourceFileChangedSessionId,
         setQueuedOperationIntent,
         setQueuedStepSelection,
         setRemainingMissingCells,
@@ -319,6 +325,18 @@ export function useAppHostMessageHandler(deps: AppHostMessageHandlerDependencies
       }
       if (decoded.kind === "engineAdvisor") {
         setEngineAdvisor(decoded.advisor ?? undefined);
+        return;
+      }
+      if (decoded.kind === "excelSheets") {
+        setExcelSheets(
+          decoded.sheets.length > 1
+            ? { sessionId: decoded.sessionId, sheets: decoded.sheets, activeSheet: decoded.activeSheet }
+            : undefined
+        );
+        return;
+      }
+      if (decoded.kind === "sourceFileChanged") {
+        setSourceFileChangedSessionId(decoded.changed ? decoded.sessionId : undefined);
         return;
       }
       if (

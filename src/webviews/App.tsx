@@ -25,6 +25,7 @@ import { ActiveFilterBar, type FilterBarRequestLifecycle } from "./filters/Activ
 import type { PromotedViewKind } from "./filters/viewPromotion";
 import { emptyConfirmedFilterHistory, type ConfirmedFilterHistory } from "./filters/filterHistory";
 import { DataGrid } from "./grid/DataGrid";
+import { ExcelSheetBar } from "./grid/ExcelSheetBar";
 import type { SummaryPanelView } from "./summary/SummaryPanel";
 import type { ProfileValueMode } from "./profileValueMode";
 import { AppToolbar } from "./AppToolbar";
@@ -49,6 +50,7 @@ import {
   RequestProgressBanner,
   SessionActivityOverlay,
   SessionEmptyState,
+  SourceFileChangedBanner,
   TerminalOpenErrorView
 } from "./AppBanners";
 import { canRestoreFocusTo, readWebviewConfig, scheduleWebviewFocusRestoration } from "./appWebviewConfig";
@@ -118,6 +120,10 @@ export function App() {
   const [mutationPending, setMutationPending] = useState(false);
   const [requestProgress, setRequestProgress] = useState<RequestProgressNotice | undefined>();
   const [engineAdvisor, setEngineAdvisor] = useState<EngineAdvisorNotice | undefined>();
+  const [excelSheets, setExcelSheets] = useState<
+    { sessionId: string; sheets: readonly string[]; activeSheet?: string } | undefined
+  >();
+  const [sourceFileChangedSessionId, setSourceFileChangedSessionId] = useState<string | undefined>();
   const [queuedStepSelection, setQueuedStepSelection] = useState<QueuedStepSelection | undefined>();
   const [queuedOperationIntent, setQueuedOperationIntent] = useState<QueuedOperationIntent | undefined>();
   const [runtimeDependencyInstallPending, setRuntimeDependencyInstallPending] = useState(false);
@@ -717,6 +723,8 @@ export function App() {
     setProjectionLoading,
     setRequestProgress,
     setEngineAdvisor,
+    setExcelSheets,
+    setSourceFileChangedSessionId,
     setQueuedOperationIntent,
     setQueuedStepSelection,
     setRemainingMissingCells,
@@ -1007,6 +1015,18 @@ export function App() {
             onDismiss={() => setEngineAdvisor(undefined)}
           />
         )}
+        {metadata && sourceFileChangedSessionId === metadata.sessionId && (
+          <SourceFileChangedBanner
+            sourceLabel={metadata.source.label}
+            hasSteps={metadata.steps.length > 0}
+            disabled={loading || mutationPending || importOptionsPending}
+            onReload={() => {
+              setSourceFileChangedSessionId(undefined);
+              vscode.postMessage({ kind: "reloadSourceFile" });
+            }}
+            onDismiss={() => setSourceFileChangedSessionId(undefined)}
+          />
+        )}
         {metadata && inspectionMode && (
           <Suspense fallback={null}>
             <StepInspectionPanel
@@ -1225,6 +1245,18 @@ export function App() {
             ) : (
               <SessionEmptyState inspectionMode={inspectionMode} sessionOpenProgress={sessionOpenProgress} />
             )}
+            {!inspectionMode &&
+              metadata &&
+              excelSheets &&
+              excelSheets.sessionId === metadata.sessionId &&
+              excelSheets.sheets.length > 1 && (
+                <ExcelSheetBar
+                  sheets={excelSheets.sheets}
+                  activeSheet={excelSheets.activeSheet}
+                  disabled={loading || mutationPending || importOptionsPending}
+                  onSelectSheet={(sheetName) => vscode.postMessage({ kind: "switchExcelSheet", sheetName })}
+                />
+              )}
             {(!hasFloatingDraftDock || !(displayMetadata && displayPage)) && draftReviewBanner}
           </section>
           {sidePanelOpen && !inspectionMode && (profileSupported || filterPanelSupported) && (

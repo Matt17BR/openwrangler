@@ -1045,6 +1045,51 @@ tbody tr:hover td.diffChangedCell {
   outline: none;
 }
 
+.excelSheetBar {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-sideBar-background));
+  padding: 0 6px;
+  min-height: 28px;
+  overflow-x: auto;
+  flex: 0 0 auto;
+}
+
+.excelSheetTabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+
+.excelSheetTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--vscode-tab-inactiveForeground, var(--vscode-descriptionForeground));
+  font-size: var(--ow-font-size-small);
+  white-space: nowrap;
+}
+
+.excelSheetTab:hover:not(:disabled) {
+  background: var(--vscode-tab-hoverBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-tab-activeForeground, var(--vscode-foreground));
+}
+
+.excelSheetTab.active {
+  background: var(--vscode-tab-activeBackground, var(--vscode-editor-background));
+  border-bottom-color: var(--ow-focus-border);
+  color: var(--vscode-tab-activeForeground, var(--vscode-foreground));
+  font-weight: 600;
+  opacity: 1;
+}
+
 .nestedExplorerItem {
   display: flex;
   align-items: center;
