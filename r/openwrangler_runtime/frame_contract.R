@@ -1775,14 +1775,54 @@ openwrangler_r_frame_contract <- local({
     copied
   }
 
+  # Copy only the data.table list container and frame-level attributes while sharing unmodified
+  # column vectors copy-on-write. Named columns are detached individually because data.table::setDT
+  # and setattr can strip or restore element names by reference.
+  shallow_data_table <- function(value) {
+    if (!requireNamespace("data.table", quietly = TRUE)) {
+      abort("missing-package", "data.table is required to copy a data.table")
+    }
+    n <- length(unclass(value))
+    columns <- vector("list", n)
+    for (i in seq_len(n)) {
+      column <- .subset2(value, i)
+      columns[[i]] <- if (!clock_is_column(column) && !is.null(attr(column, "names", exact = TRUE))) {
+        copy_frame_column(column)
+      } else {
+        column
+      }
+    }
+    attrs <- attributes(value)
+    for (name in names(attrs)) {
+      if (identical(name, ".internal.selfref")) next
+      attr(columns, name) <- copy_attribute_value(
+        if (identical(name, "row.names")) .row_names_info(value, type = 0L) else attrs[[name]]
+      )
+    }
+    data.table::setalloccol(columns)
+  }
+
   # Structural operations, and operations that replace or add whole columns, never write into an existing column, so
-  # they may share the immutable vectors of a captured frame. A data.table changes its own container by reference, and
-  # setDT strips element names from the columns it converts, so those cases keep a private copy.
+  # they share immutable vectors of a captured frame. A data.table mutates its own container by reference, so it
+  # receives a shallow container copy with a fresh selfref; only columns with element names are detached individually.
   structural_snapshot <- function(value, flavor, library) {
-    named_columns <- identical(library, "data.table") && any(vapply(unclass(value), function(column) {
-      !clock_is_column(column) && !is.null(attr(column, "names", exact = TRUE))
-    }, logical(1L)))
-    if (identical(flavor, "r.data.table") || named_columns) isolated_snapshot(value, flavor) else value
+    if (identical(flavor, "r.data.table")) {
+      return(shallow_data_table(value))
+    }
+    if (identical(library, "data.table")) {
+      named <- vapply(unclass(value), function(column) {
+        !clock_is_column(column) && !is.null(attr(column, "names", exact = TRUE))
+      }, logical(1L))
+      if (any(named)) {
+        columns <- unclass(value)
+        for (i in which(named)) {
+          columns[[i]] <- copy_frame_column(columns[[i]])
+        }
+        attributes(columns) <- attributes(value)
+        return(columns)
+      }
+    }
+    value
   }
 
   require_r_library <- function(library) {
@@ -3095,18 +3135,18 @@ openwrangler_r_frame_contract <- local({
     if (any(vapply(unclass(value), is.list, logical(1L)))) {
       expected_schema <- preflight_nested_source_columns(value, expected_schema)
     }
-    # An owned value is an operation result built from the operation's own copy or new vectors. Captured frames are
-    # never modified in place, so it needs no second copy unless element names are restored below. data.table::copy
-    # also drops column element names, so a data.table that has them keeps the copy.
-    copy_drops_names <- identical(flavor, "r.data.table") && any(vapply(unclass(value), function(column) {
+    # An owned value is an operation result built from the operation's own container or new vectors. Captured frames
+    # are never modified in place, so an owned value needs no second deep copy unless data.table element names must
+    # be stripped (preserve_data_table_element_names = FALSE).
+    has_data_table_element_names <- identical(flavor, "r.data.table") && any(vapply(unclass(value), function(column) {
       !is.null(attr(column, "names", exact = TRUE))
     }, logical(1L)))
-    snapshot <- if (owned && is.null(source_element_names) && !copy_drops_names) {
+    snapshot <- if (owned && (isTRUE(preserve_data_table_element_names) || !has_data_table_element_names)) {
       value
     } else {
       isolated_snapshot(value, flavor)
     }
-    if (!is.null(source_element_names)) {
+    if (!owned && !is.null(source_element_names)) {
       for (position in seq_along(source_element_names)) {
         if (!is.null(source_element_names[[position]])) {
           data.table::setattr(.subset2(snapshot, position), "names", source_element_names[[position]])
