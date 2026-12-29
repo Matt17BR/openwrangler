@@ -731,7 +731,7 @@ if (
 }
 if (
   !grepl("# Filter rows", row_active_apply$code, fixed = TRUE) ||
-    !grepl("slice_rows(", row_active_apply$code, fixed = TRUE)
+    !grepl("slice_rows\\(|df\\[which\\(|dplyr::filter\\(|collapse::fsubset\\(", row_active_apply$code, perl = TRUE)
 ) {
   stop("generated R filter code lost its readable native statements", call. = FALSE)
 }
