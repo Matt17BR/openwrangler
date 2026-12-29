@@ -371,7 +371,7 @@ describe("savedStepEditError", () => {
         { ...saved, params: { ...saved.params, newColumn: "__open_wrangler_internal_row_id_x" } },
         schema
       )
-    ).toContain("reserved");
+    ).toContain("internal row-identity prefix");
     expect(
       savedStepEditError(
         {

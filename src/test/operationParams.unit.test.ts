@@ -868,7 +868,7 @@ describe("buildParams", () => {
     expect(() => buildParams("expression", fields, emptyFilterModel, schema)).toThrow("valid JSON");
     fields.set("newColumn", "__open_wrangler_internal_row_id_bad");
     fields.set("expression", validCases.expression.fields[2]![1]);
-    expect(() => buildParams("expression", fields, emptyFilterModel, schema)).toThrow("reserved private row-identity");
+    expect(() => buildParams("expression", fields, emptyFilterModel, schema)).toThrow("internal row-identity prefix");
   });
 
   it("keeps an existing saved filter unless the form explicitly selects the current view", () => {
@@ -1678,7 +1678,7 @@ describe("buildParams", () => {
         ["joinOutputColumn", "a"],
         ["joinOutputName", "__open_wrangler_internal_row_id_x"]
       ])
-    ).toThrow("private row-identity prefix");
+    ).toThrow("internal row-identity prefix");
     expect(() =>
       joined([
         ["joinOutputColumn", "a"],
