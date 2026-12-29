@@ -6,14 +6,7 @@ rmSync(resolve("media"), { force: true, recursive: true });
 await build({ mode: "production" });
 await build({ mode: "notebook-renderer" });
 
-const packagedBrandAssets = [
-  "action-icon-dark.svg",
-  "action-icon-light.svg",
-  "activity-icon.svg",
-  "icon.svg",
-  "icon-128.png",
-  "icon.png"
-];
+const packagedBrandAssets = ["action-icon-dark.svg", "action-icon-light.svg", "activity-icon.svg", "icon.png"];
 for (const asset of packagedBrandAssets) {
   const source = readFileSync(resolve("assets", asset));
   const packaged = readFileSync(resolve("media", asset));
