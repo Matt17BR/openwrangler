@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { isSoleOpenTextDocument } from "./extensionHelpers";
 import { captureSessionSourceFiles } from "./sessionOrigin";
 import type { SessionSourceProtection } from "./files/safeFileExport";
 import {
@@ -95,14 +96,6 @@ export function isSupportedLiterateUri(uri: vscode.Uri): boolean {
 
 function isSupportedLiterateDocument(document: vscode.TextDocument): boolean {
   return !document.isClosed && !document.isUntitled && isSupportedLiterateUri(document.uri);
-}
-
-function isSoleOpenTextDocument(document: vscode.TextDocument): boolean {
-  const serialized = document.uri.toString();
-  const matches = vscode.workspace.textDocuments.filter(
-    (candidate) => !candidate.isClosed && candidate.uri.toString() === serialized
-  );
-  return matches.length === 1 && matches[0] === document;
 }
 
 function freezeSelection(selection: vscode.Selection): SelectionSnapshot {

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { isSoleOpenTextDocument } from "../extensionHelpers";
 import type { TextDocumentSessionOrigin } from "../sessionCoordinator";
 import { formatGeneratedRDocumentCode } from "./rDocumentSource";
 
@@ -155,16 +156,6 @@ function isExpectedResult(document: vscode.TextDocument, snapshot: InsertionSnap
     document.getText() === snapshot.expectedText &&
     isSoleOpenTextDocument(document)
   );
-}
-
-function isSoleOpenTextDocument(document: vscode.TextDocument): boolean {
-  const uri = document.uri.toString();
-  let exactMatches = 0;
-  for (const candidate of vscode.workspace.textDocuments) {
-    if (candidate === document) exactMatches += 1;
-    else if (candidate.uri.toString() === uri) return false;
-  }
-  return exactMatches === 1;
 }
 
 function endsWithLineBreak(text: string): boolean {

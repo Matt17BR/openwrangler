@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
+import { rDataframeFlavorLabel, registerAtomically } from "../extensionHelpers";
 import { SessionCoordinator } from "../sessionCoordinator";
 import { captureSessionSourceFiles } from "../sessionOrigin";
 import type { SessionSourceProtection } from "../files/safeFileExport";
@@ -873,24 +874,6 @@ class NotebookInteractiveCoordinator implements NotebookLiveVariableProvider, Li
   }
 }
 
-function registerAtomically<T>(subscriptions: vscode.Disposable[], register: () => T): T {
-  const start = subscriptions.length;
-  try {
-    return register();
-  } catch (error) {
-    const failures: unknown[] = [error];
-    for (const disposable of subscriptions.splice(start).reverse()) {
-      try {
-        disposable.dispose();
-      } catch (cleanupError) {
-        failures.push(cleanupError);
-      }
-    }
-    if (failures.length === 1) throw error;
-    throw new AggregateError(failures, "Open Wrangler Python variable registration failed during rollback.");
-  }
-}
-
 function activeDiagnosticStage(
   stage: PythonInteractiveDiagnosticStage
 ): PythonInteractiveActiveDiagnosticStage | undefined {
@@ -905,17 +888,6 @@ function variablePickItem(descriptor: NotebookVariableDescriptor): VariablePickI
     detail: "Live notebook session",
     descriptor
   };
-}
-
-function rDataframeFlavorLabel(flavor: RNotebookVariableDescriptor["dataframeFlavor"]): string {
-  switch (flavor) {
-    case "r.data.frame":
-      return "data.frame";
-    case "r.tibble":
-      return "tibble";
-    case "r.data.table":
-      return "data.table";
-  }
 }
 
 function notebookLabel(notebook: vscode.NotebookDocument): string {

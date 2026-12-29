@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { registerAtomically } from "../extensionHelpers";
 import type { RLibrary, SessionSource } from "../../shared/protocol";
 import { configuredRLibrary, runtimeRequestTimeoutMs } from "../configuration";
 import { formatQuickPickName } from "../quickPickName";
@@ -1239,22 +1240,4 @@ function showCleanupError(error: unknown): void {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function registerAtomically<T>(subscriptions: vscode.Disposable[], register: () => T): T {
-  const start = subscriptions.length;
-  try {
-    return register();
-  } catch (error) {
-    const failures: unknown[] = [error];
-    for (const disposable of subscriptions.splice(start).reverse()) {
-      try {
-        disposable.dispose();
-      } catch (cleanupError) {
-        failures.push(cleanupError);
-      }
-    }
-    if (failures.length === 1) throw error;
-    throw new AggregateError(failures, "Open Wrangler R variable registration failed during rollback.");
-  }
 }

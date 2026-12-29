@@ -1,4 +1,5 @@
 import type * as vscode from "vscode";
+import { rDataframeFlavorLabel } from "../extensionHelpers";
 import { formatQuickPickName } from "../quickPickName";
 import type { RProcessVariableDescriptor } from "./rProcessTransport";
 
@@ -65,15 +66,4 @@ export function watcherFallbackRLiveVariableSnapshot(terminal: Pick<vscode.Termi
     message: "Choose Refresh R dataframes.",
     variables: []
   };
-}
-
-function rDataframeFlavorLabel(flavor: RProcessVariableDescriptor["dataframeFlavor"]): string {
-  switch (flavor) {
-    case "r.data.frame":
-      return "data.frame";
-    case "r.tibble":
-      return "tibble";
-    case "r.data.table":
-      return "data.table";
-  }
 }

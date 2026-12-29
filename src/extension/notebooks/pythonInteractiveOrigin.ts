@@ -1,9 +1,12 @@
 import * as vscode from "vscode";
+import { isSoleOpenTextDocument } from "../extensionHelpers";
 import {
   isCurrentLiterateDocumentOrigin,
   isUnchangedLiterateDocumentOrigin,
   type LiterateDocumentOrigin
 } from "../literateDocumentOrigin";
+
+export { isSoleOpenTextDocument };
 import { findLiterateCodeChunkAtLine } from "../literateDocumentChunks";
 import { isSoleOpenNotebookDocument } from "./notebookProvenance";
 import { captureSessionSourceFiles } from "../sessionOrigin";
@@ -160,18 +163,6 @@ export function isExactPythonOrigin(origin: PythonCellOrigin): boolean {
     isSoleOpenTextDocument(origin.document) &&
     origin.document.uri.toString() === origin.sourceUri
   );
-}
-
-export function isSoleOpenTextDocument(document: vscode.TextDocument): boolean {
-  if (document.isClosed) return false;
-  const uri = document.uri.toString();
-  let found = false;
-  for (const openDocument of vscode.workspace.textDocuments) {
-    if (openDocument.isClosed || openDocument.uri.toString() !== uri) continue;
-    if (openDocument !== document || found) return false;
-    found = true;
-  }
-  return found;
 }
 
 function isSupportedPythonNotebook(notebook: vscode.NotebookDocument): boolean {

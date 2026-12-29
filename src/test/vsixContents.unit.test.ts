@@ -265,9 +265,8 @@ describe("VSIX production entry allowlist", () => {
     expect(inspectVsixEntries([...requiredVsixEntries, ...forbiddenEntries]).forbidden).toEqual(forbiddenEntries);
   });
 
-  it("permits the missing R contract only for an authenticated historical release", () => {
+  it("requires every R runtime contract file in VSIX entries", () => {
     const withoutR = requiredVsixEntries.filter((entry) => !entry.startsWith("extension/r/openwrangler_runtime/"));
-    const withoutRAndServer = withoutR.filter((entry) => entry !== "extension/python/openwrangler_runtime/server.py");
 
     expect(inspectVsixEntries(withoutR).missing).toEqual([
       "extension/r/openwrangler_runtime/frame_contract.R",
@@ -276,15 +275,6 @@ describe("VSIX production entry allowlist", () => {
       "extension/r/openwrangler_runtime/kernel_exports.R",
       "extension/r/openwrangler_runtime/process_agent.R"
     ]);
-    expect(inspectVsixEntries(withoutR, { requireRFrameContract: false })).toEqual({
-      forbidden: [],
-      missing: [],
-      duplicates: []
-    });
-    expect(inspectVsixEntries(withoutRAndServer, { requireRFrameContract: false }).missing).toEqual([
-      "extension/python/openwrangler_runtime/server.py"
-    ]);
-    expect(() => inspectVsixEntries(withoutR, { requireRFrameContract: "false" as never })).toThrow(TypeError);
   });
 });
 

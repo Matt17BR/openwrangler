@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { registerAtomically } from "./extensionHelpers";
 import { PythonBridge } from "./pythonBridge";
 import { getSetting, updateSetting } from "./configuration";
 import { collectSanitizedDiagnostics } from "./diagnosticsReport";
@@ -59,22 +60,4 @@ export function registerRuntimeCommands(
       })
     );
   });
-}
-
-function registerAtomically(subscriptions: vscode.Disposable[], register: () => void): void {
-  const start = subscriptions.length;
-  try {
-    register();
-  } catch (error) {
-    const failures: unknown[] = [error];
-    for (const disposable of subscriptions.splice(start).reverse()) {
-      try {
-        disposable.dispose();
-      } catch (cleanupError) {
-        failures.push(cleanupError);
-      }
-    }
-    if (failures.length === 1) throw error;
-    throw new AggregateError(failures, "Open Wrangler runtime command registration failed during rollback.");
-  }
 }
