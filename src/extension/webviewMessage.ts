@@ -44,6 +44,8 @@ export type WebviewRequest =
       columnLimit: number;
     }
   | { kind: "changeImportOptions"; actionId?: string }
+  | { kind: "switchExcelSheet"; sheetName: string }
+  | { kind: "reloadSourceFile" }
   | { kind: "changeBackend" }
   | { kind: "applyEngineAdvisor"; engine: "polars" | "duckdb" }
   | { kind: "cancelActiveRequest" }
@@ -182,6 +184,18 @@ export function decodeWebviewMessage(
           ...(message.actionId === undefined ? {} : { actionId: message.actionId })
         }
       : undefined;
+  }
+  if (message.kind === "switchExcelSheet") {
+    return hasExactKeys(message, ["kind", "sheetName"]) &&
+      typeof message.sheetName === "string" &&
+      message.sheetName.length > 0 &&
+      message.sheetName.length <= 255 &&
+      !message.sheetName.includes("\0")
+      ? { kind: "switchExcelSheet", sheetName: message.sheetName }
+      : undefined;
+  }
+  if (message.kind === "reloadSourceFile") {
+    return hasExactKeys(message, ["kind"]) ? { kind: "reloadSourceFile" } : undefined;
   }
   if (message.kind === "changeBackend") {
     return hasExactKeys(message, ["kind"]) ? { kind: "changeBackend" } : undefined;

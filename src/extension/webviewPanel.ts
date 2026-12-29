@@ -34,6 +34,7 @@ import type {
 } from "./dataBridge";
 import { configuredRLibrary, getSetting } from "./configuration";
 import { rememberConfirmedFileConfiguration } from "./files/confirmedFileConfigurations";
+import { SourceFileWatcher } from "./files/sourceFileWatcher";
 import { dependencyGuardRecoveryGuidance } from "./pythonDependencyState";
 import { automaticBackends } from "./pythonEnvironmentModel";
 import {
@@ -52,8 +53,10 @@ import { renderOpenWranglerWebviewHtml } from "./webviewPanelHtml";
 import {
   isCurrentBackendChange,
   runBackendChange,
+  runExcelSheetSwitch,
   runImportOptionsChange,
   runRecipeApply,
+  runSourceFileReload,
   type FailedBackendChange,
   type WebviewPanelReconfigurationHost
 } from "./webviewPanelReconfiguration";
@@ -144,6 +147,11 @@ export class OpenWranglerPanel {
   private activeSessionOpenProgressGeneration: number | undefined;
   private activeProgressRequest: { token: symbol; cancel: () => void; published: boolean } | undefined;
   private engineAdvisorOfferedSession: string | undefined;
+  private excelSheets: { sessionId: string; sheets: readonly string[]; activeSheet?: string } | undefined;
+  private excelSheetsCancellation: vscode.CancellationTokenSource | undefined;
+  private sourceFileWatcher: SourceFileWatcher | undefined;
+  private watchedSourceFilePath: string | undefined;
+  private sourceFileChangedSessionId: string | undefined;
   private sessionOpenProgress:
     | {
         generation: number;
@@ -688,6 +696,14 @@ export class OpenWranglerPanel {
     if (this.opening) pendingLifecycle.push(this.opening);
     this.replacementSubscription?.dispose();
     this.replacementSubscription = undefined;
+    this.sourceFileWatcher?.dispose();
+    this.sourceFileWatcher = undefined;
+    this.watchedSourceFilePath = undefined;
+    this.sourceFileChangedSessionId = undefined;
+    this.excelSheetsCancellation?.cancel();
+    this.excelSheetsCancellation?.dispose();
+    this.excelSheetsCancellation = undefined;
+    this.excelSheets = undefined;
     while (this.disposables.length) {
       this.disposables.pop()?.dispose();
     }
@@ -734,6 +750,12 @@ export class OpenWranglerPanel {
       await this.enqueueRendererSynchronization(true);
       this.rendererSync.scheduleStartupRecovery();
       this.publishPendingRecoveryOffer();
+      if (this.excelSheets && this.excelSheets.sessionId === this.sessionId) {
+        void this.postRendererMessage({ kind: "excelSheets", ...this.excelSheets });
+      }
+      if (this.sourceFileChangedSessionId && this.sourceFileChangedSessionId === this.sessionId) {
+        void this.postRendererMessage({ kind: "sourceFileChanged", sessionId: this.sessionId, changed: true });
+      }
       return;
     }
 
@@ -906,6 +928,16 @@ export class OpenWranglerPanel {
         this.rendererSync.settleImportAction(undefined, { task });
       }
       await task;
+      return;
+    }
+
+    if (decoded.kind === "switchExcelSheet") {
+      await this.enqueueExcelSheetSwitch(decoded.sheetName);
+      return;
+    }
+
+    if (decoded.kind === "reloadSourceFile") {
+      await this.enqueueSourceFileReload();
       return;
     }
 
@@ -1126,12 +1158,12 @@ export class OpenWranglerPanel {
     if (failure) void vscode.window.showErrorMessage(failure.message);
   }
 
-  private enqueueImportOptionsChange(): Promise<void> {
+  private enqueueFileReconfiguration(run: (generation: number) => Promise<void>): Promise<void> {
     this.failedBackendChange = undefined;
     const generation = ++this.openAttemptGeneration;
     this.sessionOpenCancellation?.cancel();
     this.importChangeCancellation?.cancel();
-    const task = this.importChangeTail.catch(() => undefined).then(() => this.changeImportOptions(generation));
+    const task = this.importChangeTail.catch(() => undefined).then(() => run(generation));
     this.importChangeTail = task.catch(() => undefined);
     this.currentImportChangeTask = task;
     void task.then(
@@ -1143,6 +1175,20 @@ export class OpenWranglerPanel {
       }
     );
     return task;
+  }
+
+  private enqueueImportOptionsChange(): Promise<void> {
+    return this.enqueueFileReconfiguration((generation) => this.changeImportOptions(generation));
+  }
+
+  private enqueueExcelSheetSwitch(sheetName: string): Promise<void> {
+    return this.enqueueFileReconfiguration((generation) =>
+      runExcelSheetSwitch(this.reconfigurationHost(), generation, sheetName)
+    );
+  }
+
+  private enqueueSourceFileReload(): Promise<void> {
+    return this.enqueueFileReconfiguration((generation) => runSourceFileReload(this.reconfigurationHost(), generation));
   }
 
   private enqueueBackendChange(retry?: FailedBackendChange, preferredEngine?: FileEngine): Promise<void> {
@@ -1311,6 +1357,11 @@ export class OpenWranglerPanel {
       get hasPendingRuntimeReplacement() {
         return panel.currentRuntimeReplacement() !== undefined;
       },
+      get cachedExcelSheets() {
+        return panel.excelSheets && panel.excelSheets.sessionId === panel.sessionId
+          ? panel.excelSheets.sheets
+          : undefined;
+      },
       get source() {
         return panel.source;
       },
@@ -1447,8 +1498,76 @@ export class OpenWranglerPanel {
     this.latestPageViewRequestId = undefined;
     this.unpublishedAuthoritativeSnapshot = true;
     await this.rememberConfirmedFileImportOptions(response.metadata);
+    this.attachSourceFileWatcher(response.metadata);
+    void this.refreshExcelSheets(response.metadata);
     if (OpenWranglerPanel.activePanel === this) this.bridge.setActiveSession?.(this.sessionId);
     if (blockSizeChanged) this.rendererSync.replaceRenderer();
+  }
+
+  private attachSourceFileWatcher(metadata: SessionMetadata): void {
+    const uri =
+      metadata.source.kind === "file" && !isReadOnlySource(metadata.source) && !isRemoteSource(metadata.source)
+        ? fileSourceUri(metadata.source)
+        : undefined;
+    const filePath = uri?.scheme === "file" ? uri.fsPath : undefined;
+    this.sourceFileChangedSessionId = undefined;
+    void this.postRendererMessage({
+      kind: "sourceFileChanged",
+      sessionId: metadata.sessionId,
+      changed: false
+    });
+    if (!filePath) {
+      this.sourceFileWatcher?.dispose();
+      this.sourceFileWatcher = undefined;
+      this.watchedSourceFilePath = undefined;
+      return;
+    }
+    if (this.watchedSourceFilePath === filePath && this.sourceFileWatcher) {
+      void this.sourceFileWatcher.refreshBaseline();
+      return;
+    }
+    this.sourceFileWatcher?.dispose();
+    this.watchedSourceFilePath = filePath;
+    this.sourceFileWatcher = new SourceFileWatcher(filePath, () => {
+      if (this.disposed || !this.sessionId || this.changingImportOptions) return;
+      this.sourceFileChangedSessionId = this.sessionId;
+      void this.postRendererMessage({
+        kind: "sourceFileChanged",
+        sessionId: this.sessionId,
+        changed: true
+      });
+    });
+  }
+
+  private async refreshExcelSheets(metadata: SessionMetadata): Promise<void> {
+    this.excelSheetsCancellation?.cancel();
+    this.excelSheetsCancellation?.dispose();
+    this.excelSheetsCancellation = undefined;
+    const uri = metadata.source.kind === "file" ? fileSourceUri(metadata.source) : undefined;
+    const extension = uri ? path.extname(uri.fsPath).toLowerCase() : "";
+    if (!uri || (extension !== ".xlsx" && extension !== ".xls") || !this.bridge.listExcelSheets) {
+      this.excelSheets = undefined;
+      return;
+    }
+    const cancellation = new vscode.CancellationTokenSource();
+    this.excelSheetsCancellation = cancellation;
+    let sheets: readonly string[] | undefined;
+    try {
+      sheets = await this.bridge.listExcelSheets(metadata.sessionId, metadata.source, metadata.backend, {
+        cancellation: cancellation.token
+      });
+    } catch {
+      return;
+    } finally {
+      if (this.excelSheetsCancellation === cancellation) {
+        this.excelSheetsCancellation = undefined;
+        cancellation.dispose();
+      }
+    }
+    if (this.disposed || this.sessionId !== metadata.sessionId || !sheets || sheets.length === 0) return;
+    const activeSheet = metadata.source.importOptions?.sheetName ?? sheets[0];
+    this.excelSheets = { sessionId: metadata.sessionId, sheets, activeSheet };
+    void this.postRendererMessage({ kind: "excelSheets", ...this.excelSheets });
   }
 
   private async finishImportChange(generation: number): Promise<void> {
@@ -1670,6 +1789,8 @@ export class OpenWranglerPanel {
       }
       if (request.kind === "openSession" && response.kind === "sessionOpened") {
         await this.rememberConfirmedFileImportOptions(response.metadata);
+        this.attachSourceFileWatcher(response.metadata);
+        void this.refreshExcelSheets(response.metadata);
       }
       if (response.kind === "page" || response.kind === "stepPreview" || response.kind === "planUpdated") {
         if (response.kind !== "page") this.invalidateRendererSynchronization();
