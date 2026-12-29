@@ -7,15 +7,12 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext, suppress
 from copy import deepcopy
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
-from decimal import MAX_EMAX, MIN_EMIN, Decimal, DecimalException, Inexact, Rounded, getcontext, localcontext
-from math import isfinite, isnan
-from numbers import Integral, Real
+from datetime import timedelta
+from decimal import Decimal
+from numbers import Integral
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from .._column_binding import _GROUP_KEY_TYPES
 from ..custom_code_output import append_custom_code_output, capture_custom_code_output, custom_code_error_message
 from ..custom_code_scope import (
     execute_custom_code,
@@ -32,9 +29,7 @@ from ..operations import formula_scalar_value, formula_terms
 from ..pivot_longer import (
     PivotLongerContractError,
     checked_pivot_longer_row_count,
-    portable_pivot_longer_name_key,
 )
-from ..pivot_wider import pivot_wider_key_value, portable_pivot_wider_name_key
 from ..portable_regex import (
     MAX_PORTABLE_REGEX_TEXT_CODE_POINTS,
     MAX_PORTABLE_REGEX_TEXT_UTF8_BYTES,
@@ -43,17 +38,253 @@ from ..portable_regex import (
 )
 from ._binning_helpers import bin_column_values as _bin_column_values
 from ._pandas_append_helpers import _open_wrangler_append_rows as _pandas_append_rows
-from ._pandas_arrow_formula_helpers import _open_wrangler_arrow_formula_repair as _pandas_arrow_formula_repair
 from ._pandas_cast_helpers import _open_wrangler_cast_values as _pandas_cast_values
 from ._pandas_datetime_helpers import _open_wrangler_convert_timezone as _pandas_convert_timezone
 from ._pandas_datetime_helpers import _open_wrangler_date_add as _pandas_date_add
 from ._pandas_datetime_helpers import _open_wrangler_date_diff as _pandas_date_diff
 from ._pandas_datetime_helpers import _open_wrangler_extract_datetime_part as _pandas_extract_datetime_part
 from ._pandas_datetime_helpers import _open_wrangler_truncate_datetime as _pandas_truncate_datetime
-from ._pandas_directional_fill_helpers import _open_wrangler_fill_directional_gaps
 from ._pandas_duration_helpers import _open_wrangler_duration_keys as _pandas_duration_keys
-from ._pandas_duration_helpers import _open_wrangler_duration_operand as _pandas_duration_operand
-from ._pandas_group_sum_helpers import _open_wrangler_native_int64_sum_is_safe as _pandas_native_int64_sum_is_safe
+from ._pandas_engine_primitives import (
+    _PANDAS_PARALLEL_TAKE_CELLS as _PANDAS_PARALLEL_TAKE_CELLS,
+)
+from ._pandas_engine_primitives import (
+    _is_nan_value as _is_nan_value,
+)
+from ._pandas_engine_primitives import (
+    _nan_mask as _nan_mask,
+)
+from ._pandas_engine_primitives import (
+    _null_mask as _null_mask,
+)
+from ._pandas_engine_primitives import (
+    _pandas_copy_on_write as _pandas_copy_on_write,
+)
+from ._pandas_engine_primitives import (
+    _pandas_datetime_awareness as _pandas_datetime_awareness,
+)
+from ._pandas_engine_primitives import (
+    _pandas_decimal_spec as _pandas_decimal_spec,
+)
+from ._pandas_engine_primitives import (
+    _pandas_distinct_text_condition as _pandas_distinct_text_condition,
+)
+from ._pandas_engine_primitives import (
+    _pandas_exact_temporal_members as _pandas_exact_temporal_members,
+)
+from ._pandas_engine_primitives import (
+    _pandas_integer_filter as _pandas_integer_filter,
+)
+from ._pandas_engine_primitives import (
+    _pandas_is_numpy_numeric_key_scalar as _pandas_is_numpy_numeric_key_scalar,
+)
+from ._pandas_engine_primitives import (
+    _pandas_live_filter_condition as _pandas_live_filter_condition,
+)
+from ._pandas_engine_primitives import (
+    _pandas_native_missing_mask as _pandas_native_missing_mask,
+)
+from ._pandas_engine_primitives import (
+    _pandas_numeric_filter as _pandas_numeric_filter,
+)
+from ._pandas_engine_primitives import (
+    _pandas_numeric_key as _pandas_numeric_key,
+)
+from ._pandas_engine_primitives import (
+    _pandas_numeric_key_value as _pandas_numeric_key_value,
+)
+from ._pandas_engine_primitives import (
+    _pandas_parallel_take as _pandas_parallel_take,
+)
+from ._pandas_engine_primitives import (
+    _pandas_predicate_condition as _pandas_predicate_condition,
+)
+from ._pandas_engine_primitives import (
+    _pandas_prepare_dictionary_rows as _pandas_prepare_dictionary_rows,
+)
+from ._pandas_engine_primitives import (
+    _pandas_row_key as _pandas_row_key,
+)
+from ._pandas_engine_primitives import (
+    _pandas_sort_order as _pandas_sort_order,
+)
+from ._pandas_engine_primitives import (
+    _pandas_string_values as _pandas_string_values,
+)
+from ._pandas_engine_primitives import (
+    _pandas_take_columns_in_parallel as _pandas_take_columns_in_parallel,
+)
+from ._pandas_engine_primitives import (
+    _pandas_take_rows as _pandas_take_rows,
+)
+from ._pandas_engine_primitives import (
+    _pandas_text_condition as _pandas_text_condition,
+)
+from ._pandas_engine_primitives import (
+    _pandas_validate_query_values as _pandas_validate_query_values,
+)
+from ._pandas_engine_primitives import (
+    _PandasFilterCondition as _PandasFilterCondition,
+)
+from ._pandas_engine_primitives import (
+    _scalar_mask as _scalar_mask,
+)
+from ._pandas_fill_missing import (
+    _pandas_fill_float64_linear_gaps as _pandas_fill_float64_linear_gaps,
+)
+from ._pandas_fill_missing import (
+    _pandas_fill_missing as _pandas_fill_missing,
+)
+from ._pandas_fill_missing import (
+    _pandas_fill_missing_directional as _pandas_fill_missing_directional,
+)
+from ._pandas_fill_missing import (
+    _pandas_fill_missing_from_columns as _pandas_fill_missing_from_columns,
+)
+from ._pandas_fill_missing import (
+    _pandas_fill_missing_grouped_statistic as _pandas_fill_missing_grouped_statistic,
+)
+from ._pandas_fill_missing import (
+    _pandas_fill_missing_linear_interpolation as _pandas_fill_missing_linear_interpolation,
+)
+from ._pandas_fill_missing import (
+    _pandas_fill_statistic as _pandas_fill_statistic,
+)
+from ._pandas_fill_missing import (
+    _pandas_grouped_identity_required as _pandas_grouped_identity_required,
+)
+from ._pandas_fill_missing import (
+    _pandas_grouped_scalar_identity as _pandas_grouped_scalar_identity,
+)
+from ._pandas_fill_missing import (
+    _pandas_linear_coordinate_values as _pandas_linear_coordinate_values,
+)
+from ._pandas_fill_missing import (
+    _pandas_native_linear_coordinates as _pandas_native_linear_coordinates,
+)
+from ._pandas_formula_helpers import (
+    _maybe_float as _maybe_float,
+)
+from ._pandas_formula_helpers import (
+    _missing_value_counts as _missing_value_counts,
+)
+from ._pandas_formula_helpers import (
+    _pandas_by_example_expression as _pandas_by_example_expression,
+)
+from ._pandas_formula_helpers import (
+    _pandas_decimal_profile_statistics as _pandas_decimal_profile_statistics,
+)
+from ._pandas_formula_helpers import (
+    _pandas_exact_numeric_extrema as _pandas_exact_numeric_extrema,
+)
+from ._pandas_formula_helpers import (
+    _pandas_expression_series as _pandas_expression_series,
+)
+from ._pandas_formula_helpers import (
+    _pandas_formula as _pandas_formula,
+)
+from ._pandas_formula_helpers import (
+    _pandas_formula_result as _pandas_formula_result,
+)
+from ._pandas_formula_helpers import (
+    _pandas_modulo as _pandas_modulo,
+)
+from ._pandas_formula_helpers import (
+    _pandas_numeric_visualization as _pandas_numeric_visualization,
+)
+from ._pandas_formula_helpers import (
+    _pandas_string_expression as _pandas_string_expression,
+)
+from ._pandas_formula_helpers import (
+    _pandas_validate_integer_formula as _pandas_validate_integer_formula,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_append_result as _pandas_append_result,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_concat_columns as _pandas_concat_columns,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_decimal_zero as _pandas_decimal_zero,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_exact_decimal_sum as _pandas_exact_decimal_sum,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_factorize_group_key as _pandas_factorize_group_key,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_float_decimal_aggregate as _pandas_float_decimal_aggregate,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_float_integer as _pandas_float_integer,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_float_nan_mask as _pandas_float_nan_mask,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_group_aggregation_semantics as _pandas_group_aggregation_semantics,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_group_by_positions as _pandas_group_by_positions,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_group_key as _pandas_group_key,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_group_nulls as _pandas_group_nulls,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_integer_aggregate_input as _pandas_integer_aggregate_input,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_normalize_decimal_sum as _pandas_normalize_decimal_sum,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_normalize_integer_result as _pandas_normalize_integer_result,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_normalize_integer_series as _pandas_normalize_integer_series,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_nullable_string_copy as _pandas_nullable_string_copy,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_ordered_aggregate_input as _pandas_ordered_aggregate_input,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_pivot_wider as _pandas_pivot_wider,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_pivot_wider_identifier_frame as _pandas_pivot_wider_identifier_frame,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_prepare_float_group_key as _pandas_prepare_float_group_key,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_prepare_group_key as _pandas_prepare_group_key,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_preserve_integer_result as _pandas_preserve_integer_result,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_profile_numeric_sum as _pandas_profile_numeric_sum,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_require_pivot_output_names as _pandas_require_pivot_output_names,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_restore_group_key as _pandas_restore_group_key,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_restore_integer_aggregate as _pandas_restore_integer_aggregate,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_validate_pivot_wider as _pandas_validate_pivot_wider,
+)
+from ._pandas_group_and_pivot import (
+    _pandas_widen_integer as _pandas_widen_integer,
+)
 from ._pandas_io import (
     _pandas_parquet_frame,
     _pandas_read_parquet,
@@ -63,32 +294,63 @@ from ._pandas_io import (
     _pandas_xlsx_rows,
 )
 from ._pandas_join_helpers import _open_wrangler_join_rows as _pandas_join_rows
-from ._pandas_linear_fill_helpers import _open_wrangler_fill_linear_gaps as _pandas_fill_linear_gaps
-from ._pandas_linear_fill_helpers import (
-    _open_wrangler_linear_interpolation_weight as _pandas_linear_interpolation_weight,
-)
 from ._pandas_lookup_helpers import _open_wrangler_lookup_columns as _pandas_lookup_columns
 from ._pandas_lookup_helpers import _open_wrangler_read_lookup as _pandas_read_lookup
 from ._pandas_min_max_helpers import _open_wrangler_min_max_scale as _pandas_min_max_scale
-from ._pandas_pivot_helpers import _open_wrangler_pivot_wider_names_valid as _pandas_pivot_wider_names_valid
-from ._pandas_pivot_helpers import _open_wrangler_pivot_wider_result as _pandas_pivot_wider_result
+from ._pandas_parquet_helpers import (
+    _PANDAS_CSV_DURATION_HELPERS as _PANDAS_CSV_DURATION_HELPERS,
+)
+from ._pandas_parquet_helpers import (
+    _PANDAS_PARQUET_READ_HELPERS as _PANDAS_PARQUET_READ_HELPERS,
+)
+from ._pandas_parquet_helpers import (
+    _PANDAS_PARQUET_WRITE_HELPERS as _PANDAS_PARQUET_WRITE_HELPERS,
+)
+from ._pandas_parquet_helpers import (
+    _pandas_parquet_read_helpers_source as _pandas_parquet_read_helpers_source,
+)
+from ._pandas_parquet_helpers import (
+    _pandas_parquet_read_needs_helpers as _pandas_parquet_read_needs_helpers,
+)
+from ._pandas_parquet_helpers import (
+    _pandas_parquet_write_helpers_source as _pandas_parquet_write_helpers_source,
+)
 from ._pandas_replace_matches_helpers import _open_wrangler_replace_matches as _pandas_replace_matches
+from ._pandas_round_helpers import (
+    _pandas_floor_ceil as _pandas_floor_ceil,
+)
+from ._pandas_round_helpers import (
+    _pandas_round as _pandas_round,
+)
+from ._pandas_round_helpers import (
+    _pandas_round_decimal as _pandas_round_decimal,
+)
+from ._pandas_round_helpers import (
+    _pandas_round_integer as _pandas_round_integer,
+)
+from ._pandas_round_helpers import (
+    _pandas_round_wide as _pandas_round_wide,
+)
 from ._pandas_row_axis import (
     _pandas_row_axis_label,
     _pandas_row_axis_level_name,
     _pandas_row_axis_values,
 )
 from ._pandas_values import (
-    _pandas_arrow_contains_integer,
-    _pandas_arrow_contains_ns_temporal,
+    _pandas_arrow_contains_integer as _pandas_arrow_contains_integer,
+)
+from ._pandas_values import (
+    _pandas_arrow_contains_ns_temporal as _pandas_arrow_contains_ns_temporal,
+)
+from ._pandas_values import (
+    _pandas_arrow_has_ns_minimum as _pandas_arrow_has_ns_minimum,
+)
+from ._pandas_values import (
     _pandas_arrow_temporal_array,
     _pandas_dictionary_value_type,
     _pandas_dictionary_values,
-    _pandas_integer_values,
-    _pandas_is_integer_scalar,
     _pandas_is_missing_scalar,
     _pandas_narrow_float_type,
-    _pandas_present_values,
     _pandas_require_nested_timestamp_boxing,
     _pandas_scalar_values,
     _pandas_semantic_type,
@@ -97,14 +359,16 @@ from ._pandas_values import (
     _pandas_temporal_text,
 )
 from ._pandas_values import (
-    _pandas_arrow_has_ns_minimum as _pandas_arrow_has_ns_minimum,
+    _pandas_integer_values as _pandas_integer_values,
+)
+from ._pandas_values import (
+    _pandas_present_values as _pandas_present_values,
 )
 from ._pandas_window_helpers import _open_wrangler_window_function as _pandas_window_function
 from .base import (
     _NUMPY_DURATION_SECONDS,
     DEFAULT_STRIP_CHARACTERS,
     INTERNAL_ROW_ID_PREFIX,
-    NUMPY_FLOAT_PRECISION_MESSAGE,
     VIEW_COMPARABLE_TYPES,
     AmbiguousViewColumnError,
     DataFrameEngine,
@@ -121,36 +385,21 @@ from .base import (
     bound_column_name,
     bound_column_position,
     categorical_visualization,
-    coerce_typed_view_value,
     counted_value,
     datetime_isoformat,
     datetime_visualization,
-    decimal_at_scale,
-    decode_fill_replacement,
     duration_display,
     ensure_encoded_result_fits,
     ensure_output_columns_available,
-    exact_decimal_median,
-    exact_integer_median,
     is_internal_row_id_label,
     normalize_cell,
     normalize_export_options,
     normalize_page_projection,
     normalize_summary_projection,
     normalized_numeric_sum,
-    numeric_histogram_bin_count,
-    numeric_histogram_edges,
-    numeric_visualization_from_bin_counts,
-    require_datetime_fill_awareness,
     resolve_excel_sheet_selector,
-    safe_float_midpoint,
     selected_bound_columns,
     typed_cell_selection_value,
-    validate_numpy_float,
-    validate_view_predicate_operator,
-)
-from .base import (
-    is_null_scalar as _is_null_value,
 )
 
 _ASCII_LOWER = "abcdefghijklmnopqrstuvwxyz"
@@ -285,18 +534,6 @@ def _pandas_fill_strategy(
     return "value"
 
 
-@dataclass(frozen=True, slots=True)
-class _PandasFilterCondition:
-    method: str
-    column_type: str | None
-    values: tuple[Any, ...] = ()
-    coerce_values: bool = True
-    negated: bool = False
-    excludes_missing: bool = False
-    include_nulls: bool = False
-    include_nan: bool = False
-
-
 def _pandas_filter_conditions(
     column_filter: Mapping[str, Any], column_type: str | None
 ) -> tuple[_PandasFilterCondition, ...]:
@@ -318,207 +555,6 @@ def _pandas_filter_conditions(
         _pandas_predicate_condition(predicate, column_type) for predicate in column_filter.get("predicates", [])
     )
     return tuple(conditions)
-
-
-def _pandas_predicate_condition(predicate: Mapping[str, Any], column_type: str | None) -> _PandasFilterCondition:
-    operator = validate_view_predicate_operator(column_type, predicate.get("operator"))
-    missing = operator in {"isNull", "isNotNull", "isNaN", "isNotNaN"}
-    values: tuple[Any, ...] = () if missing else (predicate.get("value"),)
-    if operator == "between":
-        values += (predicate.get("secondValue"),)
-    method = {
-        "equals": "eq",
-        "notEquals": "ne",
-        "startsWith": "startswith",
-        "endsWith": "endswith",
-        "gte": "ge",
-        "lte": "le",
-    }.get(operator, operator)
-    if missing:
-        method = "null" if operator.endswith("Null") else "nan"
-    return _PandasFilterCondition(
-        method,
-        column_type,
-        values,
-        coerce_values=not missing and method not in {"contains", "startswith", "endswith"},
-        negated=operator in {"isNotNull", "isNotNaN"},
-        excludes_missing=not missing,
-    )
-
-
-def _pandas_integer_filter(series: Any, method: str, values: Sequence[Any]) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    if method == "between":
-        return _pandas_integer_filter(series, "ge", values[:1]) & _pandas_integer_filter(series, "le", values[1:])
-    if not pd.api.types.is_integer_dtype(series.dtype):
-        return _pandas_numeric_filter(series, method, values)
-    dtype = getattr(series.dtype, "numpy_dtype", getattr(series.dtype, "subtype", series.dtype))
-    bounds = np.iinfo(dtype)
-    low, high = int(bounds.min), int(bounds.max)
-    sparse = isinstance(series.dtype, pd.SparseDtype)
-    if sparse:
-        fill = series.dtype.fill_value
-        if not (pd.isna(fill) or isinstance(fill, (int, np.integer)) and low <= int(fill) <= high):
-            # Older supported Pandas permits logical fills outside the stored integer dtype.
-            logical = pd.Series(series.to_numpy(dtype=object), index=series.index, name=series.name)
-            return logical.isin(list(values)) if method == "isin" else getattr(logical, method)(values[0])
-    if method == "isin":
-        candidates = np.asarray([value for value in values if low <= value <= high], dtype=dtype)
-        comparable = series.fillna(0).sparse.to_dense() if sparse else series
-        result = comparable.isin(candidates)
-        return result & series.notna() if sparse else result
-    value = values[0]
-    if value < low or value > high:
-        below = value < low
-        result = {"eq": False, "ne": True, "gt": below, "ge": below, "lt": not below, "le": not below}[method]
-        return pd.Series(result, index=series.index, name=series.name, dtype=bool)
-    return getattr(series, method)(np.dtype(dtype).type(value))
-
-
-def _pandas_exact_temporal_members(series: Any, values: Any) -> Any:
-    from datetime import datetime, timezone
-
-    import pandas as pd
-
-    if not isinstance(series.array, (pd.arrays.DatetimeArray, pd.arrays.TimedeltaArray)):
-        return values
-    scale = {"s": 1, "ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}[series.dt.unit]
-    selected = []
-    for value in values:
-        delta = (
-            value - datetime(1970, 1, 1, tzinfo=timezone.utc if value.tzinfo else None)
-            if isinstance(value, datetime)
-            else value
-        )
-        micros = (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
-        ticks, remainder = divmod(micros * scale, 1_000_000)
-        if not remainder and -(2**63) < ticks < 2**63:
-            selected.append(value)
-    return selected
-
-
-def _pandas_numeric_filter(series: Any, method: str, values: Sequence[Any], duration_keys: Any = None) -> Any:
-    import operator
-
-    import numpy as np
-    import pandas as pd
-
-    if method == "isin":
-        values = _pandas_exact_temporal_members(series, values)
-
-    if duration_keys is not None and duration_keys is not series:
-        operands = [_pandas_duration_operand(value) for value in values]
-        if method == "between":
-            return duration_keys.ge(operands[0]) & duration_keys.le(operands[1])
-        return duration_keys.isin(operands) if method == "isin" else getattr(duration_keys, method)(operands[0])
-
-    if method == "isin" and isinstance(series.dtype, (pd.CategoricalDtype, pd.SparseDtype)):
-        sparse = isinstance(series.dtype, pd.SparseDtype)
-        dtype = cast(pd.SparseDtype, series.dtype).subtype if sparse else series.cat.categories.dtype
-        if sparse and not values:
-            return series.isin([])
-        arrow_duration = False
-        if isinstance(dtype, pd.ArrowDtype):
-            import pyarrow as pa
-
-            arrow_duration = pa.types.is_duration(dtype.pyarrow_dtype)
-        if (isinstance(dtype, np.dtype) and dtype.kind == "m" or arrow_duration) and all(
-            value.__class__ is timedelta for value in values
-        ):
-            # Keep native lookup in the source unit rather than narrowing the source to the operand unit.
-            unit, multiplier = (
-                (dtype.pyarrow_dtype.unit, 1) if isinstance(dtype, pd.ArrowDtype) else np.datetime_data(dtype)
-            )
-            if multiplier == 0 and values:
-                raise ValueError("Cannot select categorical durations with a zero unit multiplier.")
-            if sparse and unit not in {"s", "ms", "us", "ns"}:
-                if multiplier == 1 and unit in {"W", "D", "h", "m"}:
-                    return series.isin(list(values))
-                raise ValueError("This Sparse duration unit is unsupported for value membership.")
-            scale = {"s": 1, "ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}[unit]
-            denominator = 1_000_000 * multiplier
-            bounds = [
-                divmod(((value.days * 86_400 + value.seconds) * 1_000_000 + value.microseconds) * scale, denominator)
-                for value in values
-            ]
-            # Arrow keeps the minimum int64 tick as a value; NumPy reserves it for NaT.
-            minimum = -(2**63) if isinstance(dtype, pd.ArrowDtype) else -(2**63) + 1
-            ticks = [floor for floor, remainder in bounds if not remainder and minimum <= floor < 2**63]
-            if isinstance(dtype, pd.ArrowDtype):
-                import pyarrow as pa
-
-                operands = pd.array(pa.array(ticks, type=dtype.pyarrow_dtype), dtype=dtype)
-            else:
-                operands = np.asarray(ticks, dtype=dtype)
-            return series.isin(operands)
-
-    if isinstance(series.dtype, pd.ArrowDtype):
-        import pyarrow as pa
-
-        dtype = series.dtype.pyarrow_dtype
-        if pa.types.is_duration(dtype):
-            # Compare native ticks; converting the source to a finer unit can overflow.
-            storage = series.astype(pd.ArrowDtype(pa.int64()))
-            scale = {"s": 1, "ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}[dtype.unit]
-            bounds = [
-                divmod(((value.days * 86_400 + value.seconds) * 1_000_000 + value.microseconds) * scale, 1_000_000)
-                for value in values
-            ]
-            if method == "isin":
-                return _pandas_integer_filter(storage, "isin", [floor for floor, remainder in bounds if remainder == 0])
-            floor, remainder = bounds[0]
-            ceiling = floor + (remainder != 0)
-            if method == "between":
-                return _pandas_integer_filter(storage, "ge", [ceiling]) & _pandas_integer_filter(
-                    storage, "le", [bounds[1][0]]
-                )
-            if method in {"eq", "ne"}:
-                if remainder:
-                    return pd.Series(method == "ne", index=series.index, name=series.name, dtype=bool)
-                return _pandas_integer_filter(storage, method, [floor])
-            method, threshold = {
-                "ge": ("ge", ceiling),
-                "gt": ("ge", floor + 1),
-                "le": ("le", floor),
-                "lt": ("le", ceiling - 1),
-            }[method]
-            return _pandas_integer_filter(storage, method, [threshold])
-
-    if method == "between":
-        return _pandas_numeric_filter(series, "ge", values[:1]) & _pandas_numeric_filter(series, "le", values[1:])
-    integers = {value for value in values if value.__class__ is int}
-    if not pd.api.types.is_object_dtype(series.dtype) or not integers:
-        return series.isin(list(values)) if method == "isin" else getattr(series, method)(values[0])
-
-    def matches(item: Any) -> bool:
-        if _is_null_value(item) or isinstance(item, Decimal) and item.is_nan():
-            return False
-        denominator = 1
-        if isinstance(item, np.floating):
-            try:
-                item, denominator = item.as_integer_ratio()
-            except (OverflowError, ValueError):
-                item = float(item)
-        if method == "isin":
-            return denominator == 1 and item in integers
-        return getattr(operator, method)(item, values[0] * denominator)
-
-    # NumPy scalar comparisons (including isin hash collisions) can round a
-    # Python integer operand. Compare their exact ratios without changing data.
-    if method == "isin":
-        native = series.isin(list(integers))
-        mask = [
-            matches(item) if isinstance(item, np.floating) else keep
-            for item, keep in zip(series.array, native.array, strict=True)
-        ]
-    else:
-        mask = [matches(item) for item in series.array]
-    result = pd.Series(mask, index=series.index, name=series.name, dtype=bool)
-    if method == "isin":
-        result = result | series.isin([value for value in values if value.__class__ is not int])
-    return result
 
 
 def _pandas_object_values_key(series: Any) -> tuple[Any, tuple[int, ...]]:
@@ -621,80 +657,6 @@ def _pandas_combine_text(parts, delimiter, null_handling):
     return result.astype("string")
 
 
-def _pandas_take_rows(frame: Any, positions: Any) -> Any:
-    import pandas as pd
-
-    frame = _pandas_prepare_dictionary_rows(frame)
-    # These are positions, not a fill-aware reindexing operation.
-    sparse = {
-        position: frame.iloc[:, position].array
-        for position, dtype in enumerate(frame.dtypes)
-        if isinstance(dtype, pd.SparseDtype) and (pd.api.types.is_integer_dtype(dtype) or dtype.subtype.kind == "m")
-    }
-    if not sparse:
-        if _pandas_parallel_take(frame, positions):
-            return _pandas_take_columns_in_parallel(frame, positions)
-        return frame.iloc[positions]
-    remaining = [position for position in range(frame.shape[1]) if position not in sparse]
-    result = frame.iloc[:, remaining].iloc[positions].copy(deep=False)
-    for position, array in sparse.items():
-        result.insert(position, frame.columns[position], array.take(positions, allow_fill=False), allow_duplicates=True)
-    result.columns = frame.columns
-    return result
-
-
-def _pandas_parallel_take(frame: Any, positions: Any) -> bool:
-    import numpy as np
-    import pandas as pd
-
-    if (
-        type(frame) is not pd.DataFrame
-        or frame.shape[1] < 2
-        or len(positions) * frame.shape[1] < _PANDAS_PARALLEL_TAKE_CELLS
-    ):
-        return False
-    positions = np.asarray(positions)
-    # Rows taken in their existing order read memory in sequence, and one block copy is faster than a thread per column.
-    return not bool((positions[1:] >= positions[:-1]).all())
-
-
-def _pandas_take_columns_in_parallel(frame: Any, positions: Any) -> Any:
-    """Take rows in another order one column per thread, matching ``frame.iloc[positions]``.
-
-    Such a gather waits on memory rather than computation, and NumPy, Pandas and Arrow take without holding the GIL
-    except for object columns.
-    """
-    import numpy as np
-    import pandas as pd
-
-    arrays = []
-    for position in range(frame.shape[1]):
-        series = frame.iloc[:, position]
-        # Pandas 2 scans an object column for missing values when a Series wraps its NumPy array wrapper.
-        arrays.append(series.to_numpy() if isinstance(series.dtype, np.dtype) else series.array)
-    with ThreadPoolExecutor(min(len(arrays), os.cpu_count() or 1)) as pool:
-        taken = list(pool.map(lambda array: array.take(positions), arrays))
-    index = frame.index.take(positions)
-    # Each column keeps its dtype explicitly, because the constructor would infer text from object arrays.
-    result = pd.DataFrame(
-        {
-            position: pd.Series(values, index=index, dtype=dtype, copy=False)
-            for position, (values, dtype) in enumerate(zip(taken, frame.dtypes, strict=True))
-        },
-        copy=False,
-    )
-    result.columns = frame.columns
-    return result.__finalize__(frame)
-
-
-def _pandas_copy_on_write() -> bool:
-    import pandas as pd
-
-    if int(pd.__version__.split(".", 1)[0]) >= 3:
-        return True
-    return pd.get_option("mode.copy_on_write") is True
-
-
 def _pandas_contiguous_text(frame: Any) -> Any:
     import pandas as pd
 
@@ -728,7 +690,6 @@ def _pandas_contiguous_text(frame: Any) -> Any:
 
 
 _PANDAS_LEADING_ROW_LIMIT = 16_384
-_PANDAS_PARALLEL_TAKE_CELLS = 4 * 1_024 * 1_024
 _PANDAS_PARALLEL_SORT_ROWS = 1_024 * 1_024
 _PANDAS_SORT_CHUNKS = 16
 # Arrow sorts integers whose largest and smallest values differ by at most this by counting them, faster than chunks.
@@ -991,134 +952,6 @@ class _PandasRowView:
         return series.reset_index(drop=True) if self.positional else series
 
 
-def _pandas_row_key(series: Any) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    series = _pandas_numeric_key(_pandas_scalar_values(series))
-    if isinstance(series.dtype, pd.SparseDtype) and pd.api.types.is_integer_dtype(series.dtype):
-        fill = series.dtype.fill_value
-        bounds = np.iinfo(series.dtype.subtype)
-        missing_fill = bool(pd.isna(fill))
-        if missing_fill or isinstance(fill, (int, np.integer)) and int(bounds.min) <= int(fill) <= int(bounds.max):
-            key = series.fillna(0).sparse.to_dense().reset_index(drop=True)
-            if missing_fill:
-                key = pd.Series(pd.arrays.IntegerArray(key.to_numpy(), series.isna().to_numpy(dtype=bool)))
-        else:
-            key = pd.Series(series.to_numpy(dtype=object))
-    else:
-        key = pd.Series(series.array, dtype=series.dtype, name=series.name, copy=False)
-    if isinstance(key.dtype, pd.ArrowDtype):
-        import pyarrow as pa
-
-        dtype = key.dtype.pyarrow_dtype
-        if (pa.types.is_integer(dtype) or pa.types.is_timestamp(dtype) or pa.types.is_duration(dtype)) and cast(
-            "pd.arrays.ArrowExtensionArray", key.array
-        ).__arrow_array__().null_count:
-            # Nullable Arrow duplicate comparison can round exact keys through float64.
-            # Time-of-day values keep their native path: boxing can lose nanoseconds.
-            # Temporal boxing can turn a present INT64_MIN payload into missing.
-            if pa.types.is_timestamp(dtype) or pa.types.is_duration(dtype):
-                key = key.astype(pd.ArrowDtype(pa.int64()))
-            key = key.astype(object)
-    return key
-
-
-def _pandas_is_numpy_numeric_key_scalar(value: Any) -> bool:
-    import numpy as np
-
-    return (
-        isinstance(value, (np.integer, np.floating, np.bool_))
-        and not isinstance(value, np.timedelta64)
-        and type(value) is np.generic.dtype.__get__(value).type
-    )
-
-
-def _pandas_validate_query_values(series: Any) -> None:
-    import numpy as np
-    import pandas as pd
-
-    dtype = series.dtype
-    if isinstance(dtype, np.dtype) and dtype.kind == "f":
-        info = np.finfo(dtype)
-        if info.nmant <= 52 and info.maxexp <= 1024:
-            return
-        values = series.to_numpy(copy=False)
-        # This conversion only tests representability; it never supplies query values.
-        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            restored = values.astype(np.float64).astype(dtype)
-        if np.any(np.isfinite(values) & (values != restored)):
-            raise EngineError(NUMPY_FLOAT_PRECISION_MESSAGE)
-    elif isinstance(dtype, pd.SparseDtype):
-        _pandas_validate_query_values(pd.Series(series.array.sp_values, copy=False))
-        if len(series.array.sp_values) < len(series):
-            validate_numpy_float(dtype.fill_value)
-    elif pd.api.types.is_object_dtype(dtype):
-        for value in series.array:
-            validate_numpy_float(value)
-
-
-def _pandas_numeric_key_value(value: Any) -> Any:
-    import numpy as np
-
-    # Boxed NumPy comparisons can round a neighboring Python integer before comparing it.
-    if not _pandas_is_numpy_numeric_key_scalar(value):
-        return value
-    if type(value) is np.longdouble:
-        validate_numpy_float(value)
-    if isinstance(value, np.integer):
-        return int(value)
-    if isinstance(value, np.floating):
-        if value.dtype.itemsize <= 8:
-            native = float(value)
-            if isfinite(native):
-                return native
-        else:
-            try:
-                numerator, denominator = value.as_integer_ratio()
-            except (ValueError, OverflowError):
-                pass
-            else:
-                if denominator == 1:
-                    return numerator
-    return value
-
-
-def _pandas_numeric_key(series: Any) -> Any:
-    import pandas as pd
-
-    if isinstance(series.dtype, pd.ArrowDtype):
-        import pyarrow as pa
-
-        dtype = series.dtype.pyarrow_dtype
-        if (not pa.types.is_integer(dtype) and _pandas_arrow_contains_integer(dtype)) or (
-            pa.types.is_struct(dtype) and _pandas_arrow_contains_ns_temporal(dtype, for_import=True)
-        ):
-            # Arrow lacks container count/duplicate kernels. Keep integer and
-            # timestamp children exact in temporary comparison keys.
-            _pandas_require_nested_timestamp_boxing(series)
-            return pd.Series(
-                series.array.__arrow_array__().to_pylist(), index=series.index, name=series.name, dtype=object
-            )
-    if not pd.api.types.is_object_dtype(series.dtype):
-        _pandas_validate_query_values(series)
-        return series
-    values = series.to_numpy(copy=False)
-    if type(series) is pd.Series and pd.api.types.infer_dtype(values, skipna=False) == "string":
-        return series
-    converted = None
-    for position, value in enumerate(values):
-        replacement = _pandas_numeric_key_value(value)
-        if replacement is not value:
-            if converted is None:
-                converted = values.copy()
-            converted[position] = replacement
-    if converted is None:
-        return series
-    # These are comparison keys only; rows and grouped labels keep original scalars.
-    return pd.Series(converted, index=series.index, name=series.name, dtype=object, copy=False)
-
-
 def _pandas_dense_rank(series: Any, direction: str) -> Any:
     import numpy as np
     import pandas as pd
@@ -1308,11 +1141,6 @@ def _pandas_value_counts(series: Any, *, sort: bool = True, duration: bool = Fal
     )
 
 
-def _pandas_sort_order(series: Any, ascending: bool, nulls: Literal["first", "last"]) -> Any:
-    key = _pandas_row_key(series)
-    return key.sort_values(ascending=ascending, na_position=nulls, kind="stable").index.to_numpy()
-
-
 def _pandas_text_sort_ranks(series: Any, ascending: bool, nulls: Literal["first", "last"]) -> Any | None:
     """Rank text rows so a stable integer argsort matches the Pandas or Arrow string sort."""
     import numpy as np
@@ -1360,92 +1188,6 @@ def _pandas_text_sort_ranks(series: Any, ascending: bool, nulls: Literal["first"
     ranks[order.to_numpy()] = np.arange(shift, count + shift, dtype=rank_type)
     ranks[count] = 0 if nulls == "first" else count
     return ranks[pc.fill_null(encoded.indices, count).to_numpy()]
-
-
-def _pandas_text_condition(series: Any, method: str, value: str) -> Any:
-    import pandas as pd
-
-    text = series.astype(str)
-    if method == "contains":
-        needle = value.translate(_ASCII_TO_LOWER)
-        if isinstance(text.dtype, pd.StringDtype) and text.dtype.storage in {"pyarrow", "pyarrow_numpy"}:
-            import pyarrow.compute as pc
-
-            # ASCII lowering leaves every byte of a non-ASCII UTF-8 character unchanged.
-            folded = pc.call_function("ascii_lower", [text.array.__arrow_array__()])
-            matched = pc.call_function("match_substring", [folded], pc.MatchSubstringOptions(needle))
-            matched = pc.fill_null(matched, False)
-            return pd.Series(matched.to_numpy(), index=series.index, name=series.name)
-        return text.str.translate(_ASCII_TO_LOWER).str.contains(needle, na=False, regex=False)
-    return getattr(text.str, method)(value, na=False)
-
-
-def _pandas_distinct_text_condition(series: Any, method: str, value: str) -> Any:
-    import pandas as pd
-    import pyarrow as pa
-    import pyarrow.compute as pc
-
-    dtype = series.dtype
-    if isinstance(dtype, pd.StringDtype):
-        arrow_text = dtype.storage in {"pyarrow", "pyarrow_numpy"}
-    else:
-        arrow_text = isinstance(dtype, pd.ArrowDtype) and (
-            pa.types.is_string(dtype.pyarrow_dtype) or pa.types.is_large_string(dtype.pyarrow_dtype)
-        )
-    if not arrow_text:
-        return _pandas_text_condition(series, method, value)
-    array = series.array.__arrow_array__()
-    encoded = (array.chunk(0) if array.num_chunks == 1 else array.combine_chunks()).dictionary_encode()
-    count = len(encoded.dictionary)
-    # Evaluate each distinct value once, plus one null so missing rows keep the row-wise result.
-    candidates = pd.Series(
-        pd.array(pa.concat_arrays([encoded.dictionary, pa.nulls(1, encoded.dictionary.type)]), dtype=dtype)
-    )
-    matched = _pandas_text_condition(candidates, method, value).to_numpy(dtype=bool)
-    return pd.Series(matched[pc.fill_null(encoded.indices, count).to_numpy()], index=series.index)
-
-
-def _pandas_live_filter_condition(series: Any, condition: _PandasFilterCondition, duration_keys: Any = None) -> Any:
-    import pandas as pd
-
-    method = condition.method
-    values = (
-        tuple(
-            coerce_typed_view_value(
-                value,
-                condition.column_type,
-                preserve_float_integers=condition.column_type == "float" and pd.api.types.is_object_dtype(series.dtype),
-            )
-            for value in condition.values
-        )
-        if condition.coerce_values
-        else condition.values
-    )
-    if method == "isin":
-        result = (
-            _pandas_integer_filter(series, method, values)
-            if condition.column_type == "integer"
-            else _pandas_numeric_filter(series, method, values, duration_keys)
-        )
-        if condition.include_nulls:
-            result = result | _null_mask(series)
-        if condition.include_nan:
-            result = result | _nan_mask(series)
-    elif method == "null":
-        result = _null_mask(series)
-    elif method == "nan":
-        result = _nan_mask(series)
-    elif method in {"contains", "startswith", "endswith"}:
-        result = _pandas_distinct_text_condition(series, method, str(values[0]))
-    elif condition.column_type == "integer":
-        result = _pandas_integer_filter(series, method, values)
-    else:
-        result = _pandas_numeric_filter(series, method, values, duration_keys)
-    if condition.negated:
-        result = ~result
-    if condition.excludes_missing:
-        result = result & ~_null_mask(series) & ~_nan_mask(series)
-    return result
 
 
 def _pandas_live_column_filter_mask(series: Any, column_filter: Mapping[str, Any], column_type: str) -> Any | None:
@@ -3272,706 +3014,22 @@ class PandasEngine(DataFrameEngine):
         row_axis_policy: str | None = None,
         result_schema: Sequence[Mapping[str, Any]] | None = None,
     ) -> str:
-        from ..runnable_script import (
-            assemble_python_script,
-            default_runnable_csv_options,
-            python_literal,
-            runnable_dataset_options,
-            runnable_source_format,
-            runnable_source_options,
-            validate_runnable_script_source,
-        )
-
-        validate_runnable_script_source(source)
-        if runnable_dataset_options(source) is not None:
-            raise EngineError("Pandas runnable scripts do not support dataset folders; use Polars or DuckDB.")
-
-        plan = list(steps)
         from ..append_file import validate_runnable_append_steps
         from ..join_tables import validate_runnable_join_steps
+        from ..runnable_script import validate_runnable_script_source
+        from ._pandas_runnable_script import compile_pandas_runnable_script
 
+        validate_runnable_script_source(source)
+        plan = list(steps)
         validate_runnable_append_steps(plan)
         validate_runnable_join_steps(plan)
         clean_code = self.compile_plan(plan)
-        format_name = runnable_source_format(source)
-        source_options = runnable_source_options(source)
-        csv_options = default_runnable_csv_options("pandas", source)
-        preserve_index = row_axis_policy == "preserve"
-        columns = list(result_schema or [])
-        has_duration = any(str(column.get("type")) == "duration" for column in columns)
-        needs_parquet_writer_helpers = any(
-            str(column.get("type")) == "integer" and str(column.get("rawType")) == "object" for column in columns
+        return compile_pandas_runnable_script(
+            clean_code,
+            source=source,
+            row_axis_policy=row_axis_policy,
+            result_schema=result_schema,
         )
-        format_labels = {
-            "csv": "CSV",
-            "tsv": "TSV",
-            "parquet": "Parquet",
-            "jsonl": "JSON Lines",
-            "json": "JSON",
-            "excel": "Excel",
-            "arrow": "Arrow IPC",
-        }
-        imports = [
-            "import argparse",
-            "from pathlib import Path",
-            "import pandas as pd",
-        ]
-        if has_duration or "np." in clean_code:
-            imports.insert(1, "import numpy as np")
-        if has_duration:
-            imports.insert(1, "from datetime import timedelta")
-
-        top_level: list[str] = []
-        if format_name in {"csv", "tsv"}:
-            suffix = f".{format_name}"
-            delimiter = source_options.get("delimiter")
-            if not isinstance(delimiter, str) or not delimiter:
-                delimiter = "\t" if format_name == "tsv" else ","
-            quote_char = source_options.get("quoteChar")
-            if not isinstance(quote_char, str) or not quote_char:
-                quote_char = '"'
-            read_args: list[str] = []
-            if delimiter != ",":
-                read_args.append(f"sep={python_literal(delimiter)}")
-            requested_encoding = str(source_options.get("encoding") or "utf-8")
-            lossy = requested_encoding.lower() == "utf8-lossy"
-            if lossy:
-                read_args.extend(['encoding="utf-8"', 'encoding_errors="replace"'])
-            elif requested_encoding.lower().replace("_", "-") not in {"utf-8", "utf8"}:
-                read_args.append(f"encoding={python_literal(requested_encoding)}")
-            if quote_char != '"':
-                read_args.append(f"quotechar={python_literal(quote_char)}")
-            if source_options.get("hasHeader") is False:
-                read_args.append("header=None")
-            if any(len(value.encode("utf-8")) > 1 for value in (delimiter, quote_char)):
-                read_args.append('engine="python"')
-            read_call = f"pd.read_csv(path{', ' + ', '.join(read_args) if read_args else ''})"
-            allowed_literal = f'("{suffix}", "{suffix}.gz", "{suffix}.zst")'
-            top_level.append(
-                f'''def read_input(path):
-    """Read the {format_labels[format_name]} input with the options used by the Open Wrangler session."""
-    if not path.name.lower().endswith({allowed_literal}):
-        raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
-    try:
-        return {read_call}
-    except pd.errors.EmptyDataError:
-        return pd.DataFrame()'''
-            )
-        elif format_name == "parquet":
-            needs_read_helpers = _pandas_parquet_read_needs_helpers(str(validate_runnable_script_source(source)))
-            reader = "read_parquet_input(path)" if needs_read_helpers else "pd.read_parquet(path)"
-            top_level.append(
-                f'''def read_input(path):
-    """Read the Parquet input with the options used by the Open Wrangler session."""
-    if path.suffix.lower() != ".parquet":
-        raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
-    return {reader}'''
-            )
-            if needs_read_helpers:
-                top_level.append(_pandas_parquet_read_helpers_source())
-        elif format_name == "jsonl":
-            top_level.append(
-                '''def read_input(path):
-    """Read the JSON Lines input with the options used by the Open Wrangler session."""
-    if not path.name.lower().endswith((".jsonl", ".ndjson", ".jsonl.gz", ".ndjson.gz", ".jsonl.zst", ".ndjson.zst")):
-        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
-    return pd.read_json(path, lines=True)'''
-            )
-        elif format_name == "json":
-            top_level.append(
-                '''def read_input(path):
-    """Read the JSON array input with the options used by the Open Wrangler session."""
-    if path.suffix.lower() != ".json":
-        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
-    return pd.read_json(path, orient="records")'''
-            )
-        elif format_name == "arrow":
-            top_level.append(
-                '''def read_input(path):
-    """Read the Arrow IPC input with the options used by the Open Wrangler session."""
-    if path.suffix.lower() not in {".arrow", ".feather"}:
-        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
-    return pd.read_feather(path)'''
-            )
-        else:
-            suffix = Path(str(source.get("path") or "")).suffix.lower()
-            sheet = (
-                source_options["sheetName"] if "sheetName" in source_options else source_options.get("sheetIndex", 0)
-            )
-            engine = "openpyxl" if suffix == ".xlsx" else "xlrd"
-            top_level.append(
-                f'''def read_input(path):
-    """Read the Excel input with the options used by the Open Wrangler session."""
-    if path.suffix.lower() != "{suffix}":
-        raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
-    return pd.read_excel(path, sheet_name={python_literal(sheet)}, engine="{engine}")'''
-            )
-
-        if has_duration:
-            top_level.append(_PANDAS_CSV_DURATION_HELPERS)
-
-        write_args: list[str] = []
-        if not preserve_index:
-            write_args.append("index=False")
-        if csv_options["delimiter"] != ",":
-            write_args.append(f"sep={python_literal(csv_options['delimiter'])}")
-        if csv_options["quoteChar"] != '"':
-            write_args.append(f"quotechar={python_literal(csv_options['quoteChar'])}")
-        encoding = str(csv_options["encoding"])
-        if encoding.lower().replace("_", "-") not in {"utf-8", "utf8"}:
-            write_args.append(f"encoding={python_literal(encoding)}")
-        if not csv_options["header"]:
-            write_args.append("header=False")
-        csv_arg_text = ", " + ", ".join(write_args) if write_args else ""
-        if has_duration:
-            csv_branch = (
-                f"        frame = prepare_csv_frame(df, {python_literal(preserve_index)})\n"
-                f"        frame.to_csv(path{csv_arg_text})"
-            )
-        else:
-            csv_branch = f"        df.to_csv(path{csv_arg_text})"
-        reset_index = "df.reset_index()" if preserve_index else "df.reset_index(drop=True)"
-        jsonl_frame = "df.reset_index()" if preserve_index else "df"
-        if needs_parquet_writer_helpers:
-            parquet_branch = (
-                f"        frame = prepare_parquet_frame(df, {python_literal(preserve_index)})\n"
-                f"        frame.to_parquet(path" + ("" if preserve_index else ", index=False") + ")"
-            )
-        else:
-            parquet_branch = "        df.to_parquet(path" + ("" if preserve_index else ", index=False") + ")"
-        top_level.append(
-            f'''def write_output(df, path):
-    """Write the cleaned dataframe in the format selected by the output extension."""
-    suffix = path.suffix.lower()
-    if suffix == ".csv":
-{csv_branch}
-    elif suffix == ".parquet":
-{parquet_branch}
-    elif suffix == ".jsonl":
-        {jsonl_frame}.to_json(path, orient="records", lines=True, date_format="iso", force_ascii=False)
-    elif suffix == ".xlsx":
-        df.to_excel(path, index={python_literal(preserve_index)}, engine="openpyxl")
-    elif suffix in {{".feather", ".ipc"}}:
-        {reset_index}.to_feather(path)
-    else:
-        raise ValueError("output_path must end in .csv, .parquet, .jsonl, .xlsx, .feather, or .ipc")
-
-
-def run_plan(input_path, output_path):
-    """Read the input file, run clean_data, and write the result."""
-    result = clean_data(read_input(input_path))
-    write_output(result, output_path)'''
-        )
-        if needs_parquet_writer_helpers:
-            top_level.append(_pandas_parquet_write_helpers_source())
-
-        return assemble_python_script(
-            description=f"Run this Open Wrangler cleaning plan on a {format_labels[format_name]} file.",
-            imports=imports,
-            top_level=top_level,
-            clean_code=clean_code,
-        )
-
-
-def _pandas_validate_pivot_wider(
-    df: Any,
-    names_position: int,
-    values_position: int,
-    outputs: Sequence[Mapping[str, Any]],
-) -> tuple[list[int], list[str], list[str], Any, list[Any | None]]:
-    import pandas as pd
-
-    output_values = [pivot_wider_key_value(output["key"], "pivotWider.outputs.key") for output in outputs]
-    output_names = [str(output["name"]) for output in outputs]
-    identifiers = [
-        position
-        for position, column in enumerate(df.columns)
-        if position not in {names_position, values_position} and not is_internal_row_id_label(column)
-    ]
-    keys = [portable_pivot_wider_name_key(name) for name in output_names]
-    existing = {
-        portable_pivot_wider_name_key(str(df.columns[position])): str(df.columns[position]) for position in identifiers
-    }
-    collisions = [existing[key] for key in keys if key in existing]
-    if len(set(keys)) != len(keys) or collisions:
-        detail = ": " + ", ".join(collisions) if collisions else ""
-        raise EngineError("Pivot wider would create duplicate column names" + detail)
-    if any(is_internal_row_id_label(name) for name in output_names):
-        raise EngineError("Pivot wider would create Open Wrangler's reserved private row-identity column.")
-
-    names = _pandas_scalar_values(df.iloc[:, names_position])
-    if not _pandas_pivot_wider_names_valid(names, output_values):
-        raise EngineError("Pivot wider namesFrom values must be present and match one declared typed key.")
-    identifier_frame, key_states = _pandas_pivot_wider_identifier_frame(df, identifiers)
-    duplicate_source = pd.concat([identifier_frame, names.reset_index(drop=True)], axis=1)
-    if bool(duplicate_source.duplicated(keep=False).any()):
-        raise EngineError("Pivot wider found duplicate identifier-and-key rows; aggregation is not supported.")
-    return identifiers, output_values, output_names, identifier_frame, key_states
-
-
-def _pandas_pivot_wider_identifier_frame(
-    df: Any,
-    identifiers: Sequence[int],
-) -> tuple[Any, list[Any | None]]:
-    import pandas as pd
-
-    columns = []
-    states: list[Any | None] = []
-    for position in identifiers:
-        source = _pandas_scalar_values(df.iloc[:, position]).reset_index(drop=True)
-        semantic_type = _pandas_semantic_type(source)
-        if semantic_type not in _GROUP_KEY_TYPES:
-            raise EngineError(
-                "Pivot wider identifier columns must use the portable group-key scalar family; "
-                f"{str(df.columns[position])!r} is {semantic_type!r}."
-            )
-        prepared, uniques = _pandas_prepare_group_key(source)
-        if uniques is None:
-            if isinstance(prepared.dtype, pd.ArrowDtype):
-                # Arrow validity preserves temporal payloads that Pandas boxes or masks as NaT.
-                if pd.api.types.is_float_dtype(prepared.dtype):
-                    prepared = _pandas_group_nulls(prepared, prepared.isna())
-            else:
-                missing = [_pandas_is_missing_scalar(item) for item in source.array]
-                prepared = _pandas_group_nulls(prepared, missing)
-        columns.append(prepared)
-        states.append(uniques)
-    frame = pd.concat(columns, axis=1) if columns else pd.DataFrame(index=range(len(df)))
-    frame.columns = list(range(len(identifiers)))
-    return frame, states
-
-
-def _pandas_pivot_wider(
-    df: Any,
-    names_position: int,
-    values_position: int,
-    outputs: Sequence[Mapping[str, Any]],
-) -> Any:
-    prepared = _pandas_validate_pivot_wider(df, names_position, values_position, outputs)
-    names = _pandas_scalar_values(df.iloc[:, names_position]).reset_index(drop=True)
-    values = _pandas_scalar_values(df.iloc[:, values_position]).reset_index(drop=True)
-    return _pandas_pivot_wider_result(
-        df,
-        prepared,
-        names,
-        values,
-        scalar_values=_pandas_scalar_values,
-        restore_group_key=_pandas_restore_group_key,
-    )
-
-
-def _pandas_require_pivot_output_names(df: Any, outputs: Sequence[str]) -> None:
-    keys = [portable_pivot_longer_name_key(name) for name in outputs]
-    if len(set(keys)) != len(keys):
-        raise EngineError("Pivot-longer output names must differ case-insensitively.")
-    if any(is_internal_row_id_label(name) for name in outputs):
-        raise EngineError("Pivot longer would create Open Wrangler's reserved private row-identity column.")
-    existing = {portable_pivot_longer_name_key(str(column)): str(column) for column in df.columns}
-    collisions = [existing[key] for key in keys if key in existing]
-    if collisions:
-        raise EngineError("Pivot longer would create duplicate column names: " + ", ".join(collisions))
-
-
-def _pandas_group_aggregation_semantics(operation: str) -> tuple[str, bool, bool, bool, bool]:
-    return (
-        "nunique" if operation == "nUnique" else operation,
-        operation in {"min", "max"},
-        operation == "sum",
-        operation in {"min", "max", "first", "last"},
-        operation in {"mean", "median"},
-    )
-
-
-def _pandas_group_by_positions(
-    df: Any,
-    key_positions: Sequence[int],
-    aggregations: Sequence[tuple[int, str, str]],
-) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    key_names = list(range(len(key_positions)))
-    value_names = list(range(len(key_positions), len(key_positions) + len(aggregations)))
-    aggregation_semantics = [
-        _pandas_group_aggregation_semantics(operation) for _position, operation, _alias in aggregations
-    ]
-    selected_positions = [*key_positions, *(position for position, _operation, _alias in aggregations)]
-    selected = {position: _pandas_scalar_values(df.iloc[:, position]) for position in dict.fromkeys(selected_positions)}
-    for position, series in selected.items():
-        if pd.api.types.is_float_dtype(series.dtype):
-            nan_mask = (np.isnan(series) & series.notna()).fillna(False)
-            if nan_mask.any():
-                selected[position] = series.mask(nan_mask, pd.NA)
-    source = pd.concat([selected[position] for position in selected_positions], axis=1)
-    del selected
-    source.columns = [*key_names, *value_names]
-    key_states: list[Any | None] = []
-    for key_name in key_names:
-        prepared, uniques = _pandas_prepare_group_key(source[key_name])
-        source.isetitem(key_name, prepared)
-        key_states.append(uniques)
-    integer_sum_indexes: list[int] = []
-    integer_nullable_indexes: list[int] = []
-    decimal_sum_indexes: list[int] = []
-    decimal_sum_zeros: dict[int, Decimal] = {}
-    decimal_average_indexes: list[int] = []
-    for aggregation_index, (_source_position, _operation, _alias) in enumerate(aggregations):
-        _, ordered_input, checked_sum, nullable_integer, decimal_average = aggregation_semantics[aggregation_index]
-        value_name = value_names[aggregation_index]
-        if _operation == "nUnique":
-            source.isetitem(
-                value_name,
-                _pandas_prepare_float_group_key(source[value_name])
-                if pd.api.types.is_float_dtype(source[value_name].dtype)
-                else _pandas_numeric_key(source[value_name]),
-            )
-        if ordered_input:
-            source.isetitem(value_name, _pandas_ordered_aggregate_input(source[value_name]))
-        semantic_type = _pandas_semantic_type(source[value_name])
-        if checked_sum and semantic_type == "integer":
-            integer_sum_indexes.append(aggregation_index)
-            if not _pandas_native_int64_sum_is_safe(source[value_name]):
-                source.isetitem(value_name, _pandas_widen_integer(source[value_name]))
-        elif checked_sum and semantic_type == "decimal":
-            decimal_sum_indexes.append(aggregation_index)
-            decimal_sum_zeros[aggregation_index] = _pandas_decimal_zero(source[value_name])
-        elif nullable_integer and semantic_type == "integer":
-            integer_nullable_indexes.append(aggregation_index)
-            source.isetitem(value_name, _pandas_integer_aggregate_input(source[value_name]))
-        if decimal_average and semantic_type == "decimal":
-            decimal_average_indexes.append(aggregation_index)
-    named: dict[str, tuple[int, str | Callable[[Any], Any]]] = {}
-    for index, (_position, operation, alias) in enumerate(aggregations):
-        value_name = value_names[index]
-        native_operation = aggregation_semantics[index][0]
-        if operation == "count" and isinstance(source[value_name].dtype, pd.SparseDtype):
-            present = pd.Series(source[value_name].notna().to_numpy(dtype=bool), index=source.index)
-            source.isetitem(value_name, present)
-            native_operation = "sum"
-        named[alias] = (value_name, native_operation)
-    for aggregation_index in decimal_sum_indexes:
-        _position, _operation, alias = aggregations[aggregation_index]
-        named[alias] = (value_names[aggregation_index], _pandas_exact_decimal_sum)
-    grouped = source.groupby(key_names, dropna=False, sort=False, observed=True)
-    result = grouped.agg(**named).reset_index()
-    result.columns = [df.columns[position] for position in key_positions] + [
-        alias for _position, _operation, alias in aggregations
-    ]
-    for aggregation_index in integer_sum_indexes:
-        output_position = len(key_positions) + aggregation_index
-        result.isetitem(output_position, _pandas_normalize_integer_result(result.iloc[:, output_position]))
-    for aggregation_index in decimal_sum_indexes:
-        output_position = len(key_positions) + aggregation_index
-        result.isetitem(
-            output_position,
-            _pandas_normalize_decimal_sum(result.iloc[:, output_position], decimal_sum_zeros[aggregation_index]),
-        )
-    for aggregation_index, (_position, operation, _alias) in enumerate(aggregations):
-        if operation == "sum" and pd.api.types.is_float_dtype(source[value_names[aggregation_index]].dtype):
-            output_position = len(key_positions) + aggregation_index
-            result.isetitem(
-                output_position, _pandas_group_nulls(result.iloc[:, output_position], [False] * len(result))
-            )
-    for output_position, uniques in enumerate(key_states):
-        result.isetitem(
-            output_position,
-            _pandas_restore_group_key(result.iloc[:, output_position], uniques),
-        )
-    for aggregation_index, _aggregation in enumerate(aggregations):
-        _, _ordered_input, _checked_sum, nullable_integer, decimal_average = aggregation_semantics[aggregation_index]
-        if not nullable_integer and not decimal_average:
-            continue
-        null_mask = grouped[value_names[aggregation_index]].count().reset_index(drop=True).eq(0)
-        output_position = len(key_positions) + aggregation_index
-        if aggregation_index in integer_nullable_indexes:
-            normalized = _pandas_restore_integer_aggregate(result.iloc[:, output_position], null_mask)
-        elif aggregation_index in decimal_average_indexes:
-            normalized = _pandas_float_decimal_aggregate(result.iloc[:, output_position], null_mask)
-        else:
-            normalized = _pandas_group_nulls(result.iloc[:, output_position], null_mask)
-        result.isetitem(output_position, normalized)
-    return result
-
-
-def _pandas_floor_ceil(series: Any, ceiling: bool) -> Any:
-    from decimal import Decimal
-
-    import numpy as np
-    import pandas as pd
-
-    if pd.api.types.is_integer_dtype(series.dtype):
-        return series.copy()
-    inferred = pd.api.types.infer_dtype(series.dropna()) if pd.api.types.is_object_dtype(series.dtype) else None
-    if inferred == "integer":
-        return series.copy()
-    arrow_type = getattr(series.dtype, "pyarrow_dtype", None)
-    arrow_decimal = arrow_type is not None and str(arrow_type).startswith("decimal")
-    if inferred == "decimal" or arrow_decimal:
-        if arrow_type is not None and arrow_decimal and arrow_type.scale <= 0:
-            return series.copy()
-        rounding = "ROUND_CEILING" if ceiling else "ROUND_FLOOR"
-        values = [
-            value.to_integral_value(rounding=rounding) if isinstance(value, Decimal) else value for value in series
-        ]
-        dtype = series.dtype
-        if arrow_type is not None and arrow_decimal:
-            import pyarrow as pa
-
-            # An integral result may need the digit occupied by the source's
-            # fraction. Zero scale preserves that value within its precision.
-            dtype = pd.ArrowDtype(getattr(pa, f"decimal{arrow_type.bit_width}")(arrow_type.precision, 0))
-        return pd.Series(values, index=series.index, name=series.name, dtype=dtype)
-    numeric: Any = pd.to_numeric(series, errors="coerce")
-    result = np.ceil(numeric) if ceiling else np.floor(numeric)
-    return result.where(np.isfinite(numeric), numeric)
-
-
-def _pandas_round_integer(series: Any, decimals: int) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    if decimals >= 0 or not series.notna().any():
-        return series.copy()
-    if decimals <= -20:
-        return series.where(series.isna(), 0)
-    unsigned = pd.api.types.is_unsigned_integer_dtype(series.dtype)
-    nullable = isinstance(series.dtype, pd.api.extensions.ExtensionDtype)
-    dtype = ("UInt64" if nullable else "uint64") if unsigned else ("Int64" if nullable else "int64")
-    wide = series.astype(dtype)
-    unit = 10 ** (-decimals)
-    bounds = np.iinfo("uint64" if unsigned else "int64")
-    result = None
-    if unit <= bounds.max:
-        quotient = wide // unit
-        remainder = wide % unit
-        up = ((remainder > unit // 2) | ((remainder == unit // 2) & (quotient % 2 == 1))).astype(dtype)
-        quotient = quotient + up
-        if int(quotient.min()) * unit >= bounds.min and int(quotient.max()) * unit <= bounds.max:
-            result = quotient * unit
-    # A valid rounded integer can exceed its source storage. Preserve the exact
-    # integer instead of wrapping it or first converting it to a float.
-    if result is None:
-        result = pd.Series(
-            [pd.NA if pd.isna(value) else round(int(value), decimals) for value in series.array],
-            index=series.index,
-            name=series.name,
-            dtype=object,
-        )
-    original = np.iinfo(series.dtype.numpy_dtype if hasattr(series.dtype, "numpy_dtype") else series.dtype)
-    if int(result.min()) >= original.min and int(result.max()) <= original.max:
-        return result.astype(series.dtype)
-    return result
-
-
-def _pandas_round_wide(series: Any, decimals: int, info: Any, finite: Any) -> Any:
-    import numpy as np
-
-    # The caller has bounded precision by this dtype's useful range. Preserve
-    # working native rounding; its scaling factor is limited to Float64.
-    if 0 <= decimals <= 308:
-        safe = finite & (series.abs() <= (info.max / 2) / float(10**decimals))
-        return series.where(safe, 0).round(decimals).where(safe, series)
-    if -22 <= decimals < 0:
-        safe = finite & (series.abs() < np.longdouble(10 ** (-decimals)) * 2 ** (info.nmant + 2))
-        return series.where(safe, 0).round(decimals).where(safe, series)
-    unit = np.fromstring(f"1e{-decimals}", dtype=series.dtype, sep=" ")[0]
-    small = finite & (series.abs() < unit / 4)
-    eligible = finite & ~small
-    if unit < info.max / 2 ** (info.nmant + 2):
-        eligible &= series.abs() < unit * 2 ** (info.nmant + 2)
-    # Extended scalars expose their exact ratio without a Float64 conversion.
-    # Integer rounding keeps true decimal midpoint neighbors distinct.
-    integer_unit = 10 ** abs(decimals)
-
-    def rounded(value):
-        numerator, denominator = value.as_integer_ratio()
-        if decimals > 0:
-            numerator *= integer_unit
-        else:
-            denominator *= integer_unit
-        quotient, remainder = divmod(abs(numerator), denominator)
-        quotient += 2 * remainder > denominator or (2 * remainder == denominator and quotient % 2 == 1)
-        text = f"{quotient}e{-decimals}"
-        return np.copysign(np.fromstring(text, dtype=series.dtype, sep=" ")[0], value)
-
-    result = series.where(~small, series.where(small, 0) * 0)
-    # Series.map would infer Float64 from the returned extended scalars.
-    positions = np.flatnonzero(eligible.to_numpy())
-    if len(positions):
-        result.iloc[positions] = np.array([rounded(value) for value in series.array[positions]], dtype=series.dtype)
-    return result
-
-
-def _pandas_round_decimal(series: Any, decimals: int) -> Any:
-    from decimal import MAX_EMAX, MIN_EMIN, ROUND_HALF_EVEN, Context, Decimal
-
-    import pandas as pd
-
-    def rounded(value):
-        if not isinstance(value, Decimal) or not value.is_finite():
-            return value
-        if decimals >= -int(value.as_tuple().exponent):
-            return value
-        if value == 0 or decimals < -value.adjusted() - 1:
-            return Decimal(0).copy_sign(value)
-        context = Context(prec=len(value.as_tuple().digits) + 1, rounding=ROUND_HALF_EVEN, Emax=MAX_EMAX, Emin=MIN_EMIN)
-        return value.quantize(Decimal((0, (1,), -decimals)), context=context)
-
-    arrow_type = getattr(series.dtype, "pyarrow_dtype", None)
-    if arrow_type is None:
-        return pd.Series([rounded(value) for value in series], index=series.index, name=series.name, dtype=object)
-    if decimals >= arrow_type.scale:
-        return series.copy()
-    if decimals < -(arrow_type.precision - arrow_type.scale):
-        # Narrow validation rejects understated storage. Wider Arrow validation
-        # can miss physical signed minima, so inspect their actual extrema.
-        values = series.array.__arrow_array__()
-        if arrow_type.bit_width < 128:
-            values.validate(full=True)
-            return series.where(series.isna(), Decimal(0))
-        import pyarrow as pa
-        import pyarrow.compute as pc
-
-        extrema = pc.call_function("min_max", [values])
-        # View only the extrema as coefficients to avoid formatting unsupported
-        # source scales through Arrow's Decimal-to-Python binding.
-        coefficient_type = getattr(pa, f"decimal{arrow_type.bit_width}")(arrow_type.precision, 0)
-        coefficients = pa.array([extrema["min"], extrema["max"]], type=arrow_type).view(coefficient_type)
-        scalar_type = pa.decimal256(arrow_type.precision, 0)
-        bounds = [pc.cast(value, scalar_type, safe=True).as_py() for value in coefficients]
-        if all(value is None or value == 0 or decimals < arrow_type.scale - value.adjusted() - 1 for value in bounds):
-            return series.where(series.isna(), Decimal(0))
-    import pyarrow as pa
-
-    values = [rounded(value) if isinstance(value, Decimal) else None for value in series]
-
-    def required_precision(scale):
-        return max(
-            (
-                len(value.as_tuple().digits) + int(value.as_tuple().exponent) + scale
-                for value in values
-                if value is not None and value != 0
-            ),
-            default=1,
-        )
-
-    if required_precision(arrow_type.scale) <= arrow_type.precision:
-        target = arrow_type
-    else:
-        target = None
-        for bits, capacity in ((32, 9), (64, 18), (128, 38), (256, 76)):
-            if bits < arrow_type.bit_width:
-                continue
-            scale = min(arrow_type.scale, max(decimals, 0))
-            precision = max(arrow_type.precision, required_precision(scale))
-            if scale < 0 and precision > capacity:
-                scale -= precision - capacity
-                precision = capacity
-            # Preserve Parquet-compatible scales. Already-negative scales must
-            # also remain readable by Arrow's native Decimal-to-Python binding.
-            if scale >= max(decimals, -capacity) and precision <= capacity:
-                target = getattr(pa, f"decimal{bits}")(precision, scale)
-                break
-        if target is None:
-            raise EngineError("Round result exceeds native Arrow Decimal output capacity.")
-    # Construct bounded unscaled coefficients before assigning native scale.
-    # Arrow's Decimal scalar constructor rejects otherwise-valid large values
-    # at negative scale, even when their stored coefficient fits exactly.
-    coefficients = [
-        None
-        if value is None
-        else Decimal(0)
-        if value == 0
-        else Decimal((value.as_tuple().sign, value.as_tuple().digits, int(value.as_tuple().exponent) + target.scale))
-        for value in values
-    ]
-    storage = getattr(pa, f"decimal{target.bit_width}")(target.precision, 0)
-    array = pa.array(coefficients, type=storage).view(target)
-    return pd.Series(pd.arrays.ArrowExtensionArray(array), index=series.index, name=series.name)
-
-
-def _pandas_round(series: Any, decimals: int) -> Any:
-    import math
-
-    import numpy as np
-    import pandas as pd
-
-    inferred = pd.api.types.infer_dtype(series) if pd.api.types.is_object_dtype(series.dtype) else None
-    if inferred == "integer":
-
-        def rounded_integer(value):
-            if pd.isna(value):
-                return value
-            value = int(value)
-            if decimals >= 0:
-                return value
-            return 0 if -decimals > abs(value).bit_length() else round(value, decimals)
-
-        return pd.Series(
-            [rounded_integer(value) for value in series], index=series.index, name=series.name, dtype=object
-        )
-    arrow_type = getattr(series.dtype, "pyarrow_dtype", None)
-    if inferred == "decimal" or (arrow_type is not None and str(arrow_type).startswith("decimal")):
-        return _pandas_round_decimal(series, decimals)
-    series = pd.to_numeric(series, errors="coerce")
-    if pd.api.types.is_integer_dtype(series.dtype):
-        return _pandas_round_integer(series, decimals)
-    if pd.api.types.is_bool_dtype(series.dtype):
-        return series.copy()
-    dtype = series.dtype.numpy_dtype if hasattr(series.dtype, "numpy_dtype") else series.dtype
-    info = np.finfo(dtype)
-    positive_limit = math.ceil(-float(np.log10(info.smallest_subnormal)) + math.log10(2))
-    negative_limit = math.floor(float(np.log10(info.max)) + math.log10(2)) + 1
-    if decimals >= positive_limit:
-        return series.copy()
-    finite = np.isfinite(series).fillna(False)
-    max_exponent = math.floor(float(np.log10(info.max)))
-    if decimals <= -negative_limit:
-        return (series.where(finite, 0) * 0).where(finite, series)
-    if info.nmant > 52 or info.maxexp > 1024:
-        return _pandas_round_wide(series, decimals, info, finite)
-    # Arrow's decimal scaling table uses Float32 constants even for Double.
-    # Keep finer arithmetic in Pandas while retaining the Arrow storage/mask.
-    if isinstance(series.dtype, pd.ArrowDtype) and abs(decimals) > 10:
-        with np.errstate(over="ignore"):
-            result = _pandas_round(series.astype("Float64"), decimals).astype(series.dtype)
-        return result.where(finite, series)
-    if decimals < 0:
-        unit = float(10 ** (-decimals))
-        if decimals >= -min(22, max_exponent):
-            upper = unit * 2 ** (info.nmant + 2)
-            safe = finite & (series.abs() < upper) if upper <= float(info.max) else finite
-            with np.errstate(over="ignore"):
-                return series.where(safe, 0).round(decimals).where(safe, series)
-        # Only coarse precision needs scalar rounding. Binary scaling can invent
-        # a tie because its power of ten is itself an inexact float.
-        small = finite & (series.abs() < unit / 4)
-        eligible = finite & ~small
-        upper = unit * 2**54
-        if upper <= float(info.max):
-            eligible &= series.abs() < upper
-
-        def rounded(value: Any) -> float:
-            try:
-                return round(float(value), decimals)
-            except OverflowError:
-                return math.copysign(math.inf, value)
-
-        result = series.where(eligible).map(rounded, na_action="ignore")
-        # A correctly rounded result can exceed the source floating dtype's range.
-        with np.errstate(over="ignore"):
-            result = result.astype(series.dtype)
-        return result.where(eligible, series.where(~small, series.where(small, 0) * 0))
-    if decimals <= max_exponent:
-        safe = finite & (series.abs() <= (float(info.max) / 2) / float(10**decimals))
-        return series.where(safe, 0).round(decimals).where(safe, series)
-    # Rescale only values fine enough to change; all intermediates then fit
-    # Float64 even when the requested quantum is subnormal.
-    affected = finite & (series.abs() < 2 ** (info.nmant + 2) * float(f"1e{-decimals}"))
-    scale = float(10**max_exponent)
-    scaled = series.where(affected, 0).astype("float64") * scale
-    result = (scaled.round(decimals - max_exponent) / scale).astype(series.dtype)
-    return result.where(affected, series)
 
 
 def _pandas_text_summary(series: Any, value_counts: Any) -> tuple[dict[str, int | float], int | None]:
@@ -4109,12 +3167,6 @@ def _pandas_duration_to_string(series: Any) -> Any:
     return _pandas_each_distinct(_pandas_scalar_values(series), convert)
 
 
-def _pandas_string_values(series: Any) -> Any:
-    values = _pandas_scalar_values(series)
-    _pandas_require_nested_timestamp_boxing(values)
-    return values.astype("string")
-
-
 def _pandas_factorizes_exactly(values: Any) -> bool:
     """Whether equal ``values`` are identical, so factorizing them groups rows exactly.
 
@@ -4158,1530 +3210,6 @@ def _pandas_each_distinct(values: Any, transform: Callable[[Any], Any]) -> Any:
             result.index = values.index
             return result
     return transform(values)
-
-
-def _pandas_prepare_dictionary_rows(frame: Any) -> Any:
-    import pandas as pd
-
-    result = frame
-    for position in range(frame.shape[1]):
-        series = frame.iloc[:, position]
-        if _pandas_dictionary_value_type(series) is None:
-            continue
-        array = series.array.__arrow_array__()
-        if array.num_chunks <= 1:
-            continue
-        chunks = array.chunks
-        dtype = array.type
-        cardinality_bound = sum(len(chunk.dictionary) for chunk in chunks)
-        has_null_entries = any(chunk.dictionary.null_count for chunk in chunks)
-        if not has_null_entries and cardinality_bound <= 2 ** (dtype.index_type.bit_width - 1):
-            continue
-        import pyarrow as pa
-        import pyarrow.compute as pc
-
-        # Arrow cannot unify null codebook entries or an undersized index type.
-        normalized = []
-        for chunk in chunks:
-            if chunk.dictionary.null_count:
-                canonical = chunk.dictionary.dictionary_encode()
-                indices = pc.take(canonical.indices, chunk.indices)
-                dictionary = canonical.dictionary
-            else:
-                indices, dictionary = chunk.indices, chunk.dictionary
-            normalized.append((indices, dictionary))
-        cardinality_bound = sum(len(dictionary) for _, dictionary in normalized)
-        width = next(
-            bits
-            for bits in (8, 16, 32, 64)
-            if bits >= dtype.index_type.bit_width and cardinality_bound <= 2 ** (bits - 1)
-        )
-        index_type = getattr(pa, f"int{width}")()
-        normalized_array = pa.chunked_array(
-            [
-                pa.DictionaryArray.from_arrays(indices.cast(index_type), dictionary, ordered=dtype.ordered)
-                for indices, dictionary in normalized
-            ],
-            type=pa.dictionary(index_type, dtype.value_type, ordered=dtype.ordered),
-        )
-        if result is frame:
-            result = frame.copy(deep=False)
-        result.isetitem(position, pd.Series(pd.arrays.ArrowExtensionArray(normalized_array), index=frame.index))
-    return result
-
-
-def _pandas_normalize_integer_series(value: Any, *, enforce_envelope: bool) -> Any:
-    import pandas as pd
-
-    if not isinstance(value, pd.Series):
-        return value
-    integer_values = _pandas_integer_values(value)
-    if integer_values is None:
-        raise EngineError("Pandas integer arithmetic produced a non-integer value.")
-    if enforce_envelope and any(abs(number) >= _PORTABLE_INTEGER_LIMIT for number in integer_values):
-        raise EngineError("Open Wrangler integer result exceeds the portable 38-digit envelope.")
-    normalized = [pd.NA if _pandas_is_missing_scalar(item) else int(item) for item in value.array]
-    if not integer_values or all(_INT64_MIN <= number <= _INT64_MAX for number in integer_values):
-        array = pd.array(normalized, dtype="Int64")
-        return pd.Series(array, index=value.index, name=value.name)
-    return pd.Series(normalized, index=value.index, name=value.name, dtype=object)
-
-
-def _pandas_normalize_integer_result(value: Any) -> Any:
-    return _pandas_normalize_integer_series(value, enforce_envelope=True)
-
-
-def _pandas_preserve_integer_result(value: Any) -> Any:
-    return _pandas_normalize_integer_series(value, enforce_envelope=False)
-
-
-def _pandas_float_nan_mask(series: Any) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    missing = _pandas_native_missing_mask(series, nan=True)
-    if missing is not None:
-        return pd.Series(missing, index=series.index, dtype=bool)
-    return pd.Series(
-        [isinstance(value, (float, np.floating)) and np.isnan(value) for value in series.array],
-        index=series.index,
-        dtype=bool,
-    )
-
-
-def _pandas_nullable_string_copy(series: Any) -> Any:
-    import pandas as pd
-
-    if isinstance(series.dtype, pd.StringDtype):
-        return series.astype("string")
-    if series.dtype == object or isinstance(series.dtype, pd.CategoricalDtype):
-        null_mask = _pandas_float_nan_mask(series)
-        if null_mask.any():
-            result = series.astype(object)
-            result.loc[null_mask] = pd.NA
-            return result
-    return series
-
-
-def _pandas_ordered_aggregate_input(series: Any) -> Any:
-    import pandas as pd
-
-    if isinstance(series.dtype, (pd.StringDtype, pd.CategoricalDtype)):
-        return series.astype("string")
-    if pd.api.types.is_object_dtype(series.dtype) and pd.api.types.infer_dtype(series, skipna=True) in {
-        "string",
-        "unicode",
-        "empty",
-    }:
-        return series.astype("string")
-    _pandas_validate_query_values(series)
-    return series
-
-
-def _pandas_group_nulls(series: Any, null_mask: Any) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    mask = np.asarray(null_mask, dtype=bool)
-    if not mask.any() and not (pd.api.types.is_float_dtype(series.dtype) and series.isna().any()):
-        return _pandas_nullable_string_copy(series)
-    if pd.api.types.is_float_dtype(series.dtype):
-        values = series.to_numpy(dtype="float64", na_value=np.nan)
-        return pd.Series(pd.arrays.FloatingArray(values, mask), index=series.index, name=series.name)
-    result = _pandas_nullable_string_copy(series)
-    if pd.api.types.is_object_dtype(result.dtype) or isinstance(result.dtype, pd.CategoricalDtype):
-        result = result.astype(object)
-    return result.mask(pd.Series(mask, index=result.index), pd.NA)
-
-
-def _pandas_group_key(series: Any) -> Any:
-    nan_mask = _pandas_float_nan_mask(series)
-    if not nan_mask.any():
-        return _pandas_nullable_string_copy(series)
-    return _pandas_group_nulls(series, series.isna() | nan_mask)
-
-
-def _pandas_prepare_float_group_key(series: Any) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    _pandas_validate_query_values(series)
-    nan_mask = (np.isnan(series) & series.notna()).fillna(False)
-    if nan_mask.any():
-        series = series.mask(nan_mask, pd.NA)
-    if isinstance(series.dtype, pd.ArrowDtype):
-        # Arrow hashes zero signs separately; native numeric group equality does not.
-        zeros = series.eq(0).fillna(False)
-        if zeros.any():
-            series = series.mask(zeros, series.iloc[zeros.argmax()])
-    return series
-
-
-def _pandas_factorize_group_key(series: Any, keys: Any = None) -> tuple[Any, Any]:
-    import pandas as pd
-
-    keys = _pandas_numeric_key(series) if keys is None else keys
-    codes, uniques = pd.factorize(keys.to_numpy(dtype=object), sort=False, use_na_sentinel=False)
-    if keys is not series:
-        first = ~pd.Series(codes, copy=False).duplicated().to_numpy()
-        uniques = series.to_numpy(dtype=object)[first]
-    return pd.Series(codes, index=series.index, name=series.name), uniques
-
-
-def _pandas_prepare_group_key(series: Any) -> tuple[Any, Any | None]:
-    import pandas as pd
-
-    if pd.api.types.is_float_dtype(series.dtype):
-        return _pandas_prepare_float_group_key(series), None
-    keys = _pandas_numeric_key(series)
-    if keys is series and _pandas_semantic_type(series) != "integer":
-        return series, None
-    return _pandas_factorize_group_key(series, keys)
-
-
-def _pandas_restore_group_key(series: Any, uniques: Any | None) -> Any:
-    import pandas as pd
-
-    if uniques is None:
-        return _pandas_group_key(series)
-    values = uniques[series.to_numpy(dtype="intp")]
-    restored = pd.Series(values, index=series.index, name=series.name, dtype=object)
-    return (
-        _pandas_preserve_integer_result(restored)
-        if _pandas_integer_values(restored) is not None
-        else _pandas_group_nulls(restored, restored.isna())
-    )
-
-
-def _pandas_integer_aggregate_input(series: Any) -> Any:
-    import pandas as pd
-
-    values = [None if _pandas_is_missing_scalar(item) else Decimal(int(item)) for item in series.array]
-    return pd.Series(values, index=series.index, name=series.name, dtype=object)
-
-
-def _pandas_restore_integer_aggregate(series: Any, null_mask: Any) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    mask = np.asarray(null_mask, dtype=bool)
-    values = []
-    for index, item in enumerate(series.array):
-        if mask[index] or _pandas_is_missing_scalar(item):
-            values.append(pd.NA)
-        elif (isinstance(item, Decimal) and item == item.to_integral_value()) or _pandas_is_integer_scalar(item):
-            values.append(int(item))
-        else:
-            raise EngineError("Pandas integer aggregation produced a non-integer value.")
-    restored = pd.Series(values, index=series.index, name=series.name, dtype=object)
-    return _pandas_preserve_integer_result(restored)
-
-
-def _pandas_float_decimal_aggregate(series: Any, null_mask: Any) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    mask = np.asarray(null_mask, dtype=bool)
-    values = [
-        pd.NA if mask[index] or _pandas_is_missing_scalar(item) else float(item)
-        for index, item in enumerate(series.array)
-    ]
-    return pd.Series(pd.array(values, dtype="Float64"), index=series.index, name=series.name)
-
-
-def _pandas_exact_decimal_sum(series: Any) -> Decimal:
-    values = [item for item in series.array if not _pandas_is_missing_scalar(item)]
-    if not values:
-        return Decimal(0)
-    if not all(isinstance(item, Decimal) for item in values):
-        raise EngineError("Pandas decimal sum received a non-decimal value.")
-    finite = [item for item in values if item.is_finite()]
-    integer_digits = max([max(item.adjusted() + 1, 0) for item in finite] or [1])
-    fractional_digits = max([max(-int(item.as_tuple().exponent), 0) for item in finite] or [0])
-    carry_digits = len(str(max(len(finite), 1))) + 1
-    with localcontext() as context:
-        context.prec = max(38, integer_digits + fractional_digits + carry_digits)
-        context.Emax = MAX_EMAX
-        context.Emin = MIN_EMIN
-        return sum(values, Decimal(0))
-
-
-def _pandas_profile_numeric_sum(series: Any, semantic_type: str) -> Any:
-    import pandas as pd
-
-    if semantic_type == "integer":
-        if type(series) is pd.Series and _pandas_native_int64_sum_is_safe(series):
-            return series.sum()
-        return _pandas_widen_integer(series).sum()
-    if semantic_type != "decimal":
-        return series.sum()
-    if any(isinstance(item, Decimal) and not item.is_finite() for item in series.array):
-        return None
-    try:
-        return _pandas_exact_decimal_sum(series) + _pandas_decimal_zero(series)
-    except (DecimalException, ValueError):
-        return None
-
-
-def _pandas_decimal_zero(series: Any) -> Decimal:
-    values = [
-        item
-        for item in series.array
-        if not _pandas_is_missing_scalar(item) and isinstance(item, Decimal) and item.is_finite()
-    ]
-    declared_scale = getattr(getattr(series.dtype, "pyarrow_dtype", None), "scale", None)
-    declared_exponent = -int(declared_scale) if isinstance(declared_scale, int) and declared_scale >= 0 else 0
-    exponent = min([int(item.as_tuple().exponent) for item in values] or [declared_exponent])
-    return Decimal((0, (0,), exponent))
-
-
-def _pandas_normalize_decimal_sum(series: Any, zero: Decimal) -> Any:
-    import pandas as pd
-
-    values = []
-    for item in series.array:
-        if _pandas_is_missing_scalar(item):
-            values.append(zero)
-        elif isinstance(item, Decimal):
-            values.append(zero if item == 0 else item)
-        elif _pandas_is_integer_scalar(item) and item == 0:
-            values.append(zero)
-        else:
-            raise EngineError("Pandas decimal sum produced a non-decimal value.")
-    return pd.Series(values, index=series.index, name=series.name, dtype=object)
-
-
-def _pandas_widen_integer(value: Any) -> Any:
-    import pandas as pd
-
-    if not isinstance(value, pd.Series):
-        return int(value) if _pandas_is_integer_scalar(value) else value
-    normalized = [
-        pd.NA if _pandas_is_missing_scalar(item) else int(item) if _pandas_is_integer_scalar(item) else item
-        for item in value.array
-    ]
-    return pd.Series(normalized, index=value.index, name=value.name, dtype=object)
-
-
-def _pandas_float_integer(value: Any) -> Any:
-    import pandas as pd
-
-    return _pandas_dictionary_values(value).astype("Float64") if isinstance(value, pd.Series) else float(value)
-
-
-def _pandas_append_result(df: Any, result: Any, name: str) -> Any:
-    import pandas as pd
-
-    series = result if isinstance(result, pd.Series) else pd.Series(result, index=df.index)
-    return _pandas_concat_columns([df, series.rename(name)])
-
-
-def _pandas_concat_columns(objects: Any) -> Any:
-    import pandas as pd
-
-    # With Copy-on-Write, concat shares unchanged columns lazily and its copy keyword is deprecated.
-    if _pandas_copy_on_write():
-        return pd.concat(objects, axis=1)
-    frame, *added = objects
-    if (
-        not isinstance(frame, pd.DataFrame)
-        or not all(isinstance(part, pd.Series | pd.DataFrame) and part.index.equals(frame.index) for part in added)
-        or not all(part.flags.allows_duplicate_labels for part in objects if isinstance(part, pd.DataFrame))
-    ):
-        return pd.concat(objects, axis=1, copy=False)
-    # Without it, concat consolidates its result and so copies every column sharing a dtype with an added one.
-    # Inserting leaves the existing columns alone, and concatenating the first row of each part labels the columns and
-    # keeps attrs as concat does. Concat ignores parts without rows or columns, so zero-row parts could drop one.
-    empty = pd.concat([part.iloc[:1] for part in objects], axis=1)
-    result = frame.copy(deep=False)
-    for part in added:
-        columns = [part.iloc[:, index] for index in range(part.shape[1])] if isinstance(part, pd.DataFrame) else [part]
-        for column in columns:
-            result.insert(result.shape[1], column.name, column, allow_duplicates=True)
-    result.columns = empty.columns
-    result.attrs = empty.attrs
-    return result
-
-
-def _pandas_by_example_expression(
-    df: Any,
-    program: Mapping[str, Any],
-    resolve_position: Callable[[Any], int],
-) -> Any:
-    import pandas as pd
-
-    kind = program["kind"]
-    if kind == "column":
-        return _pandas_nullable_string_copy(df.iloc[:, resolve_position(program["column"])])
-    if kind == "literal":
-        return program.get("value")
-    if kind == "slice":
-        value = _pandas_string_expression(df, program["input"], resolve_position)
-        return value.str.slice(program["start"], program.get("stop"))
-    if kind == "split":
-        value = _pandas_string_expression(df, program["input"], resolve_position)
-        return value.str.split(program["delimiter"], regex=False).str.get(program["index"])
-    if kind == "concat":
-        result: Any = pd.Series("", index=df.index, dtype="string")
-        for part in program["parts"]:
-            result = result + _pandas_string_expression(df, part, resolve_position)
-        return result
-    if kind == "regexExtract":
-        value = _pandas_string_expression(df, program["input"], resolve_position)
-        return value.str.extract(program["pattern"], expand=False)
-    if kind == "regexReplace":
-        value = _pandas_string_expression(df, program["input"], resolve_position)
-        replacement = program["replacement"]
-        return value.str.replace(program["pattern"], lambda _match: replacement, regex=True)
-    if kind == "case":
-        value = _pandas_string_expression(df, program["input"], resolve_position)
-        if program["style"] == "lower":
-            return value.str.translate(_ASCII_TO_LOWER)
-        if program["style"] == "upper":
-            return value.str.translate(_ASCII_TO_UPPER)
-        return value.str.slice(0, 1).str.translate(_ASCII_TO_UPPER) + value.str.slice(1).str.translate(_ASCII_TO_LOWER)
-    if kind == "datetimeFormat":
-        value = _pandas_by_example_expression(df, program["input"], resolve_position)
-        if isinstance(value, pd.Series):
-            value = _pandas_scalar_values(value)
-        return (
-            pd.to_datetime(value, format=program["inputFormat"], errors="coerce")
-            .dt.strftime(program["outputFormat"])
-            .astype("string")
-        )
-    if kind == "arithmetic":
-        left = _pandas_by_example_expression(df, program["left"], resolve_position)
-        right = _pandas_by_example_expression(df, program["right"], resolve_position)
-        widens_integer = program.get("_owResultType") == "integer"
-        if widens_integer and program.get("_owLeftType") == "integer":
-            left = _pandas_widen_integer(left)
-        if widens_integer and program.get("_owRightType") == "integer":
-            right = _pandas_widen_integer(right)
-        if program.get("operator") == "divide" and program.get("_owLeftType") == "integer":
-            left = _pandas_float_integer(left)
-        if program.get("operator") == "divide" and program.get("_owRightType") == "integer":
-            right = _pandas_float_integer(right)
-        result = _pandas_formula(
-            left,
-            right,
-            program["operator"],
-        )
-        return _pandas_normalize_integer_result(result) if widens_integer else result
-    raise EngineError(f"Unsupported Pandas by-example expression: {kind}")
-
-
-def _pandas_string_expression(
-    df: Any,
-    program: Mapping[str, Any],
-    resolve_position: Callable[[Any], int],
-) -> Any:
-    import pandas as pd
-
-    value = _pandas_by_example_expression(df, program, resolve_position)
-    if isinstance(value, pd.Series):
-        return _pandas_string_values(value)
-    return value.astype("string") if hasattr(value, "astype") else pd.Series(value, index=df.index, dtype="string")
-
-
-_PANDAS_EXPRESSION_DTYPES = {
-    "float": "float64",
-    "string": "string",
-    "boolean": "boolean",
-}
-
-
-def _pandas_expression_series(
-    engine: Any,
-    df: Any,
-    node: Mapping[str, Any],
-    result_type: str,
-) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    dtype = _PANDAS_EXPRESSION_DTYPES[result_type]
-    kind = node["kind"]
-    if kind == "literal":
-        value = node["value"]
-        if value is None:
-            return (
-                pd.Series(pd.NA, index=df.index, dtype=dtype)
-                if dtype != "float64"
-                else pd.Series(np.nan, index=df.index, dtype="float64")
-            )
-        if result_type == "float":
-            return pd.Series(float(value), index=df.index, dtype="float64")
-        return pd.Series(value, index=df.index, dtype=dtype)
-    if kind in {"column", "condition"}:
-        reference = node["column"]
-        position = engine._bound_frame_position(df, reference, "expression")
-        source = df.iloc[:, position]
-        if _pandas_semantic_type(source) != node["columnType"]:
-            raise EngineError("Expression input type no longer matches its declared type.")
-        if kind == "condition":
-            values = _pandas_scalar_values(source)
-            predicate = node["predicate"]
-            condition = _pandas_predicate_condition(predicate, node["columnType"])
-            keys = (
-                _pandas_duration_keys(values, _NUMPY_DURATION_SECONDS)
-                if node["columnType"] == "duration" and condition.values
-                else None
-            )
-            mask = _pandas_live_filter_condition(values, condition, keys).fillna(False).to_numpy(dtype=bool)
-            return pd.Series(mask, index=df.index, dtype="boolean")
-        if result_type == "float":
-            series: Any = pd.to_numeric(_pandas_scalar_values(source), errors="coerce")
-            series = series.astype("float64")
-            return series.where(np.isfinite(series))
-        if result_type == "string":
-            return _pandas_string_values(source)
-        return _pandas_scalar_values(source).astype("boolean")
-    if kind == "binary":
-        left = _pandas_expression_series(engine, df, node["left"], "float")
-        right = _pandas_expression_series(engine, df, node["right"], "float")
-        operator = node["operator"]
-        with np.errstate(all="ignore"):
-            if operator == "add":
-                value = left + right
-            elif operator == "subtract":
-                value = left - right
-            elif operator == "multiply":
-                value = left * right
-            elif operator == "divide":
-                value = left / right.replace(0.0, np.nan)
-            elif operator == "modulo":
-                divisor = right.replace(0.0, np.nan)
-                value = left - divisor * np.floor(left / divisor)
-            else:
-                value = left**right
-        value = value.astype("float64")
-        return value.where(np.isfinite(value))
-    if kind == "call":
-        function = node["function"]
-        arguments = node["arguments"]
-        if function == "abs":
-            return _pandas_expression_series(engine, df, arguments[0], "float").abs()
-        if function == "round":
-            digits = int(arguments[1]["value"]) if len(arguments) == 2 else 0
-            return _pandas_expression_series(engine, df, arguments[0], "float").round(digits)
-        if function == "clip":
-            minimum = float(arguments[1]["value"])
-            maximum = float(arguments[2]["value"])
-            return _pandas_expression_series(engine, df, arguments[0], "float").clip(minimum, maximum)
-        if function in {"log", "sqrt"}:
-            argument = _pandas_expression_series(engine, df, arguments[0], "float")
-            with np.errstate(all="ignore"):
-                value = (
-                    np.log(argument.where(argument > 0))
-                    if function == "log"
-                    else np.sqrt(argument.where(argument >= 0))
-                )
-            value = pd.Series(value, index=df.index, dtype="float64")
-            return value.where(np.isfinite(value))
-        if function == "coalesce":
-            values = [_pandas_expression_series(engine, df, argument, result_type) for argument in arguments]
-            combined = values[0]
-            for value in values[1:]:
-                combined = combined.fillna(value)
-            return combined.astype(dtype)
-        if function in {"lower", "upper", "trim"}:
-            argument = _pandas_expression_series(engine, df, arguments[0], "string")
-            if function == "lower":
-                return argument.str.lower()
-            if function == "upper":
-                return argument.str.upper()
-            return argument.str.strip(" \t\n\r\v\f")
-        if function == "length":
-            argument = _pandas_expression_series(engine, df, arguments[0], "string")
-            lengths: Any = pd.to_numeric(argument.str.len(), errors="coerce")
-            return lengths.astype("float64")
-        if function == "concat":
-            values = [_pandas_expression_series(engine, df, argument, "string") for argument in arguments]
-            combined = values[0]
-            for value in values[1:]:
-                combined = combined + value
-            return combined.astype("string")
-        raise EngineError(f"Unsupported expression function: {function}")
-    if kind == "logic":
-        operands = [
-            _pandas_expression_series(engine, df, operand, "boolean").fillna(False).astype(bool)
-            for operand in node["operands"]
-        ]
-        if node["operator"] == "not":
-            return pd.Series(~operands[0], index=df.index, dtype="boolean")
-        combined = operands[0]
-        for operand in operands[1:]:
-            combined = combined & operand if node["operator"] == "and" else combined | operand
-        return pd.Series(combined, index=df.index, dtype="boolean")
-    if kind == "case":
-        otherwise = _pandas_expression_series(engine, df, node["otherwise"], result_type)
-        combined = otherwise
-        for branch in reversed(node["branches"]):
-            condition = _pandas_expression_series(engine, df, branch["when"], "boolean").fillna(False).astype(bool)
-            value = _pandas_expression_series(engine, df, branch["then"], result_type)
-            combined = combined.where(~condition, value)
-        return combined.astype(dtype)
-    raise EngineError(f"Unsupported expression node: {kind}")
-
-
-def _pandas_formula(left: Any, right: Any, operator: str) -> Any:
-    if operator == "add":
-        return left + right
-    if operator == "subtract":
-        return left - right
-    if operator == "multiply":
-        return left * right
-    if operator == "divide":
-        return left / right
-    if operator == "modulo":
-        return _pandas_modulo(left, right)
-    if operator == "power":
-        return left**right
-    raise EngineError(f"Unsupported formula operator: {operator}")
-
-
-def _pandas_validate_integer_formula(left: Any, right: Any, operator: str, result: Any) -> None:
-    from itertools import repeat
-
-    import numpy as np
-    import pandas as pd
-
-    if operator not in {"add", "subtract", "multiply", "power"}:
-        return
-
-    def integer_kind(value: Any) -> str:
-        if not isinstance(value, pd.Series):
-            return ""
-        dtype = value.dtype
-        if isinstance(dtype, pd.SparseDtype):
-            dtype = dtype.subtype
-        elif dtype.__class__ in (
-            pd.Int8Dtype,
-            pd.Int16Dtype,
-            pd.Int32Dtype,
-            pd.Int64Dtype,
-            pd.UInt8Dtype,
-            pd.UInt16Dtype,
-            pd.UInt32Dtype,
-            pd.UInt64Dtype,
-            pd.BooleanDtype,
-        ):
-            dtype = cast(Any, dtype).numpy_dtype
-        return dtype.kind if isinstance(dtype, np.dtype) and dtype.kind in "biu" and dtype.itemsize <= 8 else ""
-
-    left_kind = integer_kind(left)
-    right_kind = "i" if right.__class__ is int else integer_kind(right)
-    if not left_kind or not right_kind or left_kind == right_kind == "b":
-        return
-
-    def values(series: Any) -> Any:
-        # Sparse scalar lookup is costly; object conversion of only a selected
-        # array preserves integer payloads and fills without floating coercion.
-        return series.to_numpy(dtype=object) if isinstance(series.dtype, pd.SparseDtype) else series.array
-
-    right_values = values(right) if isinstance(right, pd.Series) else repeat(right, len(left))
-    for left_value, right_value, result_value in zip(values(left), right_values, values(result), strict=True):
-        # Missing pairs and noninteger Sparse fills retain native semantics,
-        # including 1**NA and NA**0. Inspect actual pairs, never independent extrema.
-        if not isinstance(left_value, (Integral, np.bool_)) or not isinstance(right_value, (Integral, np.bool_)):
-            continue
-        first, second = int(left_value), int(right_value)
-        if operator == "power" and second < 0:
-            continue
-        if isinstance(result_value, (Integral, np.bool_)) or (
-            isinstance(result_value, Real) and isfinite(result_value) and result_value == int(cast(Any, result_value))
-        ):
-            actual = int(cast(Any, result_value))
-        else:
-            raise EngineError("Pandas Formula cannot preserve the exact integer result in its native dtype.")
-        if operator == "add":
-            expected = first + second
-        elif operator == "subtract":
-            expected = first - second
-        elif operator == "multiply":
-            expected = first * second
-        elif first == 0:
-            expected = int(second == 0)
-        elif first == 1:
-            expected = 1
-        elif first == -1:
-            expected = -1 if second % 2 else 1
-        else:
-            # |first|**second >= 2**((bit_length(|first|)-1)*second).
-            # Reject outside the actual result's capacity before computing pow.
-            # Any remaining exact power has fewer than twice that many bits.
-            if (abs(first).bit_length() - 1) * second >= abs(actual).bit_length():
-                raise EngineError("Pandas Formula cannot preserve the exact integer result in its native dtype.")
-            expected = first**second
-        if actual != expected:
-            raise EngineError("Pandas Formula cannot preserve the exact integer result in its native dtype.")
-
-
-def _pandas_formula_result(left: Any, right: Any, operator: str) -> Any:
-    import pandas as pd
-
-    if operator == "modulo" or not any(
-        isinstance(getattr(value, "dtype", None), pd.ArrowDtype) for value in (left, right)
-    ):
-        result = _pandas_formula(left, right, operator)
-        _pandas_validate_integer_formula(left, right, operator, result)
-        return result
-    import pyarrow as pa
-
-    try:
-        return _pandas_formula(left, right, operator)
-    except (pa.ArrowInvalid, OverflowError, TypeError) as error:
-        return _pandas_arrow_formula_repair(left, right, operator, error, _pandas_formula)
-
-
-def _pandas_modulo(left: Any, right: Any) -> Any:
-    import numpy as np
-    import pandas as pd
-
-    if not isinstance(left, pd.Series) or not any(
-        isinstance(getattr(value, "dtype", None), pd.ArrowDtype) for value in (left, right)
-    ):
-        return left % right
-    import pyarrow as pa
-
-    def integer_type(value: Any) -> Any:
-        if not isinstance(value, pd.Series) or isinstance(value.dtype, pd.SparseDtype):
-            return None
-        if isinstance(value.dtype, pd.ArrowDtype):
-            dtype = value.dtype.pyarrow_dtype
-            return dtype if pa.types.is_integer(dtype) else None
-        dtype = getattr(value.dtype, "numpy_dtype", value.dtype)
-        if isinstance(dtype, np.dtype) and dtype.kind in "iu" and dtype.itemsize <= 8:
-            return getattr(pa, f"{'u' if dtype.kind == 'u' else ''}int{dtype.itemsize * 8}")()
-        return None
-
-    left_type = integer_type(left)
-    if left_type is None:
-        return left % right
-    right_type = integer_type(right)
-    if isinstance(right, int) and not isinstance(right, bool):
-        bounds = np.iinfo(left_type.to_pandas_dtype())
-        if bounds.min <= right <= bounds.max:
-            right_type = left_type
-        elif -(2**63) <= right < 2**63:
-            right_type = pa.int64()
-        elif 0 <= right < 2**64:
-            right_type = pa.uint64()
-        else:
-            raise EngineError("Arrow integer modulo requires an integer divisor within 64-bit capacity.")
-        right = pd.Series(right, index=left.index, dtype=pd.ArrowDtype(right_type))
-    if right_type is None:
-        return left % right
-
-    def magnitude(series: Any) -> tuple[Any, Any, Any]:
-        missing = series.isna().to_numpy(dtype=bool)
-        negative = series.lt(0).fillna(False).to_numpy(dtype=bool)
-        bits = series.to_numpy(dtype=np.uint64, na_value=0)
-        return np.where(negative, np.negative(bits), bits), negative, missing
-
-    left_magnitude, left_negative, left_missing = magnitude(left)
-    right_magnitude, right_negative, right_missing = magnitude(right)
-    missing = left_missing | right_missing
-    if np.any((right_magnitude == 0) & ~missing):
-        raise EngineError("Arrow integer modulo requires a nonzero divisor where both operands are present.")
-    # Unsigned magnitudes hold INT64_MIN exactly. Adjust a nonzero remainder
-    # toward the divisor's sign, without a signed division overflow or float.
-    remainder = np.remainder(left_magnitude, np.where(right_magnitude == 0, np.uint64(1), right_magnitude))
-    remainder = np.where((left_negative != right_negative) & (remainder != 0), right_magnitude - remainder, remainder)
-    signed = pa.types.is_signed_integer(right_type)
-    width = max(left_type.bit_width, right_type.bit_width)
-    result_type = getattr(pa, f"{'int' if signed else 'uint'}{width}")()
-    if signed:
-        remainder = remainder.astype(np.int64)
-        remainder = np.where(right_negative, np.negative(remainder), remainder)
-    values = pa.array(remainder, mask=missing, type=result_type)
-    return pd.Series(pd.arrays.ArrowExtensionArray(values), index=left.index, name=left.name)
-
-
-def _pandas_exact_numeric_extrema(minimum: Any, maximum: Any, semantic_type: str) -> dict[str, Any]:
-    if semantic_type == "decimal" and (
-        not isinstance(minimum, Decimal)
-        or not isinstance(maximum, Decimal)
-        or not minimum.is_finite()
-        or not maximum.is_finite()
-    ):
-        return {}
-    minimum_cell = normalize_cell(minimum)
-    maximum_cell = normalize_cell(maximum)
-    expected_kind = "integer" if semantic_type == "integer" else "decimal"
-    if any(
-        cell["kind"] != expected_kind
-        or cell["isNull"]
-        or cell["isNaN"]
-        or not isinstance(cell.get("display"), str)
-        or not cell["display"]
-        or len(cell["display"]) > _MAX_EXACT_NUMERIC_EXTREMUM_CHARACTERS
-        or (isinstance(cell.get("raw"), str) and len(cell["raw"]) > _MAX_EXACT_NUMERIC_EXTREMUM_CHARACTERS)
-        for cell in (minimum_cell, maximum_cell)
-    ):
-        return {}
-    try:
-        if minimum > maximum:
-            return {}
-    except (ArithmeticError, TypeError, ValueError):
-        return {}
-    return {"exactMin": minimum_cell, "exactMax": maximum_cell}
-
-
-def _pandas_decimal_profile_statistics(series: Any) -> dict[str, Decimal | None]:
-    values = [item for item in series.array if not _pandas_is_missing_scalar(item)]
-    if not values:
-        return {"mean": None, "median": None, "q1": None, "q3": None, "std": None}
-    if not all(isinstance(item, Decimal) for item in values):
-        raise EngineError("Pandas decimal profiling received a non-decimal value.")
-
-    def aggregate(operation: Callable[[], Decimal | None]) -> Decimal | None:
-        try:
-            with localcontext() as context:
-                context.prec = 38
-                context.Emax = MAX_EMAX
-                context.Emin = MIN_EMIN
-                return operation()
-        except (ArithmeticError, TypeError, ValueError):
-            return None
-
-    def compensated_sum(items: Iterable[Decimal]) -> Decimal:
-        # Retain Decimal residuals across cancellation instead of rounding every
-        # input through float64 before the final approximate scalar conversion.
-        total = Decimal(0)
-        compensation = Decimal(0)
-        for item in items:
-            next_total = total + item
-            compensation += (total - next_total) + item if abs(total) >= abs(item) else (item - next_total) + total
-            total = next_total
-        return total + compensation
-
-    def mean() -> Decimal:
-        return compensated_sum(values) / Decimal(len(values))
-
-    def median() -> Decimal:
-        ordered = sorted(values)
-        middle = len(ordered) // 2
-        if len(ordered) % 2:
-            return ordered[middle]
-        return (ordered[middle - 1] + ordered[middle]) / Decimal(2)
-
-    def quantile(fraction: Decimal) -> Decimal:
-        ordered = sorted(values)
-        if len(ordered) == 1:
-            return ordered[0]
-        position = Decimal(len(ordered) - 1) * fraction
-        lower = int(position)
-        upper = min(lower + 1, len(ordered) - 1)
-        weight = position - Decimal(lower)
-        return ordered[lower] + (ordered[upper] - ordered[lower]) * weight
-
-    def standard_deviation() -> Decimal | None:
-        if len(values) < 2:
-            return None
-        average = mean()
-        squared_difference_total = compensated_sum((item - average) ** 2 for item in values)
-        return (squared_difference_total / Decimal(len(values) - 1)).sqrt()
-
-    return {
-        "mean": aggregate(mean),
-        "median": aggregate(median),
-        "q1": aggregate(lambda: quantile(Decimal("0.25"))),
-        "q3": aggregate(lambda: quantile(Decimal("0.75"))),
-        "std": aggregate(standard_deviation),
-    }
-
-
-def _maybe_float(value: Any) -> float | None:
-    try:
-        result = None if value is None else float(value)
-        return result if result is None or isfinite(result) else None
-    except (TypeError, ValueError):
-        return None
-    except OverflowError:
-        if type(value) is not int:
-            raise
-        return None
-
-
-def _pandas_numeric_visualization(series: Any, max_bins: int = 20) -> dict[str, Any]:
-    import numpy as np
-
-    values = series.to_numpy(dtype=np.float64, na_value=np.nan, copy=False)
-    finite_mask = np.isfinite(values)
-    finite_count = int(np.count_nonzero(finite_mask))
-    if finite_count == 0:
-        return {"kind": "numeric", "bins": []}
-
-    finite_values = values if finite_count == values.size else values[finite_mask]
-    minimum = float(np.min(finite_values))
-    maximum = float(np.max(finite_values))
-    bin_count = numeric_histogram_bin_count(finite_count, int(np.unique(finite_values).size), max_bins)
-    edges = numeric_histogram_edges(minimum, maximum, bin_count)
-    if not edges:
-        return {"kind": "numeric", "bins": []}
-    if minimum == maximum:
-        return numeric_visualization_from_bin_counts(minimum, maximum, [finite_count])
-
-    counts, _ = np.histogram(finite_values, bins=np.asarray(edges, dtype=np.float64))
-    return numeric_visualization_from_bin_counts(minimum, maximum, counts)
-
-
-def _missing_value_counts(series: Any) -> tuple[int, int]:
-    import numpy as np
-    import pandas as pd
-
-    dtype = series.dtype
-    if (
-        type(series) is pd.Series
-        and pd.api.types.is_object_dtype(dtype)
-        and pd.api.types.infer_dtype(series.to_numpy(copy=False), skipna=False) == "string"
-    ):
-        return 0, 0
-    if type(series) is pd.Series and isinstance(dtype, pd.StringDtype):
-        # The str dtype marks missing text with NaN, which is still null.
-        return int(series.isna().sum()), 0
-    if isinstance(dtype, np.dtype):
-        if dtype.kind in {"i", "u", "b"}:
-            return 0, 0
-        if dtype.kind in {"f", "M", "m"}:
-            missing = _pandas_native_missing_mask(series, nan=dtype.kind == "f")
-            if missing is not None:
-                count = int(np.count_nonzero(missing))
-                return (0, count) if dtype.kind == "f" else (count, 0)
-        if dtype.kind == "f":
-            return 0, int(series.isna().sum())
-        if dtype.kind in {"M", "m"}:
-            return int(series.isna().sum()), 0
-    return int(_null_mask(series).sum()), int(_nan_mask(series).sum())
-
-
-def _null_mask(series: Any) -> Any:
-    return _scalar_mask(series, _is_null_value)
-
-
-def _nan_mask(series: Any) -> Any:
-    return _scalar_mask(series, _is_nan_value)
-
-
-def _pandas_fill_missing_from_columns(target: Any, fallbacks: Iterable[Any]) -> Any:
-    import pandas as pd
-
-    original = target
-    target = _pandas_scalar_values(target)
-    result = target.copy()
-    filled = False
-    semantic_type = _pandas_semantic_type(target)
-    decimal_spec = _pandas_decimal_spec(target, _pandas_present_values(target)) if semantic_type == "decimal" else None
-    datetime_awareness = _pandas_datetime_awareness(target) if semantic_type == "datetime" else None
-    for fallback in fallbacks:
-        remaining = _null_mask(result) | _nan_mask(result)
-        if not bool(remaining.any()):
-            break
-        available = ~(_null_mask(fallback) | _nan_mask(fallback))
-        take = remaining & available
-        if not bool(take.any()):
-            continue
-
-        fallback = _pandas_scalar_values(fallback)
-        candidate = fallback.astype("string") if isinstance(result.dtype, pd.StringDtype) else fallback
-        selected = take.to_numpy(dtype=bool)
-        try:
-            assignment = candidate.where(take)
-            if decimal_spec is not None:
-                precision, scale = decimal_spec
-                selected_values = candidate.iloc[selected].array
-                if not all(isinstance(value, Decimal) for value in selected_values):
-                    raise TypeError("an ordered fallback contains a non-decimal selected value")
-                normalized = [decimal_at_scale(value, precision, scale) for value in selected_values]
-                assignment = assignment.copy()
-                assignment.iloc[selected] = normalized
-                assignment = assignment.astype(result.dtype)
-            if datetime_awareness is not None:
-                if isinstance(candidate.dtype, pd.ArrowDtype) and str(candidate.dtype.pyarrow_dtype).startswith(
-                    "timestamp"
-                ):
-                    if _pandas_datetime_awareness(candidate) != datetime_awareness:
-                        expected = "timezone-aware" if datetime_awareness else "timezone-naive"
-                        raise EngineError(f"The replacement datetime must be {expected} to match the selected column.")
-                else:
-                    selected_values = candidate.iloc[selected].array
-                    if not all(isinstance(value, datetime) for value in selected_values):
-                        raise TypeError("an ordered fallback contains a non-datetime selected value")
-                    for value in selected_values:
-                        require_datetime_fill_awareness(value, datetime_awareness)
-                assignment = assignment.astype(result.dtype)
-            if isinstance(result.dtype, pd.CategoricalDtype):
-                if not bool(candidate.iloc[selected].isin(result.cat.categories).all()):
-                    raise TypeError("an ordered fallback introduces a new category")
-                assignment = assignment.astype(result.dtype)
-            updated = result.mask(take, assignment)
-        except (TypeError, ValueError, OverflowError) as error:
-            if not isinstance(result.dtype, pd.CategoricalDtype):
-                raise EngineError(
-                    f"A fallback column is incompatible with the selected Pandas target column: {error}"
-                ) from error
-            # Preserve the category dtype while every actually selected label
-            # belongs to its existing levels.  Widen to Pandas StringDtype only
-            # when an ordered fallback introduces a new selected label.
-            result = result.astype("string")
-            candidate = fallback.astype("string")
-            try:
-                assignment = candidate.where(take)
-                updated = result.mask(take, assignment)
-            except (TypeError, ValueError, OverflowError) as widened_error:
-                raise EngineError(
-                    f"A fallback column is incompatible with the selected Pandas text column: {widened_error}"
-                ) from widened_error
-
-        # Pandas can silently wrap narrow integers or round narrow floats when
-        # ``mask`` assigns a wider same-family series.  Compare only the cells
-        # selected by this ordered fallback before accepting the assignment.
-        expected = assignment.iloc[selected].reset_index(drop=True)
-        actual = updated.iloc[selected].reset_index(drop=True)
-        try:
-            exact = actual.eq(expected).fillna(False)
-        except (TypeError, ValueError) as error:
-            raise EngineError(
-                f"A fallback column cannot be compared exactly with the selected Pandas target column: {error}"
-            ) from error
-        if not bool(exact.all()):
-            raise EngineError(
-                "A fallback column cannot be represented exactly in the selected Pandas target column. "
-                "Convert the target column to a wider type first."
-            )
-        result = updated
-        filled = True
-    return result if filled else original.copy()
-
-
-def _pandas_fill_missing_directional(
-    frame: Any,
-    target_position: int,
-    order_rules: Sequence[tuple[int, bool, Literal["first", "last"]]],
-    direction: str,
-    max_gap: int | None,
-) -> Any:
-    """Fill complete missing runs in calculation order, then restore source order."""
-
-    import numpy as np
-
-    series = frame.iloc[:, target_position]
-    missing = _null_mask(series) | _nan_mask(series)
-    if not bool(missing.any()):
-        return series.copy()
-
-    order = np.arange(len(frame), dtype=np.int64)
-    for position, ascending, nulls in reversed(order_rules):
-        relative_order = _pandas_sort_order(
-            _pandas_take_rows(frame.iloc[:, [position]], order).iloc[:, 0], ascending, nulls
-        )
-        order = order[relative_order]
-
-    original = series
-    series = _pandas_scalar_values(series)
-    ordered_missing = (_null_mask(series) | _nan_mask(series)).to_numpy(dtype=bool)[order]
-    kept = _open_wrangler_fill_directional_gaps(ordered_missing, direction, max_gap)
-    if kept is None:
-        return original.copy()
-    inverse = np.empty(len(order), dtype=np.int64)
-    inverse[order] = np.arange(len(order), dtype=np.int64)
-    # Taking from the column's own storage keeps its dtype and exact values, such as Arrow extrema.
-    restored = series.take(order[kept][inverse])
-    restored.index = series.index
-    return restored
-
-
-def _pandas_fill_missing_linear_interpolation(
-    frame: Any,
-    target_position: int,
-    coordinate_position: int,
-    max_gap: int | None,
-) -> Any:
-    """Interpolate bracketed missing runs by coordinate distance and restore row order."""
-
-    import numpy as np
-
-    original = frame.iloc[:, target_position]
-    series = _pandas_dictionary_values(original)
-    if _pandas_semantic_type(series) != "float":
-        raise EngineError("Linear interpolation requires a floating-point target column.")
-    native = _pandas_native_linear_coordinates(frame.iloc[:, coordinate_position])
-    if native is None:
-        coordinates = _pandas_linear_coordinate_values(frame.iloc[:, coordinate_position])
-        if len(set(coordinates)) != len(coordinates):
-            raise EngineError("Linear interpolation requires unique coordinate values.")
-        try:
-            order = np.asarray(sorted(range(len(coordinates)), key=coordinates.__getitem__), dtype=np.int64)
-        except (TypeError, ValueError, OverflowError) as error:
-            raise EngineError(f"Linear interpolation coordinates cannot be ordered: {error}") from error
-        ordered_coordinates: Any = [coordinates[int(position)] for position in order]
-        integral = whole_arrays = False
-    else:
-        native_coordinates, integral = native
-        order = np.argsort(native_coordinates, kind="stable")
-        ordered_coordinates = native_coordinates[order]
-        if bool((ordered_coordinates[1:] == ordered_coordinates[:-1]).any()):
-            raise EngineError("Linear interpolation requires unique coordinate values.")
-        # The helper divides integer coordinates in the ambient decimal context, so it honors that context's traps.
-        traps = getcontext().traps
-        whole_arrays = (
-            isinstance(series.dtype, np.dtype)
-            and series.dtype == np.float64
-            and not (integral and (traps[Inexact] or traps[Rounded]))
-        )
-
-    ordered = series.iloc[order].reset_index(drop=True)
-    ordered_missing = (_null_mask(ordered) | _nan_mask(ordered)).to_numpy(dtype=bool)
-    if whole_arrays:
-        result = _pandas_fill_float64_linear_gaps(ordered, ordered_coordinates, integral, ordered_missing, max_gap)
-    else:
-        if native is not None:
-            ordered_coordinates = ordered_coordinates.tolist()
-        result = _pandas_fill_linear_gaps(ordered, ordered_coordinates, ordered_missing, max_gap, EngineError)
-    if result is None:
-        return original.copy()
-    try:
-        result = result.astype(series.dtype)
-    except (TypeError, ValueError, OverflowError) as error:
-        raise EngineError(f"Linear interpolation cannot preserve the Pandas target type: {error}") from error
-    inverse = np.empty(len(order), dtype=np.int64)
-    inverse[order] = np.arange(len(order), dtype=np.int64)
-    restored = result.iloc[inverse].copy()
-    restored.index = series.index
-    restored.name = series.name
-    return restored
-
-
-def _pandas_linear_coordinate_values(series: Any) -> list[Any]:
-    import numpy as np
-    import pandas as pd
-
-    result = []
-    for value in series.array:
-        if _is_null_value(value) or _is_nan_value(value):
-            raise EngineError("Linear interpolation requires every coordinate value to be present and finite.")
-        if isinstance(value, (pd.Timestamp, datetime, np.datetime64)):
-            try:
-                timestamp = pd.Timestamp(value)
-                if cast(bool, pd.isna(timestamp)):
-                    raise ValueError("missing datetime")
-                result.append(int(timestamp.value))
-            except (TypeError, ValueError, OverflowError) as error:
-                raise EngineError(f"Linear interpolation has an invalid datetime coordinate: {error}") from error
-            continue
-        if isinstance(value, date):
-            result.append(value.toordinal())
-            continue
-        if isinstance(value, Decimal):
-            if not value.is_finite():
-                raise EngineError("Linear interpolation requires every coordinate value to be present and finite.")
-            result.append(value)
-            continue
-        if isinstance(value, Integral) and not isinstance(value, (bool, np.bool_)):
-            result.append(int(value))
-            continue
-        if isinstance(value, Real) and not isinstance(value, (bool, np.bool_)):
-            numeric = float(value)
-            if not isfinite(numeric):
-                raise EngineError("Linear interpolation requires every coordinate value to be present and finite.")
-            result.append(numeric)
-            continue
-        raise EngineError("Linear interpolation coordinates must contain only numeric, date, or datetime values.")
-    return result
-
-
-def _pandas_native_linear_coordinates(series: Any) -> tuple[Any, bool] | None:
-    """Return NumPy integer, float or datetime coordinates as ``(values, integral)``.
-
-    The values equal ``_pandas_linear_coordinate_values``: exact integers, float64 values or nanoseconds since the
-    epoch. Other storage, and datetimes that may not fit in nanoseconds, return None for the per-value checks.
-    """
-
-    import numpy as np
-    import pandas as pd
-
-    if isinstance(series.dtype, pd.DatetimeTZDtype):
-        series = series.dt.tz_convert(None)
-    dtype = series.dtype
-    if not isinstance(dtype, np.dtype):
-        return None
-    values = series.to_numpy()
-    if dtype.kind == "i" or (dtype.kind == "u" and (len(values) == 0 or int(values.max()) <= np.iinfo(np.int64).max)):
-        return values.astype(np.int64, copy=False), True
-    if dtype.kind == "f":
-        values = values.astype(np.float64, copy=False)
-        if not bool(np.isfinite(values).all()):
-            raise EngineError("Linear interpolation requires every coordinate value to be present and finite.")
-        return values, False
-    if dtype.kind != "M":
-        return None
-    unit, count = np.datetime_data(dtype)
-    scale = {"ns": 1, "us": 1_000, "ms": 1_000_000, "s": 1_000_000_000}.get(unit)
-    if scale is None or count != 1:
-        return None
-    present = ~np.isnat(values)
-    ticks = values.view(np.int64)
-    if scale != 1 and bool(present.any()) and int(np.abs(ticks[present]).max()) > np.iinfo(np.int64).max // scale:
-        return None
-    if not bool(present.all()):
-        raise EngineError("Linear interpolation requires every coordinate value to be present and finite.")
-    return ticks * scale, True
-
-
-def _pandas_fill_float64_linear_gaps(
-    ordered: Any,
-    coordinates: Any,
-    integral: bool,
-    missing: Any,
-    max_gap: int | None,
-) -> Any:
-    """Fill a float64 target like ``_pandas_fill_linear_gaps``, with the same arithmetic over whole arrays.
-
-    ``coordinates`` are the ordered NumPy coordinates, and ``integral`` says they are exact integers.
-    """
-
-    import numpy as np
-    import pandas as pd
-
-    values = ordered.to_numpy(dtype=np.float64, copy=True)
-    edges = np.diff(missing.astype(np.int8), prepend=0, append=0)
-    starts = np.flatnonzero(edges == 1)
-    ends = np.flatnonzero(edges == -1)
-    kept = (starts > 0) & (ends < len(values))
-    if max_gap is not None:
-        kept &= ends - starts <= max_gap
-    starts, ends = starts[kept], ends[kept]
-    kept = np.isfinite(values[starts - 1]) & np.isfinite(values[ends])
-    starts, ends = starts[kept], ends[kept]
-    if len(starts) == 0:
-        return None
-    lengths = ends - starts
-    run = np.repeat(np.arange(len(starts)), lengths)
-    positions = np.arange(len(run)) + np.repeat(starts - (np.cumsum(lengths) - lengths), lengths)
-    left, right = values[starts - 1][run], values[ends][run]
-    current = coordinates[positions]
-    left_coordinate, right_coordinate = coordinates[starts - 1][run], coordinates[ends][run]
-    with np.errstate(all="ignore"):
-        if not integral:
-            denominator = right_coordinate - left_coordinate
-            weight = np.where(
-                np.isfinite(denominator),
-                (current - left_coordinate) / denominator,
-                (current / 2.0 - left_coordinate / 2.0) / (right_coordinate / 2.0 - left_coordinate / 2.0),
-            )
-        elif int(coordinates[-1]) - int(coordinates[0]) <= 2**53:
-            # Differences up to 2**53 are exact doubles, so one division rounds like the helper's exact quotient.
-            weight = (current - left_coordinate).astype(np.float64) / (right_coordinate - left_coordinate).astype(
-                np.float64
-            )
-        else:
-            weight = np.fromiter(
-                map(
-                    _pandas_linear_interpolation_weight,
-                    current.tolist(),
-                    left_coordinate.tolist(),
-                    right_coordinate.tolist(),
-                ),
-                dtype=np.float64,
-                count=len(run),
-            )
-        if not bool((np.isfinite(weight) & (weight >= 0.0) & (weight <= 1.0)).all()):
-            raise EngineError(
-                "Linear interpolation failed for the selected coordinates: "
-                "coordinate distance produced a non-finite interpolation weight"
-            )
-        tiny = 2.2250738585072014e-308
-        values[positions] = np.where(
-            (left == right) & (left != 0),
-            left,
-            np.where(
-                (weight == 0.5) & (np.abs(left) < tiny) & (np.abs(right) < tiny),
-                (left + right) / 2.0,
-                (1.0 - weight) * left + weight * right,
-            ),
-        )
-    return pd.Series(values, index=ordered.index, name=ordered.name)
-
-
-def _pandas_fill_missing_grouped_statistic(
-    frame: Any,
-    target_position: int,
-    key_positions: Sequence[int],
-    statistic: str,
-) -> Any:
-    import pandas as pd
-
-    series = frame.iloc[:, target_position]
-    missing = (_null_mask(series) | _nan_mask(series)).to_numpy(dtype=bool)
-    if not missing.any():
-        return series.copy()
-
-    original = series
-    series = _pandas_scalar_values(series)
-    prepared_keys = []
-    for position in key_positions:
-        key_series = _pandas_scalar_values(frame.iloc[:, position]).reset_index(drop=True)
-        if isinstance(key_series.dtype, pd.CategoricalDtype):
-            # Pandas omits the missing group for an observed categorical even
-            # with dropna=False.  Group the values as objects so null category
-            # rows participate in the same missing-key group as every other
-            # nullable key dtype.
-            key_series = key_series.astype(object)
-        if _pandas_grouped_identity_required(key_series):
-            _pandas_validate_query_values(key_series)
-            key_series = pd.Series(
-                [
-                    pd.NA if _is_null_value(value) or _is_nan_value(value) else _pandas_grouped_scalar_identity(value)
-                    for value in key_series.array
-                ],
-                dtype=object,
-            )
-        if pd.api.types.is_float_dtype(key_series.dtype):
-            key_series = _pandas_prepare_float_group_key(key_series)
-        else:
-            keys = _pandas_numeric_key(key_series)
-            if keys is not key_series or _pandas_semantic_type(key_series) == "integer":
-                key_series = _pandas_factorize_group_key(key_series, keys)[0]
-        prepared_keys.append(key_series)
-    key_frame = pd.concat(prepared_keys, axis=1, ignore_index=True)
-    groups = key_frame.groupby(list(key_frame.columns), dropna=False, sort=False, observed=True).indices.values()
-    semantic_type = _pandas_semantic_type(series)
-    exact_identity = statistic == "mostFrequent" and _pandas_grouped_identity_required(series)
-
-    result = series.copy()
-    filled = False
-    try:
-        source = series.reset_index(drop=True)
-        for positions in groups:
-            missing_positions = positions[missing[positions]]
-            if not len(missing_positions):
-                continue
-            present_positions = positions[~missing[positions]]
-            fill_value = _pandas_fill_statistic(
-                series,
-                list(source.iloc[present_positions].array),
-                statistic,
-                semantic_type,
-                required=False,
-                exact_identity=exact_identity,
-            )
-            if fill_value is None:
-                continue
-            result.iloc[missing_positions] = fill_value
-            filled = True
-    except (TypeError, ValueError, OverflowError) as error:
-        raise EngineError(f"A grouped fill value is incompatible with the selected Pandas column: {error}") from error
-    return result if filled else original.copy()
-
-
-def _pandas_grouped_identity_required(series: Any) -> bool:
-    import pandas as pd
-
-    if not pd.api.types.is_object_dtype(series.dtype):
-        return False
-    semantic_type = _pandas_semantic_type(series)
-    if semantic_type in {"list", "struct"}:
-        return True
-    return semantic_type == "string" and pd.api.types.infer_dtype(series, skipna=True) not in {
-        "string",
-        "unicode",
-        "empty",
-    }
-
-
-def _pandas_grouped_scalar_identity(value: Any) -> tuple[Any, ...]:
-    """Return exact, hashable identity for a public scalar stored in an object column."""
-
-    if isinstance(value, bool):
-        return ("boolean", bool(value))
-    if isinstance(value, Integral):
-        return ("integer", int(value))
-    if isinstance(value, Decimal):
-        return ("decimal", value)
-    if isinstance(value, Real):
-        return ("float", float(value))
-    if isinstance(value, str):
-        return ("string", value)
-    if isinstance(value, datetime):
-        return ("datetime", value)
-    if isinstance(value, date):
-        return ("date", value)
-    if isinstance(value, timedelta):
-        return ("duration", value)
-    if isinstance(value, bytes):
-        return ("binary", value)
-    try:
-        hash(value)
-    except TypeError as error:
-        raise EngineError("Grouped fills require scalar Pandas group keys and most-common values.") from error
-    return (type(value).__module__, type(value).__qualname__, value)
-
-
-def _pandas_fill_statistic(
-    series: Any,
-    values: list[Any],
-    statistic: str,
-    semantic_type: str,
-    *,
-    required: bool,
-    exact_identity: bool = False,
-) -> Any | None:
-    import numpy as np
-
-    if not values:
-        if not required:
-            return None
-        if statistic == "mostFrequent":
-            raise EngineError("This column has no non-missing values. Choose a specific value.")
-        raise EngineError(
-            f"Cannot fill with the {statistic} because the selected column has no present numeric values."
-        )
-
-    if statistic == "mostFrequent":
-        from collections import Counter
-
-        originals: dict[Any, Any] = {}
-        try:
-            if exact_identity:
-                identities = [_pandas_grouped_scalar_identity(value) for value in values]
-                counts = Counter(identities)
-                originals = dict(zip(identities, values, strict=True))
-            else:
-                counts = Counter(values)
-                if not required:
-                    originals = {value: value for value in values}
-        except TypeError as error:
-            message = (
-                "Most common value is unavailable for values that cannot be compared exactly."
-                if required
-                else "Grouped most-common fill is unavailable for values that cannot be compared exactly."
-            )
-            raise EngineError(message) from error
-        highest = max(counts.values())
-        winners = [value for value, count in counts.items() if count == highest]
-        if len(winners) == 1:
-            if required and not exact_identity:
-                return winners[0]
-            return originals[winners[0]]
-        if required:
-            raise EngineError(
-                f"This column has no single most common value: {len(winners)} values are tied. Choose a specific value."
-            )
-        return None
-
-    if statistic == "median":
-        ordered = sorted(values)
-        lower = ordered[(len(ordered) - 1) // 2]
-        upper = ordered[len(ordered) // 2]
-        if semantic_type == "integer":
-            return exact_integer_median(lower, upper)
-        if semantic_type == "decimal":
-            return exact_decimal_median(lower, upper, *_pandas_decimal_spec(series, values))
-        try:
-            result = safe_float_midpoint(lower, upper)
-        except (TypeError, ValueError, OverflowError) as error:
-            scope = "" if required else "grouped "
-            raise EngineError(f"Cannot calculate a {scope}numeric median: {error}") from error
-        if isnan(result):
-            if required:
-                raise EngineError("Cannot fill with the median because the selected column has no finite median.")
-            return None
-        return result
-
-    try:
-        values_array = np.asarray(values, dtype=np.float64)
-    except (OverflowError, TypeError, ValueError) as error:
-        if not required:
-            raise
-        raise EngineError(
-            "Cannot fill with the mean because the selected column contains a value that cannot be represented "
-            "as a floating-point number."
-        ) from error
-    has_positive_infinity = bool(np.isposinf(values_array).any())
-    has_negative_infinity = bool(np.isneginf(values_array).any())
-    if has_positive_infinity and has_negative_infinity:
-        if required:
-            raise EngineError("Cannot fill with the mean because positive and negative infinity make it undefined.")
-        return None
-    if has_positive_infinity:
-        return float("inf")
-    if has_negative_infinity:
-        return float("-inf")
-    scale = float(np.max(np.abs(values_array)))
-    if scale == 0:
-        return 0.0
-    scaled_mean = float(np.mean(values_array / scale))
-    return max(-1.0, min(1.0, scaled_mean)) * scale
-
-
-def _pandas_fill_missing(series: Any, replacement: Mapping[str, Any]) -> Any:
-    import pandas as pd
-
-    original = series
-    series = _pandas_scalar_values(series)
-    missing = _null_mask(series) | _nan_mask(series)
-    replacement_kind = replacement.get("kind")
-    semantic_type = _pandas_semantic_type(series)
-    if replacement_kind in {"mean", "median", "mostFrequent"}:
-        if replacement_kind == "mean" and semantic_type != "float":
-            raise EngineError("Mean fill requires a floating-point column.")
-        if not bool(missing.any()):
-            return original.copy()
-        present = [value for value, is_missing in zip(series.array, missing.array, strict=True) if not is_missing]
-        fill_value = _pandas_fill_statistic(series, present, str(replacement_kind), semantic_type, required=True)
-        try:
-            return series.copy().mask(missing, fill_value)
-        except (TypeError, ValueError) as error:
-            label = "most common value" if replacement_kind == "mostFrequent" else replacement_kind
-            raise EngineError(f"The {label} is incompatible with the selected Pandas column: {error}") from error
-
-    fill_value = decode_fill_replacement(replacement)
-    if semantic_type == "decimal":
-        precision, scale = _pandas_decimal_spec(
-            series,
-            [value for value, is_missing in zip(series.array, missing.array, strict=True) if not is_missing],
-        )
-        fill_value = decimal_at_scale(Decimal(fill_value), precision, scale)
-    elif semantic_type == "datetime":
-        fill_value = require_datetime_fill_awareness(fill_value, _pandas_datetime_awareness(series))
-    if not bool(missing.any()):
-        return original.copy()
-    target = series.astype("string") if isinstance(series.dtype, pd.CategoricalDtype) else series.copy()
-    try:
-        return target.mask(missing, fill_value)
-    except (TypeError, ValueError) as error:
-        raise EngineError(f"The replacement value is incompatible with the selected Pandas column: {error}") from error
-
-
-def _pandas_decimal_spec(series: Any, present: list[Any]) -> tuple[int, int]:
-    arrow_type = getattr(series.dtype, "pyarrow_dtype", None)
-    if arrow_type is not None and hasattr(arrow_type, "precision") and hasattr(arrow_type, "scale"):
-        return int(arrow_type.precision), int(arrow_type.scale)
-    decimals = [value for value in present if isinstance(value, Decimal) and value.is_finite()]
-    if len(decimals) != len(present) or not decimals:
-        raise EngineError("The selected Pandas decimal column has no portable native scale.")
-    scale = max(max(-int(value.as_tuple().exponent), 0) for value in decimals)
-    for value in decimals:
-        decimal_at_scale(value, 38, scale)
-    return 38, scale
-
-
-def _pandas_datetime_awareness(series: Any) -> bool:
-    import pandas as pd
-
-    if isinstance(series.dtype, pd.DatetimeTZDtype):
-        return True
-    if pd.api.types.is_datetime64_dtype(series.dtype):
-        return False
-    arrow_type = getattr(series.dtype, "pyarrow_dtype", None)
-    if arrow_type is not None and str(arrow_type).startswith("timestamp"):
-        return getattr(arrow_type, "tz", None) is not None
-    present = [value for value in series.array if not _pandas_is_missing_scalar(value)]
-    awareness = {value.tzinfo is not None and value.utcoffset() is not None for value in present}
-    if len(awareness) != 1:
-        raise EngineError("The selected Pandas datetime column mixes timezone-aware and timezone-naive values.")
-    return awareness.pop()
 
 
 def _pandas_page_nan_is_missing(values: Any, column: Any) -> bool:
@@ -5845,84 +3373,6 @@ def _pandas_choice_label(value: Any, scalar: Any) -> str:
     return _pandas_temporal_text(value, scalar)
 
 
-def _pandas_native_missing_mask(series: Any, *, nan: bool) -> Any:
-    from builtins import len, type
-
-    import numpy as np
-    import pandas as pd
-
-    if type(series) is not pd.Series:
-        return None
-    dtype = series.dtype
-    array = series.array
-    if (
-        (type(dtype) is pd.StringDtype and type(array) is pd.StringDtype.construct_array_type(dtype))
-        or (type(dtype) is pd.CategoricalDtype and type(array) is pd.Categorical)
-        or (
-            isinstance(dtype, np.dtype)
-            and dtype.kind == "O"
-            and pd.api.types.infer_dtype(series, skipna=True) not in {"floating", "mixed-integer-float"}
-        )
-    ):
-        # Only float columns hold NaN values; Pandas marks other missing values with NaN.
-        if nan:
-            return np.zeros(len(series), dtype=bool)
-        try:
-            return series.isna().to_numpy()
-        except ArithmeticError:
-            from decimal import Decimal
-
-            # Pandas compares a signaling Decimal NaN with itself.
-            return np.fromiter(
-                (
-                    value.is_nan() if isinstance(value, Decimal) else pd.api.types.is_scalar(value) and pd.isna(value)
-                    for value in array
-                ),
-                dtype=bool,
-                count=len(series),
-            )
-    if isinstance(dtype, np.dtype):
-        kind = dtype.kind
-        if kind not in {"i", "u", "b", "f", "M", "m"}:
-            return None
-        if nan and kind == "f":
-            return np.isnan(series.to_numpy(copy=False))
-        if not nan and kind in {"M", "m"}:
-            return np.isnat(series.to_numpy(copy=False))
-        return np.zeros(len(series), dtype=bool)
-    if type(array) in (pd.arrays.IntegerArray, pd.arrays.BooleanArray):
-        return np.zeros(len(series), dtype=bool) if nan else array.isna()
-    return None
-
-
-def _scalar_mask(series: Any, predicate: Any) -> Any:
-    if predicate is _is_null_value or predicate is _is_nan_value:
-        import pandas as pd
-
-        missing = _pandas_native_missing_mask(series, nan=predicate is _is_nan_value)
-        if missing is not None:
-            return pd.Series(missing, index=series.index, dtype=bool)
-        if isinstance(series.dtype, pd.CategoricalDtype) and series.cat.categories.dtype.kind in {"M", "m"}:
-            return series.isna() if predicate is _is_null_value else pd.Series(False, index=series.index, dtype=bool)
-        array = _pandas_arrow_temporal_array(series)
-        if array is not None:
-            if predicate is _is_nan_value:
-                return series.__class__(False, index=series.index, dtype=bool)
-            return series.__class__(array.is_null().to_numpy(), index=series.index, dtype=bool)
-    return series.__class__([predicate(value) for value in series.array], index=series.index, dtype=bool)
-
-
-def _is_nan_value(value: Any) -> bool:
-    if isinstance(value, Decimal):
-        return value.is_nan()
-    if not isinstance(value, Real) or isinstance(value, bool):
-        return False
-    try:
-        return isnan(float(str(value)))
-    except (TypeError, ValueError, OverflowError):
-        return False
-
-
 def _isolated_object_frame(frame: Any) -> Any:
     isolated = frame.copy(deep=True)
     memo: dict[int, Any] = {}
@@ -5936,349 +3386,3 @@ def _isolated_object_frame(frame: Any) -> Any:
             raise EngineError(f"Could not isolate Python objects in Pandas column {column!r}: {error}") from error
         isolated.isetitem(position, values)
     return isolated
-
-
-_PANDAS_CSV_DURATION_HELPERS = '''def format_duration_column(series):
-    """Format one duration column as Python timedelta text for CSV export."""
-    scales = {
-        "W": (604800, 1), "D": (86400, 1), "h": (3600, 1), "m": (60, 1), "s": (1, 1),
-        "ms": (1, 1_000), "us": (1, 1_000_000), "ns": (1, 1_000_000_000),
-        "ps": (1, 10**12), "fs": (1, 10**15), "as": (1, 10**18),
-    }
-    out = []
-    for value in series.tolist():
-        if pd.isna(value):
-            out.append(None)
-            continue
-        if isinstance(value, pd.Timedelta):
-            value = value.asm8
-        if isinstance(value, timedelta):
-            ticks, scale = (value.days * 86400 + value.seconds) * 1_000_000 + value.microseconds, 1_000_000
-        elif isinstance(value, np.timedelta64):
-            unit, multiplier = np.datetime_data(value.dtype)
-            if unit not in scales:
-                out.append(str(value))
-                continue
-            factor, scale = scales[unit]
-            ticks = int(value.view(np.int64)) * multiplier * factor
-        else:
-            out.append(str(value))
-            continue
-        days, remainder = divmod(ticks, 86_400 * scale)
-        seconds, fraction = divmod(remainder, scale)
-        minutes, second = divmod(seconds, 60)
-        hour, minute = divmod(minutes, 60)
-        text = f"{hour}:{minute:02d}:{second:02d}"
-        if fraction:
-            digits = 6
-            while fraction * 10**digits % scale:
-                digits += 3
-            text += "." + str(fraction * 10**digits // scale).rjust(digits, "0")
-        out.append(f"{days} day{'' if abs(days) == 1 else 's'}, {text}" if days else text)
-    return pd.Series(out, index=series.index, name=series.name, dtype="string")
-
-
-def prepare_csv_frame(df, preserve_index):
-    """Format duration columns and apply the selected index policy before CSV export."""
-    result = df
-    for position in range(df.shape[1]):
-        series = df.iloc[:, position]
-        dtype = series.dtype
-        if isinstance(dtype, pd.SparseDtype):
-            is_duration = dtype.subtype.kind == "m"
-        elif isinstance(dtype, pd.DatetimeTZDtype) or isinstance(dtype, pd.ArrowDtype):
-            is_duration = dtype.kind == "m"
-        elif isinstance(dtype, np.dtype):
-            is_duration = dtype.kind == "m"
-        elif pd.api.types.is_object_dtype(dtype):
-            values = series.dropna()
-            is_duration = len(values) > 0 and all(
-                isinstance(value, (pd.Timedelta, timedelta, np.timedelta64)) for value in values
-            )
-        else:
-            is_duration = False
-        if not is_duration:
-            continue
-        if result is df:
-            result = df.copy(deep=False)
-        result.isetitem(position, format_duration_column(series).array)
-    if not preserve_index and not isinstance(result.index, pd.RangeIndex):
-        if result is df:
-            result = result.copy(deep=False)
-        result.index = pd.RangeIndex(len(result))
-    return result'''
-
-
-def _pandas_parquet_read_needs_helpers(path: str) -> bool:
-    try:
-        import pyarrow as pa
-        import pyarrow.parquet as pq
-
-        schema = pq.read_schema(path)
-        metadata = pq.read_metadata(path)
-    except Exception:
-        return True
-    scalar_types = (pa.Bool8Type, pa.UuidType)
-    pandas_metadata = schema.pandas_metadata or {}
-    pandas_types = {
-        str(column.get("field_name", column.get("name"))): str(column.get("numpy_type"))
-        for column in pandas_metadata.get("columns", [])
-        if isinstance(column, dict)
-    }
-    null_counts: dict[str, int | None] = {}
-    for group_index in range(metadata.num_row_groups):
-        group = metadata.row_group(group_index)
-        for column_index in range(group.num_columns):
-            column = group.column(column_index)
-            if "." in column.path_in_schema:
-                continue
-            statistics = column.statistics
-            count = int(statistics.null_count) if statistics is not None and statistics.has_null_count else None
-            previous = null_counts.get(column.path_in_schema, 0)
-            null_counts[column.path_in_schema] = None if count is None or previous is None else previous + count
-    nullable_pandas_integers = {"Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64"}
-    for field in schema:
-        dtype = field.type
-        if isinstance(dtype, scalar_types):
-            return True
-        if pa.types.is_struct(dtype) and _pandas_arrow_contains_ns_temporal(dtype, for_import=True):
-            return True
-        if pa.types.is_integer(dtype):
-            if pandas_types.get(field.name) in nullable_pandas_integers:
-                continue
-            if null_counts.get(field.name) == 0:
-                continue
-            return True
-        if _pandas_arrow_contains_integer(dtype):
-            return True
-    return False
-
-
-_PANDAS_PARQUET_READ_HELPERS = '''def arrow_contains_integer(dtype):
-    """Return whether an Arrow type contains an integer field at any depth."""
-    import pyarrow as pa
-
-    if pa.types.is_integer(dtype):
-        return True
-    if pa.types.is_list(dtype) or pa.types.is_large_list(dtype) or pa.types.is_fixed_size_list(dtype):
-        return arrow_contains_integer(dtype.value_type)
-    if pa.types.is_struct(dtype):
-        return any(arrow_contains_integer(field.type) for field in dtype)
-    if pa.types.is_map(dtype):
-        return arrow_contains_integer(dtype.key_type) or arrow_contains_integer(dtype.item_type)
-    return False
-
-
-def arrow_contains_ns_temporal(dtype, for_import=False):
-    """Return whether an Arrow type contains a nanosecond timestamp or duration."""
-    import pyarrow as pa
-
-    if pa.types.is_timestamp(dtype) or (not for_import and pa.types.is_duration(dtype)):
-        return dtype.unit == "ns"
-    if pa.types.is_struct(dtype):
-        return any(arrow_contains_ns_temporal(field.type, for_import=for_import) for field in dtype)
-    if not for_import and pa.types.is_map(dtype):
-        return arrow_contains_ns_temporal(dtype.field(0).type)
-    if pa.types.is_list(dtype) or pa.types.is_large_list(dtype) or pa.types.is_fixed_size_list(dtype):
-        return arrow_contains_ns_temporal(dtype.value_type, for_import=for_import)
-    return False
-
-
-def arrow_has_ns_minimum(array):
-    """Return whether an Arrow array contains the minimum nanosecond tick."""
-    import pyarrow as pa
-    import pyarrow.compute as pc
-
-    dtype = array.type
-    if pa.types.is_timestamp(dtype) or pa.types.is_duration(dtype):
-        return dtype.unit == "ns" and pc.call_function("min", [array.cast(pa.int64())]).as_py() == -(2**63)
-    if pa.types.is_struct(dtype):
-        return any(
-            arrow_has_ns_minimum(pc.call_function("struct_field", [array], options=pc.StructFieldOptions(position)))
-            for position, field in enumerate(dtype)
-            if arrow_contains_ns_temporal(field.type)
-        )
-    if pa.types.is_map(dtype):
-        array = array.cast(pa.list_(dtype.field(0)))
-        dtype = array.type
-    if (
-        pa.types.is_list(dtype) or pa.types.is_large_list(dtype) or pa.types.is_fixed_size_list(dtype)
-    ) and arrow_contains_ns_temporal(dtype.value_type):
-        return arrow_has_ns_minimum(pc.call_function("list_flatten", [array]))
-    return False
-
-
-def scalar_arrow_values(series, arrow_type):
-    """Convert an Arrow scalar field back to the column type Open Wrangler uses."""
-    import pandas as pd
-    import pyarrow as pa
-
-    if isinstance(arrow_type, pa.Bool8Type):
-        return series.astype(pd.ArrowDtype(pa.bool_()))
-    values = pd.array(series.array.__arrow_array__().to_pylist(), dtype=pd.StringDtype(storage="python"))
-    return pd.Series(values, index=series.index, name=series.name)
-
-
-def read_parquet_input(path):
-    """Read a Parquet file while preserving exact nullable integer and scalar columns."""
-    import json
-
-    import pandas as pd
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
-    with open(path, "rb") as source:
-        schema = pq.ParquetFile(source).schema_arrow
-        scalar_types = (pa.Bool8Type, pa.UuidType)
-        has_scalar_fields = any(isinstance(field.type, scalar_types) for field in schema)
-        pandas_metadata = schema.pandas_metadata or {}
-        if has_scalar_fields:
-            metadata = dict(schema.metadata or {})
-            if pandas_metadata:
-                for column in pandas_metadata["columns"]:
-                    name = column.get("field_name", column.get("name"))
-                    position = schema.get_field_index(name) if isinstance(name, str) else -1
-                    if (
-                        position >= 0
-                        and isinstance(schema.field(position).type, scalar_types)
-                        and column.get("numpy_type") == str(pd.ArrowDtype(schema.field(position).type))
-                    ):
-                        column["numpy_type"] = "object"
-                metadata[b"pandas"] = json.dumps(pandas_metadata).encode()
-            frame = pd.read_parquet(source, schema=schema.with_metadata(metadata))
-        else:
-            frame = pd.read_parquet(source)
-    levels = [frame.index.get_level_values(level) for level in range(frame.index.nlevels)]
-    effective_fields = []
-    index_positions = set()
-    for item in pandas_metadata.get("index_columns", []):
-        if isinstance(item, str):
-            position = schema.get_field_index(item)
-            if position >= 0:
-                effective_fields.append(schema.field(position))
-                index_positions.add(position)
-        elif item["kind"] == "range":
-            index = pd.RangeIndex(item["start"], item["stop"], step=item["step"], name=item["name"])
-            if len(index) == len(frame):
-                effective_fields.append(None)
-    data_fields = [field for position, field in enumerate(schema) if position not in index_positions]
-    if len(data_fields) != len(frame.columns):
-        raise ValueError("Could not match Parquet column metadata to the loaded frame.")
-    selected_data = [
-        (position, field)
-        for position, field in enumerate(data_fields)
-        if (pa.types.is_integer(field.type) and pd.api.types.is_float_dtype(frame.iloc[:, position].dtype))
-        or (
-            frame.iloc[:, position].dtype == object
-            and not pa.types.is_integer(field.type)
-            and (
-                arrow_contains_integer(field.type)
-                or pa.types.is_struct(field.type)
-                and arrow_contains_ns_temporal(field.type, for_import=True)
-            )
-        )
-    ]
-    if (
-        not has_scalar_fields
-        and not selected_data
-        and not any(field is not None and pa.types.is_integer(field.type) for field in effective_fields)
-    ):
-        return frame
-    if effective_fields and len(effective_fields) != len(levels):
-        raise ValueError("Could not match Parquet index metadata to the loaded frame.")
-    selected = [
-        (level, field)
-        for level, field in enumerate(effective_fields)
-        if field is not None and pa.types.is_integer(field.type) and pd.api.types.is_float_dtype(levels[level].dtype)
-    ]
-    changed_index = bool(selected)
-    selected_fields = [field for _, field in [*selected, *selected_data]]
-    table = (
-        pq.read_table(path, columns=[field.name for field in selected_fields], use_pandas_metadata=False)
-        if selected_fields
-        else None
-    )
-    if table is not None:
-        if len(table) != len(frame):
-            raise ValueError("Could not match Parquet rows to the loaded frame.")
-        if table.column_names != [field.name for field in selected_fields] or any(
-            actual.type != expected.type for actual, expected in zip(table.schema, selected_fields, strict=True)
-        ):
-            raise ValueError("Could not match the selected Parquet fields to the loaded frame.")
-        for level, field in selected:
-            levels[level] = pd.Index(
-                table.column(field.name), dtype=pd.ArrowDtype(field.type), name=frame.index.names[level]
-            )
-        for position, field in selected_data:
-            frame.isetitem(position, pd.arrays.ArrowExtensionArray(table.column(field.name)))
-    if has_scalar_fields:
-        for position, field in enumerate(data_fields):
-            if isinstance(field.type, scalar_types):
-                array = pa.array(frame.iloc[:, position], type=field.type, from_pandas=True)
-                logical = scalar_arrow_values(pd.Series(pd.arrays.ArrowExtensionArray(array)), field.type)
-                frame.isetitem(position, logical.array)
-        for level, field in enumerate(effective_fields):
-            if field is not None and isinstance(field.type, scalar_types):
-                array = pa.array(levels[level], type=field.type, from_pandas=True)
-                logical = scalar_arrow_values(pd.Series(pd.arrays.ArrowExtensionArray(array)), field.type)
-                levels[level] = pd.Index(logical.array, name=frame.index.names[level])
-                changed_index = True
-    if changed_index:
-        frame.index = levels[0] if len(levels) == 1 else pd.MultiIndex.from_arrays(levels, names=frame.index.names)
-    return frame'''
-
-
-_PANDAS_PARQUET_WRITE_HELPERS = '''def is_missing_scalar(value):
-    """Return whether a scalar is missing for Parquet export."""
-    from decimal import Decimal
-
-    import numpy as np
-    import pandas as pd
-
-    if value is None or value is pd.NA or value is pd.NaT:
-        return True
-    if isinstance(value, (float, np.floating)) and np.isnan(value):
-        return True
-    return isinstance(value, Decimal) and value.is_nan()
-
-
-def prepare_parquet_frame(df, preserve_index):
-    """Write safe scalar values and omit or preserve the index like live export."""
-    from decimal import Decimal
-
-    import pandas as pd
-
-    result = df.copy()
-    if not preserve_index:
-        result.index = pd.RangeIndex(len(result))
-    for position in range(result.shape[1]):
-        series = result.iloc[:, position]
-        if series.dtype != object:
-            continue
-        values = [value for value in series.array if not is_missing_scalar(value)]
-        if not values or not all(isinstance(value, int) and not isinstance(value, bool) for value in values):
-            continue
-        if all(-(2**63) <= value <= (2**63) - 1 for value in values):
-            continue
-        precision = max(len(str(abs(value))) for value in values)
-        if precision > 76:
-            raise ValueError("Pandas Parquet export supports integer results up to 76 decimal digits.")
-        import pyarrow as pa
-
-        arrow_type = pa.decimal128(precision, 0) if precision <= 38 else pa.decimal256(precision, 0)
-        decimal_values = [None if is_missing_scalar(value) else Decimal(int(value)) for value in series.array]
-        converted = pd.Series(
-            pd.array(decimal_values, dtype=pd.ArrowDtype(arrow_type)),
-            index=series.index,
-            name=series.name,
-        )
-        result.isetitem(position, converted)
-    return result'''
-
-
-def _pandas_parquet_read_helpers_source() -> str:
-    return _PANDAS_PARQUET_READ_HELPERS
-
-
-def _pandas_parquet_write_helpers_source() -> str:
-    return _PANDAS_PARQUET_WRITE_HELPERS

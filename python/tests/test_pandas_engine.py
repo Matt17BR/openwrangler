@@ -1262,7 +1262,9 @@ def test_pandas_string_profiles_count_native_missing_sentinels_without_boxing(
     def reject_scalar_mask(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("StringDtype profile counts must use their native missing mask")
 
-    monkeypatch.setattr(pandas_engine_module, "_scalar_mask", reject_scalar_mask)
+    from openwrangler_runtime.engines import _pandas_engine_primitives
+
+    monkeypatch.setattr(_pandas_engine_primitives, "_scalar_mask", reject_scalar_mask)
     assert engine.summaries(source) == expected
     assert engine.missing_count(source, 0) == 3
     empty = engine.summaries(source.iloc[:0])[0]
@@ -1291,7 +1293,9 @@ def test_pandas_object_string_profiles_avoid_scalar_fallbacks(
     def reject_scalar_fallback(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("Nonmissing object strings must not enter per-value missing or numeric-key helpers")
 
-    monkeypatch.setattr(pandas_engine_module, scalar_owner, reject_scalar_fallback)
+    from openwrangler_runtime.engines import _pandas_engine_primitives
+
+    monkeypatch.setattr(_pandas_engine_primitives, scalar_owner, reject_scalar_fallback)
     assert engine.summaries(source) == expected
     assert engine.missing_count(source, 0) == 0
     from openwrangler_runtime.engines._generated_script import GeneratedScript
@@ -1462,8 +1466,10 @@ def test_pandas_primitive_missing_counts_do_not_box_values(monkeypatch: pytest.M
     assert (summaries["datetime"]["nullCount"], summaries["datetime"]["nanCount"]) == (1, 0)
     assert (summaries["duration"]["nullCount"], summaries["duration"]["nanCount"]) == (1, 0)
 
-    monkeypatch.setattr(pandas_engine_module, "_is_null_value", lambda _value: fail_scalar_fallback())
-    monkeypatch.setattr(pandas_engine_module, "_is_nan_value", lambda _value: fail_scalar_fallback())
+    from openwrangler_runtime.engines import _pandas_engine_primitives
+
+    monkeypatch.setattr(_pandas_engine_primitives, "_is_null_value", lambda _value: fail_scalar_fallback())
+    monkeypatch.setattr(_pandas_engine_primitives, "_is_nan_value", lambda _value: fail_scalar_fallback())
     for position, column in enumerate(frame.columns):
         series = frame.iloc[:, position]
         expected_null = [False, column in {"datetime", "duration"}]
