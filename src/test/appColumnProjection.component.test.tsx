@@ -257,7 +257,7 @@ describe("App column projection", () => {
     const columnActions = screen.getByLabelText("Column actions for column-0");
     fireEvent.click(columnActions);
     fireEvent.click(within(columnActions.closest("details")!).getByRole("button", { name: "Filter…" }));
-    const searchInput = screen.getByPlaceholderText("Search values");
+    const searchInput = await screen.findByPlaceholderText("Search values");
     const searchButton = screen.getByRole("button", { name: "Search values in column-0" });
 
     postMessage.mockClear();

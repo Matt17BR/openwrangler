@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ColumnShift, ColumnVisualization, DataDiff, PipelineWaterfall } from "../shared/protocol";
-import { operationByKind } from "../shared/operations";
+import { operationTitle } from "../shared/operations";
 
 interface StepInspectionPanelProps {
   operationTitle?: string;
@@ -19,7 +19,7 @@ interface StepInspectionPanelProps {
 
 function stepTitle(kind: PipelineWaterfall["steps"][number]["kind"]): string {
   try {
-    return operationByKind(kind).title;
+    return operationTitle(kind);
   } catch {
     return kind;
   }

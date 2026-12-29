@@ -1,6 +1,52 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+function collectUsedCodiconNames(rootDir: string): Set<string> {
+  const used = new Set<string>();
+  const scanFile = (filePath: string) => {
+    const content = readFileSync(filePath, "utf8");
+    for (const match of content.matchAll(/codicon-([a-z0-9-]+)/gu)) {
+      used.add(match[1]!);
+    }
+    if (filePath.endsWith("operationCatalog.generated.ts")) {
+      for (const match of content.matchAll(/\bicon:\s*"([a-z0-9-]+)"/gu)) {
+        used.add(match[1]!);
+      }
+    }
+  };
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = join(dir, entry.name);
+      if (entry.isDirectory()) walk(fullPath);
+      else if (/\.(?:ts|tsx|css)$/u.test(entry.name)) scanFile(fullPath);
+    }
+  };
+  walk(resolve(rootDir, "src/webviews"));
+  scanFile(resolve(rootDir, "src/shared/operationCatalog.generated.ts"));
+  return used;
+}
+
+function subsetCodiconCss(rootDir: string): Plugin {
+  return {
+    name: "openwrangler-subset-codicons",
+    enforce: "pre",
+    transform(code, id) {
+      const normalized = id.replaceAll("\\", "/");
+      if (!normalized.endsWith("/@vscode/codicons/dist/codicon.css")) return null;
+      const used = collectUsedCodiconNames(rootDir);
+      const filtered = code
+        .split("\n")
+        .filter((line) => {
+          const match = /^\.codicon-([a-z0-9-]+):before\s*\{/u.exec(line);
+          return match === null || used.has(match[1]!);
+        })
+        .join("\n");
+      return { code: filtered, map: null };
+    }
+  };
+}
 
 const realRContractTests = [
   "src/test/rFrameContract.cross.test.ts",
@@ -30,7 +76,7 @@ export default defineConfig(({ mode }) => {
   const notebookRendererBuild = mode === "notebook-renderer";
   return {
     base: "./",
-    plugins: notebookRendererBuild ? [] : [react()],
+    plugins: notebookRendererBuild ? [] : [subsetCodiconCss(import.meta.dirname), react()],
     publicDir: notebookRendererBuild ? false : "assets",
     build: {
       outDir: "media",
@@ -55,11 +101,6 @@ export default defineConfig(({ mode }) => {
                     name: "vendor-react",
                     test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/u,
                     priority: 20
-                  },
-                  {
-                    name: "insights",
-                    test: /[\\/]src[\\/]webviews[\\/](AppInsightsDrawer\.tsx|(summary|filters)[\\/])/u,
-                    priority: 10
                   }
                 ]
               }

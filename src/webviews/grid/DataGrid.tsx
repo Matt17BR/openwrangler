@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -46,7 +46,9 @@ import { useGridViewportRestore } from "./useGridViewportRestore";
 import { useGridClipboard } from "./GridClipboardControls";
 import { FindBar } from "./FindBar";
 import { GridDataCell, gridCellControlTarget } from "./GridDataCell";
-import { NestedCellDrawer } from "./NestedCellDrawer";
+const NestedCellDrawer = lazy(() =>
+  import("./NestedCellDrawer").then((module) => ({ default: module.NestedCellDrawer }))
+);
 import type { OperationIntent } from "../appState";
 import { GridColumnChangesBanner, GridStatusBar } from "./GridStatusBar";
 import {
@@ -1105,20 +1107,22 @@ export function DataGrid({
         </div>
       )}
       {nestedExplorer && nestedExplorer.sessionId === metadata.sessionId && (
-        <NestedCellDrawer
-          column={nestedExplorer.column}
-          cell={nestedExplorer.cell}
-          rowNumber={nestedExplorer.rowNumber}
-          onClose={() => setNestedExplorer(undefined)}
-          onRequestOperationIntent={
-            onRequestOperationIntent === undefined
-              ? undefined
-              : (intent) => {
-                  setNestedExplorer(undefined);
-                  onRequestOperationIntent(intent);
-                }
-          }
-        />
+        <Suspense fallback={null}>
+          <NestedCellDrawer
+            column={nestedExplorer.column}
+            cell={nestedExplorer.cell}
+            rowNumber={nestedExplorer.rowNumber}
+            onClose={() => setNestedExplorer(undefined)}
+            onRequestOperationIntent={
+              onRequestOperationIntent === undefined
+                ? undefined
+                : (intent) => {
+                    setNestedExplorer(undefined);
+                    onRequestOperationIntent(intent);
+                  }
+            }
+          />
+        </Suspense>
       )}
 
       <div className="dataGridViewport">

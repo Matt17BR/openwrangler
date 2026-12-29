@@ -120,7 +120,7 @@ describe("App confirmed viewing-filter history", () => {
     expect(within(header).getByText("Milan")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
-    const profile = screen.getByRole("tabpanel", { name: "Column" });
+    const profile = await screen.findByRole("tabpanel", { name: "Column" });
     expect(within(profile).getByText("Milan")).toBeVisible();
     expect(within(profile).queryByRole("button", { name: /Filter to Milan/u })).not.toBeInTheDocument();
     expect(within(profile).queryByRole("button", { name: "More values…" })).not.toBeInTheDocument();

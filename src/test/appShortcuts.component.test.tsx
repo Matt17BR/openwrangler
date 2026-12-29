@@ -115,7 +115,7 @@ describe("App cleaning-plan keyboard shortcuts", () => {
       });
       if (outer === "drawer") {
         fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
-        expect(screen.getByRole("button", { name: "Close panel" })).toBeInTheDocument();
+        expect(await screen.findByRole("button", { name: "Close panel" })).toBeInTheDocument();
       }
       const summary = screen.getByLabelText("Column actions for sales");
       const details = summary.closest("details") as HTMLDetailsElement;

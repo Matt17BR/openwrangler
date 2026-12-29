@@ -561,7 +561,7 @@ button.byExampleRowPickerChoice:hover {
 }
 
 .byExampleStatusHeader strong {
-  font-size: var(--ow-font-size-body);
+  font-size: var(--ow-font-size);
 }
 
 .byExampleStatus-ready .byExampleStatusHeader .codicon {
