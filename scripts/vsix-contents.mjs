@@ -35,7 +35,7 @@ const rKernelAgentEntry = "extension/r/openwrangler_runtime/kernel_agent.R";
 const rKernelExportsEntry = "extension/r/openwrangler_runtime/kernel_exports.R";
 const rProcessAgentEntry = "extension/r/openwrangler_runtime/process_agent.R";
 
-const requiredVsixEntriesBeforeR = Object.freeze([
+export const requiredVsixEntries = Object.freeze([
   "[Content_Types].xml",
   "extension.vsixmanifest",
   "extension/package.json",
@@ -57,25 +57,13 @@ const requiredVsixEntriesBeforeR = Object.freeze([
   "extension/python/openwrangler_runtime/dependency_integrity.py",
   "extension/python/openwrangler_runtime/trusted_pickle_to_parquet.py",
   "extension/python/openwrangler_runtime/server.py",
-  "extension/python/openwrangler_runtime/version.py"
-]);
-
-export const requiredVsixEntries = Object.freeze([
-  ...requiredVsixEntriesBeforeR,
+  "extension/python/openwrangler_runtime/version.py",
   rFrameContractEntry,
   rInteractiveAgentEntry,
   rKernelAgentEntry,
   rKernelExportsEntry,
   rProcessAgentEntry
 ]);
-
-export function requiredVsixEntriesForRelease({ requireRFrameContract = true } = {}) {
-  if (typeof requireRFrameContract !== "boolean") {
-    throw new TypeError("VSIX R frame-contract requirement must be boolean.");
-  }
-  if (requireRFrameContract) return requiredVsixEntries;
-  return Object.freeze([...requiredVsixEntriesBeforeR]);
-}
 
 const windowsReservedBasename = /^(?:aux|com[1-9¹²³]|con|lpt[1-9¹²³]|nul|prn)$/iu;
 const windowsInvalidCharacters = new Set('<>:"|?*');
@@ -134,8 +122,8 @@ function portableVsixEntryIdentity(entry) {
   return path.toUpperCase().toLowerCase().normalize("NFC");
 }
 
-export function inspectVsixEntries(entries, { requireRFrameContract = true } = {}) {
-  const requiredEntries = requiredVsixEntriesForRelease({ requireRFrameContract });
+export function inspectVsixEntries(entries) {
+  const requiredEntries = requiredVsixEntries;
   const seen = new Map();
   const duplicates = [];
   const inspectedEntries = entries.map((entry) => ({

@@ -34,7 +34,7 @@ import {
   SessionResponseCommitter,
   type SessionResponseState
 } from "./sessionResponseCommitter";
-import { SessionRuntimeCleanup, runtimeCleanupOptions } from "./sessionRuntimeCleanup";
+import { SessionRuntimeCleanup, runtimeCleanupOptions, type RuntimeCleanupRole } from "./sessionRuntimeCleanup";
 import { recoveryFollowupOptions } from "./sessionRuntimeRequestExecutor";
 import { captureSessionSourceFiles } from "./sessionOrigin";
 import { isFileDataBackend } from "./pythonEnvironmentModel";
@@ -93,6 +93,224 @@ export class SessionRuntimeReconfigurer {
     private readonly responseCommitter: SessionResponseCommitter
   ) {}
 
+  private async openCandidateSession(params: {
+    session: RuntimeReconfigurationSession;
+    candidateSessionId: string;
+    candidateRequest: OpenSessionRequest;
+    delegate: OpenWranglerBridge;
+    requestOptions: BridgeRequestOptions | undefined;
+    cleanupLabel: RuntimeCleanupRole;
+    failureCode: string;
+    failureMessage: (detail: string) => string;
+    supersededBeforeOpenMessage?: string;
+    errorCorrelationMessage?: (returnedSessionId: string) => string;
+    invalidKindMessage: (kind: string) => string;
+    mismatchMessage: (mismatch: string) => string;
+    captureFileProtection?: boolean;
+    hooks: RuntimeReconfigurationHooks;
+    onTransportFailure?: () => Promise<void>;
+  }): Promise<
+    | { ok: false; response: OpenWranglerResponse }
+    | {
+        ok: true;
+        candidate: RuntimeSessionState;
+        response: SessionOpenedResponse;
+        cleanupCandidate: () => Promise<void>;
+        markCommitted: () => void;
+        unmarkCommitted: () => void;
+      }
+  > {
+    const {
+      session,
+      candidateSessionId,
+      candidateRequest,
+      delegate,
+      requestOptions,
+      cleanupLabel,
+      failureCode,
+      failureMessage,
+      supersededBeforeOpenMessage,
+      errorCorrelationMessage,
+      invalidKindMessage,
+      mismatchMessage,
+      captureFileProtection,
+      hooks,
+      onTransportFailure
+    } = params;
+    let candidate: RuntimeSessionState | undefined;
+    let candidateCleanupAttempted = false;
+    const cleanupCandidate = async (): Promise<void> => {
+      if (candidateCleanupAttempted) return;
+      candidateCleanupAttempted = true;
+      await this.runtimeCleanup.close(
+        candidate ?? candidateShell(session, candidateSessionId, delegate),
+        cleanupLabel,
+        runtimeCleanupOptions(),
+        true
+      );
+    };
+
+    let candidateSourceProtection = session.sourceProtection;
+    let response: OpenWranglerResponse;
+    try {
+      if (captureFileProtection && candidateRequest.source.kind === "file") {
+        candidateSourceProtection = await captureSessionSourceFiles(candidateRequest.source);
+      }
+      if (captureFileProtection && !hooks.isCurrent()) throw new ReconfigurationSupersededError();
+      response = await delegate.request(candidateRequest, requestOptions);
+    } catch (error) {
+      await cleanupCandidate();
+      if (onTransportFailure) await onTransportFailure();
+      if (error instanceof ReconfigurationSupersededError && supersededBeforeOpenMessage) {
+        return {
+          ok: false,
+          response: protocolError(
+            hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
+            supersededBeforeOpenMessage,
+            false,
+            session.publicId
+          )
+        };
+      }
+      return {
+        ok: false,
+        response: protocolError(
+          failureCode,
+          failureMessage(error instanceof Error ? error.message : String(error)),
+          true,
+          session.publicId
+        )
+      };
+    }
+
+    if (response.kind === "error") {
+      await cleanupCandidate();
+      if (errorCorrelationMessage && response.sessionId && response.sessionId !== candidateSessionId) {
+        return {
+          ok: false,
+          response: protocolError(
+            "invalid_runtime_response",
+            errorCorrelationMessage(response.sessionId),
+            true,
+            session.publicId
+          )
+        };
+      }
+      return {
+        ok: false,
+        response: response.sessionId ? { ...response, sessionId: session.publicId } : response
+      };
+    }
+    if (response.kind === "cancelled") {
+      await cleanupCandidate();
+      return { ok: false, response };
+    }
+    if (response.kind !== "sessionOpened") {
+      await cleanupCandidate();
+      return {
+        ok: false,
+        response: protocolError("invalid_runtime_response", invalidKindMessage(response.kind), true, session.publicId)
+      };
+    }
+
+    candidate = runtimeCandidate(session, candidateSessionId, response.metadata, delegate);
+    if (captureFileProtection) candidate.sourceProtection = candidateSourceProtection;
+    const openedMismatch = sessionOpenedResponseMismatch(candidateRequest, response, true);
+    if (openedMismatch) {
+      await cleanupCandidate();
+      return {
+        ok: false,
+        response: protocolError("invalid_runtime_response", mismatchMessage(openedMismatch), true, session.publicId)
+      };
+    }
+    const openedCandidate = candidate;
+    return {
+      ok: true,
+      candidate: openedCandidate,
+      response,
+      cleanupCandidate,
+      markCommitted: () => {
+        candidateCleanupAttempted = true;
+        candidate = undefined;
+      },
+      unmarkCommitted: () => {
+        candidate = openedCandidate;
+        candidateCleanupAttempted = false;
+      }
+    };
+  }
+
+  private async commitCandidateReplacement(params: {
+    session: RuntimeReconfigurationSession;
+    previous: RuntimeReplacementSnapshot;
+    candidate: RuntimeSessionState;
+    candidateRequest: OpenSessionRequest;
+    publicRevision: number;
+    options: BridgeRequestOptions | undefined;
+    hooks: RuntimeReconfigurationHooks;
+    staleMessage: string;
+    staleCancelledResponse: () => OpenWranglerResponse;
+    applyAfterPublish?: () => void;
+    cleanupCandidate: () => Promise<void>;
+    markCommitted: () => void;
+    unmarkCommitted: () => void;
+  }): Promise<OpenWranglerResponse | undefined> {
+    const {
+      session,
+      previous,
+      candidate,
+      candidateRequest,
+      publicRevision,
+      options,
+      hooks,
+      staleMessage,
+      staleCancelledResponse,
+      applyAfterPublish,
+      cleanupCandidate,
+      markCommitted,
+      unmarkCommitted
+    } = params;
+    const persistenceResult = await this.responseCommitter.commitRuntimeReplacement(
+      candidate,
+      candidateRequest.source,
+      () =>
+        !options?.cancellation?.isCancellationRequested &&
+        hooks.isCurrent() &&
+        hooks.originMismatch(candidateRequest) === undefined,
+      () => {
+        publishCandidate(session, candidate, candidateRequest, publicRevision);
+        applyAfterPublish?.();
+        markCommitted();
+        return () => {
+          if (!canRollbackReplacement(session, candidate, publicRevision, hooks)) return false;
+          restoreReplacement(session, previous);
+          unmarkCommitted();
+          return true;
+        };
+      }
+    );
+    if (persistenceResult.kind === "unavailable") {
+      if (persistenceResult.liveState === "committed") this.runtimeCleanup.track(previous.runtime, "retired runtime");
+      else await cleanupCandidate();
+      return persistenceUnavailableError(session.publicId, undefined, persistenceResult.liveState);
+    }
+    if (persistenceResult.kind === "stale") {
+      const response = options?.cancellation?.isCancellationRequested
+        ? staleCancelledResponse()
+        : protocolError(
+            hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
+            staleMessage,
+            false,
+            session.publicId
+          );
+      await cleanupCandidate();
+      return response;
+    }
+    hooks.invalidateStepInspection();
+    this.runtimeCleanup.track(previous.runtime, "retired runtime");
+    return undefined;
+  }
+
   async reopenLiveSessionInMode(
     session: RuntimeReconfigurationSession,
     mode: SessionMode,
@@ -128,71 +346,24 @@ export class SessionRuntimeReconfigurer {
       mode,
       requestedSessionId: candidateSessionId
     };
-    let candidate: RuntimeSessionState | undefined;
-    let candidateCleanupAttempted = false;
-    const cleanupCandidate = async (): Promise<void> => {
-      if (candidateCleanupAttempted) return;
-      candidateCleanupAttempted = true;
-      await this.runtimeCleanup.close(
-        candidate ?? candidateShell(session, candidateSessionId),
-        `${mode} candidate`,
-        runtimeCleanupOptions(),
-        true
-      );
-    };
+    const opened = await this.openCandidateSession({
+      session,
+      candidateSessionId,
+      candidateRequest,
+      delegate: session.delegate,
+      requestOptions: { ...options, requiredKernelSessionId: previous.runtime.runtimeId },
+      cleanupLabel: `${mode} candidate`,
+      failureCode: `${mode}_mode_open_failed`,
+      failureMessage: (detail) => `Open Wrangler could not confirm the ${displayMode} session: ${detail}`,
+      errorCorrelationMessage: (returnedId) =>
+        `Ignored an error for ${displayMode} mode correlated to runtime session ${returnedId} instead of ${candidateSessionId}.`,
+      invalidKindMessage: (kind) => `The runtime returned ${kind} while opening ${displayMode} mode.`,
+      mismatchMessage: (mismatch) => `Ignored an invalid ${displayMode} openSession response: ${mismatch}`,
+      hooks
+    });
+    if (!opened.ok) return opened.response;
+    const { candidate, cleanupCandidate, markCommitted, unmarkCommitted } = opened;
 
-    let response: OpenWranglerResponse;
-    try {
-      response = await session.delegate.request(candidateRequest, {
-        ...options,
-        requiredKernelSessionId: previous.runtime.runtimeId
-      });
-    } catch (error) {
-      await cleanupCandidate();
-      return protocolError(
-        `${mode}_mode_open_failed`,
-        `Open Wrangler could not confirm the ${displayMode} session: ${error instanceof Error ? error.message : String(error)}`,
-        true,
-        session.publicId
-      );
-    }
-    if (response.kind === "error") {
-      await cleanupCandidate();
-      if (response.sessionId && response.sessionId !== candidateSessionId) {
-        return protocolError(
-          "invalid_runtime_response",
-          `Ignored an error for ${displayMode} mode correlated to runtime session ${response.sessionId} instead of ${candidateSessionId}.`,
-          true,
-          session.publicId
-        );
-      }
-      return response.sessionId ? { ...response, sessionId: session.publicId } : response;
-    }
-    if (response.kind === "cancelled") {
-      await cleanupCandidate();
-      return response;
-    }
-    if (response.kind !== "sessionOpened") {
-      await cleanupCandidate();
-      return protocolError(
-        "invalid_runtime_response",
-        `The runtime returned ${response.kind} while opening ${displayMode} mode.`,
-        true,
-        session.publicId
-      );
-    }
-
-    candidate = runtimeCandidate(session, candidateSessionId, response.metadata);
-    const openedMismatch = sessionOpenedResponseMismatch(candidateRequest, response, true);
-    if (openedMismatch) {
-      await cleanupCandidate();
-      return protocolError(
-        "invalid_runtime_response",
-        `Ignored an invalid ${displayMode} openSession response: ${openedMismatch}`,
-        true,
-        session.publicId
-      );
-    }
     const assertCandidateCurrent = (): void => {
       if (!hooks.isCurrent() || hooks.originMismatch(candidateRequest)) throw new ReconfigurationSupersededError();
     };
@@ -224,48 +395,25 @@ export class SessionRuntimeReconfigurer {
       );
     }
     const publicRevision = session.publicRevision + 1;
-    const publishableCandidate = candidate;
-    const persistenceResult = await this.responseCommitter.commitRuntimeReplacement(
-      publishableCandidate,
-      candidateRequest.source,
-      () =>
-        !options?.cancellation?.isCancellationRequested &&
-        hooks.isCurrent() &&
-        hooks.originMismatch(candidateRequest) === undefined,
-      () => {
-        publishCandidate(session, publishableCandidate, candidateRequest, publicRevision);
+    const commitFailure = await this.commitCandidateReplacement({
+      session,
+      previous,
+      candidate,
+      candidateRequest,
+      publicRevision,
+      options,
+      hooks,
+      staleMessage: `The session changed before ${displayMode} mode could be persisted and published.`,
+      staleCancelledResponse: () => ({ kind: "cancelled", targetRequestId: `${mode}-mode:${session.publicId}` }),
+      applyAfterPublish: () => {
         session.draftPresentation = undefined;
         session.draftBaseView = undefined;
-        candidateCleanupAttempted = true;
-        candidate = undefined;
-        return () => {
-          if (!canRollbackReplacement(session, publishableCandidate, publicRevision, hooks)) return false;
-          restoreReplacement(session, previous);
-          candidate = publishableCandidate;
-          candidateCleanupAttempted = false;
-          return true;
-        };
-      }
-    );
-    if (persistenceResult.kind === "unavailable") {
-      if (persistenceResult.liveState === "committed") this.runtimeCleanup.track(previous.runtime, "retired runtime");
-      else await cleanupCandidate();
-      return persistenceUnavailableError(session.publicId, undefined, persistenceResult.liveState);
-    }
-    if (persistenceResult.kind === "stale") {
-      const response: OpenWranglerResponse = options?.cancellation?.isCancellationRequested
-        ? { kind: "cancelled", targetRequestId: `${mode}-mode:${session.publicId}` }
-        : protocolError(
-            hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
-            `The session changed before ${displayMode} mode could be persisted and published.`,
-            false,
-            session.publicId
-          );
-      await cleanupCandidate();
-      return response;
-    }
-    hooks.invalidateStepInspection();
-    this.runtimeCleanup.track(previous.runtime, "retired runtime");
+      },
+      cleanupCandidate,
+      markCommitted,
+      unmarkCommitted
+    });
+    if (commitFailure) return commitFailure;
     return publicOpenedResponse(
       { kind: "sessionOpened", metadata: session.metadata, page: page.page, summaries: [] },
       session.publicId,
@@ -294,70 +442,36 @@ export class SessionRuntimeReconfigurer {
     const originMismatch = hooks.originMismatch(session.openRequest);
     if (originMismatch) return protocolError("invalid_source_origin", originMismatch, true, session.publicId);
 
-    const previous = runtimeState(session);
+    const previous = replacementSnapshot(session);
     const candidateSessionId = randomUUID();
     const candidateRequest: OpenSessionRequest = {
       ...session.openRequest,
       backend: session.metadata.backend,
       mode: session.metadata.mode,
       requestedSessionId: candidateSessionId,
-      cloneFrom: { sessionId: previous.runtimeId, revision: previous.runtimeRevision }
-    };
-    let candidate: RuntimeSessionState | undefined;
-    let candidateCleanupAttempted = false;
-    const cleanupCandidate = async (): Promise<void> => {
-      if (candidateCleanupAttempted) return;
-      candidateCleanupAttempted = true;
-      await this.runtimeCleanup.close(
-        candidate ?? candidateShell(session, candidateSessionId),
-        "plan rewrite candidate",
-        runtimeCleanupOptions(),
-        true
-      );
+      cloneFrom: { sessionId: previous.runtime.runtimeId, revision: previous.runtime.runtimeRevision }
     };
     const candidateOptions: BridgeRequestOptions = {
       ...options,
-      ...(session.openRequest.source.kind === "file" ? {} : { requiredKernelSessionId: previous.runtimeId })
+      ...(session.openRequest.source.kind === "file" ? {} : { requiredKernelSessionId: previous.runtime.runtimeId })
     };
-
-    let response: OpenWranglerResponse;
-    try {
-      response = await session.delegate.request(candidateRequest, candidateOptions);
-    } catch (error) {
-      await cleanupCandidate();
-      return protocolError(
-        "plan_rewrite_open_failed",
-        `Open Wrangler could not open the private plan candidate: ${error instanceof Error ? error.message : String(error)}`,
-        true,
-        session.publicId
-      );
-    }
-    if (response.kind === "error" || response.kind === "cancelled") {
-      await cleanupCandidate();
-      return response.kind === "error" && response.sessionId ? { ...response, sessionId: session.publicId } : response;
-    }
-    if (response.kind !== "sessionOpened") {
-      await cleanupCandidate();
-      return protocolError(
-        "invalid_runtime_response",
-        `The runtime returned ${response.kind} while opening the private plan candidate.`,
-        true,
-        session.publicId
-      );
-    }
-    candidate = runtimeCandidate(session, candidateSessionId, response.metadata);
-    const openedMismatch = sessionOpenedResponseMismatch(candidateRequest, response, true);
-    if (openedMismatch) {
-      await cleanupCandidate();
-      return protocolError(
-        "invalid_runtime_response",
-        `Ignored an invalid plan-candidate openSession response: ${openedMismatch}`,
-        true,
-        session.publicId
-      );
-    }
+    const opened = await this.openCandidateSession({
+      session,
+      candidateSessionId,
+      candidateRequest,
+      delegate: session.delegate,
+      requestOptions: candidateOptions,
+      cleanupLabel: "plan rewrite candidate",
+      failureCode: "plan_rewrite_open_failed",
+      failureMessage: (detail) => `Open Wrangler could not open the private plan candidate: ${detail}`,
+      invalidKindMessage: (kind) => `The runtime returned ${kind} while opening the private plan candidate.`,
+      mismatchMessage: (mismatch) => `Ignored an invalid plan-candidate openSession response: ${mismatch}`,
+      hooks
+    });
+    if (!opened.ok) return opened.response;
+    const { candidate, response, cleanupCandidate, markCommitted, unmarkCommitted } = opened;
     if (candidateRequest.source.kind === "file" && isFileDataBackend(response.metadata.backend)) {
-      candidate.sourceSchema = structuredClone(previous.sourceSchema);
+      candidate.sourceSchema = structuredClone(previous.runtime.sourceSchema);
     }
     const openedIdentity = {
       backend: candidate.metadata.backend,
@@ -371,16 +485,14 @@ export class SessionRuntimeReconfigurer {
       if (!hooks.isCurrent() || hooks.originMismatch(candidateRequest)) throw new ReconfigurationSupersededError();
     };
     const assertCandidatePlan = (): void => {
-      const currentCandidate = candidate;
       if (
-        !currentCandidate ||
-        currentCandidate.metadata.backend !== openedIdentity.backend ||
-        currentCandidate.metadata.rLibrary !== openedIdentity.rLibrary ||
-        currentCandidate.metadata.mode !== openedIdentity.mode ||
-        !isDeepStrictEqual(currentCandidate.metadata.source, openedIdentity.source) ||
-        currentCandidate.metadata.draftStep !== undefined ||
-        !isDeepStrictEqual(currentCandidate.metadata.steps, steps) ||
-        (steps.length > 0 && currentCandidate.code.trim().length === 0)
+        candidate.metadata.backend !== openedIdentity.backend ||
+        candidate.metadata.rLibrary !== openedIdentity.rLibrary ||
+        candidate.metadata.mode !== openedIdentity.mode ||
+        !isDeepStrictEqual(candidate.metadata.source, openedIdentity.source) ||
+        candidate.metadata.draftStep !== undefined ||
+        !isDeepStrictEqual(candidate.metadata.steps, steps) ||
+        (steps.length > 0 && candidate.code.trim().length === 0)
       ) {
         throw new RuntimeStateRestoreError(
           "Open Wrangler could not validate the rebuilt cleaning plan and generated code."
@@ -444,7 +556,6 @@ export class SessionRuntimeReconfigurer {
         session.publicId
       );
     }
-
     if (page.page.totalRows === null) {
       await cleanupCandidate();
       return protocolError(
@@ -455,79 +566,25 @@ export class SessionRuntimeReconfigurer {
       );
     }
     const publicRevision = session.publicRevision + 1;
-    const publishableCandidate = candidate;
-    if (!publishableCandidate) {
-      return protocolError(
-        "invalid_runtime_response",
-        "The private plan candidate disappeared before it could be published.",
-        true,
-        session.publicId
-      );
-    }
-    const previousPublicRevision = session.publicRevision;
-    const previousOpenRequest = session.openRequest;
-    const previousRecoveryRequired = session.recoveryRequired;
-    const previousActiveViewContextId = session.activeViewContextId;
-    const previousLatestRequestedViewContextId = session.latestRequestedViewContextId;
-    const previousLatestRequestedPageRequestId = session.latestRequestedPageRequestId;
-    const previousCommittedPage = session.committedPage;
-    const persistenceResult = await this.responseCommitter.commitRuntimeReplacement(
-      publishableCandidate,
-      candidateRequest.source,
-      () =>
-        !options?.cancellation?.isCancellationRequested &&
-        hooks.isCurrent() &&
-        hooks.originMismatch(candidateRequest) === undefined,
-      () => {
-        publishCandidate(session, publishableCandidate, candidateRequest, publicRevision);
+    const commitFailure = await this.commitCandidateReplacement({
+      session,
+      previous,
+      candidate,
+      candidateRequest,
+      publicRevision,
+      options,
+      hooks,
+      staleMessage: "The session changed before its rebuilt cleaning plan could be persisted and published.",
+      staleCancelledResponse: () => ({ kind: "cancelled", targetRequestId: `rewrite-plan:${session.publicId}` }),
+      applyAfterPublish: () => {
         session.draftPresentation = undefined;
         session.draftBaseView = undefined;
-        candidateCleanupAttempted = true;
-        candidate = undefined;
-        return () => {
-          if (!canRollbackReplacement(session, publishableCandidate, publicRevision, hooks)) return false;
-          session.runtimeId = previous.runtimeId;
-          session.runtimeRevision = previous.runtimeRevision;
-          session.publicRevision = previousPublicRevision;
-          session.openRequest = previousOpenRequest;
-          session.sourceProtection = previous.sourceProtection;
-          session.sourceSchema = previous.sourceSchema;
-          session.metadata = previous.metadata;
-          session.code = previous.code;
-          session.draftPresentation = previous.draftPresentation;
-          session.draftBaseView = previous.draftBaseView;
-          session.viewChangeEpoch = previous.viewChangeEpoch;
-          session.viewState = previous.viewState;
-          session.recoveryRequired = previousRecoveryRequired;
-          session.activeViewContextId = previousActiveViewContextId;
-          session.latestRequestedViewContextId = previousLatestRequestedViewContextId;
-          session.latestRequestedPageRequestId = previousLatestRequestedPageRequestId;
-          session.committedPage = previousCommittedPage;
-          candidate = publishableCandidate;
-          candidateCleanupAttempted = false;
-          return true;
-        };
-      }
-    );
-    if (persistenceResult.kind === "unavailable") {
-      if (persistenceResult.liveState === "committed") this.runtimeCleanup.track(previous, "retired runtime");
-      else await cleanupCandidate();
-      return persistenceUnavailableError(session.publicId, undefined, persistenceResult.liveState);
-    }
-    if (persistenceResult.kind === "stale") {
-      const response: OpenWranglerResponse = options?.cancellation?.isCancellationRequested
-        ? { kind: "cancelled", targetRequestId: `rewrite-plan:${session.publicId}` }
-        : protocolError(
-            hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
-            "The session changed before its rebuilt cleaning plan could be persisted and published.",
-            false,
-            session.publicId
-          );
-      await cleanupCandidate();
-      return response;
-    }
-    hooks.invalidateStepInspection();
-    this.runtimeCleanup.track(previous, "retired runtime");
+      },
+      cleanupCandidate,
+      markCommitted,
+      unmarkCommitted
+    });
+    if (commitFailure) return commitFailure;
     return {
       kind: "planUpdated",
       action: "apply",
@@ -577,83 +634,26 @@ export class SessionRuntimeReconfigurer {
       );
     }
 
-    let candidate: RuntimeSessionState | undefined;
-    let candidateCleanupAttempted = false;
-    const cleanupCandidate = async (): Promise<void> => {
-      if (candidateCleanupAttempted) return;
-      candidateCleanupAttempted = true;
-      await this.runtimeCleanup.close(
-        candidate ?? candidateShell(session, candidateSessionId, target.delegate),
-        "recipe preview candidate",
-        runtimeCleanupOptions(),
-        true
-      );
-    };
-
-    let candidateSourceProtection = session.sourceProtection;
-    let response: OpenWranglerResponse;
-    try {
-      if (candidateRequest.source.kind === "file")
-        candidateSourceProtection = await captureSessionSourceFiles(candidateRequest.source);
-      if (!hooks.isCurrent()) throw new ReconfigurationSupersededError();
-      response = await target.delegate.request(candidateRequest, options);
-    } catch (error) {
-      await cleanupCandidate();
-      if (error instanceof ReconfigurationSupersededError) {
-        return protocolError(
-          hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
-          "The session closed before its recipe preview could open.",
-          false,
-          session.publicId
-        );
-      }
-      return protocolError(
-        "recipe_apply_failed",
-        `Open Wrangler could not open the recipe preview: ${error instanceof Error ? error.message : String(error)}`,
-        true,
-        session.publicId
-      );
-    }
-    if (response.kind === "error") {
-      await cleanupCandidate();
-      if (response.sessionId && response.sessionId !== candidateSessionId) {
-        return protocolError(
-          "invalid_runtime_response",
-          `Ignored a recipe preview error correlated to runtime session ${response.sessionId} instead of ${candidateSessionId}.`,
-          true,
-          session.publicId
-        );
-      }
-      return response.sessionId ? { ...response, sessionId: session.publicId } : response;
-    }
-    if (response.kind === "cancelled") {
-      await cleanupCandidate();
-      return response;
-    }
-    if (response.kind !== "sessionOpened") {
-      await cleanupCandidate();
-      return protocolError(
-        "invalid_runtime_response",
-        `The runtime returned ${response.kind} while opening a recipe preview.`,
-        true,
-        session.publicId
-      );
-    }
-
-    const openedCandidate = runtimeCandidate(session, candidateSessionId, response.metadata, target.delegate);
-    candidate = openedCandidate;
-    openedCandidate.sourceProtection = candidateSourceProtection;
+    const opened = await this.openCandidateSession({
+      session,
+      candidateSessionId,
+      candidateRequest,
+      delegate: target.delegate,
+      requestOptions: options,
+      cleanupLabel: "recipe preview candidate",
+      failureCode: "recipe_apply_failed",
+      failureMessage: (detail) => `Open Wrangler could not open the recipe preview: ${detail}`,
+      supersededBeforeOpenMessage: "The session closed before its recipe preview could open.",
+      errorCorrelationMessage: (returnedId) =>
+        `Ignored a recipe preview error correlated to runtime session ${returnedId} instead of ${candidateSessionId}.`,
+      invalidKindMessage: (kind) => `The runtime returned ${kind} while opening a recipe preview.`,
+      mismatchMessage: (mismatch) => `Ignored an invalid recipe preview openSession response: ${mismatch}`,
+      captureFileProtection: true,
+      hooks
+    });
+    if (!opened.ok) return opened.response;
+    const { candidate: openedCandidate, response, cleanupCandidate, markCommitted } = opened;
     openedCandidate.sourceSchema = structuredClone(response.metadata.schema);
-    const openedMismatch = sessionOpenedResponseMismatch(candidateRequest, response, true);
-    if (openedMismatch) {
-      await cleanupCandidate();
-      return protocolError(
-        "invalid_runtime_response",
-        `Ignored an invalid recipe preview openSession response: ${openedMismatch}`,
-        true,
-        session.publicId
-      );
-    }
     if (!response.metadata.capabilities.editable) {
       await cleanupCandidate();
       return protocolError(
@@ -825,8 +825,7 @@ export class SessionRuntimeReconfigurer {
     session.draftPresentation = undefined;
     session.draftBaseView = undefined;
     hooks.invalidateStepInspection();
-    candidateCleanupAttempted = true;
-    candidate = undefined;
+    markCommitted();
     this.runtimeCleanup.track(previousRuntime, "retired runtime");
     return publicOpenedResponse(
       { kind: "sessionOpened", metadata: session.metadata, page: page.page, summaries: [] },
@@ -897,83 +896,30 @@ export class SessionRuntimeReconfigurer {
       );
     }
 
-    let candidate: RuntimeSessionState | undefined;
-    let candidateCleanupAttempted = false;
-    const cleanupCandidate = async (): Promise<void> => {
-      if (candidateCleanupAttempted) return;
-      candidateCleanupAttempted = true;
-      await this.runtimeCleanup.close(
-        candidate ?? candidateShell(session, candidateSessionId, target.delegate),
-        "import candidate",
-        runtimeCleanupOptions(),
-        true
-      );
-    };
     const recoverConfirmedRuntime = async (): Promise<void> => {
       if (!sameDelegate) return;
       const recovered = hooks.isCurrent() && (await hooks.recoverConfirmedRuntime());
       session.recoveryRequired = !recovered;
     };
-
-    let candidateSourceProtection = session.sourceProtection;
-    let response: OpenWranglerResponse;
-    try {
-      if (candidateRequest.source.kind === "file")
-        candidateSourceProtection = await captureSessionSourceFiles(candidateRequest.source);
-      if (!hooks.isCurrent()) throw new ReconfigurationSupersededError();
-      response = await target.delegate.request(
-        candidateRequest,
-        live ? { ...options, requiredKernelSessionId: previous.runtime.runtimeId } : options
-      );
-    } catch (error) {
-      await cleanupCandidate();
-      await recoverConfirmedRuntime();
-      return protocolError(
-        "import_reconfiguration_transport_failed",
-        `Open Wrangler could not confirm the new import session: ${error instanceof Error ? error.message : String(error)}`,
-        true,
-        session.publicId
-      );
-    }
-
-    if (response.kind === "error") {
-      await cleanupCandidate();
-      if (response.sessionId && response.sessionId !== candidateSessionId) {
-        return protocolError(
-          "invalid_runtime_response",
-          `Ignored a replacement error correlated to runtime session ${response.sessionId} instead of ${candidateSessionId}.`,
-          true,
-          session.publicId
-        );
-      }
-      return response.sessionId ? { ...response, sessionId: session.publicId } : response;
-    }
-    if (response.kind === "cancelled") {
-      await cleanupCandidate();
-      return response;
-    }
-    if (response.kind !== "sessionOpened") {
-      await cleanupCandidate();
-      return protocolError(
-        "invalid_runtime_response",
-        `The runtime returned ${response.kind} while changing import options.`,
-        true,
-        session.publicId
-      );
-    }
-
-    candidate = runtimeCandidate(session, candidateSessionId, response.metadata, target.delegate);
-    candidate.sourceProtection = candidateSourceProtection;
-    const openedMismatch = sessionOpenedResponseMismatch(candidateRequest, response, true);
-    if (openedMismatch) {
-      await cleanupCandidate();
-      return protocolError(
-        "invalid_runtime_response",
-        `Ignored an invalid replacement openSession response: ${openedMismatch}`,
-        true,
-        session.publicId
-      );
-    }
+    const opened = await this.openCandidateSession({
+      session,
+      candidateSessionId,
+      candidateRequest,
+      delegate: target.delegate,
+      requestOptions: live ? { ...options, requiredKernelSessionId: previous.runtime.runtimeId } : options,
+      cleanupLabel: "import candidate",
+      failureCode: "import_reconfiguration_transport_failed",
+      failureMessage: (detail) => `Open Wrangler could not confirm the new import session: ${detail}`,
+      errorCorrelationMessage: (returnedId) =>
+        `Ignored a replacement error correlated to runtime session ${returnedId} instead of ${candidateSessionId}.`,
+      invalidKindMessage: (kind) => `The runtime returned ${kind} while changing import options.`,
+      mismatchMessage: (mismatch) => `Ignored an invalid replacement openSession response: ${mismatch}`,
+      captureFileProtection: true,
+      hooks,
+      onTransportFailure: recoverConfirmedRuntime
+    });
+    if (!opened.ok) return opened.response;
+    const { candidate, response, cleanupCandidate, markCommitted, unmarkCommitted } = opened;
     if (
       candidateRequest.source.kind === "file" &&
       (isFileDataBackend(response.metadata.backend) || response.metadata.backend === "r")
@@ -1078,48 +1024,25 @@ export class SessionRuntimeReconfigurer {
     if (candidate.sourceProtection)
       candidate.sourceProtection = await confirmSessionSourceProtection(candidate.sourceProtection);
     const publicRevision = session.publicRevision + 1;
-    const publishableCandidate = candidate;
-    const persistenceResult = await this.responseCommitter.commitRuntimeReplacement(
-      publishableCandidate,
-      candidateRequest.source,
-      () =>
-        !options?.cancellation?.isCancellationRequested &&
-        hooks.isCurrent() &&
-        hooks.originMismatch(candidateRequest) === undefined,
-      () => {
-        publishCandidate(session, publishableCandidate, candidateRequest, publicRevision);
+    const commitFailure = await this.commitCandidateReplacement({
+      session,
+      previous,
+      candidate,
+      candidateRequest,
+      publicRevision,
+      options,
+      hooks,
+      staleMessage: "The session changed before its replacement runtime could be persisted and published.",
+      staleCancelledResponse: () => reconfigurationCancelled(session.publicId),
+      applyAfterPublish: () => {
         if (options?.backendPreference === "auto") delete session.backendPreference;
         else if (options?.backendPreference !== undefined) session.backendPreference = options.backendPreference;
-        candidateCleanupAttempted = true;
-        candidate = undefined;
-        return () => {
-          if (!canRollbackReplacement(session, publishableCandidate, publicRevision, hooks)) return false;
-          restoreReplacement(session, previous);
-          candidate = publishableCandidate;
-          candidateCleanupAttempted = false;
-          return true;
-        };
-      }
-    );
-    if (persistenceResult.kind === "unavailable") {
-      if (persistenceResult.liveState === "committed") this.runtimeCleanup.track(previous.runtime, "retired runtime");
-      else await cleanupCandidate();
-      return persistenceUnavailableError(session.publicId, undefined, persistenceResult.liveState);
-    }
-    if (persistenceResult.kind === "stale") {
-      const response = options?.cancellation?.isCancellationRequested
-        ? reconfigurationCancelled(session.publicId)
-        : protocolError(
-            hooks.isCoordinatorAvailable() ? "session_closing" : "coordinator_disposed",
-            "The session changed before its replacement runtime could be persisted and published.",
-            false,
-            session.publicId
-          );
-      await cleanupCandidate();
-      return response;
-    }
-    hooks.invalidateStepInspection();
-    this.runtimeCleanup.track(previous.runtime, "retired runtime");
+      },
+      cleanupCandidate,
+      markCommitted,
+      unmarkCommitted
+    });
+    if (commitFailure) return commitFailure;
     return publicOpenedResponse(
       { kind: "sessionOpened", metadata: session.metadata, page: page.page, summaries: [] },
       session.publicId,

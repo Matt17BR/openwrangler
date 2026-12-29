@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 import { fromBuffer as openZipBuffer } from "yauzl";
 import { parseStrictJson } from "./strict-json.mjs";
-import { inspectVsixEntries, requiredVsixEntriesForRelease } from "./vsix-contents.mjs";
+import { inspectVsixEntries, requiredVsixEntries } from "./vsix-contents.mjs";
 
 export const MAX_VSIX_BYTES = 128 * 1024 * 1024;
 export const MAX_VSIX_ENTRIES = 4096;
@@ -331,11 +331,11 @@ function decodeUtf8(contents, name) {
   }
 }
 
-export async function inspectVsixArchive(bytes, { requireRFrameContract = true } = {}) {
+export async function inspectVsixArchive(bytes) {
   if (!Buffer.isBuffer(bytes) || bytes.length === 0 || bytes.length > MAX_VSIX_BYTES) {
     throw new Error(`VSIX input must be one non-empty Buffer no larger than ${MAX_VSIX_BYTES} bytes.`);
   }
-  const requiredEntries = requiredVsixEntriesForRelease({ requireRFrameContract });
+  const requiredEntries = requiredVsixEntries;
   const archive = await openArchive(bytes);
   const entries = [];
   const entryKinds = new Map();
@@ -409,7 +409,7 @@ export async function inspectVsixArchive(bytes, { requireRFrameContract = true }
     archive.readEntry();
   });
 
-  const inventory = inspectVsixEntries(entries, { requireRFrameContract });
+  const inventory = inspectVsixEntries(entries);
   if (inventory.forbidden.length > 0 || inventory.missing.length > 0 || inventory.duplicates.length > 0) {
     throw new Error(
       [

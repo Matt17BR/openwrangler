@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { rDataframeFlavorLabel } from "../extensionHelpers";
 import { formatQuickPickName } from "../quickPickName";
 import type { DataBackend, RLibrary, SessionSource } from "../../shared/protocol";
 import { configuredRLibrary } from "../configuration";
@@ -463,17 +464,6 @@ async function selectedNotebookKernelLanguage(notebook: vscode.NotebookDocument)
     );
   }
   return language;
-}
-
-function rDataframeFlavorLabel(flavor: RNotebookVariableDescriptor["dataframeFlavor"]): string {
-  switch (flavor) {
-    case "r.data.frame":
-      return "data.frame";
-    case "r.tibble":
-      return "tibble";
-    case "r.data.table":
-      return "data.table";
-  }
 }
 
 const DUCKDB_RELATION_TYPES = new Set([

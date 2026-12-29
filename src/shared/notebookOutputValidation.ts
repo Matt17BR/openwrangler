@@ -1,41 +1,20 @@
 import type { GridPage, RowAxis, SessionMetadata } from "./protocol.generated";
-import { hasExactKeys, isRecord } from "./runtimeGuards";
+import {
+  exactRecord,
+  isBoolean,
+  isCellValue,
+  isColumnSchemaArray,
+  isDataShape,
+  isNonEmptyString,
+  isNonNegativeInteger,
+  isPositiveInteger,
+  isString,
+  MAX_ROW_LABEL_CODE_POINTS,
+  optional,
+  type UnknownRecord
+} from "./protocolValidationPrimitives";
+import { isRecord } from "./runtimeGuards";
 
-type UnknownRecord = Record<string, unknown>;
-type ValueGuard = (value: unknown) => boolean;
-
-const COLUMN_TYPES = new Set<string>([
-  "string",
-  "integer",
-  "float",
-  "decimal",
-  "boolean",
-  "datetime",
-  "date",
-  "duration",
-  "binary",
-  "list",
-  "struct",
-  "unknown"
-]);
-const CELL_KINDS = new Set<string>([
-  "null",
-  "nan",
-  "infinity",
-  "boolean",
-  "number",
-  "integer",
-  "string",
-  "decimal",
-  "datetime",
-  "date",
-  "duration",
-  "binary",
-  "list",
-  "struct",
-  "unknown"
-]);
-const MAX_ROW_LABEL_CODE_POINTS = 1_024;
 const METADATA_REQUIRED_KEYS = [
   "protocolVersion",
   "sessionId",
@@ -101,8 +80,8 @@ export function isSavedNotebookMetadata(value: unknown): value is SessionMetadat
   return (
     isSavedNotebookSource(candidate.source, backend) &&
     isSavedSourceCapabilities(candidate.capabilities) &&
-    isSavedShape(candidate.shape) &&
-    isSavedShape(candidate.filteredShape) &&
+    isDataShape(candidate.shape) &&
+    isDataShape(candidate.filteredShape) &&
     isColumnSchemaArray(candidate.schema) &&
     (backend === "pandas" ? isRowAxis(candidate.rowAxis) : !hasOwn(candidate, "rowAxis")) &&
     isSavedFilterModel(candidate.filterModel) &&
@@ -143,49 +122,12 @@ export function isSavedNotebookGridPage(value: unknown, metadata: SessionMetadat
   );
 }
 
-function exactRecord(
-  value: unknown,
-  required: readonly string[],
-  optionalKeys: readonly string[] = []
-): UnknownRecord | undefined {
-  if (!hasExactKeys(value, required, optionalKeys)) return undefined;
-  return value;
-}
-
 function hasOwn(record: UnknownRecord, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
 }
 
-function optional(record: UnknownRecord, key: string, guard: ValueGuard): boolean {
-  return !hasOwn(record, key) || guard(record[key]);
-}
-
-function isString(value: unknown): value is string {
-  return typeof value === "string";
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
-}
-
-function isBoolean(value: unknown): value is boolean {
-  return typeof value === "boolean";
-}
-
-function isNonNegativeInteger(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= 0;
-}
-
-function isPositiveInteger(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= 1;
-}
-
 function isOneOf(value: unknown, values: readonly string[]): boolean {
   return typeof value === "string" && values.includes(value);
-}
-
-function isSetMember(value: unknown, values: ReadonlySet<string>): value is string {
-  return typeof value === "string" && values.has(value);
 }
 
 function hasAtMostCodePoints(value: string, maximum: number): boolean {
@@ -249,33 +191,6 @@ function isSavedSourceCapabilities(value: unknown): boolean {
   );
 }
 
-function isSavedShape(value: unknown): boolean {
-  const candidate = exactRecord(value, ["rows", "columns"]);
-  return candidate !== undefined && isNonNegativeInteger(candidate.rows) && isNonNegativeInteger(candidate.columns);
-}
-
-function isColumnSchemaArray(value: unknown): boolean {
-  if (!Array.isArray(value)) return false;
-  const identities = new Set<string>();
-  return value.every((column, position) => {
-    const candidate = exactRecord(column, ["id", "name", "position", "rawType", "type", "nullable"]);
-    if (
-      candidate === undefined ||
-      !isNonEmptyString(candidate.id) ||
-      !isString(candidate.name) ||
-      candidate.position !== position ||
-      !isString(candidate.rawType) ||
-      !isSetMember(candidate.type, COLUMN_TYPES) ||
-      !isBoolean(candidate.nullable) ||
-      identities.has(candidate.id)
-    ) {
-      return false;
-    }
-    identities.add(candidate.id);
-    return true;
-  });
-}
-
 function isRowAxis(value: unknown): value is RowAxis {
   const candidate = exactRecord(value, ["kind", "levelNames"]);
   if (
@@ -335,7 +250,7 @@ function isSavedDataRow(
     candidate.rowNumber !== expectedRowNumber ||
     !Array.isArray(candidate.values) ||
     candidate.values.length !== expectedWidth ||
-    !candidate.values.every(isSavedCellValue)
+    !candidate.values.every(isCellValue)
   ) {
     return false;
   }
@@ -348,16 +263,4 @@ function isSavedDataRow(
   }
   if (rowAxis === undefined) return true;
   return rowAxis.kind === "positional" ? !rowLabelPresent : rowLabelPresent;
-}
-
-function isSavedCellValue(value: unknown): boolean {
-  const candidate = exactRecord(value, ["kind", "display", "isNull", "isNaN"], ["raw", "sign"]);
-  return (
-    candidate !== undefined &&
-    isSetMember(candidate.kind, CELL_KINDS) &&
-    isString(candidate.display) &&
-    isBoolean(candidate.isNull) &&
-    isBoolean(candidate.isNaN) &&
-    optional(candidate, "sign", (sign) => sign === -1 || sign === 1)
-  );
 }

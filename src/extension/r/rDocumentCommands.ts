@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { isSoleOpenTextDocument, rDataframeFlavorLabel, registerAtomically } from "../extensionHelpers";
 import { formatQuickPickName } from "../quickPickName";
 import type { RLibrary, SessionSource } from "../../shared/protocol";
 import { configuredRLibrary, runtimeRequestTimeoutMs } from "../configuration";
@@ -493,12 +494,6 @@ function isSupportedRUri(uri: vscode.Uri): boolean {
   return (uri.scheme === "file" || uri.scheme === "vscode-remote") && rDocumentKind(uri.fsPath) !== undefined;
 }
 
-function isSoleOpenTextDocument(document: vscode.TextDocument): boolean {
-  const serialized = document.uri.toString();
-  const matches = vscode.workspace.textDocuments.filter((candidate) => candidate.uri.toString() === serialized);
-  return matches.length === 1 && matches[0] === document;
-}
-
 function rDocumentQuickPickItem(variable: RProcessVariableDescriptor, fileName: string): RDocumentQuickPickItem {
   return {
     label: formatQuickPickName(variable.name),
@@ -506,17 +501,6 @@ function rDocumentQuickPickItem(variable: RProcessVariableDescriptor, fileName: 
     detail: `From this run of ${fileName}`,
     variable
   };
-}
-
-function rDataframeFlavorLabel(flavor: RProcessVariableDescriptor["dataframeFlavor"]): string {
-  switch (flavor) {
-    case "r.data.frame":
-      return "data.frame";
-    case "r.tibble":
-      return "tibble";
-    case "r.data.table":
-      return "data.table";
-  }
 }
 
 async function disposeTransport(transport: RProcessSessionTransport): Promise<unknown | undefined> {
@@ -538,22 +522,4 @@ function showCleanupError(error: unknown): void {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function registerAtomically(subscriptions: vscode.Disposable[], register: () => void): void {
-  const start = subscriptions.length;
-  try {
-    register();
-  } catch (error) {
-    const failures: unknown[] = [error];
-    for (const disposable of subscriptions.splice(start).reverse()) {
-      try {
-        disposable.dispose();
-      } catch (cleanupError) {
-        failures.push(cleanupError);
-      }
-    }
-    if (failures.length === 1) throw error;
-    throw new AggregateError(failures, "Open Wrangler R document registration failed during rollback.");
-  }
 }

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { types as nodeTypes } from "node:util";
 import * as vscode from "vscode";
+import { registerAtomically } from "../extensionHelpers";
 import { OPEN_WRANGLER_MIME_V2 } from "../../shared/notebookOutput";
 import type { SessionSource } from "../../shared/protocol";
 import { SessionCoordinator } from "../sessionCoordinator";
@@ -1264,22 +1265,4 @@ function hasExecuteResultOutput(cell: vscode.NotebookCell): boolean {
 function boundedNotebookCellOutputs(cell: vscode.NotebookCell): readonly vscode.NotebookCellOutput[] | undefined {
   const outputs = cell.outputs;
   return outputs.length <= INLINE_UPGRADE_MAX_OUTPUT_CONTAINERS ? outputs : undefined;
-}
-
-function registerAtomically(subscriptions: vscode.Disposable[], register: () => void): void {
-  const start = subscriptions.length;
-  try {
-    register();
-  } catch (error) {
-    const failures: unknown[] = [error];
-    for (const disposable of subscriptions.splice(start).reverse()) {
-      try {
-        disposable.dispose();
-      } catch (cleanupError) {
-        failures.push(cleanupError);
-      }
-    }
-    if (failures.length === 1) throw error;
-    throw new AggregateError(failures, "Open Wrangler notebook-result registration failed during rollback.");
-  }
 }
