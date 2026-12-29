@@ -390,13 +390,15 @@ describe("active R session commands", () => {
   });
 
   it("does not let automatic discovery interrupt a newly created literate R session", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const transport = transportMock();
     const createdTerminal = rTerminal("R Interactive");
     const watcher = watcherMock(createdTerminal);
     watcher.readInitial.mockResolvedValue(discovery(tibble));
+    const finishEvaluation = deferred<void>();
     transport.evaluateAndDiscoverVariables.mockImplementationOnce(async () => {
       emitActiveTerminal(createdTerminal);
-      await delay(350);
+      await finishEvaluation.promise;
       return discovery(tibble);
     });
     mocks.showQuickPick.mockImplementation(async (items) => items[0]);
@@ -408,17 +410,28 @@ describe("active R session commands", () => {
     const { provider, coordinator, factory, watcherFactory } = registerWith([transport], [watcher]);
     provider.startAutomaticDiscovery();
 
-    await expect(
-      literateRProvider(provider).runLiterateChunkAndOpen(origin, undefined, "orders <- data.frame(id = 1:3)\n")
-    ).resolves.toBe(true);
+    try {
+      const pending = literateRProvider(provider).runLiterateChunkAndOpen(
+        origin,
+        undefined,
+        "orders <- data.frame(id = 1:3)\n"
+      );
+      await vi.waitFor(() => expect(transport.evaluateAndDiscoverVariables).toHaveBeenCalledOnce(), { interval: 1 });
+      await vi.advanceTimersByTimeAsync(350);
+      finishEvaluation.resolve();
+      await expect(pending).resolves.toBe(true);
 
-    expect(factory.create).toHaveBeenCalledWith(expect.anything(), { terminalMode: "activeOrCreate" });
-    expect(mocks.showQuickPick).toHaveBeenCalledOnce();
-    expect(coordinator.createBridge).toHaveBeenCalledOnce();
-    await vi.waitFor(() => expect(watcherFactory.create).toHaveBeenCalledWith(expect.anything(), createdTerminal), {
-      timeout: 1_000
-    });
-    await provider.shutdown();
+      expect(factory.create).toHaveBeenCalledWith(expect.anything(), { terminalMode: "activeOrCreate" });
+      expect(mocks.showQuickPick).toHaveBeenCalledOnce();
+      expect(coordinator.createBridge).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(350);
+      await vi.waitFor(() => expect(watcherFactory.create).toHaveBeenCalledWith(expect.anything(), createdTerminal), {
+        interval: 1
+      });
+    } finally {
+      await provider.shutdown();
+      vi.useRealTimers();
+    }
   });
 
   it("reuses its attached R terminal while Quarto Preview owns terminal focus", async () => {
