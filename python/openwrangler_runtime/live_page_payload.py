@@ -1,11 +1,11 @@
 # pyright: strict
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import TypeGuard
 
 from .limits import MAX_VIEW_VALUE_TEXT_CHARACTERS
+from .response_framing import ResponseEncodingError, strict_json_byte_length
 
 LIVE_PAGE_CELL_LIMIT = 100_000
 LIVE_PAGE_PROTOCOL_BYTE_LIMIT = 16 * 1024 * 1024
@@ -13,7 +13,6 @@ LIVE_PAGE_COMPLEX_NODE_LIMIT = 100_000
 LIVE_PAGE_COMPLEX_DEPTH_LIMIT = 64
 LIVE_PAGE_TEXT_CHARACTER_LIMIT = MAX_VIEW_VALUE_TEXT_CHARACTERS
 LIVE_PAGE_ROW_LABEL_CHARACTER_LIMIT = 1_024
-_JSON_UTF8_VALIDATION_CHUNK_CHARACTERS = 16 * 1024
 
 
 class LivePagePayloadError(ValueError):
@@ -68,26 +67,17 @@ def validate_live_page_payload(page: object) -> int:
                 consumed_nodes = _validate_live_page_complex_graph(raw, remaining_complex_nodes)
                 remaining_complex_nodes -= consumed_nodes
 
-    encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    serialized_bytes = 0
     try:
-        for serialized_chunk in encoder.iterencode(page):
-            for offset in range(0, len(serialized_chunk), _JSON_UTF8_VALIDATION_CHUNK_CHARACTERS):
-                encoded_chunk = serialized_chunk[offset : offset + _JSON_UTF8_VALIDATION_CHUNK_CHARACTERS].encode(
-                    "utf-8"
-                )
-                serialized_bytes += len(encoded_chunk)
-                if serialized_bytes > LIVE_PAGE_PROTOCOL_BYTE_LIMIT:
-                    raise LivePagePayloadError(
-                        f"Live pages may contain at most {LIVE_PAGE_PROTOCOL_BYTE_LIMIT:,} strict UTF-8 JSON bytes. "
-                        "Request fewer rows or columns, or shorten large values."
-                    )
-    except LivePagePayloadError:
-        raise
-    except (TypeError, ValueError, UnicodeError, RecursionError) as error:
+        serialized_bytes = strict_json_byte_length(page, LIVE_PAGE_PROTOCOL_BYTE_LIMIT)
+    except (ResponseEncodingError, TypeError, ValueError, OverflowError, UnicodeError, RecursionError) as error:
         raise LivePagePayloadError(
             "Live paging returned data that cannot be serialized as strict UTF-8 JSON."
         ) from error
+    if serialized_bytes > LIVE_PAGE_PROTOCOL_BYTE_LIMIT:
+        raise LivePagePayloadError(
+            f"Live pages may contain at most {LIVE_PAGE_PROTOCOL_BYTE_LIMIT:,} strict UTF-8 JSON bytes. "
+            "Request fewer rows or columns, or shorten large values."
+        )
     return serialized_bytes
 
 

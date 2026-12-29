@@ -6,7 +6,7 @@ Columns are matched by exact name. Shared columns widen only through the strict 
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 SUPPORTED_APPEND_TYPES = frozenset(
@@ -39,62 +39,6 @@ def append_common_type(left_type: str, right_type: str) -> str | None:
     if {left_type, right_type} == {"integer", "float"}:
         return "float"
     return None
-
-
-def append_columns(
-    left_columns: Sequence[tuple[str, str]],
-    right_columns: Sequence[tuple[str, str]],
-    *,
-    left_label: str = "current data",
-    right_label: str = "appended data",
-) -> list[dict[str, Any]]:
-    """Return ordered output columns and type decisions for one append operation.
-
-    Each result has ``name``, ``type``, and the original ``leftType``/``rightType`` when present. Output order is every
-    left column in order, followed by right-only columns in their original order.
-    """
-    for label, columns in ((left_label, left_columns), (right_label, right_columns)):
-        seen: set[str] = set()
-        for name, _column_type in columns:
-            if name in seen:
-                raise ValueError(f"Can't append rows because the {label} has more than one column named {name!r}.")
-            seen.add(name)
-
-    left_by_name = {str(name): str(column_type) for name, column_type in left_columns}
-    right_by_name = {str(name): str(column_type) for name, column_type in right_columns}
-    ordered = [str(name) for name, _ in left_columns] + [
-        str(name) for name, _ in right_columns if str(name) not in left_by_name
-    ]
-    result: list[dict[str, Any]] = []
-    for name in ordered:
-        left_type = left_by_name.get(name)
-        right_type = right_by_name.get(name)
-        if left_type is not None and right_type is not None:
-            common = append_common_type(left_type, right_type)
-            if common is None:
-                raise ValueError(
-                    f"Can't append column {name!r}: incompatible types "
-                    f"{append_type_label(left_type)} ({left_label}) and "
-                    f"{append_type_label(right_type)} ({right_label}). "
-                    "Convert one side to a compatible type first."
-                )
-            column_type = common
-        else:
-            column_type = left_type if left_type is not None else right_type
-            assert column_type is not None
-            if column_type not in SUPPORTED_APPEND_TYPES:
-                raise ValueError(
-                    f"Can't append column {name!r}: unsupported column type {append_type_label(column_type)}."
-                )
-        result.append(
-            {
-                "name": name,
-                "type": column_type,
-                "leftType": left_type,
-                "rightType": right_type,
-            }
-        )
-    return result
 
 
 def validate_append_source_params(params: Mapping[str, Any]) -> dict[str, Any]:

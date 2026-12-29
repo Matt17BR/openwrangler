@@ -44,7 +44,6 @@ ExportFormat = Literal["csv", "parquet", "jsonl", "xlsx", "feather"]
 RowAxisKind = Literal["positional", "index", "multiIndex"]
 RowAxisExportPolicy = Literal["preserve", "omit"]
 ExportOptions = Mapping[str, Any]
-EngineRequestFailure = Literal["temporarily_unavailable", "state_lost"]
 PageColumnProjection = Sequence[tuple[int, str]]
 SummaryColumnProjection = Sequence[tuple[int, str]]
 ExcelSheetSelector = tuple[Literal["sheetName"], str] | tuple[Literal["sheetIndex"], int]
@@ -897,11 +896,6 @@ class DataFrameEngine(ABC):
             event = entry[0]
         event.set()
         return True
-
-    def classify_request_failure(self, error: Exception) -> EngineRequestFailure | None:
-        """Classify a failed request when an engine exposes reliable structured errors."""
-        del error
-        return None
 
     def is_lazy(self, frame: Any, source: Mapping[str, Any]) -> bool:
         """Return whether the retained session frame is evaluated lazily."""

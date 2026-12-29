@@ -100,15 +100,6 @@ def validate_join_tables_params(params: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def check_join_output_rows(predicted: int) -> None:
-    """Refuse a join before materializing when its predicted output exceeds the portable limit."""
-    if predicted > MAX_JOIN_OUTPUT_ROWS:
-        raise ValueError(
-            f"Join would produce {predicted:,} rows, exceeding the limit of {MAX_JOIN_OUTPUT_ROWS:,}. "
-            "Filter the inputs or choose a different join type before trying again."
-        )
-
-
 def format_join_warning(
     join_type: str,
     left_rows: int,

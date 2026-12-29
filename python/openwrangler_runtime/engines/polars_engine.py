@@ -7,10 +7,11 @@ import weakref
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import nullcontext, suppress
 from decimal import Decimal
+from fractions import Fraction
 from importlib import import_module
 from importlib.util import find_spec
 from inspect import signature
-from math import copysign
+from math import copysign, floor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -44,6 +45,7 @@ from ..portable_regex import (
 from ..progress import active_request_id, check_request_cancelled, report_progress
 from ..sql_query import SqlQueryError, validate_read_only_sql_query
 from ._binning_helpers import bin_column_values as _bin_column_values
+from ._binning_helpers import bin_cut_values as _bin_cut_values
 from ._polars_append_helpers import append_rows as _polars_append_rows
 from ._polars_directional_fill_helpers import _ow_polars_fill_missing_directional
 from ._polars_exact_columns import _ow_polars_col, _ow_polars_columns
@@ -2729,19 +2731,26 @@ class PolarsEngine(DataFrameEngine):
         if kind == "binColumn":
             column = bound_column_name(params["column"], kind)
             schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+            target = str(params["newColumn"])
+            if target in schema.names():
+                raise EngineError("Bin values output collides with an existing column.")
             dtype = schema[column]
+            method = str(params["method"])
             exact = dtype.is_integer() or dtype.base_type() == pl.Decimal
+            if dtype.is_float() or (dtype.is_integer() and dtype != pl.Int128):
+                try:
+                    expr = _polars_bin_column_expression(df, column, dtype, method, params, exact, target)
+                except ValueError as error:
+                    raise EngineError(str(error)) from error
+                return df.with_columns(expr)
             if isinstance(df, pl.LazyFrame):
                 values = df.select(_ow_polars_col(df, column)).collect(engine="streaming").to_series().to_list()
             else:
                 values = df.get_column(column).to_list()
             try:
-                bins = _bin_column_values(values, str(params["method"]), params, exact)
+                bins = _bin_column_values(values, method, params, exact)
             except ValueError as error:
                 raise EngineError(str(error)) from error
-            target = str(params["newColumn"])
-            if target in schema.names():
-                raise EngineError("Bin values output collides with an existing column.")
             result = pl.lit(pl.Series(target, bins, dtype=pl.Int64)).alias(target)
             return df.with_columns(result)
         if kind == "formatDatetime":
@@ -3120,3 +3129,84 @@ def run_plan(input_path, output_path):
             top_level=top_level,
             clean_code=clean_code,
         )
+
+
+def _polars_bin_column_expression(
+    df: Any,
+    column: str,
+    dtype: Any,
+    method: str,
+    params: Mapping[str, Any],
+    exact: bool,
+    target: str,
+) -> Any:
+    import polars as pl
+
+    col = _ow_polars_col(df, column)
+    is_float = dtype.is_float()
+    if method == "custom":
+        cuts = _bin_cut_values([], method, params, exact)
+    elif method == "equalWidth":
+        valid_col = col.cast(pl.Float64) if is_float else col
+        filtered = valid_col.filter(valid_col.is_finite()) if is_float else valid_col.drop_nulls()
+        bounds = df.select(filtered.min().alias("low"), filtered.max().alias("high"))
+        if isinstance(bounds, pl.LazyFrame):
+            bounds = bounds.collect(engine="streaming")
+        low, high = bounds.item(0, 0), bounds.item(0, 1)
+        cuts = None if low is None or high is None else _bin_cut_values([low, high], method, params, exact)
+    elif method == "quantile":
+        valid_col = col.cast(pl.Float64) if is_float else col
+        filtered = valid_col.filter(valid_col.is_finite()) if is_float else valid_col.drop_nulls()
+        ordered = df.select(filtered.sort().alias("v"))
+        if isinstance(ordered, pl.LazyFrame):
+            ordered = ordered.collect(engine="streaming")
+        size = ordered.height
+        if size == 0:
+            cuts = None
+        else:
+            count = 4 if params["quantile"] == "quartiles" else 10
+            cuts = []
+            for index in range(1, count):
+                position = Fraction((size - 1) * index, count)
+                lower = position.numerator // position.denominator
+                remainder = position - lower
+                first = Fraction(ordered.item(lower, 0)) if exact else float(ordered.item(lower, 0))
+                if remainder:
+                    second = Fraction(ordered.item(lower + 1, 0)) if exact else float(ordered.item(lower + 1, 0))
+                    if exact:
+                        cuts.append(first + (second - first) * remainder)
+                    else:
+                        fraction = float(remainder)
+                        cuts.append(first * (1.0 - fraction) + second * fraction)
+                else:
+                    cuts.append(first)
+    else:
+        raise ValueError("Unsupported binning method.")
+
+    if cuts is None:
+        return pl.lit(None, dtype=pl.Int64).alias(target)
+
+    if is_float:
+        col_f64 = col.cast(pl.Float64)
+        valid = col_f64.is_not_null() & col_f64.is_finite()
+        bin_expr: Any = pl.lit(1, dtype=pl.Int64)
+        for cut in cuts:
+            bin_expr = bin_expr + (col_f64 > pl.lit(float(cut), dtype=pl.Float64)).cast(pl.Int64)
+        return pl.when(valid).then(bin_expr).otherwise(None).cast(pl.Int64).alias(target)
+
+    valid = col.is_not_null()
+    bin_expr = pl.lit(1, dtype=pl.Int64)
+    is_uint64 = dtype == pl.UInt64
+    col_cmp = col if is_uint64 else col.cast(pl.Int64)
+    min_bound = 0 if is_uint64 else -(1 << 63)
+    max_bound = (1 << 64) - 1 if is_uint64 else (1 << 63) - 1
+    lit_dtype = pl.UInt64 if is_uint64 else pl.Int64
+    for cut in cuts:
+        threshold = floor(cut)
+        if threshold < min_bound:
+            bin_expr = bin_expr + pl.lit(1, dtype=pl.Int64)
+        elif threshold >= max_bound:
+            continue
+        else:
+            bin_expr = bin_expr + (col_cmp > pl.lit(threshold, dtype=lit_dtype)).cast(pl.Int64)
+    return pl.when(valid).then(bin_expr).otherwise(None).cast(pl.Int64).alias(target)

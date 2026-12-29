@@ -20,7 +20,6 @@ from openwrangler_runtime.engines import EngineError
 from openwrangler_runtime.join_tables import (
     JOIN_OUTPUT_TYPES,
     MAX_JOIN_OUTPUT_ROWS,
-    check_join_output_rows,
     format_join_warning,
     validate_join_tables_params,
 )
@@ -467,10 +466,8 @@ def test_join_output_guard_refuses_before_materializing(engine_name: str, lazy: 
         with pytest.raises(EngineError, match="exceeding the limit of 5,000,000"):
             engine.apply_transform(frame, bound)
         code = engine.compile_plan([bound])
-        with pytest.raises(ValueError, match="exceeding the limit of 5,000,000"):
-            execute_generated(engine, frame, code, tmp_path)
         with pytest.raises(ValueError, match=message.replace("(", r"\(").replace(")", r"\)")):
-            check_join_output_rows(predicted)
+            execute_generated(engine, frame, code, tmp_path)
     finally:
         engine.close()
 

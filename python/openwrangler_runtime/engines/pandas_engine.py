@@ -3991,6 +3991,11 @@ def _pandas_text_summary(series: Any, value_counts: Any) -> tuple[dict[str, int 
 
 
 def _pandas_has_missing(series: Any) -> bool:
+    import numpy as np
+
+    dtype = series.dtype
+    if isinstance(dtype, np.dtype) and dtype.kind in {"i", "u", "b"}:
+        return False
     if _pandas_dictionary_value_type(series) is None:
         return bool(series.isna().any())
     import pyarrow.compute as pc

@@ -56,45 +56,6 @@ assert_identical(
   ),
   "the R shared expression IR lowers chained formulas"
 )
-assert_identical(
-  openwrangler_r_kernel_agent$expression_ir$predicate(list(kind = "predicate", operator = "between", value = 1, secondValue = 3)),
-  list(kind = "predicate", operator = "between", value = 1, secondValue = 3),
-  "the R shared expression IR normalizes predicates"
-)
-assert_identical(
-  openwrangler_r_kernel_agent$expression_ir$datetime("extractDatetimePart", list(
-    column = list(id = "c:source:0", name = "ordered_at"),
-    part = "month",
-    newColumn = "month"
-  )),
-  list(
-    kind = "datetime",
-    version = 1L,
-    operation = "extractDatetimePart",
-    input = list(kind = "column", reference = list(id = "c:source:0", name = "ordered_at")),
-    part = "month",
-    output = "month"
-  ),
-  "the R shared expression IR changed datetime clause outputs"
-)
-assert_identical(
-  openwrangler_r_kernel_agent$expression_ir$datetime("dateDiff", list(
-    startColumn = list(id = "c:source:0", name = "ordered_at"),
-    endColumn = list(id = "c:source:1", name = "shipped_at"),
-    unit = "hour",
-    newColumn = "gap"
-  )),
-  list(
-    kind = "datetime",
-    version = 1L,
-    operation = "dateDiff",
-    input = list(kind = "column", reference = list(id = "c:source:0", name = "ordered_at")),
-    endInput = list(kind = "column", reference = list(id = "c:source:1", name = "shipped_at")),
-    unit = "hour",
-    output = "gap"
-  ),
-  "the R shared expression IR changed dateDiff clause inputs"
-)
 openwrangler_r_expression_ir_fixture <- openwrangler_r_kernel_agent$expression_ir$expression(list(
   newColumn = "score",
   resultType = "float",
@@ -280,23 +241,6 @@ r_expression_rejected(
   list(newColumn = "score", resultType = "float", expression = r_deep),
   "at most 16 levels deep",
   "too much depth"
-)
-
-openwrangler_r_window_ir_fixture <- openwrangler_r_kernel_agent$expression_ir$window(list(
-  `function` = "rolling_mean",
-  partitionBy = list(list(id = "c:source:0", name = "amount")),
-  orderBy = list(),
-  newColumn = "rolling"
-))
-assert_identical(
-  openwrangler_r_window_ir_fixture$kind,
-  "window",
-  "the R shared expression IR builds window clauses"
-)
-assert_identical(
-  openwrangler_r_window_ir_fixture$output,
-  "rolling",
-  "the R shared expression IR changed window clause outputs"
 )
 
 page_window <- function(

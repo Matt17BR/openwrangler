@@ -916,6 +916,9 @@ def _add_duckdb_binning_helpers(script: GeneratedScript) -> None:
 
     from . import _binning_helpers, _duckdb_binning_helpers
 
+    script.add_import("import math")
+    script.add_import("from decimal import Decimal")
+    script.add_import("from fractions import Fraction")
     for module, name in (
         (_binning_helpers, "bin_number"),
         (_binning_helpers, "bin_cut_values"),

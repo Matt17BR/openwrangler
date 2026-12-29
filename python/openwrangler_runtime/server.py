@@ -31,7 +31,6 @@ from .response_framing import (
     ResponseEncodingError,
     ResponseFrameTooLargeError,
     encode_response_frame,
-    strict_json_byte_length,
 )
 from .session import (
     ResponsePayloadError,
@@ -64,13 +63,18 @@ class _ResponsePublisher:
         self._transport_failed = transport_failed
         self._on_terminal_failure = on_terminal_failure
 
-    def publish(self, payload: dict[str, Any]) -> bool:
+    def publish(self, payload: dict[str, Any], *, encoded_frame: bytes | None = None) -> bool:
         failure: _TerminalTransportError | None = None
         with self._write_lock:
             if self._transport_failed.is_set():
                 return False
             try:
-                frame = encode_response_frame(payload, MAX_RESPONSE_FRAME_BYTES)
+                if encoded_frame is not None:
+                    if len(encoded_frame) > MAX_RESPONSE_FRAME_BYTES:
+                        raise ResponseFrameTooLargeError("Response frame exceeds its configured byte limit.")
+                    frame = encoded_frame
+                else:
+                    frame = encode_response_frame(payload, MAX_RESPONSE_FRAME_BYTES)
             except ResponseFrameTooLargeError:
                 failure = _TerminalTransportError(
                     f"response frame exceeds the {MAX_RESPONSE_FRAME_BYTES}-byte limit including RS"
@@ -135,16 +139,36 @@ class _ResponsePublisher:
             return
 
 
+_PREFLIGHT_FRAME = threading.local()
+
+
 def dispatch(
     manager: SessionManager,
     request: dict[str, Any],
     request_id: str | None = None,
     confirmed_view: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    encoded_frame_slot: list[bytes | None] | None = getattr(_PREFLIGHT_FRAME, "slot", None)
     if request_id is not None and request.get("kind") != "getPage":
         with manager.request_scope(request_id, request):
-            return _dispatch(manager, request, request_id, confirmed_view)
-    return _dispatch(manager, request, request_id, confirmed_view)
+            return _dispatch(manager, request, request_id, confirmed_view, encoded_frame_slot)
+    return _dispatch(manager, request, request_id, confirmed_view, encoded_frame_slot)
+
+
+def _dispatch_with_frame(
+    manager: SessionManager,
+    request: dict[str, Any],
+    request_id: str | None = None,
+    confirmed_view: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], bytes | None]:
+    slot: list[bytes | None] = [None]
+    previous = getattr(_PREFLIGHT_FRAME, "slot", None)
+    _PREFLIGHT_FRAME.slot = slot
+    try:
+        response = dispatch(manager, request, request_id, confirmed_view)
+    finally:
+        _PREFLIGHT_FRAME.slot = previous
+    return response, slot[0]
 
 
 def _dispatch(
@@ -152,9 +176,10 @@ def _dispatch(
     request: dict[str, Any],
     request_id: str | None,
     confirmed_view: dict[str, Any] | None,
+    encoded_frame_slot: list[bytes | None] | None = None,
 ) -> dict[str, Any]:
     kind = request.get("kind")
-    response_preflight = _state_response_preflight(request_id)
+    response_preflight = _state_response_preflight(request_id, encoded_frame_slot=encoded_frame_slot)
     if kind == "initialize":
         return manager.initialize()
     if kind == "openSession":
@@ -179,7 +204,9 @@ def _dispatch(
                 request.get("filterModel", {"filters": [], "sort": []}),
                 int(request["columnOffset"]),
                 int(request["columnLimit"]),
-                response_preflight=_state_response_preflight(request_id, request["viewRequestId"]),
+                response_preflight=_state_response_preflight(
+                    request_id, request["viewRequestId"], encoded_frame_slot=encoded_frame_slot
+                ),
                 request_id=request_id,
                 confirmed_view=confirmed_view,
             ),
@@ -320,7 +347,9 @@ def _dispatch(
                 int(request["limit"]),
                 int(request["columnOffset"]),
                 int(request["columnLimit"]),
-                response_preflight=_state_response_preflight(request_id, request["viewRequestId"]),
+                response_preflight=_state_response_preflight(
+                    request_id, request["viewRequestId"], encoded_frame_slot=encoded_frame_slot
+                ),
                 confirmed_view=confirmed_view,
             ),
             request,
@@ -352,27 +381,38 @@ def _with_view_request_id(response: dict[str, Any], request: dict[str, Any]) -> 
 def _state_response_preflight(
     request_id: str | None,
     view_request_id: str | None = None,
-) -> Callable[[dict[str, Any]], None] | None:
+    *,
+    encoded_frame_slot: list[bytes | None] | None = None,
+) -> Callable[[dict[str, Any]], int] | None:
     if request_id is None:
         return None
 
-    def preflight(response: dict[str, Any]) -> None:
+    def preflight(response: dict[str, Any]) -> int:
         correlated = response if view_request_id is None else {**response, "viewRequestId": view_request_id}
         envelope = response_envelope(request_id, correlated)
         try:
-            payload_size = strict_json_byte_length(envelope, MAX_RESPONSE_FRAME_BYTES - 1)
-        except (TypeError, ValueError, OverflowError, RecursionError, UnicodeError) as error:
-            raise ResponsePayloadError(
-                "The correlated state response could not be encoded as strict JSON. Request fewer rows or columns.",
-                "response_encoding_failed",
-            ) from error
-        if payload_size + 1 > MAX_RESPONSE_FRAME_BYTES:
+            frame = encode_response_frame(envelope, MAX_RESPONSE_FRAME_BYTES)
+        except ResponseFrameTooLargeError:
             raise ResponsePayloadError(
                 "The correlated state response exceeds the "
                 f"{MAX_RESPONSE_FRAME_BYTES:,}-byte transport frame limit including RS. "
                 "Request fewer rows or columns.",
                 "response_too_large",
+            ) from None
+        except (ResponseEncodingError, TypeError, ValueError, OverflowError, RecursionError, UnicodeError) as error:
+            raise ResponsePayloadError(
+                "The correlated state response could not be encoded as strict JSON. Request fewer rows or columns.",
+                "response_encoding_failed",
+            ) from error
+        if encoded_frame_slot is not None:
+            encoded_frame_slot[0] = frame
+        empty_envelope_bytes = len(encode_response_frame(response_envelope(request_id, {}), MAX_RESPONSE_FRAME_BYTES))
+        view_id_bytes = 0
+        if view_request_id is not None and "viewRequestId" not in response:
+            view_id_bytes = len(encode_response_frame({"viewRequestId": view_request_id}, MAX_RESPONSE_FRAME_BYTES)) - (
+                2 if response else 3
             )
+        return len(frame) - empty_envelope_bytes + 2 - view_id_bytes
 
     return preflight
 
@@ -382,7 +422,7 @@ def main() -> int:
     manager = SessionManager()
     write_lock = threading.Lock()
     pending_lock = threading.Lock()
-    pending: dict[str, Future[dict[str, Any]]] = {}
+    pending: dict[str, Future[tuple[dict[str, Any], bytes | None]]] = {}
     live_requests: dict[str, dict[str, Any]] = {}
     cancelled_requests: set[str] = set()
     live_priorities: dict[str, str] = {}
@@ -438,31 +478,35 @@ def main() -> int:
         request: dict[str, Any],
         request_id: str,
         confirmed_view: dict[str, Any] | None,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], bytes | None]:
         with bind_request_progress(lambda payload: publish_progress(request_id, payload)):
-            return dispatch(manager, request, request_id, confirmed_view)
+            return _dispatch_with_frame(manager, request, request_id, confirmed_view)
 
-    def complete(request_id: str, view_request_id: str | None, future: Future[dict[str, Any]]) -> None:
+    def complete(
+        request_id: str, view_request_id: str | None, future: Future[tuple[dict[str, Any], bytes | None]]
+    ) -> None:
         try:
             with pending_lock:
                 was_cancelled = request_id in cancelled_requests
                 if was_cancelled:
                     cancelled_requests.discard(request_id)
+            encoded_frame: bytes | None = None
             if future.cancelled() or was_cancelled:
                 if not future.cancelled():
                     with suppress(BaseException):
                         future.result()
-                response = {"kind": "cancelled", "targetRequestId": request_id}
+                response: dict[str, Any] = {"kind": "cancelled", "targetRequestId": request_id}
             else:
                 try:
-                    response = future.result()
+                    response, encoded_frame = future.result()
                 except CancelledError:
                     response = {"kind": "cancelled", "targetRequestId": request_id}
                 except request_error_types() as error:
                     response = response_for_error(error)
             if response.get("kind") in {"error", "cancelled"} and view_request_id:
                 response["viewRequestId"] = view_request_id
-            publisher.publish(response_envelope(request_id, response))
+                encoded_frame = None
+            publisher.publish(response_envelope(request_id, response), encoded_frame=encoded_frame)
         finally:
             with progress_lock:
                 progress_state.pop(request_id, None)
@@ -585,7 +629,7 @@ def main() -> int:
 def _shutdown_runtime(
     manager: SessionManager,
     executors: tuple[ThreadPoolExecutor, ...],
-    pending: dict[str, Future[dict[str, Any]]],
+    pending: dict[str, Future[Any]],
     pending_lock: threading.Lock,
 ) -> None:
     """Begin cleanup immediately at EOF and wait only for the shutdown grace."""
@@ -622,7 +666,7 @@ def _shutdown_runtime(
 
 
 def _cancel_pending_future(
-    pending: dict[str, Future[dict[str, Any]]],
+    pending: dict[str, Future[Any]],
     pending_lock: threading.Lock,
     target_request_id: str,
 ) -> bool:
@@ -734,7 +778,7 @@ def _reserve_live_request(
 
 def _cancel_running_request(
     manager: SessionManager,
-    pending: dict[str, Future[dict[str, Any]]],
+    pending: dict[str, Future[Any]],
     pending_lock: threading.Lock,
     live_requests: dict[str, dict[str, Any]],
     cancelled_requests: set[str],
@@ -768,7 +812,7 @@ def _cancel_running_request(
 
 
 def _release_live_request(
-    pending: dict[str, Future[dict[str, Any]]],
+    pending: dict[str, Future[Any]],
     live_priorities: dict[str, str],
     live_counts: dict[str, int],
     pending_lock: threading.Lock,
