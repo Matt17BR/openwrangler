@@ -139,13 +139,20 @@ class _ResponsePublisher:
             return
 
 
+_PREFLIGHT_FRAME = threading.local()
+
+
 def dispatch(
     manager: SessionManager,
     request: dict[str, Any],
     request_id: str | None = None,
     confirmed_view: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return _dispatch_with_frame(manager, request, request_id, confirmed_view)[0]
+    encoded_frame_slot: list[bytes | None] | None = getattr(_PREFLIGHT_FRAME, "slot", None)
+    if request_id is not None and request.get("kind") != "getPage":
+        with manager.request_scope(request_id, request):
+            return _dispatch(manager, request, request_id, confirmed_view, encoded_frame_slot)
+    return _dispatch(manager, request, request_id, confirmed_view, encoded_frame_slot)
 
 
 def _dispatch_with_frame(
@@ -154,13 +161,14 @@ def _dispatch_with_frame(
     request_id: str | None = None,
     confirmed_view: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], bytes | None]:
-    encoded_frame_slot: list[bytes | None] = [None]
-    if request_id is not None and request.get("kind") != "getPage":
-        with manager.request_scope(request_id, request):
-            response = _dispatch(manager, request, request_id, confirmed_view, encoded_frame_slot)
-            return response, encoded_frame_slot[0]
-    response = _dispatch(manager, request, request_id, confirmed_view, encoded_frame_slot)
-    return response, encoded_frame_slot[0]
+    slot: list[bytes | None] = [None]
+    previous = getattr(_PREFLIGHT_FRAME, "slot", None)
+    _PREFLIGHT_FRAME.slot = slot
+    try:
+        response = dispatch(manager, request, request_id, confirmed_view)
+    finally:
+        _PREFLIGHT_FRAME.slot = previous
+    return response, slot[0]
 
 
 def _dispatch(
