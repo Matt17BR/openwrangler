@@ -945,6 +945,7 @@ openwrangler_r_kernel_agent <- local({
   load_sibling_module("openwrangler_r_operation_catalog_attach", "operation_catalog_generated.R")(environment())
   load_sibling_module("openwrangler_r_expression_ir_attach", "expression_ir.R")(environment())
   load_sibling_module("openwrangler_r_kernel_file_io_attach", "kernel_file_io.R")(environment())
+  load_sibling_module("openwrangler_r_kernel_codegen_helpers_attach", "kernel_codegen_helpers.R")(environment())
   load_sibling_module("openwrangler_r_kernel_codegen_attach", "kernel_codegen.R")(environment())
   load_sibling_module("openwrangler_r_kernel_by_example_attach", "kernel_by_example.R")(environment())
   load_sibling_module("openwrangler_r_kernel_decode_attach", "kernel_decode.R")(environment())
