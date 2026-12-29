@@ -14,7 +14,7 @@ import {
 } from "./operationFormControls";
 import { columnReferenceId } from "./operationParams";
 
-export type TextTransformOperationKind =
+type TextTransformOperationKind =
   | "textLength"
   | "multiLabelBinarize"
   | "findReplace"

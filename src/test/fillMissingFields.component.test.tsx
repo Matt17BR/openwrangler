@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionMetadata, TransformStep } from "../shared/protocol";
@@ -40,12 +41,18 @@ const selectFillTargets = (...names: string[]) => {
   for (const name of names) fireEvent.click(fillTargetCheckbox(name));
 };
 
+async function renderFillMissing(ui: ReactElement) {
+  const view = render(ui);
+  await screen.findByLabelText("Method");
+  return view;
+}
+
 describe("Fill Missing operation fields", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("fills a numeric column with its median by default", () => {
+  it("fills a numeric column with its median by default", async () => {
     const onPreview = vi.fn();
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={metadata}
         filterModel={{ filters: [], sort: [] }}
@@ -62,7 +69,7 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledOnce();
   });
 
-  it("keeps a removed single Fill target unavailable until an explicit target change", () => {
+  it("keeps a removed single Fill target unavailable until an explicit target change", async () => {
     const onPreview = vi.fn();
     const props = {
       metadata,
@@ -71,7 +78,7 @@ describe("Fill Missing operation fields", () => {
       onClose: () => undefined,
       onPreview
     };
-    const view = render(<OperationBuilder {...props} />);
+    const view = await renderFillMissing(<OperationBuilder {...props} />);
     expect(fillTargetCheckbox("sales")).toBeChecked();
     expect(screen.getByLabelText("Method")).toHaveValue("median");
     view.rerender(<OperationBuilder {...props} metadata={{ ...metadata, schema: [metadata.schema[0]] }} />);
@@ -96,14 +103,14 @@ describe("Fill Missing operation fields", () => {
     );
   });
 
-  it("offers mean only for float columns and serializes the selected method", () => {
+  it("offers mean only for float columns and serializes the selected method", async () => {
     const onPreview = vi.fn();
     const columns = [
       metadata.schema[0],
       metadata.schema[1],
       { id: "c:2", name: "units", position: 2, rawType: "Int64", type: "integer", nullable: true }
     ] satisfies SessionMetadata["schema"];
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -136,7 +143,7 @@ describe("Fill Missing operation fields", () => {
     expect(within(method).queryByRole("option", { name: "Mean" })).toBeNull();
   });
 
-  it("restores a saved mean fill without changing its column identity", () => {
+  it("restores a saved mean fill without changing its column identity", async () => {
     const onPreview = vi.fn();
     const initialStep: TransformStep = {
       id: "fill-sales",
@@ -146,7 +153,7 @@ describe("Fill Missing operation fields", () => {
         replacement: { kind: "mean" }
       }
     };
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{ ...metadata, latestStepInputSchema: metadata.schema, steps: [initialStep] }}
         filterModel={{ filters: [], sort: [] }}
@@ -162,7 +169,7 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledWith(initialStep, initialStep.id);
   });
 
-  it("builds linear interpolation from a typed coordinate and ignores the current view", () => {
+  it("builds linear interpolation from a typed coordinate and ignores the current view", async () => {
     const onPreview = vi.fn();
     const columns = [
       { id: "c:0", name: "amount", position: 0, rawType: "Float64", type: "float", nullable: true },
@@ -172,7 +179,7 @@ describe("Fill Missing operation fields", () => {
       { id: "c:4", name: "duckdb_wide", position: 4, rawType: "UHUGEINT", type: "integer", nullable: false },
       { id: "c:5", name: "label", position: 5, rawType: "String", type: "string", nullable: false }
     ] satisfies SessionMetadata["schema"];
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -222,7 +229,7 @@ describe("Fill Missing operation fields", () => {
     });
   });
 
-  it("restores interpolation settings and rejects an invalid maximum run", () => {
+  it("restores interpolation settings and rejects an invalid maximum run", async () => {
     const columns = [
       { id: "c:0", name: "amount", position: 0, rawType: "Float64", type: "float", nullable: true },
       { id: "c:1", name: "event_time", position: 1, rawType: "Datetime", type: "datetime", nullable: false }
@@ -240,7 +247,7 @@ describe("Fill Missing operation fields", () => {
       }
     } satisfies TransformStep;
     const onPreview = vi.fn();
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -275,7 +282,7 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledOnce();
   });
 
-  it("builds a grouped numeric fill with multiple compatible keys", () => {
+  it("builds a grouped numeric fill with multiple compatible keys", async () => {
     const onPreview = vi.fn();
     const columns = [
       { id: "c:0", name: "amount", position: 0, rawType: "Float64", type: "float", nullable: true },
@@ -283,7 +290,7 @@ describe("Fill Missing operation fields", () => {
       { id: "c:2", name: "cohort", position: 2, rawType: "Int64", type: "integer", nullable: false },
       { id: "c:3", name: "payload", position: 3, rawType: "Binary", type: "binary", nullable: false }
     ] satisfies SessionMetadata["schema"];
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -340,7 +347,7 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledOnce();
   });
 
-  it("offers grouped methods by target type and explains bounded medians", () => {
+  it("offers grouped methods by target type and explains bounded medians", async () => {
     const columns = [
       { id: "c:0", name: "units", position: 0, rawType: "Int64", type: "integer", nullable: true },
       { id: "c:1", name: "ratio", position: 1, rawType: "Float64", type: "float", nullable: true },
@@ -348,7 +355,7 @@ describe("Fill Missing operation fields", () => {
       { id: "c:3", name: "active", position: 3, rawType: "Boolean", type: "boolean", nullable: true },
       { id: "c:4", name: "group", position: 4, rawType: "Date", type: "date", nullable: false }
     ] satisfies SessionMetadata["schema"];
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -389,7 +396,7 @@ describe("Fill Missing operation fields", () => {
     expect(within(method).getByRole("option", { name: "Most common value within groups" })).toBeInTheDocument();
   });
 
-  it("requires explicit repair of a controlled group key removed by a schema change", () => {
+  it("requires explicit repair of a controlled group key removed by a schema change", async () => {
     const onPreview = vi.fn();
     const region = { ...metadata.schema[0], id: "c:2", name: "region", position: 2 };
     const props = {
@@ -399,7 +406,7 @@ describe("Fill Missing operation fields", () => {
       onClose: () => undefined,
       onPreview
     };
-    const view = render(<OperationBuilder {...props} />);
+    const view = await renderFillMissing(<OperationBuilder {...props} />);
     fireEvent.change(screen.getByLabelText("Method"), { target: { value: "groupedMean" } });
     let groupBy = screen.getByRole("group", { name: "Group by" });
     expect(within(groupBy).getByRole("checkbox", { name: "city" })).toBeChecked();
@@ -423,7 +430,7 @@ describe("Fill Missing operation fields", () => {
     );
   });
 
-  it("restores grouped keys and prunes a key that becomes the target", () => {
+  it("restores grouped keys and prunes a key that becomes the target", async () => {
     const columns = [
       { id: "c:0", name: "amount", position: 0, rawType: "Float64", type: "float", nullable: true },
       { id: "c:1", name: "region", position: 1, rawType: "String", type: "string", nullable: false },
@@ -445,7 +452,7 @@ describe("Fill Missing operation fields", () => {
       }
     } satisfies TransformStep;
     const onPreview = vi.fn();
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -477,9 +484,9 @@ describe("Fill Missing operation fields", () => {
     expect(within(groupBy).getByRole("checkbox", { name: "amount" })).not.toBeChecked();
   });
 
-  it("offers the most common value for text columns and uses their full-column method", () => {
+  it("offers the most common value for text columns and uses their full-column method", async () => {
     const onPreview = vi.fn();
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={metadata}
         filterModel={{ filters: [], sort: [] }}
@@ -503,7 +510,7 @@ describe("Fill Missing operation fields", () => {
     });
   });
 
-  it("restores a saved most-common fill without changing its column identity", () => {
+  it("restores a saved most-common fill without changing its column identity", async () => {
     const onPreview = vi.fn();
     const initialStep: TransformStep = {
       id: "fill-city",
@@ -513,7 +520,7 @@ describe("Fill Missing operation fields", () => {
         replacement: { kind: "mostFrequent" }
       }
     };
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{ ...metadata, latestStepInputSchema: metadata.schema, steps: [initialStep] }}
         filterModel={{ filters: [], sort: [] }}
@@ -529,7 +536,7 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledWith(initialStep, initialStep.id);
   });
 
-  it("builds an ordered previous-value fill independently of the current view sort", () => {
+  it("builds an ordered previous-value fill independently of the current view sort", async () => {
     const onPreview = vi.fn();
     const columns = [
       { id: "c:0", name: "amount", position: 0, rawType: "Float64", type: "float", nullable: true },
@@ -537,7 +544,7 @@ describe("Fill Missing operation fields", () => {
       { id: "c:2", name: "account", position: 2, rawType: "String", type: "string", nullable: false },
       { id: "c:3", name: "payload", position: 3, rawType: "Binary", type: "binary", nullable: false }
     ] satisfies SessionMetadata["schema"];
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -595,9 +602,9 @@ describe("Fill Missing operation fields", () => {
     });
   });
 
-  it("rejects an invalid maximum gap before previewing", () => {
+  it("rejects an invalid maximum gap before previewing", async () => {
     const onPreview = vi.fn();
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={metadata}
         filterModel={{ filters: [], sort: [] }}
@@ -626,7 +633,7 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledOnce();
   });
 
-  it("restores a saved next-value fill with its compound calculation order", () => {
+  it("restores a saved next-value fill with its compound calculation order", async () => {
     const columns = [
       { id: "c:0", name: "amount", position: 0, rawType: "Float64", type: "float", nullable: true },
       { id: "c:1", name: "event_time", position: 1, rawType: "Datetime", type: "datetime", nullable: false },
@@ -649,7 +656,7 @@ describe("Fill Missing operation fields", () => {
       }
     } satisfies TransformStep;
     const onPreview = vi.fn();
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -683,7 +690,7 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledWith(initialStep, initialStep.id);
   });
 
-  it("orders same-row fallback columns and serializes their stable references", () => {
+  it("orders same-row fallback columns and serializes their stable references", async () => {
     const onPreview = vi.fn();
     const columns = [
       { ...metadata.schema[0], id: "c:0", name: "value", position: 0, nullable: true },
@@ -691,7 +698,7 @@ describe("Fill Missing operation fields", () => {
       { ...metadata.schema[0], id: "c:2", name: "backup", position: 2 },
       { ...metadata.schema[1], id: "c:3", name: "amount", position: 3 }
     ];
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -736,7 +743,7 @@ describe("Fill Missing operation fields", () => {
     });
   });
 
-  it("restores fallback order when editing and prunes incompatible rows after a target change", () => {
+  it("restores fallback order when editing and prunes incompatible rows after a target change", async () => {
     const columns = [
       { ...metadata.schema[0], id: "c:0", name: "value", position: 0, nullable: true },
       { ...metadata.schema[0], id: "c:1", name: "backup_a", position: 1 },
@@ -759,7 +766,7 @@ describe("Fill Missing operation fields", () => {
       }
     } satisfies TransformStep;
     const onPreview = vi.fn();
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -789,9 +796,9 @@ describe("Fill Missing operation fields", () => {
     expect(within(screen.getByLabelText("Fallback 1")).queryByRole("option", { name: "backup_a" })).toBeNull();
   });
 
-  it("shows only methods valid for the selected datatype", () => {
+  it("shows only methods valid for the selected datatype", async () => {
     const onPreview = vi.fn();
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -850,7 +857,7 @@ describe("Fill Missing operation fields", () => {
     }
   });
 
-  it("keeps an empty text replacement when editing a fill step", () => {
+  it("keeps an empty text replacement when editing a fill step", async () => {
     const onPreview = vi.fn();
     const initialStep: TransformStep = {
       id: "fill-city",
@@ -860,7 +867,7 @@ describe("Fill Missing operation fields", () => {
         replacement: { kind: "string", value: "" }
       }
     };
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{ ...metadata, latestStepInputSchema: metadata.schema, steps: [initialStep] }}
         filterModel={{ filters: [], sort: [] }}
@@ -879,7 +886,7 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledWith(initialStep, initialStep.id);
   });
 
-  it("shows and enforces the native R text replacement limit before preview", () => {
+  it("shows and enforces the native R text replacement limit before preview", async () => {
     const onPreview = vi.fn();
     const initialStep: TransformStep = {
       id: "fill-city",
@@ -889,7 +896,7 @@ describe("Fill Missing operation fields", () => {
         replacement: { kind: "string", value: "missing" }
       }
     };
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={{
           ...metadata,
@@ -927,7 +934,7 @@ describe("Fill Missing operation fields", () => {
     expect(onPreview).toHaveBeenCalledOnce();
   });
 
-  it("fills multiple compatible target columns in one step", () => {
+  it("fills multiple compatible target columns in one step", async () => {
     const onPreview = vi.fn();
     const numericMetadata: SessionMetadata = {
       ...metadata,
@@ -938,7 +945,7 @@ describe("Fill Missing operation fields", () => {
         { id: "c:2", name: "margin", position: 2, rawType: "Float64", type: "float", nullable: true }
       ]
     };
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={numericMetadata}
         filterModel={{ filters: [], sort: [] }}
@@ -967,9 +974,9 @@ describe("Fill Missing operation fields", () => {
     );
   });
 
-  it("normalizes common numeric fill values before preview", () => {
+  it("normalizes common numeric fill values before preview", async () => {
     const onPreview = vi.fn();
-    render(
+    await renderFillMissing(
       <OperationBuilder
         metadata={metadata}
         filterModel={{ filters: [], sort: [] }}

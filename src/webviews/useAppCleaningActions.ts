@@ -40,7 +40,7 @@ function nextLocalStepId(kind: string): string {
   return `${kind}-${Date.now().toString(36)}-${lastPromotedStepSequence.toString(36)}`;
 }
 
-export interface UseAppCleaningActionsOptions {
+interface UseAppCleaningActionsOptions {
   readonly pageSize: number;
   readonly metadataRef: MutableRefObject<SessionMetadata | undefined>;
   readonly filterModelRef: MutableRefObject<FilterModel>;

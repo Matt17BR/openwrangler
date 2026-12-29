@@ -2795,7 +2795,7 @@ describe("OperationBuilder", () => {
     }
   );
 
-  it("shows a typed by-example table and blocks preview until every cell is valid", () => {
+  it("shows a typed by-example table and blocks preview until every cell is valid", async () => {
     const onPreview = vi.fn();
     render(
       <OperationBuilder
@@ -2807,7 +2807,7 @@ describe("OperationBuilder", () => {
       />
     );
 
-    expect(screen.getByRole("combobox", { name: "Output type" })).toHaveValue("text");
+    expect(await screen.findByRole("combobox", { name: "Output type" })).toHaveValue("text");
     const table = screen.getByRole("table", { name: "Examples in source-column order" });
     expect(
       within(table)
@@ -2865,7 +2865,7 @@ describe("OperationBuilder", () => {
     );
   });
 
-  it("edits boolean inputs, distinguishes empty text from null, and labels every table control", () => {
+  it("edits boolean inputs, distinguishes empty text from null, and labels every table control", async () => {
     const onPreview = vi.fn();
     const columns = [
       metadata.schema[0],
@@ -2881,7 +2881,7 @@ describe("OperationBuilder", () => {
       />
     );
 
-    const sources = screen.getByRole("group", { name: "Source columns" });
+    const sources = await screen.findByRole("group", { name: "Source columns" });
     fireEvent.click(within(sources).getByRole("checkbox", { name: "active" }));
     const table = screen.getByRole("table", { name: "Examples in source-column order" });
     expect(
@@ -2920,7 +2920,7 @@ describe("OperationBuilder", () => {
     );
   });
 
-  it("adds, reorders, clears, and removes by-example rows while keeping focus in the table group", () => {
+  it("adds, reorders, clears, and removes by-example rows while keeping focus in the table group", async () => {
     const onPreview = vi.fn();
     render(
       <OperationBuilder
@@ -2932,7 +2932,7 @@ describe("OperationBuilder", () => {
       />
     );
 
-    const group = screen.getByRole("group", { name: "Examples" });
+    const group = await screen.findByRole("group", { name: "Examples" });
     expect(screen.getByRole("button", { name: "Remove example 1" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Move example 1 up" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Move example 2 down" })).toBeDisabled();
@@ -2963,7 +2963,7 @@ describe("OperationBuilder", () => {
     expect(onPreview).not.toHaveBeenCalled();
   });
 
-  it("fills examples from current page rows and focuses the output for editing", () => {
+  it("fills examples from current page rows and focuses the output for editing", async () => {
     const onPreview = vi.fn();
     const sampleRows: ByExampleSampleRow[] = [
       {
@@ -2995,7 +2995,7 @@ describe("OperationBuilder", () => {
       />
     );
 
-    expect(screen.getByLabelText("Example 1 input city")).toHaveValue("Milan");
+    expect(await screen.findByLabelText("Example 1 input city")).toHaveValue("Milan");
     expect(screen.getByLabelText("Example 2 input city")).toHaveValue("Berlin");
     expect(screen.getByLabelText("Example 1 output")).toHaveValue("");
 
@@ -3053,7 +3053,7 @@ describe("OperationBuilder", () => {
     );
   });
 
-  it("edits examples as synchronized JSON and keeps table state on invalid JSON", () => {
+  it("edits examples as synchronized JSON and keeps table state on invalid JSON", async () => {
     const onPreview = vi.fn();
     const sampleRows: ByExampleSampleRow[] = [
       {
@@ -3078,7 +3078,7 @@ describe("OperationBuilder", () => {
       />
     );
 
-    const toggle = screen.getByRole("button", { name: "Edit as JSON" });
+    const toggle = await screen.findByRole("button", { name: "Edit as JSON" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByLabelText("Examples JSON")).not.toBeInTheDocument();
     fireEvent.click(toggle);
@@ -3133,7 +3133,7 @@ describe("OperationBuilder", () => {
     );
   });
 
-  it("explains when current page rows do not include selected by-example source columns", () => {
+  it("explains when current page rows do not include selected by-example source columns", async () => {
     const sampleRows: ByExampleSampleRow[] = [
       {
         id: "r:0",
@@ -3152,7 +3152,7 @@ describe("OperationBuilder", () => {
       />
     );
 
-    expect(screen.getByRole("button", { name: "Use row as example for example 1" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Use row as example for example 1" })).toBeEnabled();
     const sources = screen.getByRole("group", { name: "Source columns" });
     fireEvent.click(within(sources).getByRole("checkbox", { name: "sales" }));
     const note = screen.getByText(/Current rows do not include sales/);
@@ -3459,7 +3459,7 @@ describe("OperationBuilder", () => {
     expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ kind, params: expected }), undefined);
   });
 
-  it("preserves by-example source interaction order and aligned scalar arrays", () => {
+  it("preserves by-example source interaction order and aligned scalar arrays", async () => {
     const onPreview = vi.fn();
     const columns = [
       { ...metadata.schema[0], id: "c:0", name: "value", position: 0 },
@@ -3477,7 +3477,7 @@ describe("OperationBuilder", () => {
       />
     );
 
-    const sources = screen.getByRole("group", { name: "Source columns" });
+    const sources = await screen.findByRole("group", { name: "Source columns" });
     expect(within(sources).getByRole("checkbox", { name: "value, column 1" })).toBeChecked();
     const search = within(sources).getByRole("searchbox", { name: "Search source columns" });
     fireEvent.change(search, { target: { value: "7" } });
@@ -3835,7 +3835,7 @@ describe("OperationBuilder", () => {
     expect(screen.getByRole("button", { name: "Preview changes" })).toBeEnabled();
   });
 
-  it("configures join tables from a chosen file, suggests portable names, and supports filtering joins", () => {
+  it("configures join tables from a chosen file, suggests portable names, and supports filtering joins", async () => {
     const post = vi.spyOn(vscode, "postMessage").mockImplementation(() => undefined);
     const onPreview = vi.fn();
     const joinMetadata: SessionMetadata = {
@@ -3855,7 +3855,7 @@ describe("OperationBuilder", () => {
         onPreview={onPreview}
       />
     );
-    fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose file" }));
     const request = post.mock.lastCall?.[0] as { kind: string; requestId: string };
     expect(request).toEqual({ kind: "lookupFile", requestId: expect.any(String) });
     const file = { path: "/data/regions.parquet", format: "parquet" } as const;
@@ -3912,7 +3912,7 @@ describe("OperationBuilder", () => {
     );
   });
 
-  it("configures join tables from a live dataframe variable", () => {
+  it("configures join tables from a live dataframe variable", async () => {
     const onPreview = vi.fn();
     render(
       <OperationBuilder
@@ -3923,7 +3923,7 @@ describe("OperationBuilder", () => {
         onPreview={onPreview}
       />
     );
-    fireEvent.click(screen.getByRole("radio", { name: "Live dataframe" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Live dataframe" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Live dataframe variable" }), {
       target: { value: "other_df" }
     });
@@ -3948,7 +3948,7 @@ describe("OperationBuilder", () => {
     );
   });
 
-  it("restores a saved join step after its lookup file columns load", () => {
+  it("restores a saved join step after its lookup file columns load", async () => {
     const post = vi.spyOn(vscode, "postMessage").mockImplementation(() => undefined);
     const onPreview = vi.fn();
     const joinMetadata: SessionMetadata = {
@@ -3979,6 +3979,7 @@ describe("OperationBuilder", () => {
         onPreview={onPreview}
       />
     );
+    await screen.findByRole("combobox", { name: "Join type" });
     const request = post.mock.lastCall?.[0] as { kind: string; requestId: string; file: unknown };
     expect(request).toEqual({ kind: "lookupFile", requestId: expect.any(String), file });
     const described: LookupFileState = {
@@ -4045,7 +4046,7 @@ describe("OperationBuilder", () => {
     expect(screen.getByRole("textbox", { name: "New column 1" })).toHaveValue("area");
   });
 
-  it("builds and restores a multi-branch expression with cross-column predicates", () => {
+  it("builds and restores a multi-branch expression with cross-column predicates", async () => {
     const onPreview = vi.fn();
     const props = {
       metadata,
@@ -4055,7 +4056,7 @@ describe("OperationBuilder", () => {
       onPreview
     };
     const view = render(<OperationBuilder {...props} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "New column name" }), { target: { value: "score" } });
+    fireEvent.change(await screen.findByRole("textbox", { name: "New column name" }), { target: { value: "score" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Expression structure" }), {
       target: { value: "case" }
     });

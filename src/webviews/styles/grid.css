@@ -445,7 +445,7 @@
   right: 0;
   top: calc(100% + 2px);
   white-space: nowrap;
-  z-index: 30;
+  z-index: var(--ow-z-floating);
 }
 
 .gridCopyAsMenu button {
@@ -640,8 +640,8 @@ tbody tr:hover td.findCurrentMatch {
 
 .gridCellValueBar {
   width: calc(var(--ow-inline-bar, 0) * 1%);
-  background: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 18%, transparent);
-  border-left: 2px solid color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 55%, transparent);
+  background: color-mix(in srgb, var(--ow-chart-primary) 18%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--ow-chart-primary) 55%, transparent);
   border-radius: 2px;
   bottom: 3px;
   left: 4px;
@@ -683,13 +683,13 @@ tbody tr:hover td.findCurrentMatch {
 }
 
 .columnHealthValid {
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--ow-chart-primary);
   display: block;
   height: 100%;
 }
 
 .columnHealthMissing {
-  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  background: var(--ow-chart-accent);
   display: block;
   height: 100%;
 }
@@ -705,7 +705,7 @@ tbody tr:hover td.findCurrentMatch {
 }
 
 .headerProfileDragEdge:hover {
-  background: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 45%, transparent);
+  background: color-mix(in srgb, var(--ow-focus-border) 45%, transparent);
 }
 
 .headerProfileResizeHandle {
@@ -743,7 +743,7 @@ thead:hover .headerProfileResizeHandle::after,
 
 .headerProfileResizeHandle:hover,
 .headerProfileResizeHandle:focus-visible {
-  background: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 35%, transparent);
+  background: color-mix(in srgb, var(--ow-focus-border) 35%, transparent);
 }
 
 .cellFilterButton {
@@ -788,7 +788,7 @@ thead:hover .headerProfileResizeHandle::after,
 .cellFilterMenuAnchor {
   pointer-events: none;
   position: fixed;
-  z-index: 1000;
+  z-index: var(--ow-z-menu);
 }
 
 .cellFilterMenuPopup {
@@ -803,7 +803,7 @@ thead:hover .headerProfileResizeHandle::after,
   right: 2px;
   top: calc(100% - 2px);
   white-space: normal;
-  z-index: 20;
+  z-index: var(--ow-z-popover);
 }
 
 .cellFilterMenuPopup.openAbove {
@@ -948,11 +948,7 @@ tbody tr:hover td.diffChangedCell {
 }
 
 .gridCell.conditionalHeatmap::before {
-  background: color-mix(
-    in srgb,
-    var(--vscode-charts-blue, #3794ff) calc(var(--ow-heat-intensity, 0) * 58%),
-    transparent
-  );
+  background: color-mix(in srgb, var(--ow-chart-primary) calc(var(--ow-heat-intensity, 0) * 58%), transparent);
   content: "";
   inset: 0;
   pointer-events: none;
@@ -970,7 +966,7 @@ tbody tr:hover td.diffChangedCell {
 }
 
 .gridCell.outlierCell::after {
-  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  background: var(--ow-chart-accent);
   border-radius: 50%;
   content: "";
   height: 5px;
@@ -1010,7 +1006,7 @@ tbody tr:hover td.diffChangedCell {
 .nestedExplorerBackdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: var(--ow-z-drawer);
   display: flex;
   justify-content: flex-end;
   background: rgba(0, 0, 0, 0.28);

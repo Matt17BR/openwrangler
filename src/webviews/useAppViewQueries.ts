@@ -31,7 +31,7 @@ import {
   type ViewSortActionTarget
 } from "./appState";
 
-export interface UseAppViewQueriesOptions {
+interface UseAppViewQueriesOptions {
   readonly pageSize: number;
   readonly fetchColumnBlockSize: number;
   readonly metadataRef: MutableRefObject<SessionMetadata | undefined>;

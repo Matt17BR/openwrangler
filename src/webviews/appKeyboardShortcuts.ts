@@ -4,7 +4,7 @@ import { isEditableKeyboardTarget } from "./appWebviewConfig";
 import { isReplaceShortcut } from "./grid/useGridFind";
 import type { OperationIntent } from "./appState";
 
-export interface AppKeyboardShortcutHandlers {
+interface AppKeyboardShortcutHandlers {
   readonly metadata: SessionMetadata | undefined;
   readonly operationOpen: boolean;
   readonly projectionLoading: boolean;

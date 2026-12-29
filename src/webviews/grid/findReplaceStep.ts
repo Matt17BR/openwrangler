@@ -18,7 +18,7 @@ export interface FindReplaceStepRequest {
   readonly cell?: Readonly<{ columnId: string; position: number }>;
 }
 
-export type FindReplaceStepResult = { readonly step: ReplaceMatchesTransformStep } | { readonly error: string };
+type FindReplaceStepResult = { readonly step: ReplaceMatchesTransformStep } | { readonly error: string };
 
 export function findReplaceStep(request: FindReplaceStepRequest): FindReplaceStepResult {
   const { schema, options, cell } = request;

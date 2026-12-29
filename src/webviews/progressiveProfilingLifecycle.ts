@@ -45,10 +45,7 @@ export interface ProgressiveProfilingDrawerDemand {
   viewContextId: string;
 }
 
-export type ProgressiveProfileState = Pick<
-  ConfirmedViewState,
-  "summaries" | "columnValues" | "backgroundDiagnostics"
-> & {
+type ProgressiveProfileState = Pick<ConfirmedViewState, "summaries" | "columnValues" | "backgroundDiagnostics"> & {
   pairAnalysis?: ColumnPairAnalysisResponse;
   dataHealth?: DataHealthResponse;
 };
@@ -68,7 +65,7 @@ export interface ProgressiveProfileSettlement {
   foregroundError?: string;
 }
 
-export interface ProgressiveProfilingLifecycleOptions {
+interface ProgressiveProfilingLifecycleOptions {
   nextViewRequestId: () => string;
   readConfirmedView: () => ConfirmedProfileView | undefined;
   canProfileConfirmedView: (viewContextId: string) => boolean;

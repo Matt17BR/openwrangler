@@ -14,7 +14,7 @@ import type {
 import type { ConfirmedView, PendingStepInspection } from "./appState";
 import { vscode } from "./vscodeApi";
 
-export interface UseFindAndReplaceLifecycleOptions {
+interface UseFindAndReplaceLifecycleOptions {
   metadata: SessionMetadata | undefined;
   metadataRef: MutableRefObject<SessionMetadata | undefined>;
   activeViewContextId: string;

@@ -9,7 +9,7 @@ import {
   type NestedTreeEntry
 } from "./nestedCellTree";
 
-export interface NestedCellDrawerProps {
+interface NestedCellDrawerProps {
   column: ColumnSchema;
   cell: CellValue;
   rowNumber: number;

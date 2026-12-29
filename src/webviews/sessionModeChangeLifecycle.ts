@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { SessionMode } from "../shared/protocol";
 import type { SerializedGridViewState } from "../shared/viewState";
+import { useFocusRestoration } from "./useFocusRestoration";
 import { vscode } from "./vscodeApi";
 
-export interface SessionModeChangeLifecycleOptions {
+interface SessionModeChangeLifecycleOptions {
   takeGridViewState: () => SerializedGridViewState | undefined;
   readCurrentMode: () => SessionMode | undefined;
   scheduleFocusRestoration: (restore: () => void) => number;
@@ -19,27 +20,18 @@ export function useSessionModeChangeLifecycle({
   const [target, setTarget] = useState<SessionMode | undefined>();
   const targetRef = useRef<SessionMode | undefined>(undefined);
   const isModeChangePending = useCallback(() => targetRef.current !== undefined, []);
-  const returnFocus = useRef<HTMLButtonElement | null>(null);
-  const focusFrame = useRef<number | undefined>(undefined);
-
-  useEffect(
-    () => () => {
-      if (focusFrame.current !== undefined) window.cancelAnimationFrame(focusFrame.current);
-      returnFocus.current = null;
-    },
-    []
-  );
+  const focus = useFocusRestoration<HTMLButtonElement>(scheduleFocusRestoration);
 
   const requestModeChange = useCallback(
     (targetMode: SessionMode, trigger: HTMLButtonElement) => {
       const state = takeGridViewState();
       if (!state) return;
-      returnFocus.current = document.hasFocus() && document.activeElement === trigger ? trigger : null;
+      focus.capture(document.hasFocus() && document.activeElement === trigger ? trigger : null);
       targetRef.current = targetMode;
       setTarget(targetMode);
       vscode.postMessage({ kind: "switchSessionMode", mode: targetMode, state });
     },
-    [takeGridViewState]
+    [focus, takeGridViewState]
   );
 
   const settleModeChange = useCallback(
@@ -50,11 +42,8 @@ export function useSessionModeChangeLifecycle({
         return;
       }
       setTarget(undefined);
-      if (focusFrame.current !== undefined) window.cancelAnimationFrame(focusFrame.current);
-      const returnTarget = returnFocus.current;
-      returnFocus.current = null;
-      focusFrame.current = scheduleFocusRestoration(() => {
-        focusFrame.current = undefined;
+      const returnTarget = focus.takeTarget();
+      focus.schedule(() => {
         const currentMode = readCurrentMode();
         if (currentMode !== targetMode && canRestoreFocus(returnTarget)) {
           returnTarget.focus();
@@ -68,7 +57,7 @@ export function useSessionModeChangeLifecycle({
         document.querySelector<HTMLButtonElement>("[data-session-mode-action]:not(:disabled)")?.focus();
       });
     },
-    [canRestoreFocus, readCurrentMode, scheduleFocusRestoration]
+    [canRestoreFocus, focus, readCurrentMode]
   );
 
   return { pending: target !== undefined, target, isModeChangePending, requestModeChange, settleModeChange };

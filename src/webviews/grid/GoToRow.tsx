@@ -9,7 +9,7 @@ interface GoToRowProps {
 }
 
 // Accepts digits with any locale's grouping separators, such as "1,234", "1.234" or "1 234".
-export function parseRowNumber(text: string, rowCount: number): number | undefined {
+function parseRowNumber(text: string, rowCount: number): number | undefined {
   const trimmed = text.trim();
   if (!/^\d[\d\s,.'\u00a0\u202f]*$/u.test(trimmed)) return undefined;
   const row = Number(trimmed.replace(/\D/gu, ""));

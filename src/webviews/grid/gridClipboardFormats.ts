@@ -15,7 +15,7 @@ export const maximumFormattedClipboardRows = 500;
 export const maximumFormattedClipboardColumns = 50;
 export const maximumFormattedClipboardCells = 10_000;
 
-export interface GridClipboardFormattedPayload {
+interface GridClipboardFormattedPayload {
   readonly format: GridClipboardFormat;
   readonly text: string;
   readonly rowCount: number;
@@ -25,7 +25,7 @@ export interface GridClipboardFormattedPayload {
   readonly truncated: boolean;
 }
 
-export type GridClipboardFormattedResult =
+type GridClipboardFormattedResult =
   | { readonly ok: true; readonly payload: GridClipboardFormattedPayload }
   | { readonly ok: false; readonly reason: string };
 

@@ -1,7 +1,7 @@
 import type { ColumnSchema, OperationKind } from "../../shared/protocol";
 import type { OperationIntent } from "../appState";
 
-export type NestedPathSegment = string | number;
+type NestedPathSegment = string | number;
 
 export interface NestedTreeEntry {
   id: string;

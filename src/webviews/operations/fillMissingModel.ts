@@ -53,7 +53,7 @@ const interpolationCoordinateColumnTypes: ReadonlySet<ColumnType> = new Set([
   "date",
   "datetime"
 ]);
-export function fillModesForColumn(
+function fillModesForColumn(
   column: ColumnSchema | undefined,
   columns: readonly ColumnSchema[],
   excludedTargetIds: ReadonlySet<string> = new Set(column ? [column.id] : [])
@@ -114,7 +114,7 @@ export function fillModesForTargets(targets: readonly ColumnSchema[], columns: r
   return modes;
 }
 
-export function isInterpolationCoordinateColumn(column: ColumnSchema): boolean {
+function isInterpolationCoordinateColumn(column: ColumnSchema): boolean {
   if (!interpolationCoordinateColumnTypes.has(column.type)) return false;
   const rawType = column.rawType.toLowerCase();
   return rawType !== "integer64" && !rawType.includes("int128") && !rawType.includes("hugeint");
@@ -138,7 +138,7 @@ export function fallbackColumnsForTarget(
   return columns.filter((column) => !excludedTargetIds.has(column.id) && column.type === target.type);
 }
 
-export function isDirectionalOrderColumn(column: ColumnSchema): boolean {
+function isDirectionalOrderColumn(column: ColumnSchema): boolean {
   return orderedColumnTypes.has(column.type);
 }
 
@@ -151,7 +151,7 @@ export function directionalOrderColumnsForTarget(
   return columns.filter((column) => !excludedTargetIds.has(column.id) && isDirectionalOrderColumn(column));
 }
 
-export function isGroupedKeyColumn(column: ColumnSchema): boolean {
+function isGroupedKeyColumn(column: ColumnSchema): boolean {
   return orderedColumnTypes.has(column.type);
 }
 

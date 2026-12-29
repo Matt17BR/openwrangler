@@ -3,7 +3,7 @@ import { compatibleColumns, operationColumnTypes } from "./operationFieldCompati
 import { ColumnReferenceSelect, SelectField, TextField } from "./operationFormControls";
 import { columnReferenceId } from "./operationParams";
 
-export type DatetimeOperationKind =
+type DatetimeOperationKind =
   "extractDatetimePart" | "truncateDatetime" | "dateDiff" | "dateAdd" | "convertTimezone" | "formatDatetime";
 
 export function DatetimeFields({

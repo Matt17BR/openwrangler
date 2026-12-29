@@ -19,9 +19,9 @@ const DELIMITERS = [" ", "-", "_", "/", ".", ",", ":"] as const;
 const REGEX_PATTERNS = ["(\\d+)", "([A-Za-z]+)", "([A-Za-z0-9]+)"] as const;
 const MAX_PREVIEW_ROWS = 5;
 
-export type ByExamplePreviewStatus = "empty" | "needs-more" | "ready" | "ambiguous" | "no-match";
+type ByExamplePreviewStatus = "empty" | "needs-more" | "ready" | "ambiguous" | "no-match";
 
-export interface ByExamplePreviewRow {
+interface ByExamplePreviewRow {
   readonly id: string;
   readonly rowNumber: number;
   readonly inputs: readonly JsonScalar[];
@@ -29,7 +29,7 @@ export interface ByExamplePreviewRow {
   readonly isExample: boolean;
 }
 
-export interface ByExampleLivePreview {
+interface ByExampleLivePreview {
   readonly status: ByExamplePreviewStatus;
   readonly filledCount: number;
   readonly headline: string;
@@ -102,7 +102,7 @@ function stableProgramKey(value: unknown): string {
   return `{${entries.map(([key, entryValue]) => `${JSON.stringify(key)}:${stableProgramKey(entryValue)}`).join(",")}}`;
 }
 
-export function evaluateByExampleProgram(
+function evaluateByExampleProgram(
   program: ByExampleProgram,
   inputByColumnId: ReadonlyMap<string, JsonScalar>
 ): JsonScalar | undefined {
@@ -612,7 +612,7 @@ function emitRExpr(program: ByExampleProgram, bareColumn: boolean, stringColumnI
   }
 }
 
-export function formatByExampleEngineLabel(backend: DataBackend | undefined, rLibrary: RLibrary | undefined): string {
+function formatByExampleEngineLabel(backend: DataBackend | undefined, rLibrary: RLibrary | undefined): string {
   if (backend === "polars") return "Python · Polars";
   if (backend === "duckdb") return "Python · DuckDB";
   if (backend === "r") return `R · ${rLibrary ?? "base"}`;

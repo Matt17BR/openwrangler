@@ -4,7 +4,7 @@ import { GoToRow } from "./GoToRow";
 import { GridClipboardControls, type useGridClipboard } from "./GridClipboardControls";
 import type { createGridDiffPresentation } from "./gridDiffPresentation";
 
-export interface GridColumnChangesBannerProps {
+interface GridColumnChangesBannerProps {
   diffPresentation: ReturnType<typeof createGridDiffPresentation>;
 }
 
@@ -46,7 +46,7 @@ export function GridColumnChangesBanner({ diffPresentation }: GridColumnChangesB
   );
 }
 
-export interface GridStatusBarProps {
+interface GridStatusBarProps {
   page: LiveGridPage;
   pageSize: number;
   busy: boolean;

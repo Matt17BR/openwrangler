@@ -26,7 +26,7 @@ export interface StepInspectionResultMessage {
   readonly response: StepInspectionResponse | ErrorResponse | CancelledResponse;
 }
 
-export interface UseStepInspectionLifecycleOptions {
+interface UseStepInspectionLifecycleOptions {
   metadata: SessionMetadata | undefined;
   metadataRef: MutableRefObject<SessionMetadata | undefined>;
   page: LiveGridPage | undefined;

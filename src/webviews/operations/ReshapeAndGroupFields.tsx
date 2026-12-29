@@ -43,7 +43,7 @@ export function PivotLongerFields({ columns, params }: { columns: ColumnSchema[]
         columns={pivotColumns}
         defaultValue={initialColumnReferences(params, "columns")}
         preserveSelectionOrder
-        searchLabel="Find a compatible scalar column"
+        searchLabel="Search columns"
       />
       <p className="panelNote">Select 2 to 64 columns with the same data type.</p>
       <TextField

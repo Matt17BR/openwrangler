@@ -40,7 +40,7 @@ export const orderedColumnTypes: ReadonlySet<ColumnType> = new Set([
   "duration"
 ]);
 
-export type TypeRestrictedOperationKind = Extract<
+type TypeRestrictedOperationKind = Extract<
   OperationKind,
   | "formula"
   | "extractStructFields"

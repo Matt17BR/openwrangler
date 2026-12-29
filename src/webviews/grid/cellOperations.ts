@@ -48,7 +48,7 @@ function secondExampleScalar(column: ColumnSchema, value: JsonScalar): JsonScala
   return value;
 }
 
-export interface DirectCellAction {
+interface DirectCellAction {
   label: string;
   intent?: OperationIntent;
   disabledReason?: string;

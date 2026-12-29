@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { FilterModel } from "../../shared/filterModel";
 import { hasActiveViewQuery } from "../../shared/filterModel";
-import type { ColumnSchema, ColumnSummary, OperationKind, SessionMetadata, TransformStep } from "../../shared/protocol";
+import type {
+  ColumnSchema,
+  ColumnSummary,
+  LiveGridPage,
+  OperationKind,
+  SessionMetadata,
+  TransformStep
+} from "../../shared/protocol";
 import {
   operationGroups,
   operationByKind,
@@ -22,6 +29,7 @@ interface OperationBuilderProps {
   initialParams?: Record<string, unknown>;
   allowedKinds?: readonly OperationKind[];
   editInputSchema?: readonly ColumnSchema[];
+  samplePage?: LiveGridPage;
   sampleRows?: readonly ByExampleSampleRow[];
   summaries?: readonly ColumnSummary[];
   busy?: boolean;
@@ -78,6 +86,7 @@ export function OperationBuilder({
   initialParams,
   allowedKinds,
   editInputSchema,
+  samplePage,
   sampleRows,
   summaries,
   busy = false,
@@ -356,17 +365,20 @@ export function OperationBuilder({
                       </p>
                     ) : (
                       <>
-                        <OperationFields
-                          kind={selectedKind}
-                          metadata={metadata}
-                          columns={availableColumns}
-                          filterModel={filterModel}
-                          initialStep={activeInitial}
-                          initialParams={activeInitialParams}
-                          sampleRows={initialStep === undefined ? sampleRows : undefined}
-                          summaries={summaries}
-                          onValidityChange={handleFieldsValidityChange}
-                        />
+                        <Suspense fallback={null}>
+                          <OperationFields
+                            kind={selectedKind}
+                            metadata={metadata}
+                            columns={availableColumns}
+                            filterModel={filterModel}
+                            initialStep={activeInitial}
+                            initialParams={activeInitialParams}
+                            samplePage={initialStep === undefined ? samplePage : undefined}
+                            sampleRows={initialStep === undefined ? sampleRows : undefined}
+                            summaries={summaries}
+                            onValidityChange={handleFieldsValidityChange}
+                          />
+                        </Suspense>
                         {visibleFormError && (
                           <p className="operationFormError" role="alert">
                             {visibleFormError}

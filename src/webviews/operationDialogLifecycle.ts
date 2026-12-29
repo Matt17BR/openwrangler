@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ColumnSchema, OperationKind, TransformStep } from "../shared/protocol";
+import { useFocusRestoration } from "./useFocusRestoration";
 
 export interface OperationDialogPayload {
   kind?: OperationKind;
@@ -9,7 +10,7 @@ export interface OperationDialogPayload {
   allowedKinds?: readonly OperationKind[];
 }
 
-export interface OperationDialogLifecycleOptions {
+interface OperationDialogLifecycleOptions {
   scheduleFocusRestoration: (restore: () => void) => number;
   canRestoreFocus: (target: HTMLElement | null | undefined) => target is HTMLElement;
 }
@@ -19,33 +20,19 @@ export function useOperationDialogLifecycle({
   canRestoreFocus
 }: OperationDialogLifecycleOptions) {
   const [dialog, setDialog] = useState<OperationDialogPayload | undefined>();
-  const returnFocus = useRef<HTMLElement | null>(null);
+  const focus = useFocusRestoration<HTMLElement>(scheduleFocusRestoration);
   const wasOpen = useRef(false);
-  const focusFrame = useRef<number | undefined>(undefined);
-
-  useEffect(
-    () => () => {
-      if (focusFrame.current !== undefined) window.cancelAnimationFrame(focusFrame.current);
-      returnFocus.current = null;
-    },
-    []
-  );
 
   useEffect(() => {
-    if (focusFrame.current !== undefined) {
-      window.cancelAnimationFrame(focusFrame.current);
-      focusFrame.current = undefined;
-    }
+    focus.cancel();
     if (dialog !== undefined) {
       wasOpen.current = true;
       return;
     }
     if (!wasOpen.current) return;
     wasOpen.current = false;
-    const returnTarget = returnFocus.current;
-    returnFocus.current = null;
-    focusFrame.current = scheduleFocusRestoration(() => {
-      focusFrame.current = undefined;
+    const returnTarget = focus.takeTarget();
+    focus.schedule(() => {
       if (canRestoreFocus(returnTarget)) {
         returnTarget.focus();
         return;
@@ -57,12 +44,15 @@ export function useOperationDialogLifecycle({
         )
         ?.focus();
     });
-  }, [canRestoreFocus, dialog, scheduleFocusRestoration]);
+  }, [canRestoreFocus, dialog, focus]);
 
-  const openDialog = useCallback((payload: OperationDialogPayload) => {
-    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setDialog(payload);
-  }, []);
+  const openDialog = useCallback(
+    (payload: OperationDialogPayload) => {
+      focus.capture(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      setDialog(payload);
+    },
+    [focus]
+  );
 
   const closeDialog = useCallback(() => setDialog(undefined), []);
 

@@ -46,7 +46,7 @@
   justify-content: center;
   padding: 22px;
   position: fixed;
-  z-index: 100;
+  z-index: var(--ow-z-dialog);
 }
 
 .operationDialog {

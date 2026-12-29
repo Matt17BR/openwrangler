@@ -6,14 +6,8 @@ import {
   type ColumnFilter,
   type FilterModel
 } from "../../shared/filterModel";
-import {
-  activeFilterColumnLabel,
-  activeFilterConditionCount,
-  activeFilterValueChoiceCount,
-  filterValueLabel,
-  predicateLabel,
-  selectionValueKey
-} from "./filterPresentation";
+import { activeFilterColumnLabel, activeFilterConditionCount, selectionValueKey } from "./filterPresentation";
+import { FilterRuleChips } from "./FilterRuleChips";
 
 interface ActiveFilterBarProps {
   metadata: SessionMetadata;
@@ -242,7 +236,6 @@ export function ActiveFilterBar({
             const columnLabel = activeFilterColumnLabel(filter.column, metadata);
             const conditionCount = activeFilterConditionCount(filter);
             const rowLogic = filter.logic === "or" ? "any" : "all";
-            const valueChoiceCount = activeFilterValueChoiceCount(filter);
             return (
               <div
                 key={`${filterIndex}:${filter.column}`}
@@ -260,95 +253,49 @@ export function ActiveFilterBar({
                   {conditionCount > 1 && <small className="viewFilterRowLogic">Match {rowLogic}</small>}
                 </span>
                 <div className="viewFilterRules">
-                  {valueChoiceCount > 0 && (
-                    <div
-                      className="viewFilterValueGroup"
-                      role="group"
-                      aria-label={`${columnLabel}: match any selected value`}
-                    >
-                      {valueChoiceCount > 1 && (
-                        <small className="viewFilterValueLogic" title="Match any selected value, null, or NaN">
-                          Any value
-                        </small>
-                      )}
-                      {(filter.valueFilter?.selectedValues ?? []).map((value) => {
-                        const summary = `equals ${filterValueLabel(value)}`;
-                        return (
-                          <FilterChip
-                            key={`value:${selectionValueKey(value)}`}
-                            columnLabel={columnLabel}
-                            summary={summary}
-                            disabled={disabled}
-                            onRemove={(trigger) =>
-                              applyRuleRemoval(
-                                filter,
-                                {
-                                  ...filter,
-                                  valueFilter: filter.valueFilter
-                                    ? {
-                                        ...filter.valueFilter,
-                                        selectedValues: filter.valueFilter.selectedValues.filter(
-                                          (candidate) => selectionValueKey(candidate) !== selectionValueKey(value)
-                                        )
-                                      }
-                                    : undefined
-                                },
-                                trigger
-                              )
-                            }
-                          />
-                        );
-                      })}
-                      {filter.valueFilter?.includeNulls && (
-                        <FilterChip
-                          columnLabel={columnLabel}
-                          summary="is null"
-                          disabled={disabled}
-                          onRemove={(trigger) =>
-                            applyRuleRemoval(
-                              filter,
-                              { ...filter, valueFilter: { ...filter.valueFilter!, includeNulls: false } },
-                              trigger
-                            )
-                          }
-                        />
-                      )}
-                      {filter.valueFilter?.includeNaN && (
-                        <FilterChip
-                          columnLabel={columnLabel}
-                          summary="is NaN"
-                          disabled={disabled}
-                          onRemove={(trigger) =>
-                            applyRuleRemoval(
-                              filter,
-                              { ...filter, valueFilter: { ...filter.valueFilter!, includeNaN: false } },
-                              trigger
-                            )
-                          }
-                        />
-                      )}
-                    </div>
-                  )}
-                  {filter.predicates.map((predicate, index) => {
-                    return (
-                      <FilterChip
-                        key={`predicate:${predicate.operator}:${index}`}
-                        columnLabel={columnLabel}
-                        summary={predicateLabel(predicate)}
-                        disabled={disabled}
-                        onRemove={(trigger) =>
-                          applyRuleRemoval(
-                            filter,
-                            {
-                              ...filter,
-                              predicates: filter.predicates.filter((_, candidateIndex) => candidateIndex !== index)
-                            },
-                            trigger
-                          )
-                        }
-                      />
-                    );
-                  })}
+                  <FilterRuleChips
+                    filter={filter}
+                    columnLabel={columnLabel}
+                    disabled={disabled}
+                    valueGroupClassName="viewFilterValueGroup"
+                    valueLogicClassName="viewFilterValueLogic"
+                    chipClassName="rulePill rulePillButton viewFilterChip"
+                    chipDataAttribute
+                    onRemoveSelectedValue={(value, trigger) =>
+                      applyRuleRemoval(
+                        filter,
+                        {
+                          ...filter,
+                          valueFilter: filter.valueFilter
+                            ? {
+                                ...filter.valueFilter,
+                                selectedValues: filter.valueFilter.selectedValues.filter(
+                                  (candidate) => selectionValueKey(candidate) !== selectionValueKey(value)
+                                )
+                              }
+                            : undefined
+                        },
+                        trigger
+                      )
+                    }
+                    onRemoveValueFlag={(flag, trigger) =>
+                      applyRuleRemoval(
+                        filter,
+                        { ...filter, valueFilter: { ...filter.valueFilter!, [flag]: false } },
+                        trigger
+                      )
+                    }
+                    onRemovePredicate={(index, trigger) =>
+                      applyRuleRemoval(
+                        filter,
+                        {
+                          ...filter,
+                          predicates: filter.predicates.filter((_, candidateIndex) => candidateIndex !== index)
+                        },
+                        trigger
+                      )
+                    }
+                  />
                 </div>
               </div>
             );
@@ -405,31 +352,4 @@ function focusGridFallback(): void {
   document
     .querySelector<HTMLElement>('[data-testid="data-grid-scroller"] [data-grid-row][tabindex="0"], main.app')
     ?.focus({ preventScroll: true });
-}
-
-function FilterChip({
-  columnLabel,
-  summary,
-  disabled,
-  onRemove
-}: {
-  columnLabel: string;
-  summary: string;
-  disabled: boolean;
-  onRemove(trigger: HTMLButtonElement): void;
-}) {
-  return (
-    <button
-      type="button"
-      className="rulePill rulePillButton viewFilterChip"
-      data-view-filter-rule
-      disabled={disabled}
-      aria-label={`Remove ${summary} filter from ${columnLabel}`}
-      title={`Remove ${summary} filter from ${columnLabel}`}
-      onClick={(event) => onRemove(event.currentTarget)}
-    >
-      <span>{summary}</span>
-      <span className="codicon codicon-close" aria-hidden="true" />
-    </button>
-  );
 }

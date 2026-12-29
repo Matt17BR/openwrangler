@@ -518,7 +518,7 @@ export interface ColumnRevealRequest {
   retainUntilSynchronization?: ColumnRevealSynchronization;
 }
 
-export type PageRequestReason = "view" | "row" | "projection";
+type PageRequestReason = "view" | "row" | "projection";
 
 export type SummaryRequestOwner = "grid" | "drawer";
 

@@ -226,7 +226,7 @@ export function buildParams(
       if (error) throw new TypeError(error);
       const params = validateExpressionParams(candidate);
       if (params.newColumn.toLowerCase().startsWith("__open_wrangler_internal_row_id_")) {
-        throw new TypeError("Open Wrangler's reserved private row-identity prefix may not be used as an output name.");
+        throw new TypeError("Output column names cannot use Open Wrangler's internal row-identity prefix.");
       }
       for (const entry of expressionColumnReferences(params.expression)) {
         const column = availableColumns.find((candidateColumn) => candidateColumn.id === entry.reference.id);
@@ -526,9 +526,7 @@ export function buildParams(
         validatePivotLongerOutputName(rightColumn, `Right column ${index + 1}`);
         validatePivotLongerOutputName(newColumn, `New column ${index + 1}`);
         if (newColumn.toLowerCase().startsWith("__open_wrangler_internal_row_id_")) {
-          throw new TypeError(
-            "Open Wrangler's reserved private row-identity prefix may not be used as an output name."
-          );
+          throw new TypeError("Output column names cannot use Open Wrangler's internal row-identity prefix.");
         }
         const nameKey = portablePivotLongerNameKey(newColumn);
         const taken = existing.get(nameKey);

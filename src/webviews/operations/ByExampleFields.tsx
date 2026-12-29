@@ -1,5 +1,12 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ByExampleParams, ColumnSchema, DataBackend, JsonScalar, RLibrary } from "../../shared/protocol";
+import type {
+  ByExampleParams,
+  ColumnSchema,
+  DataBackend,
+  JsonScalar,
+  LiveGridPage,
+  RLibrary
+} from "../../shared/protocol";
 import { columnOptionLabels } from "../columnOptionLabels";
 import { computeByExampleLivePreview } from "./byExampleLivePreview";
 import {
@@ -9,6 +16,7 @@ import {
   byExampleInputMode,
   convertByExampleOutputCell,
   createByExampleRowState,
+  createByExampleSampleRows,
   createEmptyByExampleRowState,
   defaultByExampleCell,
   defaultByExampleExamples,
@@ -31,6 +39,7 @@ interface ByExampleFieldsProps {
   rLibrary?: RLibrary;
   columns: ColumnSchema[];
   initial?: ByExampleParams;
+  samplePage?: LiveGridPage;
   sampleRows?: readonly ByExampleSampleRow[];
   onValidityChange?: (valid: boolean) => void;
 }
@@ -129,9 +138,14 @@ export function ByExampleFields({
   rLibrary,
   columns,
   initial,
-  sampleRows = emptySampleRows,
+  samplePage,
+  sampleRows: providedSampleRows,
   onValidityChange
 }: ByExampleFieldsProps) {
+  const sampleRows = useMemo(
+    () => providedSampleRows ?? (samplePage ? createByExampleSampleRows(samplePage) : emptySampleRows),
+    [providedSampleRows, samplePage]
+  );
   const columnById = useMemo(() => new Map(columns.map((column) => [column.id, column])), [columns]);
   const columnLabels = useMemo(() => columnOptionLabels(columns), [columns]);
   const initialSourceIds = useMemo(() => {

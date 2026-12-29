@@ -22,11 +22,8 @@ import {
 import {
   activeFilterColumnLabel,
   activeFilterConditionCount,
-  activeFilterValueChoiceCount,
-  filterValueLabel,
   matchesLegacySelection,
   isTypedSelectionToken,
-  predicateLabel,
   predicateLabels,
   selectionValueKey
 } from "./filterPresentation";
@@ -35,6 +32,8 @@ interface SortDraft {
   modelKey: string;
   rules: (FilterModel["sort"][number] & { columnId: string; columnType: ColumnType })[];
 }
+
+import { FilterRuleChips } from "./FilterRuleChips";
 
 interface FilterPanelProps {
   metadata: SessionMetadata | undefined;
@@ -849,7 +848,6 @@ function ActiveFilterOverview({
           {filters.map((filter, filterIndex) => {
             const columnLabel = activeFilterColumnLabel(filter.column, metadata);
             const conditionCount = activeFilterConditionCount(filter);
-            const valueChoiceCount = activeFilterValueChoiceCount(filter);
             const rowLogic = filter.logic === "or" ? "any" : "all";
             return (
               <section
@@ -873,56 +871,16 @@ function ActiveFilterOverview({
                   </button>
                 </header>
                 <div className="activeRules">
-                  {valueChoiceCount > 0 && (
-                    <div
-                      className="activeValueGroup"
-                      role="group"
-                      aria-label={`${columnLabel}: match any selected value`}
-                    >
-                      {valueChoiceCount > 1 && (
-                        <small className="activeValueLogic" title="Match any selected value, null, or NaN">
-                          Any value
-                        </small>
-                      )}
-                      {(filter.valueFilter?.selectedValues ?? []).map((value) => {
-                        const summary = `equals ${filterValueLabel(value)}`;
-                        return (
-                          <FilterRuleButton
-                            key={`value:${selectionValueKey(value)}`}
-                            columnLabel={columnLabel}
-                            summary={summary}
-                            disabled={disabled}
-                            onClick={() => onRemoveSelectedValue(filter, value)}
-                          />
-                        );
-                      })}
-                      {filter.valueFilter?.includeNulls && (
-                        <FilterRuleButton
-                          columnLabel={columnLabel}
-                          summary="is null"
-                          disabled={disabled}
-                          onClick={() => onRemoveValueFlag(filter, "includeNulls")}
-                        />
-                      )}
-                      {filter.valueFilter?.includeNaN && (
-                        <FilterRuleButton
-                          columnLabel={columnLabel}
-                          summary="is NaN"
-                          disabled={disabled}
-                          onClick={() => onRemoveValueFlag(filter, "includeNaN")}
-                        />
-                      )}
-                    </div>
-                  )}
-                  {filter.predicates.map((predicate, index) => (
-                    <FilterRuleButton
-                      key={`predicate:${predicate.operator}:${index}`}
-                      columnLabel={columnLabel}
-                      summary={predicateLabel(predicate)}
-                      disabled={disabled}
-                      onClick={() => onRemovePredicate(filter, index)}
-                    />
-                  ))}
+                  <FilterRuleChips
+                    filter={filter}
+                    columnLabel={columnLabel}
+                    disabled={disabled}
+                    valueGroupClassName="activeValueGroup"
+                    valueLogicClassName="activeValueLogic"
+                    onRemoveSelectedValue={(value) => onRemoveSelectedValue(filter, value)}
+                    onRemoveValueFlag={(flag) => onRemoveValueFlag(filter, flag)}
+                    onRemovePredicate={(index) => onRemovePredicate(filter, index)}
+                  />
                 </div>
               </section>
             );
@@ -930,31 +888,5 @@ function ActiveFilterOverview({
         </div>
       )}
     </section>
-  );
-}
-
-function FilterRuleButton({
-  columnLabel,
-  summary,
-  disabled,
-  onClick
-}: {
-  columnLabel: string;
-  summary: string;
-  disabled: boolean;
-  onClick(): void;
-}) {
-  return (
-    <button
-      type="button"
-      className="rulePill rulePillButton"
-      disabled={disabled}
-      aria-label={`Remove ${summary} filter from ${columnLabel}`}
-      title={`Remove ${summary} filter from ${columnLabel}`}
-      onClick={onClick}
-    >
-      <span>{summary}</span>
-      <span className="codicon codicon-close" aria-hidden="true" />
-    </button>
   );
 }

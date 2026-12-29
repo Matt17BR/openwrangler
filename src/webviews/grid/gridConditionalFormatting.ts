@@ -1,19 +1,19 @@
 import type { CellValue, ColumnSchema, ColumnSummary, LiveGridPage } from "../../shared/protocol";
 
-export interface SelectedNumericRange {
+interface SelectedNumericRange {
   readonly columnId: string;
   readonly min: number;
   readonly max: number;
 }
 
-export interface ColumnFormattingStats {
+interface ColumnFormattingStats {
   readonly min: number;
   readonly max: number;
   readonly lower?: number;
   readonly upper?: number;
 }
 
-export interface CellNumericFormatting {
+interface CellNumericFormatting {
   readonly heatmapIntensity: number | undefined;
   readonly outlier: boolean;
   readonly inlineBarRatio: number | undefined;

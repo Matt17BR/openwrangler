@@ -10,7 +10,7 @@ export interface VisibleColumnRange {
   readonly end: number;
 }
 
-export interface GridVirtualViewport {
+interface GridVirtualViewport {
   readonly firstVisibleRow: number;
   readonly scrollLeft: number;
   readonly scrollTop: number;
@@ -27,7 +27,7 @@ interface GridVirtualWindowOptions {
   readonly widths: readonly number[];
 }
 
-export interface GridVirtualWindow {
+interface GridVirtualWindow {
   readonly bottomSpacerHeight: number;
   readonly leftSpacerWidth: number;
   readonly localRowStart: number;

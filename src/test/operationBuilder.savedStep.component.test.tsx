@@ -258,7 +258,7 @@ describe("OperationBuilder saved-step forms", () => {
     }
   );
 
-  it.each(compatibleSavedSteps)("preserves an unchanged compatible $kind edit", (savedStep) => {
+  it.each(compatibleSavedSteps)("preserves an unchanged compatible $kind edit", async (savedStep) => {
     const schema = [...columns, dateColumn];
     const onPreview = vi.fn();
     render(
@@ -278,6 +278,9 @@ describe("OperationBuilder saved-step forms", () => {
       />
     );
 
+    if (savedStep.kind === "fillMissingValues") {
+      await screen.findByLabelText("Method");
+    }
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledWith(savedStep, savedStep.id);
   });
@@ -355,7 +358,7 @@ describe("OperationBuilder saved-step forms", () => {
     expect(onPreview).toHaveBeenCalledOnce();
   });
 
-  it("restores saved by-example source IDs without retaining synthesis-only fields", () => {
+  it("restores saved by-example source IDs without retaining synthesis-only fields", async () => {
     const onPreview = vi.fn();
     const savedStep = {
       id: "saved-example",
@@ -390,7 +393,7 @@ describe("OperationBuilder saved-step forms", () => {
       />
     );
 
-    expect(screen.getByText("Selected order: value, column 2")).toBeInTheDocument();
+    expect(await screen.findByText("Selected order: value, column 2")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Use row as example/ })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Example 1 input value, column 2")).toHaveValue("a");
     expect(screen.getByLabelText("Example 1 output")).toHaveValue("A");
