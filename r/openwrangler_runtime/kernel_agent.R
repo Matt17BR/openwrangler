@@ -836,7 +836,20 @@ openwrangler_r_kernel_agent <- local({
 
   r_number <- function(value) {
     if (is.integer(value)) return(sprintf("%dL", value))
-    bytes <- as.integer(writeBin(value, raw(), size = 8L, endian = "little"))
+    raw_bytes <- writeBin(value, raw(), size = 8L, endian = "little")
+    if (is.finite(value)) {
+      if (value == 0) {
+        return(if (as.integer(raw_bytes[[8L]]) >= 128L) "(-0.0)" else "0")
+      }
+      for (digits in c(6L, 12L, 15L, 17L)) {
+        candidate <- formatC(value, digits = digits, format = "g")
+        parsed <- suppressWarnings(as.double(candidate))
+        if (!is.na(parsed) && identical(writeBin(parsed, raw(), size = 8L, endian = "little"), raw_bytes)) {
+          return(if (startsWith(candidate, "-")) sprintf("(%s)", candidate) else candidate)
+        }
+      }
+    }
+    bytes <- as.integer(raw_bytes)
     sign <- if (bytes[[8L]] >= 128L) "-" else ""
     exponent <- (bytes[[8L]] %% 128L) * 16L + bytes[[7L]] %/% 16L
     fraction <- paste0(
