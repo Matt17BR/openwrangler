@@ -142,6 +142,7 @@ export class SessionCoordinator implements vscode.Disposable {
   private readonly runtimeReconfigurer: SessionRuntimeReconfigurer;
   private readonly runtimeRecovery: SessionRuntimeRecovery;
   private readonly diagnosticSink: ((message: string) => void) | undefined;
+  private cachedReconfigurationHost: SessionReconfigurationHost | undefined;
 
   constructor(workspaceState?: vscode.Memento, diagnosticSink?: (message: string) => void) {
     this.diagnosticSink = diagnosticSink;
@@ -748,7 +749,8 @@ export class SessionCoordinator implements vscode.Disposable {
   }
 
   private reconfigurationHost(): SessionReconfigurationHost {
-    return SessionCoordinator.createReconfigurationHost(this);
+    this.cachedReconfigurationHost ??= SessionCoordinator.createReconfigurationHost(this);
+    return this.cachedReconfigurationHost;
   }
 
   private static createReconfigurationHost(coordinator: SessionCoordinator): SessionReconfigurationHost {

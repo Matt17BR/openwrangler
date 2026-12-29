@@ -11,7 +11,7 @@ import {
   type RLibrary,
   type SessionSource
 } from "../../shared/protocol";
-import { DetachedBridgeRequestError, type BridgeRequestOptions, type OpenWranglerBridge } from "../dataBridge";
+import { DetachedBridgeRequestError, type BridgeRequestOptions, type RuntimeBridge } from "../dataBridge";
 import { runtimeRequestTimeoutMs } from "../configuration";
 import { beginAtomicFileTransaction } from "../files/safeFileExport";
 import { EXCEL_SHEET_DISCOVERY_TIMEOUT_MS } from "../files/excelSheetNames";
@@ -66,7 +66,7 @@ export interface RFileDependencyRepair {
  * Adapts the native-R kernel contract to the coordinator protocol without converting the
  * dataframe through Python.
  */
-export class RKernelBridge implements OpenWranglerBridge {
+export class RKernelBridge implements RuntimeBridge {
   private readonly transport: RKernelBridgeTransport;
   private readonly readQueries: RKernelReadQueries;
   private readonly dataExport: RKernelDataExport;
@@ -149,7 +149,7 @@ export class RKernelBridge implements OpenWranglerBridge {
   }
 
   async createRuntimeRecoveryDelegate(): Promise<{
-    readonly delegate: OpenWranglerBridge;
+    readonly delegate: RuntimeBridge;
     dispose(): Promise<void>;
   }> {
     if (!this.createRecoveryDelegate || (this.disposed && !(this.fileSource && this.fileDependenciesReady))) {

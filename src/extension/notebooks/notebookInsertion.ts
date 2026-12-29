@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import type { DataBackend } from "../../shared/protocol";
+import {
+  enqueueDocumentInsertion,
+  observeWorkspaceEditInsertion,
+  type DocumentInsertionResult
+} from "../insertionQueue";
 
 export type NotebookInsertionLanguage = "python" | "r";
 
@@ -10,15 +15,13 @@ export interface NotebookInsertionMetadata {
   languageId: NotebookInsertionLanguage;
 }
 
-export type NotebookInsertionResult =
-  { status: "applied" } | { status: "stale" } | { status: "indeterminate" } | { status: "rejected" };
+export type NotebookInsertionResult = DocumentInsertionResult;
 
 interface NotebookSnapshot {
   readonly version: number;
   readonly cellCount: number;
 }
 
-const NOTEBOOK_INSERTION_TIMEOUT_MS = 10_000;
 const insertionQueues = new WeakMap<vscode.NotebookDocument, Promise<NotebookInsertionResult>>();
 
 export async function insertGeneratedNotebookCell(
@@ -39,22 +42,9 @@ export async function insertGeneratedNotebookCell(
     version: notebook.version,
     cellCount: notebook.cellCount
   };
-  const previous = insertionQueues.get(notebook);
-  const operation = previous
-    ? previous.then((result) =>
-        result.status === "indeterminate" ? result : performInsertion(notebook, snapshot, index, code, metadata)
-      )
-    : Promise.resolve().then(() => performInsertion(notebook, snapshot, index, code, metadata));
-  insertionQueues.set(notebook, operation);
-  void operation.then(
-    () => {
-      if (insertionQueues.get(notebook) === operation) insertionQueues.delete(notebook);
-    },
-    () => {
-      if (insertionQueues.get(notebook) === operation) insertionQueues.delete(notebook);
-    }
+  return enqueueDocumentInsertion(insertionQueues, notebook, () =>
+    performInsertion(notebook, snapshot, index, code, metadata)
   );
-  return operation;
 }
 
 async function performInsertion(
@@ -101,34 +91,11 @@ function observeInsertion(
   insertionId: string,
   edit: vscode.WorkspaceEdit
 ): Promise<NotebookInsertionResult> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const observation: { timer?: ReturnType<typeof setTimeout> } = {};
-    const subscriptions: vscode.Disposable[] = [];
-
-    const finish = (result: NotebookInsertionResult): void => {
-      if (settled) return;
-      settled = true;
-      if (observation.timer) clearTimeout(observation.timer);
-      for (const subscription of subscriptions) subscription.dispose();
-      resolve(result);
-    };
-    const inspect = (): void => {
-      if (settled) return;
-      try {
-        if (isExpectedAppliedCell(notebook, snapshot, code, metadata, insertionId)) {
-          finish({ status: "applied" });
-          return;
-        }
-      } catch {
-        // A transient read cannot prove success. Keep waiting until the bounded deadline.
-      }
-      if (notebook.isClosed || !isOnlyOpenDocumentForUri(notebook)) {
-        finish({ status: "indeterminate" });
-      }
-    };
-
-    subscriptions.push(
+  return observeWorkspaceEditInsertion({
+    edit,
+    isApplied: () => isExpectedAppliedCell(notebook, snapshot, code, metadata, insertionId),
+    isIndeterminate: () => notebook.isClosed || !isOnlyOpenDocumentForUri(notebook),
+    subscribe: (inspect) => [
       vscode.workspace.onDidChangeNotebookDocument((event) => {
         if (event.notebook === notebook) inspect();
       }),
@@ -138,29 +105,7 @@ function observeInsertion(
       vscode.workspace.onDidCloseNotebookDocument((closed) => {
         if (closed === notebook || closed.uri.toString() === notebook.uri.toString()) inspect();
       })
-    );
-    observation.timer = setTimeout(() => {
-      inspect();
-      if (!settled) finish({ status: "indeterminate" });
-    }, NOTEBOOK_INSERTION_TIMEOUT_MS);
-
-    let application: Thenable<boolean>;
-    try {
-      application = vscode.workspace.applyEdit(edit);
-    } catch {
-      finish({ status: "rejected" });
-      return;
-    }
-    void Promise.resolve(application).then(
-      (accepted) => {
-        if (!accepted) {
-          finish({ status: "rejected" });
-          return;
-        }
-        inspect();
-      },
-      () => finish({ status: "indeterminate" })
-    );
+    ]
   });
 }
 
