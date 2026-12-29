@@ -1510,12 +1510,15 @@ export class OpenWranglerPanel {
         ? fileSourceUri(metadata.source)
         : undefined;
     const filePath = uri?.scheme === "file" ? uri.fsPath : undefined;
+    const hadPendingFileChange = this.sourceFileChangedSessionId !== undefined;
     this.sourceFileChangedSessionId = undefined;
-    void this.postRendererMessage({
-      kind: "sourceFileChanged",
-      sessionId: metadata.sessionId,
-      changed: false
-    });
+    if (hadPendingFileChange) {
+      void this.postRendererMessage({
+        kind: "sourceFileChanged",
+        sessionId: metadata.sessionId,
+        changed: false
+      });
+    }
     if (!filePath) {
       this.sourceFileWatcher?.dispose();
       this.sourceFileWatcher = undefined;
