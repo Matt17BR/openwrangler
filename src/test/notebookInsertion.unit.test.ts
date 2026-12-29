@@ -38,16 +38,8 @@ const insertionMocks = vi.hoisted(() => ({
   capturedEdit: undefined as CapturedCellEdit | undefined
 }));
 
-vi.mock("vscode", () => {
-  class NotebookCellData {
-    metadata: Record<string, unknown> = {};
-    constructor(
-      readonly kind: number,
-      readonly value: string,
-      readonly languageId: string
-    ) {}
-  }
-
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
   class WorkspaceEdit {
     set(_uri: unknown, edits: CapturedCellEdit[]): void {
       insertionMocks.capturedEdit = edits[0];
@@ -56,11 +48,7 @@ vi.mock("vscode", () => {
   }
 
   return {
-    NotebookCellKind: { Code: 2 },
-    NotebookCellData,
-    NotebookEdit: {
-      insertCells: (index: number, newCells: CapturedCellData[]): CapturedCellEdit => ({ index, newCells })
-    },
+    ...actual,
     WorkspaceEdit,
     workspace: {
       get notebookDocuments() {

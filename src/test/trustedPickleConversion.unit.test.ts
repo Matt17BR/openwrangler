@@ -34,47 +34,10 @@ vi.mock("node:fs/promises", () => {
   return { ...module, default: module };
 });
 
-vi.mock("vscode", () => {
-  class Uri {
-    readonly authority = "";
-    readonly path: string;
-
-    private constructor(
-      readonly scheme: string,
-      readonly fsPath: string
-    ) {
-      this.path = fsPath;
-    }
-
-    static file(path: string): Uri {
-      return new Uri("file", path);
-    }
-
-    toString(): string {
-      return `file://${this.fsPath}`;
-    }
-  }
-  class TabInputText {
-    constructor(readonly uri: Uri) {}
-  }
-  class TabInputTextDiff {
-    constructor(
-      readonly original: Uri,
-      readonly modified: Uri
-    ) {}
-  }
-  class TabInputCustom {
-    constructor(
-      readonly uri: Uri,
-      readonly viewType: string
-    ) {}
-  }
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
   return {
-    Uri,
-    TabInputText,
-    TabInputTextDiff,
-    TabInputCustom,
-    ProgressLocation: { Notification: 15 },
+    ...actual,
     commands: {
       registerCommand: (id: string, handler: CommandHandler) => {
         conversionMocks.commands.set(id, handler);

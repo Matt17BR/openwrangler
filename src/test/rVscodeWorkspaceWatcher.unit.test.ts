@@ -3,8 +3,6 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Listener<T> = (value: T) => unknown;
-
 const mocks = vi.hoisted(() => ({
   terminals: [] as unknown[],
   extension: undefined as
@@ -32,22 +30,10 @@ vi.mock("node:module", async (importOriginal) => {
   };
 });
 
-vi.mock("vscode", () => {
-  class EventEmitter<T> {
-    private readonly listeners = new Set<Listener<T>>();
-    readonly event = (listener: Listener<T>) => {
-      this.listeners.add(listener);
-      return { dispose: () => this.listeners.delete(listener) };
-    };
-    fire(value: T): void {
-      for (const listener of this.listeners) listener(value);
-    }
-    dispose(): void {
-      this.listeners.clear();
-    }
-  }
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
   return {
-    EventEmitter,
+    ...actual,
     extensions: { getExtension: vi.fn(() => mocks.extension) },
     window: {
       get terminals() {

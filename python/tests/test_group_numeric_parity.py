@@ -375,10 +375,9 @@ def _group_operation(engine: Any, frame: Any, operations: tuple[str, ...]) -> di
 
 
 def _execute_generated(engine: Any, frame: Any, operation: dict[str, Any]) -> Any:
-    namespace: dict[str, Any] = {}
-    code = compile(engine.compile_plan([operation]), "<group-numeric-parity>", "exec")
-    exec(code, namespace, namespace)
-    return namespace["clean_data"](frame)
+    from generated_code_test_support import execute_generated_plan
+
+    return execute_generated_plan(engine, frame, operation, filename="<group-numeric-parity>")
 
 
 def _typed_rows(engine: Any, frame: Any) -> list[dict[str, dict[str, Any]]]:

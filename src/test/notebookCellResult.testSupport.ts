@@ -45,26 +45,14 @@ const mocks = vi.hoisted(() => ({
   notebookCloses: [] as Array<(document: NotebookDocument) => void>
 }));
 
-vi.mock("vscode", () => {
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
   const beginRegistration = (label: string): void => {
     mocks.registrationAttempt += 1;
     if (mocks.registrationAttempt === mocks.failRegistrationAttempt) {
       throw new Error(`notebook cell result registration failed at ${label}`);
     }
   };
-  class EventEmitter<T> {
-    private readonly listeners = new Set<(value: T) => void>();
-    readonly event = (listener: (value: T) => void) => {
-      this.listeners.add(listener);
-      return { dispose: () => this.listeners.delete(listener) };
-    };
-    fire(value: T): void {
-      for (const listener of this.listeners) listener(value);
-    }
-    dispose(): void {
-      this.listeners.clear();
-    }
-  }
   class NotebookCellStatusBarItem {
     command?: unknown;
     tooltip?: string;
@@ -76,7 +64,7 @@ vi.mock("vscode", () => {
     ) {}
   }
   return {
-    EventEmitter,
+    ...actual,
     NotebookCellStatusBarItem,
     NotebookCellStatusBarAlignment: { Left: 1, Right: 2 },
     NotebookCellKind: { Markup: 1, Code: 2 },

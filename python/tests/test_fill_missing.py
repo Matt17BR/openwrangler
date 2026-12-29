@@ -172,11 +172,9 @@ def first_column_type(frame: Any) -> str:
 
 
 def execute_generated(engine: Any, frame: Any, plan: list[dict[str, Any]]) -> Any:
-    namespace: dict[str, Any] = {}
-    code = engine.compile_plan(plan)
-    assert "openwrangler_runtime" not in code
-    exec(compile(code, "<generated-fill-plan>", "exec"), namespace, namespace)
-    return namespace["clean_data"](frame)
+    from generated_code_test_support import execute_generated_plan
+
+    return execute_generated_plan(engine, frame, plan, filename="<generated-fill-plan>")
 
 
 def float_frame(engine: Any, values: list[float | None]) -> Any:

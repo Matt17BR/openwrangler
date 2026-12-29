@@ -28,41 +28,11 @@ const mocks = vi.hoisted(() => ({
   captureExportSourceProtection: vi.fn(async () => ({ available: true as const, anchors: [] }))
 }));
 
-vi.mock("vscode", () => {
-  class Uri {
-    readonly authority: string;
-    readonly path: string;
-    private constructor(
-      readonly scheme: string,
-      readonly fsPath: string,
-      authority = ""
-    ) {
-      this.authority = authority;
-      this.path = fsPath;
-    }
-    static file(filePath: string): Uri {
-      return new Uri("file", filePath);
-    }
-    static parse(value: string): Uri {
-      const match = /^([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/([^/?#]*))?([^?#]*)/u.exec(value);
-      if (!match) throw new Error(`Invalid URI: ${value}`);
-      return new Uri(match[1] ?? "file", match[3] ?? value, match[2] ?? "");
-    }
-    static joinPath(base: Uri, ...parts: string[]): Uri {
-      const segments: string[] = [];
-      for (const segment of [base.fsPath, ...parts].join("/").split("/")) {
-        if (!segment || segment === ".") continue;
-        if (segment === "..") segments.pop();
-        else segments.push(segment);
-      }
-      return new Uri(base.scheme, `/${segments.join("/")}`, base.authority);
-    }
-    toString(): string {
-      return `${this.scheme}://${this.authority}${this.fsPath}`;
-    }
-  }
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
+  const { Uri } = actual;
   return {
-    Uri,
+    ...actual,
     workspace: {
       get isTrusted() {
         return mocks.trusted;

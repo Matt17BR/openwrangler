@@ -85,11 +85,9 @@ def interpolation_step(engine: Any, frame: Any, *, max_gap: int | None = None) -
 
 
 def execute_generated(engine: Any, frame: Any, operation: dict[str, Any]) -> Any:
-    source = engine.compile_plan([operation])
-    assert "openwrangler_runtime" not in source
-    namespace: dict[str, Any] = {}
-    exec(compile(source, "<linear-interpolation>", "exec"), namespace, namespace)
-    return namespace["clean_data"](frame)
+    from generated_code_test_support import execute_generated_plan
+
+    return execute_generated_plan(engine, frame, operation, filename="<linear-interpolation>")
 
 
 def result_values(engine: Any, frame: Any) -> list[Any]:

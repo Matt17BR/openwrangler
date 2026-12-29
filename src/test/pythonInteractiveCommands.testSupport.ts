@@ -61,40 +61,8 @@ vi.mock("../extension/sessionOrigin", async (importOriginal) => ({
   captureSessionSourceFiles: pythonMocks.captureSource
 }));
 
-vi.mock("vscode", () => {
-  class Uri {
-    readonly path: string;
-    readonly fsPath: string;
-    readonly scheme: string;
-    private constructor(readonly value: string) {
-      const match = /^([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/[^/?#]*)?([^?#]*)/u.exec(value);
-      this.scheme = match?.[1] ?? "file";
-      this.path = match?.[2] ?? value;
-      this.fsPath = this.path;
-    }
-    static parse(value: string): Uri {
-      return new Uri(value);
-    }
-    static file(path: string): Uri {
-      return new Uri(`file://${path}`);
-    }
-    toString(): string {
-      return this.value;
-    }
-  }
-  class EventEmitter<T> {
-    private readonly listeners = new Set<Listener<T>>();
-    readonly event = (listener: Listener<T>) => {
-      this.listeners.add(listener);
-      return { dispose: () => this.listeners.delete(listener) };
-    };
-    fire(value: T): void {
-      for (const listener of this.listeners) listener(value);
-    }
-    dispose(): void {
-      this.listeners.clear();
-    }
-  }
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
   const subscribe =
     <T>(listeners: Set<Listener<T>>) =>
     (listener: Listener<T>) => {
@@ -106,9 +74,7 @@ vi.mock("vscode", () => {
       return { dispose: () => listeners.delete(listener) };
     };
   return {
-    Uri,
-    EventEmitter,
-    NotebookCellKind: { Markup: 1, Code: 2 },
+    ...actual,
     ViewColumn: { Active: -1, Beside: -2, One: 1 },
     commands: {
       registerCommand: (id: string, handler: CommandHandler) => {

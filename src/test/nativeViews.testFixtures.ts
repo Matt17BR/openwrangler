@@ -69,66 +69,8 @@ vi.mock("../extension/files/safeFileExport", async (importOriginal) => ({
   captureExportSourceProtection: nativeMocks.captureExportSourceProtection
 }));
 
-vi.mock("vscode", () => {
-  class EventEmitter<T> {
-    private readonly listeners = new Set<(event: T) => unknown>();
-    readonly event = (listener: (event: T) => unknown) => {
-      this.listeners.add(listener);
-      return { dispose: () => this.listeners.delete(listener) };
-    };
-    fire(event: T): void {
-      for (const listener of this.listeners) listener(event);
-    }
-    dispose(): void {
-      this.listeners.clear();
-    }
-  }
-
-  class TreeItem {
-    constructor(
-      readonly label: string,
-      readonly collapsibleState: number
-    ) {}
-  }
-
-  class ThemeColor {
-    constructor(readonly id: string) {}
-  }
-
-  class ThemeIcon {
-    constructor(
-      readonly id: string,
-      readonly color?: ThemeColor
-    ) {}
-  }
-
-  class Uri {
-    private constructor(
-      readonly fsPath: string,
-      readonly scheme: string,
-      readonly authority = ""
-    ) {}
-    static file(path: string): Uri {
-      return new Uri(path, "file");
-    }
-    static parse(value: string): Uri {
-      const match = /^([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/([^/?#]*))?([^?#]*)/u.exec(value);
-      return new Uri(match?.[3] ?? value, match?.[1] ?? "file", match?.[2] ?? "");
-    }
-    static joinPath(base: Uri, ...parts: string[]): Uri {
-      const segments: string[] = [];
-      for (const segment of [base.fsPath, ...parts].join("/").split("/")) {
-        if (!segment || segment === ".") continue;
-        if (segment === "..") segments.pop();
-        else segments.push(segment);
-      }
-      return new Uri(`/${segments.join("/")}`, base.scheme, base.authority);
-    }
-    toString(): string {
-      return `${this.scheme}://${this.authority}${this.fsPath}`;
-    }
-  }
-
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
   const registration = (key: string, install: () => void, uninstall: () => void) => {
     if (nativeMocks.registrationFailure === key) throw new Error(`native registration failed: ${key}`);
     install();
@@ -145,14 +87,8 @@ vi.mock("vscode", () => {
     };
   };
   return {
-    EventEmitter,
-    TreeItem,
-    TreeItemCollapsibleState: { None: 0, Expanded: 2 },
-    ThemeIcon,
-    ThemeColor,
-    Uri,
+    ...actual,
     ViewColumn: { Active: 1, Beside: -2 },
-    ProgressLocation: { Notification: 15 },
     version: "test",
     commands: {
       executeCommand: nativeMocks.executeCommand,
