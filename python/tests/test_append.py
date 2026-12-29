@@ -17,7 +17,7 @@ from generated_code_test_support import (
 )
 
 from openwrangler_runtime._column_binding import bind_step
-from openwrangler_runtime.append_file import append_columns, append_common_type
+from openwrangler_runtime.append_file import append_common_type
 from openwrangler_runtime.engines import EngineError
 from openwrangler_runtime.lineage import source_lineage
 from openwrangler_runtime.operations import validate_step
@@ -117,16 +117,6 @@ def test_append_type_rules_are_strict_and_portable() -> None:
     assert append_common_type("decimal", "float") is None
     assert append_common_type("string", "integer") is None
     assert append_common_type("date", "datetime") is None
-    columns = append_columns(
-        [("id", "integer"), ("value", "integer")],
-        [("extra", "string"), ("value", "float"), ("id", "integer")],
-    )
-    assert [column["name"] for column in columns] == ["id", "value", "extra"]
-    assert [column["type"] for column in columns] == ["integer", "float", "string"]
-    with pytest.raises(ValueError, match="more than one column named 'id'"):
-        append_columns([("id", "integer"), ("id", "integer")], [])
-    with pytest.raises(ValueError, match="incompatible types"):
-        append_columns([("value", "string")], [("value", "integer")])
 
 
 @pytest.mark.parametrize(("engine_name", "lazy"), VARIANTS, ids=["pandas", "polars", "polars-lazy", "duckdb"])

@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 PAGE_CACHE_LIMIT = 8
 PAGE_CACHE_BYTE_LIMIT = 16 * 1024 * 1024
 
-MutationResponsePreflight = Callable[[dict[str, Any]], None]
+MutationResponsePreflight = Callable[[dict[str, Any]], int | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1825,17 +1825,21 @@ class SessionManager:
     ) -> dict[str, Any]:
         """Prove an edit response publishable before its atomic state can commit."""
 
+        precomputed_size: int | None = None
+        if response_preflight is not None:
+            # Standalone and notebook transports supply the exact correlated
+            # envelope check. Keep it inside the session transaction so an
+            # envelope failure restores the same state as a payload failure.
+            measured = response_preflight(response)
+            if isinstance(measured, int) and not isinstance(measured, bool):
+                precomputed_size = measured
         strict_response_payload_size(
             response,
             "mutation response",
             "Request fewer rows or columns.",
             maximum_size=MAX_STRICT_RESPONSE_PAYLOAD_BYTES,
+            precomputed_size=precomputed_size,
         )
-        if response_preflight is not None:
-            # Standalone and notebook transports supply the exact correlated
-            # envelope check. Keep it inside the session transaction so an
-            # envelope failure restores the same state as a payload failure.
-            response_preflight(response)
         return response
 
     @staticmethod

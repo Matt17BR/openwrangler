@@ -951,12 +951,7 @@ openwrangler_r_kernel_agent <- local({
     expression_ir = list(
       expression = expression_ir_expression,
       formula = expression_ir_formula,
-      formula_terms = expression_ir_formula_terms,
-      predicate = expression_ir_predicate,
-      filter = expression_ir_filter,
-      text = expression_ir_text,
-      datetime = expression_ir_datetime,
-      window = expression_ir_window
+      formula_terms = expression_ir_formula_terms
     )
   )
 })

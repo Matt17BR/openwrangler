@@ -1,18 +1,15 @@
-"""Exact and floating-point binning calculations shared by live and generated code.
-
-The generated compilers embed these functions directly, so every function uses only Python builtins and has a one-line
-docstring.
-"""
+"""Exact and floating-point binning calculations shared by live and generated code."""
 
 from __future__ import annotations
+
+import math
+from bisect import bisect_left
+from decimal import Decimal
+from fractions import Fraction
 
 
 def bin_number(value, exact):
     """Return one finite binning number in the exact or floating-point domain, or None."""
-    import math
-    from decimal import Decimal
-    from fractions import Fraction
-
     if value is None or isinstance(value, bool):
         return None
     if exact:
@@ -37,9 +34,6 @@ def bin_number(value, exact):
 
 def bin_cut_values(values, method, params, exact):
     """Compute ordered bin cut thresholds, or None when no finite input values exist."""
-    import math
-    from fractions import Fraction
-
     if method == "custom":
         cuts = []
         for threshold in params["thresholds"]:
@@ -96,8 +90,6 @@ def bin_cut_values(values, method, params, exact):
 
 def bin_column_values(values, method, params, exact):
     """Return one 1-based integer bin index or None for each input value."""
-    from bisect import bisect_left
-
     cuts = bin_cut_values(values, method, params, exact)
     if cuts is None:
         return [None] * len(values)

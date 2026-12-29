@@ -574,3 +574,70 @@ def test_async_oversized_mutation_publication_failure_returns_nonzero_without_co
     assert manager.closed is True
     assert output.getvalue() == ""
     assert errors.getvalue() == ""
+
+
+def test_preflighted_state_response_reuses_encoded_frame_without_reserializing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response_payload = {"kind": "page", "revision": 0, "rows": [{"id": "r:0", "values": [1, 2, 3]}]}
+
+    class PreflightManager(_PassthroughRequestScope):
+        def get_page(self, *_args: Any, response_preflight: Any = None, **_kwargs: Any) -> dict[str, Any]:
+            assert response_preflight is not None
+            measured = response_preflight(response_payload)
+            expected_size = len(
+                json.dumps(response_payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+            )
+            assert measured == expected_size
+            return response_payload
+
+        def close_all(self) -> None:
+            return None
+
+    encoded_payloads: list[Any] = []
+    original_encode = server.encode_response_frame
+
+    def counted_encode(payload: object, maximum_bytes: int | None = None) -> bytes:
+        encoded_payloads.append(payload)
+        return original_encode(payload, maximum_bytes)
+
+    monkeypatch.setattr(server, "encode_response_frame", counted_encode)
+
+    response, encoded_frame = server._dispatch_with_frame(
+        PreflightManager(),  # type: ignore[arg-type]
+        {
+            "kind": "getPage",
+            "sessionId": "s1",
+            "revision": 0,
+            "viewRequestId": "v1",
+            "offset": 0,
+            "limit": 10,
+            "columnOffset": 0,
+            "columnLimit": 10,
+            "filterModel": {"filters": [], "sort": []},
+        },
+        "req-single-pass",
+    )
+    assert encoded_frame is not None
+    # Count only encodes containing the full response payload (not tiny empty-envelope overhead probes).
+    full_payload_encodes = [
+        item for item in encoded_payloads if isinstance(item, dict) and item.get("response") not in (None, {})
+    ]
+    assert len(full_payload_encodes) == 1
+
+    output = StringIO()
+    publisher = server._ResponsePublisher(
+        output,
+        threading.Lock(),
+        threading.Event(),
+        lambda _error: None,
+    )
+    assert publisher.publish(
+        {"protocolVersion": 5, "requestId": "req-single-pass", "response": response},
+        encoded_frame=encoded_frame,
+    )
+    full_payload_encodes_after = [
+        item for item in encoded_payloads if isinstance(item, dict) and item.get("response") not in (None, {})
+    ]
+    assert len(full_payload_encodes_after) == 1
+    assert output.getvalue() == encoded_frame.decode("utf-8")

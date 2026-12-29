@@ -41,6 +41,9 @@ def _open_wrangler_window_function(
 
     def column_values(series: Any) -> list[Any]:
         """Return normalized scalar values for one Series."""
+        dtype = series.dtype
+        if isinstance(dtype, np.dtype) and dtype.kind in {"i", "u", "b"}:
+            return series.tolist()
         return [scalar(value) for value in series]
 
     partition_values = [column_values(series) for series in partition_by]
@@ -88,25 +91,27 @@ def _open_wrangler_window_function(
     def take_source(series: Any, positions: list[int]) -> Any:
         """Select rows by position with negative positions as typed missing values."""
         dtype = series.dtype
-        if any(position < 0 for position in positions):
-            if isinstance(dtype, pd.api.extensions.ExtensionDtype):
-                return pd.Series(
-                    [pd.NA if position < 0 else series.iloc[position] for position in positions],
-                    index=index,
-                    dtype=dtype,
-                )
-            if pd.api.types.is_integer_dtype(dtype):
-                values = [pd.NA if position < 0 else int(series.iloc[position]) for position in positions]
-                return pd.Series(pd.array(values, dtype="Int64"), index=index)
-            if pd.api.types.is_bool_dtype(dtype):
-                values = [pd.NA if position < 0 else bool(series.iloc[position]) for position in positions]
-                return pd.Series(pd.array(values, dtype="boolean"), index=index)
-            return pd.Series(
-                [None if position < 0 else series.iloc[position] for position in positions], index=index, dtype=dtype
-            )
+        pos_array = np.asarray(positions, dtype=np.intp)
+        missing_mask = pos_array < 0
+        if not missing_mask.any():
+            return pd.Series(series.take(pos_array).array, index=index, dtype=dtype)
+        safe_positions = np.where(missing_mask, 0, pos_array)
+        taken = series.take(safe_positions)
         if isinstance(dtype, pd.api.extensions.ExtensionDtype):
-            return pd.Series([series.iloc[position] for position in positions], index=index, dtype=dtype)
-        return pd.Series(series.to_numpy()[positions], index=index, dtype=dtype)
+            result = pd.Series(taken.array.copy(), index=index, dtype=dtype)
+            result.iloc[missing_mask] = pd.NA
+            return result
+        if pd.api.types.is_integer_dtype(dtype):
+            result = pd.Series(pd.array(taken.to_numpy(), dtype="Int64"), index=index)
+            result.iloc[missing_mask] = pd.NA
+            return result
+        if pd.api.types.is_bool_dtype(dtype):
+            result = pd.Series(pd.array(taken.to_numpy(), dtype="boolean"), index=index)
+            result.iloc[missing_mask] = pd.NA
+            return result
+        result = pd.Series(taken.to_numpy(copy=True), index=index, dtype=dtype)
+        result.iloc[missing_mask] = None
+        return result
 
     if function in {"row_number", "rank", "dense_rank"}:
         result: list[int] = [1] * n

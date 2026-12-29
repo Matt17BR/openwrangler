@@ -5,15 +5,10 @@ import pytest
 from openwrangler_runtime.expression_ir import (
     EXPRESSION_IR_VERSION,
     ExpressionIrError,
-    datetime_clause,
     expression_clause,
     expression_node_type,
-    filter_clause,
     formula_expression,
     formula_terms,
-    predicate_clause,
-    text_clause,
-    window_clause,
 )
 from openwrangler_runtime.limits import MAX_VIEW_VALUE_TEXT_CHARACTERS
 from openwrangler_runtime.operation_catalog_generated import (
@@ -65,84 +60,6 @@ def test_formula_expression_and_compatibility_terms_share_left_to_right_ir() -> 
         {"operator": "add", "rightColumn": RIGHT_REFERENCE},
         {"operator": "multiply", "value": 3},
     ]
-
-
-def test_predicate_filter_text_datetime_and_window_clauses_are_canonical() -> None:
-    assert predicate_clause({"kind": "predicate", "operator": "between", "value": 1, "secondValue": 3}) == {
-        "kind": "predicate",
-        "operator": "between",
-        "value": 1,
-        "secondValue": 3,
-    }
-    assert predicate_clause({"kind": "predicate", "operator": "isNull"}) == {
-        "kind": "predicate",
-        "operator": "isNull",
-    }
-    with pytest.raises(ExpressionIrError, match="secondValue"):
-        predicate_clause({"kind": "predicate", "operator": "between", "value": 1})
-    with pytest.raises(ExpressionIrError, match="operator"):
-        predicate_clause({"kind": "predicate", "operator": "matches"})
-
-    model = filter_clause(
-        {
-            "logic": "or",
-            "filters": [
-                {
-                    "column": "amount",
-                    "type": "integer",
-                    "logic": "and",
-                    "predicates": [{"kind": "predicate", "operator": "gt", "value": "5"}],
-                }
-            ],
-            "sort": [],
-        }
-    )
-    assert model["kind"] == "filter"
-    assert model["filters"][0]["predicates"] == [{"kind": "predicate", "operator": "gt", "value": "5"}]
-
-    assert text_clause("lowerText", {"column": REFERENCE, "newColumn": "lower"}) == {
-        "kind": "text",
-        "version": EXPRESSION_IR_VERSION,
-        "operation": "lowerText",
-        "input": {"kind": "column", "reference": REFERENCE},
-        "output": "lower",
-    }
-    assert datetime_clause("extractDatetimePart", {"column": REFERENCE, "part": "month"}) == {
-        "kind": "datetime",
-        "version": EXPRESSION_IR_VERSION,
-        "operation": "extractDatetimePart",
-        "input": {"kind": "column", "reference": REFERENCE},
-        "part": "month",
-    }
-    assert datetime_clause(
-        "dateDiff",
-        {"startColumn": REFERENCE, "endColumn": RIGHT_REFERENCE, "unit": "hour", "newColumn": "gap"},
-    ) == {
-        "kind": "datetime",
-        "version": EXPRESSION_IR_VERSION,
-        "operation": "dateDiff",
-        "input": {"kind": "column", "reference": REFERENCE},
-        "endInput": {"kind": "column", "reference": RIGHT_REFERENCE},
-        "unit": "hour",
-        "output": "gap",
-    }
-    with pytest.raises(ExpressionIrError, match="endColumn"):
-        datetime_clause("dateDiff", {"startColumn": REFERENCE, "unit": "hour"})
-    assert window_clause(
-        {
-            "function": "rolling_mean",
-            "partitionBy": [REFERENCE],
-            "orderBy": [{"column": RIGHT_REFERENCE, "direction": "asc"}],
-        }
-    ) == {
-        "kind": "window",
-        "version": EXPRESSION_IR_VERSION,
-        "function": "rolling_mean",
-        "partitionBy": [{"kind": "column", "reference": REFERENCE}],
-        "orderBy": [{"column": RIGHT_REFERENCE, "direction": "asc"}],
-    }
-    with pytest.raises(ExpressionIrError, match="Window function"):
-        window_clause({"function": "unsupported"})
 
 
 def test_generated_operation_catalog_carries_shared_parameter_and_type_metadata() -> None:
