@@ -304,21 +304,38 @@ describe("vscode-R workspace metadata adapter", () => {
       attachTimeoutMs: 1_000
     })!;
 
-    const initial = watcher.readInitial();
-    await new Promise<void>((resolve) => setTimeout(resolve, 25));
-    extension.isActive = true;
-    workspace.data = {
-      globalenv: {
-        api_orders: { class: ["tbl_df", "tbl", "data.frame"], type: "list", dim: [7, 3] }
-      }
-    };
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      let resolved: unknown;
+      const initial = watcher.readInitial().then((result) => {
+        resolved = result;
+        return result;
+      });
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { interval: 1 });
+      await vi.advanceTimersByTimeAsync(25);
+      extension.isActive = true;
+      workspace.data = {
+        globalenv: {
+          api_orders: { class: ["tbl_df", "tbl", "data.frame"], type: "list", dim: [7, 3] }
+        }
+      };
+      await vi.waitFor(
+        async () => {
+          if (vi.getTimerCount() > 0) await vi.advanceTimersByTimeAsync(10);
+          expect(resolved).toBeDefined();
+        },
+        { interval: 1 }
+      );
 
-    await expect(initial).resolves.toEqual({
-      variables: [{ name: "api_orders", backend: "r", dataframeFlavor: "r.tibble" }],
-      truncated: false
-    });
-    expect(terminal.sendText).not.toHaveBeenCalled();
-    watcher.dispose();
+      await expect(initial).resolves.toEqual({
+        variables: [{ name: "api_orders", backend: "r", dataframeFlavor: "r.tibble" }],
+        truncated: false
+      });
+      expect(terminal.sendText).not.toHaveBeenCalled();
+    } finally {
+      watcher.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it("falls back promptly when vscode-R has overwritten the current session's attach record", async () => {
@@ -613,22 +630,39 @@ describe("vscode-R workspace metadata adapter", () => {
       attachTimeoutMs: 1_000
     })!;
 
-    const initial = watcher.readInitial();
-    await new Promise<void>((resolve) => setTimeout(resolve, 150));
-    expect(terminal.sendText).not.toHaveBeenCalled();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      let resolved: unknown;
+      const initial = watcher.readInitial().then((result) => {
+        resolved = result;
+        return result;
+      });
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { interval: 1 });
+      await vi.advanceTimersByTimeAsync(150);
+      expect(terminal.sendText).not.toHaveBeenCalled();
 
-    await mkdir(fixture.sessionRoot, { recursive: true });
-    await publishAttach(fixture, 813);
-    await publishWorkspace(fixture, 2, {
-      late_orders: { class: ["data.frame"], type: "list", length: 1, dim: [3, 1] }
-    });
+      await mkdir(fixture.sessionRoot, { recursive: true });
+      await publishAttach(fixture, 813);
+      await publishWorkspace(fixture, 2, {
+        late_orders: { class: ["data.frame"], type: "list", length: 1, dim: [3, 1] }
+      });
+      await vi.waitFor(
+        async () => {
+          if (vi.getTimerCount() > 0) await vi.advanceTimersByTimeAsync(25);
+          expect(resolved).toBeDefined();
+        },
+        { interval: 1 }
+      );
 
-    await expect(initial).resolves.toEqual({
-      variables: [{ name: "late_orders", backend: "r", dataframeFlavor: "r.data.frame" }],
-      truncated: false
-    });
-    expect(terminal.sendText).not.toHaveBeenCalled();
-    watcher.dispose();
+      await expect(initial).resolves.toEqual({
+        variables: [{ name: "late_orders", backend: "r", dataframeFlavor: "r.data.frame" }],
+        truncated: false
+      });
+      expect(terminal.sendText).not.toHaveBeenCalled();
+    } finally {
+      watcher.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it("waits through a previous terminal's detach record while the selected terminal starts", async () => {
@@ -690,19 +724,19 @@ describe("vscode-R workspace metadata adapter", () => {
       attachTimeoutMs: 10_000
     })!;
 
-    const initial = watcher.readInitial();
-    await new Promise<void>((resolve) => setTimeout(resolve, 25));
-    watcher.dispose();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const initial = watcher.readInitial();
+      const rejection = expect(initial).rejects.toThrow("The vscode-R workspace watcher is no longer current.");
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { interval: 1 });
+      watcher.dispose();
 
-    const outcome = await Promise.race([
-      initial.then(
-        () => "resolved",
-        (error: unknown) => (error instanceof Error ? error.message : "rejected")
-      ),
-      new Promise<string>((resolve) => setTimeout(() => resolve("timed out"), 250))
-    ]);
-    expect(outcome).toBe("The vscode-R workspace watcher is no longer current.");
-    expect(terminal.sendText).not.toHaveBeenCalled();
+      await rejection;
+      expect(terminal.sendText).not.toHaveBeenCalled();
+    } finally {
+      watcher.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it("shares one cancellable readiness wait across concurrent initial reads", async () => {
@@ -739,13 +773,20 @@ describe("vscode-R workspace metadata adapter", () => {
       attachTimeoutMs: 10_000
     })!;
 
-    const initial = watcher.readInitial();
-    await new Promise<void>((resolve) => setTimeout(resolve, 25));
-    terminal.setProcessId(817);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const initial = watcher.readInitial();
+      const rejection = expect(initial).rejects.toThrow("terminal process changed");
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { interval: 1 });
+      terminal.setProcessId(817);
+      await vi.advanceTimersByTimeAsync(100);
 
-    await expect(initial).rejects.toThrow("terminal process changed");
-    expect(terminal.sendText).not.toHaveBeenCalled();
-    watcher.dispose();
+      await rejection;
+      expect(terminal.sendText).not.toHaveBeenCalled();
+    } finally {
+      watcher.dispose();
+      vi.useRealTimers();
+    }
   });
 });
 

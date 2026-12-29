@@ -4,6 +4,7 @@ import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import pixelmatch from "pixelmatch";
 import { chromium } from "playwright-core";
+import { addSrgbChunk as addSrgbChunkBase } from "./png-utils.mjs";
 import { PNG } from "pngjs";
 import { createHeaderProfileScreenshotReadiness } from "./capture-screenshots-readiness.mjs";
 
@@ -1326,49 +1327,7 @@ function compareScreenshot(actualPath) {
 }
 
 function addSrgbChunk(png) {
-  const chunks = pngChunkTypes(png);
-  if (chunks.includes("sRGB")) return png;
-  if (chunks[0] !== "IHDR") throw new Error("Screenshot media must start with a PNG IHDR chunk.");
-  const ihdrLength = png.readUInt32BE(8);
-  const insertOffset = 8 + 12 + ihdrLength;
-  const type = Buffer.from("sRGB", "ascii");
-  const data = Buffer.from([0]);
-  const length = Buffer.alloc(4);
-  length.writeUInt32BE(data.length);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(Buffer.concat([type, data])));
-  const chunk = Buffer.concat([length, type, data, crc]);
-  return Buffer.concat([png.subarray(0, insertOffset), chunk, png.subarray(insertOffset)]);
-}
-
-function pngChunkTypes(png) {
-  if (!png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
-    throw new Error("Screenshot media must be a PNG file.");
-  }
-  const types = [];
-  let offset = 8;
-  while (offset + 12 <= png.length) {
-    const length = png.readUInt32BE(offset);
-    const type = png.toString("ascii", offset + 4, offset + 8);
-    types.push(type);
-    offset += length + 12;
-    if (type === "IEND") break;
-  }
-  if (types.at(-1) !== "IEND" || offset !== png.length) {
-    throw new Error("Screenshot media contains a malformed PNG chunk sequence.");
-  }
-  return types;
-}
-
-function crc32(bytes) {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
+  return addSrgbChunkBase(png, "Screenshot media");
 }
 
 function themeTokens(theme) {

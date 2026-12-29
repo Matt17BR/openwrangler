@@ -81,23 +81,30 @@ describe("Excel sheet switching and source file watcher", () => {
     await writeFile(file, "id,amount\n1,10\n", "utf8");
 
     const changed = vi.fn();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const watcher = new SourceFileWatcher(file, changed);
-    await watcher.refreshBaseline();
+    try {
+      await watcher.refreshBaseline();
 
-    for (const cb of watchCallbacks.onChange) cb();
-    await new Promise((resolve) => setTimeout(resolve, 320));
-    expect(changed).not.toHaveBeenCalled();
+      for (const cb of watchCallbacks.onChange) cb();
+      await vi.advanceTimersByTimeAsync(320);
+      expect(changed).not.toHaveBeenCalled();
 
-    await writeFile(file, "id,amount\n1,10\n2,25\n", "utf8");
-    for (const cb of watchCallbacks.onChange) cb();
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
+      await writeFile(file, "id,amount\n1,10\n2,25\n", "utf8");
+      for (const cb of watchCallbacks.onChange) cb();
+      await vi.advanceTimersByTimeAsync(320);
+      expect(changed).toHaveBeenCalledOnce();
 
-    watcher.dispose();
-    expect(watchCallbacks.disposed).toBe(true);
-    await writeFile(file, "id,amount\n1,10\n2,25\n3,30\n", "utf8");
-    for (const cb of watchCallbacks.onChange) cb();
-    await new Promise((resolve) => setTimeout(resolve, 320));
-    expect(changed).toHaveBeenCalledOnce();
+      watcher.dispose();
+      expect(watchCallbacks.disposed).toBe(true);
+      await writeFile(file, "id,amount\n1,10\n2,25\n3,30\n", "utf8");
+      for (const cb of watchCallbacks.onChange) cb();
+      await vi.advanceTimersByTimeAsync(320);
+      expect(changed).toHaveBeenCalledOnce();
+    } finally {
+      watcher.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it("reconfigures directly on sheet switch and source file reload", async () => {
