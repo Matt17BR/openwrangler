@@ -1,6 +1,13 @@
 import * as path from "node:path";
 import { Buffer } from "node:buffer";
 import {
+  isClosingFence,
+  openingFence,
+  scanYamlFrontMatter,
+  splitSourceLines,
+  type SourceLine
+} from "../markdownFenceUtils";
+import {
   closesMarkdownOpaqueContainer,
   containsRawHtmlStart,
   markdownOpaqueContainerLabel,
@@ -21,11 +28,6 @@ export interface PreparedRDocumentSource {
   readonly executableUnits: readonly string[];
   readonly rChunkCount: number;
   readonly runnableRChunkCount: number;
-}
-
-interface SourceLine {
-  readonly text: string;
-  readonly ending: string;
 }
 
 interface Fence {
@@ -226,39 +228,14 @@ export function rDocumentLabel(kind: RDocumentKind): string {
   }
 }
 
-function splitSourceLines(source: string): SourceLine[] {
-  if (source.length === 0) return [];
-  const lines: SourceLine[] = [];
-  let start = 0;
-  for (let index = 0; index < source.length; index += 1) {
-    const character = source[index];
-    if (character !== "\r" && character !== "\n") continue;
-    const ending = character === "\r" && source[index + 1] === "\n" ? "\r\n" : character;
-    lines.push({ text: source.slice(start, index), ending });
-    if (ending === "\r\n") index += 1;
-    start = index + 1;
-  }
-  if (start < source.length) lines.push({ text: source.slice(start), ending: "" });
-  return lines;
-}
-
 function analyzeFrontMatter(
   lines: readonly SourceLine[]
 ): Readonly<{ lines: ReadonlySet<number>; executionEnabled: boolean }> {
-  const ignored = new Set<number>();
-  if (lines[0]?.text.replace(/^\uFEFF/u, "").trimEnd() !== "---") {
-    return { lines: ignored, executionEnabled: true };
+  const span = scanYamlFrontMatter(lines);
+  if (span.closingIndex === undefined) {
+    return { lines: span.lines, executionEnabled: true };
   }
-  ignored.add(0);
-  let closingIndex: number | undefined;
-  for (let index = 1; index < lines.length; index += 1) {
-    ignored.add(index);
-    if (/^(?:---|\.\.\.)[\t ]*$/u.test(lines[index]!.text)) {
-      closingIndex = index;
-      break;
-    }
-  }
-  if (closingIndex === undefined) throw new SyntaxError("The document YAML front matter is not closed.");
+  const { lines: ignored, closingIndex } = span;
 
   let executionEnabled = true;
   let executeIndent: number | undefined;
@@ -300,27 +277,6 @@ function analyzeFrontMatter(
     }
   }
   return { lines: ignored, executionEnabled };
-}
-
-function openingFence(
-  line: string
-): Readonly<{ character: "`" | "~"; length: number; indent: number; info: string }> | undefined {
-  const match = /^( {0,3})(`{3,}|~{3,})([^\r\n]*)$/u.exec(line);
-  if (!match) return undefined;
-  const marker = match[2]!;
-  const info = match[3]!.trim();
-  if (marker[0] === "`" && info.includes("`")) return undefined;
-  return {
-    character: marker[0] as "`" | "~",
-    length: marker.length,
-    indent: match[1]!.length,
-    info
-  };
-}
-
-function isClosingFence(line: string, character: "`" | "~", minimumLength: number): boolean {
-  const match = /^ {0,3}(`{3,}|~{3,})[\t ]*$/u.exec(line);
-  return Boolean(match && match[1]![0] === character && match[1]!.length >= minimumLength);
 }
 
 function isRFenceInfo(info: string): boolean {

@@ -15,7 +15,7 @@ import type {
   DatabaseExplorerDiscovery,
   DuckDBTableDiscovery,
   FileAutoFallback,
-  OpenWranglerBridge
+  RuntimeBridge
 } from "./dataBridge";
 import { getSetting } from "./configuration";
 import {
@@ -133,7 +133,7 @@ function createRuntimeSlot(key: string): RuntimeSlot {
   };
 }
 
-export class PythonBridge implements OpenWranglerBridge, vscode.Disposable {
+export class PythonBridge implements RuntimeBridge, vscode.Disposable {
   private shutdownPromise: Promise<void> | undefined;
   private readonly sessionOwnership = new PythonSessionOwnership<RuntimeSlot>((runtime, reason) =>
     this.restartRuntime(runtime, reason)

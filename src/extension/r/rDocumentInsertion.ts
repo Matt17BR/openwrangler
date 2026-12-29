@@ -1,10 +1,14 @@
 import * as vscode from "vscode";
 import { isSoleOpenTextDocument } from "../extensionHelpers";
+import {
+  enqueueDocumentInsertion,
+  observeWorkspaceEditInsertion,
+  type DocumentInsertionResult
+} from "../insertionQueue";
 import type { TextDocumentSessionOrigin } from "../sessionCoordinator";
 import { formatGeneratedRDocumentCode } from "./rDocumentSource";
 
-export type RDocumentInsertionResult =
-  { status: "applied" } | { status: "stale" } | { status: "indeterminate" } | { status: "rejected" };
+export type RDocumentInsertionResult = DocumentInsertionResult;
 
 interface InsertionSnapshot {
   readonly version: number;
@@ -14,7 +18,6 @@ interface InsertionSnapshot {
   readonly position: vscode.Position;
 }
 
-const INSERTION_TIMEOUT_MS = 10_000;
 const insertionQueues = new WeakMap<vscode.TextDocument, Promise<RDocumentInsertionResult>>();
 
 export function insertGeneratedRDocumentCode(
@@ -24,20 +27,7 @@ export function insertGeneratedRDocumentCode(
   if (!code.trim()) throw new Error("Generated R code must not be empty.");
   const document = origin.document;
   const snapshot = captureInsertionSnapshot(origin, code);
-  const previous = insertionQueues.get(document);
-  const operation = previous
-    ? previous.then((result) => (result.status === "indeterminate" ? result : performInsertion(origin, snapshot)))
-    : Promise.resolve().then(() => performInsertion(origin, snapshot));
-  insertionQueues.set(document, operation);
-  void operation.then(
-    () => {
-      if (insertionQueues.get(document) === operation) insertionQueues.delete(document);
-    },
-    () => {
-      if (insertionQueues.get(document) === operation) insertionQueues.delete(document);
-    }
-  );
-  return operation;
+  return enqueueDocumentInsertion(insertionQueues, document, () => performInsertion(origin, snapshot));
 }
 
 function captureInsertionSnapshot(origin: TextDocumentSessionOrigin, code: string): InsertionSnapshot {
@@ -80,29 +70,11 @@ function observeInsertion(
   edit: vscode.WorkspaceEdit
 ): Promise<RDocumentInsertionResult> {
   const document = origin.document;
-  return new Promise((resolve) => {
-    let settled = false;
-    const subscriptions: vscode.Disposable[] = [];
-
-    const finish = (result: RDocumentInsertionResult): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      for (const subscription of subscriptions) subscription.dispose();
-      resolve(result);
-    };
-    const inspect = (): void => {
-      if (settled) return;
-      if (isExpectedResult(document, snapshot)) {
-        finish({ status: "applied" });
-        return;
-      }
-      if (document.isClosed || !isSoleOpenTextDocument(document)) {
-        finish({ status: "indeterminate" });
-      }
-    };
-
-    subscriptions.push(
+  return observeWorkspaceEditInsertion({
+    edit,
+    isApplied: () => isExpectedResult(document, snapshot),
+    isIndeterminate: () => document.isClosed || !isSoleOpenTextDocument(document),
+    subscribe: (inspect) => [
       vscode.workspace.onDidChangeTextDocument((event) => {
         if (event.document === document) inspect();
       }),
@@ -112,29 +84,7 @@ function observeInsertion(
       vscode.workspace.onDidCloseTextDocument((closed) => {
         if (closed === document || closed.uri.toString() === document.uri.toString()) inspect();
       })
-    );
-    const timer = setTimeout(() => {
-      inspect();
-      if (!settled) finish({ status: "indeterminate" });
-    }, INSERTION_TIMEOUT_MS);
-
-    let application: Thenable<boolean>;
-    try {
-      application = vscode.workspace.applyEdit(edit);
-    } catch {
-      finish({ status: "rejected" });
-      return;
-    }
-    void Promise.resolve(application).then(
-      (accepted) => {
-        if (!accepted) {
-          finish({ status: "rejected" });
-          return;
-        }
-        inspect();
-      },
-      () => finish({ status: "indeterminate" })
-    );
+    ]
   });
 }
 

@@ -15,7 +15,7 @@ import {
   DetachedBridgeRequestError,
   type BridgeRequestOptions,
   type DetachedBridgeRequestReason,
-  type OpenWranglerBridge
+  type RuntimeBridge
 } from "../dataBridge";
 import {
   KernelRequestCancelledError,
@@ -106,7 +106,7 @@ export class NotebookFormatterPreparationPendingError extends Error {
   }
 }
 
-export class KernelBridge implements OpenWranglerBridge {
+export class KernelBridge implements RuntimeBridge {
   private readonly lifecycle: RestartableKernel<AcquiredKernel>;
   private readonly runtimeBundle: ReturnType<typeof buildKernelRuntimeBundle>;
   private readonly sessionKernels = new Map<string, Kernel>();

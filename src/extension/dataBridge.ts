@@ -171,8 +171,50 @@ export interface FileAutoFallback {
 /** Expected compatibility or executable absence, never a data-read failure. */
 export class FileBackendUnavailableError extends Error {}
 
-export interface OpenWranglerBridge {
+/**
+ * Narrow transport interface implemented by raw runtime backends (`PythonBridge`,
+ * `KernelBridge`, `RKernelBridge`, and file-scoped runtime bridges).
+ */
+export interface RuntimeBridge {
   request(request: OpenWranglerRequest, options?: BridgeRequestOptions): Promise<OpenWranglerResponse>;
+  prepareFileAutoFallback?(
+    source: SessionSource,
+    options?: BridgeRequestOptions
+  ): Promise<FileAutoFallback | ErrorResponse | undefined>;
+  discoverDuckDBTables?(
+    source: SessionSource,
+    options?: BridgeRequestOptions
+  ): Promise<DuckDBTableDiscovery | ErrorResponse | undefined>;
+  discoverDatabaseObjects?(
+    source: SessionSource,
+    options?: BridgeRequestOptions & { readonly includeRowCounts?: boolean }
+  ): Promise<DatabaseExplorerDiscovery | ErrorResponse | undefined>;
+  /** Rechecks a failed file open and confirms any installation for that source. True permits a fresh normal open. */
+  installFileDependencies?(
+    source: SessionSource,
+    backend: DataBackend | undefined,
+    options?: BridgeRequestOptions
+  ): Promise<boolean | ErrorResponse>;
+  /**
+   * Lists the worksheets in the exact workbook owned by a live file session.
+   * The coordinator translates public session identity before delegation.
+   */
+  listExcelSheets?(
+    sessionId: string,
+    source: SessionSource,
+    backend: DataBackend,
+    options?: BridgeRequestOptions
+  ): Promise<readonly string[] | undefined>;
+  /** Writes a non-fatal coordinator/runtime diagnostic to the owning bridge's diagnostic surface. */
+  reportDiagnostic?(message: string): void;
+  onIdle?(): void;
+}
+
+/**
+ * Full session-coordinated bridge returned by `SessionCoordinator.createBridge(...)`
+ * and consumed by webview panels, file commands, and native views.
+ */
+export interface CoordinatedSessionBridge extends RuntimeBridge {
   /** Retains a liveness check for the exact runtime owner of a file session. */
   captureFileSessionOwner?(sessionId: string): (() => boolean) | undefined;
   /** Pins the active confirmed file plan and its target bridge factory, or returns an eligibility diagnostic. */
@@ -195,35 +237,7 @@ export interface OpenWranglerBridge {
   ): Promise<OpenWranglerResponse>;
   /** Saves a pending copied plan for its target file; resolves to an error when it could not be kept. */
   keepCopiedPlan?(sessionId: string): Promise<ErrorResponse | undefined>;
-  prepareFileAutoFallback?(
-    source: SessionSource,
-    options?: BridgeRequestOptions
-  ): Promise<FileAutoFallback | ErrorResponse | undefined>;
-  discoverDuckDBTables?(
-    source: SessionSource,
-    options?: BridgeRequestOptions
-  ): Promise<DuckDBTableDiscovery | ErrorResponse | undefined>;
-  discoverDatabaseObjects?(
-    source: SessionSource,
-    options?: BridgeRequestOptions & { readonly includeRowCounts?: boolean }
-  ): Promise<DatabaseExplorerDiscovery | ErrorResponse | undefined>;
-  /** Rechecks a failed file open and confirms any installation for that source. True permits a fresh normal open. */
-  installFileDependencies?(
-    source: SessionSource,
-    backend: DataBackend | undefined,
-    options?: BridgeRequestOptions
-  ): Promise<boolean | ErrorResponse>;
   onDidReplaceRuntime?(listener: (replacement: SessionRuntimeReplacement) => void): { dispose(): void };
-  /**
-   * Lists the worksheets in the exact workbook owned by a live file session.
-   * The coordinator translates public session identity before delegation.
-   */
-  listExcelSheets?(
-    sessionId: string,
-    source: SessionSource,
-    backend: DataBackend,
-    options?: BridgeRequestOptions
-  ): Promise<readonly string[] | undefined>;
   /**
    * Atomically replaces the private runtime behind an existing file session
    * after opening the same source with different import options or another
@@ -289,7 +303,6 @@ export interface OpenWranglerBridge {
   /** Clears the bounded, host-only applied-step inspection without changing the dataframe view. */
   clearStepInspection?(sessionId: string): void;
   setActiveSession?(sessionId: string | undefined): void;
-  /** Writes a non-fatal coordinator/runtime diagnostic to the owning bridge's diagnostic surface. */
-  reportDiagnostic?(message: string): void;
-  onIdle?(): void;
 }
+
+export type OpenWranglerBridge = CoordinatedSessionBridge;

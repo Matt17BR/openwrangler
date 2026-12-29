@@ -163,6 +163,7 @@ export class OpenWranglerPanel {
   private notebookVariableWatcher: NotebookVariableWatcher | undefined;
   private watchedNotebookUri: string | undefined;
   private notebookVariableStaleSessionId: string | undefined;
+  private cachedReconfigurationHost: WebviewPanelReconfigurationHost | undefined;
   private sourceSchemaForAutoSave: readonly ColumnSchema[] | undefined;
   private pendingSavedFilePlan: { readonly sessionId: string; readonly stepCount: number } | undefined;
   private sessionOpenProgress:
@@ -1367,7 +1368,8 @@ export class OpenWranglerPanel {
   }
 
   private reconfigurationHost(): WebviewPanelReconfigurationHost {
-    return OpenWranglerPanel.createReconfigurationHost(this);
+    this.cachedReconfigurationHost ??= OpenWranglerPanel.createReconfigurationHost(this);
+    return this.cachedReconfigurationHost;
   }
 
   private static createReconfigurationHost(panel: OpenWranglerPanel): WebviewPanelReconfigurationHost {
