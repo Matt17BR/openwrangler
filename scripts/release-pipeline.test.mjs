@@ -36,7 +36,6 @@ function makeMinimalVsix(manifest, previewProperty = "") {
     ["extension/media/action-icon-light.svg", "<svg></svg>"],
     ["extension/media/activity-icon.svg", "<svg></svg>"],
     ["extension/media/icon.png", "icon"],
-    ["extension/media/icon-128.png", "icon"],
     ["extension/r/openwrangler_runtime/frame_contract.R", "f <- function(x) x\n"],
     ["extension/r/openwrangler_runtime/interactive_agent.R", "a <- list()\n"],
     ["extension/r/openwrangler_runtime/kernel_agent.R", "k <- list()\n"],

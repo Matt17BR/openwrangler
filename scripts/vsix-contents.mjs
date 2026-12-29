@@ -52,7 +52,6 @@ export const requiredVsixEntries = Object.freeze([
   "extension/media/action-icon-light.svg",
   "extension/media/activity-icon.svg",
   "extension/media/icon.png",
-  "extension/media/icon-128.png",
   "extension/python/openwrangler_runtime/dependency_guard.py",
   "extension/python/openwrangler_runtime/dependency_integrity.py",
   "extension/python/openwrangler_runtime/trusted_pickle_to_parquet.py",
