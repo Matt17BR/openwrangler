@@ -88,8 +88,8 @@ from ._duckdb_expressions import (
     _sorted_order_query,
 )
 from ._duckdb_script_templates import (
-    _DUCKDB_INTERVAL_HELPER,
-    _DUCKDB_PARQUET_SCRIPT_HELPERS,
+    duckdb_interval_helper_source,
+    duckdb_parquet_script_helpers_source,
 )
 from ._duckdb_sql_primitives import (
     _case_sensitive_group_value,
@@ -3057,31 +3057,8 @@ def read_input(connection, path):
         elif dataset_options is None:
             raise EngineError("DuckDB runnable scripts do not support Excel input.")
 
-        quote_and_path_helpers = '''def quote_identifier(name):
-    """Quote one DuckDB identifier."""
-    return '"' + str(name).replace('"', '""') + '"'
-
-
-def literal_file_path(path):
-    """Escape a file path for DuckDB's native readers."""
-    import os
-    from glob import escape as escape_glob
-    from pathlib import Path
-    if os.name == "nt":
-        if any(character in Path(path).anchor for character in "*?["):
-            raise ValueError("DuckDB cannot read a Windows drive or share containing glob characters.")
-        return escape_glob(path)
-    if "\\\\" in path and any(character in path for character in "*?["):
-        raise ValueError("DuckDB cannot read a Unix path containing both backslashes and glob characters.")
-    if path.startswith("/"):
-        end = path.find("/", len(path) - len(path.lstrip("/")))
-        if end < 0:
-            return path
-        return path[:end] + escape_glob(path[end:])
-    return escape_glob(path)'''
         if has_interval or special_parquet:
-            top_level.append(quote_and_path_helpers)
-            top_level.append(_DUCKDB_PARQUET_SCRIPT_HELPERS)
+            top_level.append(duckdb_parquet_script_helpers_source())
 
         csv_args: list[str] = []
         if csv_options["delimiter"] != ",":
@@ -3093,7 +3070,7 @@ def literal_file_path(path):
             csv_args.append("header=False")
         csv_arg_text = ", " + ", ".join(csv_args) if csv_args else ""
         if has_interval:
-            top_level.append(_DUCKDB_INTERVAL_HELPER)
+            top_level.append(duckdb_interval_helper_source())
             top_level.append(
                 '''def write_csv(relation, path):
     """Write the DuckDB relation as CSV with Open Wrangler export conventions."""
@@ -3143,7 +3120,7 @@ def literal_file_path(path):
         arrow_fields.append((name, parquet_arrow_type(dtype)))
         if dtype.id in {"hugeint", "uhugeint"}:
             expressions.append(f"CAST({quoted} AS DECIMAL(38,0)) AS {quoted}")
-            arrow_fields[-1] = (name, _arrow_decimal(38, 0))
+            arrow_fields[-1] = (name, arrow_decimal(38, 0))
             changed = True
         elif dtype.id == "interval":
             months = (
@@ -3155,7 +3132,7 @@ def literal_file_path(path):
                 f"temporal value. Convert it explicitly or export CSV.') "
                 f"ELSE system.main.epoch_us({quoted}) END AS {quoted}"
             )
-            arrow_fields[-1] = (name, _arrow_duration("us"))
+            arrow_fields[-1] = (name, arrow_duration("us"))
             changed = True
             durations = True
         elif dtype.id == "time with time zone":
@@ -3195,7 +3172,7 @@ def literal_file_path(path):
     if metadata is not None:
         connection.execute(
             f"COPY ({sql}) TO {sql_literal(str(path))} (FORMAT parquet, USE_TMP_FILE false, "
-            f"KV_METADATA {{{sql_literal(ARROW_SCHEMA_KEY)}: {sql_literal(metadata)}}})"
+            f"KV_METADATA {{{sql_literal(ARROW_SCHEMA_KEY.decode('ascii'))}: {sql_literal(metadata)}}})"
         )
     else:
         relation.write_parquet(str(path), use_tmp_file=False)'''
@@ -3258,8 +3235,11 @@ def literal_file_path(path):
                 [
                     "import base64",
                     "import binascii",
+                    "import os",
                     "import struct",
+                    "from dataclasses import dataclass",
                     "from functools import partial",
+                    "from glob import escape as escape_glob",
                 ]
             )
         return assemble_python_script(
