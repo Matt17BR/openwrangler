@@ -137,19 +137,23 @@
         "icon": {
           "light": "media/action-icon-light.svg",
           "dark": "media/action-icon-dark.svg"
-        }
+        },
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openPath",
-        "title": "Open Wrangler: Open File Path"
+        "title": "Open File Path",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openTableFromClipboard",
-        "title": "Open Wrangler: Open Table from Clipboard"
+        "title": "Open Table from Clipboard",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openSampleDataset",
-        "title": "Open Wrangler: Open Sample Dataset"
+        "title": "Open Sample Dataset",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openDuckDBTable",
@@ -163,47 +167,53 @@
       },
       {
         "command": "openWrangler.saveRecipe",
-        "title": "Open Wrangler: Save Plan as Recipe"
+        "title": "Save Plan as Recipe",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.applyRecipe",
-        "title": "Open Wrangler: Apply Recipe"
+        "title": "Apply Recipe",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.renameRecipe",
-        "title": "Open Wrangler: Rename Recipe"
+        "title": "Rename Recipe",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.deleteRecipe",
-        "title": "Open Wrangler: Delete Recipe"
+        "title": "Delete Recipe",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openRecipeFile",
-        "title": "Open Wrangler: Open Recipe File (.owplan.json)"
+        "title": "Open Recipe File (.owplan.json)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.editRecognizedCodeBlock",
-        "title": "Open Wrangler: Edit Recognized Code Block"
+        "title": "Edit Recognized Code Block",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.convertTrustedPickle",
-        "title": "Convert Trusted Pickle to Parquet\u2026",
+        "title": "Convert Trusted Pickle to Parquet…",
         "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.changeImportOptions",
-        "title": "Open Wrangler: Change Import Options",
-        "shortTitle": "Change Import Options",
-        "icon": "$(settings-gear)"
+        "title": "Change Import Options",
+        "icon": "$(settings-gear)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.launchDataViewer",
-        "title": "Open Wrangler: Launch Selected Notebook Variable"
+        "title": "Launch Selected Notebook Variable",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openNotebookVariable",
         "title": "Open in Open Wrangler",
-        "shortTitle": "Open in Open Wrangler",
         "category": "Open Wrangler",
         "icon": {
           "light": "media/action-icon-light.svg",
@@ -218,7 +228,6 @@
       {
         "command": "openWrangler.runPythonCellAndOpenVariable",
         "title": "Open in Open Wrangler",
-        "shortTitle": "Open in Open Wrangler",
         "category": "Open Wrangler",
         "icon": {
           "light": "media/action-icon-light.svg",
@@ -228,20 +237,19 @@
       {
         "command": "openWrangler.refreshLiveDataframes",
         "title": "Refresh Live Dataframes",
-        "shortTitle": "Refresh Live Dataframes",
         "category": "Open Wrangler",
         "icon": "$(refresh)"
       },
       {
         "command": "openWrangler.refreshNotebookVariables",
         "title": "Refresh Notebook Dataframes",
-        "shortTitle": "Refresh Notebook Dataframes",
         "category": "Open Wrangler",
         "icon": "$(refresh)"
       },
       {
         "command": "openWrangler.openCachedNotebookVariable",
-        "title": "Open Wrangler: Open Live Dataframe"
+        "title": "Open Live Dataframe",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openRDataframe",
@@ -255,8 +263,8 @@
       },
       {
         "command": "openWrangler.runRDocument",
-        "title": "Run R Document in Open Wrangler\u2026",
-        "shortTitle": "Run in Open Wrangler\u2026",
+        "title": "Run R Document in Open Wrangler…",
+        "shortTitle": "Run in Open Wrangler…",
         "category": "Open Wrangler",
         "icon": {
           "light": "media/action-icon-light.svg",
@@ -265,7 +273,7 @@
       },
       {
         "command": "openWrangler.openRInteractiveVariable",
-        "title": "Open Dataframe from Active R Session\u2026",
+        "title": "Open Dataframe from Active R Session…",
         "shortTitle": "Open in Open Wrangler",
         "category": "Open Wrangler",
         "icon": {
@@ -276,194 +284,231 @@
       {
         "command": "openWrangler.refreshRInteractiveVariables",
         "title": "Refresh R Dataframes",
-        "shortTitle": "Refresh R Dataframes",
         "category": "Open Wrangler",
         "icon": "$(refresh)"
       },
       {
         "command": "openWrangler.openCachedRInteractiveVariable",
-        "title": "Open Wrangler: Open R Dataframe"
+        "title": "Open R Dataframe",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.checkJupyterIntegration",
-        "title": "Open Wrangler: Check Jupyter Integration"
+        "title": "Check Jupyter Integration",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.chooseNotebookPreviewProvider",
-        "title": "Open Wrangler: Choose Notebook Preview Provider"
+        "title": "Choose Notebook Preview Provider",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.changeRuntime",
-        "title": "Open Wrangler: Change Runtime"
+        "title": "Change Runtime",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.clearRuntime",
-        "title": "Open Wrangler: Clear Workspace Runtime Override"
+        "title": "Clear Workspace Runtime Override",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.installRuntimeDependencies",
-        "title": "Open Wrangler: Install Runtime Dependencies"
+        "title": "Install Runtime Dependencies",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.revalidateRuntimeDependencies",
-        "title": "Open Wrangler: Revalidate Runtime Dependencies"
+        "title": "Revalidate Runtime Dependencies",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.copyDiagnostics",
-        "title": "Open Wrangler: Copy Sanitized Diagnostics"
+        "title": "Copy Sanitized Diagnostics",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.startOperation",
-        "title": "Open Wrangler: Add Cleaning Step"
+        "title": "Add Cleaning Step",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.applyStep",
-        "title": "Open Wrangler: Apply Draft Step",
-        "icon": "$(check)"
+        "title": "Apply Draft Step",
+        "icon": "$(check)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.discardStep",
-        "title": "Open Wrangler: Discard Draft Step",
-        "icon": "$(close)"
+        "title": "Discard Draft Step",
+        "icon": "$(close)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.editLatestStep",
-        "title": "Open Wrangler: Edit Latest Step",
-        "icon": "$(edit)"
+        "title": "Edit Latest Step",
+        "icon": "$(edit)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.editSelectedStep",
-        "title": "Open Wrangler: Edit Selected Step",
-        "icon": "$(edit)"
+        "title": "Edit Selected Step",
+        "icon": "$(edit)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.deleteSelectedStep",
-        "title": "Open Wrangler: Delete Selected Step",
-        "icon": "$(trash)"
+        "title": "Delete Selected Step",
+        "icon": "$(trash)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.selectStep",
-        "title": "Open Wrangler: Inspect Applied Step",
-        "icon": "$(diff)"
+        "title": "Inspect Applied Step",
+        "icon": "$(diff)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.undoStep",
-        "title": "Open Wrangler: Undo Latest Step",
-        "icon": "$(discard)"
+        "title": "Undo Latest Step",
+        "icon": "$(discard)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.redoStep",
-        "title": "Open Wrangler: Redo Latest Undone Step",
-        "icon": "$(redo)"
+        "title": "Redo Latest Undone Step",
+        "icon": "$(redo)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.goToRow",
-        "title": "Open Wrangler: Go to Row",
-        "icon": "$(list-selection)"
+        "title": "Go to Row",
+        "icon": "$(list-selection)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.find",
-        "title": "Open Wrangler: Find",
-        "icon": "$(search)"
+        "title": "Find",
+        "icon": "$(search)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.replace",
-        "title": "Open Wrangler: Replace",
-        "icon": "$(replace)"
+        "title": "Replace",
+        "icon": "$(replace)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openViewSort",
-        "title": "Open Wrangler: Edit View Sorts",
-        "icon": "$(list-ordered)"
+        "title": "Edit View Sorts",
+        "icon": "$(list-ordered)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.moveViewSortUp",
-        "title": "Open Wrangler: Move View Sort Up",
-        "icon": "$(chevron-up)"
+        "title": "Move View Sort Up",
+        "icon": "$(chevron-up)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.moveViewSortDown",
-        "title": "Open Wrangler: Move View Sort Down",
-        "icon": "$(chevron-down)"
+        "title": "Move View Sort Down",
+        "icon": "$(chevron-down)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.removeViewSort",
-        "title": "Open Wrangler: Remove View Sort",
-        "icon": "$(close)"
+        "title": "Remove View Sort",
+        "icon": "$(close)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.promoteViewFilters",
-        "title": "Open Wrangler: Promote View Filters to Cleaning Step"
+        "title": "Promote View Filters to Cleaning Step",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.promoteViewSort",
-        "title": "Open Wrangler: Promote View Sort to Cleaning Step"
+        "title": "Promote View Sort to Cleaning Step",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.showCodePreview",
-        "title": "Open Wrangler: Show Generated Code",
-        "shortTitle": "Show Generated Code",
-        "icon": "$(code)"
+        "title": "Show Generated Code",
+        "icon": "$(code)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.copyCode",
-        "title": "Open Wrangler: Copy Generated Code",
-        "icon": "$(copy)"
+        "title": "Copy Generated Code",
+        "icon": "$(copy)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.exportCode",
-        "title": "Open Wrangler: Export Generated Script",
-        "icon": "$(save-as)"
+        "title": "Export Generated Script",
+        "icon": "$(save-as)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.exportRunnableScript",
-        "title": "Open Wrangler: Export Runnable Script",
-        "icon": "$(play)"
+        "title": "Export Runnable Script",
+        "icon": "$(play)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.exportRecipeFile",
-        "title": "Open Wrangler: Export Recipe File (.owplan.json)",
-        "icon": "$(file-code)"
+        "title": "Export Recipe File (.owplan.json)",
+        "icon": "$(file-code)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.exportReport",
-        "title": "Open Wrangler: Export Cleaning Report",
-        "icon": "$(notebook)"
+        "title": "Export Cleaning Report",
+        "icon": "$(notebook)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.insertNotebookCode",
-        "title": "Open Wrangler: Insert Generated Code into Originating Notebook",
-        "icon": "$(notebook)"
+        "title": "Insert Generated Code into Originating Notebook",
+        "icon": "$(notebook)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.insertRDocumentCode",
-        "title": "Open Wrangler: Insert Generated Code into Originating R Document",
-        "icon": "$(file-code)"
+        "title": "Insert Generated Code into Originating R Document",
+        "icon": "$(file-code)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.exportData",
-        "title": "Open Wrangler: Export Cleaned Data",
-        "icon": "$(export)"
+        "title": "Export Cleaned Data",
+        "icon": "$(export)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openSourceFile",
-        "title": "Open Wrangler: Open Source File",
-        "icon": "$(go-to-file)"
+        "title": "Open Source File",
+        "icon": "$(go-to-file)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openWalkthrough",
-        "title": "Open Wrangler: Open Getting Started",
-        "icon": "$(book)"
+        "title": "Open Getting Started",
+        "icon": "$(book)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openSettings",
-        "title": "Open Wrangler: Open Settings",
-        "icon": "$(settings-gear)"
+        "title": "Open Settings",
+        "icon": "$(settings-gear)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.reportIssue",
-        "title": "Open Wrangler: Report Issue",
-        "icon": "$(github)"
+        "title": "Report Issue",
+        "icon": "$(github)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openDataset",
@@ -482,35 +527,42 @@
       },
       {
         "command": "openWrangler.openDatabase",
-        "title": "Open Wrangler: Open Database Explorer...",
-        "icon": "$(database)"
+        "title": "Open Database Explorer...",
+        "icon": "$(database)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openRemoteSource",
-        "title": "Open Wrangler: Open Remote Data Source..."
+        "title": "Open Remote Data Source...",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openLakehouse",
-        "title": "Open Wrangler: Open Lakehouse Table..."
+        "title": "Open Lakehouse Table...",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.refreshDatabaseExplorer",
         "title": "Refresh Database Explorer",
-        "icon": "$(refresh)"
+        "icon": "$(refresh)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.removeDatabaseFromExplorer",
         "title": "Remove Database from Explorer",
-        "icon": "$(close)"
+        "icon": "$(close)",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.openDatabaseTable",
-        "title": "Open Database Table"
+        "title": "Open Database Table",
+        "category": "Open Wrangler"
       },
       {
         "command": "openWrangler.joinDatabaseTable",
         "title": "Join with Another Table",
-        "icon": "$(git-merge)"
+        "icon": "$(git-merge)",
+        "category": "Open Wrangler"
       }
     ],
     "keybindings": [
@@ -645,7 +697,13 @@
             "filenamePattern": "*.rds"
           },
           {
+            "filenamePattern": "*.RDS"
+          },
+          {
             "filenamePattern": "*.rda"
+          },
+          {
+            "filenamePattern": "*.RDA"
           },
           {
             "filenamePattern": "*.rdata"
@@ -994,6 +1052,78 @@
         {
           "command": "openWrangler.joinDatabaseTable",
           "when": "false"
+        },
+        {
+          "command": "openWrangler.startOperation",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.selectStep",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.goToRow",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.find",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.replace",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.openViewSort",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.promoteViewFilters",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.promoteViewSort",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.showCodePreview",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.exportData",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.openSourceFile",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.openFileWithPlan",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.saveRecipe",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.applyRecipe",
+          "when": "openWrangler.hasActiveSession"
+        },
+        {
+          "command": "openWrangler.copyCode",
+          "when": "openWrangler.hasActiveSession || resourceScheme == openwrangler-code"
+        },
+        {
+          "command": "openWrangler.exportCode",
+          "when": "openWrangler.hasActiveSession || resourceScheme == openwrangler-code"
+        },
+        {
+          "command": "openWrangler.exportRecipeFile",
+          "when": "openWrangler.hasActiveSession || resourceScheme == openwrangler-code"
+        },
+        {
+          "command": "openWrangler.exportReport",
+          "when": "openWrangler.hasActiveSession || resourceScheme == openwrangler-code"
         }
       ],
       "notebook/toolbar": [

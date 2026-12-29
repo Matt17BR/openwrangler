@@ -73,10 +73,10 @@ describe("native state and presentation commands", () => {
       if (command !== "setContext" || typeof key !== "string" || typeof value !== "boolean") return undefined;
       contextWriteCount += 1;
       if (contextWriteCount === 1) await firstWrite.promise;
-      if (contextWriteCount === 10) await finalRollback.promise;
+      if (contextWriteCount === 12) await finalRollback.promise;
       if (key === "openWrangler.canInsertNotebookCode" && value) throw new Error("context write rejected");
       contextValues.set(key, value);
-      if (contextWriteCount === 10) finalRollbackApplied.resolve();
+      if (contextWriteCount === 12) finalRollbackApplied.resolve();
       return undefined;
     };
     nativeMocks.executeCommand.mockImplementation(executeContextCommand as () => Promise<undefined>);
@@ -94,17 +94,19 @@ describe("native state and presentation commands", () => {
       expect(nativeMocks.executeCommand).toHaveBeenCalledTimes(1);
 
       firstWrite.resolve();
-      await vi.waitFor(() => expect(nativeMocks.executeCommand).toHaveBeenCalledTimes(10));
+      await vi.waitFor(() => expect(nativeMocks.executeCommand).toHaveBeenCalledTimes(12));
       expect(contextValues.get("openWrangler.hasDraft")).toBe(false);
       finalRollback.resolve();
       await finalRollbackApplied.promise;
 
       expect(nativeMocks.executeCommand.mock.calls).toEqual([
+        ["setContext", "openWrangler.hasActiveSession", true],
         ["setContext", "openWrangler.hasDraft", true],
         ["setContext", "openWrangler.canChangePlan", false],
         ["setContext", "openWrangler.canInsertNotebookCode", true],
         ["setContext", "openWrangler.canInsertRDocumentCode", true],
         ["setContext", "openWrangler.canExportRunnableScript", false],
+        ["setContext", "openWrangler.hasActiveSession", false],
         ["setContext", "openWrangler.hasDraft", false],
         ["setContext", "openWrangler.canChangePlan", false],
         ["setContext", "openWrangler.canInsertNotebookCode", false],
@@ -112,6 +114,7 @@ describe("native state and presentation commands", () => {
         ["setContext", "openWrangler.canExportRunnableScript", false]
       ]);
       expect(Object.fromEntries(contextValues)).toEqual({
+        "openWrangler.hasActiveSession": false,
         "openWrangler.hasDraft": false,
         "openWrangler.canChangePlan": false,
         "openWrangler.canInsertNotebookCode": false,
@@ -156,14 +159,16 @@ describe("native state and presentation commands", () => {
     register(initial);
     expect(nativeMocks.executeCommand).toHaveBeenCalledOnce();
     firstWrite.resolve();
-    await vi.waitFor(() => expect(nativeMocks.executeCommand).toHaveBeenCalledTimes(10));
+    await vi.waitFor(() => expect(nativeMocks.executeCommand).toHaveBeenCalledTimes(12));
 
     expect(nativeMocks.executeCommand.mock.calls).toEqual([
+      ["setContext", "openWrangler.hasActiveSession", true],
       ["setContext", "openWrangler.hasDraft", true],
       ["setContext", "openWrangler.canChangePlan", false],
       ["setContext", "openWrangler.canInsertNotebookCode", true],
       ["setContext", "openWrangler.canInsertRDocumentCode", true],
       ["setContext", "openWrangler.canExportRunnableScript", false],
+      ["setContext", "openWrangler.hasActiveSession", true],
       ["setContext", "openWrangler.hasDraft", false],
       ["setContext", "openWrangler.canChangePlan", true],
       ["setContext", "openWrangler.canInsertNotebookCode", false],

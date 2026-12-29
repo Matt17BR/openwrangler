@@ -208,14 +208,15 @@ type RegisterNativeCommand = <T extends unknown[]>(
 type NativeRegistrationContext = Pick<vscode.ExtensionContext, "extensionPath" | "subscriptions">;
 
 const NATIVE_PLAN_CONTEXT_KEYS = [
+  "openWrangler.hasActiveSession",
   "openWrangler.hasDraft",
   "openWrangler.canChangePlan",
   "openWrangler.canInsertNotebookCode",
   "openWrangler.canInsertRDocumentCode",
   "openWrangler.canExportRunnableScript"
 ] as const;
-type NativePlanContextValues = readonly [boolean, boolean, boolean, boolean, boolean];
-const CLEARED_NATIVE_PLAN_CONTEXTS: NativePlanContextValues = [false, false, false, false, false];
+type NativePlanContextValues = readonly [boolean, boolean, boolean, boolean, boolean, boolean];
+const CLEARED_NATIVE_PLAN_CONTEXTS: NativePlanContextValues = [false, false, false, false, false, false];
 
 class NativePlanContextOwner implements vscode.Disposable {
   private latest: NativePlanContextValues | undefined;
@@ -225,6 +226,7 @@ class NativePlanContextOwner implements vscode.Disposable {
   update(snapshot: ActiveSessionSnapshot | undefined): void {
     if (this.disposed) return;
     this.enqueue([
+      snapshot !== undefined,
       Boolean(snapshot?.metadata.draftStep),
       canEditLatestStep(snapshot?.metadata),
       snapshot?.metadata.capabilities?.notebookInsert === true,
