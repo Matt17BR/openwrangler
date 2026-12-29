@@ -5,10 +5,10 @@
 Run the narrowest suite while iterating, then run `npm run check` and the relevant test owners before opening a PR.
 
 ```bash
-# Static checks (Prettier, ESLint, Ruff, Pyright, protocol, reference, tsc, docs, locks, licenses)
+# Static checks (Prettier, ESLint, Ruff, Pyright, protocol, reference, tsc, docs, licenses)
 OPEN_WRANGLER_PYTHON=/path/to/python npm run check
 
-# TypeScript + script unit and component tests
+# Script, TypeScript, and Python unit/component tests
 npm test
 
 # Focused Vitest run

@@ -70,10 +70,8 @@ changed, how it was tested, and what is still unresolved. Do not turn the body i
 implementation detail from the diff.
 
 Release notes and registry listings should lead with what a user can now do or what no longer breaks. Internal protocol
-or test work belongs in curated notes only when it changes risk, compatibility, or contributor workflow. Stable and
-manual-preview releases have a checked-in `docs/release-notes/<version>.md`. Daily previews use GitHub-generated notes
-alongside a short link back to the previous preview, as described in [Releasing](releasing.md). Review curated prose in
-the release change before publishing.
+or test work belongs in curated notes only when it changes risk, compatibility, or contributor workflow. Stable releases have a checked-in `docs/release-notes/<version>.md`. Daily previews use GitHub-generated notes, as
+described in [Releasing](releasing.md). Review curated prose in the release change before publishing.
 
 Before publishing text:
 

@@ -6,7 +6,7 @@ import type {
   SessionMetadata,
   TransformStep
 } from "../../shared/protocol";
-import { supportsOperation } from "../../shared/operations";
+import { operationByKind, supportsOperation } from "../../shared/operations";
 import { dataHealthFindingLabels, summaryDerivedHealthFindings } from "./dataHealth";
 
 interface HealthViewProps {
@@ -83,9 +83,7 @@ export function HealthView({
         </p>
       )}
       {dataHealth?.sampled && (
-        <p className="mutedText">
-          Value-pattern checks use bounded samples of up to 10,000 non-missing values per column.
-        </p>
+        <p className="mutedText">Value-pattern checks sample up to 10,000 non-missing values per column.</p>
       )}
       {error && !pending && (
         <div className="compareError" role="alert">
@@ -170,7 +168,10 @@ function HealthFindingCard({
             type="button"
             className="secondaryButton healthStageButton"
             disabled={stagingDisabledReason !== undefined}
-            title={stagingDisabledReason ?? `Stage a draft ${suggestion.kind} step for ${finding.column}`}
+            title={
+              stagingDisabledReason ??
+              `Preview ${operationByKind(suggestion.kind)?.title ?? suggestion.kind} for ${finding.column}`
+            }
             onClick={() => onStageStep(suggestion)}
           >
             Stage draft step

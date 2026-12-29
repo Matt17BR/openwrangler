@@ -5,19 +5,17 @@
 
 ## Current priorities
 
-Open Wrangler covers 52 built-in cleaning operations across Pandas, Polars, DuckDB, and native R (base R, dplyr,
+Open Wrangler 2.10 covers 52 built-in cleaning operations across Pandas, Polars, DuckDB, and native R (base R, dplyr,
 data.table, and collapse), with local files, notebooks, R/Quarto documents, Database Explorer (DuckDB and SQLite),
 Arrow IPC/Feather, read-only Delta Lake and Apache Iceberg, opt-in remote URLs, and dataset folders.
 
 Active release tracks:
 
-- **2.10** ([issue #1999](https://github.com/Matt17BR/openwrangler/issues/1999)): faster CI and parallel merges, zero
-  dependency advisories, broader VS Code/fork compatibility, one-click sample dataset and sanitized diagnostics,
-  Markdown and JSON clipboard tables, webview bundle code-splitting, and headless layout checks.
-- **2.11** ([issue #2000](https://github.com/Matt17BR/openwrangler/issues/2000)): native R protocol `v5` convergence,
-  Python runtime modularization, acceptance-harness slimming, and import/export ergonomics.
+- **2.11** ([issue #2000](https://github.com/Matt17BR/openwrangler/issues/2000)): real bug fixes, true webview lazy
+  code-splitting and CSS trimming, cleaner Python and R generated code, single-pass runtime serialization, native R
+  protocol `v5` convergence, acceptance-harness slimming, and import/export ergonomics.
 - **3.x** ([issue #2001](https://github.com/Matt17BR/openwrangler/issues/2001)): larger product bets including
-  interactive chart/distribution filtering, direct cell editing, richer notebooks/remote UX, and broader format
+  remote hosts, AI agent tools, interactive chart/distribution filtering, direct cell editing, and broader format
   coverage.
 
 ## Performance notes

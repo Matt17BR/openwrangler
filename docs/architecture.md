@@ -16,7 +16,10 @@ Detailed per-operation semantics, edge cases, and regression coverage live in th
 
 ## Sources, sessions, and data flow
 
-- Entry points: local/remote files (CSV, TSV, Parquet, JSONL, Excel), live Python/R notebook variables, saved notebook outputs, R terminals, DuckDB database tables, and R/literate script documents.
+- Entry points: local/remote files (CSV, TSV, Parquet, JSONL, Excel, Arrow IPC/Feather, RDS/RData, SPSS/Stata/SAS),
+  dataset folders and globs, local Delta Lake and Apache Iceberg tables, clipboard tables (CSV, TSV, Markdown, JSON),
+  live Python/R notebook variables, saved notebook outputs, R terminals, DuckDB and SQLite database tables, and
+  R/literate script documents.
 - Every open source gets an isolated session bound to the exact owner that opened it (file path, interpreter, kernel, R terminal, or document). Async callbacks never recover provenance from whichever editor or kernel happens to be active after an `await`.
 - **Viewing** and **Editing** are separate modes. Viewing filters, sorts, searches, and column profiles never modify the cleaning plan or source data. Editing maintains a versioned step plan with draft preview, data diff, undo/redo, and earlier-step edit/delete with suffix replay.
 - Switching engines or R libraries creates an independent copy and replays applied steps against the new backend without mutating the original source.
@@ -102,7 +105,9 @@ Native R has its own runtime (`r/openwrangler_runtime/`) and execution owners; s
 ## Trust, source integrity, and export
 
 - **Workspace Trust:** All Python/R runtime execution, dependency installation, custom code, and data/script exports are blocked in Restricted Mode. In untrusted workspaces, VS Code keeps its default editors and no runtime starts.
-- **Custom editors:** `openWrangler.viewer` is default for Parquet and Excel; `openWrangler.textDataViewer` is optional for CSV, TSV, and JSONL. Non-file/remote diff URIs render a static script-free notice instead of disposing the diff panel.
+- **Custom editors:** `openWrangler.viewer` is default for Parquet, Excel, Arrow IPC/Feather, RDS/RData, and
+  SPSS/Stata/SAS; `openWrangler.textDataViewer` is optional for CSV, TSV, and JSONL/NDJSON. Non-file/remote diff URIs
+  render a static script-free notice instead of disposing the diff panel.
 - **Read-only sources:** Lazy file readers verify source file identity around reads and ask the user to reopen if the source file changed externally.
 - **Atomic exports:** Data exports (CSV, Parquet, JSON Lines, Excel, and Feather) and generated script exports always require an explicit, separate destination owned by the extension host and commit via atomic replacement.
 - **Python dependency guard:** Uses Open Wrangler's bundled stdlib PEP 440 implementation (`_pep440.py`) so minimal environments without `pip` or `packaging` validate deterministically. Availability probes cache only clean (`missing == []`) results; missing results re-probe on the next open so external installs take effect immediately. Package installation requires explicit user confirmation and journaled validation.

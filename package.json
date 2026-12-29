@@ -760,6 +760,11 @@
           "command": "openWrangler.openSQLiteTable",
           "when": "!explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.(sqlite|db)$/i",
           "group": "navigation@50"
+        },
+        {
+          "command": "openWrangler.openDuckDBTable",
+          "when": "!explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.(duckdb|ddb)$/i",
+          "group": "navigation@50"
         }
       ],
       "editor/title": [
@@ -801,27 +806,27 @@
         {
           "command": "openWrangler.exportRecipeFile",
           "when": "resourceScheme == openwrangler-code",
-          "group": "navigation@11"
+          "group": "navigation@12"
         },
         {
           "command": "openWrangler.exportRunnableScript",
           "when": "resourceScheme == openwrangler-code && openWrangler.canExportRunnableScript",
-          "group": "navigation@11"
+          "group": "navigation@13"
         },
         {
           "command": "openWrangler.exportReport",
           "when": "resourceScheme == openwrangler-code",
-          "group": "navigation@12"
+          "group": "navigation@14"
         },
         {
           "command": "openWrangler.insertNotebookCode",
           "when": "resourceScheme == openwrangler-code && openWrangler.canInsertNotebookCode",
-          "group": "navigation@12"
+          "group": "navigation@15"
         },
         {
           "command": "openWrangler.insertRDocumentCode",
           "when": "resourceScheme == openwrangler-code && openWrangler.canInsertRDocumentCode",
-          "group": "navigation@12"
+          "group": "navigation@16"
         },
         {
           "command": "openWrangler.openNotebookVariable",
@@ -831,6 +836,11 @@
         {
           "command": "openWrangler.openSQLiteTable",
           "when": "resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.(sqlite|db)$/i && !(activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "openWrangler.openDuckDBTable",
+          "when": "resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.(duckdb|ddb)$/i && !(activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/)",
           "group": "navigation@1"
         }
       ],
@@ -868,6 +878,11 @@
         {
           "command": "openWrangler.openSQLiteTable",
           "when": "resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.(sqlite|db)$/i && !(activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/)",
+          "group": "navigation@50"
+        },
+        {
+          "command": "openWrangler.openDuckDBTable",
+          "when": "resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /\\.(duckdb|ddb)$/i && !(activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/)",
           "group": "navigation@50"
         }
       ],
@@ -970,6 +985,10 @@
         },
         {
           "command": "openWrangler.removeDatabaseFromExplorer",
+          "when": "false"
+        },
+        {
+          "command": "openWrangler.refreshDatabaseExplorer",
           "when": "false"
         },
         {

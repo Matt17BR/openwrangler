@@ -3,7 +3,16 @@ import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const DOC_ROOT_FILES = new Set(["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "AGENTS.md", "LICENSE", "SECURITY.md"]);
+const DOC_ROOT_FILES = new Set([
+  "README.md",
+  "CHANGELOG.md",
+  "CONTRIBUTING.md",
+  "AGENTS.md",
+  "LICENSE",
+  "SECURITY.md",
+  "SUPPORT.md",
+  "THIRD_PARTY_NOTICES.md"
+]);
 
 const WINDOWS_PYTHON_PATH =
   /(?:dependency_guard|dependency_integrity|_pep440|export_target|duckdb_engine|trusted_pickle_to_parquet|pyproject\.toml$)/u;

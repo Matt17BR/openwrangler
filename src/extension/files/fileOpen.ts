@@ -689,37 +689,52 @@ export const registerFileCommands = (
     })
   );
 
+  const resolveDatabaseResource = (candidate: unknown): vscode.Uri | undefined =>
+    candidate instanceof vscode.Uri ||
+    (typeof candidate === "object" &&
+      candidate !== null &&
+      "fsPath" in candidate &&
+      typeof (candidate as { fsPath?: unknown }).fsPath === "string")
+      ? (candidate as vscode.Uri)
+      : undefined;
+
   context.subscriptions.push(
-    vscode.commands.registerCommand("openWrangler.openDuckDBTable", async () => {
+    vscode.commands.registerCommand("openWrangler.openDuckDBTable", async (resource?: unknown) => {
       if (!vscode.workspace.isTrusted) {
         await vscode.window.showInformationMessage("Trust this workspace before opening a DuckDB database.");
         return;
       }
-      const files = await vscode.window.showOpenDialog({
-        title: "Open DuckDB Table",
-        canSelectMany: false,
-        canSelectFolders: false,
-        canSelectFiles: true
-      });
-      const selected = files?.[0];
+      let selected = resolveDatabaseResource(resource);
+      if (!selected) {
+        const files = await vscode.window.showOpenDialog({
+          title: "Open DuckDB Table",
+          canSelectMany: false,
+          canSelectFolders: false,
+          canSelectFiles: true
+        });
+        selected = files?.[0];
+      }
       if (!selected || disposed) return;
       await openDuckDBTableAtPath(selected);
     })
   );
   context.subscriptions.push(
-    vscode.commands.registerCommand("openWrangler.openSQLiteTable", async () => {
+    vscode.commands.registerCommand("openWrangler.openSQLiteTable", async (resource?: unknown) => {
       if (!vscode.workspace.isTrusted) {
         await vscode.window.showInformationMessage("Trust this workspace before opening a SQLite database.");
         return;
       }
-      const files = await vscode.window.showOpenDialog({
-        title: "Open SQLite Table",
-        canSelectMany: false,
-        canSelectFolders: false,
-        canSelectFiles: true,
-        filters: { "SQLite databases": ["sqlite", "db"] }
-      });
-      const selected = files?.[0];
+      let selected = resolveDatabaseResource(resource);
+      if (!selected) {
+        const files = await vscode.window.showOpenDialog({
+          title: "Open SQLite Table",
+          canSelectMany: false,
+          canSelectFolders: false,
+          canSelectFiles: true,
+          filters: { "SQLite databases": ["sqlite", "db"] }
+        });
+        selected = files?.[0];
+      }
       if (!selected || disposed) return;
       await openSQLiteTableAtPath(selected);
     })

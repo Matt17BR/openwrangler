@@ -9,11 +9,11 @@ immutable release-candidate qualification (`release-candidate.yml`).
 Branch protection requires CodeQL and five fast PR checks:
 
 - **Source contracts (Node 24)** runs formatting, lint, type checks, generated protocol and reference checks,
-  documentation checks, dependency-lock checks, licenses, `npm run test:scripts` and Vitest, then verifies the build
-  with Node 22.17.0.
-- **Python runtime contracts** runs Ruff, Pyright and Pytest on Ubuntu 24.04 with the declared Python dependencies.
-- **Native R frame, kernel, and transport contracts** installs the R 4.5 lock on two Ubuntu 24.04 workers (frame,
-  catalog, transport, native cancellation and kernel-agent phases).
+  documentation checks, licenses, `npm run test:scripts` and Vitest, then verifies the build with Node 22.17.0.
+- **Python runtime contracts** runs Ruff, Pyright and Pytest across two Ubuntu 24.04 shards with the declared Python
+  dependencies.
+- **Native R frame, kernel, and transport contracts** installs packages from the dated Posit Package Manager R 4.5
+  snapshot on two Ubuntu 24.04 workers (frame, catalog, transport, native cancellation and kernel-agent phases).
 - **Packaged VS Code smoke** builds and verifies one VSIX on Ubuntu 24.04, then opens those exact bytes with the
   `platform-smoke` and `daily-core` selector in current stable VS Code.
 - **Windows filesystem and process contracts** runs fast headless Windows contracts: export paths, DuckDB local-drive
