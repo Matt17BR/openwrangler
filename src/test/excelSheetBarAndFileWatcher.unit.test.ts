@@ -93,7 +93,7 @@ describe("Excel sheet switching and source file watcher", () => {
       await writeFile(file, "id,amount\n1,10\n2,25\n", "utf8");
       for (const cb of watchCallbacks.onChange) cb();
       await vi.advanceTimersByTimeAsync(320);
-      expect(changed).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce(), { interval: 1 });
 
       watcher.dispose();
       expect(watchCallbacks.disposed).toBe(true);
