@@ -227,7 +227,7 @@ export function TextTransformFields({
         defaultValue={param("newColumn", "extracted_text")}
         maxLength={1024}
         maxUtf8Bytes={1024}
-        description="Use a single-line Unicode scalar name of at most 1,024 UTF-8 bytes."
+        description="Use a single-line column name (up to 1,024 bytes)."
         required
       />
     </>

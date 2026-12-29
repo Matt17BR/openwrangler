@@ -1,18 +1,17 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import {
-  LOOKUP_KEY_TYPES,
-  LOOKUP_OUTPUT_TYPES,
-  MAX_LOOKUP_KEYS,
-  MAX_LOOKUP_OUTPUTS,
-  type LookupFileState
-} from "../../shared/lookupColumns";
+import { useRef, useState } from "react";
+import { LOOKUP_KEY_TYPES, LOOKUP_OUTPUT_TYPES, MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "../../shared/lookupColumns";
 import { portablePivotLongerNameKey } from "../../shared/pivotLonger";
-import type { ColumnSchema, ColumnType, LookupColumnsParams, LookupFileColumn } from "../../shared/protocol";
+import type { ColumnSchema, LookupColumnsParams, LookupFileColumn } from "../../shared/protocol";
 import { compatibleColumns } from "./operationFieldCompatibility";
-import { ColumnReferenceSelect, Fieldset, moveItem, RowActions } from "./operationFormControls";
-import { requestLookupFile, subscribeLookupFileState } from "./lookupFileChannel";
-
-type DescribedLookupFile = Extract<LookupFileState, { status: "described" }>;
+import { ColumnReferenceSelect, ExternalColumnSelect, Fieldset, moveItem, RowActions } from "./operationFormControls";
+import {
+  defaultExternalKey,
+  lookupFileName,
+  lookupTypeLabel,
+  matchingExternalKey,
+  suggestedExternalColumnName,
+  useLookupFile
+} from "./useLookupFile";
 
 interface KeyRow {
   rowId: string;
@@ -29,27 +28,13 @@ interface OutputRow {
 
 export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchema[]; initial?: LookupColumnsParams }) {
   const keyColumns = compatibleColumns(columns, LOOKUP_KEY_TYPES);
-  const [described, setDescribed] = useState<DescribedLookupFile>();
-  const [pending, setPending] = useState<"choosing" | "reading" | undefined>(initial ? "reading" : undefined);
-  const [error, setError] = useState<string>();
   const [keys, setKeys] = useState<KeyRow[]>([]);
   const [outputs, setOutputs] = useState<OutputRow[]>([]);
-  const requestId = useRef<string | undefined>(undefined);
   const restoreInitial = useRef(initial);
   const nextRowId = useRef(0);
   const rowId = (prefix: string) => `${prefix}-${nextRowId.current++}`;
 
-  const settle = useEffectEvent((id: string, state: LookupFileState) => {
-    if (id !== requestId.current) return;
-    requestId.current = undefined;
-    setPending(undefined);
-    if (state.status === "cancelled") return;
-    if (state.status === "failed") {
-      setError(state.message);
-      return;
-    }
-    setError(undefined);
-    setDescribed(state);
+  const { described, pending, error, choose } = useLookupFile(initial?.file, (state) => {
     const saved = restoreInitial.current;
     restoreInitial.current = undefined;
     if (saved && saved.file.path === state.file.path && saved.file.format === state.file.format) {
@@ -70,28 +55,15 @@ export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchem
       );
       return;
     }
-    const key = defaultKey(keyColumns, state.columns);
-    setKeys([{ rowId: rowId("lookup-key"), ...key }]);
+    const key = defaultExternalKey(keyColumns, state.columns);
+    setKeys([{ rowId: rowId("lookup-key"), columnId: key.columnId, lookupColumn: key.externalColumn }]);
     setOutputs(
-      defaultOutputs(state.columns, key.lookupColumn, columns).map((output) => ({
+      defaultOutputs(state.columns, key.externalColumn, columns).map((output) => ({
         rowId: rowId("lookup-output"),
         ...output
       }))
     );
   });
-
-  useEffect(() => {
-    const unsubscribe = subscribeLookupFileState(settle);
-    const saved = restoreInitial.current;
-    if (saved) requestId.current = requestLookupFile(saved.file);
-    return unsubscribe;
-  }, []);
-
-  const choose = () => {
-    setError(undefined);
-    setPending("choosing");
-    requestId.current = requestLookupFile();
-  };
 
   const lookupColumns = described?.columns ?? [];
   const outputColumns = lookupColumns.filter((column) => LOOKUP_OUTPUT_TYPES.has(column.type));
@@ -111,7 +83,7 @@ export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchem
         <span>Lookup file</span>
         <div className="compoundRow">
           <strong className="lookupFileName" title={described?.file.path}>
-            {described ? fileName(described.file.path) : "No file chosen"}
+            {described ? lookupFileName(described.file.path) : "No file chosen"}
           </strong>
           <button type="button" className="secondaryButton" disabled={pending !== undefined} onClick={choose}>
             {described ? "Choose another file" : "Choose file"}
@@ -153,7 +125,13 @@ export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchem
                             ? {
                                 ...row,
                                 columnId,
-                                lookupColumn: matchingLookupColumn(columnId, nextType, row, keyColumns, lookupColumns)
+                                lookupColumn: matchingExternalKey(
+                                  columnId,
+                                  nextType,
+                                  row.lookupColumn,
+                                  keyColumns,
+                                  lookupColumns
+                                )
                               }
                             : row
                         )
@@ -161,14 +139,14 @@ export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchem
                     }}
                     emptyMessage="No text, integer, Boolean or date column is available to match on."
                   />
-                  <LookupColumnSelect
+                  <ExternalColumnSelect
                     name="lookupKeyLookupColumn"
                     label={`Lookup key ${index + 1}`}
                     columns={candidates}
                     value={key.lookupColumn}
                     emptyMessage={
                       columnType
-                        ? `The lookup file has no ${typeLabel(columnType)} column.`
+                        ? `The lookup file has no ${lookupTypeLabel(columnType)} column.`
                         : "Choose a key column first."
                     }
                     onChange={(lookupColumn) =>
@@ -202,7 +180,7 @@ export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchem
                     rowId: rowId("lookup-key"),
                     columnId: column?.id ?? "",
                     lookupColumn: column
-                      ? matchingLookupColumn(column.id, column.type, undefined, keyColumns, lookupColumns)
+                      ? matchingExternalKey(column.id, column.type, undefined, keyColumns, lookupColumns)
                       : ""
                   }
                 ]);
@@ -214,7 +192,7 @@ export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchem
           <Fieldset legend="Columns to add">
             {outputs.map((output, index) => (
               <div className="compoundRow operationInputRow" key={output.rowId}>
-                <LookupColumnSelect
+                <ExternalColumnSelect
                   name="lookupOutputColumn"
                   label={`Lookup column ${index + 1}`}
                   columns={outputColumns}
@@ -227,7 +205,9 @@ export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchem
                           ? {
                               ...row,
                               lookupColumn,
-                              ...(row.suggested ? { newColumn: suggestedName(lookupColumn, existingNames) } : {})
+                              ...(row.suggested
+                                ? { newColumn: suggestedExternalColumnName(lookupColumn, existingNames, "lookup") }
+                                : {})
                             }
                           : row
                       )
@@ -274,7 +254,7 @@ export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchem
                   {
                     rowId: rowId("lookup-output"),
                     lookupColumn: column.name,
-                    newColumn: suggestedName(column.name, existingNames),
+                    newColumn: suggestedExternalColumnName(column.name, existingNames, "lookup"),
                     suggested: true
                   }
                 ]);
@@ -289,68 +269,6 @@ export function LookupColumnsFields({ columns, initial }: { columns: ColumnSchem
   );
 }
 
-function LookupColumnSelect({
-  name,
-  label,
-  columns,
-  value,
-  emptyMessage,
-  onChange
-}: {
-  name: string;
-  label: string;
-  columns: LookupFileColumn[];
-  value: string;
-  emptyMessage: string;
-  onChange(value: string): void;
-}) {
-  const available = columns.some((column) => column.name === value);
-  return (
-    <label className="formField">
-      <span>{label}</span>
-      <select
-        aria-label={label}
-        name={name}
-        value={available ? value : ""}
-        required
-        disabled={columns.length === 0}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {!available && (
-          <option value="">
-            {columns.length === 0
-              ? "No compatible columns"
-              : value
-                ? "Saved column is not in this file"
-                : "Choose a column"}
-          </option>
-        )}
-        {columns.map((column) => (
-          <option key={column.name} value={column.name}>
-            {column.name} ({column.rawType})
-          </option>
-        ))}
-      </select>
-      {columns.length === 0 && <small className="operationCompatibilityNote">{emptyMessage}</small>}
-    </label>
-  );
-}
-
-function defaultKey(keyColumns: ColumnSchema[], lookupColumns: LookupFileColumn[]): Omit<KeyRow, "rowId"> {
-  for (const column of keyColumns) {
-    const name = portablePivotLongerNameKey(column.name);
-    const match = lookupColumns.find(
-      (candidate) => candidate.type === column.type && portablePivotLongerNameKey(candidate.name) === name
-    );
-    if (match) return { columnId: column.id, lookupColumn: match.name };
-  }
-  for (const column of keyColumns) {
-    const match = lookupColumns.find((candidate) => candidate.type === column.type);
-    if (match) return { columnId: column.id, lookupColumn: match.name };
-  }
-  return { columnId: keyColumns[0]?.id ?? "", lookupColumn: "" };
-}
-
 function defaultOutputs(
   lookupColumns: LookupFileColumn[],
   keyLookupColumn: string,
@@ -360,41 +278,8 @@ function defaultOutputs(
   const copyable = lookupColumns.filter((column) => LOOKUP_OUTPUT_TYPES.has(column.type));
   const values = copyable.filter((column) => column.name !== keyLookupColumn);
   return (values.length > 0 ? values : copyable).slice(0, MAX_LOOKUP_OUTPUTS).map((column) => {
-    const newColumn = suggestedName(column.name, existing);
+    const newColumn = suggestedExternalColumnName(column.name, existing, "lookup");
     existing.add(portablePivotLongerNameKey(newColumn));
     return { lookupColumn: column.name, newColumn, suggested: true };
   });
-}
-
-function matchingLookupColumn(
-  columnId: string,
-  columnType: ColumnType | undefined,
-  row: KeyRow | undefined,
-  keyColumns: ColumnSchema[],
-  lookupColumns: LookupFileColumn[]
-): string {
-  const candidates = lookupColumns.filter((column) => column.type === columnType);
-  if (row && candidates.some((column) => column.name === row.lookupColumn)) return row.lookupColumn;
-  const name = keyColumns.find((column) => column.id === columnId)?.name;
-  const folded = name === undefined ? undefined : portablePivotLongerNameKey(name);
-  return (
-    candidates.find((column) => portablePivotLongerNameKey(column.name) === folded)?.name ?? candidates[0]?.name ?? ""
-  );
-}
-
-/** The lookup column's own name, or a numbered `_lookup` name when the data already has that column. */
-function suggestedName(lookupColumn: string, existing: ReadonlySet<string>): string {
-  if (!existing.has(portablePivotLongerNameKey(lookupColumn))) return lookupColumn;
-  for (let suffix = 1; ; suffix += 1) {
-    const candidate = suffix === 1 ? `${lookupColumn}_lookup` : `${lookupColumn}_lookup_${suffix}`;
-    if (!existing.has(portablePivotLongerNameKey(candidate))) return candidate;
-  }
-}
-
-function typeLabel(type: ColumnType): string {
-  return type === "string" ? "text" : type === "boolean" ? "Boolean" : type;
-}
-
-function fileName(path: string): string {
-  return path.split(/[\\/]/u).pop() || path;
 }

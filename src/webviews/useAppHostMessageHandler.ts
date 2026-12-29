@@ -1,4 +1,12 @@
-import { useEffect, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type Dispatch,
+  type MutableRefObject,
+  type RefObject,
+  type SetStateAction
+} from "react";
 import type {
   ColumnSummary,
   DataDiff,
@@ -62,11 +70,11 @@ function initialColumnWindow(): ColumnWindow {
 
 export interface AppHostMessageHandlerDependencies {
   acceptSynchronization: (synchronization: RendererSynchronizationMessage) => void;
-  applyPromotedViewClearRef: RefObject<((kind: PromotedViewKind, model: FilterModel) => void) | undefined>;
+  applyPromotedViewClear: (kind: PromotedViewKind, model: FilterModel) => void;
   beginMutation: (form?: OperationPreviewContext, redoViewRequestId?: string) => boolean;
   captureConfirmedViewState: () => ConfirmedViewState | undefined;
-  changeViewSortActionRef: RefObject<(target: ViewSortActionTarget) => void>;
-  clearFilterColumnActionRef: RefObject<(target: ViewFilterRemovalTarget) => void>;
+  changeViewSortAction: (target: ViewSortActionTarget) => void;
+  clearFilterColumnAction: (target: ViewFilterRemovalTarget) => void;
   clearStepInspection: (notifyHost?: boolean, resumeProfiling?: boolean) => void;
   clearSynchronization: () => void;
   closeEditingDialog: () => void;
@@ -94,9 +102,7 @@ export interface AppHostMessageHandlerDependencies {
   openSidePanel: (view: SummaryPanelView, returnTarget?: HTMLElement | null) => void;
   pendingPromotedViewRef: RefObject<{ stepId: string; kind: PromotedViewKind } | undefined>;
   planActionReturnFocus: RefObject<HTMLButtonElement | null>;
-  promoteViewQueryRef: RefObject<
-    (kind: PromotedViewKind, expectedSessionId?: string, expectedRevision?: number) => void
-  >;
+  promoteViewQuery: (kind: PromotedViewKind, expectedSessionId?: string, expectedRevision?: number) => void;
   reconcileSidePanelAvailability: (profileSupported: boolean, filterPanelSupported: boolean) => void;
   requestColumnReveal: (columnId: string, retainUntilSynchronization?: ColumnRevealSynchronization) => void;
   requestFindRef: RefObject<(action: GridFindRequest["action"]) => boolean>;
@@ -165,140 +171,146 @@ export interface AppHostMessageHandlerDependencies {
   updateImportOptionsPending: (pending: boolean) => void;
 }
 
-export function useAppHostMessageHandler({
-  acceptSynchronization,
-  applyPromotedViewClearRef,
-  beginMutation,
-  captureConfirmedViewState,
-  changeViewSortActionRef,
-  clearFilterColumnActionRef,
-  clearStepInspection,
-  clearSynchronization,
-  closeEditingDialog,
-  closeOperationDialog,
-  confirmView,
-  confirmedColumnWindow,
-  confirmedFilterHistoryRef,
-  confirmedView,
-  deleteStep,
-  desiredColumnWindow,
-  failedPageRequestRef,
-  foregroundRequest,
-  goToColumnRequestRef,
-  gridViewStateRef,
-  handleStepInspectionCleared,
-  handleStepInspectionResult,
-  inspectionColumnWindowRef,
-  isImportOptionsPending,
-  isModeChangePending,
-  lastIssuedPageRequestId,
-  latestPageRequest,
-  metadataRef,
-  mutationSnapshot,
-  nextViewRequestId,
-  openSidePanel,
-  pendingPromotedViewRef,
-  planActionReturnFocus,
-  promoteViewQueryRef,
-  reconcileSidePanelAvailability,
-  requestColumnReveal,
-  requestFindRef,
-  requestGoToRowRef,
-  requestImportOptionsChange,
-  requestOperationIntent,
-  requestStatsForConfirmedView,
-  requestStepInspection,
-  resetConfirmedFilterHistory,
-  resetGridViewState,
-  resetStepInspection,
-  resetViewProfiling,
-  restartProfilingAfterMutation,
-  restartProfilingForConfirmedView,
-  restoreCleaningPlanFocus,
-  restoreConfirmedViewState,
-  restoreGridFocusForPage,
-  restoreHostGridViewState,
-  restoreViewAfterPageFailure,
-  sendPlanAction,
-  setDiff,
-  setDraftBefore,
-  setDraftWarnings,
-  setFilterPanelTarget,
-  setForegroundError,
-  setImportActivity,
-  setImportOptionsRequestPending,
-  setKeepingCopiedPlan,
-  setLoading,
-  setMutationPending,
-  setPageRequestLifecycle,
-  setProjectionLoading,
-  setRequestProgress,
-  setEngineAdvisor,
-  setQueuedOperationIntent,
-  setQueuedStepSelection,
-  setRemainingMissingCells,
-  setRuntimeDependencyInstallPending,
-  setSessionOpenProgress,
-  settleFindMessage,
-  settleModeChange,
-  settleProfileMessage,
-  stepInspectionRef,
-  stepInspectionTargetRef,
-  storeConfirmedFilterHistory,
-  storeCopiedPlanPending,
-  storeFailedPageRequest,
-  storeFilterModel,
-  storeGoToColumnRequest,
-  storeMetadata,
-  storePage,
-  updateImportOptionsPending
-}: AppHostMessageHandlerDependencies): void {
+export function useAppHostMessageHandler(deps: AppHostMessageHandlerDependencies): void {
+  const depsRef = useRef(deps);
+  useLayoutEffect(() => {
+    depsRef.current = deps;
+  });
+
   useEffect(() => {
-    const installPresentation = (presentation: Omit<SessionPresentation, "code">) => {
-      storeCopiedPlanPending(presentation.copiedPlanPending === true);
-      setKeepingCopiedPlan(false);
-      setDiff(presentation.draft?.diff);
-      setRemainingMissingCells(presentation.draft?.remainingMissingCells);
-      setDraftBefore(presentation.draft ? { schema: presentation.draft.beforeSchema } : undefined);
-      setDraftWarnings(presentation.draft?.warnings ?? []);
-    };
-    const installSessionSnapshot = (
-      response: SessionOpenedResponse,
-      viewContextId: string,
-      clearProfileOwners: boolean
-    ) => {
-      resetGridViewState();
-      pendingPromotedViewRef.current = undefined;
-      storeCopiedPlanPending(false);
-      setKeepingCopiedPlan(false);
-      resetStepInspection();
-      setDraftBefore(undefined);
-      setDiff(undefined);
-      setRemainingMissingCells(undefined);
-      setDraftWarnings([]);
-      resetConfirmedFilterHistory();
-      resetViewProfiling({
-        initialSummaries: supportsViewingCapability(response.metadata.capabilities, "profile")
-          ? response.summaries
-          : [],
-        clearOwners: clearProfileOwners
-      });
-      reconcileSidePanelAvailability(
-        supportsViewingCapability(response.metadata.capabilities, "profile"),
-        supportsViewingCapability(response.metadata.capabilities, "filter") ||
-          supportsViewingCapability(response.metadata.capabilities, "sort")
-      );
-      confirmView(response.metadata, viewContextId);
-      storeMetadata(response.metadata);
-      storeFilterModel(response.metadata.filterModel);
-      storePage(response.page);
-      const openedWindow = columnWindowFromPage(response.metadata, response.page, initialColumnWindow());
-      confirmedColumnWindow.current = openedWindow;
-      desiredColumnWindow.current = openedWindow;
-      inspectionColumnWindowRef.current = openedWindow;
-    };
     const handleMessage = (event: MessageEvent<unknown>) => {
       if (event.origin !== window.location.origin) return;
+      const {
+        acceptSynchronization,
+        applyPromotedViewClear,
+        beginMutation,
+        captureConfirmedViewState,
+        changeViewSortAction,
+        clearFilterColumnAction,
+        clearStepInspection,
+        clearSynchronization,
+        closeEditingDialog,
+        closeOperationDialog,
+        confirmView,
+        confirmedColumnWindow,
+        confirmedFilterHistoryRef,
+        confirmedView,
+        deleteStep,
+        desiredColumnWindow,
+        failedPageRequestRef,
+        foregroundRequest,
+        goToColumnRequestRef,
+        gridViewStateRef,
+        handleStepInspectionCleared,
+        handleStepInspectionResult,
+        inspectionColumnWindowRef,
+        isImportOptionsPending,
+        isModeChangePending,
+        lastIssuedPageRequestId,
+        latestPageRequest,
+        metadataRef,
+        mutationSnapshot,
+        nextViewRequestId,
+        openSidePanel,
+        pendingPromotedViewRef,
+        planActionReturnFocus,
+        promoteViewQuery,
+        reconcileSidePanelAvailability,
+        requestColumnReveal,
+        requestFindRef,
+        requestGoToRowRef,
+        requestImportOptionsChange,
+        requestOperationIntent,
+        requestStatsForConfirmedView,
+        requestStepInspection,
+        resetConfirmedFilterHistory,
+        resetGridViewState,
+        resetStepInspection,
+        resetViewProfiling,
+        restartProfilingAfterMutation,
+        restartProfilingForConfirmedView,
+        restoreCleaningPlanFocus,
+        restoreConfirmedViewState,
+        restoreGridFocusForPage,
+        restoreHostGridViewState,
+        restoreViewAfterPageFailure,
+        sendPlanAction,
+        setDiff,
+        setDraftBefore,
+        setDraftWarnings,
+        setFilterPanelTarget,
+        setForegroundError,
+        setImportActivity,
+        setImportOptionsRequestPending,
+        setKeepingCopiedPlan,
+        setLoading,
+        setMutationPending,
+        setPageRequestLifecycle,
+        setProjectionLoading,
+        setRequestProgress,
+        setEngineAdvisor,
+        setQueuedOperationIntent,
+        setQueuedStepSelection,
+        setRemainingMissingCells,
+        setRuntimeDependencyInstallPending,
+        setSessionOpenProgress,
+        settleFindMessage,
+        settleModeChange,
+        settleProfileMessage,
+        stepInspectionRef,
+        stepInspectionTargetRef,
+        storeConfirmedFilterHistory,
+        storeCopiedPlanPending,
+        storeFailedPageRequest,
+        storeFilterModel,
+        storeGoToColumnRequest,
+        storeMetadata,
+        storePage,
+        updateImportOptionsPending
+      } = depsRef.current;
+      const installPresentation = (presentation: Omit<SessionPresentation, "code">) => {
+        storeCopiedPlanPending(presentation.copiedPlanPending === true);
+        setKeepingCopiedPlan(false);
+        setDiff(presentation.draft?.diff);
+        setRemainingMissingCells(presentation.draft?.remainingMissingCells);
+        setDraftBefore(presentation.draft ? { schema: presentation.draft.beforeSchema } : undefined);
+        setDraftWarnings(presentation.draft?.warnings ?? []);
+      };
+      const installSessionSnapshot = (
+        response: SessionOpenedResponse,
+        viewContextId: string,
+        clearProfileOwners: boolean
+      ) => {
+        resetGridViewState();
+        pendingPromotedViewRef.current = undefined;
+        storeCopiedPlanPending(false);
+        setKeepingCopiedPlan(false);
+        resetStepInspection();
+        setDraftBefore(undefined);
+        setDiff(undefined);
+        setRemainingMissingCells(undefined);
+        setDraftWarnings([]);
+        resetConfirmedFilterHistory();
+        resetViewProfiling({
+          initialSummaries: supportsViewingCapability(response.metadata.capabilities, "profile")
+            ? response.summaries
+            : [],
+          clearOwners: clearProfileOwners
+        });
+        reconcileSidePanelAvailability(
+          supportsViewingCapability(response.metadata.capabilities, "profile"),
+          supportsViewingCapability(response.metadata.capabilities, "filter") ||
+            supportsViewingCapability(response.metadata.capabilities, "sort")
+        );
+        confirmView(response.metadata, viewContextId);
+        storeMetadata(response.metadata);
+        storeFilterModel(response.metadata.filterModel);
+        storePage(response.page);
+        const openedWindow = columnWindowFromPage(response.metadata, response.page, initialColumnWindow());
+        confirmedColumnWindow.current = openedWindow;
+        desiredColumnWindow.current = openedWindow;
+        inspectionColumnWindowRef.current = openedWindow;
+      };
       const decoded = decodeAppHostMessage(event.data);
       if (!decoded) return;
       if (decoded.kind === "requestProgress") {
@@ -583,7 +595,7 @@ export function useAppHostMessageHandler({
           }
           deleteStep(stepId);
         } else if (response.action === "clearFilterColumn") {
-          clearFilterColumnActionRef.current(response);
+          clearFilterColumnAction(response);
         } else if (response.action === "goToRow") {
           requestGoToRowRef.current();
         } else if (response.action === "find") {
@@ -591,9 +603,9 @@ export function useAppHostMessageHandler({
         } else if (response.action === "replace") {
           requestFindRef.current("replace");
         } else if (response.action === "promoteViewFilters") {
-          promoteViewQueryRef.current("filterRows", response.expectedSessionId, response.expectedRevision);
+          promoteViewQuery("filterRows", response.expectedSessionId, response.expectedRevision);
         } else if (response.action === "promoteViewSort") {
-          promoteViewQueryRef.current("sortRows", response.expectedSessionId, response.expectedRevision);
+          promoteViewQuery("sortRows", response.expectedSessionId, response.expectedRevision);
         } else if (response.action === "openFilters") {
           if (stepInspectionTargetRef.current) return;
           const currentMetadata = metadataRef.current;
@@ -616,7 +628,7 @@ export function useAppHostMessageHandler({
           if (!metadataRef.current || !supportsViewingCapability(metadataRef.current.capabilities, "sort")) {
             return;
           }
-          changeViewSortActionRef.current({
+          changeViewSortAction({
             column: response.column,
             action: response.sortAction,
             expectedSessionId: response.expectedSessionId,
@@ -1009,8 +1021,8 @@ export function useAppHostMessageHandler({
           closeEditingDialog();
           clearStepInspection(false, false);
         }
-        if (appliedPromotion && applyPromotedViewClearRef.current) {
-          applyPromotedViewClearRef.current(appliedPromotion.kind, nextMetadata.filterModel);
+        if (appliedPromotion) {
+          applyPromotedViewClear(appliedPromotion.kind, nextMetadata.filterModel);
         } else {
           restartProfilingAfterMutation(nextMetadata);
         }
@@ -1033,7 +1045,7 @@ export function useAppHostMessageHandler({
         return;
       }
     };
-    const listener: typeof handleMessage = (event) => {
+    const listener = (event: MessageEvent<unknown>) => {
       try {
         handleMessage(event);
       } catch {
@@ -1045,92 +1057,5 @@ export function useAppHostMessageHandler({
     return () => {
       window.removeEventListener("message", listener);
     };
-  }, [
-    acceptSynchronization,
-    beginMutation,
-    captureConfirmedViewState,
-    clearSynchronization,
-    clearStepInspection,
-    closeOperationDialog,
-    confirmView,
-    confirmedFilterHistoryRef,
-    deleteStep,
-    failedPageRequestRef,
-    goToColumnRequestRef,
-    gridViewStateRef,
-    handleStepInspectionCleared,
-    handleStepInspectionResult,
-    inspectionColumnWindowRef,
-    isImportOptionsPending,
-    isModeChangePending,
-    metadataRef,
-    nextViewRequestId,
-    openSidePanel,
-    closeEditingDialog,
-    reconcileSidePanelAvailability,
-    requestFindRef,
-    requestOperationIntent,
-    requestImportOptionsChange,
-    requestColumnReveal,
-    requestStepInspection,
-    requestStatsForConfirmedView,
-    resetConfirmedFilterHistory,
-    resetGridViewState,
-    resetStepInspection,
-    restoreHostGridViewState,
-    settleModeChange,
-    restartProfilingAfterMutation,
-    restartProfilingForConfirmedView,
-    restoreConfirmedViewState,
-    restoreCleaningPlanFocus,
-    restoreViewAfterPageFailure,
-    resetViewProfiling,
-    settleFindMessage,
-    settleProfileMessage,
-    sendPlanAction,
-    stepInspectionRef,
-    stepInspectionTargetRef,
-    storeConfirmedFilterHistory,
-    storeCopiedPlanPending,
-    storeFailedPageRequest,
-    storeFilterModel,
-    storeGoToColumnRequest,
-    setImportOptionsRequestPending,
-    storeMetadata,
-    storePage,
-    updateImportOptionsPending,
-    applyPromotedViewClearRef,
-    changeViewSortActionRef,
-    clearFilterColumnActionRef,
-    confirmedColumnWindow,
-    confirmedView,
-    desiredColumnWindow,
-    foregroundRequest,
-    lastIssuedPageRequestId,
-    latestPageRequest,
-    mutationSnapshot,
-    pendingPromotedViewRef,
-    planActionReturnFocus,
-    promoteViewQueryRef,
-    requestGoToRowRef,
-    restoreGridFocusForPage,
-    setDiff,
-    setDraftBefore,
-    setDraftWarnings,
-    setFilterPanelTarget,
-    setForegroundError,
-    setImportActivity,
-    setKeepingCopiedPlan,
-    setLoading,
-    setMutationPending,
-    setPageRequestLifecycle,
-    setProjectionLoading,
-    setRequestProgress,
-    setEngineAdvisor,
-    setQueuedOperationIntent,
-    setQueuedStepSelection,
-    setRemainingMissingCells,
-    setRuntimeDependencyInstallPending,
-    setSessionOpenProgress
-  ]);
+  }, []);
 }

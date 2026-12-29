@@ -8,15 +8,14 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent
 } from "react";
-import type { DataDiff, LiveGridPage, SessionMetadata } from "../shared/protocol";
+import type { ColumnSummary, DataDiff, LiveGridPage, SessionMetadata } from "../shared/protocol";
 import { dataBackendLabel, supportsAnalyticsCapability, supportsViewingCapability } from "../shared/protocol";
 import {
   emptyFilterModel,
   hasActiveViewQuery,
   prioritizeSortRule,
   replaceViewColumnFilter,
-  type FilterModel,
-  type ViewFilterRemovalTarget
+  type FilterModel
 } from "../shared/filterModel";
 import type { SerializedGridViewState } from "../shared/viewState";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
@@ -31,6 +30,8 @@ import type { ProfileValueMode } from "./profileValueMode";
 import { createByExampleSampleRows } from "./operations/byExampleModel";
 import { AppToolbar } from "./AppToolbar";
 import { SchemaRail, defaultSchemaRailOpen } from "./SchemaRail";
+
+const EMPTY_SUMMARIES: ColumnSummary[] = [];
 
 const AppInsightsDrawer = lazy(() =>
   import("./AppInsightsDrawer").then((module) => ({ default: module.AppInsightsDrawer }))
@@ -68,8 +69,7 @@ import type {
   MutationSnapshot,
   PendingPageRequest,
   QueuedOperationIntent,
-  QueuedStepSelection,
-  ViewSortActionTarget
+  QueuedStepSelection
 } from "./appState";
 import { useOperationDialogLifecycle } from "./operationDialogLifecycle";
 import { useImportOptionsLifecycle } from "./importOptionsLifecycle";
@@ -218,17 +218,10 @@ export function App() {
     };
   }, []);
   const schemaRailOpen = schemaRailPreference ?? defaultSchemaRailOpen(viewportWidth, sidePanelOpen);
-  const clearFilterColumnActionRef = useRef<(target: ViewFilterRemovalTarget) => void>(() => undefined);
-  const promoteViewQueryRef = useRef<
-    (kind: PromotedViewKind, expectedSessionId?: string, expectedRevision?: number) => void
-  >(() => undefined);
-  const applyPromotedViewClearRef = useRef<((kind: PromotedViewKind, model: FilterModel) => void) | undefined>(
-    undefined
-  );
+  const closeSchemaRail = useCallback(() => setSchemaRailPreference(false), []);
   const pendingPromotedViewRef = useRef<{ stepId: string; kind: PromotedViewKind } | undefined>(undefined);
   const [goToRowRequestId, setGoToRowRequestId] = useState(0);
   const requestGoToRowRef = useRef<() => boolean>(() => false);
-  const changeViewSortActionRef = useRef<(target: ViewSortActionTarget) => void>(() => undefined);
   const confirmedView = useRef<ConfirmedView | undefined>(undefined);
   const latestPageRequest = useRef<PendingPageRequest | undefined>(undefined);
   const lastIssuedPageRequestId = useRef<string | null>(null);
@@ -591,6 +584,9 @@ export function App() {
 
   const {
     applyFilters,
+    applyPromotedViewClear,
+    changeViewSortAction,
+    clearFilterColumnAction,
     handleVisibleColumnRange,
     requestPage,
     restoreViewAfterPageFailure,
@@ -614,10 +610,6 @@ export function App() {
     stepInspectionTargetRef,
     pendingStepInspectionRef,
     inspectionColumnWindowRef,
-    promoteViewQueryRef,
-    applyPromotedViewClearRef,
-    clearFilterColumnActionRef,
-    changeViewSortActionRef,
     isImportOptionsPending,
     nextViewRequestId,
     captureConfirmedViewState,
@@ -630,8 +622,7 @@ export function App() {
     setPageRequestLifecycle,
     setLoading,
     setProjectionLoading,
-    requestStepInspection,
-    promoteViewQuery
+    requestStepInspection
   });
 
   const { findRequest, requestFindRef, findCells, settleFindMessage, replaceFromFind, replaceAvailability } =
@@ -660,11 +651,11 @@ export function App() {
 
   useAppHostMessageHandler({
     acceptSynchronization,
-    applyPromotedViewClearRef,
+    applyPromotedViewClear,
     beginMutation,
     captureConfirmedViewState,
-    changeViewSortActionRef,
-    clearFilterColumnActionRef,
+    changeViewSortAction,
+    clearFilterColumnAction,
     clearStepInspection,
     clearSynchronization,
     closeEditingDialog,
@@ -692,7 +683,7 @@ export function App() {
     openSidePanel,
     pendingPromotedViewRef,
     planActionReturnFocus,
-    promoteViewQueryRef,
+    promoteViewQuery,
     reconcileSidePanelAvailability,
     requestColumnReveal,
     requestFindRef,
@@ -1057,7 +1048,7 @@ export function App() {
           {schemaRailVisible && displayMetadata && (
             <SchemaRail
               metadata={displayMetadata}
-              summaries={inspectionMode ? [] : summaries}
+              summaries={inspectionMode ? EMPTY_SUMMARIES : summaries}
               selectedColumnId={gridViewState.selectedColumnId}
               addedColumnIds={draftAddedColumnIds}
               columnOrder={gridViewState.columnOrder}
@@ -1069,7 +1060,7 @@ export function App() {
               }
               canCommitColumnOrder={canCommitColumnOrder}
               onSelectColumn={requestColumnReveal}
-              onClose={() => setSchemaRailPreference(false)}
+              onClose={closeSchemaRail}
             />
           )}
           <section className="gridShell">

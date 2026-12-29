@@ -1,10 +1,8 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { LookupFileState } from "../../shared/lookupColumns";
+import { useEffect, useState } from "react";
 import { validatePivotLongerOutputName } from "../../shared/pivotLonger";
 import type { AppendFileParams } from "../../shared/protocol";
-import { requestLookupFile, subscribeLookupFileState } from "./lookupFileChannel";
+import { lookupFileName, useLookupFile } from "./useLookupFile";
 
-type DescribedLookupFile = Extract<LookupFileState, { status: "described" }>;
 type AppendSource = "file" | "variable";
 
 export function AppendFileFields({
@@ -15,32 +13,8 @@ export function AppendFileFields({
   onValidityChange?: (valid: boolean) => void;
 }) {
   const [source, setSource] = useState<AppendSource>(initial?.variable !== undefined ? "variable" : "file");
-  const [described, setDescribed] = useState<DescribedLookupFile>();
-  const [pending, setPending] = useState<"choosing" | "reading" | undefined>(initial?.file ? "reading" : undefined);
-  const [error, setError] = useState<string>();
   const [variable, setVariable] = useState(initial?.variable ?? "");
-  const requestId = useRef<string | undefined>(undefined);
-  const initialFile = useRef(initial?.file);
-
-  const settle = useEffectEvent((id: string, state: LookupFileState) => {
-    if (id !== requestId.current) return;
-    requestId.current = undefined;
-    setPending(undefined);
-    if (state.status === "cancelled") return;
-    if (state.status === "failed") {
-      setError(state.message);
-      return;
-    }
-    setError(undefined);
-    setDescribed(state);
-  });
-
-  useEffect(() => {
-    const unsubscribe = subscribeLookupFileState(settle);
-    const saved = initialFile.current;
-    if (saved) requestId.current = requestLookupFile(saved);
-    return unsubscribe;
-  }, []);
+  const { described, pending, error, choose: chooseLookupFile } = useLookupFile(initial?.file);
 
   useEffect(() => {
     let valid = false;
@@ -59,9 +33,7 @@ export function AppendFileFields({
 
   const choose = () => {
     setSource("file");
-    setError(undefined);
-    setPending("choosing");
-    requestId.current = requestLookupFile();
+    chooseLookupFile();
   };
 
   const status =
@@ -106,7 +78,7 @@ export function AppendFileFields({
             <span>File to append</span>
             <div className="compoundRow">
               <strong className="lookupFileName" title={described?.file.path}>
-                {described ? fileName(described.file.path) : "No file chosen"}
+                {described ? lookupFileName(described.file.path) : "No file chosen"}
               </strong>
               <button type="button" className="secondaryButton" disabled={pending !== undefined} onClick={choose}>
                 {described ? "Choose another file" : "Choose file"}
@@ -144,9 +116,4 @@ export function AppendFileFields({
       )}
     </>
   );
-}
-
-function fileName(path: string): string {
-  const parts = path.split(/[\\/]/u);
-  return parts[parts.length - 1] || path;
 }

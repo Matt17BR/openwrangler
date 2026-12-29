@@ -1,18 +1,18 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import {
-  LOOKUP_KEY_TYPES,
-  LOOKUP_OUTPUT_TYPES,
-  MAX_LOOKUP_KEYS,
-  MAX_LOOKUP_OUTPUTS,
-  type LookupFileState
-} from "../../shared/lookupColumns";
+import { useEffect, useRef, useState } from "react";
+import { LOOKUP_KEY_TYPES, LOOKUP_OUTPUT_TYPES, MAX_LOOKUP_KEYS, MAX_LOOKUP_OUTPUTS } from "../../shared/lookupColumns";
 import { portablePivotLongerNameKey, validatePivotLongerOutputName } from "../../shared/pivotLonger";
-import type { ColumnSchema, ColumnType, JoinTablesParams, JoinType, LookupFileColumn } from "../../shared/protocol";
+import type { ColumnSchema, JoinTablesParams, JoinType, LookupFileColumn } from "../../shared/protocol";
 import { compatibleColumns } from "./operationFieldCompatibility";
-import { ColumnReferenceSelect, Fieldset, moveItem, RowActions } from "./operationFormControls";
-import { requestLookupFile, subscribeLookupFileState } from "./lookupFileChannel";
+import { ColumnReferenceSelect, ExternalColumnSelect, Fieldset, moveItem, RowActions } from "./operationFormControls";
+import {
+  defaultExternalKey,
+  lookupFileName,
+  lookupTypeLabel,
+  matchingExternalKey,
+  suggestedExternalColumnName,
+  useLookupFile
+} from "./useLookupFile";
 
-type DescribedLookupFile = Extract<LookupFileState, { status: "described" }>;
 type JoinSource = "file" | "variable";
 
 interface KeyRow {
@@ -53,11 +53,6 @@ export function JoinTablesFields({
   const keyColumns = compatibleColumns(columns, LOOKUP_KEY_TYPES);
   const [source, setSource] = useState<JoinSource>(initial?.variable !== undefined ? "variable" : "file");
   const [joinType, setJoinType] = useState<JoinType>(initial?.joinType ?? "inner");
-  const [described, setDescribed] = useState<DescribedLookupFile>();
-  const [pending, setPending] = useState<"choosing" | "reading" | undefined>(
-    initial?.file !== undefined ? "reading" : undefined
-  );
-  const [error, setError] = useState<string>();
   const [variable, setVariable] = useState(initial?.variable ?? "");
   const [keys, setKeys] = useState<KeyRow[]>(() => {
     const savedKeys = initial?.keys;
@@ -81,23 +76,16 @@ export function JoinTablesFields({
       suggested: false
     }))
   );
-  const requestId = useRef<string | undefined>(undefined);
   const restoreInitial = useRef(initial);
-  const initialFile = useRef(initial?.file);
   const nextRowId = useRef(Math.max(initial?.keys?.length ?? 0, initial?.columns?.length ?? 0) + 1);
   const rowId = (prefix: string) => `${prefix}-${nextRowId.current++}`;
 
-  const settle = useEffectEvent((id: string, state: LookupFileState) => {
-    if (id !== requestId.current) return;
-    requestId.current = undefined;
-    setPending(undefined);
-    if (state.status === "cancelled") return;
-    if (state.status === "failed") {
-      setError(state.message);
-      return;
-    }
-    setError(undefined);
-    setDescribed(state);
+  const {
+    described,
+    pending,
+    error,
+    choose: chooseLookupFile
+  } = useLookupFile(initial?.file, (state) => {
     const saved = restoreInitial.current;
     restoreInitial.current = undefined;
     if (
@@ -125,8 +113,10 @@ export function JoinTablesFields({
       );
       return;
     }
-    const key = defaultJoinKey(keyColumns, state.columns);
-    const nextKeys = key.columnId ? [{ rowId: rowId("join-key"), ...key }] : [];
+    const key = defaultExternalKey(keyColumns, state.columns, true);
+    const nextKeys = key.columnId
+      ? [{ rowId: rowId("join-key"), columnId: key.columnId, rightColumn: key.externalColumn }]
+      : [];
     setKeys(nextKeys);
     setOutputs(
       defaultJoinOutputs(
@@ -139,13 +129,6 @@ export function JoinTablesFields({
       }))
     );
   });
-
-  useEffect(() => {
-    const unsubscribe = subscribeLookupFileState(settle);
-    const saved = initialFile.current;
-    if (saved) requestId.current = requestLookupFile(saved);
-    return unsubscribe;
-  }, []);
 
   useEffect(() => {
     let valid =
@@ -204,9 +187,7 @@ export function JoinTablesFields({
 
   const choose = () => {
     setSource("file");
-    setError(undefined);
-    setPending("choosing");
-    requestId.current = requestLookupFile();
+    chooseLookupFile();
   };
 
   const rightColumns = described?.columns ?? [];
@@ -280,7 +261,7 @@ export function JoinTablesFields({
             <span>File to join</span>
             <div className="compoundRow">
               <strong className="lookupFileName" title={described?.file.path}>
-                {described ? fileName(described.file.path) : "No file chosen"}
+                {described ? lookupFileName(described.file.path) : "No file chosen"}
               </strong>
               <button type="button" className="secondaryButton" disabled={pending !== undefined} onClick={choose}>
                 {described ? "Choose another file" : "Choose file"}
@@ -341,7 +322,7 @@ export function JoinTablesFields({
                                 columnId,
                                 rightColumn:
                                   source === "file"
-                                    ? matchingRightKey(columnId, nextType, row, keyColumns, rightColumns)
+                                    ? matchingExternalKey(columnId, nextType, row.rightColumn, keyColumns, rightColumns)
                                     : row.rightColumn
                               }
                             : row
@@ -351,14 +332,14 @@ export function JoinTablesFields({
                     emptyMessage="No text, integer, Boolean or date column is available to match on."
                   />
                   {source === "file" ? (
-                    <JoinColumnSelect
+                    <ExternalColumnSelect
                       name="joinKeyRightColumn"
                       label={`Right key ${index + 1}`}
                       columns={candidates}
                       value={key.rightColumn}
                       emptyMessage={
                         columnType
-                          ? `The join file has no ${typeLabel(columnType)} column.`
+                          ? `The join file has no ${lookupTypeLabel(columnType)} column.`
                           : "Choose a key column first."
                       }
                       onChange={(rightColumn) =>
@@ -412,7 +393,7 @@ export function JoinTablesFields({
                     columnId: column?.id ?? "",
                     rightColumn:
                       column && source === "file"
-                        ? matchingRightKey(column.id, column.type, undefined, keyColumns, rightColumns)
+                        ? matchingExternalKey(column.id, column.type, undefined, keyColumns, rightColumns)
                         : ""
                   }
                 ]);
@@ -426,7 +407,7 @@ export function JoinTablesFields({
               {outputs.map((output, index) => (
                 <div className="compoundRow operationInputRow" key={output.rowId}>
                   {source === "file" ? (
-                    <JoinColumnSelect
+                    <ExternalColumnSelect
                       name="joinOutputColumn"
                       label={`Right column ${index + 1}`}
                       columns={outputColumns}
@@ -537,68 +518,6 @@ export function JoinTablesFields({
   );
 }
 
-function JoinColumnSelect({
-  name,
-  label,
-  columns,
-  value,
-  emptyMessage,
-  onChange
-}: {
-  name: string;
-  label: string;
-  columns: LookupFileColumn[];
-  value: string;
-  emptyMessage: string;
-  onChange(value: string): void;
-}) {
-  const available = columns.some((column) => column.name === value);
-  return (
-    <label className="formField">
-      <span>{label}</span>
-      <select
-        aria-label={label}
-        name={name}
-        value={available ? value : ""}
-        required
-        disabled={columns.length === 0}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {!available && (
-          <option value="">
-            {columns.length === 0
-              ? "No compatible columns"
-              : value
-                ? "Saved column is not in this file"
-                : "Choose a column"}
-          </option>
-        )}
-        {columns.map((column) => (
-          <option key={column.name} value={column.name}>
-            {column.name} ({column.rawType})
-          </option>
-        ))}
-      </select>
-      {columns.length === 0 && <small className="operationCompatibilityNote">{emptyMessage}</small>}
-    </label>
-  );
-}
-
-function defaultJoinKey(keyColumns: ColumnSchema[], rightColumns: LookupFileColumn[]): Omit<KeyRow, "rowId"> {
-  for (const column of keyColumns) {
-    const folded = portablePivotLongerNameKey(column.name);
-    const match = rightColumns.find(
-      (candidate) => candidate.type === column.type && portablePivotLongerNameKey(candidate.name) === folded
-    );
-    if (match) return { columnId: column.id, rightColumn: match.name };
-  }
-  for (const column of keyColumns) {
-    const match = rightColumns.find((candidate) => candidate.type === column.type);
-    if (match) return { columnId: column.id, rightColumn: match.name };
-  }
-  return { columnId: keyColumns[0]?.id ?? "", rightColumn: rightColumns[0]?.name ?? "" };
-}
-
 function defaultJoinOutputs(
   rightColumns: LookupFileColumn[],
   rightKeys: readonly string[],
@@ -615,22 +534,6 @@ function defaultJoinOutputs(
   });
 }
 
-function matchingRightKey(
-  columnId: string,
-  columnType: ColumnType | undefined,
-  row: KeyRow | undefined,
-  keyColumns: ColumnSchema[],
-  rightColumns: LookupFileColumn[]
-): string {
-  const candidates = rightColumns.filter((column) => column.type === columnType);
-  if (row && candidates.some((column) => column.name === row.rightColumn)) return row.rightColumn;
-  const name = keyColumns.find((column) => column.id === columnId)?.name;
-  const folded = name === undefined ? undefined : portablePivotLongerNameKey(name);
-  return (
-    candidates.find((column) => portablePivotLongerNameKey(column.name) === folded)?.name ?? candidates[0]?.name ?? ""
-  );
-}
-
 function suggestedName(
   rightColumn: string,
   existing: ReadonlySet<string>,
@@ -641,12 +544,7 @@ function suggestedName(
   for (const output of outputs) {
     if (output.rowId !== skipRowId && output.newColumn) taken.add(portablePivotLongerNameKey(output.newColumn));
   }
-  const base = rightColumn || "right_value";
-  if (!taken.has(portablePivotLongerNameKey(base))) return base;
-  for (let suffix = 1; ; suffix += 1) {
-    const candidate = suffix === 1 ? `${base}_lookup` : `${base}_lookup_${suffix}`;
-    if (!taken.has(portablePivotLongerNameKey(candidate))) return candidate;
-  }
+  return suggestedExternalColumnName(rightColumn || "right_value", taken, "right");
 }
 
 function validJoinOutputName(name: string): boolean {
@@ -656,12 +554,4 @@ function validJoinOutputName(name: string): boolean {
   } catch {
     return false;
   }
-}
-
-function typeLabel(type: ColumnType): string {
-  return type === "string" ? "text" : type === "boolean" ? "Boolean" : type;
-}
-
-function fileName(path: string): string {
-  return path.split(/[\\/]/u).pop() || path;
 }
