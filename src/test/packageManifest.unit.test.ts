@@ -199,12 +199,27 @@ describe("file and R launch contracts", () => {
         ["*.csv", ["openWrangler.textDataViewer", "option"]],
         ["*.tsv", ["openWrangler.textDataViewer", "option"]],
         ["*.jsonl", ["openWrangler.textDataViewer", "option"]],
-        ["*.ndjson", ["openWrangler.textDataViewer", "option"]]
+        ["*.ndjson", ["openWrangler.textDataViewer", "option"]],
+        ["*.json", ["openWrangler.textDataViewer", "option"]],
+        ["*.csv.gz", ["openWrangler.textDataViewer", "option"]],
+        ["*.tsv.gz", ["openWrangler.textDataViewer", "option"]],
+        ["*.jsonl.gz", ["openWrangler.textDataViewer", "option"]],
+        ["*.ndjson.gz", ["openWrangler.textDataViewer", "option"]],
+        ["*.csv.zst", ["openWrangler.textDataViewer", "option"]],
+        ["*.tsv.zst", ["openWrangler.textDataViewer", "option"]],
+        ["*.jsonl.zst", ["openWrangler.textDataViewer", "option"]],
+        ["*.ndjson.zst", ["openWrangler.textDataViewer", "option"]]
       ])
     );
 
+    // Plain *.json must never be registered as a default customEditor or spam editor/title.
+    expect(editors.get("*.json")).toEqual(["openWrangler.textDataViewer", "option"]);
+    expect(menuEntry("editor/title", "openWrangler.openFile")?.when).not.toContain("\\.json");
+    expect(menuEntry("explorer/context", "openWrangler.openFile")?.when).toContain("\\.owplan\\.json");
+
     const fileTypes = manifest.contributes?.configuration?.properties?.["openWrangler.enabledFileTypes"];
     expect(fileTypes?.items?.enum).toContain("jsonl");
+    expect(fileTypes?.items?.enum).toContain("json");
     expect(fileTypes?.items?.enum).not.toEqual(expect.arrayContaining(["ndjson", "pkl", "pickle"]));
     expect(fileTypes?.description).toMatch(/\.jsonl includes \.ndjson/u);
   });

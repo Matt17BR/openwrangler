@@ -27,9 +27,11 @@ from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
 from ..local_sources import (
     ARROW_IPC_EXTENSIONS,
     LocalSourceError,
+    normalized_file_extension,
     redact_remote_text,
     remote_source_options,
     resolve_lakehouse,
+    validate_json_array_file,
 )
 from ..operations import formula_scalar_value
 from ..pivot_longer import (
@@ -667,7 +669,7 @@ class PolarsEngine(DataFrameEngine):
                 "Polars cannot read SQLite databases natively. Choose the DuckDB or Pandas backend, "
                 "or open the table with native R."
             )
-        extension = Path(path).suffix.lower()
+        extension, _compression = normalized_file_extension(path)
         if extension in ARROW_IPC_EXTENSIONS:
             try:
                 frame = pl.scan_ipc(path, glob=False)
@@ -746,6 +748,17 @@ class PolarsEngine(DataFrameEngine):
                 if fallback_attempted:
                     raise EngineError(message)
                 return frame
+        if extension == ".json":
+            try:
+                state = validate_json_array_file(path)
+            except LocalSourceError as error:
+                raise EngineError(str(error)) from error
+            if state == "empty":
+                return pl.DataFrame()
+            try:
+                return pl.read_json(path)
+            except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError) as error:
+                raise EngineError(f"Polars could not open {path} as a JSON array of objects: {error}") from error
         if extension in {".xlsx", ".xls"}:
             sheet_selector = resolve_excel_sheet_selector(options)
 
@@ -2946,6 +2959,7 @@ class PolarsEngine(DataFrameEngine):
             "tsv": "TSV",
             "parquet": "Parquet",
             "jsonl": "JSON Lines",
+            "json": "JSON",
             "excel": "Excel",
             "arrow": "Arrow IPC",
         }
@@ -3018,10 +3032,11 @@ class PolarsEngine(DataFrameEngine):
                 read_args.append("has_header=False")
             if source_options.get("lineEnding") == "cr":
                 read_args.append('eol_char="\\r"')
+            allowed_literal = f'("{suffix}", "{suffix}.gz", "{suffix}.zst")'
             top_level.append(
                 f'''def read_input(path):
     """Read the {format_labels[format_name]} input with the options used by the Open Wrangler session."""
-    if path.suffix.lower() != "{suffix}":
+    if not path.name.lower().endswith({allowed_literal}):
         raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
     return pl.read_csv(str(path), {", ".join(read_args)})'''
             )
@@ -3037,9 +3052,17 @@ class PolarsEngine(DataFrameEngine):
             top_level.append(
                 '''def read_input(path):
     """Read the JSON Lines input with Polars."""
-    if path.suffix.lower() not in {".jsonl", ".ndjson"}:
+    if not path.name.lower().endswith((".jsonl", ".ndjson", ".jsonl.gz", ".ndjson.gz", ".jsonl.zst", ".ndjson.zst")):
         raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
     return pl.read_ndjson(str(path))'''
+            )
+        elif dataset_options is None and format_name == "json":
+            top_level.append(
+                '''def read_input(path):
+    """Read the JSON array input with Polars."""
+    if path.suffix.lower() != ".json":
+        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
+    return pl.read_json(str(path))'''
             )
         elif dataset_options is None and format_name == "arrow":
             top_level.append(

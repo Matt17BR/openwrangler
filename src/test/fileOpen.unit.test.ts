@@ -899,7 +899,9 @@ describe("file launch command", () => {
           "dta",
           "sas7bdat",
           "sqlite",
-          "db"
+          "db",
+          "gz",
+          "zst"
         ]
       }
     });
@@ -924,6 +926,7 @@ describe("file launch command", () => {
           "parquet",
           "jsonl",
           "ndjson",
+          "json",
           "xlsx",
           "xls",
           "arrow",
@@ -935,7 +938,9 @@ describe("file launch command", () => {
           "dta",
           "sas7bdat",
           "sqlite",
-          "db"
+          "db",
+          "gz",
+          "zst"
         ]
       }
     });
@@ -950,7 +955,7 @@ describe("file launch command", () => {
     expect(fileMocks.showOpenDialog).toHaveBeenCalledWith({
       canSelectMany: false,
       filters: {
-        "Data files": ["parquet", "jsonl", "ndjson", "csv", "xlsx"]
+        "Data files": ["parquet", "jsonl", "ndjson", "csv", "xlsx", "gz", "zst"]
       }
     });
   });

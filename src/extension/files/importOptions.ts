@@ -1,8 +1,10 @@
+import { createReadStream } from "node:fs";
 import { open } from "node:fs/promises";
-import * as path from "node:path";
+import { createGunzip } from "node:zlib";
 import * as vscode from "vscode";
 import type { SessionSource } from "../../shared/protocol";
 import { formatQuickPickName } from "../quickPickName";
+import { fileCompressionSuffix, normalizedFileExtension } from "./fileExtensions";
 import { detectedImportOptionsFromSample, IMPORT_DETECTION_READ_BYTES } from "./importDetection";
 
 type ImportOptions = NonNullable<SessionSource["importOptions"]>;
@@ -22,7 +24,7 @@ type ExcelSheetModePick = ValuePick<ExcelSheetMode>;
 type ExcelSheetPick = ValuePick<string>;
 
 export function defaultImportOptions(uri: vscode.Uri): ImportOptions | undefined {
-  const extension = path.extname(uri.fsPath).toLowerCase();
+  const extension = normalizedFileExtension(uri.fsPath);
   if (extension === ".csv" || extension === ".tsv") {
     return {
       delimiter: extension === ".tsv" ? "\t" : ",",
@@ -35,11 +37,57 @@ export function defaultImportOptions(uri: vscode.Uri): ImportOptions | undefined
   return undefined;
 }
 
+async function readGzipSample(filePath: string, maxBytes: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let collected = 0;
+    let settled = false;
+    const fileStream = createReadStream(filePath);
+    const gunzip = createGunzip();
+    const finish = (buffer: Buffer): void => {
+      if (settled) return;
+      settled = true;
+      fileStream.destroy();
+      gunzip.destroy();
+      resolve(buffer);
+    };
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      fileStream.destroy();
+      gunzip.destroy();
+      reject(error);
+    };
+    gunzip.on("data", (chunk: Buffer) => {
+      const remaining = maxBytes - collected;
+      if (remaining <= 0) return;
+      const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+      chunks.push(slice);
+      collected += slice.length;
+      if (collected >= maxBytes) finish(Buffer.concat(chunks, collected));
+    });
+    gunzip.on("end", () => finish(Buffer.concat(chunks, collected)));
+    gunzip.on("error", fail);
+    fileStream.on("error", fail);
+    fileStream.pipe(gunzip);
+  });
+}
+
 export async function detectImportOptions(uri: vscode.Uri): Promise<ImportOptions | undefined> {
   const defaults = defaultImportOptions(uri);
   if (!defaults || (uri.scheme !== "file" && uri.scheme !== "vscode-remote")) return defaults;
-  const extension = path.extname(uri.fsPath).toLowerCase();
+  const extension = normalizedFileExtension(uri.fsPath);
   if (extension !== ".csv" && extension !== ".tsv") return defaults;
+  const compression = fileCompressionSuffix(uri.fsPath);
+  if (compression === ".zst") return defaults;
+  if (compression === ".gz") {
+    try {
+      const sample = await readGzipSample(uri.fsPath, IMPORT_DETECTION_READ_BYTES);
+      return detectedImportOptionsFromSample(uri.fsPath.slice(0, -3), sample);
+    } catch {
+      return defaults;
+    }
+  }
 
   let handle;
   try {
@@ -63,7 +111,7 @@ export async function promptImportOptions(
   ensureNotCancelled(cancellation);
   const defaults = defaultImportOptions(uri);
   if (!defaults) return undefined;
-  const extension = path.extname(uri.fsPath).toLowerCase();
+  const extension = normalizedFileExtension(uri.fsPath);
   await focusActiveEditorGroupBeforeImportPrompt();
   ensureNotCancelled(cancellation);
   const prompts = new ImportPrompts(cancellation);

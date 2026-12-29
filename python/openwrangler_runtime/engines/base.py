@@ -19,7 +19,6 @@ from decimal import Decimal, InvalidOperation, localcontext
 from importlib import import_module
 from math import isfinite, isinf, isnan
 from numbers import Integral, Real
-from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
 
 from ..lookup import LookupFileCache
@@ -900,10 +899,12 @@ class DataFrameEngine(ABC):
     def is_lazy(self, frame: Any, source: Mapping[str, Any]) -> bool:
         """Return whether the retained session frame is evaluated lazily."""
 
+        from ..local_sources import normalized_file_extension
+
         del frame
         if source.get("kind") != "file":
             return False
-        extension = Path(str(source.get("path", ""))).suffix.lower()
+        extension, _ = normalized_file_extension(str(source.get("path", "")))
         return extension in self.capabilities.lazy_file_extensions
 
     def internal_row_id_column(self, frame: Any) -> Any | None:

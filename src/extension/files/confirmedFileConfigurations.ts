@@ -1,7 +1,7 @@
-import * as path from "node:path";
 import * as vscode from "vscode";
 import { isRLibrary, type DataBackend, type RLibrary, type SessionSource } from "../../shared/protocol";
 import { hasExactKeys, isRecord } from "../../shared/runtimeGuards";
+import { normalizedFileExtension } from "./fileExtensions";
 
 type ImportOptions = NonNullable<SessionSource["importOptions"]>;
 
@@ -153,7 +153,7 @@ function parseCanonicalUri(value: string): vscode.Uri | undefined {
 
 function decodeFormatImportOptions(uri: vscode.Uri, value: unknown): ImportOptions | undefined {
   if (!isRecord(value)) return undefined;
-  const extension = path.extname(uri.path || uri.fsPath).toLowerCase();
+  const extension = fileExtension(uri);
   if (extension === ".csv" || extension === ".tsv") {
     if (
       !hasExactKeys(value, ["delimiter", "encoding", "quoteChar", "hasHeader"], ["lineEnding"]) ||
@@ -216,7 +216,10 @@ function decodeFileConfiguration(
     const decoded = decodeFormatImportOptions(uri, importOptions);
     return decoded ? { backend, backendPreference, ...library, importOptions: decoded } : undefined;
   }
-  if ((extension === ".parquet" || extension === ".jsonl" || extension === ".ndjson") && importOptions === undefined) {
+  if (
+    (extension === ".parquet" || extension === ".jsonl" || extension === ".ndjson" || extension === ".json") &&
+    importOptions === undefined
+  ) {
     return { backend, backendPreference, ...library };
   }
   return undefined;
@@ -228,7 +231,7 @@ function requiresImportOptions(uri: vscode.Uri): boolean {
 }
 
 function fileExtension(uri: vscode.Uri): string {
-  return path.extname(uri.path || uri.fsPath).toLowerCase();
+  return normalizedFileExtension(uri.path || uri.fsPath);
 }
 
 function sameRegistry(
