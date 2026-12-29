@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import math
-from collections.abc import Iterable, Mapping, Sequence
-from datetime import date, datetime, timedelta
-from decimal import Decimal
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from ..custom_code_scope import (
@@ -25,6 +22,16 @@ from ._duckdb_datetime_helpers import (
     _duckdb_datetime_part_expression,
     _duckdb_datetime_shape,
     _duckdb_truncate_datetime_expression,
+)
+from ._duckdb_sql_primitives import (
+    _duckdb_datetime_format_expression,
+    _duckdb_datetime_is_aware,
+    _duckdb_interval_text,
+    _duckdb_scalar_cast_expression,
+    _duckdb_temporal_cast_expression,
+    _identifier_list,
+    _quote_ident,
+    _sql_literal,
 )
 from ._generated_script import (
     GeneratedScript,
@@ -160,55 +167,8 @@ def compile_duckdb_plan(
     return script.render("df")
 
 
-def _quote_ident(value: Any) -> str:
-    return '"' + str(value).replace('"', '""') + '"'
-
-
-def _identifier_list(values: Sequence[str]) -> str:
-    return ", ".join(_quote_ident(value) for value in values)
-
-
-def _sql_literal(value: Any) -> str:
-    if value is None:
-        return "NULL"
-    if isinstance(value, bool):
-        return "TRUE" if value else "FALSE"
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        if math.isnan(value):
-            return "CAST('NaN' AS DOUBLE)"
-        if math.isinf(value):
-            return "CAST('-Infinity' AS DOUBLE)" if value < 0 else "CAST('Infinity' AS DOUBLE)"
-        return repr(value)
-    if isinstance(value, Decimal):
-        return str(value)
-    if isinstance(value, datetime):
-        timestamp_type = "TIMESTAMPTZ" if value.tzinfo is not None and value.utcoffset() is not None else "TIMESTAMP"
-        return f"{timestamp_type} {_sql_literal(value.isoformat(sep=' '))}"
-    if isinstance(value, date):
-        return f"DATE {_sql_literal(value.isoformat())}"
-    if isinstance(value, timedelta):
-        total_microseconds = ((value.days * 86_400) + value.seconds) * 1_000_000 + value.microseconds
-        sign = "-" if total_microseconds < 0 else ""
-        whole_seconds, microseconds = divmod(abs(total_microseconds), 1_000_000)
-        fraction = f".{microseconds:06d}".rstrip("0") if microseconds else ""
-        return f"INTERVAL {_sql_literal(f'{sign}{whole_seconds}{fraction} seconds')}"
-    if isinstance(value, bytes):
-        return f"system.main.from_hex({_sql_literal(value.hex())})"
-    if isinstance(value, (list, tuple)):
-        return "[" + ", ".join(_sql_literal(item) for item in value) + "]"
-    text = str(value)
-    if "\0" in text:
-        return f"system.main.decode(system.main.from_hex('{text.encode('utf-8').hex()}'))"
-    return "'" + text.replace("'", "''") + "'"
-
-
 def _duckdb_is_aware_raw(raw_type: Any) -> bool:
-    if not isinstance(raw_type, str):
-        return False
-    normalized = raw_type.upper().replace("_", " ")
-    return "WITH TIME ZONE" in normalized or "TIMESTAMPTZ" in normalized
+    return isinstance(raw_type, str) and _duckdb_datetime_is_aware(raw_type)
 
 
 def _ref_family(reference: Mapping[str, Any] | None) -> tuple[str | None, Any]:
@@ -1108,38 +1068,11 @@ def _compile_cast_column_one(script: GeneratedScript, params: Mapping[str, Any])
 
     if target == "string":
         if family == "duration":
-            total = (
-                f"((CAST(system.main.datepart('year', {ident}) AS HUGEINT) * 12 "
-                f"+ system.main.datepart('month', {ident})) * 30 + system.main.datepart('day', {ident})) "
-                f"* 86400000000 + CAST(system.main.datepart('hour', {ident}) AS HUGEINT) * 3600000000 "
-                f"+ system.main.datepart('minute', {ident}) * 60000000 "
-                f"+ system.main.datepart('microsecond', {ident})"
-            )
-            clock = f"((({total}) % 86400000000 + 86400000000) % 86400000000)"
-            days = f"((({total}) - {clock}) // 86400000000)"
-            secs = f"({clock} // 1000000)"
-            frac = f"({clock} % 1000000)"
-            expr = (
-                f"CASE WHEN {days} = 0 THEN '' WHEN {days} IN (1, -1) THEN CAST({days} AS VARCHAR) || ' day, ' "
-                f"ELSE CAST({days} AS VARCHAR) || ' days, ' END "
-                f"|| CAST({secs} // 3600 AS VARCHAR) "
-                f"|| ':' || system.main.lpad(CAST({secs} // 60 % 60 AS VARCHAR), 2, '0') "
-                f"|| ':' || system.main.lpad(CAST({secs} % 60 AS VARCHAR), 2, '0') "
-                f"|| CASE WHEN {frac} = 0 THEN '' ELSE '.' || system.main.lpad(CAST({frac} AS VARCHAR), 6, '0') END"
-            )
-            return _assign_lines(column, expr, in_place=True)
+            return _assign_lines(column, _duckdb_interval_text(ident), in_place=True)
         return _assign_lines(column, f"try_cast({ident} AS VARCHAR)", in_place=True)
 
     if target == "datetime" and params.get("inputFormat"):
-        fmt, pattern, year_start = {
-            "DD/MM/YYYY": ("%d/%m/%Y", r"[0-9]{2}/[0-9]{2}/[0-9]{4}", 7),
-            "MM/DD/YYYY": ("%m/%d/%Y", r"[0-9]{2}/[0-9]{2}/[0-9]{4}", 7),
-            "YYYY-MM-DD": ("%Y-%m-%d", r"[0-9]{4}-[0-9]{2}-[0-9]{2}", 1),
-        }[params["inputFormat"]]
-        expr = (
-            f"system.main.try_strptime(CASE WHEN system.main.regexp_full_match({ident}, '{pattern}') "
-            f"AND system.main.substr({ident}, {year_start}, 4) <> '0000' THEN {ident} END, '{fmt}')"
-        )
+        expr = _duckdb_temporal_cast_expression(ident, "VARCHAR", "TIMESTAMP", str(params["inputFormat"]))
         return [
             f"if str(df.types[df.columns.index({column!r})]) != 'VARCHAR':",
             "    raise ValueError('Datetime input format requires a text column. Convert the column to Text first.')",
@@ -1159,12 +1092,7 @@ def _compile_cast_column_one(script: GeneratedScript, params: Mapping[str, Any])
 
     if target == "date":
         if family in {"datetime", None}:
-            ticks = f"system.main.epoch_ns({ident})"
-            days = f"({ticks} // 86400000000000) - CASE WHEN {ticks} % 86400000000000 < 0 THEN 1 ELSE 0 END"
-            ns_expr = (
-                f"CASE WHEN system.main.isfinite({ident}) "
-                f"THEN DATE '1970-01-01' + CAST(({days}) AS INTEGER) ELSE try_cast({ident} AS DATE) END"
-            )
+            ns_expr = _duckdb_temporal_cast_expression(ident, "TIMESTAMP_NS", "DATE")
             return [
                 f"raw_type = str(df.types[df.columns.index({column!r})])",
                 f"expr = {ns_expr!r} if raw_type == 'TIMESTAMP_NS' else {f'try_cast({ident} AS DATE)'!r}",
@@ -1172,37 +1100,15 @@ def _compile_cast_column_one(script: GeneratedScript, params: Mapping[str, Any])
             ]
         return _assign_lines(column, f"try_cast({ident} AS DATE)", in_place=True)
 
-    native = {"integer": "BIGINT", "float": "DOUBLE", "boolean": "BOOLEAN"}[target]
-    if family == "string":
-        whitespace = "system.main.concat(' ', system.main.chr(9), system.main.chr(13), system.main.chr(10))"
-        text = f"system.main.trim(CAST({ident} AS VARCHAR), {whitespace})"
-        if target == "boolean":
-            expr = (
-                f"CASE WHEN system.main.regexp_full_match({text}, '[Tt][Rr][Uu][Ee]') THEN true "
-                f"WHEN system.main.regexp_full_match({text}, '[Ff][Aa][Ll][Ss][Ee]') THEN false END"
-            )
-        else:
-            pattern = "[+-]?[0-9]+" if target == "integer" else r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
-            parsed = (
-                f"try_cast(CASE WHEN system.main.regexp_full_match({text}, '{pattern}') THEN {text} END AS {native})"
-            )
-            expr = parsed if target == "integer" else f"CASE WHEN system.main.isfinite({parsed}) THEN {parsed} END"
-        return _assign_lines(column, expr, in_place=True)
-
-    if family == "boolean":
-        return _assign_lines(column, f"CAST({ident} AS {native})", in_place=True)
-
-    if family in {"integer", "float", "decimal"}:
-        if target == "boolean":
-            if family == "float":
-                expr = f"CASE WHEN system.main.isnan({ident}) THEN NULL ELSE {ident} <> 0 END"
-            else:
-                expr = f"{ident} <> 0"
-        elif target == "integer" and family != "integer":
-            expr = f"try_cast(system.main.trunc({ident}) AS BIGINT)"
-        else:
-            expr = f"try_cast({ident} AS {native})"
-        return _assign_lines(column, expr, in_place=True)
+    family_raw_type = {
+        "string": "VARCHAR",
+        "boolean": "BOOLEAN",
+        "integer": "BIGINT",
+        "float": "DOUBLE",
+        "decimal": "DECIMAL(18, 3)",
+    }.get(family or "")
+    if family_raw_type is not None:
+        return _assign_lines(column, _duckdb_scalar_cast_expression(ident, family_raw_type, target), in_place=True)
 
     _add_cast_scalar_helper(script)
     return [f"df = cast_scalar(df, {column!r}, {target!r})"]
@@ -1215,10 +1121,7 @@ def _compile_format_datetime(params: Mapping[str, Any]) -> list[str]:
     ident = _quote_ident(column)
     fmt = _sql_literal(params["format"])
     family, _ = _ref_family(params["column"])
-    ns_expr = (
-        f"CASE WHEN system.main.epoch_ns({ident}) % 1000 = 0 "
-        f"THEN strftime(try_cast({ident} AS TIMESTAMP), {fmt}) ELSE strftime({ident}, {fmt}) END"
-    )
+    ns_expr = _duckdb_datetime_format_expression(ident, "TIMESTAMP_NS", fmt)
     if family == "date":
         return _assign_lines(target, f"strftime({ident}, {fmt})", in_place=in_place)
     if family == "datetime":
