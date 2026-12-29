@@ -22,6 +22,11 @@ MAX_REMOTE_URL_CHARACTERS = 2_048
 LAKEHOUSE_FORMATS = frozenset({"delta", "iceberg"})
 ARROW_IPC_EXTENSIONS = frozenset({".arrow", ".feather"})
 SQLITE_EXTENSIONS = frozenset({".sqlite", ".db"})
+COMPRESSED_FILE_SUFFIXES = frozenset({".gz", ".zst"})
+COMPRESSIBLE_TEXT_EXTENSIONS = frozenset({".csv", ".tsv", ".jsonl", ".ndjson"})
+JSON_ARRAY_ERROR_MESSAGE = (
+    'Open Wrangler reads .json files containing a JSON array of objects (for example, [{"a": 1}]).'
+)
 MAX_SQLITE_TABLE_CHARACTERS = 1_024
 MAX_LAKEHOUSE_FILES = 100_000
 MAX_LAKEHOUSE_DEPTH = 64
@@ -253,3 +258,35 @@ def resolve_lakehouse(path: str, options: Mapping[str, Any]) -> LakehouseResolut
     if not files:
         raise LocalSourceError(f"No Parquet data files were found in the {format_name} table {base.name}.")
     return LakehouseResolution(base, format_name, tuple(files), tuple(signature))
+
+
+def normalized_file_extension(path: str | Path) -> tuple[str, str | None]:
+    """Return (logical_extension, compression_suffix) for a local tabular file path."""
+
+    suffixes = [item.lower() for item in Path(path).suffixes]
+    if len(suffixes) >= 2 and suffixes[-1] in COMPRESSED_FILE_SUFFIXES and suffixes[-2] in COMPRESSIBLE_TEXT_EXTENSIONS:
+        return suffixes[-2], suffixes[-1]
+    return (suffixes[-1] if suffixes else ""), None
+
+
+def validate_json_array_file(path: str) -> str:
+    """Verify a .json file starts with a JSON array of objects and return 'empty' or 'non_empty'."""
+
+    try:
+        with Path(path).open("rb") as source:
+            raw = source.read(65_536)
+    except OSError as error:
+        raise LocalSourceError(f"Could not read {path}: {error}") from error
+    stripped = raw.removeprefix(b"\xef\xbb\xbf").lstrip(b" \t\r\n")
+    if not stripped or stripped[:1] != b"[":
+        raise LocalSourceError(JSON_ARRAY_ERROR_MESSAGE)
+    after_bracket = stripped[1:].lstrip(b" \t\r\n")
+    if not after_bracket:
+        raise LocalSourceError(JSON_ARRAY_ERROR_MESSAGE)
+    if after_bracket[:1] == b"]":
+        if after_bracket[1:].lstrip(b" \t\r\n"):
+            raise LocalSourceError(JSON_ARRAY_ERROR_MESSAGE)
+        return "empty"
+    if after_bracket[:1] != b"{":
+        raise LocalSourceError(JSON_ARRAY_ERROR_MESSAGE)
+    return "non_empty"

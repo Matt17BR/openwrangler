@@ -14,6 +14,7 @@ from .local_sources import (
     LocalSourceError,
     is_lakehouse_source,
     is_remote_source,
+    normalized_file_extension,
     remote_source_options,
     resolve_lakehouse,
 )
@@ -227,7 +228,7 @@ class SessionSource:
         path = source.get("path")
         if not path:
             return None
-        suffix = Path(str(path)).suffix.lower()
+        suffix, _ = normalized_file_extension(str(path))
         fingerprint_format = suffix in {
             ".sqlite",
             ".db",

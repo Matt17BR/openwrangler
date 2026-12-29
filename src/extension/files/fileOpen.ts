@@ -20,6 +20,7 @@ import { explorerDatabaseObjectTarget, rememberExplorerDatabase } from "./databa
 import { createClipboardScratchTable } from "./clipboardScratchTable";
 import { createSampleDatasetScratch } from "./sampleDataset";
 import { CUSTOM_EDITOR_IDS } from "./customEditorIds";
+import { normalizedFileExtension } from "./fileExtensions";
 import { detectImportOptions } from "./importOptions";
 import { registerRecipeCommands, type RecipeFileCommandService } from "../recipes/recipeCommands";
 import { captureSessionSourceProtection, confirmSessionSourceProtection } from "./safeFileExport";
@@ -947,7 +948,7 @@ export const registerFileCommands = (
       const files = await vscode.window.showOpenDialog({
         title: "Open Another File with This Plan",
         canSelectMany: false,
-        filters: { "Data files": enabledFileTypes }
+        filters: { "Data files": dialogExtensions(enabledFileTypes) }
       });
       const selected = files?.[0];
       if (!selected || disposed || !captured.isCurrent() || !(await validateFileTarget(selected))) return;
@@ -1032,7 +1033,7 @@ export const registerFileCommands = (
       const files = await vscode.window.showOpenDialog({
         canSelectMany: false,
         filters: {
-          "Data files": enabledFileTypes
+          "Data files": dialogExtensions(enabledFileTypes)
         }
       });
       const selected = files?.[0];
@@ -1172,6 +1173,7 @@ const allFileTypes = [
   "tsv",
   "parquet",
   "jsonl",
+  "json",
   "xlsx",
   "xls",
   "arrow",
@@ -1188,6 +1190,11 @@ const allFileTypes = [
 const configurableFileTypes = new Set<string>(allFileTypes);
 const supportedFileTypes = new Set<string>([...allFileTypes, "ndjson"]);
 const supportedSchemes = new Set(["file", "vscode-remote"]);
+
+const dialogExtensions = (enabledTypes: readonly string[]): string[] => {
+  const hasCompressible = enabledTypes.some((ext) => ext === "csv" || ext === "tsv" || ext === "jsonl");
+  return hasCompressible ? [...enabledTypes, "gz", "zst"] : [...enabledTypes];
+};
 
 const unsupportedLocationHtml = (uri: vscode.Uri): string =>
   '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">' +
@@ -1208,7 +1215,7 @@ const getEnabledFileTypes = (): string[] => {
   return enabledFileTypes.flatMap((extension) => (extension === "jsonl" ? ["jsonl", "ndjson"] : [extension]));
 };
 
-const fileType = (uri: vscode.Uri): string => path.extname(uri.fsPath).slice(1).toLowerCase();
+const fileType = (uri: vscode.Uri): string => normalizedFileExtension(uri.fsPath).slice(1);
 
 const resolveFileTarget = (resource: unknown): vscode.Uri | undefined => {
   if (resource instanceof vscode.Uri) return resource;
@@ -1239,7 +1246,7 @@ const validateFileTarget = async (
   const extension = fileType(uri);
   if (!supportedFileTypes.has(extension)) {
     await vscode.window.showWarningMessage(
-      "Open Wrangler supports CSV, TSV, Parquet, JSONL/NDJSON, Excel, Arrow IPC/Feather, RDS/RData, SPSS/Stata/SAS, and SQLite files."
+      "Open Wrangler supports CSV, TSV, Parquet, JSON, JSONL/NDJSON (including .gz and .zst compressed text files), Excel, Arrow IPC/Feather, RDS/RData, SPSS/Stata/SAS, and SQLite files."
     );
     return false;
   }

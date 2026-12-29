@@ -8,11 +8,16 @@ from typing import Any
 
 from .datasets import DatasetError, resolve_dataset_options
 from .engines import EngineError
-from .local_sources import is_lakehouse_source, is_remote_source, is_sqlite_table_source
+from .local_sources import (
+    is_lakehouse_source,
+    is_remote_source,
+    is_sqlite_table_source,
+    normalized_file_extension,
+)
 from .session_source import is_duckdb_table_source
 
 RUNNABLE_INPUT_SUFFIXES = frozenset(
-    {".csv", ".tsv", ".parquet", ".jsonl", ".ndjson", ".xlsx", ".xls", ".arrow", ".feather"}
+    {".csv", ".tsv", ".parquet", ".jsonl", ".ndjson", ".json", ".xlsx", ".xls", ".arrow", ".feather"}
 )
 RUNNABLE_INPUT_FORMATS = {
     ".csv": "csv",
@@ -20,6 +25,7 @@ RUNNABLE_INPUT_FORMATS = {
     ".parquet": "parquet",
     ".jsonl": "jsonl",
     ".ndjson": "jsonl",
+    ".json": "json",
     ".xlsx": "excel",
     ".xls": "excel",
     ".arrow": "arrow",
@@ -71,11 +77,11 @@ def validate_runnable_script_source(source: Mapping[str, Any]) -> str:
     dataset = runnable_dataset_options(source)
     if dataset is not None:
         return path
-    suffix = Path(path).suffix.lower()
+    suffix, _ = normalized_file_extension(path)
     if suffix not in RUNNABLE_INPUT_SUFFIXES:
         raise EngineError(
             f"Runnable scripts do not support {suffix or 'pathless'} file inputs. "
-            "Supported inputs are CSV, TSV, Parquet, JSON Lines, Excel, and Arrow IPC files."
+            "Supported inputs are CSV, TSV, Parquet, JSON, JSON Lines, Excel, and Arrow IPC files."
         )
     return path
 
@@ -86,7 +92,7 @@ def runnable_source_format(source: Mapping[str, Any]) -> str:
     dataset = runnable_dataset_options(source)
     if dataset is not None:
         return str(dataset["format"])
-    suffix = Path(validate_runnable_script_source(source)).suffix.lower()
+    suffix, _ = normalized_file_extension(validate_runnable_script_source(source))
     return RUNNABLE_INPUT_FORMATS[suffix]
 
 

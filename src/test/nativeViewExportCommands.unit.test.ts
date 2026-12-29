@@ -1037,7 +1037,7 @@ describe("native export commands", () => {
       label: "unsupported input",
       create: () => exportableSnapshot("origin-session", "orders.txt", 3),
       message:
-        "Runnable scripts do not support .txt file inputs. Supported inputs are CSV, TSV, Parquet, JSON Lines, Excel, and Arrow IPC files."
+        "Runnable scripts do not support .txt file inputs. Supported inputs are CSV, TSV, Parquet, JSON, JSON Lines, Excel, and Arrow IPC files."
     },
     {
       label: "viewing mode",

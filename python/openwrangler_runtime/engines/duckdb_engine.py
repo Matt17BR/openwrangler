@@ -30,9 +30,11 @@ from ..live_page_payload import LIVE_PAGE_TEXT_CHARACTER_LIMIT
 from ..local_sources import (
     LocalSourceError,
     lakehouse_format,
+    normalized_file_extension,
     redact_remote_text,
     remote_source_options,
     resolve_lakehouse,
+    validate_json_array_file,
     validate_sqlite_table_name,
 )
 from ..lookup import check_lookup_columns, lookup_duplicate_message
@@ -496,7 +498,7 @@ class DuckDBEngine(DataFrameEngine):
     capabilities = EngineCapabilities(
         source_kinds=frozenset({"file", "notebookVariable", "notebookOutput"}),
         supports_editing=True,
-        lazy_file_extensions=frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson"}),
+        lazy_file_extensions=frozenset({".csv", ".tsv", ".parquet", ".jsonl", ".ndjson", ".json"}),
         export_formats=frozenset({"csv", "parquet", "jsonl", "xlsx", "feather"}),
         supports_shutdown_interrupt=True,
         supports_request_cancellation=True,
@@ -1084,7 +1086,7 @@ class DuckDBEngine(DataFrameEngine):
         if "remoteFormat" in options or "remoteTimeoutMs" in options:
             return self._read_remote(path, options)
         self._assert_cleaning_supported()
-        extension = Path(path).suffix.lower()
+        extension, compression = normalized_file_extension(path)
         if extension in {".sqlite", ".db"}:
             raise EngineError(
                 "SQLite databases require an exact table selection. Use Open Wrangler: Open SQLite Table."
@@ -1102,15 +1104,17 @@ class DuckDBEngine(DataFrameEngine):
                             f"DuckDB supports UTF-8 CSV input, not {encoding}. "
                             "Use the Pandas backend for this encoding."
                         )
-                    # Zero-skip can still treat an initial line break as a header or null row.
-                    # Reuse the empty/BOM probe to refuse that prefix before native binding.
-                    with Path(path).open("rb") as source:
-                        first_bytes = source.read(4).removeprefix(b"\xef\xbb\xbf")
-                    if first_bytes[:1] in {b"\r", b"\n"}:
-                        raise EngineError(
-                            "DuckDB CSV/TSV imports do not support an initial line break. "
-                            "Use the Pandas or Polars backend for this file."
-                        )
+                    first_bytes = b"x"
+                    if compression is None:
+                        # Zero-skip can still treat an initial line break as a header or null row.
+                        # Reuse the empty/BOM probe to refuse that prefix before native binding.
+                        with Path(path).open("rb") as source:
+                            first_bytes = source.read(4).removeprefix(b"\xef\xbb\xbf")
+                        if first_bytes[:1] in {b"\r", b"\n"}:
+                            raise EngineError(
+                                "DuckDB CSV/TSV imports do not support an initial line break. "
+                                "Use the Pandas or Polars backend for this file."
+                            )
                     frame = _snapshot_relation_factory(
                         lambda: connection.read_csv(
                             _literal_file_path(path),
@@ -1161,6 +1165,31 @@ class DuckDBEngine(DataFrameEngine):
                                 "Install a compatible DuckDB build explicitly; Open Wrangler will not fetch extensions."
                             ) from error
                         raise EngineError(f"DuckDB could not open {path} as newline-delimited JSON: {error}") from error
+                if extension == ".json":
+                    try:
+                        state = validate_json_array_file(path)
+                    except LocalSourceError as error:
+                        raise EngineError(str(error)) from error
+                    if state == "empty":
+                        row_id = f"{INTERNAL_ROW_ID_PREFIX}empty_source"
+                        frame = _snapshot_relation_factory(
+                            lambda: connection.sql(f"SELECT CAST(NULL AS BIGINT) AS {_quote_ident(row_id)} WHERE FALSE")
+                        )
+                        self._empty_source_frame = frame
+                        return frame
+                    try:
+                        return _snapshot_relation_factory(
+                            lambda: connection.read_json(_literal_file_path(path), format="array")
+                        )
+                    except _duckdb_runtime_errors() as error:
+                        if _json_reader_is_unavailable(error):
+                            raise EngineError(
+                                "DuckDB JSON support is unavailable in this interpreter. "
+                                "Install a compatible DuckDB build explicitly; Open Wrangler will not fetch extensions."
+                            ) from error
+                        raise EngineError(
+                            f"DuckDB could not open {path} as a JSON array of objects: {error}"
+                        ) from error
                 if extension in {".xlsx", ".xls"}:
                     raise EngineError("DuckDB does not support Excel input. Use the Pandas or Polars backend.")
                 raise EngineError(f"Unsupported file extension for DuckDB backend: {extension}")
@@ -2896,6 +2925,7 @@ class DuckDBEngine(DataFrameEngine):
             "tsv": "TSV",
             "parquet": "Parquet",
             "jsonl": "JSON Lines",
+            "json": "JSON",
         }
 
         top_level: list[str] = []
@@ -2981,10 +3011,11 @@ def read_input(connection, path):
             read_args = [f"delimiter={python_literal(delimiter)}", f"header={header_value}"]
             if quote_char != '"':
                 read_args.append(f"quotechar={python_literal(quote_char)}")
+            allowed_literal = f'("{suffix}", "{suffix}.gz", "{suffix}.zst")'
             top_level.append(
                 f'''def read_input(connection, path):
     """Read the {format_labels[format_name]} input through DuckDB with the session import options."""
-    if path.suffix.lower() != "{suffix}":
+    if not path.name.lower().endswith({allowed_literal}):
         raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
     return connection.read_csv(str(path), {", ".join(read_args)})'''
             )
@@ -3011,9 +3042,17 @@ def read_input(connection, path):
             top_level.append(
                 '''def read_input(connection, path):
     """Read the JSON Lines input through DuckDB."""
-    if path.suffix.lower() not in {".jsonl", ".ndjson"}:
+    if not path.name.lower().endswith((".jsonl", ".ndjson", ".jsonl.gz", ".ndjson.gz", ".jsonl.zst", ".ndjson.zst")):
         raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
     return connection.read_json(str(path), format="newline_delimited")'''
+            )
+        elif dataset_options is None and format_name == "json":
+            top_level.append(
+                '''def read_input(connection, path):
+    """Read the JSON array input through DuckDB."""
+    if path.suffix.lower() != ".json":
+        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
+    return connection.read_json(str(path), format="array")'''
             )
         elif dataset_options is None:
             raise EngineError("DuckDB runnable scripts do not support Excel input.")

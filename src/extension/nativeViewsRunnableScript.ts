@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { isDuckDBTableSource, isReadOnlySource, type SessionMetadata } from "../shared/protocol";
 import { runtimeIdentityForSessionMetadata } from "../shared/runtimeIdentity";
 import type { ActiveSessionSnapshot, SessionCoordinator } from "./sessionCoordinator";
+import { normalizedFileExtension } from "./files/fileExtensions";
 import { captureExportSourceProtection, exportFileSafely, type ExportSourceProtection } from "./files/safeFileExport";
 import { sessionSourceFileUris } from "./sessionOrigin";
 
@@ -11,6 +12,7 @@ const RUNNABLE_INPUT_SUFFIXES = new Set([
   ".parquet",
   ".jsonl",
   ".ndjson",
+  ".json",
   ".xlsx",
   ".xls",
   ".arrow",
@@ -38,9 +40,9 @@ export function runnableScriptUnavailableReason(metadata: SessionMetadata): stri
     return "Runnable scripts do not support local Delta Lake or Apache Iceberg tables.";
   }
   if (!source.path) return "Runnable scripts require a file source with a path.";
-  const suffix = fileSuffix(source.path);
+  const suffix = normalizedFileExtension(source.path);
   if (!RUNNABLE_INPUT_SUFFIXES.has(suffix)) {
-    return `Runnable scripts do not support ${suffix || "pathless"} file inputs. Supported inputs are CSV, TSV, Parquet, JSON Lines, Excel, and Arrow IPC files.`;
+    return `Runnable scripts do not support ${suffix || "pathless"} file inputs. Supported inputs are CSV, TSV, Parquet, JSON, JSON Lines, Excel, and Arrow IPC files.`;
   }
   if (metadata.mode !== "editing") {
     return "Change this session to Editing mode before exporting a runnable script.";
@@ -206,10 +208,4 @@ async function exportActiveRunnableScript(
   const destinationLabel = destination.scheme === "file" ? destination.fsPath : destination.toString();
   void vscode.window.showInformationMessage(`Exported Open Wrangler runnable script to ${destinationLabel}.`);
   return true;
-}
-
-function fileSuffix(filePath: string): string {
-  const baseName = filePath.slice(Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\")) + 1);
-  const dot = baseName.lastIndexOf(".");
-  return dot > 0 ? baseName.slice(dot).toLowerCase() : "";
 }

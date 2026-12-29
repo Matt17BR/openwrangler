@@ -21,7 +21,13 @@ from ..custom_code_scope import (
     execute_custom_code,
 )
 from ..export_target import ExportWriterPath
-from ..local_sources import ARROW_IPC_EXTENSIONS, LocalSourceError, validate_sqlite_table_name
+from ..local_sources import (
+    ARROW_IPC_EXTENSIONS,
+    LocalSourceError,
+    normalized_file_extension,
+    validate_json_array_file,
+    validate_sqlite_table_name,
+)
 from ..operations import formula_scalar_value, formula_terms
 from ..pivot_longer import (
     PivotLongerContractError,
@@ -1516,7 +1522,7 @@ class PandasEngine(DataFrameEngine):
                 "Pandas does not support local Delta Lake or Apache Iceberg tables. "
                 "Choose the Polars or DuckDB backend."
             )
-        extension = Path(path).suffix.lower()
+        extension, compression = normalized_file_extension(path)
         if extension in ARROW_IPC_EXTENSIONS:
             try:
                 return pd.read_feather(path)
@@ -1555,10 +1561,36 @@ class PandasEngine(DataFrameEngine):
                 )
             except pd.errors.EmptyDataError:
                 return pd.DataFrame()
+            except ImportError as error:
+                if compression == ".zst":
+                    raise EngineError(
+                        "Pandas requires the zstandard package to read .zst files. "
+                        "Install zstandard or switch to the Polars or DuckDB backend."
+                    ) from error
+                raise
         if extension == ".parquet":
             return _pandas_read_parquet(path)
         if extension in {".jsonl", ".ndjson"}:
-            return pd.read_json(path, lines=True)
+            try:
+                return pd.read_json(path, lines=True)
+            except ImportError as error:
+                if compression == ".zst":
+                    raise EngineError(
+                        "Pandas requires the zstandard package to read .zst files. "
+                        "Install zstandard or switch to the Polars or DuckDB backend."
+                    ) from error
+                raise
+        if extension == ".json":
+            try:
+                state = validate_json_array_file(path)
+            except LocalSourceError as error:
+                raise EngineError(str(error)) from error
+            if state == "empty":
+                return pd.DataFrame()
+            try:
+                return pd.read_json(path, orient="records")
+            except (ValueError, OSError) as error:
+                raise EngineError(f"Pandas could not open {path} as a JSON array of objects: {error}") from error
         if extension in {".xlsx", ".xls"}:
             _, sheet = resolve_excel_sheet_selector(options)
             return pd.read_excel(path, sheet_name=sheet, engine="openpyxl" if extension == ".xlsx" else "xlrd")
@@ -3257,6 +3289,7 @@ class PandasEngine(DataFrameEngine):
             "tsv": "TSV",
             "parquet": "Parquet",
             "jsonl": "JSON Lines",
+            "json": "JSON",
             "excel": "Excel",
             "arrow": "Arrow IPC",
         }
@@ -3295,10 +3328,11 @@ class PandasEngine(DataFrameEngine):
             if any(len(value.encode("utf-8")) > 1 for value in (delimiter, quote_char)):
                 read_args.append('engine="python"')
             read_call = f"pd.read_csv(path{', ' + ', '.join(read_args) if read_args else ''})"
+            allowed_literal = f'("{suffix}", "{suffix}.gz", "{suffix}.zst")'
             top_level.append(
                 f'''def read_input(path):
     """Read the {format_labels[format_name]} input with the options used by the Open Wrangler session."""
-    if path.suffix.lower() != "{suffix}":
+    if not path.name.lower().endswith({allowed_literal}):
         raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
     try:
         return {read_call}
@@ -3321,9 +3355,17 @@ class PandasEngine(DataFrameEngine):
             top_level.append(
                 '''def read_input(path):
     """Read the JSON Lines input with the options used by the Open Wrangler session."""
-    if path.suffix.lower() not in {".jsonl", ".ndjson"}:
+    if not path.name.lower().endswith((".jsonl", ".ndjson", ".jsonl.gz", ".ndjson.gz", ".jsonl.zst", ".ndjson.zst")):
         raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
     return pd.read_json(path, lines=True)'''
+            )
+        elif format_name == "json":
+            top_level.append(
+                '''def read_input(path):
+    """Read the JSON array input with the options used by the Open Wrangler session."""
+    if path.suffix.lower() != ".json":
+        raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
+    return pd.read_json(path, orient="records")'''
             )
         elif format_name == "arrow":
             top_level.append(
