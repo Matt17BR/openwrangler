@@ -124,8 +124,8 @@ synthetic file.
 dataframe engine cannot open the file with its current import options.
 
 **Likely cause.** Automatic detection may not match an unusual source. A pinned backend may also be incompatible with
-the selected encoding, delimiter, or quote character. `openWrangler.defaultBackend` set to `auto` chooses among the
-compatible file engines; a pinned Pandas, Polars, or DuckDB setting does not fall back to another engine.
+the selected encoding, delimiter, or quote character. `openWrangler.defaultBackend` set to `auto` chooses among the compatible file engines; a pinned Pandas, Polars,
+DuckDB, or R setting does not fall back to another engine.
 
 **Safe recovery.** Run **Open Wrangler: Change Import Options**, or use **Import options** in the grid, and enter the
 file's exact delimiter, encoding, quote character, header choice, or Excel sheet. If the backend itself is the problem,
@@ -161,11 +161,12 @@ environment details that should not leave your machine.
 **Likely cause.** Editor surfaces and runtime diagnostics can include paths, source and variable names, interpreter
 locations, remote host details, and text produced by a failing runtime.
 
-**Safe recovery.** Reduce the problem to a synthetic file or notebook when possible. Run **Open Wrangler: Report
-Issue** to open the issue template, then add the exact command or UI action, expected result, actual result, and the
-smallest redacted diagnostic excerpt. Replace private names consistently so the sequence remains understandable.
-Inspect screenshots for grid cells, notebook output, tabs, breadcrumbs, terminals, notifications, and account details
-before attaching them.
+**Safe recovery.** Run **Open Wrangler: Copy Sanitized Diagnostics** to copy a redacted environment and session summary
+(with local paths and workspace data stripped automatically). Reduce the problem to a synthetic file or notebook when
+possible, run **Open Wrangler: Report Issue** to open the issue template, and add the exact command or UI action,
+expected result, actual result, and the smallest redacted diagnostic excerpt. Replace private names consistently so the
+sequence remains understandable. Inspect screenshots for grid cells, notebook output, tabs, breadcrumbs, terminals,
+notifications, and account details before attaching them.
 
 **What to include in a report.** Include Open Wrangler and editor versions, operating system, local or remote host,
 source format, selected backend or kernel type, and concise reproduction steps. Do not send a full environment dump,

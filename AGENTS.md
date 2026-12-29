@@ -5,8 +5,8 @@ VS Code extension with bundled Python and native R runtimes.
 ## Commands
 
 ```bash
-npm run check                          # Prettier, ESLint, Ruff, Pyright, protocol, reference, tsc, docs, locks, licenses
-npm test                               # Vitest + script tests
+npm run check                          # Prettier, ESLint, Ruff, Pyright, protocol, reference, tsc, docs, licenses
+npm test                               # Script, Vitest, and Python tests
 npm run build                          # Build extension + webviews
 npm run package:dev                    # Build local openwrangler-dev.vsix
 pytest python/tests                    # Python runtime tests (run with Python 3.10-3.14 venv)

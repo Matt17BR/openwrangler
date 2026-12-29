@@ -110,7 +110,7 @@ export function CompareView({
 
       {pending && (
         <p className="summaryPlaceholder" role="status" aria-live="polite">
-          Computing bounded pair analysis...
+          Computing pair comparison...
         </p>
       )}
       {error && !pending && (
@@ -146,7 +146,7 @@ function PairAnalysisDetails({
     <>
       {analysis.sampled && (
         <p className="mutedText compareSampleNote" role="note">
-          Pair statistics use a bounded sample of {analysis.sampleSize.toLocaleString()} rows from the current view.
+          Pair statistics use a sample of {analysis.sampleSize.toLocaleString()} rows from the current view.
         </p>
       )}
       {analysis.kind === "numericNumeric" && <NumericNumericChart analysis={analysis} />}

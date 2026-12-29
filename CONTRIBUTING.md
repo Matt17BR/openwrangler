@@ -16,7 +16,7 @@ manager.
 
 Additional requirements depend on the workflow:
 
-- VS Code 1.106 or newer for the Extension Development Host.
+- VS Code 1.96 or newer for the Extension Development Host.
 - Python 3.10 through 3.14 for Python workflows and Python development checks. Python 3.12 is the recommended
   development version and runs the packaged-editor CI checks. The Python runtime contract job uses 3.10 to check
   the oldest supported interpreter.
@@ -97,7 +97,7 @@ you need to reproduce a version-specific result.
 
 ### Python selection for repository commands
 
-Commands such as `npm run lint:python`, `npm run test:python`, and `npm run reference:check` use the checkout `.venv`
+Commands such as `npm run lint:python` and `npm run test:python` use the checkout `.venv`
 by default. An active absolute `VIRTUAL_ENV` is also accepted. If the development interpreter is elsewhere, set
 `OPEN_WRANGLER_PYTHON` to the absolute path of an existing Python 3.10-3.14 executable.
 

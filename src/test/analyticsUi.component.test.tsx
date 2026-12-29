@@ -234,7 +234,7 @@ describe("analytics inspector and data health UI", () => {
     expect((await screen.findAllByText("-0.420", { exact: false })).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Spearman/).length).toBeGreaterThan(0);
     expect(screen.getByRole("img", { name: /Binned scatter/ })).toBeInTheDocument();
-    expect(screen.getByText(/bounded sample of 50,000 rows/)).toBeInTheDocument();
+    expect(screen.getByText(/sample of 50,000 rows/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Second comparison column"), { target: { value: "c:2" } });
     await waitFor(() => expect(requestsOfKind("getColumnPairAnalysis")).toHaveLength(2));

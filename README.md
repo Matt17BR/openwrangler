@@ -206,7 +206,7 @@ for native R numbers, memory usage, and test setup.
 
 ## Requirements and limits
 
-- **VS Code 1.106 or newer.** Workspace Trust is required before opening files, running code, or exporting (Open
+- **VS Code 1.96 or newer.** Workspace Trust is required before opening files, running code, or exporting (Open
   Wrangler stays inactive in Restricted Mode).
 - **Python 3.10 to 3.14** for Python engines. Missing packages are listed before Open Wrangler offers to install them.
   On Windows, notebooks need CPython 3.10.15+, 3.11.10+, 3.12.4+, 3.13, or 3.14.

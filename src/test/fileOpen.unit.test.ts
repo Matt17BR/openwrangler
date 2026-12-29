@@ -397,6 +397,24 @@ describe("file launch command", () => {
     expect(fileMocks.bridgeRequest).not.toHaveBeenCalled();
   });
 
+  it("opens a right-clicked DuckDB or SQLite file directly without prompting with a file dialog", async () => {
+    register();
+    const duckdbUri = vscode.Uri.file("/workspace/analytics.duckdb");
+    const table = { schema: "main", name: "orders", kind: "table" as const };
+    fileMocks.discoverTables.mockResolvedValue({ tables: [table], isCurrent: () => true });
+    await command("openWrangler.openDuckDBTable")(duckdbUri);
+    expect(fileMocks.showOpenDialog).not.toHaveBeenCalled();
+    expect(fileMocks.discoverTables).toHaveBeenCalledWith(
+      expect.objectContaining({ path: duckdbUri.fsPath }),
+      expect.anything()
+    );
+
+    fileMocks.showOpenDialog.mockClear();
+    const sqliteUri = vscode.Uri.file("/workspace/local.sqlite");
+    await command("openWrangler.openSQLiteTable")(sqliteUri);
+    expect(fileMocks.showOpenDialog).not.toHaveBeenCalled();
+  });
+
   it("retains the source and interpreter guard until the initial DuckDB open is dispatched", async () => {
     register();
     let current = true;
