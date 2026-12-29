@@ -46,6 +46,9 @@ export type WebviewRequest =
   | { kind: "changeImportOptions"; actionId?: string }
   | { kind: "switchExcelSheet"; sheetName: string }
   | { kind: "reloadSourceFile" }
+  | { kind: "reloadNotebookVariable" }
+  | { kind: "restoreSavedFilePlan" }
+  | { kind: "dismissSavedFilePlan" }
   | { kind: "changeBackend" }
   | { kind: "applyEngineAdvisor"; engine: "polars" | "duckdb" }
   | { kind: "cancelActiveRequest" }
@@ -196,6 +199,13 @@ export function decodeWebviewMessage(
   }
   if (message.kind === "reloadSourceFile") {
     return hasExactKeys(message, ["kind"]) ? { kind: "reloadSourceFile" } : undefined;
+  }
+  if (
+    message.kind === "reloadNotebookVariable" ||
+    message.kind === "restoreSavedFilePlan" ||
+    message.kind === "dismissSavedFilePlan"
+  ) {
+    return hasExactKeys(message, ["kind"]) ? { kind: message.kind } : undefined;
   }
   if (message.kind === "changeBackend") {
     return hasExactKeys(message, ["kind"]) ? { kind: "changeBackend" } : undefined;
