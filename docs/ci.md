@@ -10,6 +10,8 @@ Branch protection requires CodeQL and five fast PR checks:
 
 - **Source contracts (Node 24)** runs formatting, lint, type checks, generated protocol and reference checks,
   documentation checks, licenses, `npm run test:scripts` and Vitest, then verifies the build with Node 22.17.0.
+- **Webview browser and accessibility acceptance** runs `npm run test:webview-acceptance` in headless Chromium on Ubuntu
+  24.04 for every non-docs PR (axe accessibility audits, keyboard/interaction journeys, and layout/icon geometry checks).
 - **Python runtime contracts** runs Ruff, Pyright and Pytest across two Ubuntu 24.04 shards with the declared Python
   dependencies.
 - **Native R frame, kernel, and transport contracts** installs packages from the dated Posit Package Manager R 4.5
