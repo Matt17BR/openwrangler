@@ -153,7 +153,7 @@ export function buildParams(
       const outputs = form.getAll("structOutput").map(String);
       const params = { column, fields: fields.map((field, index) => ({ field, newColumn: outputs[index] })) };
       if (fields.length !== outputs.length || !isExtractStructFieldMappings(params.fields))
-        throw new Error("Choose 1 to 64 unique fields and unique single-line output names.");
+        throw new Error("Choose 1 to 64 unique fields and unique output names (single-line).");
       return params;
     }
     case "castColumn": {
