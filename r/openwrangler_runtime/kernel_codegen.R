@@ -3435,12 +3435,17 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         "  ); out"
       )
     }
+    signature <- if (length(parts) == 1L && !isTRUE(script$dt_multi_part)) {
+      "extract_datetime_part <- function(x) {"
+    } else {
+      "extract_datetime_part <- function(x, part) {"
+    }
     script$helpers[["extract_datetime_part"]] <- NULL
     script$add_helper(
       "extract_datetime_part",
       "Extract a calendar or clock part from a Date or POSIXct column.",
       c(
-        "extract_datetime_part <- function(x, part) {",
+        signature,
         "  out <- rep.int(NA_integer_, length(x)); p <- which(!is.na(x)); if (length(p) == 0L) return(out)",
         "  tz <- if (inherits(x, \"Date\")) \"UTC\" else { z <- attr(x, \"tzone\", exact = TRUE); if (is.null(z) || !nzchar(z[[1L]])) \"UTC\" else z[[1L]] }",
         "  lt <- as.POSIXlt(if (inherits(x, \"Date\")) as.double(unclass(x)[p]) * 86400 else floor(as.double(unclass(x)[p])), origin = \"1970-01-01\", tz = tz)",
@@ -4062,36 +4067,6 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         column_variable <- next_name("expression_column")
         nan_variable <- next_name("expression_nan")
         null_variable <- next_name("expression_null")
-        add_line(sprintf("%s <- %s", column_variable, r_col_expr(node$name, node$position, positional)))
-        semantics <- node$semanticsKind
-        if (identical(semantics, "double")) {
-          add_line(sprintf("%s <- is.nan(%s)", nan_variable, column_variable))
-          add_line(sprintf(
-            "%s <- is.na(%s) & !%s",
-            null_variable,
-            column_variable,
-            nan_variable
-          ))
-        } else if (identical(semantics, "clock_datetime")) {
-          if (is.function(add_clock_helpers)) add_clock_helpers()
-          add_line(sprintf("%s <- vctrs::vec_detect_missing(%s)", null_variable, column_variable))
-          add_line(sprintf("%s <- rep.int(FALSE, nrow(df))", nan_variable))
-        } else if (identical(semantics, "integer64")) {
-          add_line(sprintf("%s <- bit64::is.na.integer64(%s)", null_variable, column_variable))
-          add_line(sprintf("%s <- rep.int(FALSE, nrow(df))", nan_variable))
-        } else if (identical(semantics, "integer")) {
-          add_line(sprintf(
-            "%s <- if (inherits(%s, \"integer64\")) bit64::is.na.integer64(%s) else is.na(%s)",
-            null_variable,
-            column_variable,
-            column_variable,
-            column_variable
-          ))
-          add_line(sprintf("%s <- rep.int(FALSE, nrow(df))", nan_variable))
-        } else {
-          add_line(sprintf("%s <- is.na(%s)", null_variable, column_variable))
-          add_line(sprintf("%s <- rep.int(FALSE, nrow(df))", nan_variable))
-        }
         predicate_expression <- r_readable_predicate_expr(
           script,
           node$resolvedPredicate,
@@ -4100,6 +4075,37 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
           null_variable,
           nan_variable
         )
+        needs_null <- grepl(null_variable, predicate_expression, fixed = TRUE)
+        needs_nan <- grepl(nan_variable, predicate_expression, fixed = TRUE)
+        semantics <- node$semanticsKind
+        if (identical(semantics, "double") && needs_null) needs_nan <- TRUE
+        add_line(sprintf("%s <- %s", column_variable, r_col_expr(node$name, node$position, positional)))
+        if (identical(semantics, "double")) {
+          if (needs_nan) add_line(sprintf("%s <- is.nan(%s)", nan_variable, column_variable))
+          if (needs_null) {
+            add_line(sprintf("%s <- is.na(%s) & !%s", null_variable, column_variable, nan_variable))
+          }
+        } else {
+          if (needs_null) {
+            if (identical(semantics, "clock_datetime")) {
+              if (is.function(add_clock_helpers)) add_clock_helpers()
+              add_line(sprintf("%s <- vctrs::vec_detect_missing(%s)", null_variable, column_variable))
+            } else if (identical(semantics, "integer64")) {
+              add_line(sprintf("%s <- bit64::is.na.integer64(%s)", null_variable, column_variable))
+            } else if (identical(semantics, "integer")) {
+              add_line(sprintf(
+                "%s <- if (inherits(%s, \"integer64\")) bit64::is.na.integer64(%s) else is.na(%s)",
+                null_variable,
+                column_variable,
+                column_variable,
+                column_variable
+              ))
+            } else {
+              add_line(sprintf("%s <- is.na(%s)", null_variable, column_variable))
+            }
+          }
+          if (needs_nan) add_line(sprintf("%s <- rep.int(FALSE, nrow(df))", nan_variable))
+        }
         add_line(sprintf("%s <- %s", variable, predicate_expression))
         return(variable)
       }
@@ -4839,6 +4845,12 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
     script <- new_r_script()
     script$standalone <- standalone
     script$positional <- isTRUE(positional)
+    dt_parts_all <- unique(unlist(lapply(bound_plan, function(step) {
+      if (identical(step$kind, "extractDatetimePart") && !identical(step$semanticKind, "clock_datetime")) {
+        as.character(step$part)
+      }
+    })))
+    script$dt_multi_part <- length(dt_parts_all) > 1L
     preamble <- character()
     is_exact_plain_df <- identical(source_flavor, "r.data.frame") && isTRUE(source_plain)
     preserve_dt_names <- !is_exact_plain_df && any(vapply(bound_plan, function(step) {
@@ -5670,7 +5682,11 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
             value_expression <- sprintf("datetime_part_clock_values(%s, %s)", src_expr, r_string(step$part))
           } else {
             r_add_datetime_part_helper(script, step$part)
-            value_expression <- sprintf("extract_datetime_part(%s, %s)", src_expr, r_string(step$part))
+            value_expression <- if (isTRUE(script$dt_multi_part)) {
+              sprintf("extract_datetime_part(%s, %s)", src_expr, r_string(step$part))
+            } else {
+              sprintf("extract_datetime_part(%s)", src_expr)
+            }
           }
         } else if (identical(kind, "truncateDatetime")) {
           if (identical(step$semanticKind, "clock_datetime")) {

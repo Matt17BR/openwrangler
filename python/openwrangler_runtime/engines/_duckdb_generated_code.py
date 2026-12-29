@@ -1905,14 +1905,6 @@ def _add_custom_code_capture_helpers(script: GeneratedScript) -> None:
     script.add_import("from uuid import uuid4")
     script.add_import("import duckdb")
     script.add_helper(
-        "visible_relation",
-        [
-            "def visible_relation(relation):",
-            '    """Return relation directly for custom-code execution."""',
-            "    return relation",
-        ],
-    )
-    script.add_helper(
         "validate_capture",
         [
             "def validate_capture(relation):",

@@ -522,9 +522,9 @@ _LIVE_RENAMES: dict[str, str] = {
     "_open_wrangler_pivot_wider_names_valid": "pivot_wider_names_valid",
     "_open_wrangler_pivot_wider_result": "pivot_wider_result",
     "_pandas_lookup_columns": "lookup_columns",
-    "_pandas_read_lookup": "read_lookup",
+    "_pandas_read_lookup": "read_table",
     "_open_wrangler_lookup_columns": "lookup_columns",
-    "_open_wrangler_read_lookup": "read_lookup",
+    "_open_wrangler_read_lookup": "read_table",
     "_open_wrangler_append_rows": "append_rows",
     "_open_wrangler_live_dataframe": "live_dataframe",
     "_pandas_replace_matches": "replace_matches",
@@ -878,8 +878,8 @@ def _compile_pandas_step(
         _add_pandas_join_helper(script, join_type)
         if "file" in params:
             file_info = params["file"]
-            _add_compact_read_lookup_helper(script, str(file_info["format"]))
-            right_line = f"right = read_lookup({file_info['path']!r})"
+            _add_compact_read_table_helper(script, str(file_info["format"]))
+            right_line = f"right = read_table({file_info['path']!r})"
         else:
             from . import _append_generated_helpers as live_helpers
 
@@ -904,9 +904,9 @@ def _compile_pandas_step(
         _add_pandas_append_helper(script)
         if "file" in params:
             file_info = params["file"]
-            _add_compact_read_lookup_helper(script, str(file_info["format"]))
+            _add_compact_read_table_helper(script, str(file_info["format"]))
             return [
-                f"right = read_lookup({file_info['path']!r})",
+                f"right = read_table({file_info['path']!r})",
                 "df = append_rows(df, right)",
             ]
         _add_live_helper(
@@ -3153,19 +3153,19 @@ def _compile_lookup_columns(
     outputs = [(str(col["lookupColumn"]), str(col["newColumn"])) for col in params["columns"]]
     if not positional:
         file_format = str(file_info["format"])
-        _add_compact_read_lookup_helper(script, file_format)
+        _add_compact_read_table_helper(script, file_format)
         _add_compact_lookup_columns_helper(script)
         keys_by_name = [
             (bound_column_name(key["column"], "lookupColumns"), str(key["lookupColumn"])) for key in params["keys"]
         ]
         return [
-            f"lookup = read_lookup({file_info['path']!r})",
+            f"lookup = read_table({file_info['path']!r})",
             f"df = lookup_columns(df, lookup, {keys_by_name!r}, {outputs!r})",
         ]
     _add_lookup_helpers(script)
     keys = [(bound_column_position(key["column"], "lookupColumns"), str(key["lookupColumn"])) for key in params["keys"]]
     return [
-        f"lookup = read_lookup({file_info['path']!r}, {file_info['format']!r})",
+        f"lookup = read_table({file_info['path']!r}, {file_info['format']!r})",
         f"df = lookup_columns(df, lookup, {keys!r}, {outputs!r}, column_semantic_type)",
     ]
 
@@ -5309,7 +5309,7 @@ def _add_compact_pivot_wider_helper(script: GeneratedScript) -> None:
     )
 
 
-def _add_compact_read_lookup_helper(script: GeneratedScript, file_format: str) -> None:
+def _add_compact_read_table_helper(script: GeneratedScript, file_format: str) -> None:
     script.add_import("import pandas as pd")
     if file_format in {"csv", "tsv"}:
         sep = "\\t" if file_format == "tsv" else ","
@@ -5359,10 +5359,10 @@ def _add_compact_read_lookup_helper(script: GeneratedScript, file_format: str) -
             "    return frame.reset_index(drop=True)",
         ]
     script.add_helper(
-        "read_lookup",
+        "read_table",
         [
-            "def read_lookup(path):",
-            '    """Read a lookup file with nullable Pandas dtypes."""',
+            "def read_table(path):",
+            '    """Read an external table file with nullable Pandas dtypes."""',
             *body,
         ],
     )
@@ -5599,7 +5599,7 @@ def _add_lookup_helpers(script: GeneratedScript) -> None:
         script,
         lh,
         "_open_wrangler_read_lookup",
-        "read_lookup",
+        "read_table",
         "Read a CSV, TSV, Parquet, or JSONL lookup file with nullable Pandas dtypes.",
     )
     _add_live_helper(

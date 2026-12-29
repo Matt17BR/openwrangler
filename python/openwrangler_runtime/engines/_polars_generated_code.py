@@ -486,8 +486,8 @@ def _compile_polars_step(
         _add_polars_join_helper(script, join_type)
         if "file" in params:
             file_info = params["file"]
-            _add_polars_read_lookup_helper(script, str(file_info["format"]))
-            right_line = f"right = read_lookup({file_info['path']!r})"
+            _add_polars_read_table_helper(script, str(file_info["format"]))
+            right_line = f"right = read_table({file_info['path']!r})"
         else:
             _add_live_dataframe_helper(script)
             right_line = f"right = live_dataframe({str(params['variable'])!r})"
@@ -505,9 +505,9 @@ def _compile_polars_step(
         _add_polars_append_helper(script)
         if "file" in params:
             file_info = params["file"]
-            _add_polars_read_lookup_helper(script, str(file_info["format"]))
+            _add_polars_read_table_helper(script, str(file_info["format"]))
             return [
-                f"right = read_lookup({file_info['path']!r})",
+                f"right = read_table({file_info['path']!r})",
                 "df = append_rows(df, right)",
             ]
         _add_live_dataframe_helper(script)
@@ -1164,7 +1164,7 @@ def _compile_expression(script: GeneratedScript, params: Mapping[str, Any]) -> l
             expression = _col_expr(script, column)
             if kind == "condition":
                 mask = _compile_predicate_expr(script, expression, column, node["predicate"], node["columnType"])
-                lines.append(f"{variable} = ({mask}).fill_null(False).cast(pl.Boolean)")
+                lines.append(f"{variable} = {mask}")
                 return variable
             if node_type == "number":
                 _add_polars_expression_helper(script, "numeric_values")
@@ -1233,17 +1233,18 @@ def _compile_expression(script: GeneratedScript, params: Mapping[str, Any]) -> l
             pairs = []
             for branch in node["branches"]:
                 condition = compile_node(branch["when"], "boolean")
+                cond_expr = (
+                    condition
+                    if branch["when"]["kind"] in {"condition", "logic"}
+                    else f"({condition}).fill_null(False).cast(pl.Boolean)"
+                )
                 value = compile_node(branch["then"], expected)
-                pairs.append((condition, value))
+                pairs.append((cond_expr, value))
             otherwise = compile_node(node["otherwise"], expected)
             first_condition, first_value = pairs[0]
-            lines.append(
-                f"{variable} = pl.when(({first_condition}).fill_null(False).cast(pl.Boolean)).then({first_value})"
-            )
+            lines.append(f"{variable} = pl.when({first_condition}).then({first_value})")
             for condition, value in pairs[1:]:
-                lines.append(
-                    f"{variable} = ({variable}).when(({condition}).fill_null(False).cast(pl.Boolean)).then({value})"
-                )
+                lines.append(f"{variable} = ({variable}).when({condition}).then({value})")
             lines.append(f"{variable} = ({variable}).otherwise({otherwise})")
             return variable
         raise ValueError(f"Unsupported expression node: {kind}")
@@ -3889,7 +3890,7 @@ def _compile_lookup_columns(script: GeneratedScript, params: Mapping[str, Any]) 
     outputs = [(column["lookupColumn"], column["newColumn"]) for column in params["columns"]]
     file_info = params["file"]
     _add_lookup_helpers(script, file_info["format"])
-    return [f"df = lookup_columns(df, read_lookup({file_info['path']!r}), {keys!r}, {outputs!r})"]
+    return [f"df = lookup_columns(df, read_table({file_info['path']!r}), {keys!r}, {outputs!r})"]
 
 
 def _add_polars_join_helper(script: GeneratedScript, join_type: str) -> None:
@@ -4336,8 +4337,8 @@ def _add_live_dataframe_helper(script: GeneratedScript) -> None:
     )
 
 
-def _add_polars_read_lookup_helper(script: GeneratedScript, file_format: str) -> None:
-    if "read_lookup" in script.helpers:
+def _add_polars_read_table_helper(script: GeneratedScript, file_format: str) -> None:
+    if "read_table" in script.helpers:
         return
     script.add_import("import polars as pl")
     if file_format in ("csv", "tsv"):
@@ -4353,10 +4354,10 @@ def _add_polars_read_lookup_helper(script: GeneratedScript, file_format: str) ->
     else:
         read_body = ["        with open(path, 'rb') as source:", "            return pl.read_ndjson(source)"]
     script.add_helper(
-        "read_lookup",
+        "read_table",
         [
-            "def read_lookup(path):",
-            '    """Read the lookup table with Polars."""',
+            "def read_table(path):",
+            '    """Read an external table file with Polars."""',
             "    try:",
             *read_body,
             "    except (OSError, pl.exceptions.PolarsError) as error:",
@@ -4366,7 +4367,7 @@ def _add_polars_read_lookup_helper(script: GeneratedScript, file_format: str) ->
 
 
 def _add_lookup_helpers(script: GeneratedScript, file_format: str) -> None:
-    _add_polars_read_lookup_helper(script, file_format)
+    _add_polars_read_table_helper(script, file_format)
     _add_exact_column_helper(script)
     script.add_helper(
         "lookup_columns",

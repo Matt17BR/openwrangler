@@ -590,7 +590,7 @@ def test_compact_pandas_lookup_rejects_duplicate_and_non_copyable_columns(tmp_pa
             lineage,
         )
         dup_code = engine.compile_plan([dup_step]).replace(
-            "lookup = read_lookup(",
+            "lookup = read_table(",
             "lookup = __dup_df # ",
         )
         ns: dict[str, Any] = {"__dup_df": pd.DataFrame([[1, "a", "b"]], columns=pd.Index(["id", "val", "val"]))}
