@@ -913,10 +913,19 @@ class PolarsEngine(DataFrameEngine):
         import polars as pl
 
         if isinstance(frame, pl.LazyFrame):
-            captured = pl.collect_all([frame], engine="in-memory")[0]
-            self.validate_internal_row_id_namespace(captured)
-            self.validate_column_addressability(captured)
-            return captured.lazy()
+            # Validate schema metadata first without executing the query plan.
+            self.validate_internal_row_id_namespace(frame)
+            self.validate_column_addressability(frame)
+            plan = frame.explain(optimized=False)
+            if any(marker in plan for marker in ("OPAQUE_PYTHON", ".python_udf(", "MAP_GROUPS", "PYTHON SCAN")):
+                # Materialize LazyFrames containing opaque Python UDFs once on open so
+                # non-deterministic callbacks and unvalidated runtime schemas are isolated.
+                captured = pl.collect_all([frame], engine="in-memory")[0].lazy()
+                self.validate_internal_row_id_namespace(captured)
+                self.validate_column_addressability(captured)
+                return captured
+            # Keep native Polars lazy scans and pure query plans lazy on open.
+            return frame.clone()
         return frame
 
     def is_lazy(self, frame: Any, source: Mapping[str, Any]) -> bool:

@@ -69,7 +69,7 @@ Every backend executes natively in its own engine:
 ### DuckDB
 
 - Supports DuckDB 1.5.4+ and 2.0.x alongside each other without relying on removed `DuckDBPyRelation.fetchone()` calls or deprecated SQL lambda syntax.
-- Supports read-only database tables, retained notebook relations, and experimental file editing (CSV, TSV, JSONL, Parquet; Excel is not supported in DuckDB).
+- Supports read-only database tables, retained notebook relations, and native file editing (CSV, TSV, JSON, JSONL, Parquet, including `.gz` and `.zst` compressed text files; Excel is not supported in DuckDB).
 - Reads and writes Parquet Duration columns with standard Arrow metadata so durations round-trip across Pandas, Polars, DuckDB, and R.
 
 ### Native R

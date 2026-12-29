@@ -97,9 +97,9 @@ The Pandas and Polars rows below are required for stable releases.
 - Convert Type follows the shared contract in `fixtures/convert-type-contract.json`, including Duration to Text in the shared `timedelta` format. List and Struct to Text stay uniformly unoffered across every engine until they share a text format.
 - One-hot duration column names use the shared `timedelta` spelling across every engine. Multi-label splits multi-character delimiters literally across Pandas 2, Pandas 3, Polars, DuckDB, and R.
 
-## DuckDB experimental file support
+## DuckDB file and database support
 
-- DuckDB supports read-only database tables, views, and natural joins across tables in the same database, read-only SQLite tables through `sqlite_scanner`, local Delta Lake and Iceberg tables through installed extensions, and opt-in remote URLs through `httpfs`. Explicit extension loading never auto-downloads packages. DuckDB also supports native cleaning and export for retained DuckDB notebook relations and experimental file editing for CSV, TSV, JSONL, and Parquet (Excel is unsupported). DuckDB does not read Arrow IPC or Feather files.
+- DuckDB supports read-only database tables, views, and natural joins across tables in the same database, read-only SQLite tables through `sqlite_scanner`, local Delta Lake and Iceberg tables through installed extensions, and opt-in remote URLs through `httpfs`. Explicit extension loading never auto-downloads packages. DuckDB also supports native cleaning and export for retained DuckDB notebook relations and file editing for CSV, TSV, JSON, JSONL, and Parquet, including `.gz` and `.zst` compressed text files (Excel is unsupported). DuckDB does not read Arrow IPC or Feather files.
 - DuckDB stores durations at microsecond precision (nanosecond Parquet durations truncate the last three fractional digits), and intervals with months cannot be exported to Parquet.
 
 ## Native R support

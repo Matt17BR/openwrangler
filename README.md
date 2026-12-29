@@ -172,8 +172,8 @@ R terminal dataframe sessions on Linux are Preview, and Cursor support is experi
 | Pandas files and live dataframes                               | Yes                    | Pandas Python                                        | CSV, Parquet, JSONL, Excel, Feather |
 | Polars files and live dataframes                               | Yes                    | Polars Python                                        | CSV, Parquet, JSONL, Excel, Feather |
 | Arrow IPC and Feather (`.arrow`, `.feather`)                   | Yes                    | Pandas or Polars Python                              | CSV, Parquet, JSONL, Excel, Feather |
-| DuckDB CSV / TSV / Parquet / JSONL (experimental)              | Yes                    | DuckDB Python                                        | CSV, Parquet, JSONL, Excel, Feather |
-| DuckDB tables and views (experimental)                         | Yes                    | Read-only                                            | Read-only                           |
+| DuckDB CSV / TSV / Parquet / JSON / JSONL                      | Yes                    | DuckDB Python                                        | CSV, Parquet, JSONL, Excel, Feather |
+| DuckDB tables and views                                        | Yes                    | Read-only                                            | Read-only                           |
 | SQLite tables (read-only)                                      | Yes                    | Read-only                                            | Read-only                           |
 | DuckDB notebook relations                                      | Yes                    | DuckDB Python (no Custom Code or Explode list)       | CSV, Parquet, JSONL, Excel, Feather |
 | R files, documents, live dataframes, RDS/RData, SPSS/Stata/SAS | Yes                    | Native R (`base`, `dplyr`, `data.table`, `collapse`) | CSV, Parquet, JSONL, Excel, Feather |
