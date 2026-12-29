@@ -4724,6 +4724,7 @@ openwrangler_r_frame_contract <- local({
     }
 
   load_sibling_module("openwrangler_r_frame_transforms_attach", "frame_transforms.R")(environment())
+  load_sibling_module("openwrangler_r_frame_transforms_reshape_attach", "frame_transforms_reshape.R")(environment())
   validate_native_text_attributes <- function(value, label, allow_asis = FALSE, budget) {
     nested <- attributes(value)
     if (is.null(nested)) return(invisible(NULL))
