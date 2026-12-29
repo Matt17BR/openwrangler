@@ -388,6 +388,19 @@ export function isRNumericRoundingStep(
   return step.kind === "roundNumber" || step.kind === "floorNumber" || step.kind === "ceilNumber";
 }
 
+const R_BINDER_SCHEMA_VALIDATED_KINDS = new Set<RPreviewTransformStep["kind"]>([
+  "conditionalColumn",
+  "expression",
+  "fillMissingValues",
+  "castColumn",
+  "binColumn",
+  "sliceRows",
+  "combineColumns",
+  "appendFile",
+  "joinTables",
+  "windowFunction"
+]);
+
 export function rTransformStep(
   step: RPreviewTransformStep,
   inputSchema: readonly ColumnSchema[]
@@ -395,6 +408,9 @@ export function rTransformStep(
   if (step.kind === "customCode") {
     assertRKernelCustomCodeTransportCode(step.params.code);
     return deepFreeze(structuredClone(step));
+  }
+  if (R_BINDER_SCHEMA_VALIDATED_KINDS.has(step.kind) && !isTransformStep(step)) {
+    throw new TypeError("Transform step parameters are malformed.");
   }
   if (step.kind === "sortRows") {
     const rules = resolveTransformSortRules(step.params.rules, inputSchema, "Sort rows");
@@ -413,7 +429,6 @@ export function rTransformStep(
     });
   }
   if (step.kind === "conditionalColumn") {
-    if (!isTransformStep(step)) throw new TypeError("Conditional Column parameters are malformed.");
     const model = resolveTransformFilterModel(
       {
         filters: [{ column: step.params.column, type: step.params.columnType, predicates: [step.params.predicate] }],
@@ -440,7 +455,6 @@ export function rTransformStep(
     });
   }
   if (step.kind === "expression") {
-    if (!isTransformStep(step)) throw new TypeError("Expression parameters are malformed.");
     const bindNode = (node: ExpressionNode): ExpressionNode => {
       if (node.kind === "literal") {
         if (
@@ -531,7 +545,6 @@ export function rTransformStep(
   }
   if (step.kind === "byExample") return bindRByExampleStep(step, inputSchema);
   if (step.kind === "fillMissingValues") {
-    if (!isTransformStep(step)) throw new TypeError("Fill Missing Values parameters are malformed.");
     const references = operationColumnReferences(step.params);
     if (references.length === 0) throw new TypeError("Fill Missing Values requires at least one target column.");
     const selected = references.map((reference) =>
@@ -552,7 +565,6 @@ export function rTransformStep(
     return deepFreeze({ id: step.id, kind: "fillMissingValues" as const, params }) as RKernelTransformStep;
   }
   if (step.kind === "castColumn") {
-    if (!isTransformStep(step)) throw new TypeError("Convert Type parameters are malformed.");
     const references = operationColumnReferences(step.params);
     if (references.length === 0) throw new TypeError("Convert Type requires at least one target column.");
     const selected = references.map((reference) => requireTransformColumn(reference, inputSchema, "Convert Type"));
@@ -566,7 +578,6 @@ export function rTransformStep(
     return deepFreeze(structuredClone(step)) as RKernelTransformStep;
   }
   if (step.kind === "binColumn") {
-    if (!isTransformStep(step)) throw new TypeError("Bin values parameters are malformed.");
     const source = requireTransformColumn(step.params.column, inputSchema, "Bin values");
     if (source.type !== "integer" && source.type !== "float" && source.type !== "decimal") {
       throw new TypeError("Bin values requires a numeric column.");
@@ -629,7 +640,6 @@ export function rTransformStep(
     });
   }
   if (step.kind === "sliceRows") {
-    if (!isTransformStep(step)) throw new TypeError("Slice rows parameters are malformed.");
     if (step.params.stratifyColumn !== undefined) {
       const column = requireTransformColumn(step.params.stratifyColumn, inputSchema, "Slice rows");
       if (
@@ -648,7 +658,6 @@ export function rTransformStep(
     return deepFreeze(structuredClone(step)) as RKernelTransformStep;
   }
   if (step.kind === "combineColumns") {
-    if (!isTransformStep(step)) throw new TypeError("Combine columns parameters are malformed.");
     for (const reference of step.params.columns) {
       const column = requireTransformColumn(reference, inputSchema, "Combine columns");
       if (column.type !== "string") {
@@ -672,11 +681,9 @@ export function rTransformStep(
     return deepFreeze(structuredClone(step)) as RKernelTransformStep;
   }
   if (step.kind === "appendFile") {
-    if (!isTransformStep(step)) throw new TypeError("Append rows parameters are malformed.");
     return deepFreeze(structuredClone(step)) as RKernelTransformStep;
   }
   if (step.kind === "joinTables") {
-    if (!isTransformStep(step)) throw new TypeError("Join tables parameters are malformed.");
     const keyIds = new Set<string>();
     const keys = step.params.keys.map((key) => {
       const column = requireTransformColumn(key.column, inputSchema, "Join tables");
@@ -732,7 +739,6 @@ export function rTransformStep(
     });
   }
   if (step.kind === "windowFunction") {
-    if (!isTransformStep(step)) throw new TypeError("Window function parameters are malformed.");
     const orderedTypes = new Set(["string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"]);
     const numericTypes = new Set(["integer", "float", "decimal"]);
     const bindingColumn = (reference: RKernelColumnReference, label: string) => {
