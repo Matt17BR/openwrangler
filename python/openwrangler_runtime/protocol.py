@@ -796,6 +796,11 @@ def _validate_import_options(value: Any, source: Mapping[str, Any]) -> dict[str,
         "quoteChar",
         "hasHeader",
         "lineEnding",
+        "skipRows",
+        "decimalSeparator",
+        "naValues",
+        "commentPrefix",
+        "rowLimit",
         "sheetName",
         "sheetIndex",
         "duckdbSchema",
@@ -901,7 +906,7 @@ def _validate_import_options(value: Any, source: Mapping[str, Any]) -> dict[str,
             raise ProtocolError("DuckDB database tables require a file source with a non-empty path.")
         return dict(options)
 
-    for field in ("delimiter", "quoteChar"):
+    for field in ("delimiter", "quoteChar", "commentPrefix"):
         if field in options and (
             not isinstance(options[field], str) or len(options[field]) != 1 or 0xD800 <= ord(options[field]) <= 0xDFFF
         ):
@@ -914,6 +919,28 @@ def _validate_import_options(value: Any, source: Mapping[str, Any]) -> dict[str,
         not isinstance(options["lineEnding"], str) or options["lineEnding"] not in {"lf", "cr"}
     ):
         raise ProtocolError("source.importOptions.lineEnding must be lf or cr.")
+    if "skipRows" in options and (
+        not _is_safe_non_negative_integer(options["skipRows"]) or int(options["skipRows"]) > 1_000_000
+    ):
+        raise ProtocolError("source.importOptions.skipRows must be an integer between 0 and 1,000,000.")
+    if "decimalSeparator" in options and (
+        not isinstance(options["decimalSeparator"], str) or options["decimalSeparator"] not in {".", ","}
+    ):
+        raise ProtocolError("source.importOptions.decimalSeparator must be '.' or ','.")
+    if "naValues" in options:
+        na_values = options["naValues"]
+        if (
+            not isinstance(na_values, list)
+            or len(na_values) > 32
+            or any(not isinstance(item, str) or len(item) > 64 for item in na_values)
+        ):
+            raise ProtocolError("source.importOptions.naValues must be a list of up to 32 strings (<=64 chars each).")
+    if "rowLimit" in options and (
+        not _is_safe_non_negative_integer(options["rowLimit"])
+        or int(options["rowLimit"]) < 1
+        or int(options["rowLimit"]) > 10_000_000
+    ):
+        raise ProtocolError("source.importOptions.rowLimit must be an integer between 1 and 10,000,000.")
     if "sheetName" in options and (not isinstance(options["sheetName"], str) or not options["sheetName"]):
         raise ProtocolError("source.importOptions.sheetName must be a non-empty string.")
     if "sheetIndex" in options and not _is_safe_non_negative_integer(options["sheetIndex"]):
@@ -921,7 +948,18 @@ def _validate_import_options(value: Any, source: Mapping[str, Any]) -> dict[str,
     if "sheetName" in options and "sheetIndex" in options:
         raise ProtocolError("source.importOptions must contain only one of sheetName or sheetIndex.")
     excel_fields = {"sheetName", "sheetIndex"} & options.keys()
-    delimited_fields = {"delimiter", "encoding", "quoteChar", "hasHeader", "lineEnding"} & options.keys()
+    delimited_fields = {
+        "delimiter",
+        "encoding",
+        "quoteChar",
+        "hasHeader",
+        "lineEnding",
+        "skipRows",
+        "decimalSeparator",
+        "naValues",
+        "commentPrefix",
+        "rowLimit",
+    } & options.keys()
     if excel_fields and delimited_fields:
         raise ProtocolError("source.importOptions must not mix Excel selectors with delimited-file options.")
     if not options:
@@ -938,6 +976,12 @@ def _validate_import_options(value: Any, source: Mapping[str, Any]) -> dict[str,
     normalized = dict(options)
     if "sheetIndex" in normalized:
         normalized["sheetIndex"] = int(normalized["sheetIndex"])
+    if "skipRows" in normalized:
+        normalized["skipRows"] = int(normalized["skipRows"])
+    if "rowLimit" in normalized:
+        normalized["rowLimit"] = int(normalized["rowLimit"])
+    if "naValues" in normalized:
+        normalized["naValues"] = list(normalized["naValues"])
     return normalized
 
 
@@ -1023,5 +1067,8 @@ def _source_extension(source: Mapping[str, Any]) -> str:
         return ""
     pathname = (location.split("?", 1)[0].split("#", 1)[0] if is_uri else location).replace("\\", "/")
     filename = pathname.rsplit("/", 1)[-1]
+    lowered_name = filename.lower()
+    if lowered_name.endswith((".gz", ".zst")):
+        filename = filename.rsplit(".", 1)[0]
     separator = filename.rfind(".")
     return filename[separator + 1 :].lower() if separator > 0 else ""

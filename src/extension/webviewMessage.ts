@@ -1,5 +1,11 @@
 import { supportsOperation } from "../shared/operations";
-import type { LookupFile, OpenWranglerRequest, SessionMode, SessionOpenedResponse } from "../shared/protocol";
+import type {
+  LookupFile,
+  OpenWranglerRequest,
+  SessionMode,
+  SessionOpenedResponse,
+  SessionSource
+} from "../shared/protocol";
 import { isLookupFile, isOpenWranglerRequest } from "../shared/protocolValidation";
 import { isRecoveryViewContextId } from "../shared/sessionRecovery";
 import { decodeGridViewState, isBoundedViewId, type GridViewState } from "../shared/viewState";
@@ -44,6 +50,22 @@ export type WebviewRequest =
       columnLimit: number;
     }
   | { kind: "changeImportOptions"; actionId?: string }
+  | {
+      kind: "applyImportOptions";
+      importOptions: Pick<
+        NonNullable<SessionSource["importOptions"]>,
+        | "delimiter"
+        | "encoding"
+        | "quoteChar"
+        | "hasHeader"
+        | "lineEnding"
+        | "skipRows"
+        | "decimalSeparator"
+        | "naValues"
+        | "commentPrefix"
+        | "rowLimit"
+      >;
+    }
   | { kind: "switchExcelSheet"; sheetName: string }
   | { kind: "reloadSourceFile" }
   | { kind: "reloadNotebookVariable" }
@@ -187,6 +209,93 @@ export function decodeWebviewMessage(
           ...(message.actionId === undefined ? {} : { actionId: message.actionId })
         }
       : undefined;
+  }
+  if (message.kind === "applyImportOptions") {
+    if (!hasExactKeys(message, ["kind", "importOptions"])) return undefined;
+    const raw = message.importOptions;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+    const record = raw as Record<string, unknown>;
+    const allowed = [
+      "delimiter",
+      "encoding",
+      "quoteChar",
+      "hasHeader",
+      "lineEnding",
+      "skipRows",
+      "decimalSeparator",
+      "naValues",
+      "commentPrefix",
+      "rowLimit"
+    ];
+    if (!hasExactKeys(record, [], allowed)) return undefined;
+    if (
+      record.delimiter !== undefined &&
+      (typeof record.delimiter !== "string" || [...record.delimiter].length !== 1)
+    ) {
+      return undefined;
+    }
+    if (
+      record.encoding !== undefined &&
+      (typeof record.encoding !== "string" || record.encoding.trim().length === 0 || record.encoding.length > 64)
+    ) {
+      return undefined;
+    }
+    if (
+      record.quoteChar !== undefined &&
+      (typeof record.quoteChar !== "string" || [...record.quoteChar].length !== 1)
+    ) {
+      return undefined;
+    }
+    if (record.hasHeader !== undefined && typeof record.hasHeader !== "boolean") return undefined;
+    if (record.lineEnding !== undefined && record.lineEnding !== "lf" && record.lineEnding !== "cr") return undefined;
+    if (
+      record.skipRows !== undefined &&
+      (!Number.isSafeInteger(record.skipRows) ||
+        (record.skipRows as number) < 0 ||
+        (record.skipRows as number) > 1_000_000)
+    ) {
+      return undefined;
+    }
+    if (record.decimalSeparator !== undefined && record.decimalSeparator !== "." && record.decimalSeparator !== ",") {
+      return undefined;
+    }
+    if (
+      record.naValues !== undefined &&
+      (!Array.isArray(record.naValues) ||
+        record.naValues.length > 32 ||
+        record.naValues.some((entry) => typeof entry !== "string" || entry.length > 64))
+    ) {
+      return undefined;
+    }
+    if (
+      record.commentPrefix !== undefined &&
+      (typeof record.commentPrefix !== "string" || [...record.commentPrefix].length !== 1)
+    ) {
+      return undefined;
+    }
+    if (
+      record.rowLimit !== undefined &&
+      (!Number.isSafeInteger(record.rowLimit) ||
+        (record.rowLimit as number) < 1 ||
+        (record.rowLimit as number) > 10_000_000)
+    ) {
+      return undefined;
+    }
+    return {
+      kind: "applyImportOptions",
+      importOptions: {
+        ...(record.delimiter !== undefined ? { delimiter: record.delimiter as string } : {}),
+        ...(record.encoding !== undefined ? { encoding: record.encoding as string } : {}),
+        ...(record.quoteChar !== undefined ? { quoteChar: record.quoteChar as string } : {}),
+        ...(record.hasHeader !== undefined ? { hasHeader: record.hasHeader as boolean } : {}),
+        ...(record.lineEnding !== undefined ? { lineEnding: record.lineEnding as "lf" | "cr" } : {}),
+        ...(record.skipRows !== undefined ? { skipRows: record.skipRows as number } : {}),
+        ...(record.decimalSeparator !== undefined ? { decimalSeparator: record.decimalSeparator as "." | "," } : {}),
+        ...(record.naValues !== undefined ? { naValues: [...(record.naValues as string[])] } : {}),
+        ...(record.commentPrefix !== undefined ? { commentPrefix: record.commentPrefix as string } : {}),
+        ...(record.rowLimit !== undefined ? { rowLimit: record.rowLimit as number } : {})
+      }
+    };
   }
   if (message.kind === "switchExcelSheet") {
     return hasExactKeys(message, ["kind", "sheetName"]) &&

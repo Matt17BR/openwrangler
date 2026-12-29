@@ -1,7 +1,19 @@
 # File source readers and lookup-file caching attached into openwrangler_r_kernel_agent.
 openwrangler_r_kernel_file_io_attach <- function(envir) {
   evalq({
-  load_csv_source <- function(path, header = TRUE, delimiter = ",", encoding = "utf-8", quote_char = "\"", maximum_columns) {
+  load_csv_source <- function(
+    path,
+    header = TRUE,
+    delimiter = ",",
+    encoding = "utf-8",
+    quote_char = "\"",
+    maximum_columns,
+    skip_rows = 0L,
+    decimal_separator = ".",
+    na_values = NULL,
+    comment_prefix = "",
+    row_limit = -1L
+  ) {
     fail <- function() base::stop("CSV input has invalid text, quoting or field counts, or exceeds native R limits. Check the selected encoding, delimiter and quote character.", call. = FALSE)
     encoding_fail <- function() base::stop("CSV input has invalid or incomplete text in the selected encoding", call. = FALSE)
     too_wide <- function(count) base::stop(base::errorCondition(base::sprintf("The file has %s columns, more than the %s that Open Wrangler reads in R.", count, base::format(maximum_columns, big.mark = ",")), class = "openwrangler_csv_too_wide"))
@@ -42,8 +54,8 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
     }
     if (!base::length(raw_bytes)) fail()
 
-    # Strip leading blank or whitespace-only lines when delimiter is not whitespace.
-    if (!(delimiter %in% c(" ", "\t")) && raw_bytes[[1L]] %in% base::as.raw(c(9L, 10L, 13L, 32L))) {
+    # Strip leading blank or whitespace-only lines when delimiter is not whitespace and skip_rows == 0.
+    if (skip_rows == 0L && !(delimiter %in% c(" ", "\t")) && raw_bytes[[1L]] %in% base::as.raw(c(9L, 10L, 13L, 32L))) {
       text <- base::rawToChar(raw_bytes)
       trimmed <- base::sub("^(?:[ \t]*(?:\r\n|\r|\n))+", "", text, perl = TRUE)
       if (!base::identical(trimmed, text)) {
@@ -53,7 +65,7 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
     }
     if (!base::length(raw_bytes)) fail()
 
-    if (base::nzchar(quote_char) && (base::sum(raw_bytes == base::charToRaw(quote_char)) %% 2L != 0L)) {
+    if (skip_rows == 0L && !base::nzchar(comment_prefix) && base::nzchar(quote_char) && (base::sum(raw_bytes == base::charToRaw(quote_char)) %% 2L != 0L)) {
       fail()
     }
     prepared <- openwrangler_r_frame_contract$csv_preserve_quoted_cr(raw_bytes, quote_char)
@@ -74,14 +86,16 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
       # Reject files wider than maximum_columns before reading the full body.
       first_width <- base::length(base::scan(
         read_path, what = base::character(), sep = delimiter, quote = quote_char,
-        comment.char = "", nlines = 1L, quiet = TRUE, multi.line = TRUE,
+        comment.char = comment_prefix, skip = skip_rows, nlines = 1L, quiet = TRUE, multi.line = TRUE,
         blank.lines.skip = TRUE, na.strings = base::character(), encoding = "UTF-8"
       ))
       if (first_width > maximum_columns) too_wide(base::format(first_width, big.mark = ","))
+      na_tokens <- if (base::is.null(na_values)) base::c("", "NA") else base::as.character(na_values)
       df <- utils::read.table(
-        read_path, header = header, sep = delimiter, quote = quote_char, dec = ".",
-        row.names = NULL, fill = FALSE, comment.char = "", check.names = FALSE, stringsAsFactors = FALSE,
-        blank.lines.skip = TRUE, na.strings = base::c("", "NA"), numerals = "no.loss", encoding = "UTF-8"
+        read_path, header = header, sep = delimiter, quote = quote_char, dec = decimal_separator,
+        skip = skip_rows, nrows = row_limit,
+        row.names = NULL, fill = FALSE, comment.char = comment_prefix, check.names = FALSE, stringsAsFactors = FALSE,
+        blank.lines.skip = TRUE, na.strings = na_tokens, numerals = "no.loss", encoding = "UTF-8"
       )
       if (base::ncol(df) > maximum_columns) too_wide(base::format(base::ncol(df), big.mark = ","))
       if (base::ncol(df) != first_width) fail()
@@ -588,19 +602,49 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
       source,
       c("path", "format"),
       "file source",
-      c("header", "delimiter", "encoding", "quoteChar", "sheetName", "sheetIndex", "datasetFormat", "glob", "hivePartitioning", "havenFormat", "sqliteTable")
+      c("header", "delimiter", "encoding", "quoteChar", "skipRows", "decimalSeparator", "naValues", "commentPrefix", "rowLimit", "sheetName", "sheetIndex", "datasetFormat", "glob", "hivePartitioning", "havenFormat", "sqliteTable")
     )
     source$path <- bounded_text(source$path, "file source.path", 65536L)
     if (!is_absolute_local_path(source$path) || grepl("[\r\n]", source$path)) abort("invalid_source", "R files require an absolute local path")
     source$format <- bounded_text(source$format, "file source.format", 16L)
     if (identical(source$format, "csv")) {
-      source <- exact_record(source, c("path", "format", "header", "delimiter", "encoding", "quoteChar"), "CSV file source")
+      source <- exact_record(
+        source,
+        c("path", "format", "header", "delimiter", "encoding", "quoteChar"),
+        "CSV file source",
+        c("skipRows", "decimalSeparator", "naValues", "commentPrefix", "rowLimit")
+      )
       if (!is.logical(source$header) || length(source$header) != 1L || is.na(source$header)) abort("invalid_source", "R CSV header must be logical")
       source$delimiter <- bounded_text(source$delimiter, "file source.delimiter", 1L)
       source$quoteChar <- bounded_text(source$quoteChar, "file source.quoteChar", 1L)
       source$encoding <- bounded_text(source$encoding, "file source.encoding", 16L)
       if (!source$encoding %in% c("utf-8", "utf8-lossy", "utf-16le", "utf-16be", "iso-8859-1", "windows-1252")) abort("invalid_source", "R CSV encoding is unsupported")
       if (!grepl("^[\\t -~]\\z", source$delimiter, perl = TRUE) || !grepl("^[\\t -~]\\z", source$quoteChar, perl = TRUE) || source$delimiter == source$quoteChar) abort("invalid_source", "R CSV requires different ASCII delimiter and quote characters, without record endings")
+      if ("skipRows" %in% names(source)) {
+        if (!is.numeric(source$skipRows) || length(source$skipRows) != 1L || is.na(source$skipRows) || source$skipRows < 0 || source$skipRows > 1000000 || source$skipRows != floor(source$skipRows)) abort("invalid_source", "R CSV skipRows must be an integer between 0 and 1,000,000")
+        source$skipRows <- as.integer(source$skipRows)
+      }
+      if ("decimalSeparator" %in% names(source)) {
+        if (!is.character(source$decimalSeparator) || length(source$decimalSeparator) != 1L || !source$decimalSeparator %in% c(".", ",")) abort("invalid_source", "R CSV decimalSeparator must be '.' or ','")
+      }
+      if ("commentPrefix" %in% names(source)) {
+        source$commentPrefix <- bounded_text(source$commentPrefix, "file source.commentPrefix", 1L)
+        if (!grepl("^[\\t -~]\\z", source$commentPrefix, perl = TRUE)) abort("invalid_source", "R CSV commentPrefix must be a single ASCII character")
+      }
+      if ("naValues" %in% names(source)) {
+        na_vals <- if (is.list(source$naValues)) unlist(source$naValues, use.names = FALSE) else source$naValues
+        if (length(na_vals) == 0L) {
+          source$naValues <- character()
+        } else if (!is.character(na_vals) || anyNA(na_vals) || length(na_vals) > 32L || any(nchar(na_vals, type = "chars") > 64L)) {
+          abort("invalid_source", "R CSV naValues must be up to 32 bounded strings")
+        } else {
+          source$naValues <- as.character(na_vals)
+        }
+      }
+      if ("rowLimit" %in% names(source)) {
+        if (!is.numeric(source$rowLimit) || length(source$rowLimit) != 1L || is.na(source$rowLimit) || source$rowLimit < 1 || source$rowLimit > 10000000 || source$rowLimit != floor(source$rowLimit)) abort("invalid_source", "R CSV rowLimit must be an integer between 1 and 10,000,000")
+        source$rowLimit <- as.integer(source$rowLimit)
+      }
     } else if (source$format %in% c("parquet", "jsonl")) {
       source <- exact_record(source, c("path", "format"), "file source")
     } else if (identical(source$format, "dataset")) {
@@ -808,7 +852,19 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
   load_file_source <- function(source, maximum_columns) {
     source <- validate_file_source(source)
     switch(source$format,
-      csv = load_csv_source(source$path, source$header, source$delimiter, source$encoding, source$quoteChar, maximum_columns),
+      csv = load_csv_source(
+        source$path,
+        source$header,
+        source$delimiter,
+        source$encoding,
+        source$quoteChar,
+        maximum_columns,
+        skip_rows = if ("skipRows" %in% names(source)) source$skipRows else 0L,
+        decimal_separator = if ("decimalSeparator" %in% names(source)) source$decimalSeparator else ".",
+        na_values = if ("naValues" %in% names(source)) source$naValues else NULL,
+        comment_prefix = if ("commentPrefix" %in% names(source)) source$commentPrefix else "",
+        row_limit = if ("rowLimit" %in% names(source)) source$rowLimit else -1L
+      ),
       parquet = load_parquet_source(source$path),
       jsonl = load_jsonl_source(source$path),
       excel = load_excel_source(source$path, if ("sheetName" %in% names(source)) source$sheetName else source$sheetIndex + 1),

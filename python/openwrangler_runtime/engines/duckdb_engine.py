@@ -1104,28 +1104,41 @@ class DuckDBEngine(DataFrameEngine):
                             f"DuckDB supports UTF-8 CSV input, not {encoding}. "
                             "Use the Pandas backend for this encoding."
                         )
+                    skip_rows = int(options.get("skipRows", 0))
+                    decimal_separator = options.get("decimalSeparator", ".")
+                    comment_prefix = options.get("commentPrefix")
+                    na_values = options.get("naValues")
+                    row_limit = options.get("rowLimit")
                     first_bytes = b"x"
                     if compression is None:
                         # Zero-skip can still treat an initial line break as a header or null row.
                         # Reuse the empty/BOM probe to refuse that prefix before native binding.
                         with Path(path).open("rb") as source:
                             first_bytes = source.read(4).removeprefix(b"\xef\xbb\xbf")
-                        if first_bytes[:1] in {b"\r", b"\n"}:
+                        if skip_rows == 0 and comment_prefix is None and first_bytes[:1] in {b"\r", b"\n"}:
                             raise EngineError(
                                 "DuckDB CSV/TSV imports do not support an initial line break. "
                                 "Use the Pandas or Polars backend for this file."
                             )
-                    frame = _snapshot_relation_factory(
-                        lambda: connection.read_csv(
-                            _literal_file_path(path),
-                            delimiter=options.get("delimiter", "\t" if extension == ".tsv" else ","),
-                            encoding="utf-8",
-                            quotechar=options.get("quoteChar", '"'),
-                            header=False if not first_bytes else options.get("hasHeader", True),
-                            comment="",
-                            skiprows=0,
-                        )
-                    )
+                    read_csv_kwargs: dict[str, Any] = {
+                        "delimiter": options.get("delimiter", "\t" if extension == ".tsv" else ","),
+                        "encoding": "utf-8",
+                        "quotechar": options.get("quoteChar", '"'),
+                        "header": False if not first_bytes else options.get("hasHeader", True),
+                        "comment": "" if comment_prefix is None else comment_prefix,
+                        "skiprows": skip_rows,
+                        "decimal": decimal_separator,
+                    }
+                    if na_values is not None:
+                        read_csv_kwargs["na_values"] = list(na_values)
+
+                    def _open_duckdb_csv() -> Any:
+                        relation = connection.read_csv(_literal_file_path(path), **read_csv_kwargs)
+                        if row_limit is not None:
+                            relation = relation.limit(int(row_limit))
+                        return relation
+
+                    frame = _snapshot_relation_factory(_open_duckdb_csv)
                     if any("'" in name for name in frame.column_names):
                         raise EngineError(
                             "DuckDB CSV/TSV imports do not support column names containing apostrophes ('). "

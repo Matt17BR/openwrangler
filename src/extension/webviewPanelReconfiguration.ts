@@ -158,7 +158,11 @@ async function switchLiveRLibrary(
   });
 }
 
-export async function runImportOptionsChange(host: WebviewPanelReconfigurationHost, generation: number): Promise<void> {
+export async function runImportOptionsChange(
+  host: WebviewPanelReconfigurationHost,
+  generation: number,
+  directImportOptions?: NonNullable<SessionSource["importOptions"]>
+): Promise<void> {
   if (host.disposed || generation !== host.openAttemptGeneration || !canChangeImportOptions(host.source)) {
     return;
   }
@@ -191,27 +195,31 @@ export async function runImportOptionsChange(host: WebviewPanelReconfigurationHo
     }
 
     let importOptions: NonNullable<SessionSource["importOptions"]> | undefined;
-    try {
-      const extension = path.extname(uri.fsPath).toLowerCase();
-      const isExcelSource = extension === ".xlsx" || extension === ".xls";
-      const sheetNames =
-        isExcelSource && host.sessionId && host.snapshot?.metadata.backend
-          ? (host.cachedExcelSheets ??
-            (await host.bridge.listExcelSheets?.(host.sessionId, host.source, host.snapshot.metadata.backend, {
-              cancellation: cancellation.token
-            })))
-          : undefined;
-      if (host.disposed || generation !== host.openAttemptGeneration) return;
-      if (cancellation.token.isCancellationRequested) throw new ImportCancelledError();
-      importOptions = await promptImportOptions(uri, host.source.importOptions, cancellation.token, sheetNames);
-    } catch (error) {
-      if (error instanceof ImportCancelledError) {
+    if (directImportOptions !== undefined) {
+      importOptions = directImportOptions;
+    } else {
+      try {
+        const extension = path.extname(uri.fsPath).toLowerCase();
+        const isExcelSource = extension === ".xlsx" || extension === ".xls";
+        const sheetNames =
+          isExcelSource && host.sessionId && host.snapshot?.metadata.backend
+            ? (host.cachedExcelSheets ??
+              (await host.bridge.listExcelSheets?.(host.sessionId, host.source, host.snapshot.metadata.backend, {
+                cancellation: cancellation.token
+              })))
+            : undefined;
         if (host.disposed || generation !== host.openAttemptGeneration) return;
-        await host.postUnpublishedAuthoritativeSnapshot();
-        await host.postImportResponse(reconfigurationCancelledResponse());
-        return;
+        if (cancellation.token.isCancellationRequested) throw new ImportCancelledError();
+        importOptions = await promptImportOptions(uri, host.source.importOptions, cancellation.token, sheetNames);
+      } catch (error) {
+        if (error instanceof ImportCancelledError) {
+          if (host.disposed || generation !== host.openAttemptGeneration) return;
+          await host.postUnpublishedAuthoritativeSnapshot();
+          await host.postImportResponse(reconfigurationCancelledResponse());
+          return;
+        }
+        throw error;
       }
-      throw error;
     }
     if (host.disposed || generation !== host.openAttemptGeneration) return;
     if (cancellation.token.isCancellationRequested) {
