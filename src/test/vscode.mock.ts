@@ -69,12 +69,23 @@ export class TreeItem {
   ) {}
 }
 
+export class ThemeColor {
+  constructor(public readonly id: string) {}
+}
+
 export class ThemeIcon {
   constructor(
     public readonly id: string,
     public readonly color?: unknown
   ) {}
 }
+
+export const FileType = {
+  Unknown: 0,
+  File: 1,
+  Directory: 2,
+  SymbolicLink: 64
+};
 
 const noopDisposable = (): { dispose(): void } => ({ dispose: () => undefined });
 
@@ -174,20 +185,66 @@ export const commands = {
 
 const windowsFilePathPattern = /^(?:[A-Za-z]:[\\/]|[\\/]{2})/u;
 
-export const Uri = {
-  file(path: string): { scheme: string; authority: string; path: string; fsPath: string; toString(): string } {
+export class Uri {
+  readonly scheme: string;
+  readonly authority: string;
+  readonly path: string;
+  readonly fsPath: string;
+  readonly query: string;
+  readonly fragment: string;
+  private readonly rawValue: string;
+
+  private constructor(
+    scheme: string,
+    authority: string,
+    path: string,
+    fsPath: string,
+    query: string,
+    fragment: string,
+    rawValue: string
+  ) {
+    this.scheme = scheme;
+    this.authority = authority;
+    this.path = path;
+    this.fsPath = fsPath;
+    this.query = query;
+    this.fragment = fragment;
+    this.rawValue = rawValue;
+  }
+
+  toString(): string {
+    return this.rawValue;
+  }
+
+  static file(path: string): Uri {
     // Abstract POSIX fixtures stay portable; explicit drive and UNC paths use Windows rules.
     return Uri.parse(pathToFileURL(path, { windows: windowsFilePathPattern.test(path) }).href);
-  },
-  parse(
-    value: string,
-    strict = false
-  ): { scheme: string; authority: string; path: string; fsPath: string; toString(): string } {
-    const match = /^([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/([^/?#]*))?([^?#]*)/.exec(value);
+  }
+
+  static from(components: {
+    scheme: string;
+    authority?: string;
+    path?: string;
+    query?: string;
+    fragment?: string;
+  }): Uri {
+    const authority = components.authority ?? "";
+    const path = components.path ?? "";
+    const query = components.query ?? "";
+    const fragment = components.fragment ?? "";
+    const authPart = authority ? `//${authority}` : components.scheme === "file" ? "//" : "";
+    const raw = `${components.scheme}:${authPart}${path}${query ? `?${query}` : ""}${fragment ? `#${fragment}` : ""}`;
+    return new Uri(components.scheme, authority, path, path, query, fragment, raw);
+  }
+
+  static parse(value: string, strict = false): Uri {
+    const match = /^([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?/.exec(value);
     if (!match && strict) throw new Error(`Invalid URI: ${value}`);
     const scheme = match?.[1] ?? "";
     const authority = match?.[2] ?? "";
     const encodedPath = match?.[3] ?? value;
+    const query = match?.[4] ?? "";
+    const fragment = match?.[5] ?? "";
     const path = scheme === "file" ? decodeURIComponent(encodedPath) : encodedPath;
     const fsPath =
       scheme === "file" && path
@@ -195,38 +252,108 @@ export const Uri = {
             windows: (authority !== "" && authority.toLowerCase() !== "localhost") || /^\/[A-Za-z]:\//u.test(path)
           })
         : path;
-    return {
-      scheme,
-      authority,
-      path,
-      fsPath,
-      toString: () => value
-    };
-  },
-  joinPath(
-    base: { scheme: string; authority: string; path: string; fsPath: string },
-    ...parts: string[]
-  ): { scheme: string; authority: string; path: string; fsPath: string; toString(): string } {
+    return new Uri(scheme, authority, path, fsPath, query, fragment, value);
+  }
+
+  static joinPath(base: { scheme: string; authority: string; path: string; fsPath: string }, ...parts: string[]): Uri {
     if (base.scheme === "file") {
       const paths = windowsFilePathPattern.test(base.fsPath) ? win32 : posix;
       return Uri.file(paths.join(base.fsPath, ...parts));
     }
-    const suffix = parts
-      .map((part) => part.replace(/^\/+|\/+$/gu, ""))
-      .filter(Boolean)
-      .join("/");
-    const basePath = base.path.replace(/\/+$/gu, "");
-    const joinedPath = suffix ? `${basePath}/${suffix}` : basePath;
-    return {
-      scheme: base.scheme,
-      authority: base.authority,
-      path: joinedPath,
-      fsPath: joinedPath,
-      toString: () => `${base.scheme}://${base.authority}${joinedPath}`
-    };
+    const joinedPath = posix.join(base.path || "/", ...parts);
+    return new Uri(
+      base.scheme,
+      base.authority,
+      joinedPath,
+      joinedPath,
+      "",
+      "",
+      `${base.scheme}://${base.authority}${joinedPath}`
+    );
   }
-};
+}
 
 export const ViewColumn = {
   Active: 1
 };
+
+export const EndOfLine = {
+  LF: 1,
+  CRLF: 2
+};
+
+export const ConfigurationTarget = {
+  Global: 1,
+  Workspace: 2,
+  WorkspaceFolder: 3
+};
+
+export const NotebookCellKind = {
+  Markup: 1,
+  Code: 2
+};
+
+export class NotebookCellData {
+  metadata: Record<string, unknown> = {};
+  constructor(
+    public readonly kind: number,
+    public readonly value: string,
+    public readonly languageId: string
+  ) {}
+}
+
+export const NotebookEdit = {
+  insertCells: (index: number, newCells: NotebookCellData[]) => ({ index, newCells })
+};
+
+export class Range {
+  readonly start: { line: number; character: number; offset?: number };
+  readonly end: { line: number; character: number; offset?: number };
+
+  constructor(
+    start: number | { line: number; character: number; offset?: number },
+    second: number | { line: number; character: number; offset?: number },
+    endLine?: number,
+    endCharacter?: number
+  ) {
+    if (typeof start === "number" && typeof second === "number") {
+      this.start = { line: start, character: second };
+      this.end = { line: endLine ?? start, character: endCharacter ?? second };
+    } else {
+      this.start = start as { line: number; character: number; offset?: number };
+      this.end = second as { line: number; character: number; offset?: number };
+    }
+  }
+}
+
+export class CodeLens {
+  constructor(
+    public readonly range: Range,
+    public command?: unknown
+  ) {}
+}
+
+export class TabInputText {
+  constructor(public readonly uri: unknown) {}
+}
+
+export class TabInputTextDiff {
+  constructor(
+    public readonly original: unknown,
+    public readonly modified: unknown
+  ) {}
+}
+
+export class TabInputCustom {
+  constructor(
+    public readonly uri: unknown,
+    public readonly viewType: string
+  ) {}
+}
+
+export class TabInputNotebook {
+  constructor(
+    public readonly uri: unknown,
+    public readonly notebookType: string
+  ) {}
+}

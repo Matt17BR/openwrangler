@@ -28,88 +28,19 @@ const mocks = vi.hoisted(() => ({
   openTextDocument: vi.fn(async () => undefined as unknown)
 }));
 
-vi.mock("vscode", () => {
-  class Uri {
-    readonly authority: string;
-    readonly path: string;
-    private constructor(
-      readonly scheme: string,
-      readonly fsPath: string,
-      authority = ""
-    ) {
-      this.authority = authority;
-      this.path = fsPath;
-    }
-    static file(filePath: string): Uri {
-      return new Uri("file", filePath);
-    }
-    static parse(value: string): Uri {
-      const match = /^([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/([^/?#]*))?([^?#]*)/u.exec(value);
-      if (!match) throw new Error(`Invalid URI: ${value}`);
-      return new Uri(match[1] ?? "file", match[3] ?? value, match[2] ?? "");
-    }
-    static joinPath(base: Uri, ...parts: string[]): Uri {
-      const segments: string[] = [];
-      for (const segment of [base.fsPath, ...parts].join("/").split("/")) {
-        if (!segment || segment === ".") continue;
-        if (segment === "..") segments.pop();
-        else segments.push(segment);
-      }
-      return new Uri(base.scheme, `/${segments.join("/")}`, base.authority);
-    }
-    toString(): string {
-      return `${this.scheme}://${this.authority}${this.fsPath}`;
-    }
-  }
-  class Range {
-    readonly start: { line: number; character: number; offset?: number };
-    readonly end: { line: number; character: number; offset?: number };
-    constructor(
-      start: number | { line: number; character: number; offset?: number },
-      second: number | { line: number; character: number; offset?: number },
-      endLine?: number,
-      endCharacter?: number
-    ) {
-      if (typeof start === "number" && typeof second === "number") {
-        this.start = { line: start, character: second };
-        this.end = { line: endLine ?? start, character: endCharacter ?? second };
-      } else {
-        this.start = start as { line: number; character: number; offset?: number };
-        this.end = second as { line: number; character: number; offset?: number };
-      }
-    }
-  }
-  class CodeLens {
-    constructor(
-      readonly range: Range,
-      public command?: unknown
-    ) {}
-  }
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
+  const { Uri } = actual;
+  type MockUri = ReturnType<typeof Uri.file>;
   class WorkspaceEdit {
-    readonly replacements: Array<{ uri: Uri; range: Range; text: string }> = [];
-    replace(uri: Uri, range: Range, text: string): void {
+    readonly replacements: Array<{ uri: MockUri; range: InstanceType<typeof actual.Range>; text: string }> = [];
+    replace(uri: MockUri, range: InstanceType<typeof actual.Range>, text: string): void {
       this.replacements.push({ uri, range, text });
     }
   }
-  class EventEmitter<T> {
-    private readonly listeners = new Set<(value: T) => unknown>();
-    readonly event = (listener: (value: T) => unknown) => {
-      this.listeners.add(listener);
-      return { dispose: () => this.listeners.delete(listener) };
-    };
-    fire(value: T): void {
-      for (const listener of this.listeners) listener(value);
-    }
-    dispose(): void {
-      this.listeners.clear();
-    }
-  }
   return {
-    Uri,
-    Range,
-    CodeLens,
+    ...actual,
     WorkspaceEdit,
-    EventEmitter,
     workspace: {
       get isTrusted() {
         return mocks.trusted;
@@ -118,12 +49,12 @@ vi.mock("vscode", () => {
       notebookDocuments: [] as unknown[],
       workspaceFolders: [{ uri: Uri.file("/workspace") }],
       fs: {
-        stat: vi.fn(async (uri: Uri) => {
+        stat: vi.fn(async (uri: MockUri) => {
           const bytes = mocks.files.get(uri.toString());
           if (!bytes) throw new Error("not found");
           return { type: 1, size: bytes.byteLength, ctime: 0, mtime: 0 };
         }),
-        readFile: vi.fn(async (uri: Uri) => {
+        readFile: vi.fn(async (uri: MockUri) => {
           const bytes = mocks.files.get(uri.toString());
           if (!bytes) throw new Error("not found");
           return bytes;

@@ -63,9 +63,9 @@ def rows(frame: Any) -> list[tuple[Any, ...]]:
 
 
 def execute_generated(engine: Any, frame: Any, step: dict[str, Any] | None = None) -> Any:
-    namespace: dict[str, Any] = {}
-    exec(engine.compile_plan([step or split_step()]), namespace, namespace)
-    return namespace["clean_data"](frame)
+    from generated_code_test_support import execute_generated_plan
+
+    return execute_generated_plan(engine, frame, step or split_step())
 
 
 @pytest.mark.parametrize("lazy", [False, True])

@@ -36,30 +36,10 @@ const mocks = vi.hoisted(() => ({
   reticulateCells: true
 }));
 
-vi.mock("vscode", () => {
-  class Uri {
-    private constructor(
-      readonly fsPath: string,
-      readonly scheme = "file",
-      readonly authority = ""
-    ) {
-      this.path = fsPath;
-    }
-    readonly path: string;
-    static file(value: string): Uri {
-      return new Uri(value);
-    }
-    static parse(value: string): Uri {
-      const match = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/]*)(\/.*)$/u.exec(value);
-      return new Uri(match?.[3] ?? value, match?.[1] ?? "file", match?.[2] ?? "");
-    }
-    toString(): string {
-      return `${this.scheme}://${this.authority}${this.fsPath}`;
-    }
-  }
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
   return {
-    Uri,
-    ProgressLocation: { Notification: 15 },
+    ...actual,
     ViewColumn: { Active: -1, One: 1 },
     commands: {
       registerCommand: (id: string, handler: CommandHandler) => {

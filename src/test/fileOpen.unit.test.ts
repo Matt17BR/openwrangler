@@ -95,97 +95,11 @@ const fileMocks = vi.hoisted(() => ({
   workspaceValues: new Map<string, unknown>()
 }));
 
-vi.mock("vscode", () => {
-  class Uri {
-    readonly authority: string;
-    readonly path: string;
-    readonly query = "";
-    readonly fragment = "";
-
-    private constructor(
-      readonly scheme: string,
-      readonly fsPath: string,
-      authority = ""
-    ) {
-      this.authority = authority;
-      this.path = fsPath;
-    }
-
-    static file(path: string): Uri {
-      return new Uri("file", path);
-    }
-
-    static from(components: { scheme: string; path?: string; authority?: string }): Uri {
-      return new Uri(components.scheme, components.path ?? "", components.authority);
-    }
-
-    static parse(value: string): Uri {
-      const match = /^([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/([^/?#]*))?([^?#]*)/u.exec(value);
-      if (!match) throw new Error(`Invalid URI: ${value}`);
-      return new Uri(match[1] ?? "", match[3] ?? "", match[2] ?? "");
-    }
-
-    toString(): string {
-      return `${this.scheme}://${this.authority}${this.fsPath}`;
-    }
-  }
-
-  class TabInputText {
-    constructor(readonly uri: Uri) {}
-  }
-
-  class TabInputTextDiff {
-    constructor(
-      readonly original: Uri,
-      readonly modified: Uri
-    ) {}
-  }
-
-  class TabInputCustom {
-    constructor(
-      readonly uri: Uri,
-      readonly viewType: string
-    ) {}
-  }
-
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
   const disposable = () => ({ dispose: () => undefined });
-  class CancellationTokenSource {
-    private readonly state = { cancelled: false };
-    private readonly listeners = new Set<(event: unknown) => unknown>();
-    readonly token: vscode.CancellationToken;
-    constructor() {
-      const state = this.state;
-      this.token = {
-        get isCancellationRequested(): boolean {
-          return state.cancelled;
-        },
-        onCancellationRequested: (listener: (event: unknown) => unknown) => {
-          this.listeners.add(listener);
-          return {
-            dispose: () => {
-              this.listeners.delete(listener);
-            }
-          };
-        }
-      };
-    }
-    cancel(): void {
-      this.state.cancelled = true;
-      for (const listener of this.listeners) listener(undefined);
-    }
-    dispose(): void {
-      this.listeners.clear();
-    }
-  }
   return {
-    CancellationTokenSource,
-    ProgressLocation: { Notification: 15 },
-    Uri,
-    TabInputText,
-    TabInputTextDiff,
-    TabInputCustom,
-    FileType: { File: 1, Directory: 2 },
-    ViewColumn: { Active: 1 },
+    ...actual,
     env: {
       clipboard: {
         readText: fileMocks.readClipboardText

@@ -40,48 +40,10 @@ const mocks = vi.hoisted(() => ({
   textDocuments: [] as TextDocument[]
 }));
 
-vi.mock("vscode", () => {
-  class Uri {
-    readonly fsPath: string;
-    private constructor(
-      readonly path: string,
-      readonly scheme = "file"
-    ) {
-      this.fsPath = path;
-    }
-    static file(path: string): Uri {
-      return new Uri(path);
-    }
-    static parse(value: string): Uri {
-      const match = /^([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/[^/?#]*)?([^?#]*)/u.exec(value);
-      return new Uri(match?.[2] ?? value, match?.[1] ?? "file");
-    }
-    toString(): string {
-      return `${this.scheme}://${this.path}`;
-    }
-  }
-  class EventEmitter<T> {
-    private readonly listeners = new Set<Listener<T>>();
-    readonly event = (listener: Listener<T>) => {
-      this.listeners.add(listener);
-      return { dispose: () => this.listeners.delete(listener) };
-    };
-    fire(value: T): void {
-      for (const listener of this.listeners) listener(value);
-    }
-    dispose(): void {
-      this.listeners.clear();
-    }
-  }
-  class CancellationTokenSource {
-    readonly token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose: () => undefined }) };
-    dispose(): void {}
-  }
+vi.mock("vscode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./vscode.mock")>();
   return {
-    Uri,
-    EventEmitter,
-    CancellationTokenSource,
-    ProgressLocation: { Notification: 15 },
+    ...actual,
     commands: {
       registerCommand: (id: string, handler: CommandHandler) => {
         mocks.registrationAttempt += 1;

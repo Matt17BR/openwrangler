@@ -98,6 +98,25 @@ def bind_plan(
     return bound_steps, current
 
 
+def execute_generated_plan(
+    engine: Any,
+    frame: Any,
+    steps: Mapping[str, Any] | Sequence[Mapping[str, Any]],
+    *,
+    check_no_runtime_import: bool = True,
+    filename: str = "<generated-code-plan>",
+) -> Any:
+    """Compile and execute one step or a plan directly against a native source frame."""
+
+    plan = [steps] if isinstance(steps, Mapping) else list(steps)
+    source = engine.compile_plan(plan)
+    if check_no_runtime_import:
+        assert "openwrangler_runtime" not in source
+    namespace: dict[str, Any] = {}
+    exec(compile(source, filename, "exec"), namespace, namespace)
+    return namespace["clean_data"](frame)
+
+
 def execute_generated(
     engine: Any,
     frame: Any,

@@ -1704,9 +1704,9 @@ def apply_plan(engine, frame, plan):
 
 
 def execute_generated(engine, frame, plan):
-    namespace = {}
-    exec(engine.compile_plan(plan), namespace, namespace)
-    return namespace["clean_data"](frame)
+    from generated_code_test_support import execute_generated_plan
+
+    return execute_generated_plan(engine, frame, plan)
 
 
 def assert_pandas_live_matches_generated(

@@ -57,9 +57,9 @@ def records(frame: Any) -> list[dict[str, Any]]:
 
 
 def execute_generated(engine: PandasEngine | PolarsEngine, frame: Any, operation: dict[str, Any]) -> Any:
-    namespace: dict[str, Any] = {}
-    exec(engine.compile_plan([operation]), namespace, namespace)
-    return namespace["clean_data"](frame)
+    from generated_code_test_support import execute_generated_plan
+
+    return execute_generated_plan(engine, frame, operation)
 
 
 def normalized(value: Any) -> Any:
