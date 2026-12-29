@@ -780,20 +780,30 @@ def _compile_pandas_step(
         return [f"df = df.iloc[slice_positions({', '.join(call_args)})].copy()"]
 
     if kind == "combineColumns":
-        from . import pandas_engine as pe
-
-        _add_live_helper(
-            script,
-            pe,
-            "_pandas_combine_text",
-            "combine_text",
-            "Join text columns with one of the three missing-value rules.",
-        )
         target = str(params["newColumn"])
+        delimiter = str(params["delimiter"])
+        null_handling = str(params["nullHandling"])
         parts = [_string_series_expr(script, reference, kind, positional=positional) for reference in params["columns"]]
+        if null_handling == "emptyString":
+            joined = f" + {delimiter!r} + ".join(f"({part}).astype('string').fillna('')" for part in parts)
+            return [_assign_new_column(target, f"({joined}).astype('string')", positional=positional)]
+        if null_handling == "propagateNull":
+            script.add_import("import pandas as pd")
+            joined = f" + {delimiter!r} + ".join(f"p[{i}].fillna('')" for i in range(len(parts)))
+            missing = " | ".join(f"p[{i}].isna()" for i in range(len(parts)))
+            cast_parts = ", ".join(f"({part}).astype('string')" for part in parts)
+            return [
+                f"p = [{cast_parts}]",
+                _assign_new_column(
+                    target,
+                    f"({joined}).mask({missing}, pd.NA).astype('string')",
+                    positional=positional,
+                ),
+            ]
+        _add_combine_skip_nulls_helper(script)
         assigned = _assign_new_column(
             target,
-            f"combine_text([{', '.join(parts)}], {params['delimiter']!r}, {params['nullHandling']!r})",
+            f"combine_skip_nulls([{', '.join(parts)}], {delimiter!r})",
             positional=positional,
         )
         return [assigned]
@@ -3186,14 +3196,31 @@ def _compile_replace_matches(
     )
     pattern_text = _open_wrangler_replace_pattern(str(params["find"]), bool(params["matchCase"]), False)
     if all_plain_text:
-        _add_replace_text_matches_helper(script)
+        whole_cell = bool(params["wholeCell"])
+        row = params.get("row")
+        match_case = bool(params["matchCase"])
+        if (
+            row is None
+            and not whole_cell
+            and match_case
+            and all(_ref_raw_type(ref) in {"string", "str", "string[python]", "string[pyarrow]"} for ref in cols)
+        ):
+            return [
+                f"df[{bound_column_name(ref, 'replaceMatches')!r}] = "
+                f"df[{bound_column_name(ref, 'replaceMatches')!r}].str.replace("
+                f"{str(params['find'])!r}, {str(params['replacement'])!r}, regex=False)"
+                for ref in cols
+            ]
+        _add_replace_text_matches_helper(script, whole_cell=whole_cell, has_row=row is not None)
         lines: list[str] = []
         for ref in cols:
             col_name = bound_column_name(ref, "replaceMatches")
-            lines.append(
-                f"df[{col_name!r}] = replace_text_matches(df[{col_name!r}], {pattern_text!r}, "
-                f"{params['replacement']!r}, {params['wholeCell']!r}, {params.get('row')!r})"
-            )
+            call_args = [f"df[{col_name!r}]", repr(pattern_text), repr(params["replacement"])]
+            if whole_cell:
+                call_args.append("whole_cell=True")
+            if row is not None:
+                call_args.append(f"row={row!r}")
+            lines.append(f"df[{col_name!r}] = replace_text_matches({', '.join(call_args)})")
         return lines
 
     _add_replace_matches_helper(script)
@@ -4446,12 +4473,17 @@ def _compile_datetime_operation(
     return [*prefix_lines, _assign_new_column(str(target), expr, positional=positional, name_expr=name_expr)]
 
 
-def _add_pandas_window_helper(script: GeneratedScript, *, function: str, has_order: bool) -> None:
-    state = script.helper_state.setdefault("window_function", {"funcs": set(), "has_order": False})
+def _add_pandas_window_helper(script: GeneratedScript, *, function: str, has_partition: bool, has_order: bool) -> None:
+    state = script.helper_state.setdefault(
+        "window_function", {"funcs": set(), "has_partition": False, "has_order": False}
+    )
     state["funcs"].add(function)
+    if has_partition:
+        state["has_partition"] = True
     if has_order:
         state["has_order"] = True
     funcs: set[str] = state["funcs"]
+    needs_partition: bool = state["has_partition"]
     needs_order: bool = state["has_order"]
     needs_take = bool(funcs & {"lag", "lead"})
     needs_numeric = bool(funcs - {"row_number", "rank", "dense_rank", "lag", "lead"})
@@ -4481,12 +4513,20 @@ def _add_pandas_window_helper(script: GeneratedScript, *, function: str, has_ord
             "        if isinstance(value, Decimal) and value.is_nan():",
             "            return None",
             "        return 0.0 if isinstance(value, float) and value == 0 else value",
-            "    partition_values = [[scalar(v) for v in series] for series in partition_by]",
-            "    groups = {}",
-            "    for row in range(n):",
-            "        groups.setdefault(tuple(col[row] for col in partition_values), []).append(row)",
         ]
     )
+    if needs_partition:
+        lines.extend(
+            [
+                "    partition_values = [[scalar(v) for v in series] for series in partition_by]",
+                "    groups = {}",
+                "    for row in range(n):",
+                "        groups.setdefault(tuple(col[row] for col in partition_values), []).append(row)",
+                "    raw_groups = list(groups.values())",
+            ]
+        )
+    else:
+        lines.append("    raw_groups = [list(range(n))] if n else []")
     if needs_order:
         lines.extend(
             [
@@ -4505,14 +4545,11 @@ def _add_pandas_window_helper(script: GeneratedScript, *, function: str, has_ord
                 "            return -1 if (not less if direction == 'desc' else less) else 1",
                 "        return 0",
                 "    order_key = cmp_to_key(compare_rows)",
-                (
-                    "    ordered_groups = [sorted(rows, key=order_key) if len(rows) > 1 else rows "
-                    "for rows in groups.values()]"
-                ),
+                "    ordered_groups = [sorted(rows, key=order_key) if len(rows) > 1 else rows for rows in raw_groups]",
             ]
         )
     else:
-        lines.append("    ordered_groups = list(groups.values())")
+        lines.append("    ordered_groups = raw_groups")
 
     if needs_numeric:
         lines.extend(
@@ -4539,29 +4576,22 @@ def _add_pandas_window_helper(script: GeneratedScript, *, function: str, has_ord
                 "    def take_source(series, positions):",
                 '        """Select rows by position with negative positions as typed missing values."""',
                 "        dtype = series.dtype",
-                "        if any(p < 0 for p in positions):",
-                "            if isinstance(dtype, pd.api.extensions.ExtensionDtype):",
-                (
-                    "                return pd.Series([pd.NA if p < 0 else series.iloc[p] for p in positions], "
-                    "index=index, dtype=dtype)"
-                ),
-                "            if pd.api.types.is_integer_dtype(dtype):",
-                (
-                    "                return pd.Series(pd.array([pd.NA if p < 0 else int(series.iloc[p]) "
-                    "for p in positions], dtype='Int64'), index=index)"
-                ),
-                "            if pd.api.types.is_bool_dtype(dtype):",
-                (
-                    "                return pd.Series(pd.array([pd.NA if p < 0 else bool(series.iloc[p]) "
-                    "for p in positions], dtype='boolean'), index=index)"
-                ),
-                (
-                    "            return pd.Series([None if p < 0 else series.iloc[p] for p in positions], "
-                    "index=index, dtype=dtype)"
-                ),
+                "        pos = np.asarray(positions, dtype=np.intp)",
+                "        missing = pos < 0",
+                "        if not missing.any():",
+                "            return series.take(pos).set_axis(index)",
+                "        safe = np.where(missing, 0, pos)",
                 "        if isinstance(dtype, pd.api.extensions.ExtensionDtype):",
-                "            return pd.Series([series.iloc[p] for p in positions], index=index, dtype=dtype)",
-                "        return pd.Series(series.to_numpy()[positions], index=index, dtype=dtype)",
+                "            taken = series.take(safe).set_axis(index)",
+                "            return taken.mask(missing, pd.NA)",
+                "        if pd.api.types.is_integer_dtype(dtype):",
+                "            taken = series.take(safe).astype('Int64').set_axis(index)",
+                "            return taken.mask(missing, pd.NA)",
+                "        if pd.api.types.is_bool_dtype(dtype):",
+                "            taken = series.take(safe).astype('boolean').set_axis(index)",
+                "            return taken.mask(missing, pd.NA)",
+                "        taken = series.take(safe).set_axis(index)",
+                "        return taken.mask(missing)",
             ]
         )
 
@@ -4765,7 +4795,65 @@ def _compile_window_function(
     positional: bool,
 ) -> list[str]:
     function = str(params["function"])
-    _add_pandas_window_helper(script, function=function, has_order=bool(params["orderBy"]))
+    target = str(params["newColumn"])
+    prefix_lines, name_expr = _long_output_guard(target, positional=positional)
+    if not positional and not params["partitionBy"] and not params["orderBy"]:
+        if function == "row_number":
+            script.add_import("import pandas as pd")
+            return [
+                *prefix_lines,
+                _assign_new_column(
+                    target,
+                    "pd.Series(pd.array(range(1, len(df) + 1), dtype='Int64'), index=df.index)",
+                    positional=False,
+                    name_expr=name_expr,
+                ),
+            ]
+        if function in {"rank", "dense_rank"}:
+            script.add_import("import pandas as pd")
+            return [
+                *prefix_lines,
+                _assign_new_column(
+                    target,
+                    "pd.Series(pd.array([1] * len(df), dtype='Int64'), index=df.index)",
+                    positional=False,
+                    name_expr=name_expr,
+                ),
+            ]
+        if function in {"lag", "lead"} and "column" in params:
+            raw = _ref_raw_type(params["column"])
+            if raw in {
+                "float32",
+                "float64",
+                "string",
+                "str",
+                "string[python]",
+                "string[pyarrow]",
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "UInt8",
+                "UInt16",
+                "UInt32",
+                "UInt64",
+                "Float32",
+                "Float64",
+                "boolean",
+            }:
+                offset = int(params.get("offset", 1))
+                shift = offset if function == "lag" else -offset
+                series_expr = _series_expr(params["column"], "windowFunction", positional=False)
+                return [
+                    *prefix_lines,
+                    _assign_new_column(target, f"{series_expr}.shift({shift})", positional=False, name_expr=name_expr),
+                ]
+    _add_pandas_window_helper(
+        script,
+        function=function,
+        has_partition=bool(params["partitionBy"]),
+        has_order=bool(params["orderBy"]),
+    )
     arguments = ["df.index", repr(function)]
     if "column" in params:
         arguments.append(_series_expr(params["column"], "windowFunction", positional=positional))
@@ -4785,8 +4873,6 @@ def _compile_window_function(
     if function in {"rolling_mean", "rolling_sum"} and "window" in params:
         arguments.append(f"window={int(params['window'])!r}")
     call = f"window_function({', '.join(arguments)})"
-    target = str(params["newColumn"])
-    prefix_lines, name_expr = _long_output_guard(target, positional=positional)
     if positional:
         script.add_import("import pandas as pd")
     return [
@@ -5611,34 +5697,100 @@ def _add_lookup_helpers(script: GeneratedScript) -> None:
     )
 
 
-def _add_replace_text_matches_helper(script: GeneratedScript) -> None:
-    script.add_import("import re")
+def _add_combine_skip_nulls_helper(script: GeneratedScript) -> None:
     script.add_import("import pandas as pd")
     script.add_helper(
-        "replace_text_matches",
+        "combine_skip_nulls",
         [
-            "def replace_text_matches(series, pattern, replacement, whole_cell, row=None):",
-            '    """Replace matching text in a text column while preserving its dtype."""',
-            "    if row is not None and not 0 <= row < len(series):",
-            "        raise ValueError(f'Replace targets row {row + 1:,}, but the dataframe has {len(series):,} rows.')",
+            "def combine_skip_nulls(parts, delimiter):",
+            '    """Join text columns while skipping missing values."""',
+            "    normalized = [part.astype('string') for part in parts]",
+            "    result = pd.Series('', index=normalized[0].index, dtype='string')",
+            "    has_value = pd.Series(False, index=normalized[0].index, dtype=bool)",
+            "    for part in normalized:",
+            "        present = part.notna()",
+            "        values = part.fillna('')",
+            (
+                "        result = result.where(~present, values)"
+                ".where(~(present & has_value), result + delimiter + values)"
+            ),
+            "        has_value = has_value | present",
+            "    return result.astype('string')",
+        ],
+    )
+
+
+def _add_replace_text_matches_helper(script: GeneratedScript, *, whole_cell: bool, has_row: bool) -> None:
+    state = script.helper_state.setdefault("replace_text_matches", {"whole_cell": False, "has_row": False})
+    if whole_cell:
+        state["whole_cell"] = True
+    if has_row:
+        state["has_row"] = True
+    use_whole = bool(state["whole_cell"])
+    use_row = bool(state["has_row"])
+    script.add_import("import re")
+    script.add_import("import pandas as pd")
+    sig_parts = ["series", "pattern", "replacement"]
+    if use_whole:
+        sig_parts.append("whole_cell=False")
+    if use_row:
+        sig_parts.append("row=None")
+    lines = [
+        f"def replace_text_matches({', '.join(sig_parts)}):",
+        '    """Replace matching text in a text column while preserving its dtype."""',
+    ]
+    if use_row:
+        lines.extend(
+            [
+                "    if row is not None and not 0 <= row < len(series):",
+                (
+                    "        raise ValueError("
+                    "f'Replace targets row {row + 1:,}, but the dataframe has {len(series):,} rows.')"
+                ),
+            ]
+        )
+    lines.extend(
+        [
             "    matcher = re.compile(pattern)",
             "    def update(value):",
             '        """Replace matches in a single non-missing string value."""',
             "        if value is None or value is pd.NA:",
             "            return value",
             "        text = value if isinstance(value, str) else str(value)",
-            "        if whole_cell:",
-            "            return replacement if matcher.fullmatch(text) else value",
+        ]
+    )
+    if use_whole:
+        lines.extend(
+            [
+                "        if whole_cell:",
+                "            return replacement if matcher.fullmatch(text) else value",
+            ]
+        )
+    lines.extend(
+        [
             "        replaced, count = matcher.subn(lambda _: replacement, text)",
             "        return replaced if count else value",
-            "    if row is None:",
-            "        updated = series.map(update, na_action='ignore')",
-            "        return updated.astype(series.dtype) if updated.dtype != series.dtype else updated",
-            "    result = series.copy()",
-            "    result.iloc[row] = update(result.iloc[row])",
-            "    return result",
-        ],
+        ]
     )
+    if use_row:
+        lines.extend(
+            [
+                "    if row is None:",
+                "        updated = series.map(update, na_action='ignore')",
+                "        return updated.astype(series.dtype) if updated.dtype != series.dtype else updated",
+                "    result = series.copy()",
+                "    result.iloc[row] = update(result.iloc[row])",
+                "    return result",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "    updated = series.map(update, na_action='ignore')",
+                "    return updated.astype(series.dtype) if updated.dtype != series.dtype else updated",
+            ]
+        )
+    script.helpers["replace_text_matches"] = lines
 
 
 def _add_replace_pattern_helper(script: GeneratedScript) -> None:

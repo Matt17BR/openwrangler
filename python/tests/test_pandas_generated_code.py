@@ -643,3 +643,135 @@ def test_compact_pandas_pivot_wider_excludes_internal_row_id_column() -> None:
         assert result["y_out"].to_list() == [2]
     finally:
         engine.close()
+
+
+def test_pandas_specialized_combine_replace_and_window_codegen() -> None:
+    frame = pd.DataFrame(
+        {
+            "first": pd.Series(["Ann", pd.NA, "Cy"], dtype="string"),
+            "last": pd.Series(["Lee", "Ng", pd.NA], dtype="string"),
+            "score": pd.Series([10.0, 20.0, 30.0], dtype="float64"),
+        }
+    )
+    engine = PandasEngine()
+    try:
+        schema = engine.schema(frame)
+        lineage = source_lineage(schema)
+        combine_empty = bind_step(
+            validate_step(
+                {
+                    "id": "c1",
+                    "kind": "combineColumns",
+                    "params": {
+                        "columns": [lineage[0], lineage[1]],
+                        "delimiter": " ",
+                        "nullHandling": "emptyString",
+                        "newColumn": "full",
+                    },
+                }
+            ),
+            schema,
+            lineage,
+        )
+        code = engine.compile_plan([combine_empty])
+        assert "def combine_text" not in code
+        assert "def combine_skip_nulls" not in code
+        assert _compile_fn(code)(frame)["full"].tolist() == ["Ann Lee", " Ng", "Cy "]
+
+        combine_prop = bind_step(
+            validate_step(
+                {
+                    "id": "c2",
+                    "kind": "combineColumns",
+                    "params": {
+                        "columns": [lineage[0], lineage[1]],
+                        "delimiter": "-",
+                        "nullHandling": "propagateNull",
+                        "newColumn": "pair",
+                    },
+                }
+            ),
+            schema,
+            lineage,
+        )
+        prop_code = engine.compile_plan([combine_prop])
+        assert "def combine_text" not in prop_code
+        prop_result = _compile_fn(prop_code)(frame)["pair"]
+        assert prop_result.iloc[0] == "Ann-Lee"
+        assert pd.isna(prop_result.iloc[1]) and pd.isna(prop_result.iloc[2])
+
+        replace_step = bind_step(
+            validate_step(
+                {
+                    "id": "r1",
+                    "kind": "replaceMatches",
+                    "params": {
+                        "columns": [lineage[0]],
+                        "find": "Ann",
+                        "replacement": "Anna",
+                        "matchCase": True,
+                        "wholeCell": False,
+                        "spelling": "portable",
+                    },
+                }
+            ),
+            schema,
+            lineage,
+        )
+        replace_code = engine.compile_plan([replace_step])
+        assert ".str.replace('Ann', 'Anna', regex=False)" in replace_code
+        assert "def replace_text_matches" not in replace_code
+        assert _compile_fn(replace_code)(frame)["first"].iloc[0] == "Anna"
+
+        window_step = bind_step(
+            validate_step(
+                {
+                    "id": "w1",
+                    "kind": "windowFunction",
+                    "params": {
+                        "function": "lag",
+                        "column": lineage[2],
+                        "partitionBy": [],
+                        "orderBy": [],
+                        "offset": 1,
+                        "newColumn": "prev_score",
+                    },
+                }
+            ),
+            schema,
+            lineage,
+        )
+        window_code = engine.compile_plan([window_step])
+        assert "def window_function" not in window_code
+        assert ".shift(1)" in window_code
+        win_result = _compile_fn(window_code)(frame)["prev_score"]
+        assert pd.isna(win_result.iloc[0]) and win_result.iloc[1] == 10.0
+    finally:
+        engine.close()
+
+
+def test_polars_and_duckdb_slice_and_join_codegen_avoid_internal_ow_prefixes() -> None:
+    from openwrangler_runtime.engines.duckdb_engine import DuckDBEngine
+    from openwrangler_runtime.engines.polars_engine import PolarsEngine
+
+    pl_engine = PolarsEngine()
+    try:
+        slice_code = pl_engine.compile_plan(
+            [{"id": "s1", "kind": "sliceRows", "params": {"mode": "sampleCount", "count": 2, "seed": 7}}]
+        )
+        assert "__ow_" not in slice_code
+        assert "stratify_column" not in slice_code
+    finally:
+        pl_engine.close()
+
+    db_engine = DuckDBEngine()
+    try:
+        last_code = db_engine.compile_plan([{"id": "s2", "kind": "sliceRows", "params": {"mode": "last", "count": 2}}])
+        assert "def slice_rows" not in last_code
+        sample_code = db_engine.compile_plan(
+            [{"id": "s3", "kind": "sliceRows", "params": {"mode": "sampleCount", "count": 2, "seed": 7}}]
+        )
+        assert "__ow_" not in sample_code
+        assert "stratify_column" not in sample_code
+    finally:
+        db_engine.close()
