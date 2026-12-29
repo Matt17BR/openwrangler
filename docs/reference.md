@@ -6,31 +6,31 @@
 
 | Command                                       | Title                                                            |
 | --------------------------------------------- | ---------------------------------------------------------------- |
-| `openWrangler.openFile`                       | Open in Open Wrangler                                            |
+| `openWrangler.openFile`                       | Open Wrangler: Open in Open Wrangler                             |
 | `openWrangler.openPath`                       | Open Wrangler: Open File Path                                    |
 | `openWrangler.openTableFromClipboard`         | Open Wrangler: Open Table from Clipboard                         |
 | `openWrangler.openSampleDataset`              | Open Wrangler: Open Sample Dataset                               |
-| `openWrangler.openDuckDBTable`                | Open DuckDB Table                                                |
-| `openWrangler.openFileWithPlan`               | Open Another File with This Plan                                 |
+| `openWrangler.openDuckDBTable`                | Open Wrangler: Open DuckDB Table                                 |
+| `openWrangler.openFileWithPlan`               | Open Wrangler: Open Another File with This Plan                  |
 | `openWrangler.saveRecipe`                     | Open Wrangler: Save Plan as Recipe                               |
 | `openWrangler.applyRecipe`                    | Open Wrangler: Apply Recipe                                      |
 | `openWrangler.renameRecipe`                   | Open Wrangler: Rename Recipe                                     |
 | `openWrangler.deleteRecipe`                   | Open Wrangler: Delete Recipe                                     |
 | `openWrangler.openRecipeFile`                 | Open Wrangler: Open Recipe File (.owplan.json)                   |
 | `openWrangler.editRecognizedCodeBlock`        | Open Wrangler: Edit Recognized Code Block                        |
-| `openWrangler.convertTrustedPickle`           | Convert Trusted Pickle to Parquet…                               |
+| `openWrangler.convertTrustedPickle`           | Open Wrangler: Convert Trusted Pickle to Parquet…                |
 | `openWrangler.changeImportOptions`            | Open Wrangler: Change Import Options                             |
 | `openWrangler.launchDataViewer`               | Open Wrangler: Launch Selected Notebook Variable                 |
-| `openWrangler.openNotebookVariable`           | Open in Open Wrangler                                            |
-| `openWrangler.openNotebookCellResult`         | Open Executed Dataframe Result in Open Wrangler                  |
-| `openWrangler.runPythonCellAndOpenVariable`   | Open in Open Wrangler                                            |
-| `openWrangler.refreshLiveDataframes`          | Refresh Live Dataframes                                          |
-| `openWrangler.refreshNotebookVariables`       | Refresh Notebook Dataframes                                      |
+| `openWrangler.openNotebookVariable`           | Open Wrangler: Open in Open Wrangler                             |
+| `openWrangler.openNotebookCellResult`         | Open Wrangler: Open Executed Dataframe Result in Open Wrangler   |
+| `openWrangler.runPythonCellAndOpenVariable`   | Open Wrangler: Open in Open Wrangler                             |
+| `openWrangler.refreshLiveDataframes`          | Open Wrangler: Refresh Live Dataframes                           |
+| `openWrangler.refreshNotebookVariables`       | Open Wrangler: Refresh Notebook Dataframes                       |
 | `openWrangler.openCachedNotebookVariable`     | Open Wrangler: Open Live Dataframe                               |
-| `openWrangler.openRDataframe`                 | Open R Dataframe                                                 |
-| `openWrangler.runRDocument`                   | Run R Document in Open Wrangler…                                 |
-| `openWrangler.openRInteractiveVariable`       | Open Dataframe from Active R Session…                            |
-| `openWrangler.refreshRInteractiveVariables`   | Refresh R Dataframes                                             |
+| `openWrangler.openRDataframe`                 | Open Wrangler: Open R Dataframe                                  |
+| `openWrangler.runRDocument`                   | Open Wrangler: Run R Document in Open Wrangler…                  |
+| `openWrangler.openRInteractiveVariable`       | Open Wrangler: Open Dataframe from Active R Session…             |
+| `openWrangler.refreshRInteractiveVariables`   | Open Wrangler: Refresh R Dataframes                              |
 | `openWrangler.openCachedRInteractiveVariable` | Open Wrangler: Open R Dataframe                                  |
 | `openWrangler.checkJupyterIntegration`        | Open Wrangler: Check Jupyter Integration                         |
 | `openWrangler.chooseNotebookPreviewProvider`  | Open Wrangler: Choose Notebook Preview Provider                  |
@@ -70,16 +70,16 @@
 | `openWrangler.openWalkthrough`                | Open Wrangler: Open Getting Started                              |
 | `openWrangler.openSettings`                   | Open Wrangler: Open Settings                                     |
 | `openWrangler.reportIssue`                    | Open Wrangler: Report Issue                                      |
-| `openWrangler.openDataset`                    | Open Dataset Folder...                                           |
-| `openWrangler.openDatasetGlob`                | Open Dataset by Glob...                                          |
-| `openWrangler.openSQLiteTable`                | Open SQLite Table                                                |
+| `openWrangler.openDataset`                    | Open Wrangler: Open Dataset Folder...                            |
+| `openWrangler.openDatasetGlob`                | Open Wrangler: Open Dataset by Glob...                           |
+| `openWrangler.openSQLiteTable`                | Open Wrangler: Open SQLite Table                                 |
 | `openWrangler.openDatabase`                   | Open Wrangler: Open Database Explorer...                         |
 | `openWrangler.openRemoteSource`               | Open Wrangler: Open Remote Data Source...                        |
 | `openWrangler.openLakehouse`                  | Open Wrangler: Open Lakehouse Table...                           |
-| `openWrangler.refreshDatabaseExplorer`        | Refresh Database Explorer                                        |
-| `openWrangler.removeDatabaseFromExplorer`     | Remove Database from Explorer                                    |
-| `openWrangler.openDatabaseTable`              | Open Database Table                                              |
-| `openWrangler.joinDatabaseTable`              | Join with Another Table                                          |
+| `openWrangler.refreshDatabaseExplorer`        | Open Wrangler: Refresh Database Explorer                         |
+| `openWrangler.removeDatabaseFromExplorer`     | Open Wrangler: Remove Database from Explorer                     |
+| `openWrangler.openDatabaseTable`              | Open Wrangler: Open Database Table                               |
+| `openWrangler.joinDatabaseTable`              | Open Wrangler: Join with Another Table                           |
 
 ## Keyboard shortcuts
 
@@ -97,10 +97,10 @@
 
 A `default` editor opens matching files unless a `workbench.editorAssociations` entry selects another editor. An `option` editor appears in **Reopen Editor With...**.
 
-| Editor ID                     | File patterns                                                                                                                  | Priority  |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------- |
-| `openWrangler.viewer`         | `*.parquet`, `*.xlsx`, `*.xls`, `*.arrow`, `*.feather`, `*.rds`, `*.rda`, `*.rdata`, `*.RData`, `*.sav`, `*.dta`, `*.sas7bdat` | `default` |
-| `openWrangler.textDataViewer` | `*.csv`, `*.tsv`, `*.jsonl`, `*.ndjson`                                                                                        | `option`  |
+| Editor ID                     | File patterns                                                                                                                                    | Priority  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| `openWrangler.viewer`         | `*.parquet`, `*.xlsx`, `*.xls`, `*.arrow`, `*.feather`, `*.rds`, `*.RDS`, `*.rda`, `*.RDA`, `*.rdata`, `*.RData`, `*.sav`, `*.dta`, `*.sas7bdat` | `default` |
+| `openWrangler.textDataViewer` | `*.csv`, `*.tsv`, `*.jsonl`, `*.ndjson`                                                                                                          | `option`  |
 
 ## Settings
 

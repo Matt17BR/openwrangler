@@ -48,7 +48,10 @@ async function generateReference() {
       "",
       table(
         ["Command", "Title"],
-        packageJson.contributes.commands.map((command) => [code(command.command), escapeCell(command.title)])
+        packageJson.contributes.commands.map((command) => [
+          code(command.command),
+          escapeCell(command.category ? `${command.category}: ${command.title}` : command.title)
+        ])
       ),
       "",
       "## Keyboard shortcuts",

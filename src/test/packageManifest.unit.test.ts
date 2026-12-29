@@ -78,6 +78,37 @@ describe("command palette and context gating", () => {
     }
   });
 
+  it("standardizes every command on the Open Wrangler category and gates session-only commands", () => {
+    for (const command of manifest.contributes?.commands ?? []) {
+      expect(command.category, command.command).toBe("Open Wrangler");
+      expect(command.title?.startsWith("Open Wrangler:"), command.command).toBe(false);
+    }
+
+    const paletteClauses = new Map(menuEntries("commandPalette").map((entry) => [entry.command, entry.when]));
+    for (const sessionCommand of [
+      "openWrangler.startOperation",
+      "openWrangler.selectStep",
+      "openWrangler.goToRow",
+      "openWrangler.find",
+      "openWrangler.replace",
+      "openWrangler.openViewSort",
+      "openWrangler.promoteViewFilters",
+      "openWrangler.promoteViewSort",
+      "openWrangler.showCodePreview",
+      "openWrangler.copyCode",
+      "openWrangler.exportCode",
+      "openWrangler.exportRecipeFile",
+      "openWrangler.exportReport",
+      "openWrangler.exportData",
+      "openWrangler.openSourceFile",
+      "openWrangler.openFileWithPlan",
+      "openWrangler.saveRecipe",
+      "openWrangler.applyRecipe"
+    ]) {
+      expect(paletteClauses.get(sessionCommand), sessionCommand).toContain("openWrangler.hasActiveSession");
+    }
+  });
+
   it("hides step edit and delete actions while plan changes are unavailable", () => {
     for (const command of [
       "openWrangler.editLatestStep",
@@ -157,7 +188,9 @@ describe("file and R launch contracts", () => {
         ["*.arrow", ["openWrangler.viewer", "default"]],
         ["*.feather", ["openWrangler.viewer", "default"]],
         ["*.rds", ["openWrangler.viewer", "default"]],
+        ["*.RDS", ["openWrangler.viewer", "default"]],
         ["*.rda", ["openWrangler.viewer", "default"]],
+        ["*.RDA", ["openWrangler.viewer", "default"]],
         ["*.rdata", ["openWrangler.viewer", "default"]],
         ["*.RData", ["openWrangler.viewer", "default"]],
         ["*.sav", ["openWrangler.viewer", "default"]],
