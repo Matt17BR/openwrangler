@@ -299,7 +299,9 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         result <- library_assign(result, column_count + 1L, list(.subset2(result, position)), c(frame_names, new_name), library)
       } else if (identical(inspected$flavor, "r.data.table")) {
         data.table::setattr(result, "names", frame_names)
-        data.table::set(result, j = new_name, value = .subset2(result, position))
+        cloned_column <- .subset2(result, position)
+        if (!is.null(cloned_element_names)) cloned_column <- copy_frame_column(cloned_column)
+        data.table::set(result, j = new_name, value = cloned_column)
         if (!is.null(cloned_element_names)) {
           data.table::setattr(.subset2(result, storage_length(result)), "names", cloned_element_names)
         }
@@ -1447,7 +1449,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       } else {
         NULL
       }
-      result <- isolated_snapshot(value, inspected$flavor)
+      result <- structural_snapshot(value, inspected$flavor, library)
       if (!is.null(source_element_names)) {
         for (position in seq_len(column_count)) {
           if (!is.null(source_element_names[[position]])) {
@@ -1996,7 +1998,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         return(library_columns(result, c(retained_positions, generated_positions), library))
       }
       if (identical(inspected$flavor, "r.data.table")) {
-        result <- isolated_snapshot(value, inspected$flavor)
+        result <- structural_snapshot(value, inspected$flavor, library)
         result_row_names <- .row_names_info(result, type = 0L)
         dropped <- without_values(seq_len(inspected$descriptor$shape$columns), retained_positions)
         if (length(dropped) != 0L) data.table::set(result, j = dropped, value = NULL)
@@ -3001,13 +3003,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         abort("operation-output-too-large", "Pivot longer would exceed the portable 2,147,483,647-row limit")
       }
 
-      # Base R builds every result column as a new vector, so it reads a plain captured frame without a private copy.
-      # The library helpers and data.table may change a frame by reference.
-      snapshot <- if (identical(library, "base") && !identical(inspected$flavor, "r.data.table")) {
-        value
-      } else {
-        isolated_snapshot(value, inspected$flavor)
-      }
+      snapshot <- structural_snapshot(value, inspected$flavor, library)
       retained_positions <- setdiff(seq_along(schema), positions)
       if (!identical(library, "base")) {
         result <- library_pivot_longer(snapshot, retained_positions, positions, label_name, value_name, library)
@@ -3222,7 +3218,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         abort("column-name-collision", "Pivot-wider output names are invalid, reserved, or collide")
       }
 
-      snapshot <- isolated_snapshot(value, inspected$flavor)
+      snapshot <- structural_snapshot(value, inspected$flavor, library)
       if (!identical(library, "base")) {
         result <- library_pivot_wider(snapshot, retained_positions, positions[[1L]], positions[[2L]],
           list(keys = output_keys, names = output_names), library, integer64_as_character)

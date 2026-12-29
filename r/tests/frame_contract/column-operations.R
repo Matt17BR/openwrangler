@@ -167,8 +167,20 @@ assert_identical(
   "renaming changed data.table column attributes"
 )
 assert_true(identical(rename_table, rename_table_before), "renaming mutated the source data.table")
-renamed_table[, occurred := as.Date("2030-01-01")]
-assert_true(identical(rename_table, rename_table_before), "the renamed data.table shared storage with its source")
+assert_true(
+  !identical(data.table::address(renamed_table), data.table::address(rename_table)),
+  "renaming reused the source data.table container"
+)
+assert_true(
+  identical(data.table::address(renamed_table$occurred), data.table::address(rename_table$occurred)),
+  "renaming deep-copied an unmodified data.table column"
+)
+renamed_table[, occurred := as.Date(c("2030-01-01", "2030-01-02"))]
+renamed_table[, extra := 1L]
+assert_true(identical(rename_table, rename_table_before), "replacing or adding columns on renamed data.table mutated its source")
+isolated_custom <- openwrangler_r_frame_contract$isolate_custom_code_input(renamed_table_capture)
+isolated_custom[, occurred := as.Date("2031-01-01")]
+assert_true(identical(rename_table, rename_table_before), "custom code isolation shared column storage with its source")
 
 clone_frame <- data.frame(
   duplicate = c(1L, 2L),
