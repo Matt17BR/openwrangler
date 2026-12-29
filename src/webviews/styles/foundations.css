@@ -2,6 +2,14 @@
   --ow-font-size: var(--vscode-font-size, 13px);
   --ow-font-size-small: calc(var(--ow-font-size) - 1px);
   --ow-font-size-caption: calc(var(--ow-font-size) - 2px);
+  --ow-focus-border: var(--vscode-focusBorder, #0078d4);
+  --ow-chart-primary: var(--vscode-charts-blue, #3794ff);
+  --ow-chart-accent: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  --ow-z-popover: 20;
+  --ow-z-floating: 30;
+  --ow-z-dialog: 100;
+  --ow-z-menu: 1000;
+  --ow-z-drawer: 1200;
   color-scheme: light dark;
   font-family: var(--vscode-font-family, system-ui, sans-serif);
   color: var(--vscode-foreground);

@@ -68,7 +68,7 @@ function initialColumnWindow(): ColumnWindow {
   return { offset: 0, limit: webviewConfig.fetchColumnBlockSize };
 }
 
-export interface AppHostMessageHandlerDependencies {
+interface AppHostMessageHandlerDependencies {
   acceptSynchronization: (synchronization: RendererSynchronizationMessage) => void;
   applyPromotedViewClear: (kind: PromotedViewKind, model: FilterModel) => void;
   beginMutation: (form?: OperationPreviewContext, redoViewRequestId?: string) => boolean;

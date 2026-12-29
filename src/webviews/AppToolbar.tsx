@@ -7,7 +7,7 @@ import { ColumnSearch } from "./ColumnSearch";
 import { SessionModeControl } from "./SessionModeControl";
 import { isSwitchableFileBackend, type OperationIntent } from "./appState";
 
-export interface AppToolbarProps {
+interface AppToolbarProps {
   metadata: SessionMetadata | undefined;
   displayMetadata: SessionMetadata | undefined;
   selectedColumnId: string | undefined;

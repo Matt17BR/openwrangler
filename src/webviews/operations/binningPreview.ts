@@ -2,7 +2,7 @@ import type { ColumnSummary, NumericVisualization } from "../../shared/protocol"
 
 export type BinningMethod = "equalWidth" | "quantile" | "custom";
 
-export interface BinningPreviewInput {
+interface BinningPreviewInput {
   method: BinningMethod;
   binCount: number;
   quantile: "quartiles" | "deciles";

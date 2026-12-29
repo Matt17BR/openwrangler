@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { gridClipboardFallbackOwnsFocus } from "./gridClipboard";
 
-export interface CellActionMenuTarget {
+interface CellActionMenuTarget {
   row: number;
   column: number;
   columnId: string;
@@ -31,7 +31,7 @@ function cellActionMenuElement(row: number, column: number): HTMLElement | null 
   return document.getElementById(`cell-filter-menu-${row}-${column}`);
 }
 
-export interface CellActionMenuLifecycle {
+interface CellActionMenuLifecycle {
   beginOperation(
     expected: CellActionMenuTarget | undefined,
     selectionGeneration: number

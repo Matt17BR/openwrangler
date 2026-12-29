@@ -348,13 +348,13 @@ dd {
 }
 
 .summaryCompletenessValid {
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--ow-chart-primary);
   display: block;
   height: 100%;
 }
 
 .summaryCompletenessMissing {
-  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  background: var(--ow-chart-accent);
   display: block;
   height: 100%;
 }
@@ -374,7 +374,7 @@ dd {
 }
 
 .summaryCompletenessWarning {
-  color: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  color: var(--ow-chart-accent);
   font-weight: 600;
 }
 
@@ -422,22 +422,18 @@ dd {
 }
 
 .quickTransformButton.primary {
-  background: color-mix(
-    in srgb,
-    var(--vscode-focusBorder, #0078d4) 14%,
-    var(--vscode-editorWidget-background, transparent)
-  );
-  border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 55%, var(--vscode-panel-border));
+  background: color-mix(in srgb, var(--ow-focus-border) 14%, var(--vscode-editorWidget-background, transparent));
+  border-color: color-mix(in srgb, var(--ow-focus-border) 55%, var(--vscode-panel-border));
 }
 
 .quickTransformButton:not(:disabled):hover,
 .quickTransformButton:not(:disabled):focus-visible {
   background: var(--vscode-list-hoverBackground);
-  border-color: var(--vscode-focusBorder, #0078d4);
+  border-color: var(--ow-focus-border);
 }
 
 .quickTransformButton > .codicon {
-  color: var(--vscode-charts-blue, #3794ff);
+  color: var(--ow-chart-primary);
   font-size: 13px;
 }
 
@@ -540,7 +536,7 @@ dd {
 }
 
 .pairScatterCell {
-  fill: var(--vscode-charts-blue, #3794ff);
+  fill: var(--ow-chart-primary);
 }
 
 .pairHeatmapCaption {
@@ -558,7 +554,7 @@ dd {
 }
 
 .pairHeatmapSwatch {
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--ow-chart-primary);
   border-radius: 1px;
   display: inline-block;
   height: 9px;
@@ -581,8 +577,8 @@ dd {
 }
 
 .pairBoxBody {
-  fill: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 28%, transparent);
-  stroke: var(--vscode-charts-blue, #3794ff);
+  fill: color-mix(in srgb, var(--ow-chart-primary) 28%, transparent);
+  stroke: var(--ow-chart-primary);
   stroke-width: 1.2;
 }
 
@@ -592,7 +588,7 @@ dd {
 }
 
 .pairBoxMean {
-  fill: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  fill: var(--ow-chart-accent);
 }
 
 .pairDataTable {
@@ -658,11 +654,7 @@ dd {
 }
 
 .contingencyHeatmap td {
-  background: color-mix(
-    in srgb,
-    var(--vscode-charts-blue, #3794ff) calc(var(--ow-heat-intensity, 0) * 68%),
-    transparent
-  );
+  background: color-mix(in srgb, var(--ow-chart-primary) calc(var(--ow-heat-intensity, 0) * 68%), transparent);
 }
 
 .healthHeader {
@@ -699,13 +691,13 @@ dd {
 .healthFindingCard {
   background: var(--vscode-editorWidget-background, transparent);
   border: 1px solid var(--vscode-panel-border);
-  border-left: 3px solid var(--vscode-charts-blue, #3794ff);
+  border-left: 3px solid var(--ow-chart-primary);
   border-radius: 4px;
   padding: 8px 10px;
 }
 
 .healthFindingCard.severity-warning {
-  border-left-color: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  border-left-color: var(--ow-chart-accent);
 }
 
 .healthFindingHeader {

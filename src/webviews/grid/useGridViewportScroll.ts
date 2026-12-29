@@ -37,7 +37,7 @@ export interface GridScrollInputs {
 
 export const SCROLL_QUANTIZATION_TOLERANCE = 1;
 
-export interface UseGridViewportScrollOptions {
+interface UseGridViewportScrollOptions {
   readonly scrollerRef: MutableRefObject<HTMLDivElement | null>;
   readonly scrollInputsRef: MutableRefObject<GridScrollInputs>;
   readonly viewStateRef: MutableRefObject<GridViewState>;

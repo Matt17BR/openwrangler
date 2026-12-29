@@ -4,7 +4,7 @@ import type { ColumnSchema, FindRequest, GridCell, OpenWranglerResponse } from "
 
 export type GridFindQuery = Omit<FindRequest, "kind" | "sessionId" | "revision" | "viewRequestId" | "filterModel">;
 export type GridFindSettlement = Extract<OpenWranglerResponse, { kind: "cellsFound" | "error" | "cancelled" }>;
-export type GridFindDirection = FindRequest["direction"];
+type GridFindDirection = FindRequest["direction"];
 
 export interface GridFindRequest {
   /** "replace" also opens the Replace row; "advance" moves past the focused cell once a Replace preview arrives. */
@@ -47,12 +47,12 @@ export type GridFindStatus =
   | { kind: "none" }
   | { kind: "error"; message: string };
 
-export interface GridFindCriteria extends FindOptions {
+interface GridFindCriteria extends FindOptions {
   /** One column ID, or undefined for every column. */
   scope: string | undefined;
 }
 
-export interface GridFindHighlight extends FindOptions {
+interface GridFindHighlight extends FindOptions {
   columnId: string | undefined;
   current: GridCell | undefined;
 }
@@ -63,7 +63,7 @@ interface GridFindResult {
   status: GridFindStatus;
 }
 
-export const FIND_TYPING_DELAY_MS = 250;
+const FIND_TYPING_DELAY_MS = 250;
 
 export function isFindableColumn(column: ColumnSchema): boolean {
   return column.type !== "list" && column.type !== "struct";

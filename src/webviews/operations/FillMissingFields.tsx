@@ -26,6 +26,7 @@ import {
   moveItem,
   RowActions,
   SelectField,
+  SortRuleRow,
   TextField
 } from "./operationFormControls";
 
@@ -367,73 +368,56 @@ export function FillMissingFields({
                 (column) => column.id === row.columnId || !selectedOrderIds.has(column.id)
               );
               return (
-                <div className="compoundRow operationInputRow" key={row.key}>
-                  <ColumnReferenceSelect
-                    name="fillOrderColumn"
-                    label={`Order column ${index + 1}`}
-                    columns={rowColumns}
-                    value={row.columnId}
-                    onChange={(columnId) =>
-                      setOrderRows((current) =>
-                        current.map((candidate) =>
-                          candidate.key === row.key &&
-                          !current.some((other) => other.key !== row.key && other.columnId === columnId)
-                            ? { ...candidate, columnId }
-                            : candidate
-                        )
+                <SortRuleRow
+                  key={row.key}
+                  columns={rowColumns}
+                  columnName="fillOrderColumn"
+                  columnLabel={`Order column ${index + 1}`}
+                  columnValue={row.columnId}
+                  onColumnChange={(columnId) =>
+                    setOrderRows((current) =>
+                      current.map((candidate) =>
+                        candidate.key === row.key &&
+                        !current.some((other) => other.key !== row.key && other.columnId === columnId)
+                          ? { ...candidate, columnId }
+                          : candidate
                       )
-                    }
-                  />
-                  <label className="formField">
-                    <span>Direction</span>
-                    <select
-                      name="fillOrderDirection"
-                      aria-label={`Direction ${index + 1}`}
-                      value={row.direction}
-                      onChange={(event) =>
-                        setOrderRows((current) =>
-                          current.map((candidate) =>
-                            candidate.key === row.key
-                              ? { ...candidate, direction: event.target.value as TransformSortRule["direction"] }
-                              : candidate
-                          )
-                        )
-                      }
-                    >
-                      <option value="asc">Ascending</option>
-                      <option value="desc">Descending</option>
-                    </select>
-                  </label>
-                  <label className="formField">
-                    <span>Order missing values</span>
-                    <select
-                      name="fillOrderNulls"
-                      aria-label={`Order missing values ${index + 1}`}
-                      value={row.nulls}
-                      onChange={(event) =>
-                        setOrderRows((current) =>
-                          current.map((candidate) =>
-                            candidate.key === row.key
-                              ? { ...candidate, nulls: event.target.value as TransformSortRule["nulls"] }
-                              : candidate
-                          )
-                        )
-                      }
-                    >
-                      <option value="last">Last</option>
-                      <option value="first">First</option>
-                    </select>
-                  </label>
-                  <RowActions
-                    label={`fill order rule ${index + 1}`}
-                    canRemove={orderRows.length > 1}
-                    canMoveUp={index > 0}
-                    canMoveDown={index < orderRows.length - 1}
-                    onRemove={() => setOrderRows((current) => current.filter((candidate) => candidate.key !== row.key))}
-                    onMoveUp={() => setOrderRows((current) => moveItem(current, index, index - 1))}
-                    onMoveDown={() => setOrderRows((current) => moveItem(current, index, index + 1))}
-                  />
-                </div>
+                    )
+                  }
+                  directionName="fillOrderDirection"
+                  directionLabel="Direction"
+                  directionAriaLabel={`Direction ${index + 1}`}
+                  directionValue={row.direction}
+                  onDirectionChange={(direction) =>
+                    setOrderRows((current) =>
+                      current.map((candidate) =>
+                        candidate.key === row.key
+                          ? { ...candidate, direction: direction as TransformSortRule["direction"] }
+                          : candidate
+                      )
+                    )
+                  }
+                  nullsName="fillOrderNulls"
+                  nullsLabel="Order missing values"
+                  nullsAriaLabel={`Order missing values ${index + 1}`}
+                  nullsValue={row.nulls}
+                  onNullsChange={(nulls) =>
+                    setOrderRows((current) =>
+                      current.map((candidate) =>
+                        candidate.key === row.key
+                          ? { ...candidate, nulls: nulls as TransformSortRule["nulls"] }
+                          : candidate
+                      )
+                    )
+                  }
+                  actionLabel={`fill order rule ${index + 1}`}
+                  canRemove={orderRows.length > 1}
+                  canMoveUp={index > 0}
+                  canMoveDown={index < orderRows.length - 1}
+                  onRemove={() => setOrderRows((current) => current.filter((candidate) => candidate.key !== row.key))}
+                  onMoveUp={() => setOrderRows((current) => moveItem(current, index, index - 1))}
+                  onMoveDown={() => setOrderRows((current) => moveItem(current, index, index + 1))}
+                />
               );
             })}
             <button

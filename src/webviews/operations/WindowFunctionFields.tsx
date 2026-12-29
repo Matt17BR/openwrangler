@@ -7,8 +7,8 @@ import {
   ColumnReferencesSelect,
   Fieldset,
   moveItem,
-  RowActions,
   SelectField,
+  SortRuleRow,
   TextField
 } from "./operationFormControls";
 import { columnReferenceId } from "./operationParams";
@@ -177,61 +177,33 @@ export function WindowFunctionFields({
         <p className="panelNote">Tied order keys fall back to original row order.</p>
         {orderRows.map((row, index) => {
           const position = index + 1;
-          const label = `order column ${position}`;
           const columnValue = orderedColumns.some((column) => column.id === row.columnId)
             ? row.columnId
             : (orderedColumns[0]?.id ?? "");
           return (
-            <div className="compoundRow operationInputRow" key={row.rowId}>
-              <label className="formField">
-                <span>{`Order column ${position}`}</span>
-                <select
-                  aria-label={`Order column ${position}`}
-                  name="windowOrderColumn"
-                  value={columnValue}
-                  disabled={orderedColumns.length === 0}
-                  required
-                  onChange={(event) => updateOrder(row.rowId, { columnId: event.target.value })}
-                >
-                  {orderedColumns.map((column) => (
-                    <option key={column.id} value={column.id}>
-                      {column.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <SelectField
-                name="windowOrderDirection"
-                label={`Direction ${position}`}
-                defaultValue={row.direction}
-                value={row.direction}
-                onChange={(value) => updateOrder(row.rowId, { direction: value })}
-                options={[
-                  ["asc", "Ascending"],
-                  ["desc", "Descending"]
-                ]}
-              />
-              <SelectField
-                name="windowOrderNulls"
-                label={`Missing ${position}`}
-                defaultValue={row.nulls}
-                value={row.nulls}
-                onChange={(value) => updateOrder(row.rowId, { nulls: value })}
-                options={[
-                  ["last", "Last"],
-                  ["first", "First"]
-                ]}
-              />
-              <RowActions
-                label={label}
-                canRemove
-                canMoveUp={index > 0}
-                canMoveDown={index < orderRows.length - 1}
-                onRemove={() => setOrderRows((current) => current.filter((candidate) => candidate.rowId !== row.rowId))}
-                onMoveUp={() => setOrderRows((current) => moveItem(current, index, index - 1))}
-                onMoveDown={() => setOrderRows((current) => moveItem(current, index, index + 1))}
-              />
-            </div>
+            <SortRuleRow
+              key={row.rowId}
+              columns={orderedColumns}
+              columnName="windowOrderColumn"
+              columnLabel={`Order column ${position}`}
+              columnValue={columnValue}
+              onColumnChange={(columnId) => updateOrder(row.rowId, { columnId })}
+              directionName="windowOrderDirection"
+              directionLabel={`Direction ${position}`}
+              directionValue={row.direction}
+              onDirectionChange={(direction) => updateOrder(row.rowId, { direction })}
+              nullsName="windowOrderNulls"
+              nullsLabel={`Missing ${position}`}
+              nullsValue={row.nulls}
+              onNullsChange={(nulls) => updateOrder(row.rowId, { nulls })}
+              actionLabel={`order column ${position}`}
+              canRemove
+              canMoveUp={index > 0}
+              canMoveDown={index < orderRows.length - 1}
+              onRemove={() => setOrderRows((current) => current.filter((candidate) => candidate.rowId !== row.rowId))}
+              onMoveUp={() => setOrderRows((current) => moveItem(current, index, index - 1))}
+              onMoveDown={() => setOrderRows((current) => moveItem(current, index, index + 1))}
+            />
           );
         })}
         <button

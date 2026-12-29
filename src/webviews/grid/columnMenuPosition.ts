@@ -1,11 +1,11 @@
-export interface ColumnMenuBounds {
+interface ColumnMenuBounds {
   readonly left: number;
   readonly top: number;
   readonly right: number;
   readonly bottom: number;
 }
 
-export interface ColumnMenuPosition {
+interface ColumnMenuPosition {
   readonly left: number;
   readonly top: number;
   readonly anchorVisible: boolean;

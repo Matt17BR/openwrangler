@@ -4,7 +4,7 @@ import { portablePivotLongerNameKey } from "../../shared/pivotLonger";
 import type { ColumnSchema, ColumnType, LookupFile, LookupFileColumn } from "../../shared/protocol";
 import { requestLookupFile, subscribeLookupFileState } from "./lookupFileChannel";
 
-export type DescribedLookupFile = Extract<LookupFileState, { status: "described" }>;
+type DescribedLookupFile = Extract<LookupFileState, { status: "described" }>;
 
 export function useLookupFile(initialFile: LookupFile | undefined, onDescribed?: (state: DescribedLookupFile) => void) {
   const [described, setDescribed] = useState<DescribedLookupFile>();

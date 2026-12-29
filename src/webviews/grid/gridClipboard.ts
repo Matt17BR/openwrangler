@@ -13,7 +13,7 @@ export interface GridClipboardSelection {
 
 export type GridClipboardMode = "cell" | "row" | "range";
 
-export interface GridClipboardPayload {
+interface GridClipboardPayload {
   text: string;
   rowCount: number;
   columnCount: number;
@@ -23,7 +23,7 @@ export interface GridClipboardPayload {
 
 export type GridClipboardResult = { ok: true; payload: GridClipboardPayload } | { ok: false; reason: string };
 
-export const maximumClipboardCells = 100_000;
+const maximumClipboardCells = 100_000;
 export const maximumClipboardBytes = 4 * 1024 * 1024;
 export const maximumClipboardColumnValues = maximumClipboardCells - 1;
 const spreadsheetFormulaPrefix = /^[\s\p{Cc}\uFEFF]*[=+\-@]/u;
@@ -292,7 +292,7 @@ export class GridClipboardOwnershipChangedError extends Error {
 const clipboardFallbackFocusOwners = new WeakSet<Element>();
 let activeGridClipboardWrite: object | undefined;
 
-export interface GridClipboardWriteOwner {
+interface GridClipboardWriteOwner {
   release(): void;
   write(text: string, ownsPhase: (phase: GridClipboardWritePhase) => boolean): Promise<void>;
 }
@@ -438,7 +438,7 @@ function clipboardByteLimitError(): GridClipboardResult {
   return { ok: false, reason: "Copy is limited to 4 MiB of displayed text. Select a smaller range." };
 }
 
-export function clipboardCellLimitError(): GridClipboardResult {
+function clipboardCellLimitError(): GridClipboardResult {
   return {
     ok: false,
     reason: `Copy is limited to ${maximumClipboardCells.toLocaleString()} cells. Select a smaller range.`

@@ -482,3 +482,127 @@ export function ExternalColumnSelect({
     </label>
   );
 }
+
+const sortDirectionOptions: (readonly [string, string])[] = [
+  ["asc", "Ascending"],
+  ["desc", "Descending"]
+];
+
+const sortNullsOptions: (readonly [string, string])[] = [
+  ["last", "Last"],
+  ["first", "First"]
+];
+
+export function SortRuleRow({
+  columns,
+  columnName,
+  columnLabel,
+  defaultColumn,
+  columnValue,
+  onColumnChange,
+  directionName,
+  directionLabel,
+  directionAriaLabel,
+  defaultDirection = "asc",
+  directionValue,
+  onDirectionChange,
+  nullsName,
+  nullsLabel,
+  nullsAriaLabel,
+  defaultNulls = "last",
+  nullsValue,
+  onNullsChange,
+  actionLabel,
+  canRemove,
+  canMoveUp,
+  canMoveDown,
+  onRemove,
+  onMoveUp,
+  onMoveDown
+}: {
+  columns: ColumnSchema[];
+  columnName: string;
+  columnLabel: string;
+  defaultColumn?: string;
+  columnValue?: string;
+  onColumnChange?(value: string): void;
+  directionName: string;
+  directionLabel: string;
+  directionAriaLabel?: string;
+  defaultDirection?: string;
+  directionValue?: string;
+  onDirectionChange?(value: string): void;
+  nullsName: string;
+  nullsLabel: string;
+  nullsAriaLabel?: string;
+  defaultNulls?: string;
+  nullsValue?: string;
+  onNullsChange?(value: string): void;
+  actionLabel: string;
+  canRemove: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onRemove(): void;
+  onMoveUp(): void;
+  onMoveDown(): void;
+}) {
+  return (
+    <div className="compoundRow operationInputRow">
+      <ColumnReferenceSelect
+        name={columnName}
+        label={columnLabel}
+        columns={columns}
+        defaultValue={defaultColumn}
+        value={columnValue}
+        onChange={onColumnChange}
+      />
+      <label className="formField">
+        <span>{directionLabel}</span>
+        <select
+          name={directionName}
+          aria-label={directionAriaLabel ?? directionLabel}
+          {...(directionValue !== undefined
+            ? {
+                value: directionValue,
+                onChange: (event) => onDirectionChange?.(event.target.value)
+              }
+            : { defaultValue: defaultDirection })}
+        >
+          {sortDirectionOptions.map(([optionValue, optionLabel]) => (
+            <option key={optionValue} value={optionValue}>
+              {optionLabel}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="formField">
+        <span>{nullsLabel}</span>
+        <select
+          name={nullsName}
+          aria-label={nullsAriaLabel ?? nullsLabel}
+          {...(nullsValue !== undefined
+            ? {
+                value: nullsValue,
+                onChange: (event) => onNullsChange?.(event.target.value)
+              }
+            : { defaultValue: defaultNulls })}
+        >
+          {sortNullsOptions.map(([optionValue, optionLabel]) => (
+            <option key={optionValue} value={optionValue}>
+              {optionLabel}
+            </option>
+          ))}
+        </select>
+      </label>
+      <RowActions
+        label={actionLabel}
+        canRemove={canRemove}
+        canMoveUp={canMoveUp}
+        canMoveDown={canMoveDown}
+        onRemove={onRemove}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+      />
+    </div>
+  );
+}

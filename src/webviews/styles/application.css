@@ -111,8 +111,8 @@
 }
 
 .schemaRailToggle[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 16%, transparent);
-  border-color: var(--vscode-focusBorder, #0078d4);
+  background: color-mix(in srgb, var(--ow-focus-border) 16%, transparent);
+  border-color: var(--ow-focus-border);
   color: var(--vscode-foreground);
 }
 
@@ -227,7 +227,7 @@
   top: calc(100% + 6px);
   white-space: normal;
   width: max-content;
-  z-index: 30;
+  z-index: var(--ow-z-floating);
   max-width: min(360px, calc(100vw - 32px));
 }
 
@@ -313,12 +313,12 @@
     var(--vscode-editorWidget-background, var(--vscode-editor-background)) 92%,
     transparent
   );
-  border: 1px solid color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 55%, var(--vscode-panel-border));
+  border: 1px solid color-mix(in srgb, var(--ow-focus-border) 55%, var(--vscode-panel-border));
   border-radius: 8px;
   bottom: 12px;
   box-shadow:
     0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36)),
-    0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 16%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--ow-focus-border) 16%, transparent);
   left: 50%;
   max-width: calc(100% - 24px);
   padding: 6px 10px 6px 12px;
@@ -570,7 +570,7 @@
 }
 
 .waterfallBar {
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--ow-chart-primary);
   border-radius: 3px;
   display: block;
   height: 100%;
@@ -582,7 +582,7 @@
 }
 
 .waterfallStep.active .waterfallBar {
-  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  background: var(--ow-chart-accent);
 }
 
 .shiftList {
@@ -619,11 +619,11 @@
 }
 
 .shiftBar.before {
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--ow-chart-primary);
 }
 
 .shiftBar.after {
-  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  background: var(--ow-chart-accent);
 }
 
 .shiftRates,
@@ -667,11 +667,11 @@
 }
 
 .legendSwatch.before {
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--ow-chart-primary);
 }
 
 .legendSwatch.after {
-  background: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  background: var(--ow-chart-accent);
 }
 
 .overlaidHistogramList {
@@ -694,16 +694,12 @@
 }
 
 .overlayBar.before {
-  fill: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 48%, transparent);
+  fill: color-mix(in srgb, var(--ow-chart-primary) 48%, transparent);
 }
 
 .overlayBar.after {
-  fill: color-mix(
-    in srgb,
-    var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700)) 48%,
-    transparent
-  );
-  stroke: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  fill: color-mix(in srgb, var(--ow-chart-accent) 48%, transparent);
+  stroke: var(--ow-chart-accent);
   stroke-width: 0.7;
 }
 

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { lazy, useRef, useState } from "react";
 import type { FilterModel } from "../../shared/filterModel";
 import { hasActiveViewQuery, isActiveColumnFilter } from "../../shared/filterModel";
 import type {
@@ -7,6 +7,7 @@ import type {
   ColumnSchema,
   ColumnSummary,
   JoinTablesParams,
+  LiveGridPage,
   OperationKind,
   SessionMetadata,
   TransformStep
@@ -14,20 +15,27 @@ import type {
 import { BinColumnFields } from "./BinColumnFields";
 import { BulkColumnTransformFields } from "./BulkColumnTransformFields";
 import { AppendFileFields } from "./AppendFileFields";
-import { ByExampleFields } from "./ByExampleFields";
 import type { ByExampleSampleRow } from "./byExampleModel";
 import { CastColumnFields, CheckboxField, SliceRowsFields } from "./CastAndSliceFields";
 import { ConditionalColumnFields } from "./ConditionalColumnFields";
 import { DatetimeFields } from "./DatetimeFields";
-import { ExpressionFields } from "./ExpressionFields";
 import { FormulaFields } from "./FormulaFields";
-import { FillMissingFields } from "./FillMissingFields";
-import { JoinTablesFields } from "./JoinTablesFields";
 import { LookupColumnsFields } from "./LookupColumnsFields";
 import { GroupByFields, PivotLongerFields, PivotWiderFields } from "./ReshapeAndGroupFields";
 import { SqlQueryFields } from "./SqlQueryFields";
 import { TextTransformFields } from "./TextTransformFields";
 import { WindowFunctionFields } from "./WindowFunctionFields";
+
+const ByExampleFields = lazy(() => import("./ByExampleFields").then((module) => ({ default: module.ByExampleFields })));
+const ExpressionFields = lazy(() =>
+  import("./ExpressionFields").then((module) => ({ default: module.ExpressionFields }))
+);
+const FillMissingFields = lazy(() =>
+  import("./FillMissingFields").then((module) => ({ default: module.FillMissingFields }))
+);
+const JoinTablesFields = lazy(() =>
+  import("./JoinTablesFields").then((module) => ({ default: module.JoinTablesFields }))
+);
 import { compatibleColumns, operationColumnTypes } from "./operationFieldCompatibility";
 import {
   ColumnReferenceSelect,
@@ -36,6 +44,7 @@ import {
   moveItem,
   RowActions,
   SelectField,
+  SortRuleRow,
   TextField
 } from "./operationFormControls";
 import { columnReferenceId } from "./operationParams";
@@ -47,6 +56,7 @@ interface OperationFieldsProps {
   filterModel: FilterModel;
   initialStep?: TransformStep;
   initialParams?: Record<string, unknown>;
+  samplePage?: LiveGridPage;
   sampleRows?: readonly ByExampleSampleRow[];
   summaries?: readonly ColumnSummary[];
   onValidityChange?: (valid: boolean) => void;
@@ -59,6 +69,7 @@ export function OperationFields({
   filterModel,
   initialStep,
   initialParams,
+  samplePage,
   sampleRows,
   summaries,
   onValidityChange
@@ -195,41 +206,26 @@ export function OperationFields({
         {sortRowIds.map((rowId, index) => {
           const rule = rulesById.get(rowId);
           return (
-            <div className="compoundRow operationInputRow" key={rowId}>
-              <ColumnReferenceSelect
-                name="sortColumn"
-                label={`Column ${index + 1}`}
-                columns={columns}
-                defaultValue={columnReferenceId(rule?.column) ?? columns[0]?.id}
-              />
-              <SelectField
-                name="sortDirection"
-                label="Direction"
-                defaultValue={String(rule?.direction ?? "asc")}
-                options={[
-                  ["asc", "Ascending"],
-                  ["desc", "Descending"]
-                ]}
-              />
-              <SelectField
-                name="sortNulls"
-                label="Missing"
-                defaultValue={String(rule?.nulls ?? "last")}
-                options={[
-                  ["last", "Last"],
-                  ["first", "First"]
-                ]}
-              />
-              <RowActions
-                label={`sort rule ${index + 1}`}
-                canRemove={sortRowIds.length > 1}
-                canMoveUp={index > 0}
-                canMoveDown={index < sortRowIds.length - 1}
-                onRemove={() => setSortRowIds((current) => current.filter((candidate) => candidate !== rowId))}
-                onMoveUp={() => setSortRowIds((current) => moveItem(current, index, index - 1))}
-                onMoveDown={() => setSortRowIds((current) => moveItem(current, index, index + 1))}
-              />
-            </div>
+            <SortRuleRow
+              key={rowId}
+              columns={columns}
+              columnName="sortColumn"
+              columnLabel={`Column ${index + 1}`}
+              defaultColumn={columnReferenceId(rule?.column) ?? columns[0]?.id}
+              directionName="sortDirection"
+              directionLabel="Direction"
+              defaultDirection={String(rule?.direction ?? "asc")}
+              nullsName="sortNulls"
+              nullsLabel="Missing"
+              defaultNulls={String(rule?.nulls ?? "last")}
+              actionLabel={`sort rule ${index + 1}`}
+              canRemove={sortRowIds.length > 1}
+              canMoveUp={index > 0}
+              canMoveDown={index < sortRowIds.length - 1}
+              onRemove={() => setSortRowIds((current) => current.filter((candidate) => candidate !== rowId))}
+              onMoveUp={() => setSortRowIds((current) => moveItem(current, index, index - 1))}
+              onMoveDown={() => setSortRowIds((current) => moveItem(current, index, index + 1))}
+            />
           );
         })}
         <button
@@ -495,6 +491,7 @@ export function OperationFields({
         rLibrary={metadata.rLibrary}
         columns={sourceColumns}
         initial={initialStep?.kind === kind ? initialStep.params : (initialParams as ByExampleParams | undefined)}
+        samplePage={samplePage}
         sampleRows={sampleRows}
         onValidityChange={onValidityChange}
       />

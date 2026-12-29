@@ -79,7 +79,7 @@ export interface WholeColumnClipboardAction {
   title: string;
 }
 
-export interface WholeColumnClipboardController {
+interface WholeColumnClipboardController {
   actionForColumn(column: ColumnSchema): WholeColumnClipboardAction;
   announcement: string;
   copy(columnOrOwnsResult?: ColumnSchema | (() => boolean)): Promise<boolean>;

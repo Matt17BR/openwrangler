@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { GridClipboardFormat } from "./gridClipboardFormats";
 
-export interface GridClipboardFormatOption {
+interface GridClipboardFormatOption {
   readonly format: GridClipboardFormat;
   readonly label: string;
 }

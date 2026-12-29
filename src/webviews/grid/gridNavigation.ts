@@ -1,6 +1,6 @@
 import { centeredColumnScrollLeft } from "./useGridColumnRevealLifecycle";
 
-export interface GridCoordinate {
+interface GridCoordinate {
   readonly row: number;
   readonly column: number;
 }

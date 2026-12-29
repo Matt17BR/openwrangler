@@ -1,6 +1,6 @@
 import type { ColumnSchema } from "../shared/protocol";
 
-export interface ColumnTypePresentation {
+interface ColumnTypePresentation {
   icon: string;
   label: string;
   shortLabel: string;

@@ -20,7 +20,7 @@ export interface GridViewportMetrics {
   height: number;
 }
 
-export interface GridViewportRestoreOptions {
+interface GridViewportRestoreOptions {
   readonly logicalViewContext: string;
   readonly viewStateRestoreVersion: number;
   readonly metadata: SessionMetadata;

@@ -91,7 +91,7 @@ export default defineConfig(({ mode }) => {
             },
         output: {
           entryFileNames: notebookRendererBuild ? "notebookRenderer.js" : "[name].js",
-          chunkFileNames: "webview-[name].js",
+          chunkFileNames: (chunkInfo) => `webview-${chunkInfo.name.replaceAll(".", "-")}.js`,
           assetFileNames: "[name][extname]",
           codeSplitting: notebookRendererBuild
             ? false

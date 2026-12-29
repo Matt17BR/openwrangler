@@ -24,7 +24,7 @@ import { GridCopyAsMenu } from "./GridCopyAsMenu";
 import { useWholeColumnClipboard } from "./useWholeColumnClipboard";
 import type { WholeColumnClipboardAction } from "./useWholeColumnClipboard";
 
-export interface GridClipboardController {
+interface GridClipboardController {
   columnCopyAction(column: ColumnSchema): WholeColumnClipboardAction;
   announcement: string;
   announcementVisible: boolean;
@@ -47,7 +47,7 @@ export interface GridClipboardController {
   selectionDescription: string;
 }
 
-export interface GridClipboardSettlementReceipt {
+interface GridClipboardSettlementReceipt {
   id: number;
   mode: GridClipboardMode | GridClipboardFormat | "none";
   status: "idle" | "pending" | "success" | "failure";

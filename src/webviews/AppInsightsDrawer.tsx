@@ -13,7 +13,7 @@ import { FilterPanel } from "./filters/FilterPanel";
 import { SummaryPanel, summaryPanelId, summaryTabId, type SummaryPanelView } from "./summary/SummaryPanel";
 import type { ProfileValueMode } from "./profileValueMode";
 
-export interface AppInsightsDrawerProps {
+interface AppInsightsDrawerProps {
   metadata: SessionMetadata | undefined;
   summaries: ColumnSummary[];
   datasetStatsPending: boolean;

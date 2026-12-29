@@ -92,19 +92,19 @@ thead:has(.categoryMiniChart > :nth-child(6)) {
 }
 
 .miniChart .numericHistogramBar {
-  fill: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 78%, transparent);
+  fill: color-mix(in srgb, var(--ow-chart-primary) 78%, transparent);
   pointer-events: none;
 }
 
 .numericHistogramArea {
-  fill: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 14%, transparent);
+  fill: color-mix(in srgb, var(--ow-chart-primary) 14%, transparent);
   pointer-events: none;
 }
 
 .numericHistogramCurve {
   fill: none;
   pointer-events: none;
-  stroke: var(--vscode-charts-blue, #3794ff);
+  stroke: var(--ow-chart-primary);
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1.6;
@@ -124,7 +124,7 @@ thead:has(.categoryMiniChart > :nth-child(6)) {
 }
 
 .numericHistogramReferenceLine.tone-mean {
-  stroke: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  stroke: var(--ow-chart-accent);
 }
 
 .numericHistogramToolbar {
@@ -156,7 +156,7 @@ thead:has(.categoryMiniChart > :nth-child(6)) {
 }
 
 .numericHistogramLegendItem.tone-mean i {
-  border-top-color: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  border-top-color: var(--ow-chart-accent);
 }
 
 .numericHistogramScaleToggle {
@@ -171,7 +171,7 @@ thead:has(.categoryMiniChart > :nth-child(6)) {
 }
 
 .numericHistogramBin.active .numericHistogramBar {
-  fill: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground, #cca700));
+  fill: var(--ow-chart-accent);
 }
 
 .numericHistogramChart {
@@ -333,7 +333,7 @@ button.categoryMiniRow.interactive:focus-visible {
 }
 
 .categoryMiniRow i {
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--ow-chart-primary);
   border-radius: 999px;
   display: block;
   height: 4px;

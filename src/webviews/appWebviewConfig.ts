@@ -1,4 +1,4 @@
-export interface WebviewConfig {
+interface WebviewConfig {
   fetchBlockSize: number;
   fetchColumnBlockSize: number;
   defaultColumnWidth: number;

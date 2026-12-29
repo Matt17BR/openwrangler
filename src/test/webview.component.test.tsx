@@ -3283,13 +3283,16 @@ describe("App toolbar", () => {
     const dialog = await screen.findByRole("dialog", { name: "Add cleaning step" });
     fireEvent.click(within(dialog).getByRole("button", { name: /^Join tables/u }));
     expect(within(dialog).getByRole("heading", { name: "Join tables" })).toBeInTheDocument();
-    const lookupRequest = webviewPostMessage.mock.calls
-      .map(([message]) => message)
-      .find((message) => message?.kind === "lookupFile");
-    expect(lookupRequest).toEqual({ kind: "lookupFile", requestId: expect.any(String), file });
+    let lookupRequest: { kind: string; requestId: string; file: typeof file } | undefined;
+    await waitFor(() => {
+      lookupRequest = webviewPostMessage.mock.calls
+        .map(([message]) => message)
+        .find((message) => message?.kind === "lookupFile");
+      expect(lookupRequest).toEqual({ kind: "lookupFile", requestId: expect.any(String), file });
+    });
     dispatchAppMessage({
       kind: "lookupFileState",
-      requestId: lookupRequest.requestId,
+      requestId: lookupRequest!.requestId,
       status: "described",
       file,
       columns: [

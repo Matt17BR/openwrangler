@@ -11,7 +11,7 @@ import {
 } from "../shared/gridColumns";
 import { columnTypePresentation } from "./columnTypes";
 
-export interface SchemaRailProps {
+interface SchemaRailProps {
   metadata: SessionMetadata;
   summaries: readonly ColumnSummary[];
   selectedColumnId: string | undefined;

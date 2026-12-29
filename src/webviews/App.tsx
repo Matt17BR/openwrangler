@@ -27,7 +27,6 @@ import { emptyConfirmedFilterHistory, type ConfirmedFilterHistory } from "./filt
 import { DataGrid } from "./grid/DataGrid";
 import type { SummaryPanelView } from "./summary/SummaryPanel";
 import type { ProfileValueMode } from "./profileValueMode";
-import { createByExampleSampleRows } from "./operations/byExampleModel";
 import { AppToolbar } from "./AppToolbar";
 import { SchemaRail, defaultSchemaRailOpen } from "./SchemaRail";
 
@@ -892,7 +891,6 @@ export function App() {
     if (addedNames.size === 0 || !displayMetadata) return undefined;
     return new Set(displayMetadata.schema.filter((column) => addedNames.has(column.name)).map((column) => column.id));
   }, [diff, displayMetadata]);
-  const byExampleSampleRows = useMemo(() => (page ? createByExampleSampleRows(page) : []), [page]);
   const columnLayoutControlsEnabled =
     metadata !== undefined && !inspectionMode && !importOptionsPending && !copiedPlanPending;
   const canCommitColumnOrder =
@@ -1315,7 +1313,7 @@ export function App() {
             initialParams={operationDialog.initialParams}
             allowedKinds={operationDialog.allowedKinds}
             editInputSchema={operationDialog.editingStepInputSchema}
-            sampleRows={operationDialog.editingStep === undefined ? byExampleSampleRows : undefined}
+            samplePage={operationDialog.editingStep === undefined ? page : undefined}
             summaries={inspectionMode ? [] : summaries}
             busy={loading || mutationPending || projectionLoading || importOptionsPending}
             previewError={

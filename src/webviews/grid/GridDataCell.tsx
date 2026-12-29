@@ -20,7 +20,7 @@ import { gridClipboardFormatOptions } from "./GridCopyAsMenu";
 import type { useGridClipboard } from "./GridClipboardControls";
 import type { useCellActionMenuLifecycle } from "./useCellActionMenuLifecycle";
 
-export interface GridDataCellProps {
+interface GridDataCellProps {
   rowId: string;
   rowNumber: number;
   column: ColumnSchema;

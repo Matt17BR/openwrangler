@@ -11,14 +11,14 @@ export interface ConfirmedFilterHistory {
   entries: ConfirmedFilterState[];
 }
 
-export interface FilterHistoryUndoRequest {
+interface FilterHistoryUndoRequest {
   model: FilterModel;
   target: ConfirmedFilterState;
 }
 
 export const emptyConfirmedFilterHistory = (): ConfirmedFilterHistory => ({ entries: [] });
 
-export const confirmedFilterState = (model: FilterModel): ConfirmedFilterState => {
+const confirmedFilterState = (model: FilterModel): ConfirmedFilterState => {
   const compact = compactFilterModel(model);
   return structuredClone({
     ...(compact.logic === undefined ? {} : { logic: compact.logic }),

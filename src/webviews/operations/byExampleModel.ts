@@ -29,7 +29,7 @@ export interface ByExampleParsedExample {
   output: JsonScalar;
 }
 
-export interface ByExampleValidation {
+interface ByExampleValidation {
   examples: ByExampleParsedExample[];
   serialized: string;
   errors: string[];
@@ -282,7 +282,7 @@ export function serializeByExampleRows(
   return JSON.stringify(examples, null, 2);
 }
 
-export interface ByExampleRowsJsonParseResult {
+interface ByExampleRowsJsonParseResult {
   examples?: ByExampleParsedExample[];
   error?: string;
 }
