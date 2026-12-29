@@ -114,7 +114,6 @@ export function useWholeColumnClipboard({
   const mountedRef = useRef(true);
   const preparationIdentity = `${metadata.sessionId}:${metadata.revision}:${viewContextId ?? "unavailable"}:${metadata.schema.map((column) => column.id).join("\u0000")}`;
   const preparationIdentityRef = useRef(preparationIdentity);
-  const latestPreparationIdentityRef = useRef(preparationIdentity);
   const unavailableReason =
     viewContextId === undefined || viewContextId.startsWith("inspection:")
       ? "Whole-column copy is unavailable in this data view."
@@ -167,7 +166,7 @@ export function useWholeColumnClipboard({
       const current = stateRef.current;
       return (
         mountedRef.current &&
-        latestPreparationIdentityRef.current === owner.preparationIdentity &&
+        preparationIdentityRef.current === owner.preparationIdentity &&
         current.preparationIdentity === owner.preparationIdentity &&
         current.ownerId === owner.ownerId &&
         current.column?.id === owner.column.id &&
@@ -507,7 +506,6 @@ export function useWholeColumnClipboard({
   }, [handleResponse]);
 
   useLayoutEffect(() => {
-    latestPreparationIdentityRef.current = preparationIdentity;
     if (preparationIdentityRef.current === preparationIdentity) return;
     preparationIdentityRef.current = preparationIdentity;
     cancelActive(true);

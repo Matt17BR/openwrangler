@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { lazy, Suspense, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type {
   ColumnPairAnalysisResponse,
   ColumnSchema,
@@ -80,7 +80,7 @@ interface SummaryPanelProps {
 const summaryViews: readonly SummaryPanelView[] = ["column", "compare", "health", "dataset", "filters"];
 const MAX_VISIBLE_EXACT_NUMERIC_CHARACTERS = 96;
 
-function SummaryPanelComponent({
+export function SummaryPanel({
   metadata,
   summaries,
   statsPending = false,
@@ -1077,7 +1077,5 @@ function summaryViewTabsLabel(
   if (filtersLabel === "Filters / Sorts") return `${profileLabel.replace(/ view$/u, "")}, filters, and sorts view`;
   return `${profileLabel.replace(/ view$/u, "")} and filters view`;
 }
-
-export const SummaryPanel = memo(SummaryPanelComponent);
 
 const formatNumber = formatNumericSummaryNumber;

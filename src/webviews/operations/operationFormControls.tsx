@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import type { ColumnSchema } from "../../shared/protocol";
+import type { ColumnSchema, LookupFileColumn } from "../../shared/protocol";
 import { columnOptionLabels } from "../columnOptionLabels";
 
 export function Fieldset({ legend, children }: { legend: string; children: ReactNode }) {
@@ -383,9 +383,9 @@ export function TextField({
   const validateTextBounds = (input: HTMLInputElement) => {
     input.setCustomValidity(
       maxCodePoints !== undefined && Array.from(input.value).length > maxCodePoints
-        ? `Use at most ${maxCodePoints.toLocaleString()} Unicode scalar values.`
+        ? `Use at most ${maxCodePoints.toLocaleString()} characters.`
         : maxUtf8Bytes !== undefined && new TextEncoder().encode(input.value).byteLength > maxUtf8Bytes
-          ? `Use at most ${maxUtf8Bytes.toLocaleString()} UTF-8 bytes.`
+          ? `Use at most ${maxUtf8Bytes.toLocaleString()} bytes.`
           : ""
     );
   };
@@ -426,12 +426,59 @@ export function TextField({
         <small id={helpId}>
           {description ??
             (maxCodePoints === undefined
-              ? `Use up to ${maxUtf8Bytes?.toLocaleString()} UTF-8 bytes.`
-              : `Use at most ${maxCodePoints.toLocaleString()} Unicode scalar values${
-                  maxUtf8Bytes === undefined ? "." : ` and ${maxUtf8Bytes.toLocaleString()} UTF-8 bytes.`
+              ? `Use up to ${maxUtf8Bytes?.toLocaleString()} bytes.`
+              : `Use at most ${maxCodePoints.toLocaleString()} characters${
+                  maxUtf8Bytes === undefined ? "." : ` (${maxUtf8Bytes.toLocaleString()} bytes).`
                 }`)}
         </small>
       )}
+    </label>
+  );
+}
+
+export function ExternalColumnSelect({
+  name,
+  label,
+  columns,
+  value,
+  emptyMessage,
+  onChange
+}: {
+  name: string;
+  label: string;
+  columns: readonly LookupFileColumn[];
+  value: string;
+  emptyMessage: string;
+  onChange(value: string): void;
+}) {
+  const available = columns.some((column) => column.name === value);
+  return (
+    <label className="formField">
+      <span>{label}</span>
+      <select
+        aria-label={label}
+        name={name}
+        value={available ? value : ""}
+        required
+        disabled={columns.length === 0}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {!available && (
+          <option value="">
+            {columns.length === 0
+              ? "No compatible columns"
+              : value
+                ? "Saved column is not in this file"
+                : "Choose a column"}
+          </option>
+        )}
+        {columns.map((column) => (
+          <option key={column.name} value={column.name}>
+            {column.name} ({column.rawType})
+          </option>
+        ))}
+      </select>
+      {columns.length === 0 && <small className="operationCompatibilityNote">{emptyMessage}</small>}
     </label>
   );
 }

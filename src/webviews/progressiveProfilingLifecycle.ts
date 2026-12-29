@@ -26,6 +26,7 @@ import {
   type SummaryRequestOwner
 } from "./appState";
 import type { SummaryPanelView } from "./summary/SummaryPanel";
+import { useRefState } from "./useRefState";
 import { vscode } from "./vscodeApi";
 
 const nonCancellableMutationProfileRestartDelayMs = 2_000;
@@ -80,20 +81,19 @@ export function useProgressiveProfilingLifecycle({
   canProfileConfirmedView,
   drawerDemand
 }: ProgressiveProfilingLifecycleOptions) {
-  const [summaries, setSummaries] = useState<ColumnSummary[]>([]);
-  const [columnValues, setColumnValues] = useState<ReadonlyMap<string, ValuesResponse>>(() => new Map());
-  const [backgroundDiagnostics, setBackgroundDiagnostics] = useState<ReadonlyMap<string, BackgroundDiagnostic>>(
+  const [summaries, storeSummaries, summariesRef] = useRefState<ColumnSummary[]>([]);
+  const [columnValues, storeColumnValues, columnValuesRef] = useRefState<ReadonlyMap<string, ValuesResponse>>(
     () => new Map()
   );
-  const [pairAnalysis, setPairAnalysis] = useState<ColumnPairAnalysisResponse | undefined>();
-  const [dataHealth, setDataHealth] = useState<DataHealthResponse | undefined>();
+  const [backgroundDiagnostics, storeBackgroundDiagnostics, backgroundDiagnosticsRef] = useRefState<
+    ReadonlyMap<string, BackgroundDiagnostic>
+  >(() => new Map());
+  const [pairAnalysis, storePairAnalysis, pairAnalysisRef] = useRefState<ColumnPairAnalysisResponse | undefined>(
+    undefined
+  );
+  const [dataHealth, storeDataHealth, dataHealthRef] = useRefState<DataHealthResponse | undefined>(undefined);
   const [pairAnalysisPending, setPairAnalysisPending] = useState(false);
   const [dataHealthPending, setDataHealthPending] = useState(false);
-  const summariesRef = useRef<ColumnSummary[]>([]);
-  const columnValuesRef = useRef<ReadonlyMap<string, ValuesResponse>>(new Map());
-  const backgroundDiagnosticsRef = useRef<ReadonlyMap<string, BackgroundDiagnostic>>(new Map());
-  const pairAnalysisRef = useRef<ColumnPairAnalysisResponse | undefined>(undefined);
-  const dataHealthRef = useRef<DataHealthResponse | undefined>(undefined);
   const pendingBackgroundRequests = useRef(new Map<string, PendingBackgroundRequest>());
   const pendingSummaryByColumnId = useRef(new Map<string, string>());
   const summaryOwnersByColumnId = useRef(new Map<string, Set<SummaryRequestOwner>>());
@@ -109,39 +109,6 @@ export function useProgressiveProfilingLifecycle({
   useEffect(() => {
     drawerDemandRef.current = drawerDemand;
   }, [drawerDemand]);
-
-  const storeSummaries = useCallback((next: ColumnSummary[]) => {
-    summariesRef.current = next;
-    setSummaries(next);
-  }, []);
-
-  const storeColumnValues = useCallback((next: ReadonlyMap<string, ValuesResponse>) => {
-    columnValuesRef.current = next;
-    setColumnValues(next);
-  }, []);
-
-  const storePairAnalysis = useCallback((next: ColumnPairAnalysisResponse | undefined) => {
-    pairAnalysisRef.current = next;
-    setPairAnalysis(next);
-  }, []);
-
-  const storeDataHealth = useCallback((next: DataHealthResponse | undefined) => {
-    dataHealthRef.current = next;
-    setDataHealth(next);
-  }, []);
-
-  const storeBackgroundDiagnostics = useCallback(
-    (
-      update:
-        | ReadonlyMap<string, BackgroundDiagnostic>
-        | ((current: ReadonlyMap<string, BackgroundDiagnostic>) => ReadonlyMap<string, BackgroundDiagnostic>)
-    ) => {
-      const next = typeof update === "function" ? update(backgroundDiagnosticsRef.current) : update;
-      backgroundDiagnosticsRef.current = next;
-      setBackgroundDiagnostics(next);
-    },
-    []
-  );
 
   const clearBackgroundDiagnostic = useCallback(
     (pending: PendingBackgroundRequest) => {
@@ -275,6 +242,7 @@ export function useProgressiveProfilingLifecycle({
     },
     [
       cancelMutationProfileRestart,
+      columnValuesRef,
       readConfirmedView,
       storeBackgroundDiagnostics,
       storeColumnValues,
@@ -293,7 +261,7 @@ export function useProgressiveProfilingLifecycle({
       ...(pairAnalysisRef.current === undefined ? {} : { pairAnalysis: pairAnalysisRef.current }),
       ...(dataHealthRef.current === undefined ? {} : { dataHealth: dataHealthRef.current })
     }),
-    []
+    [backgroundDiagnosticsRef, columnValuesRef, dataHealthRef, pairAnalysisRef, summariesRef]
   );
 
   const restoreProfileState = useCallback(
@@ -358,7 +326,7 @@ export function useProgressiveProfilingLifecycle({
         }
       });
     },
-    [canProfileConfirmedView, nextViewRequestId, readConfirmedView]
+    [canProfileConfirmedView, nextViewRequestId, readConfirmedView, summariesRef]
   );
 
   const releaseSummaryOwner = useCallback(
@@ -771,6 +739,7 @@ export function useProgressiveProfilingLifecycle({
     [
       canProfileConfirmedView,
       clearBackgroundDiagnostic,
+      columnValuesRef,
       readConfirmedView,
       releaseBackgroundRequest,
       scheduleBackgroundRetry,
@@ -778,7 +747,8 @@ export function useProgressiveProfilingLifecycle({
       storeColumnValues,
       storeDataHealth,
       storePairAnalysis,
-      storeSummaries
+      storeSummaries,
+      summariesRef
     ]
   );
 

@@ -1602,7 +1602,7 @@ describe("OperationBuilder", () => {
     expect(screen.getByLabelText("Portable regex pattern")).toHaveValue("([A-Za-z]{4})?-([0-9]{2})");
     expect(screen.getByLabelText("Capture group (0 is the full match)")).toHaveValue(1);
     expect(screen.getByLabelText("New column")).toHaveValue("city_prefix");
-    expect(screen.getByText("Use a single-line Unicode scalar name of at most 1,024 UTF-8 bytes.")).toBeInTheDocument();
+    expect(screen.getByText("Use a single-line column name (up to 1,024 bytes).")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledWith(initialStep, initialStep.id);
@@ -1637,7 +1637,7 @@ describe("OperationBuilder", () => {
 
     fireEvent.input(pattern, { target: { value: `[A${"😀".repeat(4_094)}]` } });
     expect(pattern.checkValidity()).toBe(false);
-    expect(pattern.validationMessage).toContain("4,096 Unicode scalar values");
+    expect(pattern.validationMessage).toContain("4,096 characters");
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(onPreview).toHaveBeenCalledOnce();
   });
@@ -3873,7 +3873,7 @@ describe("OperationBuilder", () => {
     expect(screen.getByRole("combobox", { name: "Key 1" })).toHaveValue("c:2");
     expect(screen.getByRole("combobox", { name: "Right key 1" })).toHaveValue("region");
     expect(screen.getByRole("combobox", { name: "Right column 1" })).toHaveValue("sales");
-    expect(screen.getByRole("textbox", { name: "New column 1" })).toHaveValue("sales_lookup");
+    expect(screen.getByRole("textbox", { name: "New column 1" })).toHaveValue("sales_right");
     expect(screen.getByRole("combobox", { name: "Right column 2" })).toHaveValue("label");
     expect(screen.getByRole("textbox", { name: "New column 2" })).toHaveValue("label");
     fireEvent.change(screen.getByRole("combobox", { name: "Join type" }), { target: { value: "full" } });
@@ -3887,7 +3887,7 @@ describe("OperationBuilder", () => {
           file,
           keys: [{ column: { id: "c:2", name: "region" }, rightColumn: "region" }],
           columns: [
-            { rightColumn: "sales", newColumn: "sales_lookup" },
+            { rightColumn: "sales", newColumn: "sales_right" },
             { rightColumn: "label", newColumn: "label" }
           ]
         }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { LiveGridPage, SessionMetadata, StepInspectionResponse } from "../shared/protocol";
 import { supportsViewingCapability } from "../shared/protocol";
 import {
@@ -49,14 +49,6 @@ export interface UseAppViewQueriesOptions {
   readonly stepInspectionTargetRef: MutableRefObject<{ stepId: string } | undefined>;
   readonly pendingStepInspectionRef: MutableRefObject<PendingStepInspection | undefined>;
   readonly inspectionColumnWindowRef: MutableRefObject<ColumnWindow>;
-  readonly promoteViewQueryRef: MutableRefObject<
-    (kind: PromotedViewKind, expectedSessionId?: string, expectedRevision?: number) => void
-  >;
-  readonly applyPromotedViewClearRef: MutableRefObject<
-    ((kind: PromotedViewKind, model: FilterModel) => void) | undefined
-  >;
-  readonly clearFilterColumnActionRef: MutableRefObject<(target: ViewFilterRemovalTarget) => void>;
-  readonly changeViewSortActionRef: MutableRefObject<(target: ViewSortActionTarget) => void>;
   readonly isImportOptionsPending: () => boolean;
   readonly nextViewRequestId: () => string;
   readonly captureConfirmedViewState: () => ConfirmedViewState | undefined;
@@ -77,7 +69,6 @@ export interface UseAppViewQueriesOptions {
     columnWindow?: ColumnWindow,
     reason?: "row" | "projection"
   ) => void;
-  readonly promoteViewQuery: (kind: PromotedViewKind, expectedSessionId?: string, expectedRevision?: number) => void;
 }
 
 export function useAppViewQueries({
@@ -98,10 +89,6 @@ export function useAppViewQueries({
   stepInspectionTargetRef,
   pendingStepInspectionRef,
   inspectionColumnWindowRef,
-  promoteViewQueryRef,
-  applyPromotedViewClearRef,
-  clearFilterColumnActionRef,
-  changeViewSortActionRef,
   isImportOptionsPending,
   nextViewRequestId,
   captureConfirmedViewState,
@@ -114,8 +101,7 @@ export function useAppViewQueries({
   setPageRequestLifecycle,
   setLoading,
   setProjectionLoading,
-  requestStepInspection,
-  promoteViewQuery
+  requestStepInspection
 }: UseAppViewQueriesOptions) {
   const restoreViewAfterPageFailure = useCallback(
     (pendingPage: PendingPageRequest) => {
@@ -303,74 +289,75 @@ export function useAppViewQueries({
     });
   };
 
-  useEffect(() => {
-    promoteViewQueryRef.current = promoteViewQuery;
-    applyPromotedViewClearRef.current = (kind, model) => {
-      applyFilters(clearPromotedViewRule(model, kind));
-    };
-    clearFilterColumnActionRef.current = (target) => {
-      if (
-        stepInspectionTargetRef.current ||
-        !metadataRef.current ||
-        metadataRef.current.sessionId !== target.expectedSessionId ||
-        viewFilterRemovalSignature(filterModelRef.current.filters, target.column) !== target.expectedFilterSignature ||
-        !supportsViewingCapability(metadataRef.current.capabilities, "filter")
-      )
-        return;
-      const current = filterModelRef.current;
-      applyFilters({
-        ...current,
-        filters: current.filters.filter((filter) => filter.column !== target.column)
-      });
-    };
+  const applyPromotedViewClear = (kind: PromotedViewKind, model: FilterModel): void => {
+    applyFilters(clearPromotedViewRule(model, kind));
+  };
 
-    changeViewSortActionRef.current = ({
-      column,
-      action,
-      expectedSessionId,
-      expectedSortModelSignature,
-      expectedSortIndex
-    }) => {
-      const current = filterModelRef.current;
-      if (
-        stepInspectionTargetRef.current ||
-        !metadataRef.current ||
-        !supportsViewingCapability(metadataRef.current.capabilities, "sort") ||
-        metadataRef.current?.sessionId !== expectedSessionId ||
-        viewSortModelSignature(current) !== expectedSortModelSignature ||
-        !Number.isInteger(expectedSortIndex) ||
-        current.sort.filter((rule) => rule.column === column).length !== 1 ||
-        current.sort[expectedSortIndex]?.column !== column
-      ) {
-        return;
-      }
-      const index = expectedSortIndex;
-      if (action === "remove") {
-        applyFilters({
-          ...current,
-          sort: current.sort.filter((_, ruleIndex) => ruleIndex !== index)
-        });
-        return;
-      }
-      const nextIndex = index + (action === "moveUp" ? -1 : 1);
-      if (nextIndex < 0 || nextIndex >= current.sort.length) return;
-      const sort = [...current.sort];
-      const currentRule = sort[index];
-      const adjacentRule = sort[nextIndex];
-      if (!currentRule || !adjacentRule) return;
+  const clearFilterColumnAction = (target: ViewFilterRemovalTarget): void => {
+    if (
+      stepInspectionTargetRef.current ||
+      !metadataRef.current ||
+      metadataRef.current.sessionId !== target.expectedSessionId ||
+      viewFilterRemovalSignature(filterModelRef.current.filters, target.column) !== target.expectedFilterSignature ||
+      !supportsViewingCapability(metadataRef.current.capabilities, "filter")
+    )
+      return;
+    const current = filterModelRef.current;
+    applyFilters({
+      ...current,
+      filters: current.filters.filter((filter) => filter.column !== target.column)
+    });
+  };
+
+  const changeViewSortAction = ({
+    column,
+    action,
+    expectedSessionId,
+    expectedSortModelSignature,
+    expectedSortIndex
+  }: ViewSortActionTarget): void => {
+    const current = filterModelRef.current;
+    if (
+      stepInspectionTargetRef.current ||
+      !metadataRef.current ||
+      !supportsViewingCapability(metadataRef.current.capabilities, "sort") ||
+      metadataRef.current?.sessionId !== expectedSessionId ||
+      viewSortModelSignature(current) !== expectedSortModelSignature ||
+      !Number.isInteger(expectedSortIndex) ||
+      current.sort.filter((rule) => rule.column === column).length !== 1 ||
+      current.sort[expectedSortIndex]?.column !== column
+    ) {
+      return;
+    }
+    const index = expectedSortIndex;
+    if (action === "remove") {
       applyFilters({
         ...current,
-        sort: sort.map((rule, ruleIndex) => {
-          if (ruleIndex === index) return adjacentRule;
-          if (ruleIndex === nextIndex) return currentRule;
-          return rule;
-        })
+        sort: current.sort.filter((_, ruleIndex) => ruleIndex !== index)
       });
-    };
-  });
+      return;
+    }
+    const nextIndex = index + (action === "moveUp" ? -1 : 1);
+    if (nextIndex < 0 || nextIndex >= current.sort.length) return;
+    const sort = [...current.sort];
+    const currentRule = sort[index];
+    const adjacentRule = sort[nextIndex];
+    if (!currentRule || !adjacentRule) return;
+    applyFilters({
+      ...current,
+      sort: sort.map((rule, ruleIndex) => {
+        if (ruleIndex === index) return adjacentRule;
+        if (ruleIndex === nextIndex) return currentRule;
+        return rule;
+      })
+    });
+  };
 
   return {
     applyFilters,
+    applyPromotedViewClear,
+    changeViewSortAction,
+    clearFilterColumnAction,
     handleVisibleColumnRange,
     requestPage,
     restoreViewAfterPageFailure,
