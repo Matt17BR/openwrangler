@@ -95,5 +95,6 @@ stages:
                     visibleAzLogin: false
                   env:
                     RELEASE_PRERELEASE: $(releasePrerelease)
-                - script: node scripts/verify-published-extension.mjs --marketplace canonical-release/openwrangler.vsix --attempts 20 --delay-ms 30000
-                  displayName: Verify published Marketplace release
+                # One initial check plus 40 retries at 30 second intervals waits up to 20 minutes for Marketplace propagation.
+                - script: node scripts/verify-published-extension.mjs --marketplace canonical-release/openwrangler.vsix --attempts 41 --delay-ms 30000
+                  displayName: Verify published Marketplace release (20 minute retry window)
