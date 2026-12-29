@@ -6,14 +6,26 @@ import type {
   SourceCapabilities,
   TransformStep
 } from "./protocol";
-import { operationCatalog, type OperationCatalogItem } from "./operationCatalog.generated";
+import {
+  operationCatalog,
+  operationKinds,
+  operationTitles,
+  type OperationCatalogItem
+} from "./operationCatalog.generated";
 
 export {
   operationCatalog,
   operationGroups,
+  operationTitles,
   type OperationCatalogItem,
   type OperationGroup
 } from "./operationCatalog.generated";
+
+export function operationTitle(kind: OperationKind): string {
+  const title = operationTitles[kind];
+  if (!title) throw new Error(`Unknown operation: ${kind}`);
+  return title;
+}
 
 export function operationByKind(kind: OperationKind): OperationCatalogItem {
   const operation = operationCatalog.find((candidate) => candidate.kind === kind);
@@ -43,7 +55,7 @@ type OperationEntryMetadata = {
 export function canStartOperation(metadata: OperationEntryMetadata | undefined, kind?: OperationKind): boolean {
   if (metadata?.mode !== "editing" || metadata.draftStep !== undefined) return false;
   return kind === undefined
-    ? supportedOperationCatalog(metadata.capabilities).length > 0
+    ? operationKinds.some((candidate) => supportsOperation(metadata.capabilities, candidate))
     : supportsOperation(metadata.capabilities, kind);
 }
 

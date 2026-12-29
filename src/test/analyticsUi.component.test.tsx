@@ -221,7 +221,7 @@ describe("analytics inspector and data health UI", () => {
 
     const drawerToggle = screen.getByRole("button", { name: /Inspector/i });
     if (drawerToggle.getAttribute("aria-expanded") !== "true") fireEvent.click(drawerToggle);
-    fireEvent.click(screen.getByRole("tab", { name: "Compare" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Compare" }));
 
     await waitFor(() => expect(requestsOfKind("getColumnPairAnalysis")).toHaveLength(1));
     const firstRequest = requestsOfKind("getColumnPairAnalysis")[0];
@@ -254,7 +254,7 @@ describe("analytics inspector and data health UI", () => {
 
     const drawerToggle = screen.getByRole("button", { name: /Inspector/i });
     if (drawerToggle.getAttribute("aria-expanded") !== "true") fireEvent.click(drawerToggle);
-    fireEvent.click(screen.getByRole("tab", { name: "Health" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Health" }));
 
     expect(await screen.findByText(/All 10 non-missing values in "region" are identical\./)).toBeInTheDocument();
     await waitFor(() => expect(requestsOfKind("scanDataHealth")).toHaveLength(1));
@@ -573,7 +573,7 @@ describe("pipeline waterfall and shift debugger", () => {
 });
 
 describe("health view accessibility contract", () => {
-  it("renders summary findings without requiring a server scan response", () => {
+  it("renders summary findings without requiring a server scan response", async () => {
     const onStageStep = vi.fn<(step: TransformStep) => void>();
     render(
       <SummaryPanel
@@ -588,7 +588,7 @@ describe("health view accessibility contract", () => {
         onStageHealthStep={onStageStep}
       />
     );
-    expect(screen.getByRole("heading", { name: "Data health" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Data health" })).toBeInTheDocument();
     const regionCard = screen.getByText(/All 10 non-missing values in "region" are identical\./).closest("article")!;
     const stageButton = within(regionCard).getByRole("button", { name: "Stage draft step" });
     expect(stageButton).toBeEnabled();

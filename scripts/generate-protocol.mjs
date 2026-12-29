@@ -43,9 +43,9 @@ const protocolTypesOutput = await compileFromFile(schemaPath, {
   unreachableDefinitions: true
 });
 const primitiveValueDomainsOutput = await prettier.format(
-  `export const columnTypes = Object.freeze(${JSON.stringify(columnTypes)}) satisfies readonly ColumnType[];
-export const typedCellKinds = Object.freeze(${JSON.stringify(typedCellKinds)}) satisfies readonly TypedCellKind[];
-export const rLibraries = Object.freeze(${JSON.stringify(rLibraries)}) satisfies readonly RLibrary[];
+  `export const columnTypes = /*#__PURE__*/ Object.freeze(${JSON.stringify(columnTypes)}) satisfies readonly ColumnType[];
+export const typedCellKinds = /*#__PURE__*/ Object.freeze(${JSON.stringify(typedCellKinds)}) satisfies readonly TypedCellKind[];
+export const rLibraries = /*#__PURE__*/ Object.freeze(${JSON.stringify(rLibraries)}) satisfies readonly RLibrary[];
 `,
   {
     ...prettierConfig,
@@ -102,23 +102,26 @@ function renderTypeScriptCatalog(catalog, enums) {
   const groups = [...new Set(catalog.map((entry) => entry.group))];
   const definitions = catalog
     .map(
-      (entry) => `Object.freeze({
+      (entry) => `/*#__PURE__*/ Object.freeze({
   kind: ${JSON.stringify(entry.kind)},
   title: ${JSON.stringify(entry.title)},
   description: ${JSON.stringify(entry.description)},
   group: ${JSON.stringify(entry.group)},
   icon: ${JSON.stringify(entry.icon)},
-  required: Object.freeze(${JSON.stringify(entry.required)}),
-  optional: Object.freeze(${JSON.stringify(entry.optional)}),
-  referenceFields: Object.freeze(${JSON.stringify(entry.referenceFields)}),
-  referenceListFields: Object.freeze(${JSON.stringify(entry.referenceListFields)}),
-  columnTypes: Object.freeze(${JSON.stringify(entry.columnTypes)}) as readonly ColumnType[]
+  required: /*#__PURE__*/ Object.freeze(${JSON.stringify(entry.required)}),
+  optional: /*#__PURE__*/ Object.freeze(${JSON.stringify(entry.optional)}),
+  referenceFields: /*#__PURE__*/ Object.freeze(${JSON.stringify(entry.referenceFields)}),
+  referenceListFields: /*#__PURE__*/ Object.freeze(${JSON.stringify(entry.referenceListFields)}),
+  columnTypes: /*#__PURE__*/ Object.freeze(${JSON.stringify(entry.columnTypes)}) as readonly ColumnType[]
 })`
     )
     .join(",");
   const operationColumnTypes = Object.entries(
     Object.fromEntries(catalog.map((entry) => [entry.kind, entry.columnTypes]))
   ).filter(([, types]) => types.length > 0);
+  const operationTitleEntries = catalog
+    .map((entry) => `  ${JSON.stringify(entry.kind)}: ${JSON.stringify(entry.title)}`)
+    .join(",\n");
   return `/* Generated from protocol/openwrangler.v5.schema.json. Do not edit. */
 import type { ColumnType, OperationKind } from "./protocol.generated";
 
@@ -137,27 +140,37 @@ export interface OperationCatalogItem {
   readonly columnTypes: readonly ColumnType[];
 }
 
-export const operationGroups = Object.freeze(${JSON.stringify(groups)}) satisfies readonly OperationGroup[];
+export const operationGroups = /*#__PURE__*/ Object.freeze(${JSON.stringify(groups)}) satisfies readonly OperationGroup[];
 
-export const formulaOperators = Object.freeze(${JSON.stringify(enums.formulaOperators)}) as readonly string[];
-export const predicateOperators = Object.freeze(${JSON.stringify(enums.predicateOperators)}) as readonly string[];
-export const aggregationOperators = Object.freeze(${JSON.stringify(enums.aggregationOperators)}) as readonly string[];
+export const formulaOperators = /*#__PURE__*/ Object.freeze(${JSON.stringify(enums.formulaOperators)}) as readonly string[];
+export const predicateOperators = /*#__PURE__*/ Object.freeze(${JSON.stringify(enums.predicateOperators)}) as readonly string[];
+export const aggregationOperators = /*#__PURE__*/ Object.freeze(${JSON.stringify(enums.aggregationOperators)}) as readonly string[];
 
-export const operationColumnTypes: Readonly<Partial<Record<OperationKind, readonly ColumnType[]>>> = Object.freeze({
+export const operationColumnTypes: Readonly<Partial<Record<OperationKind, readonly ColumnType[]>>> = /*#__PURE__*/ Object.freeze({
 ${operationColumnTypes
-  .map(([kind, types]) => `  ${JSON.stringify(kind)}: Object.freeze(${JSON.stringify(types)}) as readonly ColumnType[]`)
+  .map(
+    ([kind, types]) =>
+      `  ${JSON.stringify(kind)}: /*#__PURE__*/ Object.freeze(${JSON.stringify(types)}) as readonly ColumnType[]`
+  )
   .join(",\n")}
 });
 
-export const aggregationColumnTypes: Readonly<Record<string, readonly ColumnType[]>> = Object.freeze({
+export const aggregationColumnTypes: Readonly<Record<string, readonly ColumnType[]>> = /*#__PURE__*/ Object.freeze({
 ${Object.entries(enums.aggregationColumnTypes)
-  .map(([kind, types]) => `  ${JSON.stringify(kind)}: Object.freeze(${JSON.stringify(types)}) as readonly ColumnType[]`)
+  .map(
+    ([kind, types]) =>
+      `  ${JSON.stringify(kind)}: /*#__PURE__*/ Object.freeze(${JSON.stringify(types)}) as readonly ColumnType[]`
+  )
   .join(",\n")}
 });
 
-export const operationCatalog: readonly OperationCatalogItem[] = Object.freeze([${definitions}]);
+export const operationTitles: Readonly<Record<OperationKind, string>> = /*#__PURE__*/ Object.freeze({
+${operationTitleEntries}
+});
 
-export const operationKinds = Object.freeze(operationCatalog.map(({ kind }) => kind)) as readonly OperationKind[];
+export const operationCatalog: readonly OperationCatalogItem[] = /*#__PURE__*/ Object.freeze([${definitions}]);
+
+export const operationKinds = /*#__PURE__*/ Object.freeze(${JSON.stringify(catalog.map(({ kind }) => kind))}) as readonly OperationKind[];
 `;
 }
 
@@ -461,10 +474,10 @@ function repeatedClosedObjectDefinition(definitions, definitionName, definition,
 function renderTypeScriptTaggedUnionShapes(typeName, valueName, shapes) {
   const definitions = shapes
     .map(
-      (shape) => `Object.freeze({
+      (shape) => `/*#__PURE__*/ Object.freeze({
   kind: ${JSON.stringify(shape.kind)},
-  required: Object.freeze(${JSON.stringify(shape.required)}),
-  optional: Object.freeze(${JSON.stringify(shape.optional)})
+  required: /*#__PURE__*/ Object.freeze(${JSON.stringify(shape.required)}),
+  optional: /*#__PURE__*/ Object.freeze(${JSON.stringify(shape.optional)})
 })`
     )
     .join(",");
@@ -474,7 +487,7 @@ function renderTypeScriptTaggedUnionShapes(typeName, valueName, shapes) {
   readonly optional: readonly string[];
 }
 
-export const ${valueName} = Object.freeze([${definitions}]) satisfies readonly ${typeName}Shape[];
+export const ${valueName} = /*#__PURE__*/ Object.freeze([${definitions}]) satisfies readonly ${typeName}Shape[];
 `;
 }
 

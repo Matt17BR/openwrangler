@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import type { DataDiff, SessionMetadata } from "../shared/protocol";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
-import { operationByKind } from "../shared/operations";
+import { operationTitle } from "../shared/operations";
 import { byExampleStepSummaryTokens } from "../shared/byExampleSummary";
 import { sessionOpenProgressHeading } from "./appState";
 import { draftDiffLabels, fillMissingResultLabel } from "./draftResultPresentation";
@@ -103,7 +103,7 @@ export function DraftReviewBanner({
       <div className="draftReviewHeading">
         <span className="codicon codicon-beaker" aria-hidden="true" />
         <span className="draftReviewLabel">Draft review</span>
-        <strong>{operationByKind(draftStep.kind).title}</strong>
+        <strong>{operationTitle(draftStep.kind)}</strong>
       </div>
       {byExampleSummaryTokens && (
         <span className="draftReviewRule" data-by-example-rule>

@@ -3537,7 +3537,7 @@ export interface RDependencyRequirement {
   missingExports?: string[];
 }
 
-export const columnTypes = Object.freeze([
+export const columnTypes = /*#__PURE__*/ Object.freeze([
   "string",
   "integer",
   "float",
@@ -3551,7 +3551,7 @@ export const columnTypes = Object.freeze([
   "struct",
   "unknown"
 ]) satisfies readonly ColumnType[];
-export const typedCellKinds = Object.freeze([
+export const typedCellKinds = /*#__PURE__*/ Object.freeze([
   "null",
   "nan",
   "infinity",
@@ -3568,7 +3568,12 @@ export const typedCellKinds = Object.freeze([
   "struct",
   "unknown"
 ]) satisfies readonly TypedCellKind[];
-export const rLibraries = Object.freeze(["base", "dplyr", "data.table", "collapse"]) satisfies readonly RLibrary[];
+export const rLibraries = /*#__PURE__*/ Object.freeze([
+  "base",
+  "dplyr",
+  "data.table",
+  "collapse"
+]) satisfies readonly RLibrary[];
 
 export interface OpenWranglerRequestShape {
   readonly kind: OpenWranglerRequest["kind"];
@@ -3576,20 +3581,20 @@ export interface OpenWranglerRequestShape {
   readonly optional: readonly string[];
 }
 
-export const openWranglerRequestShapes = Object.freeze([
-  Object.freeze({
+export const openWranglerRequestShapes = /*#__PURE__*/ Object.freeze([
+  /*#__PURE__*/ Object.freeze({
     kind: "initialize",
-    required: Object.freeze(["kind"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "openSession",
-    required: Object.freeze(["kind", "source", "pageSize", "columnOffset", "columnLimit"]),
-    optional: Object.freeze(["requestedSessionId", "cloneFrom", "backend", "rLibrary", "mode"])
+    required: /*#__PURE__*/ Object.freeze(["kind", "source", "pageSize", "columnOffset", "columnLimit"]),
+    optional: /*#__PURE__*/ Object.freeze(["requestedSessionId", "cloneFrom", "backend", "rLibrary", "mode"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "getPage",
-    required: Object.freeze([
+    required: /*#__PURE__*/ Object.freeze([
       "kind",
       "sessionId",
       "revision",
@@ -3600,36 +3605,51 @@ export const openWranglerRequestShapes = Object.freeze([
       "columnLimit",
       "filterModel"
     ]),
-    optional: Object.freeze([])
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "getSummary",
-    required: Object.freeze(["kind", "sessionId", "revision", "viewRequestId", "filterModel"]),
-    optional: Object.freeze(["columnIds"])
+    required: /*#__PURE__*/ Object.freeze(["kind", "sessionId", "revision", "viewRequestId", "filterModel"]),
+    optional: /*#__PURE__*/ Object.freeze(["columnIds"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "getDatasetStats",
-    required: Object.freeze(["kind", "sessionId", "revision", "viewRequestId", "filterModel"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "sessionId", "revision", "viewRequestId", "filterModel"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "getColumnValues",
-    required: Object.freeze(["kind", "sessionId", "revision", "viewRequestId", "column", "filterModel", "limit"]),
-    optional: Object.freeze(["search"])
+    required: /*#__PURE__*/ Object.freeze([
+      "kind",
+      "sessionId",
+      "revision",
+      "viewRequestId",
+      "column",
+      "filterModel",
+      "limit"
+    ]),
+    optional: /*#__PURE__*/ Object.freeze(["search"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "getColumnPairAnalysis",
-    required: Object.freeze(["kind", "sessionId", "revision", "viewRequestId", "filterModel", "columnIds"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze([
+      "kind",
+      "sessionId",
+      "revision",
+      "viewRequestId",
+      "filterModel",
+      "columnIds"
+    ]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "scanDataHealth",
-    required: Object.freeze(["kind", "sessionId", "revision", "viewRequestId", "filterModel"]),
-    optional: Object.freeze(["columnIds"])
+    required: /*#__PURE__*/ Object.freeze(["kind", "sessionId", "revision", "viewRequestId", "filterModel"]),
+    optional: /*#__PURE__*/ Object.freeze(["columnIds"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "findCells",
-    required: Object.freeze([
+    required: /*#__PURE__*/ Object.freeze([
       "kind",
       "sessionId",
       "revision",
@@ -3640,16 +3660,16 @@ export const openWranglerRequestShapes = Object.freeze([
       "wholeCell",
       "direction"
     ]),
-    optional: Object.freeze(["columnIds", "from", "includeFrom", "includePosition"])
+    optional: /*#__PURE__*/ Object.freeze(["columnIds", "from", "includeFrom", "includePosition"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "describeLookupFile",
-    required: Object.freeze(["kind", "sessionId", "revision", "file"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "sessionId", "revision", "file"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "previewStep",
-    required: Object.freeze([
+    required: /*#__PURE__*/ Object.freeze([
       "kind",
       "sessionId",
       "revision",
@@ -3659,11 +3679,11 @@ export const openWranglerRequestShapes = Object.freeze([
       "columnOffset",
       "columnLimit"
     ]),
-    optional: Object.freeze(["replaceStepId"])
+    optional: /*#__PURE__*/ Object.freeze(["replaceStepId"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "inspectStep",
-    required: Object.freeze([
+    required: /*#__PURE__*/ Object.freeze([
       "kind",
       "sessionId",
       "revision",
@@ -3673,26 +3693,50 @@ export const openWranglerRequestShapes = Object.freeze([
       "columnOffset",
       "columnLimit"
     ]),
-    optional: Object.freeze([])
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "applyDraft",
-    required: Object.freeze(["kind", "sessionId", "revision", "offset", "limit", "columnOffset", "columnLimit"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze([
+      "kind",
+      "sessionId",
+      "revision",
+      "offset",
+      "limit",
+      "columnOffset",
+      "columnLimit"
+    ]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "discardDraft",
-    required: Object.freeze(["kind", "sessionId", "revision", "offset", "limit", "columnOffset", "columnLimit"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze([
+      "kind",
+      "sessionId",
+      "revision",
+      "offset",
+      "limit",
+      "columnOffset",
+      "columnLimit"
+    ]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "undoStep",
-    required: Object.freeze(["kind", "sessionId", "revision", "offset", "limit", "columnOffset", "columnLimit"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze([
+      "kind",
+      "sessionId",
+      "revision",
+      "offset",
+      "limit",
+      "columnOffset",
+      "columnLimit"
+    ]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "redoStep",
-    required: Object.freeze([
+    required: /*#__PURE__*/ Object.freeze([
       "kind",
       "sessionId",
       "revision",
@@ -3702,27 +3746,27 @@ export const openWranglerRequestShapes = Object.freeze([
       "columnLimit",
       "viewRequestId"
     ]),
-    optional: Object.freeze([])
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "exportData",
-    required: Object.freeze(["kind", "sessionId", "revision", "path", "options"]),
-    optional: Object.freeze(["targetIdentity"])
+    required: /*#__PURE__*/ Object.freeze(["kind", "sessionId", "revision", "path", "options"]),
+    optional: /*#__PURE__*/ Object.freeze(["targetIdentity"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "generateRunnableScript",
-    required: Object.freeze(["kind", "sessionId", "revision"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "sessionId", "revision"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "closeSession",
-    required: Object.freeze(["kind", "sessionId", "revision"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "sessionId", "revision"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "cancelRequest",
-    required: Object.freeze(["kind", "targetRequestId"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "targetRequestId"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   })
 ]) satisfies readonly OpenWranglerRequestShape[];
 
@@ -3732,65 +3776,65 @@ export interface OpenWranglerResponseShape {
   readonly optional: readonly string[];
 }
 
-export const openWranglerResponseShapes = Object.freeze([
-  Object.freeze({
+export const openWranglerResponseShapes = /*#__PURE__*/ Object.freeze([
+  /*#__PURE__*/ Object.freeze({
     kind: "initialized",
-    required: Object.freeze(["kind", "protocolVersion", "runtimeVersion", "capabilities"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "protocolVersion", "runtimeVersion", "capabilities"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "sessionOpened",
-    required: Object.freeze(["kind", "metadata", "page", "summaries"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "metadata", "page", "summaries"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "page",
-    required: Object.freeze(["kind", "revision", "viewRequestId", "page", "metadata"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "viewRequestId", "page", "metadata"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "summary",
-    required: Object.freeze(["kind", "revision", "viewRequestId", "summaries"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "viewRequestId", "summaries"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "datasetStats",
-    required: Object.freeze(["kind", "revision", "viewRequestId", "stats"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "viewRequestId", "stats"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "columnValues",
-    required: Object.freeze(["kind", "revision", "viewRequestId", "column", "values", "hasMore"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "viewRequestId", "column", "values", "hasMore"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "columnPairAnalysis",
-    required: Object.freeze(["kind", "revision", "viewRequestId", "columnIds", "analysis"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "viewRequestId", "columnIds", "analysis"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "dataHealth",
-    required: Object.freeze(["kind", "revision", "viewRequestId", "findings", "scannedRows", "sampled"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "viewRequestId", "findings", "scannedRows", "sampled"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "cellsFound",
-    required: Object.freeze(["kind", "revision", "viewRequestId", "matchCount"]),
-    optional: Object.freeze(["match"])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "viewRequestId", "matchCount"]),
+    optional: /*#__PURE__*/ Object.freeze(["match"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "lookupFileDescribed",
-    required: Object.freeze(["kind", "revision", "columns", "rowCount"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "columns", "rowCount"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "stepPreview",
-    required: Object.freeze(["kind", "revision", "metadata", "page", "diff", "code"]),
-    optional: Object.freeze(["remainingMissingCells", "warnings"])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "metadata", "page", "diff", "code"]),
+    optional: /*#__PURE__*/ Object.freeze(["remainingMissingCells", "warnings"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "stepInspection",
-    required: Object.freeze([
+    required: /*#__PURE__*/ Object.freeze([
       "kind",
       "revision",
       "stepId",
@@ -3804,41 +3848,41 @@ export const openWranglerResponseShapes = Object.freeze([
       "diff",
       "code"
     ]),
-    optional: Object.freeze(["pipeline", "shifts"])
+    optional: /*#__PURE__*/ Object.freeze(["pipeline", "shifts"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "planUpdated",
-    required: Object.freeze(["kind", "action", "revision", "metadata", "page", "code"]),
-    optional: Object.freeze(["viewRequestId"])
+    required: /*#__PURE__*/ Object.freeze(["kind", "action", "revision", "metadata", "page", "code"]),
+    optional: /*#__PURE__*/ Object.freeze(["viewRequestId"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "dataExported",
-    required: Object.freeze(["kind", "revision", "path", "format", "shape"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "path", "format", "shape"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "runnableScript",
-    required: Object.freeze(["kind", "revision", "code"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "revision", "code"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "sessionClosed",
-    required: Object.freeze(["kind", "sessionId"]),
-    optional: Object.freeze([])
+    required: /*#__PURE__*/ Object.freeze(["kind", "sessionId"]),
+    optional: /*#__PURE__*/ Object.freeze([])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "progress",
-    required: Object.freeze(["kind", "stage", "message"]),
-    optional: Object.freeze(["completed", "total"])
+    required: /*#__PURE__*/ Object.freeze(["kind", "stage", "message"]),
+    optional: /*#__PURE__*/ Object.freeze(["completed", "total"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "cancelled",
-    required: Object.freeze(["kind", "targetRequestId"]),
-    optional: Object.freeze(["viewRequestId"])
+    required: /*#__PURE__*/ Object.freeze(["kind", "targetRequestId"]),
+    optional: /*#__PURE__*/ Object.freeze(["viewRequestId"])
   }),
-  Object.freeze({
+  /*#__PURE__*/ Object.freeze({
     kind: "error",
-    required: Object.freeze(["kind", "code", "message", "recoverable"]),
-    optional: Object.freeze(["detail", "sessionId", "viewRequestId"])
+    required: /*#__PURE__*/ Object.freeze(["kind", "code", "message", "recoverable"]),
+    optional: /*#__PURE__*/ Object.freeze(["detail", "sessionId", "viewRequestId"])
   })
 ]) satisfies readonly OpenWranglerResponseShape[];

@@ -3816,7 +3816,7 @@ describe("App file import options", () => {
     expect(screen.queryByText("Viewing only")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Sorts" }));
 
-    const drawer = screen.getByRole("complementary", { name: "Sorts" });
+    const drawer = await screen.findByRole("complementary", { name: "Sorts" });
     expect(within(drawer).getByRole("tablist", { name: "Sorts view" })).toHaveStyle({
       gridTemplateColumns: "repeat(1, minmax(0, 1fr))"
     });
@@ -3848,7 +3848,7 @@ describe("App file import options", () => {
     const toggle = screen.getByRole("button", { name: "Inspector and sorts" });
     expect(toggle).toBeEnabled();
     fireEvent.click(toggle);
-    const drawer = screen.getByRole("complementary", { name: "Inspector and sorts" });
+    const drawer = await screen.findByRole("complementary", { name: "Inspector and sorts" });
     expect(drawer).toBeVisible();
     expect(within(drawer).getByRole("tablist", { name: "Inspector and sorts view" })).toBeVisible();
   });

@@ -456,9 +456,9 @@ dd {
   white-space: nowrap;
 }
 
-.quickTransformChevron {
-  color: var(--vscode-descriptionForeground) !important;
-  font-size: 11px !important;
+.quickTransformButton > .codicon.quickTransformChevron {
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
 }
 
 .summaryViewContentFlush {

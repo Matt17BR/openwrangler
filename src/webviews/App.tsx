@@ -20,7 +20,7 @@ import {
 } from "../shared/filterModel";
 import type { SerializedGridViewState } from "../shared/viewState";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
-import { canStartOperation, operationByKind } from "../shared/operations";
+import { canStartOperation, operationTitle } from "../shared/operations";
 import { gridColumnOrderDiffersFromSchema } from "../shared/gridColumns";
 import { ActiveFilterBar, type FilterBarRequestLifecycle } from "./filters/ActiveFilterBar";
 import type { PromotedViewKind } from "./filters/viewPromotion";
@@ -30,9 +30,11 @@ import type { SummaryPanelView } from "./summary/SummaryPanel";
 import type { ProfileValueMode } from "./profileValueMode";
 import { createByExampleSampleRows } from "./operations/byExampleModel";
 import { AppToolbar } from "./AppToolbar";
-import { AppInsightsDrawer } from "./AppInsightsDrawer";
 import { SchemaRail, defaultSchemaRailOpen } from "./SchemaRail";
 
+const AppInsightsDrawer = lazy(() =>
+  import("./AppInsightsDrawer").then((module) => ({ default: module.AppInsightsDrawer }))
+);
 const OperationBuilder = lazy(() =>
   import("./operations/OperationBuilder").then((module) => ({ default: module.OperationBuilder }))
 );
@@ -1020,7 +1022,7 @@ export function App() {
           <Suspense fallback={null}>
             <StepInspectionPanel
               key={JSON.stringify([metadata.sessionId, stepInspectionTarget?.stepId])}
-              operationTitle={selectedInspectionStep ? operationByKind(selectedInspectionStep.kind).title : undefined}
+              operationTitle={selectedInspectionStep ? operationTitle(selectedInspectionStep.kind) : undefined}
               pendingOffset={pendingStepInspection?.offset}
               pageSize={pageSize}
               error={stepInspectionError}
@@ -1237,67 +1239,69 @@ export function App() {
             {(!hasFloatingDraftDock || !(displayMetadata && displayPage)) && draftReviewBanner}
           </section>
           {sidePanelOpen && !inspectionMode && (profileSupported || filterPanelSupported) && (
-            <AppInsightsDrawer
-              metadata={metadata}
-              summaries={summaries}
-              datasetStatsPending={datasetStatsPending}
-              statsError={backgroundDiagnostics.get("stats")?.message}
-              statsRequestDisabled={loading || projectionLoading || mutationPending || importOptionsPending}
-              schemaById={schemaById}
-              selectedSummaryColumnId={selectedSummaryColumnId}
-              summaryPanelView={summaryPanelView}
-              profileSupported={profileSupported}
-              filterPanelSupported={filterPanelSupported}
-              filterSupported={filterSupported}
-              sortSupported={sortSupported}
-              columnValuesSupported={columnValuesSupported}
-              filterPanelLabel={filterPanelLabel}
-              sidePanelLabel={sidePanelLabel}
-              filterModel={filterModel}
-              failedSort={failedPageRequest?.changesView ? failedPageRequest.model.sort : undefined}
-              columnValues={columnValues}
-              canSearchValues={
-                activeViewContextId !== "" &&
-                (pageRequestLifecycle.pendingViewContextId === undefined ||
-                  pageRequestLifecycle.pendingViewContextId === activeViewContextId)
-              }
-              filterPanelTarget={filterPanelTarget}
-              defaultAdvancedFilter={webviewConfig.filterMode === "advanced"}
-              filtersDisabled={mutationPending || importOptionsPending}
-              profileValueMode={profileValueMode}
-              compareColumnIds={compareColumnPair}
-              pairAnalysis={pairAnalysis}
-              pairAnalysisPending={pairAnalysisPending}
-              pairAnalysisError={pairAnalysisError}
-              dataHealth={dataHealth}
-              dataHealthPending={dataHealthPending}
-              dataHealthError={dataHealthError}
-              healthStagingDisabledReason={healthStagingDisabledReason}
-              onClose={closeSidePanel}
-              onRequestStats={() => requestStatsForConfirmedView()}
-              onSelectView={selectSummaryPanelView}
-              onCompareColumnIdsChange={(columnIds) => {
-                if (metadata) setCompareColumnSelection({ sessionId: metadata.sessionId, columnIds });
-              }}
-              onRequestPairAnalysis={() => {
-                if (compareColumnPair) requestPairAnalysis(compareColumnPair, 1);
-              }}
-              onScanDataHealth={() => requestDataHealth(1)}
-              onStageHealthStep={stageHealthStep}
-              onProfileValueModeChange={setProfileValueMode}
-              onShowMoreValues={
-                filterSupported && columnValuesSupported && !mutationPending && !importOptionsPending
-                  ? (column) => {
-                      setFilterPanelTarget((current) => ({ column, openKey: current.openKey + 1 }));
-                      selectSidePanelView("filters");
-                      requestValues(column);
-                    }
-                  : undefined
-              }
-              onApplyFilterModel={applyFilters}
-              onRequestValues={requestValues}
-              onQuickTransform={(operationKind) => requestOperationIntent({ action: "open", operationKind })}
-            />
+            <Suspense fallback={null}>
+              <AppInsightsDrawer
+                metadata={metadata}
+                summaries={summaries}
+                datasetStatsPending={datasetStatsPending}
+                statsError={backgroundDiagnostics.get("stats")?.message}
+                statsRequestDisabled={loading || projectionLoading || mutationPending || importOptionsPending}
+                schemaById={schemaById}
+                selectedSummaryColumnId={selectedSummaryColumnId}
+                summaryPanelView={summaryPanelView}
+                profileSupported={profileSupported}
+                filterPanelSupported={filterPanelSupported}
+                filterSupported={filterSupported}
+                sortSupported={sortSupported}
+                columnValuesSupported={columnValuesSupported}
+                filterPanelLabel={filterPanelLabel}
+                sidePanelLabel={sidePanelLabel}
+                filterModel={filterModel}
+                failedSort={failedPageRequest?.changesView ? failedPageRequest.model.sort : undefined}
+                columnValues={columnValues}
+                canSearchValues={
+                  activeViewContextId !== "" &&
+                  (pageRequestLifecycle.pendingViewContextId === undefined ||
+                    pageRequestLifecycle.pendingViewContextId === activeViewContextId)
+                }
+                filterPanelTarget={filterPanelTarget}
+                defaultAdvancedFilter={webviewConfig.filterMode === "advanced"}
+                filtersDisabled={mutationPending || importOptionsPending}
+                profileValueMode={profileValueMode}
+                compareColumnIds={compareColumnPair}
+                pairAnalysis={pairAnalysis}
+                pairAnalysisPending={pairAnalysisPending}
+                pairAnalysisError={pairAnalysisError}
+                dataHealth={dataHealth}
+                dataHealthPending={dataHealthPending}
+                dataHealthError={dataHealthError}
+                healthStagingDisabledReason={healthStagingDisabledReason}
+                onClose={closeSidePanel}
+                onRequestStats={() => requestStatsForConfirmedView()}
+                onSelectView={selectSummaryPanelView}
+                onCompareColumnIdsChange={(columnIds) => {
+                  if (metadata) setCompareColumnSelection({ sessionId: metadata.sessionId, columnIds });
+                }}
+                onRequestPairAnalysis={() => {
+                  if (compareColumnPair) requestPairAnalysis(compareColumnPair, 1);
+                }}
+                onScanDataHealth={() => requestDataHealth(1)}
+                onStageHealthStep={stageHealthStep}
+                onProfileValueModeChange={setProfileValueMode}
+                onShowMoreValues={
+                  filterSupported && columnValuesSupported && !mutationPending && !importOptionsPending
+                    ? (column) => {
+                        setFilterPanelTarget((current) => ({ column, openKey: current.openKey + 1 }));
+                        selectSidePanelView("filters");
+                        requestValues(column);
+                      }
+                    : undefined
+                }
+                onApplyFilterModel={applyFilters}
+                onRequestValues={requestValues}
+                onQuickTransform={(operationKind) => requestOperationIntent({ action: "open", operationKind })}
+              />
+            </Suspense>
           )}
         </section>
       </div>
