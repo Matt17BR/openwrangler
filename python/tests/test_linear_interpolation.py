@@ -616,7 +616,9 @@ def test_pandas_native_linear_coordinates_match_the_per_value_path(kind: str, mo
         whole_arrays += len(args[0]) > 0
         return fill(*args)
 
-    monkeypatch.setattr(pandas_engine, "_pandas_fill_float64_linear_gaps", counted)
+    from openwrangler_runtime.engines import _pandas_fill_missing
+
+    monkeypatch.setattr(_pandas_fill_missing, "_pandas_fill_float64_linear_gaps", counted)
     engine = PandasEngine()
     generator = np.random.default_rng(sum(map(ord, kind)))
     for _ in range(40):

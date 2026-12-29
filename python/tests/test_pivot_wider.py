@@ -69,10 +69,10 @@ def test_pandas_mixed_numeric_pivot_retains_each_joint_groups_first_identifier_r
 
     import numpy as np
 
-    from openwrangler_runtime.engines import pandas_engine
+    from openwrangler_runtime.engines import _pandas_group_and_pivot
 
-    preparation = Mock(wraps=pandas_engine._pandas_pivot_wider_identifier_frame)
-    monkeypatch.setattr(pandas_engine, "_pandas_pivot_wider_identifier_frame", preparation)
+    preparation = Mock(wraps=_pandas_group_and_pivot._pandas_pivot_wider_identifier_frame)
+    monkeypatch.setattr(_pandas_group_and_pivot, "_pandas_pivot_wider_identifier_frame", preparation)
 
     identifiers = [np.float32(-0.0), np.float32(0.0), 1, np.float32(1.0)]
     id_column = ("id", "raw")

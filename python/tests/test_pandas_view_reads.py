@@ -253,8 +253,10 @@ def test_pandas_large_reordering_takes_match_iloc(monkeypatch: pytest.MonkeyPatc
         calls.append(len(positions))
         return parallel(source, positions)
 
-    monkeypatch.setattr(pandas_engine_module, "_pandas_take_columns_in_parallel", observe)
-    monkeypatch.setattr(pandas_engine_module, "_PANDAS_PARALLEL_TAKE_CELLS", 1)
+    from openwrangler_runtime.engines import _pandas_engine_primitives
+
+    monkeypatch.setattr(_pandas_engine_primitives, "_pandas_take_columns_in_parallel", observe)
+    monkeypatch.setattr(_pandas_engine_primitives, "_PANDAS_PARALLEL_TAKE_CELLS", 1)
     for source in (labelled, unique):
         for positions in (np.array([4, 0, 3, 1, 2]), np.array([0, 2, 3])):
             actual = _pandas_take_rows(source, positions)

@@ -4449,8 +4449,6 @@ def test_pandas_arrow_formula_capacity_preserves_unrelated_type_errors(
 ) -> None:
     from decimal import Decimal
 
-    from openwrangler_runtime.engines import pandas_engine
-
     pa = pytest.importorskip("pyarrow")
     original = TypeError("native operand refuses this operation")
 
@@ -4468,8 +4466,10 @@ def test_pandas_arrow_formula_capacity_preserves_unrelated_type_errors(
         namespace["formula_op"] = refuse
         formula = namespace["formula_result"]
     else:
-        monkeypatch.setattr(pandas_engine, "_pandas_formula", refuse)
-        formula = pandas_engine._pandas_formula_result
+        from openwrangler_runtime.engines import _pandas_formula_helpers
+
+        monkeypatch.setattr(_pandas_formula_helpers, "_pandas_formula", refuse)
+        formula = _pandas_formula_helpers._pandas_formula_result
     # Capacity repairs could succeed here, but TypeError admission remains negative-scale only.
     left = (
         pd.Series([Decimal("1"), None], dtype=pd.ArrowDtype(pa.decimal256(76, 0)))
