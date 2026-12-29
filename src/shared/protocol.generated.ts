@@ -1059,6 +1059,28 @@ export interface SessionSource {
      * Expected record endings for readers that need an explicit setting. lf includes CRLF; omission retains native defaults.
      */
     lineEnding?: "lf" | "cr";
+    /**
+     * Number of leading lines to skip before parsing headers and data rows.
+     */
+    skipRows?: number;
+    /**
+     * Decimal point character for numeric columns (. default, , for European CSV files).
+     */
+    decimalSeparator?: "." | ",";
+    /**
+     * Explicit missing-value tokens for delimited text files.
+     *
+     * @maxItems 32
+     */
+    naValues?: string[];
+    /**
+     * Single-character prefix marking comment lines to ignore in delimited text files.
+     */
+    commentPrefix?: string;
+    /**
+     * Maximum number of data rows to read when opening a delimited text file.
+     */
+    rowLimit?: number;
     sheetName?: string;
     sheetIndex?: number;
     /**

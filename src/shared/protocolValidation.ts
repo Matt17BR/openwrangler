@@ -1085,7 +1085,18 @@ function hasCompatibleImportOptions(source: Record<string, unknown>): boolean {
   if ("glob" in options) return isNonEmptyString(source.path);
   const extension = sourceExtension(source);
   const excelFields = new Set(["sheetName", "sheetIndex"]);
-  const delimitedFields = new Set(["delimiter", "encoding", "quoteChar", "hasHeader", "lineEnding"]);
+  const delimitedFields = new Set([
+    "delimiter",
+    "encoding",
+    "quoteChar",
+    "hasHeader",
+    "lineEnding",
+    "skipRows",
+    "decimalSeparator",
+    "naValues",
+    "commentPrefix",
+    "rowLimit"
+  ]);
   if (extension === "xlsx" || extension === "xls") return keys.every((key) => excelFields.has(key));
   if (extension === "csv" || extension === "tsv") return keys.every((key) => delimitedFields.has(key));
   return false;
@@ -1110,8 +1121,9 @@ function sourceExtension(source: Record<string, unknown>): string | undefined {
   if (location === undefined) return undefined;
   const pathname = (uri === undefined ? location : (uri.split(/[?#]/u, 1)[0] ?? "")).replaceAll("\\", "/");
   const fileName = pathname?.slice((pathname.lastIndexOf("/") ?? -1) + 1);
-  const separator = fileName?.lastIndexOf(".") ?? -1;
-  return separator > 0 && fileName ? fileName.slice(separator + 1).toLowerCase() : undefined;
+  const stripped = fileName?.replace(/\.(?:gz|zst)$/iu, "");
+  const separator = stripped?.lastIndexOf(".") ?? -1;
+  return separator > 0 && stripped ? stripped.slice(separator + 1).toLowerCase() : undefined;
 }
 
 function isBoundedDatabaseName(value: unknown): value is string {
@@ -1135,6 +1147,11 @@ function isImportOptions(value: unknown): boolean {
       "quoteChar",
       "hasHeader",
       "lineEnding",
+      "skipRows",
+      "decimalSeparator",
+      "naValues",
+      "commentPrefix",
+      "rowLimit",
       "sheetName",
       "sheetIndex",
       "duckdbSchema",
@@ -1194,9 +1211,18 @@ function isImportOptions(value: unknown): boolean {
   const hasSheetName = Object.prototype.hasOwnProperty.call(candidate, "sheetName");
   const hasSheetIndex = Object.prototype.hasOwnProperty.call(candidate, "sheetIndex");
   const hasExcelSelector = hasSheetName || hasSheetIndex;
-  const hasDelimitedOption = ["delimiter", "encoding", "quoteChar", "hasHeader", "lineEnding"].some((key) =>
-    Object.prototype.hasOwnProperty.call(candidate, key)
-  );
+  const hasDelimitedOption = [
+    "delimiter",
+    "encoding",
+    "quoteChar",
+    "hasHeader",
+    "lineEnding",
+    "skipRows",
+    "decimalSeparator",
+    "naValues",
+    "commentPrefix",
+    "rowLimit"
+  ].some((key) => Object.prototype.hasOwnProperty.call(candidate, key));
   const datasetFields = ["glob", "hivePartitioning", "streaming", "memoryLimitMb"];
   const hasDatasetOption = datasetFields.some((key) => Object.prototype.hasOwnProperty.call(candidate, key));
   if (hasDatasetOption) {
@@ -1219,6 +1245,26 @@ function isImportOptions(value: unknown): boolean {
     optional(candidate, "quoteChar", isSingleCharacter) &&
     optional(candidate, "hasHeader", isBoolean) &&
     optional(candidate, "lineEnding", (value) => isOneOf(value, ["lf", "cr"])) &&
+    optional(
+      candidate,
+      "skipRows",
+      (value) => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 1_000_000
+    ) &&
+    optional(candidate, "decimalSeparator", (value) => isOneOf(value, [".", ","])) &&
+    optional(
+      candidate,
+      "naValues",
+      (value) =>
+        Array.isArray(value) &&
+        value.length <= 32 &&
+        value.every((entry) => typeof entry === "string" && entry.length <= 64)
+    ) &&
+    optional(candidate, "commentPrefix", isSingleCharacter) &&
+    optional(
+      candidate,
+      "rowLimit",
+      (value) => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 10_000_000
+    ) &&
     optional(candidate, "sheetName", isNonEmptyString) &&
     optional(candidate, "sheetIndex", isNonNegativeSafeInteger) &&
     !(hasSheetName && hasSheetIndex) &&

@@ -1542,23 +1542,41 @@ class PandasEngine(DataFrameEngine):
             lossy_utf8 = requested_encoding == "utf8-lossy"
             delimiter = options.get("delimiter", "\t" if extension == ".tsv" else ",")
             quote_char = options.get("quoteChar", '"')
+            decimal_separator = options.get("decimalSeparator", ".")
+            skip_rows = int(options.get("skipRows", 0))
+            comment_prefix = options.get("commentPrefix")
+            row_limit = options.get("rowLimit")
+            na_values = options.get("naValues")
             parser_engine: Literal["python"] | None = (
                 "python"
-                if any(isinstance(value, str) and len(value.encode("utf-8")) > 1 for value in (delimiter, quote_char))
+                if any(
+                    isinstance(value, str) and len(value.encode("utf-8")) > 1
+                    for value in (delimiter, quote_char, comment_prefix)
+                )
                 else None
             )
             actual_encoding = "utf-8" if lossy_utf8 else requested_encoding
             encoding_errors: Literal["replace", "strict"] = "replace" if lossy_utf8 else "strict"
+            csv_kwargs: dict[str, Any] = {
+                "sep": delimiter,
+                "encoding": actual_encoding,
+                "encoding_errors": encoding_errors,
+                "quotechar": quote_char,
+                "header": 0 if options.get("hasHeader", True) else None,
+                "engine": parser_engine,
+                "decimal": decimal_separator,
+            }
+            if skip_rows > 0:
+                csv_kwargs["skiprows"] = skip_rows
+            if comment_prefix is not None:
+                csv_kwargs["comment"] = comment_prefix
+            if row_limit is not None:
+                csv_kwargs["nrows"] = int(row_limit)
+            if na_values is not None:
+                csv_kwargs["na_values"] = list(na_values)
+                csv_kwargs["keep_default_na"] = False
             try:
-                return pd.read_csv(
-                    path,
-                    sep=delimiter,
-                    encoding=actual_encoding,
-                    encoding_errors=encoding_errors,
-                    quotechar=quote_char,
-                    header=0 if options.get("hasHeader", True) else None,
-                    engine=parser_engine,
-                )
+                return pd.read_csv(path, **csv_kwargs)
             except pd.errors.EmptyDataError:
                 return pd.DataFrame()
             except ImportError as error:

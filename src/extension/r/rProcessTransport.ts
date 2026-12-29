@@ -101,6 +101,11 @@ export type RProcessFileSource = { readonly path: string } & (
       readonly delimiter: string;
       readonly encoding: string;
       readonly quoteChar: string;
+      readonly skipRows?: number;
+      readonly decimalSeparator?: "." | ",";
+      readonly naValues?: readonly string[];
+      readonly commentPrefix?: string;
+      readonly rowLimit?: number;
     }
   | { readonly format: "parquet" | "jsonl" }
   | {
@@ -195,12 +200,40 @@ export class RProcessSessionTransport extends RTransportSessionBase implements R
       const keys = Object.keys(source).sort().join(",");
       let validFormat = false;
       switch (source.format) {
-        case "csv":
+        case "csv": {
+          const allowedCsvKeys = new Set([
+            "delimiter",
+            "encoding",
+            "format",
+            "header",
+            "path",
+            "quoteChar",
+            "skipRows",
+            "decimalSeparator",
+            "naValues",
+            "commentPrefix",
+            "rowLimit"
+          ]);
+          const sourceKeys = Object.keys(source);
           validFormat =
-            keys === "delimiter,encoding,format,header,path,quoteChar" &&
+            sourceKeys.every((key) => allowedCsvKeys.has(key)) &&
             typeof source.header === "boolean" &&
-            supportsRCsvImportOptions(source.delimiter, source.quoteChar, source.encoding);
+            supportsRCsvImportOptions(source.delimiter, source.quoteChar, source.encoding) &&
+            (source.skipRows === undefined ||
+              (Number.isSafeInteger(source.skipRows) && source.skipRows >= 0 && source.skipRows <= 1_000_000)) &&
+            (source.decimalSeparator === undefined ||
+              source.decimalSeparator === "." ||
+              source.decimalSeparator === ",") &&
+            (source.naValues === undefined ||
+              (Array.isArray(source.naValues) &&
+                source.naValues.length <= 32 &&
+                source.naValues.every((item) => typeof item === "string" && item.length <= 64))) &&
+            (source.commentPrefix === undefined ||
+              (typeof source.commentPrefix === "string" && /^[\t\x20-\x7e]$/u.test(source.commentPrefix))) &&
+            (source.rowLimit === undefined ||
+              (Number.isSafeInteger(source.rowLimit) && source.rowLimit >= 1 && source.rowLimit <= 10_000_000));
           break;
+        }
         case "parquet":
         case "jsonl":
           validFormat = keys === "format,path";

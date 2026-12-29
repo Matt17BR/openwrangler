@@ -720,3 +720,67 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.csvImportBar {
+  align-items: flex-end;
+  background: var(--vscode-editorWidget-background, var(--vscode-panel-background));
+  border-bottom: 1px solid var(--vscode-panel-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+}
+
+.csvImportFields {
+  align-items: flex-end;
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.csvImportField {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--ow-font-size-caption);
+  color: var(--vscode-descriptionForeground);
+}
+
+.csvImportField > select,
+.csvImportField > input {
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+  border-radius: 2px;
+  color: var(--vscode-input-foreground);
+  font-size: var(--ow-font-size-small);
+  height: 24px;
+  padding: 0 6px;
+}
+
+.csvImportFieldCompact > select,
+.csvImportFieldCompact > input {
+  width: 82px;
+}
+
+.csvImportCheckbox {
+  align-items: center;
+  color: var(--vscode-foreground);
+  display: inline-flex;
+  font-size: var(--ow-font-size-small);
+  gap: 5px;
+  height: 24px;
+}
+
+.csvImportActions {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.csvImportError {
+  color: var(--vscode-errorForeground);
+  flex: 1 1 100%;
+  font-size: var(--ow-font-size-caption);
+}

@@ -100,11 +100,19 @@ export function createRFileBridge(context: vscode.ExtensionContext, source: Sess
         "Native R supports CSV, TSV, Parquet, JSONL, NDJSON, XLSX, XLS, RDS, RData, SPSS, Stata, SAS and SQLite table sources."
       );
     if (extension === ".csv" || extension === ".tsv") {
-      if (
-        Object.keys(options).some(
-          (key) => !["delimiter", "encoding", "quoteChar", "hasHeader", "lineEnding"].includes(key)
-        )
-      ) {
+      const allowedCsvKeys = [
+        "delimiter",
+        "encoding",
+        "quoteChar",
+        "hasHeader",
+        "lineEnding",
+        "skipRows",
+        "decimalSeparator",
+        "naValues",
+        "commentPrefix",
+        "rowLimit"
+      ];
+      if (Object.keys(options).some((key) => !allowedCsvKeys.includes(key))) {
         throw new FileBackendUnavailableError("Native R CSV/TSV requires delimited-text import options.");
       }
       const encoding = (options.encoding ?? "utf-8").toLowerCase();
@@ -115,7 +123,14 @@ export function createRFileBridge(context: vscode.ExtensionContext, source: Sess
         header: options.hasHeader ?? true,
         delimiter: options.delimiter ?? (extension === ".tsv" ? "\t" : ","),
         encoding: encoding === "utf8" ? "utf-8" : encoding,
-        quoteChar: options.quoteChar ?? '"'
+        quoteChar: options.quoteChar ?? '"',
+        ...(options.skipRows !== undefined && options.skipRows > 0 ? { skipRows: options.skipRows } : {}),
+        ...(options.decimalSeparator !== undefined && options.decimalSeparator !== "."
+          ? { decimalSeparator: options.decimalSeparator }
+          : {}),
+        ...(options.naValues !== undefined ? { naValues: [...options.naValues] } : {}),
+        ...(options.commentPrefix !== undefined ? { commentPrefix: options.commentPrefix } : {}),
+        ...(options.rowLimit !== undefined ? { rowLimit: options.rowLimit } : {})
       });
       if (!supportsRCsvImportOptions(fileSource.delimiter, fileSource.quoteChar, fileSource.encoding)) {
         throw new FileBackendUnavailableError(

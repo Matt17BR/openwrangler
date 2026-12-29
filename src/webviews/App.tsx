@@ -26,6 +26,7 @@ import type { PromotedViewKind } from "./filters/viewPromotion";
 import { emptyConfirmedFilterHistory, type ConfirmedFilterHistory } from "./filters/filterHistory";
 import { DataGrid } from "./grid/DataGrid";
 import { ExcelSheetBar } from "./grid/ExcelSheetBar";
+import { CsvImportBar, isDelimitedFileSource, type DelimitedImportOptions } from "./components/CsvImportBar";
 import type { SummaryPanelView } from "./summary/SummaryPanel";
 import type { ProfileValueMode } from "./profileValueMode";
 import { AppToolbar } from "./AppToolbar";
@@ -232,6 +233,7 @@ export function App() {
   const closeSchemaRail = useCallback(() => setSchemaRailPreference(false), []);
   const pendingPromotedViewRef = useRef<{ stepId: string; kind: PromotedViewKind } | undefined>(undefined);
   const [goToRowRequestId, setGoToRowRequestId] = useState(0);
+  const [csvImportBarOpen, setCsvImportBarOpen] = useState(false);
   const requestGoToRowRef = useRef<() => boolean>(() => false);
   const confirmedView = useRef<ConfirmedView | undefined>(undefined);
   const latestPageRequest = useRef<PendingPageRequest | undefined>(undefined);
@@ -959,6 +961,8 @@ export function App() {
           displayMetadata={displayMetadata}
           selectedColumnId={gridViewState.selectedColumnId}
           canChangeImportOptions={webviewConfig.canChangeImportOptions}
+          canOpenCsvImportBar={isDelimitedFileSource(metadata?.source)}
+          csvImportBarOpen={csvImportBarOpen}
           loading={loading}
           mutationPending={mutationPending}
           projectionLoading={projectionLoading}
@@ -979,6 +983,7 @@ export function App() {
           projectionActionTitle={projectionActionTitle}
           copiedPlanTitle={copiedPlanTitle}
           onToggleSchemaRail={() => setSchemaRailPreference(!schemaRailOpen)}
+          onToggleCsvImportBar={() => setCsvImportBarOpen((open) => !open)}
           onRequestImportOptionsChange={requestImportOptionsChange}
           onRequestOperationIntent={requestOperationIntent}
           onSendPlanAction={sendPlanAction}
@@ -991,6 +996,24 @@ export function App() {
           onRequestSessionModeChange={requestSessionModeChange}
           onChangeBackend={() => vscode.postMessage({ kind: "changeBackend" })}
         />
+
+        {metadata &&
+          webviewConfig.canChangeImportOptions &&
+          isDelimitedFileSource(metadata.source) &&
+          csvImportBarOpen && (
+            <div id="openwrangler-csv-import-bar">
+              <CsvImportBar
+                key={JSON.stringify(metadata.source.importOptions ?? null)}
+                source={metadata.source}
+                busy={importOptionsDisabled}
+                onApply={(importOptions: DelimitedImportOptions) => {
+                  flushGridViewState();
+                  vscode.postMessage({ kind: "applyImportOptions", importOptions });
+                }}
+                onClose={() => setCsvImportBarOpen(false)}
+              />
+            </div>
+          )}
 
         {metadata && copiedPlanPending && (
           <CopiedPlanBanner

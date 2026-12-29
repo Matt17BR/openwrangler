@@ -956,6 +956,13 @@ export class OpenWranglerPanel {
       return;
     }
 
+    if (decoded.kind === "applyImportOptions") {
+      await this.enqueueFileReconfiguration((generation) =>
+        runImportOptionsChange(this.reconfigurationHost(), generation, decoded.importOptions)
+      );
+      return;
+    }
+
     if (decoded.kind === "switchExcelSheet") {
       await this.enqueueExcelSheetSwitch(decoded.sheetName);
       return;

@@ -690,16 +690,24 @@ class PolarsEngine(DataFrameEngine):
                     "Use the Pandas backend for this encoding."
                 )
             encoding: Literal["utf8", "utf8-lossy"] = "utf8-lossy" if requested_encoding == "utf8-lossy" else "utf8"
-            frame = pl.scan_csv(
-                path,
-                glob=False,
-                raise_if_empty=False,
-                separator=options.get("delimiter", "\t" if extension == ".tsv" else ","),
-                encoding=encoding,
-                quote_char=options.get("quoteChar", '"'),
-                has_header=options.get("hasHeader", True),
-                eol_char="\r" if options.get("lineEnding") == "cr" else "\n",
-            )
+            scan_kwargs: dict[str, Any] = {
+                "glob": False,
+                "raise_if_empty": False,
+                "separator": options.get("delimiter", "\t" if extension == ".tsv" else ","),
+                "encoding": encoding,
+                "quote_char": options.get("quoteChar", '"'),
+                "has_header": options.get("hasHeader", True),
+                "eol_char": "\r" if options.get("lineEnding") == "cr" else "\n",
+                "skip_rows": int(options.get("skipRows", 0)),
+                "decimal_comma": options.get("decimalSeparator") == ",",
+            }
+            if options.get("commentPrefix") is not None:
+                scan_kwargs["comment_prefix"] = options["commentPrefix"]
+            if options.get("naValues") is not None:
+                scan_kwargs["null_values"] = list(options["naValues"])
+            if options.get("rowLimit") is not None:
+                scan_kwargs["n_rows"] = int(options["rowLimit"])
+            frame = pl.scan_csv(path, **scan_kwargs)
             # Polars counts a body that is one unterminated quoted field as no rows, then slices it without parsing.
             # A fixed plan numbers rows above the scan instead, where the first page parses the text and fails.
             frame.collect_schema()

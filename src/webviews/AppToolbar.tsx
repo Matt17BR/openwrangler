@@ -12,6 +12,8 @@ interface AppToolbarProps {
   displayMetadata: SessionMetadata | undefined;
   selectedColumnId: string | undefined;
   canChangeImportOptions: boolean;
+  canOpenCsvImportBar: boolean;
+  csvImportBarOpen: boolean;
   loading: boolean;
   mutationPending: boolean;
   projectionLoading: boolean;
@@ -32,6 +34,7 @@ interface AppToolbarProps {
   projectionActionTitle: string | undefined;
   copiedPlanTitle: string | undefined;
   onToggleSchemaRail: () => void;
+  onToggleCsvImportBar: () => void;
   onRequestImportOptionsChange: (actionId?: string, trigger?: HTMLButtonElement) => void;
   onRequestOperationIntent: (intent: OperationIntent) => void;
   onSendPlanAction: (
@@ -50,6 +53,8 @@ export function AppToolbar({
   displayMetadata,
   selectedColumnId,
   canChangeImportOptions,
+  canOpenCsvImportBar,
+  csvImportBarOpen,
   loading,
   mutationPending,
   projectionLoading,
@@ -70,6 +75,7 @@ export function AppToolbar({
   projectionActionTitle,
   copiedPlanTitle,
   onToggleSchemaRail,
+  onToggleCsvImportBar,
   onRequestImportOptionsChange,
   onRequestOperationIntent,
   onSendPlanAction,
@@ -116,6 +122,20 @@ export function AppToolbar({
       </div>
       {metadata && (
         <div className="toolbarActions">
+          {metadata.source.kind === "file" && canChangeImportOptions && canOpenCsvImportBar && (
+            <button
+              type="button"
+              className={`toolbarButton${csvImportBarOpen ? " toolbarButtonActive" : ""}`}
+              disabled={importOptionsDisabled}
+              aria-expanded={csvImportBarOpen}
+              aria-controls="openwrangler-csv-import-bar"
+              data-testid="csv-import-bar-toggle"
+              title="Configure CSV delimiter, encoding, decimal separator, skip rows, comments, NA tokens, or row limit inline"
+              onClick={onToggleCsvImportBar}
+            >
+              <span className="codicon codicon-sliders" aria-hidden="true" /> CSV options
+            </button>
+          )}
           {metadata.source.kind === "file" && canChangeImportOptions && (
             <button
               type="button"

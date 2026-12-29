@@ -508,7 +508,12 @@
                       { "required": ["encoding"] },
                       { "required": ["quoteChar"] },
                       { "required": ["hasHeader"] },
-                      { "required": ["lineEnding"] }
+                      { "required": ["lineEnding"] },
+                      { "required": ["skipRows"] },
+                      { "required": ["decimalSeparator"] },
+                      { "required": ["naValues"] },
+                      { "required": ["commentPrefix"] },
+                      { "required": ["rowLimit"] }
                     ]
                   }
                 }
@@ -603,6 +608,11 @@
                         { "required": ["quoteChar"] },
                         { "required": ["hasHeader"] },
                         { "required": ["lineEnding"] },
+                        { "required": ["skipRows"] },
+                        { "required": ["decimalSeparator"] },
+                        { "required": ["naValues"] },
+                        { "required": ["commentPrefix"] },
+                        { "required": ["rowLimit"] },
                         { "required": ["sheetName"] },
                         { "required": ["sheetIndex"] },
                         { "required": ["duckdbSchema"] },
@@ -644,6 +654,11 @@
                         { "required": ["quoteChar"] },
                         { "required": ["hasHeader"] },
                         { "required": ["lineEnding"] },
+                        { "required": ["skipRows"] },
+                        { "required": ["decimalSeparator"] },
+                        { "required": ["naValues"] },
+                        { "required": ["commentPrefix"] },
+                        { "required": ["rowLimit"] },
                         { "required": ["sheetName"] },
                         { "required": ["sheetIndex"] },
                         { "required": ["duckdbSchema"] },
@@ -690,6 +705,11 @@
                         { "required": ["quoteChar"] },
                         { "required": ["hasHeader"] },
                         { "required": ["lineEnding"] },
+                        { "required": ["skipRows"] },
+                        { "required": ["decimalSeparator"] },
+                        { "required": ["naValues"] },
+                        { "required": ["commentPrefix"] },
+                        { "required": ["rowLimit"] },
                         { "required": ["sheetName"] },
                         { "required": ["sheetIndex"] },
                         { "required": ["duckdbSchema"] },
@@ -748,7 +768,12 @@
                       { "required": ["encoding"] },
                       { "required": ["quoteChar"] },
                       { "required": ["hasHeader"] },
-                      { "required": ["lineEnding"] }
+                      { "required": ["lineEnding"] },
+                      { "required": ["skipRows"] },
+                      { "required": ["decimalSeparator"] },
+                      { "required": ["naValues"] },
+                      { "required": ["commentPrefix"] },
+                      { "required": ["rowLimit"] }
                     ]
                   }
                 ]
@@ -782,6 +807,11 @@
                       { "required": ["quoteChar"] },
                       { "required": ["hasHeader"] },
                       { "required": ["lineEnding"] },
+                      { "required": ["skipRows"] },
+                      { "required": ["decimalSeparator"] },
+                      { "required": ["naValues"] },
+                      { "required": ["commentPrefix"] },
+                      { "required": ["rowLimit"] },
                       { "required": ["sheetName"] },
                       { "required": ["sheetIndex"] },
                       { "required": ["duckdbSchema"] },
@@ -815,6 +845,39 @@
               "type": "string",
               "enum": ["lf", "cr"],
               "description": "Expected record endings for readers that need an explicit setting. lf includes CRLF; omission retains native defaults."
+            },
+            "skipRows": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000,
+              "description": "Number of leading lines to skip before parsing headers and data rows."
+            },
+            "decimalSeparator": {
+              "type": "string",
+              "enum": [".", ","],
+              "description": "Decimal point character for numeric columns (. default, , for European CSV files)."
+            },
+            "naValues": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "description": "Explicit missing-value tokens for delimited text files."
+            },
+            "commentPrefix": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1,
+              "pattern": "^[^\\uD800-\\uDFFF]$",
+              "description": "Single-character prefix marking comment lines to ignore in delimited text files."
+            },
+            "rowLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000000,
+              "description": "Maximum number of data rows to read when opening a delimited text file."
             },
             "sheetName": {
               "type": "string",
@@ -927,11 +990,11 @@
     },
     "DelimitedRawFileLocation": {
       "type": "string",
-      "pattern": "(?:^|[/\\\\])[^/\\\\]+\\.(?:[cC][sS][vV]|[tT][sS][vV])(?![\\s\\S])"
+      "pattern": "(?:^|[/\\\\])[^/\\\\]+\\.(?:[cC][sS][vV]|[tT][sS][vV])(?:\\.(?:[gG][zZ]|[zZ][sS][tT]))?(?![\\s\\S])"
     },
     "DelimitedUriLocation": {
       "type": "string",
-      "pattern": "^(?:[^?#]*[/\\\\])?[^/?#\\\\]+\\.(?:[cC][sS][vV]|[tT][sS][vV])(?:[?#][\\s\\S]*)?(?![\\s\\S])"
+      "pattern": "^(?:[^?#]*[/\\\\])?[^/?#\\\\]+\\.(?:[cC][sS][vV]|[tT][sS][vV])(?:\\.(?:[gG][zZ]|[zZ][sS][tT]))?(?:[?#][\\s\\S]*)?(?![\\s\\S])"
     },
     "ExcelFileSourceLocation": {
       "anyOf": [
