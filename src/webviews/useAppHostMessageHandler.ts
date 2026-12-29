@@ -153,6 +153,8 @@ interface AppHostMessageHandlerDependencies {
     SetStateAction<{ sessionId: string; sheets: readonly string[]; activeSheet?: string } | undefined>
   >;
   setSourceFileChangedSessionId: Dispatch<SetStateAction<string | undefined>>;
+  setNotebookVariableStaleSessionId: Dispatch<SetStateAction<string | undefined>>;
+  setSavedFilePlanNotice: Dispatch<SetStateAction<{ sessionId: string; stepCount: number } | undefined>>;
   setQueuedOperationIntent: Dispatch<SetStateAction<QueuedOperationIntent | undefined>>;
   setQueuedStepSelection: Dispatch<SetStateAction<QueuedStepSelection | undefined>>;
   setRemainingMissingCells: Dispatch<SetStateAction<number | undefined>>;
@@ -255,6 +257,8 @@ export function useAppHostMessageHandler(deps: AppHostMessageHandlerDependencies
         setEngineAdvisor,
         setExcelSheets,
         setSourceFileChangedSessionId,
+        setNotebookVariableStaleSessionId,
+        setSavedFilePlanNotice,
         setQueuedOperationIntent,
         setQueuedStepSelection,
         setRemainingMissingCells,
@@ -337,6 +341,16 @@ export function useAppHostMessageHandler(deps: AppHostMessageHandlerDependencies
       }
       if (decoded.kind === "sourceFileChanged") {
         setSourceFileChangedSessionId(decoded.changed ? decoded.sessionId : undefined);
+        return;
+      }
+      if (decoded.kind === "notebookVariableStale") {
+        setNotebookVariableStaleSessionId(decoded.stale ? decoded.sessionId : undefined);
+        return;
+      }
+      if (decoded.kind === "savedFilePlanAvailable") {
+        setSavedFilePlanNotice(
+          decoded.stepCount > 0 ? { sessionId: decoded.sessionId, stepCount: decoded.stepCount } : undefined
+        );
         return;
       }
       if (

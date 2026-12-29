@@ -2,6 +2,7 @@ import * as path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
 import type {
+  ColumnSchema,
   DataBackend,
   ErrorResponse,
   LookupFile,
@@ -25,7 +26,7 @@ import { encodeGridViewState, type GridViewState } from "../shared/viewState";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import type { ProgressResponse } from "../shared/protocol";
 import type { FileEngine } from "../shared/operations";
-import type { RecipePlan } from "../shared/recipes";
+import { recipeOwnEngine, recipeSupportsEngine, type RecipePlan } from "../shared/recipes";
 import type {
   BridgeRequestOptions,
   FilePlanColumnMappingChooser,
@@ -34,7 +35,14 @@ import type {
 } from "./dataBridge";
 import { configuredRLibrary, getSetting } from "./configuration";
 import { rememberConfirmedFileConfiguration } from "./files/confirmedFileConfigurations";
+import {
+  buildAutoSavedRecipe,
+  clearAutoSavedFilePlan,
+  getAutoSavedFilePlan,
+  rememberAutoSavedFilePlan
+} from "./files/savedFilePlanStore";
 import { SourceFileWatcher } from "./files/sourceFileWatcher";
+import { NotebookVariableWatcher } from "./notebooks/notebookVariableWatcher";
 import { dependencyGuardRecoveryGuidance } from "./pythonDependencyState";
 import { automaticBackends } from "./pythonEnvironmentModel";
 import {
@@ -152,6 +160,11 @@ export class OpenWranglerPanel {
   private sourceFileWatcher: SourceFileWatcher | undefined;
   private watchedSourceFilePath: string | undefined;
   private sourceFileChangedSessionId: string | undefined;
+  private notebookVariableWatcher: NotebookVariableWatcher | undefined;
+  private watchedNotebookUri: string | undefined;
+  private notebookVariableStaleSessionId: string | undefined;
+  private sourceSchemaForAutoSave: readonly ColumnSchema[] | undefined;
+  private pendingSavedFilePlan: { readonly sessionId: string; readonly stepCount: number } | undefined;
   private sessionOpenProgress:
     | {
         generation: number;
@@ -172,7 +185,7 @@ export class OpenWranglerPanel {
     private backend?: DataBackend,
     openImmediately = true,
     private backendPreference: DataBackend | "auto" = backend ?? "auto",
-    private readonly initialMode?: SessionMode,
+    private initialMode?: SessionMode,
     private rLibrary?: RLibrary,
     private readonly onDispose?: () => void | Promise<void>
   ) {
@@ -700,6 +713,11 @@ export class OpenWranglerPanel {
     this.sourceFileWatcher = undefined;
     this.watchedSourceFilePath = undefined;
     this.sourceFileChangedSessionId = undefined;
+    this.notebookVariableWatcher?.dispose();
+    this.notebookVariableWatcher = undefined;
+    this.watchedNotebookUri = undefined;
+    this.notebookVariableStaleSessionId = undefined;
+    this.pendingSavedFilePlan = undefined;
     this.excelSheetsCancellation?.cancel();
     this.excelSheetsCancellation?.dispose();
     this.excelSheetsCancellation = undefined;
@@ -755,6 +773,12 @@ export class OpenWranglerPanel {
       }
       if (this.sourceFileChangedSessionId && this.sourceFileChangedSessionId === this.sessionId) {
         void this.postRendererMessage({ kind: "sourceFileChanged", sessionId: this.sessionId, changed: true });
+      }
+      if (this.notebookVariableStaleSessionId && this.notebookVariableStaleSessionId === this.sessionId) {
+        void this.postRendererMessage({ kind: "notebookVariableStale", sessionId: this.sessionId, stale: true });
+      }
+      if (this.pendingSavedFilePlan && this.pendingSavedFilePlan.sessionId === this.sessionId) {
+        void this.postRendererMessage({ kind: "savedFilePlanAvailable", ...this.pendingSavedFilePlan });
       }
       return;
     }
@@ -938,6 +962,21 @@ export class OpenWranglerPanel {
 
     if (decoded.kind === "reloadSourceFile") {
       await this.enqueueSourceFileReload();
+      return;
+    }
+
+    if (decoded.kind === "reloadNotebookVariable") {
+      await this.reloadNotebookVariable();
+      return;
+    }
+
+    if (decoded.kind === "restoreSavedFilePlan") {
+      await this.restoreSavedFilePlan();
+      return;
+    }
+
+    if (decoded.kind === "dismissSavedFilePlan") {
+      await this.dismissSavedFilePlan();
       return;
     }
 
@@ -1499,6 +1538,8 @@ export class OpenWranglerPanel {
     this.unpublishedAuthoritativeSnapshot = true;
     await this.rememberConfirmedFileImportOptions(response.metadata);
     this.attachSourceFileWatcher(response.metadata);
+    this.attachNotebookVariableWatcher(response.metadata);
+    this.syncAutoSavedFilePlan(response.metadata, false);
     void this.refreshExcelSheets(response.metadata);
     if (OpenWranglerPanel.activePanel === this) this.bridge.setActiveSession?.(this.sessionId);
     if (blockSizeChanged) this.rendererSync.replaceRenderer();
@@ -1540,6 +1581,144 @@ export class OpenWranglerPanel {
         changed: true
       });
     });
+  }
+
+  private attachNotebookVariableWatcher(metadata: SessionMetadata): void {
+    const notebookUri =
+      metadata.source.kind === "notebookVariable" &&
+      typeof metadata.source.uri === "string" &&
+      metadata.source.uri.length > 0
+        ? metadata.source.uri
+        : undefined;
+    const hadStale = this.notebookVariableStaleSessionId !== undefined;
+    this.notebookVariableStaleSessionId = undefined;
+    if (hadStale) {
+      void this.postRendererMessage({
+        kind: "notebookVariableStale",
+        sessionId: metadata.sessionId,
+        stale: false
+      });
+    }
+    if (!notebookUri) {
+      this.notebookVariableWatcher?.dispose();
+      this.notebookVariableWatcher = undefined;
+      this.watchedNotebookUri = undefined;
+      return;
+    }
+    if (this.watchedNotebookUri === notebookUri && this.notebookVariableWatcher) return;
+    this.notebookVariableWatcher?.dispose();
+    this.watchedNotebookUri = notebookUri;
+    this.notebookVariableWatcher = new NotebookVariableWatcher(notebookUri, () => {
+      if (this.disposed || !this.sessionId || this.opening) return;
+      this.notebookVariableStaleSessionId = this.sessionId;
+      void this.postRendererMessage({
+        kind: "notebookVariableStale",
+        sessionId: this.sessionId,
+        stale: true
+      });
+    });
+  }
+
+  private editableLocalFileUri(metadata: SessionMetadata): vscode.Uri | undefined {
+    if (metadata.source.kind !== "file" || isReadOnlySource(metadata.source) || isRemoteSource(metadata.source)) {
+      return undefined;
+    }
+    const uri = fileSourceUri(metadata.source);
+    return uri?.scheme === "file" ? uri : undefined;
+  }
+
+  private syncAutoSavedFilePlan(metadata: SessionMetadata, offerOnEmpty: boolean): void {
+    const uri = this.editableLocalFileUri(metadata);
+    if (!uri) {
+      this.sourceSchemaForAutoSave = undefined;
+      this.clearPendingSavedFilePlan(metadata.sessionId);
+      return;
+    }
+    if (metadata.steps.length === 0) {
+      this.sourceSchemaForAutoSave = metadata.schema;
+      if (offerOnEmpty) {
+        const copiedPending = this.bridge.getSessionPresentation?.(metadata.sessionId)?.copiedPlanPending === true;
+        const saved = copiedPending ? undefined : getAutoSavedFilePlan(this.context.workspaceState, uri);
+        if (saved && saved.recipe.steps.length > 0) {
+          this.pendingSavedFilePlan = { sessionId: metadata.sessionId, stepCount: saved.recipe.steps.length };
+          void this.postRendererMessage({ kind: "savedFilePlanAvailable", ...this.pendingSavedFilePlan });
+          return;
+        }
+      } else {
+        void clearAutoSavedFilePlan(this.context.workspaceState, uri);
+      }
+      this.clearPendingSavedFilePlan(metadata.sessionId);
+      return;
+    }
+    this.clearPendingSavedFilePlan(metadata.sessionId);
+    const recipe = buildAutoSavedRecipe(metadata, this.sourceSchemaForAutoSave);
+    if (recipe) {
+      void rememberAutoSavedFilePlan(this.context.workspaceState, uri, recipe);
+    }
+  }
+
+  private clearPendingSavedFilePlan(sessionId: string | undefined): void {
+    if (!this.pendingSavedFilePlan) return;
+    const targetSessionId = sessionId ?? this.pendingSavedFilePlan.sessionId;
+    this.pendingSavedFilePlan = undefined;
+    void this.postRendererMessage({ kind: "savedFilePlanAvailable", sessionId: targetSessionId, stepCount: 0 });
+  }
+
+  private async reloadNotebookVariable(): Promise<void> {
+    if (this.disposed || this.opening || this.source.kind !== "notebookVariable") return;
+    const previousSessionId = this.sessionId;
+    const previousRevision = this.sessionRevision;
+    const previousMode = this.snapshot?.metadata.mode;
+    this.notebookVariableStaleSessionId = undefined;
+    await this.drainForwardedRequests();
+    if (this.disposed) return;
+    if (previousSessionId) {
+      this.sessionId = undefined;
+      this.snapshot = undefined;
+      this.openResponse = undefined;
+      try {
+        await this.bridge.request(
+          { kind: "closeSession", sessionId: previousSessionId, revision: previousRevision },
+          panelRuntimeCleanupOptions()
+        );
+      } catch {
+        // Best-effort cleanup before reopening the updated notebook variable.
+      }
+    }
+    if (this.disposed) return;
+    if (previousMode) this.initialMode = previousMode;
+    await this.open();
+  }
+
+  private async restoreSavedFilePlan(): Promise<void> {
+    const metadata = this.snapshot?.metadata;
+    if (this.disposed || !metadata || metadata.sessionId !== this.sessionId) return;
+    const uri = this.editableLocalFileUri(metadata);
+    this.clearPendingSavedFilePlan(metadata.sessionId);
+    if (!uri) return;
+    const saved = getAutoSavedFilePlan(this.context.workspaceState, uri);
+    if (!saved) return;
+    const currentEngine: FileEngine =
+      metadata.backend === "r"
+        ? { backend: "r", rLibrary: metadata.rLibrary ?? "base" }
+        : { backend: metadata.backend === "duckdb" || metadata.backend === "pandas" ? metadata.backend : "polars" };
+    const targetEngine = recipeSupportsEngine(saved.recipe, currentEngine)
+      ? currentEngine
+      : recipeOwnEngine(saved.recipe);
+    const error = await this.applyRecipe(saved.recipe, targetEngine, async () => undefined);
+    if (error && !this.disposed) {
+      await this.post(error);
+    }
+  }
+
+  private async dismissSavedFilePlan(): Promise<void> {
+    const metadata = this.snapshot?.metadata;
+    this.clearPendingSavedFilePlan(metadata?.sessionId ?? this.sessionId);
+    if (!metadata) return;
+    const uri = this.editableLocalFileUri(metadata);
+    if (uri) {
+      await clearAutoSavedFilePlan(this.context.workspaceState, uri);
+    }
   }
 
   private async refreshExcelSheets(metadata: SessionMetadata): Promise<void> {
@@ -1793,7 +1972,12 @@ export class OpenWranglerPanel {
       if (request.kind === "openSession" && response.kind === "sessionOpened") {
         await this.rememberConfirmedFileImportOptions(response.metadata);
         this.attachSourceFileWatcher(response.metadata);
+        this.attachNotebookVariableWatcher(response.metadata);
+        this.syncAutoSavedFilePlan(response.metadata, true);
         void this.refreshExcelSheets(response.metadata);
+      }
+      if (response.kind === "planUpdated") {
+        this.syncAutoSavedFilePlan(response.metadata, false);
       }
       if (response.kind === "page" || response.kind === "stepPreview" || response.kind === "planUpdated") {
         if (response.kind !== "page") this.invalidateRendererSynchronization();

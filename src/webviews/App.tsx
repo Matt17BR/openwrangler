@@ -47,7 +47,9 @@ import {
   DraftReviewBanner,
   EngineAdvisorBanner,
   ForegroundErrorBanner,
+  NotebookVariableStaleBanner,
   RequestProgressBanner,
+  SavedFilePlanBanner,
   SessionActivityOverlay,
   SessionEmptyState,
   SourceFileChangedBanner,
@@ -124,6 +126,10 @@ export function App() {
     { sessionId: string; sheets: readonly string[]; activeSheet?: string } | undefined
   >();
   const [sourceFileChangedSessionId, setSourceFileChangedSessionId] = useState<string | undefined>();
+  const [notebookVariableStaleSessionId, setNotebookVariableStaleSessionId] = useState<string | undefined>();
+  const [savedFilePlanNotice, setSavedFilePlanNotice] = useState<
+    { sessionId: string; stepCount: number } | undefined
+  >();
   const [queuedStepSelection, setQueuedStepSelection] = useState<QueuedStepSelection | undefined>();
   const [queuedOperationIntent, setQueuedOperationIntent] = useState<QueuedOperationIntent | undefined>();
   const [runtimeDependencyInstallPending, setRuntimeDependencyInstallPending] = useState(false);
@@ -725,6 +731,8 @@ export function App() {
     setEngineAdvisor,
     setExcelSheets,
     setSourceFileChangedSessionId,
+    setNotebookVariableStaleSessionId,
+    setSavedFilePlanNotice,
     setQueuedOperationIntent,
     setQueuedStepSelection,
     setRemainingMissingCells,
@@ -1025,6 +1033,31 @@ export function App() {
               vscode.postMessage({ kind: "reloadSourceFile" });
             }}
             onDismiss={() => setSourceFileChangedSessionId(undefined)}
+          />
+        )}
+        {metadata && notebookVariableStaleSessionId === metadata.sessionId && (
+          <NotebookVariableStaleBanner
+            sourceLabel={metadata.source.label}
+            disabled={loading || mutationPending || importOptionsPending}
+            onRefresh={() => {
+              setNotebookVariableStaleSessionId(undefined);
+              vscode.postMessage({ kind: "reloadNotebookVariable" });
+            }}
+            onDismiss={() => setNotebookVariableStaleSessionId(undefined)}
+          />
+        )}
+        {metadata && savedFilePlanNotice && savedFilePlanNotice.sessionId === metadata.sessionId && (
+          <SavedFilePlanBanner
+            stepCount={savedFilePlanNotice.stepCount}
+            disabled={loading || mutationPending || importOptionsPending}
+            onRestore={() => {
+              setSavedFilePlanNotice(undefined);
+              vscode.postMessage({ kind: "restoreSavedFilePlan" });
+            }}
+            onDismiss={() => {
+              setSavedFilePlanNotice(undefined);
+              vscode.postMessage({ kind: "dismissSavedFilePlan" });
+            }}
           />
         )}
         {metadata && inspectionMode && (

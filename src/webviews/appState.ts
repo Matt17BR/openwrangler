@@ -244,6 +244,16 @@ export function decodeAppHostMessage(value: unknown) {
         ? { kind: value.kind, sessionId: value.sessionId, changed: value.changed }
         : undefined;
     }
+    case "notebookVariableStale": {
+      return typeof value.sessionId === "string" && typeof value.stale === "boolean"
+        ? { kind: value.kind, sessionId: value.sessionId, stale: value.stale }
+        : undefined;
+    }
+    case "savedFilePlanAvailable": {
+      return typeof value.sessionId === "string" && isNonNegativeInteger(value.stepCount)
+        ? { kind: value.kind, sessionId: value.sessionId, stepCount: value.stepCount }
+        : undefined;
+    }
     case "requestImportOptionsChange":
       return typeof value.actionId === "string" ? { kind: value.kind, actionId: value.actionId } : undefined;
     case "importOptionsState": {

@@ -423,3 +423,60 @@ export function SourceFileChangedBanner({
     </section>
   );
 }
+
+export function NotebookVariableStaleBanner({
+  sourceLabel,
+  disabled,
+  onRefresh,
+  onDismiss
+}: {
+  sourceLabel: string;
+  disabled: boolean;
+  onRefresh: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <section className="engineAdvisorBanner" aria-label="Notebook variable may have changed">
+      <span className="codicon codicon-refresh" aria-hidden="true" />
+      <span>A notebook cell ran. {sourceLabel} may have changed.</span>
+      <button type="button" className="secondaryButton" disabled={disabled} onClick={onRefresh}>
+        Refresh variable
+      </button>
+      <button
+        type="button"
+        className="secondaryButton"
+        aria-label="Dismiss notebook variable change notice"
+        onClick={onDismiss}
+      >
+        Dismiss
+      </button>
+    </section>
+  );
+}
+
+export function SavedFilePlanBanner({
+  stepCount,
+  disabled,
+  onRestore,
+  onDismiss
+}: {
+  stepCount: number;
+  disabled: boolean;
+  onRestore: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <section className="engineAdvisorBanner" aria-label="Previous cleaning plan available">
+      <span className="codicon codicon-history" aria-hidden="true" />
+      <span>
+        Previous cleaning plan found ({stepCount} {stepCount === 1 ? "step" : "steps"}).
+      </span>
+      <button type="button" className="secondaryButton" disabled={disabled} onClick={onRestore}>
+        Restore plan
+      </button>
+      <button type="button" className="secondaryButton" aria-label="Dismiss saved plan notice" onClick={onDismiss}>
+        Dismiss
+      </button>
+    </section>
+  );
+}
