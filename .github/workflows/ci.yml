@@ -85,6 +85,20 @@ jobs:
         if: ${{ needs.docs-proof.outputs.docs_only == 'false' }}
         run: npm run build
 
+  webview-acceptance:
+    name: Webview browser and accessibility acceptance
+    needs: docs-proof
+    if: ${{ !cancelled() && needs.docs-proof.result == 'success' && needs.docs-proof.outputs.docs_only == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-node
+      - name: Install Chromium for Playwright
+        run: npx --no-install playwright-core install --with-deps chromium
+      - name: Run headless webview acceptance
+        run: npm run test:webview-acceptance
+
   python-runtime:
     name: Execute Python runtime contracts (shard ${{ matrix.shard }}/2)
     needs: docs-proof
