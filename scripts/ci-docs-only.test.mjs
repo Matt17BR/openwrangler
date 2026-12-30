@@ -15,6 +15,7 @@ const crossPlatformWorkflow = load(
 
 const ALL_REQUIRED = {
   docsOnly: false,
+  webviewOmittable: false,
   rOmittable: false,
   pythonOmittable: false,
   windowsOmittable: false
@@ -87,6 +88,7 @@ test("documentation edits (add, modify, delete) are docsOnly and skip all runtim
     (cwd, env) => {
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
         docsOnly: true,
+        webviewOmittable: true,
         rOmittable: true,
         pythonOmittable: true,
         windowsOmittable: true
@@ -108,6 +110,7 @@ test("ordinary Python edits (including deletions) skip R and unrelated Windows c
     (cwd, env) => {
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
         docsOnly: false,
+        webviewOmittable: true,
         rOmittable: true,
         pythonOmittable: false,
         windowsOmittable: true
@@ -129,6 +132,7 @@ test("Windows-sensitive Python edits enable Windows contracts while skipping R",
     (cwd, env) => {
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
         docsOnly: false,
+        webviewOmittable: true,
         rOmittable: true,
         pythonOmittable: false,
         windowsOmittable: false
@@ -146,6 +150,7 @@ test("R edits run native R and skip Python; R process transport edits also enabl
     (cwd, env) => {
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
         docsOnly: false,
+        webviewOmittable: true,
         rOmittable: false,
         pythonOmittable: true,
         windowsOmittable: true
@@ -161,6 +166,7 @@ test("R edits run native R and skip Python; R process transport edits also enabl
     (cwd, env) => {
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
         docsOnly: false,
+        webviewOmittable: true,
         rOmittable: false,
         pythonOmittable: true,
         windowsOmittable: false
@@ -180,6 +186,7 @@ test("R edits run native R and skip Python; R process transport edits also enabl
     (cwd, env) => {
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
         docsOnly: false,
+        webviewOmittable: true,
         rOmittable: false,
         pythonOmittable: true,
         windowsOmittable: true
@@ -188,7 +195,7 @@ test("R edits run native R and skip Python; R process transport edits also enabl
   );
 });
 
-test("webview, component test, TS test harness, and doc-script edits skip Python, R, and Windows", () => {
+test("webview source and browser harness edits skip Python, R, and Windows", () => {
   withMergeRepo(
     {
       "src/webviews/App.tsx": "a\n",
@@ -207,6 +214,7 @@ test("webview, component test, TS test harness, and doc-script edits skip Python
     (cwd, env) => {
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
         docsOnly: false,
+        webviewOmittable: false,
         rOmittable: true,
         pythonOmittable: true,
         windowsOmittable: true
@@ -222,6 +230,7 @@ test("webview, component test, TS test harness, and doc-script edits skip Python
     (cwd, env) => {
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
         docsOnly: false,
+        webviewOmittable: true,
         rOmittable: false,
         pythonOmittable: true,
         windowsOmittable: true
@@ -230,7 +239,7 @@ test("webview, component test, TS test harness, and doc-script edits skip Python
   );
 });
 
-test("release metadata edits run JS, package, fast Python, and Windows while skipping R", () => {
+test("release metadata edits run JS, package, fast Python, webview, and Windows while skipping R", () => {
   withMergeRepo(
     {
       "package.json": '{"version":"2.6.0"}\n',
@@ -247,9 +256,28 @@ test("release metadata edits run JS, package, fast Python, and Windows while ski
     (cwd, env) => {
       assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
         docsOnly: false,
+        webviewOmittable: false,
         rOmittable: true,
         pythonOmittable: false,
         windowsOmittable: false
+      });
+    }
+  );
+});
+
+test("Azure Marketplace pipeline edits skip browser and runtime jobs", () => {
+  withMergeRepo(
+    { "azure-pipelines-marketplace.yml": "steps:\n  - script: one\n" },
+    (cwd) => {
+      writeRepoFile(cwd, "azure-pipelines-marketplace.yml", "steps:\n  - script: two\n");
+    },
+    (cwd, env) => {
+      assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
+        docsOnly: false,
+        webviewOmittable: true,
+        rOmittable: true,
+        pythonOmittable: true,
+        windowsOmittable: true
       });
     }
   );
@@ -303,7 +331,7 @@ test("CLI writes GITHUB_OUTPUT keys and workflows separate PR checks from cross-
       });
       assert.equal(
         readFileSync(output, "utf8"),
-        "docs_only=true\nr_omittable=true\npython_omittable=true\nwindows_omittable=true\n"
+        "docs_only=true\nwebview_omittable=true\nr_omittable=true\npython_omittable=true\nwindows_omittable=true\n"
       );
     }
   );
@@ -315,6 +343,8 @@ test("CLI writes GITHUB_OUTPUT keys and workflows separate PR checks from cross-
   assert.deepEqual(ciWorkflow.jobs.windows.needs, ["docs-proof", "windows-runtime"]);
   assert.equal(ciWorkflow.jobs.javascript.needs, "docs-proof");
   assert.equal(ciWorkflow.jobs["package-editor"].needs, "docs-proof");
+  assert.equal(ciWorkflow.jobs["webview-acceptance"].needs, "docs-proof");
+  assert.match(ciWorkflow.jobs["webview-acceptance"].if, /outputs\.webview_omittable == 'false'/u);
   assert.equal(crossPlatformWorkflow.jobs["r-macos"].with.target, "macos-r");
   assert.equal(crossPlatformWorkflow.jobs["r-windows"].with.target, "windows-r");
 });

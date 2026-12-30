@@ -11,7 +11,8 @@ Branch protection requires CodeQL and five fast PR checks:
 - **Source contracts (Node 24)** runs formatting, lint, type checks, generated protocol and reference checks,
   documentation checks, licenses, `npm run test:scripts` and Vitest, then verifies the build with Node 22.17.0.
 - **Webview browser and accessibility acceptance** runs `npm run test:webview-acceptance` in headless Chromium on Ubuntu
-  24.04 for every non-docs PR (axe accessibility audits, keyboard/interaction journeys, and layout/icon geometry checks).
+  24.04 when webview source, shared code, dependencies, build inputs, or browser harness files change (axe
+  accessibility audits, keyboard/interaction journeys, and layout/icon geometry checks).
 - **Python runtime contracts** runs Ruff, Pyright and Pytest across two Ubuntu 24.04 shards with the declared Python
   dependencies.
 - **Native R frame, kernel, and transport contracts** installs packages from the dated Posit Package Manager R 4.5
@@ -28,15 +29,20 @@ skips unaffected runtime jobs (tested by `scripts/ci-docs-only.test.mjs`). Any u
 mismatched merge commit fails closed and runs every check.
 
 - **Documentation** (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `AGENTS.md`, `LICENSE`, `SECURITY.md`,
-  `docs/**/*.md`, `docs/performance/**/*.json`): skips Python, R, Windows, ESLint, typecheck, Vitest, Node 22 build
-  and installed VS Code launches while still running formatting, docs/reference checks and VSIX packaging verification.
+  `docs/**/*.md`, `docs/performance/**/*.json`): skips browser acceptance, Python, R, Windows, ESLint, typecheck,
+  Vitest, Node 22 build and installed VS Code launches while still running formatting, docs/reference checks and VSIX
+  packaging verification.
 - **Webviews, component tests and non-runtime scripts** (`src/webviews/**`, `src/test/*.component.test.tsx`,
-  non-Python/R `scripts/**`): skips Python, R and Windows.
+  non-Python/R `scripts/**`): skips Python, R and Windows. Browser acceptance runs only when webview source, shared
+  code, package manifests, webview build inputs, or browser harness files change.
+- **Release pipeline config** (`azure-pipelines-marketplace.yml`): skips browser acceptance, Python, R and Windows
+  while still running source contracts and packaged VS Code smoke.
 - **Python** (`python/**`): skips R, and skips Windows contracts unless Windows-tested Python modules change.
 - **R** (`r/**`): skips Python, and skips Windows contracts unless Windows process or private artifact files change.
 - **Extension host** (`src/extension/**`): runs Windows contracts and triggers Python checks when Python host files
   change.
-- **Shared contracts and fixtures** (`src/shared/**`, `fixtures/**`): runs Python, R and Windows checks.
+- **Shared contracts and fixtures** (`src/shared/**`, `fixtures/**`): runs Python, R and Windows checks; shared code
+  changes also run browser acceptance.
 
 Each runtime gatekeeper job (`python`, `r`, `windows`) runs with `if: always()` and succeeds only when its runtime job
 either passed or was explicitly skipped by `docs-proof`.
