@@ -27,6 +27,8 @@ const PYTHON_EXTENSION_PATH =
 const PYTHON_SCRIPT_PATH = /^scripts\/(?:python|run-python|run-pyright|packaged-python-|remote-jupyter)/u;
 const R_SCRIPT_PATH = /^scripts\/(?:r-|run-r-|jupyter-acceptance|editor-acceptance|packaged-editor|packaged-r-)/u;
 const WINDOWS_SCRIPT_PATH = /^scripts\/(?:editor-acceptance|python|run-python|run-pyright|packaged-python-)/u;
+const WEBVIEW_SCRIPT_PATH =
+  /^scripts\/(?:build-webviews\.mjs|test-webview-browser\.mjs|webview-browser\.mjs|webview-browser\/)/u;
 
 function isRegularFileRecord(header) {
   return (
@@ -39,6 +41,7 @@ function isRegularFileRecord(header) {
 export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env } = {}) {
   const required = {
     docsOnly: false,
+    webviewOmittable: false,
     rOmittable: false,
     pythonOmittable: false,
     windowsOmittable: false
@@ -86,6 +89,7 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
   if (records.pop() !== "" || records.length === 0 || records.length % 2 !== 0) return required;
 
   let docsOnly = true;
+  let webviewOmittable = true;
   let rOmittable = true;
   let pythonOmittable = true;
   let windowsOmittable = true;
@@ -120,6 +124,11 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
     }
 
     if (path.startsWith("src/webviews/")) {
+      webviewOmittable = false;
+      continue;
+    }
+
+    if (path === "azure-pipelines-marketplace.yml") {
       continue;
     }
 
@@ -158,6 +167,7 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
     }
 
     if (path.startsWith("src/shared/") || path.startsWith("fixtures/")) {
+      if (path.startsWith("src/shared/")) webviewOmittable = false;
       pythonOmittable = false;
       rOmittable = false;
       windowsOmittable = false;
@@ -166,6 +176,7 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
 
     if (path.startsWith("scripts/")) {
       if (path === "scripts/ci-docs-only.mjs") return required;
+      if (WEBVIEW_SCRIPT_PATH.test(path)) webviewOmittable = false;
       if (PYTHON_SCRIPT_PATH.test(path)) pythonOmittable = false;
       if (R_SCRIPT_PATH.test(path)) rOmittable = false;
       if (WINDOWS_SCRIPT_PATH.test(path)) windowsOmittable = false;
@@ -173,6 +184,7 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
     }
 
     if (path === "package.json" || path === "package-lock.json") {
+      webviewOmittable = false;
       windowsOmittable = false;
       continue;
     }
@@ -182,6 +194,7 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
 
   return {
     docsOnly,
+    webviewOmittable,
     rOmittable,
     pythonOmittable,
     windowsOmittable
@@ -195,6 +208,7 @@ if (process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).hre
     process.env.GITHUB_OUTPUT,
     [
       `docs_only=${scope.docsOnly}`,
+      `webview_omittable=${scope.webviewOmittable}`,
       `r_omittable=${scope.rOmittable}`,
       `python_omittable=${scope.pythonOmittable}`,
       `windows_omittable=${scope.windowsOmittable}`
@@ -202,6 +216,7 @@ if (process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).hre
   );
   const skipped = [
     scope.docsOnly && "non-doc checks",
+    scope.webviewOmittable && "webview",
     scope.pythonOmittable && "Python",
     scope.rOmittable && "R",
     scope.windowsOmittable && "Windows runtime"
