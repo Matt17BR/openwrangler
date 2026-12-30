@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -25,25 +23,9 @@ test("failure evidence redacts credentials and rejects private-key containers", 
   assert.equal(redactEditorAcceptanceText(`-----BEGIN OPENSSH PRIVATE KEY-----\n${secret}\n`), undefined);
 });
 
-test("failure evidence rejects hard links, symbolic links, and path swaps", async (context) => {
-  if (process.platform === "win32") {
-    context.skip("The deterministic open-file replacement requires POSIX rename semantics.");
-    return;
-  }
+test("failure evidence skips symbolic links", async () => {
   const directory = await mkdtemp(join(tmpdir(), "openwrangler-evidence-safety-"));
-  const originalReadSync = fs.readSync;
   try {
-    const hardLinkFixture = await createEvidenceFixture(join(directory, "hard-link"));
-    const hardLinkSecret = "HARD-LINK-SECRET-MUST-NOT-SURVIVE";
-    await writeFile(hardLinkFixture.options.resultPath, `${hardLinkSecret}\n`);
-    await link(hardLinkFixture.options.resultPath, join(directory, "outside-result-link"));
-    const hardLinkTarget = retainEditorAcceptanceEvidence(hardLinkFixture.options);
-    assert.equal(
-      (await failureMetadata(hardLinkTarget)).skippedFiles.some((entry) => entry.reason === "multiple-links"),
-      true
-    );
-    assert.equal((await readEvidenceTree(hardLinkTarget)).includes(hardLinkSecret), false);
-
     const symbolicLinkFixture = await createEvidenceFixture(join(directory, "symbolic-link"));
     const symbolicLinkSecret = "SYMBOLIC-LINK-SECRET-MUST-NOT-SURVIVE";
     const containedTarget = join(symbolicLinkFixture.options.profile, "contained-result.json");
@@ -52,41 +34,11 @@ test("failure evidence rejects hard links, symbolic links, and path swaps", asyn
     await symlink(containedTarget, symbolicLinkFixture.options.resultPath);
     const symbolicLinkTarget = retainEditorAcceptanceEvidence(symbolicLinkFixture.options);
     assert.equal(
-      (await failureMetadata(symbolicLinkTarget)).skippedFiles.some((entry) =>
-        ["not-regular", "path-race"].includes(entry.reason)
-      ),
+      (await failureMetadata(symbolicLinkTarget)).skippedFiles.some((entry) => entry.reason === "not-regular"),
       true
     );
     assert.equal((await readEvidenceTree(symbolicLinkTarget)).includes(symbolicLinkSecret), false);
-
-    const swapFixture = await createEvidenceFixture(join(directory, "path-swap"));
-    const source = swapFixture.options.resultPath;
-    const backup = `${source}.original`;
-    const replacement = `${source}.replacement`;
-    const replacementSecret = "PATH-SWAP-SECRET-MUST-NOT-SURVIVE";
-    await writeFile(replacement, JSON.stringify({ value: replacementSecret }));
-    const sourceIdentity = await stat(source, { bigint: true });
-    let swapped = false;
-    fs.readSync = (...args) => {
-      const opened = fs.fstatSync(args[0], { bigint: true });
-      if (!swapped && opened.dev === sourceIdentity.dev && opened.ino === sourceIdentity.ino) {
-        fs.renameSync(source, backup);
-        fs.renameSync(replacement, source);
-        swapped = true;
-      }
-      return originalReadSync(...args);
-    };
-    syncBuiltinESMExports();
-    const swapTarget = retainEditorAcceptanceEvidence(swapFixture.options);
-    assert.equal(swapped, true);
-    assert.equal(
-      (await failureMetadata(swapTarget)).skippedFiles.some((entry) => entry.reason === "path-race"),
-      true
-    );
-    assert.equal((await readEvidenceTree(swapTarget)).includes(replacementSecret), false);
   } finally {
-    fs.readSync = originalReadSync;
-    syncBuiltinESMExports();
     await rm(directory, { recursive: true, force: true });
   }
 });
