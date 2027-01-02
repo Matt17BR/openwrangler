@@ -218,39 +218,23 @@ export async function keepCopiedPlan(
       true,
       sessionId
     );
-  const saved = await host.persistence.commitRuntimeReplacement(
-    openRequest.source,
-    persistedSessionState(session.metadata, gridState(session.viewState)),
-    isCurrent,
-    () => {
-      session.copiedPlanPending = false;
-      delete session.copiedPlanOverwrite;
-      return () => {
-        if (!host.isLiveSession(session) || session.runtimeId !== runtimeId) return false;
-        session.copiedPlanPending = true;
-        if (overwrite) session.copiedPlanOverwrite = true;
-        return true;
-      };
-    },
-    { requireAbsent: !overwrite }
-  );
-  if (saved.kind === "committed") {
-    if (host.activeSessionId === session.publicId) host.fireActiveSession(activeSessionSnapshot(session));
-    return undefined;
-  }
-  if (saved.kind === "unavailable")
+  if (
+    !overwrite &&
+    host.persistence.hasSavedState(openRequest.source, session.metadata.backend, session.metadata.rLibrary)
+  ) {
     return protocolError(
-      "persistence_unavailable",
-      "Open Wrangler could not save the copied plan. Retry after workspace storage is available.",
+      "file_plan_target_changed",
+      `${openRequest.source.label} now has other saved Open Wrangler work, so the copied plan was not saved. Discard this copy to keep that work.`,
       true,
       sessionId
     );
-  return isCurrent()
-    ? protocolError(
-        "file_plan_target_changed",
-        `${openRequest.source.label} now has other saved Open Wrangler work, so the copied plan was not saved. Discard this copy to keep that work.`,
-        true,
-        sessionId
-      )
-    : protocolError("copied_plan_busy", "Wait for the copied plan to finish updating, then keep it.", true, sessionId);
+  }
+  session.copiedPlanPending = false;
+  delete session.copiedPlanOverwrite;
+  await host.persistence.save(
+    openRequest.source,
+    persistedSessionState(session.metadata, gridState(session.viewState))
+  );
+  if (host.activeSessionId === session.publicId) host.fireActiveSession(activeSessionSnapshot(session));
+  return undefined;
 }

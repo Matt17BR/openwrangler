@@ -60,18 +60,13 @@ def list_database_objects(source: str | Path, backend: str, *, include_row_count
     if backend == "duckdb":
         from .engines.duckdb_engine import DuckDBEngine
 
-        lister = DuckDBEngine()
+        engine = DuckDBEngine()
         try:
-            names = lister.list_database_tables(str(path))
-        finally:
-            lister.close()
-        objects = _encode_objects([(item["schema"], item["name"], item["kind"]) for item in names])
-        if not objects or not include_row_counts:
-            return objects
-        counter = DuckDBEngine()
-        try:
-            counter._open_database(str(path), allow_spill=False)
-            with counter._tracked_connection() as connection:
+            names = engine.list_database_tables(str(path))
+            objects = _encode_objects([(item["schema"], item["name"], item["kind"]) for item in names])
+            if not objects or not include_row_counts:
+                return objects
+            with engine._tracked_connection() as connection:
                 assert connection is not None
 
                 def count_duckdb(item: dict[str, Any]) -> int:
@@ -83,7 +78,7 @@ def list_database_objects(source: str | Path, backend: str, *, include_row_count
                 _attach_row_counts(objects, count_duckdb)
             return objects
         finally:
-            counter.close()
+            engine.close()
     if backend == "sqlite":
         if path.suffix.lower() not in SQLITE_EXTENSIONS:
             raise ValueError("SQLite database discovery requires a .sqlite or .db file.")

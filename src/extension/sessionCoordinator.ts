@@ -44,14 +44,7 @@ import {
   type TextDocumentSessionOrigin
 } from "./sessionOrigin";
 import { type SessionPersistenceFailure, SessionPersistenceStore } from "./sessionPersistenceStore";
-import {
-  persistenceUnavailableError,
-  persistenceReadUnavailableError,
-  protocolError,
-  publicMetadata,
-  SessionResponseCommitter,
-  stepInspectionKey
-} from "./sessionResponseCommitter";
+import { protocolError, publicMetadata, SessionResponseCommitter, stepInspectionKey } from "./sessionResponseCommitter";
 import { requestViewId } from "./sessionRequestScheduler";
 import { SessionRuntimeCleanup } from "./sessionRuntimeCleanup";
 import {
@@ -128,7 +121,6 @@ export class SessionCoordinator implements vscode.Disposable {
   }>();
   private activeSessionId: string | undefined;
   private disposed = false;
-  private persistenceOwnerOrdinal = 0;
   private shutdownPromise: Promise<void> | undefined;
   private readonly sessionEstablishmentTails = new WeakMap<OpenWranglerBridge, Promise<void>>();
   private readonly sessionOwnerDelegates = new WeakMap<CoordinatedSession, OpenWranglerBridge>();
@@ -315,26 +307,18 @@ export class SessionCoordinator implements vscode.Disposable {
   }
 
   private reportPersistenceFailure(failure: SessionPersistenceFailure): void {
-    const operation =
-      failure.kind === "read"
-        ? "read/availability"
-        : failure.kind === "save"
-          ? "ordinary save"
-          : failure.kind === "rollback"
-            ? "rollback"
-            : "runtime replacement";
-    const detail = failure.cause.code ? `${failure.cause.name} (${failure.cause.code})` : failure.cause.name;
+    const operation = failure.kind === "read" ? "read" : "save";
     try {
-      this.diagnosticSink?.(`Open Wrangler workspace persistence ${operation} failed: ${detail}`);
+      this.diagnosticSink?.(`Open Wrangler workspace persistence ${operation} failed: ${failure.detail}`);
     } catch {
       // Diagnostics must never destabilize the active renderer or session.
     }
-    if (!failure.firstInEpoch || this.disposed) return;
+    if (this.disposed) return;
     try {
       void Promise.resolve(
         vscode.window.showWarningMessage(
           failure.kind === "read"
-            ? "Open Wrangler could not read workspace recovery state. Retry after workspace storage is available; recent changes may not survive an editor restart."
+            ? "Open Wrangler could not read workspace recovery state. Recent changes may not survive an editor restart."
             : "Open Wrangler could not save workspace recovery state. The current session remains open, but recent changes may not survive an editor restart."
         )
       ).catch(() => undefined);
@@ -447,8 +431,7 @@ export class SessionCoordinator implements vscode.Disposable {
     session.viewState = next;
     const isCurrent = () => this.isLiveSession(session) && !session.closing && !session.reconfiguring;
     if (!session.copiedPlanPending) {
-      const persistenceResult = await this.responseCommitter.persistSession(session, isCurrent);
-      if (persistenceResult.kind === "stale" || !isCurrent()) return;
+      await this.responseCommitter.persistSession(session, isCurrent);
     }
     if (selectedColumnChanged && this.isLiveSession(session) && this.activeSessionId === session.publicId) {
       this.setActive(session.publicId);
@@ -708,45 +691,24 @@ export class SessionCoordinator implements vscode.Disposable {
     sourceProtection?: SessionSourceProtection,
     initialPlan?: InitialFilePlan
   ): Promise<OpenWranglerResponse> {
-    const provisionalOwner = `opening:${++this.persistenceOwnerOrdinal}`;
-    try {
-      const attempt = await this.persistence.withOpeningOwner(
-        provisionalOwner,
-        request.source,
-        request.backend,
-        () =>
-          this.runtimeEstablisher.establish(
-            delegate,
-            request,
-            options,
-            origin,
-            {
-              isCoordinatorAvailable: () => !this.disposed,
-              executeSessionRequest: (session, scheduledRequest, scheduledOptions) =>
-                this.executeSessionRequest(session, scheduledRequest, scheduledOptions)
-            },
-            sourceProtection,
-            initialPlan
-          ),
-        request.rLibrary
-      );
-      const result = attempt.value;
-      if (attempt.readFailure) {
-        if (result.established) {
-          await this.runtimeCleanup.close(result.session, "failed saved-state runtime");
-          this.runtimeCleanup.releaseIfIdle(result.session.delegate);
-        }
-        return persistenceReadUnavailableError();
-      }
-      if (!result.established) return result.response;
-      this.responseCommitter.retainSession(result.session);
-      this.sessionOwnerDelegates.set(result.session, delegate);
-      this.sessions.set(result.session.publicId, result.session);
-      this.setActive(result.session.publicId);
-      return result.response;
-    } finally {
-      await this.persistence.releaseOwner(provisionalOwner);
-    }
+    const result = await this.runtimeEstablisher.establish(
+      delegate,
+      request,
+      options,
+      origin,
+      {
+        isCoordinatorAvailable: () => !this.disposed,
+        executeSessionRequest: (session, scheduledRequest, scheduledOptions) =>
+          this.executeSessionRequest(session, scheduledRequest, scheduledOptions)
+      },
+      sourceProtection,
+      initialPlan
+    );
+    if (!result.established) return result.response;
+    this.sessionOwnerDelegates.set(result.session, delegate);
+    this.sessions.set(result.session.publicId, result.session);
+    this.setActive(result.session.publicId);
+    return result.response;
   }
 
   private reconfigurationHost(): SessionReconfigurationHost {
@@ -890,61 +852,27 @@ export class SessionCoordinator implements vscode.Disposable {
     publicRequest: SessionBoundRequest,
     options?: BridgeRequestOptions
   ): Promise<OpenWranglerResponse> {
-    if (isRuntimeStateMutation(publicRequest)) {
-      const staged = await this.responseCommitter.stageMutation(session);
-      if (staged.kind === "unavailable") {
-        return persistenceUnavailableError(session.publicId, requestViewId(publicRequest));
-      }
-    }
-    try {
-      const response = await this.runtimeRequestExecutor.execute(session, publicRequest, options, {
-        isCoordinatorAvailable: () => !this.disposed,
-        waitForRuntimeSettlement: () => this.waitForRuntimeSettlement(session),
-        installRuntimeSettlement: (settlement) => this.installRuntimeSettlementBarrier(session, settlement),
-        replay: (replayOptions, isStillCurrent) => this.replay(session, replayOptions, isStillCurrent),
-        replayAfterRuntimeLoss: (failedRuntimeId, replayOptions, requiredSchema, isStillCurrent) =>
-          this.replayAfterRuntimeLoss(session, failedRuntimeId, replayOptions, requiredSchema, isStillCurrent),
-        close: (closeOptions) => this.closeSession(session, closeOptions),
-        responseCallbacks: {
-          activate: (registerRollback) => {
-            registerRollback?.(() => {
-              if (this.isLiveSession(session) && this.activeSessionId === session.publicId) {
-                this.activeSessionEmitter.fire(activeSessionSnapshot(session));
-              }
-              return true;
-            });
-            if (this.isLiveSession(session) && this.activeSessionId === session.publicId) {
-              this.activeSessionEmitter.fire(activeSessionSnapshot(session));
-            }
-          },
-          publishInspection: () => {
-            if (this.isLiveSession(session) && this.activeSessionId === session.publicId) {
-              this.activeSessionEmitter.fire(activeSessionSnapshot(session));
-            }
+    return this.runtimeRequestExecutor.execute(session, publicRequest, options, {
+      isCoordinatorAvailable: () => !this.disposed,
+      waitForRuntimeSettlement: () => this.waitForRuntimeSettlement(session),
+      installRuntimeSettlement: (settlement) => this.installRuntimeSettlementBarrier(session, settlement),
+      replay: (replayOptions, isStillCurrent) => this.replay(session, replayOptions, isStillCurrent),
+      replayAfterRuntimeLoss: (failedRuntimeId, replayOptions, requiredSchema, isStillCurrent) =>
+        this.replayAfterRuntimeLoss(session, failedRuntimeId, replayOptions, requiredSchema, isStillCurrent),
+      close: (closeOptions) => this.closeSession(session, closeOptions),
+      responseCallbacks: {
+        activate: () => {
+          if (this.isLiveSession(session) && this.activeSessionId === session.publicId) {
+            this.activeSessionEmitter.fire(activeSessionSnapshot(session));
+          }
+        },
+        publishInspection: () => {
+          if (this.isLiveSession(session) && this.activeSessionId === session.publicId) {
+            this.activeSessionEmitter.fire(activeSessionSnapshot(session));
           }
         }
-      });
-      const restored = await this.responseCommitter.restoreStagedMutation(session);
-      if (restored?.kind === "unavailable") {
-        if (response.kind === "error" || response.kind === "cancelled") {
-          throw new AggregateError(
-            [response, restored.failure],
-            "The runtime result and persistence rollback both failed."
-          );
-        }
-        return persistenceUnavailableError(session.publicId, requestViewId(publicRequest));
       }
-      return response;
-    } catch (error) {
-      const restored = await this.responseCommitter.restoreStagedMutation(session);
-      if (restored?.kind === "unavailable") {
-        throw new AggregateError(
-          [error, restored.failure],
-          "The runtime request and persistence rollback both failed."
-        );
-      }
-      throw error;
-    }
+    });
   }
 
   private async closeSession(
@@ -974,7 +902,6 @@ export class SessionCoordinator implements vscode.Disposable {
   private releaseSession(session: CoordinatedSession): void {
     if (this.sessions.get(session.publicId) !== session) return;
     this.sessions.delete(session.publicId);
-    this.responseCommitter.releaseSession(session.publicId);
     if (this.activeSessionId === session.publicId) this.setActive(undefined);
     this.runtimeCleanup.releaseIfIdle(session.delegate);
   }
@@ -1044,6 +971,7 @@ export class SessionCoordinator implements vscode.Disposable {
       for (const { session } of sessions) session.scheduler.cancelAll();
     }
     for (const { session } of sessions) this.releaseSession(session);
+    await this.persistence.flush();
     if (this.activeSessionId) this.setActive(undefined);
     this.activeSessionEmitter.dispose();
     this.runtimeReplacementEmitter.dispose();

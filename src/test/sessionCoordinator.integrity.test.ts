@@ -128,8 +128,8 @@ describe("SessionCoordinator response integrity", () => {
       expect(coordinator.activeSession()).toEqual(baselineSnapshot);
       expect(coordinator.diagnostics()).toEqual(baselineDiagnostics);
     }
-    expect(update).toHaveBeenCalledTimes(2);
-    expect(stored).toEqual({});
+    expect(update).not.toHaveBeenCalled();
+    expect(stored).toBeUndefined();
     expect(activeChanges).not.toHaveBeenCalled();
   });
 

@@ -365,7 +365,7 @@ describe("SessionCoordinator", () => {
       await coordinator.shutdown();
     }
   });
-  it.each(["runtime", "staged persistence"])(
+  it.each(["runtime"])(
     "retires an old filtered page held at %s before a snapshot view is confirmed",
     async (heldAt) => {
       const runtimeOpened = openedResponse("runtime-snapshot");

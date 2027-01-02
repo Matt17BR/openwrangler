@@ -5,14 +5,9 @@ import * as vscode from "vscode";
 import { captureExportSourceProtection, beginAtomicFileTransaction } from "../extension/files/safeFileExport";
 import { describe, expect, it, vi } from "vitest";
 import type { Memento } from "vscode";
-import type { BridgeRequestOptions, CancellationTokenLike } from "../extension/dataBridge";
+import type { BridgeRequestOptions } from "../extension/dataBridge";
 import { SessionCoordinator } from "../extension/sessionCoordinator";
-import {
-  persistedSessionState,
-  persistenceKey,
-  serializePersistedSession,
-  SESSION_STORAGE_KEY
-} from "../extension/sessionPersistence";
+import { SESSION_STORAGE_KEY } from "../extension/sessionPersistence";
 import type {
   OpenSessionRequest,
   OpenWranglerRequest,
@@ -23,7 +18,6 @@ import {
   appliedFor,
   appliedStep,
   capabilities,
-  deferred,
   draftStep,
   initialSource,
   metadataFor,
@@ -420,212 +414,6 @@ describe("SessionCoordinator file-session reconfiguration", () => {
     });
     await coordinator.shutdown();
   });
-
-  it.each(["close", "cancellation"] as const)("does not publish after %s at the durable stage", async (retirement) => {
-    let stored: Record<string, unknown> = {};
-    const persistenceWrite = deferred<void>();
-    let cancelled = false;
-    const cancellation: CancellationTokenLike = {
-      get isCancellationRequested() {
-        return cancelled;
-      },
-      onCancellationRequested: () => ({ dispose() {} })
-    };
-    const workspaceState = {
-      get: vi.fn((key: string, fallback?: unknown) => (key === SESSION_STORAGE_KEY ? stored : fallback)),
-      update: vi.fn(async (key: string, value: unknown) => {
-        if (key !== SESSION_STORAGE_KEY) return;
-        await persistenceWrite.promise;
-        stored = value as Record<string, unknown>;
-      }),
-      keys: vi.fn(() => [SESSION_STORAGE_KEY])
-    } as unknown as Memento;
-    const initialMetadata = metadataFor({
-      runtimeId: "runtime-old",
-      source: initialSource,
-      revision: 3,
-      steps: [appliedStep],
-      draftStep,
-      filterModel: savedFilter
-    });
-    let candidateId = "";
-    const delegateRequest = vi.fn(async (request: OpenWranglerRequest): Promise<OpenWranglerResponse> => {
-      if (request.kind === "openSession" && delegateRequest.mock.calls.length === 1) {
-        return openedFor(request, initialMetadata);
-      }
-      if (request.kind === "openSession") {
-        candidateId = request.requestedSessionId ?? "";
-        return openedFor(request, metadataFor({ runtimeId: candidateId, source: replacementSource }));
-      }
-      if (request.kind === "previewStep" && request.sessionId === candidateId) {
-        const restoringDraft = request.step.id === draftStep.id;
-        return previewFor(
-          request,
-          metadataFor({
-            runtimeId: candidateId,
-            source: replacementSource,
-            revision: request.revision + 1,
-            steps: restoringDraft ? [appliedStep] : [],
-            draftStep: request.step,
-            filterModel: savedFilter
-          }),
-          restoringDraft ? "# restored draft" : "# restored preview"
-        );
-      }
-      if (request.kind === "applyDraft" && request.sessionId === candidateId) {
-        return appliedFor(
-          request,
-          metadataFor({
-            runtimeId: candidateId,
-            source: replacementSource,
-            revision: request.revision + 1,
-            steps: [appliedStep],
-            filterModel: savedFilter
-          }),
-          "# restored apply"
-        );
-      }
-      if (request.kind === "getPage" && request.sessionId === candidateId) {
-        return pageFor(
-          request,
-          metadataFor({
-            runtimeId: candidateId,
-            source: replacementSource,
-            revision: request.revision,
-            steps: [appliedStep],
-            draftStep,
-            filterModel: request.filterModel
-          })
-        );
-      }
-      if (request.kind === "closeSession") return { kind: "sessionClosed", sessionId: request.sessionId };
-      throw new Error(`Unexpected request: ${request.kind}`);
-    });
-    const coordinator = new SessionCoordinator(workspaceState);
-    const bridge = coordinator.createBridge({ request: delegateRequest });
-    const opened = await open(bridge, initialSource);
-    const before = coordinator.activeSession();
-    if (!before) throw new Error("Expected the original active session.");
-    const saved = serializePersistedSession(persistedSessionState(before.metadata, before.viewState));
-    expect(saved).toBeDefined();
-    stored = { [persistenceKey(initialSource, before.metadata.backend)]: saved };
-    const previousStored = structuredClone(stored);
-    let acknowledged = false;
-    const replacement = bridge.reconfigureFileSession!(
-      opened.metadata.sessionId,
-      opened.metadata.revision,
-      replacementSource,
-      { cancellation }
-    ).then((response) => {
-      acknowledged = true;
-      return response;
-    });
-
-    try {
-      await vi.waitFor(() => expect(workspaceState.update).toHaveBeenCalledOnce());
-      expect(acknowledged).toBe(false);
-      expect(coordinator.activeSession()).toEqual(before);
-
-      if (retirement === "close") {
-        await expect(
-          bridge.request({
-            kind: "closeSession",
-            sessionId: opened.metadata.sessionId,
-            revision: opened.metadata.revision
-          })
-        ).resolves.toEqual({ kind: "sessionClosed", sessionId: opened.metadata.sessionId });
-      } else cancelled = true;
-      expect(acknowledged).toBe(false);
-
-      persistenceWrite.resolve();
-      await expect(replacement).resolves.toMatchObject(
-        retirement === "close"
-          ? { kind: "error", code: "session_closing" }
-          : { kind: "cancelled", targetRequestId: `reconfigure-import:${opened.metadata.sessionId}` }
-      );
-      expect(stored[persistenceKey(replacementSource, "polars")]).toBeUndefined();
-      const closed = delegateRequest.mock.calls
-        .map(([request]) => request)
-        .filter((request) => request.kind === "closeSession")
-        .map((request) => request.sessionId);
-      expect(closed.filter((id) => id === candidateId)).toHaveLength(1);
-      if (retirement === "cancellation") {
-        expect(closed).not.toContain("runtime-old");
-        expect(coordinator.activeSession()).toEqual(before);
-        expect(coordinator.diagnostics().sessions).toEqual([
-          expect.objectContaining({ runtimeId: "runtime-old", publicRevision: opened.metadata.revision })
-        ]);
-        expect(stored).toEqual(previousStored);
-      }
-    } finally {
-      persistenceWrite.resolve();
-      await replacement.catch(() => undefined);
-      await coordinator.shutdown();
-    }
-  });
-
-  it.each(["read", "stage", "final"] as const)(
-    "keeps the prior import runtime and state when the persistence %s transition fails",
-    async (failurePoint) => {
-      let reads = 0;
-      let stored: Record<string, unknown> = {};
-      const update = vi.fn(async (_key: string, value: Record<string, unknown>) => {
-        const attempt = update.mock.calls.length;
-        if ((failurePoint === "stage" && attempt === 1) || (failurePoint === "final" && attempt === 2)) {
-          throw new Error(`${failurePoint} import persistence unavailable`);
-        }
-        stored = value;
-      });
-      const workspaceState = {
-        get: vi.fn((_key: string, fallback?: unknown) => {
-          reads += 1;
-          if (failurePoint === "read" && reads === 2) throw new Error("import persistence read unavailable");
-          return Object.keys(stored).length > 0 ? stored : fallback;
-        }),
-        update,
-        keys: vi.fn(() => [SESSION_STORAGE_KEY])
-      } as unknown as Memento;
-      const delegate = simpleReconfiguringDelegate("runtime-old");
-      const coordinator = new SessionCoordinator(workspaceState);
-      const bridge = coordinator.createBridge({
-        request: async (request, options) => {
-          const response = await delegate.request(request, options);
-          return (response.kind === "sessionOpened" || response.kind === "page") &&
-            response.metadata.sessionId !== "runtime-old"
-            ? {
-                ...response,
-                metadata: {
-                  ...response.metadata,
-                  schema: schema.map((column) => ({ ...column, nullable: true }))
-                }
-              }
-            : response;
-        }
-      });
-      const opened = await open(bridge, initialSource);
-      const before = coordinator.activeSession();
-      const previousSourceSchema = coordinator["sessions"].get(opened.metadata.sessionId)?.sourceSchema;
-      expect(previousSourceSchema).toEqual(schema);
-
-      const response = await bridge.reconfigureFileSession!(
-        opened.metadata.sessionId,
-        opened.metadata.revision,
-        replacementSource
-      );
-
-      expect(response).toMatchObject({ kind: "error", code: "persistence_unavailable", recoverable: true });
-      expect(coordinator.activeSession()).toEqual(before);
-      expect(coordinator["sessions"].get(opened.metadata.sessionId)?.sourceSchema).toBe(previousSourceSchema);
-      const closedBeforeShutdown = vi
-        .mocked(delegate.request)
-        .mock.calls.map(([request]) => request)
-        .filter((request) => request.kind === "closeSession")
-        .map((request) => request.sessionId);
-      expect(closedBeforeShutdown).toHaveLength(1);
-      expect(closedBeforeShutdown).not.toContain("runtime-old");
-      await coordinator.shutdown();
-    }
-  );
 
   it.each([
     [

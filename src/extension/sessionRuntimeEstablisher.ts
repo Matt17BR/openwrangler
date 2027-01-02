@@ -160,15 +160,12 @@ export class SessionRuntimeEstablisher {
             true
           )
         };
-      const absent = this.persistence.checkAbsent(request.source, initialPlan.backend, initialPlan.rLibrary);
-      if (absent.kind !== "absent")
+      if (this.persistence.hasSavedState(request.source, initialPlan.backend, initialPlan.rLibrary))
         return {
           established: false,
           response: protocolError(
-            absent.kind === "occupied" ? "file_plan_target_occupied" : "persistence_unavailable",
-            absent.kind === "occupied"
-              ? "This file already has saved Open Wrangler work for this engine, R library and import options. Open the file and choose that engine to continue it."
-              : "Open Wrangler could not read workspace storage. Retry after storage is available.",
+            "file_plan_target_occupied",
+            "This file already has saved Open Wrangler work for this engine, R library and import options. Open the file and choose that engine to continue it.",
             true
           )
         };
@@ -371,16 +368,13 @@ export class SessionRuntimeEstablisher {
       session.sourceProtection = await confirmSessionSourceProtection(session.sourceProtection!);
       await plan.assertTargetAvailable(request.source, session.sourceProtection);
       assertCurrent();
-      const absent = this.persistence.checkAbsent(request.source, plan.backend, plan.rLibrary);
-      if (absent.kind !== "absent") {
+      if (this.persistence.hasSavedState(request.source, plan.backend, plan.rLibrary)) {
         await this.runtimeCleanup.close(session, "invalid open runtime");
         return {
           established: false,
           response: protocolError(
-            absent.kind === "occupied" ? "file_plan_target_changed" : "persistence_unavailable",
-            absent.kind === "occupied"
-              ? "The target's saved state changed before the plan could be shown. Choose another file."
-              : "Open Wrangler could not read workspace storage. Retry after storage is available.",
+            "file_plan_target_changed",
+            "The target's saved state changed before the plan could be shown. Choose another file.",
             true
           )
         };
@@ -570,27 +564,10 @@ export class SessionRuntimeEstablisher {
         if (!session.sourceProtection?.available) {
           return { established: false, response: currentFailure() ?? restoreFailure };
         }
-        const reset = await this.persistence.commitCurrent(
-          request.source,
-          () => persistedSessionState(session.metadata, session.viewState),
-          resetIsCurrent,
-          // The candidate is unpublished, so a failed storage write has no live state to roll back.
-          () => () => undefined
-        );
-        if (reset.kind !== "committed") {
-          return {
-            established: false,
-            response:
-              currentFailure() ??
-              (reset.kind === "unavailable"
-                ? protocolError(
-                    "persistence_unavailable",
-                    "Open Wrangler could not save the cleaning-plan reset. Retry after workspace storage is available.",
-                    true
-                  )
-                : restoreFailure)
-          };
+        if (!resetIsCurrent()) {
+          return { established: false, response: currentFailure() ?? restoreFailure };
         }
+        await this.persistence.save(request.source, persistedSessionState(session.metadata, session.viewState));
         accepted = true;
       } catch (error) {
         if (error instanceof DetachedBridgeRequestError) {

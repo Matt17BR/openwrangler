@@ -84,11 +84,7 @@ describe("SessionRuntimeEstablisher", () => {
   it.each([
     "newer plan",
     "source replacement",
-    "stage failure",
-    "final save failure",
     "cancel during choice",
-    "cancel before commit",
-    "cancel after commit",
     "decline reset",
     "thrown diagnostic",
     "mismatched diagnostic",
@@ -113,17 +109,10 @@ describe("SessionRuntimeEstablisher", () => {
     const key = persistenceKey(request.source, "polars");
     let stored: Record<string, unknown> = { [key]: saved };
     const cancellation = new vscode.CancellationTokenSource();
-    let writes = 0;
     const workspaceState = {
       get: vi.fn((storageKey: string) => (storageKey === SESSION_STORAGE_KEY ? stored : undefined)),
       update: vi.fn(async (_key: string, value: Record<string, unknown>) => {
-        writes += 1;
-        if (writes === (outcome === "stage failure" ? 1 : outcome === "final save failure" ? 2 : -1)) {
-          throw new Error("Recovery storage unavailable.");
-        }
         stored = value;
-        if (writes === 1 && outcome === "cancel before commit") cancellation.cancel();
-        if (writes === 2 && outcome === "cancel after commit") cancellation.cancel();
       }),
       keys: vi.fn(() => [SESSION_STORAGE_KEY])
     } as unknown as Memento;
@@ -197,7 +186,7 @@ describe("SessionRuntimeEstablisher", () => {
           ? { kind: "cancelled" }
           : {
               kind: "error",
-              code: outcome.endsWith("failure") ? "persistence_unavailable" : "saved_plan_restore_failed",
+              code: "saved_plan_restore_failed",
               recoverable: true
             }
       });
@@ -213,17 +202,11 @@ describe("SessionRuntimeEstablisher", () => {
         "close-runtime-1",
         ...(outcome === "cancel during choice" || declinesReset ? [] : ["open-2", "close-runtime-2"])
       ]);
-      const expectedSteps =
-        outcome === "cancel after commit"
-          ? []
-          : outcome === "newer plan"
-            ? [{ ...savedStep, id: "newer" }]
-            : [savedStep];
+      const expectedSteps = outcome === "newer plan" ? [{ ...savedStep, id: "newer" }] : [savedStep];
       expect(new SessionPersistenceStore(workspaceState).load(request.source, "polars")?.cleaning.steps).toEqual(
         expectedSteps
       );
-      if (declinesReset || ["newer plan", "source replacement", "cancel during choice"].includes(outcome))
-        expect(workspaceState.update).not.toHaveBeenCalled();
+      expect(workspaceState.update).not.toHaveBeenCalled();
     } finally {
       warning.mockRestore();
       cancellation.dispose();
