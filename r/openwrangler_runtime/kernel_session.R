@@ -742,42 +742,29 @@ openwrangler_r_kernel_session_attach <- function(envir) {
         page <- decode_page(payload$page, frame_contract$limits)
         prefix <- utils::head(session$plan, step_index)
         boundary <- session$inspectionBoundary
-        if (any(vapply(prefix, function(step) identical(step$kind, "customCode"), logical(1L)))) {
-          if (is.null(boundary) || !identical(boundary$revision, session$revision) ||
-            !identical(boundary$stepId, step_id)) {
-            input <- replay_plan(
-              frame_contract,
-              session$original,
-              utils::head(prefix, step_index - 1L),
-              source_environment,
-              session$variableName,
-              session$library,
-              session$fileSource
-            )$capture
-            output <- apply_step(
-              frame_contract,
-              input,
-              prefix[[step_index]],
-              source_environment,
-              session$variableName,
-              session$library,
-              session$fileSource
-            )$capture
-            boundary <- list(revision = session$revision, stepId = step_id, input = input, output = output)
-          }
-          inspected_capture <- boundary[[side]]
-        } else {
-          inspected_capture <- replay_plan(
+        if (is.null(boundary) || !identical(boundary$revision, session$revision) ||
+          !identical(boundary$stepId, step_id)) {
+          input <- replay_plan(
             frame_contract,
             session$original,
-            utils::head(prefix, step_index - if (identical(side, "input")) 1L else 0L),
+            utils::head(prefix, step_index - 1L),
             source_environment,
             session$variableName,
             session$library,
             session$fileSource
           )$capture
-          boundary <- NULL
+          output <- apply_step(
+            frame_contract,
+            input,
+            prefix[[step_index]],
+            source_environment,
+            session$variableName,
+            session$library,
+            session$fileSource
+          )$capture
+          boundary <- list(revision = session$revision, stepId = step_id, input = input, output = output)
         }
+        inspected_capture <- boundary[[side]]
         inspection_page <- materialize(
           frame_contract,
           inspected_capture,
@@ -1128,8 +1115,10 @@ openwrangler_r_kernel_session_attach <- function(envir) {
           ) {
             abort("invalid_request", "R by-example requests cannot contain negative zero")
           }
+          clear_preflight_cache()
           response <- dispatch(request, cleanup_receipt)
-          result <- encode_response(wrap_wire_response(request_id, response))
+          preencoded <- consume_preflight_encoded(request_id, response)
+          result <- if (!is.null(preencoded)) preencoded else encode_response(wrap_wire_response(request_id, response))
           encoded <- TRUE
           result
         },

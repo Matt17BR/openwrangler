@@ -1158,7 +1158,7 @@ ${open.code}
 ${ordinaryPreview.code}
 ${ordinaryApply.code}
 ${ordinaryInspect.code}
-stopifnot(is.null(get("${sessionId}", envir = inspection_sessions)$inspectionBoundary))
+stopifnot(!is.null(get("${sessionId}", envir = inspection_sessions)$inspectionBoundary))
 ${customPreview.code}
 ${customApply.code}
 ${fillPreview.code}

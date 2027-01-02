@@ -328,7 +328,9 @@ export async function writeRequestFrame(child: ChildProcessWithoutNullStreams, p
   if (payloadBytes.byteLength > R_KERNEL_MAX_REQUEST_BYTES) {
     throw new RangeError("The R process request frame exceeds the byte limit.");
   }
-  const frame = Buffer.concat([payloadBytes, Buffer.from([R_PROCESS_RECORD_SEPARATOR])]);
+  const header = Buffer.allocUnsafe(4);
+  header.writeUInt32BE(payloadBytes.byteLength, 0);
+  const frame = Buffer.concat([header, payloadBytes]);
   await new Promise<void>((resolve, reject) => {
     child.stdin.write(frame, (error) => {
       if (error) reject(error);

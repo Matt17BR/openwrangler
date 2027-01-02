@@ -164,10 +164,11 @@ interface ScheduledRequest {
 /**
  * Long-lived native-R transport for one captured document or eagerly loaded file source.
  *
- * Protocol requests and responses are strict-JSON v5 records framed with the
- * ASCII Record Separator (`\x1e`) on stdin/stdout. Startup synchronizes on a
- * stdout readiness marker after the private `ready.json` preflight receipt so
- * document output emitted while initializing can never become protocol data.
+ * Protocol requests use a 4-byte big-endian length prefix on stdin and responses
+ * are strict-JSON v5 records framed with the ASCII Record Separator (`\x1e`) on
+ * stdout. Startup synchronizes on a stdout readiness marker after the private
+ * `ready.json` preflight receipt so document output emitted while initializing
+ * can never become protocol data.
  */
 export class RProcessSessionTransport extends RTransportSessionBase implements RKernelBridgeTransport {
   private readonly createId: () => string;

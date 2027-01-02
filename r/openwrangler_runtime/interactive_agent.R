@@ -198,6 +198,10 @@ openwrangler_r_interactive_agent <- local({
     truncated <- length(names) > maximum_scanned_bindings
     if (truncated) names <- names[seq_len(maximum_scanned_bindings)]
     variables <- list()
+    used_bytes <- nchar(
+      discovery_response("00000000-0000-4000-8000-000000000000", FALSE, list()),
+      type = "bytes"
+    )
     failed_binding <- new.env(parent = emptyenv())
     for (name in names) {
       if (identical(name, runtime_binding) || bindingIsActive(name, .GlobalEnv)) next
@@ -224,12 +228,14 @@ openwrangler_r_interactive_agent <- local({
         truncated <- TRUE
         break
       }
-      candidate <- c(variables, list(list(name = utf8_name, dataframeFlavor = flavor)))
-      if (nchar(discovery_response("00000000-0000-4000-8000-000000000000", FALSE, candidate), type = "bytes") > maximum_discovery_bytes) {
+      entry <- list(name = utf8_name, dataframeFlavor = flavor)
+      entry_bytes <- nchar(encode_json(entry), type = "bytes") + if (length(variables) > 0L) 1L else 0L
+      if (used_bytes + entry_bytes > maximum_discovery_bytes) {
         truncated <- TRUE
         break
       }
-      variables <- candidate
+      used_bytes <- used_bytes + entry_bytes
+      variables[[length(variables) + 1L]] <- entry
     }
     list(truncated = truncated, variables = variables)
   }
