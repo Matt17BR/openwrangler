@@ -1,9 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -40,14 +44,19 @@ function requireRealDirectory(directory, label) {
 }
 
 function readRegularFileNoFollow(filePath, invalidMessage, maxBytes) {
-  const stat = lstatSync(filePath);
-  if (stat.isSymbolicLink() || !stat.isFile()) {
-    throw new Error(invalidMessage);
+  const fd = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) {
+      throw new Error(invalidMessage);
+    }
+    if (stat.size > maxBytes) {
+      throw new Error(`Sealed editor evidence exceeds its ${maxBytes}-byte budget.`);
+    }
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
   }
-  if (stat.size > maxBytes) {
-    throw new Error(`Sealed editor evidence exceeds its ${maxBytes}-byte budget.`);
-  }
-  return readFileSync(filePath);
 }
 
 function isSafeRelativePath(value) {

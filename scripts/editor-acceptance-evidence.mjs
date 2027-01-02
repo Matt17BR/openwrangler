@@ -1,7 +1,11 @@
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -710,34 +714,40 @@ function serializeBoundedFailure(failure) {
 }
 
 function readEvidenceUtf8Tail(path, canonicalProfile, byteLimit, sourceBudget) {
-  let metadata;
+  let descriptor;
   try {
-    metadata = lstatSync(path);
+    descriptor = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   } catch (error) {
     if (error?.code === "ENOENT") throw new EvidenceFileError("missing");
+    if (error?.code === "ELOOP") throw new EvidenceFileError("not-regular");
     throw new EvidenceFileError("unreadable");
   }
-  if (!metadata.isFile() || metadata.isSymbolicLink()) {
-    throw new EvidenceFileError("not-regular");
-  }
-  let canonicalPath;
-  try {
-    canonicalPath = realpathSync(path);
-  } catch {
-    throw new EvidenceFileError("unreadable");
-  }
-  if (!isContainedPath(canonicalProfile, canonicalPath)) {
-    throw new EvidenceFileError("outside-profile");
-  }
-  if (metadata.size < 0 || metadata.size > MAX_EVIDENCE_SOURCE_BYTES) {
-    throw new EvidenceFileError("source-too-large");
-  }
-  sourceBudget.reserveScan(metadata.size);
   let bytes;
   try {
-    bytes = readFileSync(path);
-  } catch {
-    throw new EvidenceFileError("unreadable");
+    const metadata = fstatSync(descriptor);
+    if (!metadata.isFile()) {
+      throw new EvidenceFileError("not-regular");
+    }
+    let canonicalPath;
+    try {
+      canonicalPath = realpathSync(path);
+    } catch {
+      throw new EvidenceFileError("unreadable");
+    }
+    if (!isContainedPath(canonicalProfile, canonicalPath)) {
+      throw new EvidenceFileError("outside-profile");
+    }
+    if (metadata.size < 0 || metadata.size > MAX_EVIDENCE_SOURCE_BYTES) {
+      throw new EvidenceFileError("source-too-large");
+    }
+    sourceBudget.reserveScan(metadata.size);
+    try {
+      bytes = readFileSync(descriptor);
+    } catch {
+      throw new EvidenceFileError("unreadable");
+    }
+  } finally {
+    closeSync(descriptor);
   }
   let text;
   try {
