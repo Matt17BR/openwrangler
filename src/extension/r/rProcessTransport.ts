@@ -28,9 +28,7 @@ import {
 import {
   buildRTransportRequest,
   createRTransportSessionClient,
-  delayRTransportUnref as delay,
   isRTransportCorrelatedClose as isCorrelatedClose,
-  pollRPrivateResponse,
   rememberRetiredRSessionId,
   RKernelDiagnosticError,
   rTransportDetachedMessage,
@@ -46,7 +44,6 @@ import {
   buildRProcessBootstrapCode,
   createOwnedProcess,
   decodeReadyPayload,
-  MAX_READY_BYTES,
   processClosedError,
   stopOwnedProcess,
   waitForProcessResponse,
@@ -63,7 +60,6 @@ import { hasControlCharacter, hasUnpairedSurrogate } from "../../shared/runtimeG
 
 const MAX_DOCUMENT_BYTES = 64 * 1_024 * 1_024;
 const MAX_DOCUMENT_UNITS = 1_024;
-const RESPONSE_POLL_MS = 10;
 const EXPORT_CHUNK_BYTES = 1 * 1_024 * 1_024;
 const PROFILE_CLEANUP_TIMEOUT_MS = 5_000;
 const PROFILE_EXCLUSIVE_REQUESTS = new Set<RKernelRequestBody["kind"]>([
@@ -166,9 +162,9 @@ interface ScheduledRequest {
  *
  * Protocol requests use a 4-byte big-endian length prefix on stdin and responses
  * are strict-JSON v5 records framed with the ASCII Record Separator (`\x1e`) on
- * stdout. Startup synchronizes on a stdout readiness marker after the private
- * `ready.json` preflight receipt so document output emitted while initializing
- * can never become protocol data.
+ * stdout. Startup synchronizes on a per-process stdout readiness marker followed
+ * immediately by the bounded startup JSON frame so document output emitted while
+ * initializing can never become protocol data.
  */
 export class RProcessSessionTransport extends RTransportSessionBase implements RKernelBridgeTransport {
   private readonly createId: () => string;
@@ -901,9 +897,9 @@ export class RProcessSessionTransport extends RTransportSessionBase implements R
 
     const parent = this.options.temporaryParent ?? tmpdir();
     const root = await mkdtemp(path.join(parent, "openwrangler-r-"));
-    const responseRoot = path.join(root, "responses");
     const documentRoot = path.join(root, "documents");
     const exportRoot = path.join(root, "exports");
+    const readyMarker = randomUUID().replaceAll("-", "");
     let owned: OwnedProcess | undefined;
     let ready = false;
     try {
@@ -920,10 +916,9 @@ export class RProcessSessionTransport extends RTransportSessionBase implements R
           mode: 0o400
         });
       }
-      await mkdir(responseRoot, { mode: 0o700 });
       await mkdir(exportRoot, { mode: 0o700 });
       const bootstrapPath = path.join(root, "bootstrap.R");
-      await writeFile(bootstrapPath, buildRProcessBootstrapCode(processAgent, path.join(responseRoot, "ready.json")), {
+      await writeFile(bootstrapPath, buildRProcessBootstrapCode(processAgent, readyMarker), {
         encoding: "utf8",
         flag: "wx",
         mode: 0o400
@@ -935,8 +930,8 @@ export class RProcessSessionTransport extends RTransportSessionBase implements R
         TEMP: root,
         OPEN_WRANGLER_R_RUNTIME_ROOT: runtimeRoot,
         OPEN_WRANGLER_R_DOCUMENT_ROOT: documentRoot,
-        OPEN_WRANGLER_R_RESPONSE_ROOT: responseRoot,
-        OPEN_WRANGLER_R_EXPORT_ROOT: exportRoot
+        OPEN_WRANGLER_R_EXPORT_ROOT: exportRoot,
+        OPEN_WRANGLER_R_READY_MARKER: readyMarker
       };
       const arguments_ = ["--vanilla", bootstrapPath];
       this.assertActive();
@@ -948,7 +943,7 @@ export class RProcessSessionTransport extends RTransportSessionBase implements R
         stdio: ["pipe", "pipe", "pipe"],
         env: environment
       });
-      owned = createOwnedProcess(child, root, responseRoot, exportRoot, (error) => {
+      owned = createOwnedProcess(child, root, exportRoot, readyMarker, (error) => {
         if (!this.stopping) {
           // Before readiness, the pending open owns the startup error. There is
           // no established runtime whose invalidation could replace that cause.
@@ -957,19 +952,8 @@ export class RProcessSessionTransport extends RTransportSessionBase implements R
         }
       });
       this.owned = owned;
-      const readyPayload = await pollRPrivateResponse({
-        responsePath: path.join(responseRoot, "ready.json"),
-        maximumBytes: MAX_READY_BYTES,
-        label: "R process response",
-        pollMs: RESPONSE_POLL_MS,
-        checkStop: () => (owned!.closeState ? processClosedError(owned!) : undefined),
-        waitBeforeNextPoll: () => Promise.race([delay(RESPONSE_POLL_MS), owned!.closed]).then(() => undefined),
-        onReadError: (error) => {
-          if (rPrivateArtifactFailureRequiresContainerPreservation(error)) owned!.rootCleanupSafe = false;
-        }
-      });
+      const readyPayload = await owned.stdoutReader.readyPromise;
       const discovery = decodeReadyPayload(readyPayload);
-      await owned.stdoutReader.readyPromise;
       this.assertActive();
       ready = true;
       return Object.freeze({ owned, discovery });
