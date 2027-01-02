@@ -9,9 +9,17 @@ const EXTENSION_ID = "Matt17BR.openwrangler";
 const OPEN_VSX_BASE = "https://open-vsx.org/api/Matt17BR/openwrangler";
 const MARKETPLACE_QUERY_URL = "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery";
 
+class RetryableVerificationError extends Error {}
+
+function isRetryableStatus(status) {
+  return status === 404 || status === 408 || status === 429 || status >= 500;
+}
+
 async function readBoundedBytes(response, maxBytes, label) {
   if (!response.ok) {
-    throw new Error(`${label} returned HTTP ${response.status}.`);
+    const message = `${label} returned HTTP ${response.status}.`;
+    if (isRetryableStatus(response.status)) throw new RetryableVerificationError(message);
+    throw new Error(message);
   }
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.length === 0 || buffer.length > maxBytes) {
@@ -20,8 +28,24 @@ async function readBoundedBytes(response, maxBytes, label) {
   return buffer;
 }
 
+async function fetchOrRetry(fetchImpl, url, init, label) {
+  try {
+    return await fetchImpl(url, init);
+  } catch (error) {
+    throw new RetryableVerificationError(
+      `${label} request failed: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
+    );
+  }
+}
+
 async function fetchOpenVsxMetadata(version, fetchImpl) {
-  const response = await fetchImpl(`${OPEN_VSX_BASE}/${encodeURIComponent(version)}`);
+  const response = await fetchOrRetry(
+    fetchImpl,
+    `${OPEN_VSX_BASE}/${encodeURIComponent(version)}`,
+    undefined,
+    "Open VSX metadata"
+  );
   if (response.status === 404) return undefined;
   const data = JSON.parse((await readBoundedBytes(response, 1024 * 1024, "Open VSX metadata")).toString("utf8"));
   if (data.error) return undefined;
@@ -33,17 +57,22 @@ async function fetchOpenVsxMetadata(version, fetchImpl) {
 }
 
 async function fetchMarketplaceMetadata(version, fetchImpl) {
-  const response = await fetchImpl(MARKETPLACE_QUERY_URL, {
-    method: "POST",
-    headers: {
-      Accept: "application/json;api-version=7.1-preview.1",
-      "Content-Type": "application/json"
+  const response = await fetchOrRetry(
+    fetchImpl,
+    MARKETPLACE_QUERY_URL,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json;api-version=7.1-preview.1",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        filters: [{ criteria: [{ filterType: 7, value: EXTENSION_ID }] }],
+        flags: 0x1 | 0x2 | 0x10
+      })
     },
-    body: JSON.stringify({
-      filters: [{ criteria: [{ filterType: 7, value: EXTENSION_ID }] }],
-      flags: 0x1 | 0x2 | 0x10
-    })
-  });
+    "Marketplace query"
+  );
   const payload = JSON.parse((await readBoundedBytes(response, 4 * 1024 * 1024, "Marketplace query")).toString("utf8"));
   const extension = payload.results?.[0]?.extensions?.[0];
   const entry = extension?.versions?.find((item) => item.version === version);
@@ -81,7 +110,7 @@ export async function verifyPublishedExtension({
           ? await fetchOpenVsxMetadata(expectedVersion, fetchImpl)
           : await fetchMarketplaceMetadata(expectedVersion, fetchImpl);
       if (!metadata) {
-        throw new Error(`${registry} does not list ${EXTENSION_ID} v${expectedVersion} yet.`);
+        throw new RetryableVerificationError(`${registry} does not list ${EXTENSION_ID} v${expectedVersion} yet.`);
       }
       if (metadata.version !== expectedVersion || metadata.preRelease !== expectedPreRelease) {
         throw new Error(
@@ -92,7 +121,7 @@ export async function verifyPublishedExtension({
         throw new Error(`${registry} did not return a valid HTTPS download URL.`);
       }
       const publishedBytes = await readBoundedBytes(
-        await fetchImpl(metadata.downloadUrl),
+        await fetchOrRetry(fetchImpl, metadata.downloadUrl, undefined, `${registry} VSIX download`),
         MAX_VSIX_BYTES,
         `${registry} VSIX download`
       );
@@ -118,8 +147,12 @@ export async function verifyPublishedExtension({
         attempt
       });
     } catch (error) {
+      if (!(error instanceof RetryableVerificationError)) throw error;
       lastError = error;
-      if (attempt < attempts) await sleep(delayMs);
+      if (attempt < attempts) {
+        const backoffMs = Math.min(delayMs, Math.min(delayMs, 2_000) * 2 ** (attempt - 1));
+        await sleep(backoffMs);
+      }
     }
   }
   throw lastError;

@@ -26,13 +26,6 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Exclude the unused hosted Chrome repository
-      shell: bash
-      run: |
-        if [ -f /etc/apt/sources.list.d/google-chrome.sources ]; then
-          chrome_source_backup=$(mktemp "$RUNNER_TEMP/openwrangler-chrome-source.XXXXXX")
-          sudo mv -- /etc/apt/sources.list.d/google-chrome.sources "$chrome_source_backup"
-        fi
     - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
       with:
         r-version: ${{ inputs.r-version }}
@@ -43,6 +36,7 @@ runs:
       env:
         INPUT_R_MINOR: ${{ inputs.r-minor }}
         INPUT_SNAPSHOT: ${{ inputs.p3m-snapshot }}
+        ACTION_HASH: ${{ hashFiles('.github/actions/setup-r-contract-env/action.yml') }}
       run: |
         r_minor="$INPUT_R_MINOR"
         if [ -z "$r_minor" ]; then
@@ -54,14 +48,8 @@ runs:
         fi
         libs_dir="$RUNNER_TEMP/openwrangler-r-contract-${r_minor}-library"
         echo "r-minor=${r_minor}" >> "$GITHUB_OUTPUT"
-        echo "cache-key=openwrangler-r-contract-ubuntu24-r${r_minor}-${cache_epoch}" >> "$GITHUB_OUTPUT"
+        echo "cache-key=openwrangler-r-contract-ubuntu24-r${r_minor}-${cache_epoch}-${ACTION_HASH:0:12}" >> "$GITHUB_OUTPUT"
         echo "r-libs-user=${libs_dir}" >> "$GITHUB_OUTPUT"
-    - name: Install the R lock's system requirement
-      shell: bash
-      run: |
-        sudo apt-get update
-        sudo apt-get install --yes --no-install-recommends libx11-dev
-        dpkg-query --show --showformat='libx11-dev=${Version}\n' libx11-dev
     - name: Cache R contract library
       if: ${{ inputs.use-cache == 'true' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

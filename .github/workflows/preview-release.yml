@@ -72,7 +72,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-node
         with:
@@ -80,6 +79,7 @@ jobs:
       - uses: ./.github/actions/setup-python
         with:
           python-version: "3.15"
+          install: -e python
       - id: daily_source
         name: Prepare dated preview version
         run: node scripts/prepare-daily-preview.mjs
@@ -88,12 +88,11 @@ jobs:
           RELEASE_TAG: ${{ steps.daily_source.outputs.release_tag }}
         run: node scripts/release-metadata.mjs --preview-only
       - run: npm ci --ignore-scripts
-      - run: python -m pip install -e python
       - name: Build, package, and verify preview VSIX
         run: |
           set -euo pipefail
           mkdir -p canonical-release
-          npm run clean && npm run build
+          npm run build
           npm run package:prepared -- --out canonical-release/openwrangler.vsix
           npm run verify:vsix -- canonical-release/openwrangler.vsix
           (cd canonical-release && sha256sum openwrangler.vsix > openwrangler.vsix.sha256)

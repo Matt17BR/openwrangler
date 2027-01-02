@@ -383,6 +383,31 @@ describe("NotebookPreviewCoordinator", () => {
     coordinator.dispose();
   });
 
+  it("stops background polling on an idle notebook once startup retries exhaust and resumes on notebook activity", async () => {
+    const notebook = fakeNotebook();
+    mocks.documents.push(notebook);
+    mocks.visibleEditors.push({ notebook });
+    mocks.prepare.mockRejectedValue(new Error("Kernel is not started"));
+    const coordinator = new NotebookPreviewCoordinator({} as never);
+
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mocks.prepare).toHaveBeenCalledTimes(5);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.prepare).toHaveBeenCalledTimes(5);
+
+    mocks.prepare.mockResolvedValueOnce(undefined);
+    for (const listener of mocks.channels.change) listener({ notebook });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.prepare).toHaveBeenCalledTimes(6);
+    coordinator.dispose();
+  });
+
   it("uses the pending-cell status callback to overtake a cold kernel backoff", async () => {
     const notebook = fakeNotebook();
     mocks.documents.push(notebook);
