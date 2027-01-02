@@ -11,7 +11,7 @@ import { isSoleOpenNotebookDocument } from "./notebookProvenance";
 const DATA_WRANGLER_EXTENSION_ID = "ms-toolsai.datawrangler";
 const JUPYTER_EXTENSION_ID = "ms-toolsai.jupyter";
 const CHOOSE_PREVIEW_PROVIDER_COMMAND = "openWrangler.chooseNotebookPreviewProvider";
-const RETRY_DELAYS_MS = [500, 1_000, 2_000, 5_000, 15_000] as const;
+const RETRY_DELAYS_MS = [500, 1_000, 2_000, 5_000] as const;
 
 interface NotebookPreviewEntry {
   bridge: KernelBridge;
@@ -107,6 +107,7 @@ export class NotebookPreviewCoordinator implements vscode.Disposable {
       clearTimeout(entry.timer);
       entry.timer = undefined;
     }
+    if (expedite) entry.retryIndex = 0;
     if (delayMs === 0) {
       this.startPreparation(notebook, entry);
       return;
@@ -164,8 +165,9 @@ export class NotebookPreviewCoordinator implements vscode.Disposable {
         this.remove(notebook);
         return;
       }
-      const delay = RETRY_DELAYS_MS[Math.min(entry.retryIndex, RETRY_DELAYS_MS.length - 1)]!;
-      entry.retryIndex = Math.min(entry.retryIndex + 1, RETRY_DELAYS_MS.length - 1);
+      const delay = RETRY_DELAYS_MS[entry.retryIndex];
+      if (delay === undefined) return;
+      entry.retryIndex += 1;
       this.deferRetry(notebook, entry, delay);
     }
   }

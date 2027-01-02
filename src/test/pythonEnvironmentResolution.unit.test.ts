@@ -362,32 +362,30 @@ describe("bounded Python environment resolution", () => {
     {
       name: "Workspace Trust loss",
       error: PythonEnvironmentResolutionWorkspaceTrustError,
-      mutate: (state: { trusted: boolean; current: boolean }) => {
-        state.trusted = false;
-      }
+      reason: () => new PythonEnvironmentResolutionWorkspaceTrustError()
     },
     {
       name: "selection supersession",
       error: PythonEnvironmentResolutionSupersededError,
-      mutate: (state: { trusted: boolean; current: boolean }) => {
-        state.current = false;
-      }
+      reason: () => new PythonEnvironmentResolutionSupersededError()
     }
-  ])("treats $name as terminal while activation is pending", async ({ error, mutate }) => {
+  ])("aborts immediately on $name while activation is pending without polling", async ({ error, reason }) => {
     const clock = new VirtualClock();
+    const setTimeoutSpy = vi.spyOn(clock, "setTimeout");
     const activation = deferred<unknown>();
-    const state = { trusted: true, current: true };
+    const controller = new AbortController();
     mockExtensionLookup({
       activate: vi.fn(() => activation.promise)
     } as unknown as vscode.Extension<unknown>);
     const resolution = resolvePythonEnvironment(context(), undefined, undefined, {
       clock,
-      isCurrent: () => state.current,
-      isTrusted: () => state.trusted
+      signal: controller.signal
     });
 
-    mutate(state);
-    await clock.advance(25);
+    await flushMicrotasks();
+    expect(setTimeoutSpy).toHaveBeenCalledTimes(1);
+    expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), PYTHON_ENVIRONMENT_RESOLUTION_TIMEOUT_MS);
+    controller.abort(reason());
     await expect(resolution).rejects.toBeInstanceOf(error);
   });
 
@@ -436,6 +434,7 @@ class VirtualClock implements PythonEnvironmentResolutionClock {
   }
 
   async advance(milliseconds: number): Promise<void> {
+    await flushMicrotasks();
     const target = this.current + milliseconds;
     for (;;) {
       const next = [...this.timers.entries()]

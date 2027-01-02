@@ -145,6 +145,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-node
         if: ${{ matrix.shard == 1 }}
+        with:
+          cache: none
+          install: "false"
       - id: python_runtime
         uses: ./.github/actions/setup-python
         with:
@@ -157,7 +160,10 @@ jobs:
           python -m ruff format --check python
       - name: Python types
         if: ${{ matrix.shard == 1 }}
-        run: node scripts/run-pyright.mjs -p python
+        run: |
+          pyright_version="$(node -p "require('./package-lock.json').packages['node_modules/pyright'].version")"
+          npm install --no-save --omit=optional --ignore-scripts --prefix "$RUNNER_TEMP/pyright" "pyright@${pyright_version}"
+          PYRIGHT_BIN="$RUNNER_TEMP/pyright/node_modules/.bin/pyright" node scripts/run-pyright.mjs -p python
         env:
           OPEN_WRANGLER_PYTHON: ${{ steps.python_runtime.outputs.python-path }}
       - name: Python tests (shard ${{ matrix.shard }}/2)
@@ -267,15 +273,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: ./.github/actions/setup-node
       - uses: ./.github/actions/setup-python
         if: ${{ needs.docs-proof.outputs.docs_only == 'false' }}
         with:
           python-version: "3.15"
           install: -e python
-      - run: npm run clean
       - run: npm run build
       - run: npm run package:prepared -- --out openwrangler.vsix
       - run: npm run verify:vsix -- openwrangler.vsix

@@ -23,7 +23,6 @@ export const PYTHON_ENVIRONMENT_RESOLUTION_TIMEOUT_MS = 30_000;
 export const PYTHON_ENVIRONMENT_COMMAND_TIMEOUT_MS = 10_000;
 export const MAX_SYSTEM_PYTHON_CANDIDATES = 16;
 export const PYTHON_DEPENDENCY_VERSION_MAX_LENGTH = 64;
-const RESOLUTION_GUARD_POLL_INTERVAL_MS = 25;
 
 export type PythonEnvironmentResource = Resource;
 export type PythonEnvironmentSelectionChangeEvent = ActiveEnvironmentPathChangeEvent;
@@ -233,7 +232,7 @@ export class PythonEnvironmentResolutionAttempt {
       const onControlAbort = (): void => rejectTerminal(new PythonEnvironmentResolutionCancelledError(), this.signal);
       const onAdditionalAbort = (): void =>
         rejectTerminal(new PythonEnvironmentApiBrokerDisposedError(), additionalSignal);
-      const poll = (): void => {
+      const onTimeout = (): void => {
         if (settled) return;
         try {
           this.assertActive();
@@ -241,8 +240,12 @@ export class PythonEnvironmentResolutionAttempt {
             rejectTerminal(new PythonEnvironmentApiBrokerDisposedError(), additionalSignal);
             return;
           }
-          const remaining = Math.max(1, Math.ceil(this.deadline - this.clock.now()));
-          timer = this.clock.setTimeout(poll, Math.min(RESOLUTION_GUARD_POLL_INTERVAL_MS, remaining));
+          const remaining = this.deadline - this.clock.now();
+          if (remaining <= 0) {
+            settle(() => reject(new PythonEnvironmentResolutionTimeoutError()));
+            return;
+          }
+          timer = this.clock.setTimeout(onTimeout, Math.max(1, Math.ceil(remaining)));
         } catch (error) {
           settle(() => reject(error));
         }
@@ -250,7 +253,8 @@ export class PythonEnvironmentResolutionAttempt {
 
       this.signal.addEventListener("abort", onControlAbort, { once: true });
       additionalSignal?.addEventListener("abort", onAdditionalAbort, { once: true });
-      poll();
+      const initialRemaining = Math.max(1, Math.ceil(this.deadline - this.clock.now()));
+      timer = this.clock.setTimeout(onTimeout, initialRemaining);
       void workPromise.then(
         (value) => {
           try {

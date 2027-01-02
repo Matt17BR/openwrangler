@@ -10,7 +10,9 @@ const python = resolveAndPreflightAcceptancePython({
   platform: process.platform
 });
 
-const pyright = join(root, "node_modules", ".bin", process.platform === "win32" ? "pyright.cmd" : "pyright");
+const pyright =
+  process.env.PYRIGHT_BIN ||
+  join(root, "node_modules", ".bin", process.platform === "win32" ? "pyright.cmd" : "pyright");
 const result = spawnSync(pyright, ["--pythonpath", python, ...process.argv.slice(2)], {
   cwd: root,
   stdio: "inherit",

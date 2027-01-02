@@ -198,3 +198,63 @@ test("verifyPublishedExtension verifies Open VSX and Marketplace responses", asy
   assert.equal(marketplaceResult.version, "2.8.20261222");
   assert.equal(marketplaceResult.preRelease, true);
 });
+
+test("verifyPublishedExtension fails immediately on deterministic contract errors and backs off on 404", async () => {
+  const manifest = { publisher: "Matt17BR", name: "openwrangler", version: "2.8.0", preview: false };
+  const vsixBytes = await makeMinimalVsix(manifest);
+
+  const mismatchSleeps = [];
+  await assert.rejects(
+    verifyPublishedExtension({
+      registry: "open-vsx",
+      candidateBytes: vsixBytes,
+      attempts: 5,
+      delayMs: 20_000,
+      sleep: async (ms) => mismatchSleeps.push(ms),
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ version: "2.8.0", preRelease: true, files: { download: "https://open-vsx.org/dl.vsix" } }),
+          { status: 200 }
+        )
+    }),
+    /metadata mismatch/
+  );
+  assert.deepEqual(mismatchSleeps, []);
+
+  const forbiddenSleeps = [];
+  await assert.rejects(
+    verifyPublishedExtension({
+      registry: "open-vsx",
+      candidateBytes: vsixBytes,
+      attempts: 5,
+      delayMs: 20_000,
+      sleep: async (ms) => forbiddenSleeps.push(ms),
+      fetchImpl: async () => new Response("forbidden", { status: 403 })
+    }),
+    /HTTP 403/
+  );
+  assert.deepEqual(forbiddenSleeps, []);
+
+  const retrySleeps = [];
+  let calls = 0;
+  const result = await verifyPublishedExtension({
+    registry: "open-vsx",
+    candidateBytes: vsixBytes,
+    attempts: 5,
+    delayMs: 20_000,
+    sleep: async (ms) => retrySleeps.push(ms),
+    fetchImpl: async (url) => {
+      if (String(url).includes("/api/Matt17BR/openwrangler/2.8.0")) {
+        calls += 1;
+        if (calls < 3) return new Response("not found", { status: 404 });
+        return new Response(
+          JSON.stringify({ version: "2.8.0", preRelease: false, files: { download: "https://open-vsx.org/dl.vsix" } }),
+          { status: 200 }
+        );
+      }
+      return new Response(vsixBytes, { status: 200 });
+    }
+  });
+  assert.equal(result.attempt, 3);
+  assert.deepEqual(retrySleeps, [2_000, 4_000]);
+});

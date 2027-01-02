@@ -37,21 +37,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-node
-        with:
-          install: "false"
       - name: Validate stable release metadata
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: node scripts/release-metadata.mjs --stable-only
-      - run: npm ci --ignore-scripts
       - name: Build, package, and verify candidate VSIX
         run: |
           set -euo pipefail
           mkdir -p canonical-release
-          npm run clean && npm run build
+          npm run build
           npm run package:prepared -- --out canonical-release/openwrangler.vsix
           npm run verify:vsix -- canonical-release/openwrangler.vsix
           (cd canonical-release && sha256sum openwrangler.vsix > openwrangler.vsix.sha256)
@@ -76,6 +72,8 @@ jobs:
             --strict \
             --progress-spinner off
       - run: npm run build:test-extension
+      - name: Ensure Xvfb is installed
+        run: command -v Xvfb >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; }
       - id: vscode_platform_smoke
         name: Test candidate VSIX in VS Code
         env:
@@ -85,7 +83,6 @@ jobs:
           VSCODE_TEST_VERSION: stable
         run: |
           set -euo pipefail
-          command -v Xvfb >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; }
           /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs \
             canonical-release/openwrangler.vsix
       - name: Upload VS Code failure diagnostics
@@ -106,7 +103,6 @@ jobs:
           OPEN_WRANGLER_PACKAGED_MODE: platform-smoke
         run: |
           set -euo pipefail
-          command -v Xvfb >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; }
           /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs \
             canonical-release/openwrangler.vsix
       - name: Upload Cursor failure diagnostics

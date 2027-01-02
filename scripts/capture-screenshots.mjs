@@ -767,13 +767,20 @@ function harnessDriveScript(appearance) {
     };
     const runHarnessSteps = (steps) => {
       let index = 0;
-      const timer = setInterval(() => {
-        if (index >= steps.length) {
-          clearInterval(timer);
-          return;
+      const advance = () => {
+        while (index < steps.length && steps[index]()) {
+          index += 1;
         }
-        if (steps[index]()) index += 1;
-      }, 35);
+        if (index >= steps.length) observer.disconnect();
+      };
+      const observer = new MutationObserver(advance);
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["disabled", "aria-expanded", "open"]
+      });
+      advance();
     };
   `;
   if (drive === "byExampleTable") {
@@ -1056,17 +1063,21 @@ function writeWebviewHarness(fileName, sessionPayload, columnValues, outputName,
           ${
             openInsights
               ? `{
-            let attempts = 0;
-            const openInsightsTimer = setInterval(() => {
-              attempts += 1;
+            const tryOpenInsights = () => {
               const insights = document.querySelector('button[aria-label="Inspector and filters"]');
-              if (insights instanceof HTMLButtonElement) {
-                if (insights.getAttribute("aria-expanded") !== "true") insights.click();
-                clearInterval(openInsightsTimer);
-              } else if (attempts > 200) {
-                clearInterval(openInsightsTimer);
-              }
-            }, 35);
+              if (!(insights instanceof HTMLButtonElement)) return false;
+              if (insights.getAttribute("aria-expanded") !== "true") insights.click();
+              insightsObserver.disconnect();
+              return true;
+            };
+            const insightsObserver = new MutationObserver(tryOpenInsights);
+            insightsObserver.observe(document.body, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeFilter: ["aria-expanded"]
+            });
+            tryOpenInsights();
           }`
               : ""
           }
