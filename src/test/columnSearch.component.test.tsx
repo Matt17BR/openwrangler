@@ -466,7 +466,7 @@ describe("DataGrid column search target", () => {
     }
   );
 
-  it("reveals a newly appended column across silent layout changes and bounded retries", async () => {
+  it("reveals a newly appended column on resize wake signals without rAF polling", async () => {
     let nextFrameId = 0;
     let frameTime = 0;
     const frames = new Map<number, FrameRequestCallback>();
@@ -622,17 +622,15 @@ describe("DataGrid column search target", () => {
       expect(screen.queryByRole("columnheader", { name: /market_upper/u })).not.toBeInTheDocument();
 
       rerender(renderGrid(1));
-      await waitFor(() => expect(frames.size).toBe(1));
       expect(scroller.scrollLeft).toBe(324);
-      advanceFrame();
+      expect(revealObserverCount()).toBe(1);
+      expect(frames.size).toBe(0);
       expect(screen.queryByRole("columnheader", { name: /market_upper/u })).not.toBeInTheDocument();
       expect(onViewStateChange).not.toHaveBeenCalled();
-      expect(frames.size).toBe(1);
 
-      // Cursor can keep the dataframe webview on its previous layout while it
-      // reveals Code Preview without delivering a ResizeObserver callback.
-      // The bounded post-layout monitor must notice the silent geometry change.
       layoutReady = true;
+      signalResize();
+      expect(frames.size).toBe(1);
       advanceFrame();
       expect(frames.size).toBe(0);
       expect(revealObserverCount()).toBe(0);
@@ -669,10 +667,9 @@ describe("DataGrid column search target", () => {
       scrollLeft = 0;
       onViewStateChange.mockClear();
       rerender(renderGrid(3));
-      await waitFor(() => expect(frames.size).toBe(1));
-      advanceFrame();
       expect(scroller.scrollLeft).toBe(324);
-      expect(frames.size).toBe(1);
+      expect(revealObserverCount()).toBe(1);
+      expect(frames.size).toBe(0);
       fireEvent.wheel(scroller);
       expect(onGoToColumnHandled).toHaveBeenLastCalledWith(3, "interrupted");
       expect(revealObserverCount()).toBe(0);
@@ -687,11 +684,9 @@ describe("DataGrid column search target", () => {
       scrollLeft = 0;
       onViewStateChange.mockClear();
       rerender(renderGrid(4));
-      await waitFor(() => expect(frames.size).toBe(1));
-      advanceFrame();
       expect(scroller.scrollLeft).toBe(324);
       expect(onViewStateChange).not.toHaveBeenCalled();
-      expect(frames.size).toBe(1);
+      expect(frames.size).toBe(0);
       const keyboardCell = scroller.querySelector<HTMLElement>('td[data-grid-row="0"][data-grid-column="3"]');
       expect(keyboardCell).not.toBeNull();
       fireEvent.keyDown(keyboardCell!, { key: "ArrowLeft" });
@@ -704,9 +699,6 @@ describe("DataGrid column search target", () => {
       signalResize();
       fireEvent(window, new Event("resize"));
       rerender(renderGrid(4, 0, 0, targetPage));
-      for (let frame = 0; frame < 20; frame += 1) {
-        advanceFrame();
-      }
       expect(frames.size).toBe(0);
       expect(scroller.scrollLeft).toBe(keyboardScrollLeft);
       expect(onViewStateChange).toHaveBeenLastCalledWith(
@@ -722,9 +714,7 @@ describe("DataGrid column search target", () => {
       scrollLeft = 0;
       const navigablePage = { ...initialPage, totalRows: 2 };
       rerender(renderGrid(5, 0, 0, navigablePage));
-      await waitFor(() => expect(frames.size).toBe(1));
-      advanceFrame();
-      expect(frames.size).toBe(1);
+      expect(frames.size).toBe(0);
       fireEvent.click(screen.getByRole("button", { name: "Next block" }));
       expect(onGoToColumnHandled).toHaveBeenLastCalledWith(5, "interrupted");
       expect(revealObserverCount()).toBe(0);
@@ -739,20 +729,13 @@ describe("DataGrid column search target", () => {
       scrollLeft = 0;
       onViewStateChange.mockClear();
       rerender(renderGrid(6));
-      await waitFor(() => expect(frames.size).toBe(1));
-      let exhaustedFrameCount = 0;
-      while (frames.size > 0 && exhaustedFrameCount < 500) {
-        advanceFrame();
-        exhaustedFrameCount += 1;
-      }
-      expect(exhaustedFrameCount).toBe(120);
       expect(frames.size).toBe(0);
       expect(scroller.scrollLeft).toBe(324);
       expect(onViewStateChange).not.toHaveBeenCalled();
       expect(onGoToColumnHandled.mock.calls.some(([requestId]) => requestId === 6)).toBe(false);
       expect(revealObserverCount()).toBe(1);
 
-      // Exhausting animation frames leaves concrete wake sources available.
+      // Concrete resize wake sources settle the pending reveal without rAF spinning.
       layoutReady = true;
       signalResize();
       expect(frames.size).toBe(1);
@@ -766,7 +749,7 @@ describe("DataGrid column search target", () => {
       layoutReady = false;
       scrollLeft = 0;
       rerender(renderGrid(7));
-      await waitFor(() => expect(frames.size).toBe(1));
+      expect(revealObserverCount()).toBe(1);
       fireEvent.pointerDown(scroller);
       expect(onGoToColumnHandled).toHaveBeenLastCalledWith(7, "interrupted");
       expect(frames.size).toBe(0);
@@ -775,7 +758,6 @@ describe("DataGrid column search target", () => {
       layoutReady = true;
       signalResize();
       fireEvent(window, new Event("resize"));
-      for (let frame = 0; frame < 20; frame += 1) advanceFrame();
       expect(frames.size).toBe(0);
       expect(scroller.scrollLeft).toBe(pointerInterruptedScrollLeft);
 
@@ -783,7 +765,6 @@ describe("DataGrid column search target", () => {
       layoutReady = false;
       scrollLeft = 0;
       rerender(renderGrid(8));
-      await waitFor(() => expect(frames.size).toBe(1));
       expect(revealObserverCount()).toBe(1);
       unmount();
       expect(frames.size).toBe(0);
@@ -791,7 +772,6 @@ describe("DataGrid column search target", () => {
       layoutReady = true;
       signalResize();
       fireEvent(window, new Event("resize"));
-      for (let frame = 0; frame < 20; frame += 1) advanceFrame();
       expect(frames.size).toBe(0);
       expect(onGoToColumnHandled.mock.calls.some(([requestId]) => requestId === 8)).toBe(false);
     } finally {

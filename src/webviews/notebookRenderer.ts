@@ -4,6 +4,7 @@ import {
   normalizeNotebookOutputPayload,
   type NotebookOutputPayload
 } from "../shared/notebookOutput";
+import { truncateCodePoints } from "../shared/utf8";
 
 interface RendererOutputItem {
   json(): unknown;
@@ -686,9 +687,7 @@ function secondaryActionButton(label: string, title: string): HTMLButtonElement 
 }
 
 function boundedText(value: string, maximum: number): { text: string; truncated: boolean; length: number } {
-  const characters = Array.from(value);
-  if (characters.length <= maximum) return { text: value, truncated: false, length: characters.length };
-  return { text: `${characters.slice(0, maximum).join("")}…`, truncated: true, length: characters.length };
+  return truncateCodePoints(value, maximum);
 }
 
 function applyTruncationDescription(

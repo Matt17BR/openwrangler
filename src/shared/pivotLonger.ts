@@ -1,3 +1,5 @@
+import { utf8ByteLength } from "./utf8";
+
 export const MIN_PIVOT_LONGER_COLUMNS = 2;
 export const MAX_PIVOT_LONGER_COLUMNS = 64;
 export const MAX_PIVOT_LONGER_OUTPUT_NAME_UTF8_BYTES = 1_024;
@@ -22,7 +24,7 @@ export function validatePivotLongerOutputName(value: string, label: string): voi
     value.includes("\0") ||
     value.includes("\r") ||
     value.includes("\n") ||
-    new TextEncoder().encode(value).byteLength > MAX_PIVOT_LONGER_OUTPUT_NAME_UTF8_BYTES
+    utf8ByteLength(value) > MAX_PIVOT_LONGER_OUTPUT_NAME_UTF8_BYTES
   ) {
     throw new TypeError(
       `${label} must be non-empty single-line Unicode scalar text of at most ` +
