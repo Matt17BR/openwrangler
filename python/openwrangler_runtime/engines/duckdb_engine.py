@@ -1948,6 +1948,29 @@ class DuckDBEngine(_DuckDBFillMissingMixin, DataFrameEngine):
                 columns[column_id].append(row[index])
         return columns
 
+    def pair_analysis(
+        self,
+        frame: Any,
+        left: Mapping[str, Any],
+        right: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        from ._native_analytics import duckdb_pair_analysis
+
+        if str(left["id"]) == str(right["id"]):
+            raise EngineError("Pair analysis requires two distinct columns.")
+        return duckdb_pair_analysis(self, frame, left, right)
+
+    def data_health_column_stats(
+        self,
+        frame: Any,
+        schema: Sequence[Mapping[str, Any]],
+        summaries: Sequence[Mapping[str, Any]],
+        projection: Sequence[tuple[int, str]],
+    ) -> dict[str, dict[str, Any]] | None:
+        from ._native_analytics import duckdb_data_health_stats
+
+        return duckdb_data_health_stats(self, frame, schema, summaries, projection)
+
     def health_samples(
         self,
         frame: Any,

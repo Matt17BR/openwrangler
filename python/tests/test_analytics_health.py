@@ -74,7 +74,7 @@ def pair_samples() -> pd.DataFrame:
 
 
 @pytest.mark.parametrize("backend", ["pandas", "polars", "duckdb"])
-def test_pair_analysis_is_bounded_and_consistent_across_engines(backend: str) -> None:
+def test_pair_analysis_is_bounded_and_consistent_across_engines(backend: str, tmp_path: Path) -> None:
     frame = pair_samples()
     if backend == "pandas":
         engine: Any = PandasEngine()
@@ -84,8 +84,7 @@ def test_pair_analysis_is_bounded_and_consistent_across_engines(backend: str) ->
         raw = pl.from_pandas(frame)
     else:
         engine = DuckDBEngine()
-        path = Path("/tmp/opencode/pair-analysis-values.parquet")
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path = tmp_path / "pair-analysis-values.parquet"
         frame.to_parquet(path, index=False)
         raw = engine.read_file(str(path))
 
@@ -133,7 +132,7 @@ def test_pair_analysis_is_bounded_and_consistent_across_engines(backend: str) ->
 
 
 @pytest.mark.parametrize("backend", ["pandas", "polars", "duckdb"])
-def test_pair_analysis_caps_large_frames_to_bounded_sample(backend: str) -> None:
+def test_pair_analysis_computes_exact_full_frame_fast(backend: str, tmp_path: Path) -> None:
     rows = PAIR_ANALYSIS_SAMPLE_LIMIT + 10_000
     frame = pd.DataFrame(
         {
@@ -149,8 +148,7 @@ def test_pair_analysis_caps_large_frames_to_bounded_sample(backend: str) -> None
         raw = pl.from_pandas(frame)
     else:
         engine = DuckDBEngine()
-        path = Path(f"/tmp/opencode/pair-analysis-{backend}-bounded.parquet")
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path = tmp_path / f"pair-analysis-{backend}-full.parquet"
         frame.to_parquet(path, index=False)
         raw = engine.read_file(str(path))
 
@@ -158,17 +156,15 @@ def test_pair_analysis_caps_large_frames_to_bounded_sample(backend: str) -> None
     started = time.perf_counter()
     analysis = engine.pair_analysis(raw, meta["x"], meta["y"])
     elapsed = time.perf_counter() - started
-    assert analysis["pairCount"] == PAIR_ANALYSIS_SAMPLE_LIMIT
-    assert analysis["sampleSize"] == PAIR_ANALYSIS_SAMPLE_LIMIT
-    assert analysis["sampled"] is True
+    assert analysis["pairCount"] == rows
+    assert analysis["sampleSize"] == rows
+    assert analysis["sampled"] is False
     assert elapsed < 1.0
 
 
 @pytest.mark.parametrize("backend", ["pandas", "polars", "duckdb"])
-def test_data_health_scan_reports_value_patterns_with_valid_suggestions(backend: str) -> None:
+def test_data_health_scan_reports_value_patterns_with_valid_suggestions(backend: str, tmp_path: Path) -> None:
     manager = SessionManager()
-    tmp_path = Path("/tmp/opencode")
-    tmp_path.mkdir(parents=True, exist_ok=True)
     path = tmp_path / f"health-{backend}.parquet"
     write_frame(path, sample_frame(), backend)
     opened = manager.open_session(
@@ -222,9 +218,9 @@ def test_data_health_scan_reports_value_patterns_with_valid_suggestions(backend:
 
 
 @pytest.mark.parametrize("backend", ["pandas", "polars", "duckdb"])
-def test_inspect_step_exposes_pipeline_waterfall_and_column_shifts(backend: str) -> None:
+def test_inspect_step_exposes_pipeline_waterfall_and_column_shifts(backend: str, tmp_path: Path) -> None:
     manager = SessionManager()
-    path = Path("/tmp/opencode") / f"inspect-shifts-{backend}.csv"
+    path = tmp_path / f"inspect-shifts-{backend}.csv"
     path.write_text("name,amount\na,1\nb,\nc,3\nd,\n", encoding="utf-8")
     opened = manager.open_session(
         {"kind": "file", "label": path.name, "path": str(path)},
@@ -309,10 +305,10 @@ def test_inspect_step_exposes_pipeline_waterfall_and_column_shifts(backend: str)
         manager.close_session(session_id, revision)
 
 
-def test_bounded_pair_and_health_payloads_on_million_row_file() -> None:
+def test_bounded_pair_and_health_payloads_on_million_row_file(tmp_path: Path) -> None:
     manager = SessionManager()
     rows = 1_000_000
-    path = Path("/tmp/opencode/one-million-analytics.parquet")
+    path = tmp_path / "one-million-analytics.parquet"
     frame = pd.DataFrame(
         {
             "x": pd.Series(range(rows), dtype="float64"),
@@ -337,9 +333,9 @@ def test_bounded_pair_and_health_payloads_on_million_row_file() -> None:
         pair = manager.get_column_pair_analysis(session_id, 0, EMPTY_FILTER, [by_name["x"]["id"], by_name["y"]["id"]])
         pair_elapsed = time.perf_counter() - started
         assert pair["analysis"]["kind"] == "numericNumeric"
-        assert pair["analysis"]["pairCount"] == PAIR_ANALYSIS_SAMPLE_LIMIT
-        assert pair["analysis"]["sampleSize"] == PAIR_ANALYSIS_SAMPLE_LIMIT
-        assert pair["analysis"]["sampled"] is True
+        assert pair["analysis"]["pairCount"] == rows
+        assert pair["analysis"]["sampleSize"] == rows
+        assert pair["analysis"]["sampled"] is False
         assert pair_elapsed < 1.0
         pair_bytes = len(json.dumps(pair, allow_nan=False).encode("utf-8"))
         assert pair_bytes < 16_000
@@ -348,10 +344,20 @@ def test_bounded_pair_and_health_payloads_on_million_row_file() -> None:
 
         health = manager.scan_data_health(session_id, 0, EMPTY_FILTER)
         assert health["scannedRows"] == rows
-        assert health["sampled"] is True
+        assert health["sampled"] is False
         health_bytes = len(json.dumps(health, allow_nan=False).encode("utf-8"))
         assert health_bytes < 64_000
         assert all(len(finding["examples"]) <= 5 for finding in health["findings"])
         assert len(health["findings"]) <= 256
     finally:
         manager.close_session(session_id, 0)
+
+
+def test_polars_unsorted_view_avoids_sort_for_sorted_filter_views() -> None:
+    engine = PolarsEngine()
+    lazy = pl.DataFrame({"x": [3, 1, 2], "y": ["c", "a", "b"]}).lazy()
+    sorted_view = engine.filter_view(lazy, {"filters": [], "sort": [{"column": "x", "direction": "asc"}]})
+    unsorted = engine.unsorted_view(sorted_view)
+    assert unsorted is not None
+    assert "SORT" not in unsorted.explain()
+    assert "SORT" in sorted_view.explain()

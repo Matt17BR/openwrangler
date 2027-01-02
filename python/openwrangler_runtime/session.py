@@ -756,7 +756,11 @@ class SessionManager:
         filter_model: Mapping[str, Any],
         column_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        from .analytics import HEALTH_SAMPLE_LIMIT, build_data_health_findings
+        from .analytics import (
+            HEALTH_SAMPLE_LIMIT,
+            build_data_health_findings,
+            build_data_health_findings_from_stats,
+        )
 
         session = self._session(session_id)
         with self._profile_view(session, revision, filter_model) as filtered:
@@ -764,8 +768,14 @@ class SessionManager:
             projection = summary_projection(schema, column_ids)
             summaries = session.engine.summaries(filtered, projection)
             validate_summary_projection(summaries, schema, projection)
-            samples = session.engine.health_samples(filtered, projection, HEALTH_SAMPLE_LIMIT)
-            findings = build_data_health_findings(schema, summaries, samples)
+            native_stats = session.engine.data_health_column_stats(filtered, schema, summaries, projection)
+            if native_stats is not None:
+                findings = build_data_health_findings_from_stats(schema, summaries, native_stats)
+                sampled = False
+            else:
+                samples = session.engine.health_samples(filtered, projection, HEALTH_SAMPLE_LIMIT)
+                findings = build_data_health_findings(schema, summaries, samples)
+                sampled = any(int(summary["totalCount"]) > HEALTH_SAMPLE_LIMIT for summary in summaries)
             for finding in findings:
                 suggested_step = finding.get("suggestedStep")
                 if suggested_step is not None:
@@ -778,7 +788,7 @@ class SessionManager:
                 "revision": revision,
                 "findings": findings,
                 "scannedRows": max((int(summary["totalCount"]) for summary in summaries), default=0),
-                "sampled": any(int(summary["totalCount"]) > HEALTH_SAMPLE_LIMIT for summary in summaries),
+                "sampled": sampled,
             }
             strict_response_payload_size(
                 response,

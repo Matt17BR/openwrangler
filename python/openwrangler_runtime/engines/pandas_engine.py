@@ -1772,7 +1772,18 @@ class PandasEngine(DataFrameEngine):
                     "max": _maybe_float(maximum),
                 }
                 exact_integer_domain: bool | None = None
+                precomputed_quantiles: tuple[float, float, float] | None = None
+                if statistics is None and not numeric.empty and numeric.dtype != object:
+                    import numpy as np
+
+                    arr = numeric.to_numpy(dtype="float64", copy=False)
+                    if np.all(np.isfinite(arr)):
+                        q25, q50, q75 = np.quantile(arr, [0.25, 0.5, 0.75])
+                        precomputed_quantiles = (float(q25), float(q50), float(q75))
                 for name in ("mean", "median", "std"):
+                    if name == "median" and precomputed_quantiles is not None:
+                        numeric_summary["median"] = _maybe_float(precomputed_quantiles[1])
+                        continue
                     try:
                         numeric_summary[name] = _maybe_float(
                             statistics[name] if statistics is not None else getattr(numeric, name)()
@@ -1787,13 +1798,17 @@ class PandasEngine(DataFrameEngine):
                         if name == "mean" and type(numeric_sum) is int and len(numeric):
                             with suppress(OverflowError):
                                 numeric_summary[name] = _maybe_float(float(numeric_sum) / len(numeric))
-                for name, fraction in (("q1", 0.25), ("q3", 0.75)):
-                    try:
-                        numeric_summary[name] = _maybe_float(
-                            statistics[name] if statistics is not None else numeric.quantile(fraction)
-                        )
-                    except (OverflowError, TypeError):
-                        continue
+                if precomputed_quantiles is not None:
+                    numeric_summary["q1"] = _maybe_float(precomputed_quantiles[0])
+                    numeric_summary["q3"] = _maybe_float(precomputed_quantiles[2])
+                else:
+                    for name, fraction in (("q1", 0.25), ("q3", 0.75)):
+                        try:
+                            numeric_summary[name] = _maybe_float(
+                                statistics[name] if statistics is not None else numeric.quantile(fraction)
+                            )
+                        except (OverflowError, TypeError):
+                            continue
                 numeric_summary.update(normalized_numeric_sum(numeric_sum, semantic_type))
                 if semantic_type in {"integer", "decimal"} and not numeric.empty:
                     numeric_summary.update(_pandas_exact_numeric_extrema(minimum, maximum, semantic_type))
@@ -1885,6 +1900,29 @@ class PandasEngine(DataFrameEngine):
                 None if is_missing else value for value, is_missing in zip(raw_values, missing, strict=True)
             ]
         return values_by_column
+
+    def pair_analysis(
+        self,
+        frame: Any,
+        left: Mapping[str, Any],
+        right: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        from ._native_analytics import pandas_pair_analysis
+
+        if str(left["id"]) == str(right["id"]):
+            raise EngineError("Pair analysis requires two distinct columns.")
+        return pandas_pair_analysis(self, frame, left, right)
+
+    def data_health_column_stats(
+        self,
+        frame: Any,
+        schema: Sequence[Mapping[str, Any]],
+        summaries: Sequence[Mapping[str, Any]],
+        projection: Sequence[tuple[int, str]],
+    ) -> dict[str, dict[str, Any]] | None:
+        from ._native_analytics import pandas_data_health_stats
+
+        return pandas_data_health_stats(self, frame, schema, summaries, projection)
 
     def health_samples(
         self,

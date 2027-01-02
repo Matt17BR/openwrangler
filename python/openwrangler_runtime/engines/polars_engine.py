@@ -579,8 +579,9 @@ class PolarsEngine(DataFrameEngine):
     )
 
     def __init__(self) -> None:
-        # Sorted lazy views from filter_view, and the stored row-ID order of the one whose later pages read it last.
+        # Sorted views from filter_view, their unsorted bases, and stored row-ID order for the last paged view.
         self._sorted_views: list[weakref.ref[Any]] = []
+        self._unsorted_views: list[tuple[weakref.ref[Any], Any]] = []
         self._sorted_order: tuple[weakref.ref[Any], TemporaryDirectory[str]] | None = None
         self._sorted_lock = Lock()
         self._active_queries: dict[str, set[Any]] = {}
@@ -1212,6 +1213,7 @@ class PolarsEngine(DataFrameEngine):
                 combined = combined | expression if model.get("logic") == "or" else combined & expression
             df = df.filter(combined)
 
+        unsorted = df
         sort_rules = [rule for rule in model.get("sort", []) if rule.get("column") in columns]
         if sort_rules:
             for rule in sort_rules:
@@ -1224,7 +1226,18 @@ class PolarsEngine(DataFrameEngine):
                 nulls_last=[rule.get("nulls", "last") == "last" for rule in sort_rules],
                 maintain_order=True,
             )
+            with self._sorted_lock:
+                self._unsorted_views = [(ref, base) for ref, base in self._unsorted_views if ref() is not None]
+                self._unsorted_views.append((weakref.ref(df), unsorted))
         return df
+
+    def unsorted_view(self, view: Any) -> Any | None:
+        with self._sorted_lock:
+            self._unsorted_views = [(ref, base) for ref, base in self._unsorted_views if ref() is not None]
+            for ref, base in self._unsorted_views:
+                if ref() is view:
+                    return base
+        return None
 
     def filter_view(self, frame: Any, model: Mapping[str, Any]) -> Any:
         import polars as pl
@@ -1732,6 +1745,29 @@ class PolarsEngine(DataFrameEngine):
             values[column_id] = df[visible[visible_position]].head(bounded_limit).to_list()
         return values
 
+    def pair_analysis(
+        self,
+        frame: Any,
+        left: Mapping[str, Any],
+        right: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        from ._native_analytics import polars_pair_analysis
+
+        if str(left["id"]) == str(right["id"]):
+            raise EngineError("Pair analysis requires two distinct columns.")
+        return polars_pair_analysis(frame, self._visible_columns(frame), left, right)
+
+    def data_health_column_stats(
+        self,
+        frame: Any,
+        schema: Sequence[Mapping[str, Any]],
+        summaries: Sequence[Mapping[str, Any]],
+        projection: Sequence[tuple[int, str]],
+    ) -> dict[str, dict[str, Any]] | None:
+        from ._native_analytics import polars_data_health_stats
+
+        return polars_data_health_stats(frame, self._visible_columns(frame), schema, summaries, projection)
+
     def health_samples(
         self,
         frame: Any,
@@ -1841,10 +1877,9 @@ class PolarsEngine(DataFrameEngine):
                 .with_row_index(first_name)
                 .group_by(value_name)
                 .agg(pl.len().alias(count_name), pl.col(first_name).min())
-                .sort([count_name, first_name], descending=[True, False])
-                .drop(first_name)
             )
-            top = counts.head(10)
+            distinct_count = counts.height
+            top = counts.top_k(10, by=[count_name, first_name], reverse=[False, True]).drop(first_name)
             top = _polars_prepare_temporal_cells(top, {value_name: series.dtype})
             rows = list(top.iter_rows(named=True))
             top_values = []
@@ -1866,7 +1901,7 @@ class PolarsEngine(DataFrameEngine):
                     "trueCount": sum(int(row[count_name]) for row in rows if row[value_name] is True),
                     "falseCount": sum(int(row[count_name]) for row in rows if row[value_name] is False),
                 }
-            return top_values, counts.height, boolean_counts
+            return top_values, distinct_count, boolean_counts
         except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError) as error:
             raise EngineError(f"Polars could not compute exact summary counts for {column}: {error}") from error
 
