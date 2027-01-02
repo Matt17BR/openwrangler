@@ -21,7 +21,7 @@ from typing import Any
 
 PEP440_HELPER = Path(__file__).with_name("_pep440.py")
 MAX_OUTPUT_CHARS = 8_192
-MAX_VERSION_LENGTH = 64
+VERSION_FIELD_MAX_LENGTH = 64
 _PEP440_MODULE: Any = None
 
 
@@ -38,16 +38,8 @@ def _pep440() -> Any:
     return _PEP440_MODULE
 
 
-def _is_dependency_supported(dependency: dict[str, Any]) -> bool:
-    import_module = dependency.get("importModule")
-    distribution = dependency.get("distribution")
-    if not isinstance(import_module, str) or not import_module or not isinstance(distribution, str) or not distribution:
-        return False
-    try:
-        installed_raw = importlib.metadata.version(distribution)
-    except Exception:
-        return False
-    if not isinstance(installed_raw, str) or not installed_raw or len(installed_raw) > MAX_VERSION_LENGTH:
+def _dependency_version_supported(dependency: dict[str, Any], installed_raw: str) -> bool:
+    if not installed_raw or len(installed_raw) > VERSION_FIELD_MAX_LENGTH:
         return False
     pep440 = _pep440()
     try:
@@ -83,9 +75,21 @@ def _is_dependency_supported(dependency: dict[str, Any]) -> bool:
         )
         if installed.is_prerelease and not allow_pre:
             return False
-        if not all(spec.contains(installed, prereleases=True) for spec in specifiers):
-            return False
+        return all(spec.contains(installed, prereleases=True) for spec in specifiers)
     except (pep440.InvalidVersion, pep440.InvalidSpecifier, pep440.InvalidRequirement):
+        return False
+
+
+def _is_dependency_supported(dependency: dict[str, Any]) -> bool:
+    import_module = dependency.get("importModule")
+    distribution = dependency.get("distribution")
+    if not isinstance(import_module, str) or not import_module or not isinstance(distribution, str) or not distribution:
+        return False
+    try:
+        installed_raw = importlib.metadata.version(distribution)
+    except Exception:
+        return False
+    if not isinstance(installed_raw, str) or not _dependency_version_supported(dependency, installed_raw):
         return False
 
     try:

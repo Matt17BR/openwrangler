@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   DependencyInstallError,
@@ -9,10 +10,10 @@ import type { PythonEnvironment } from "../extension/pythonEnvironment";
 import type { PythonDependency } from "../extension/pythonEnvironmentModel";
 
 const ENVIRONMENT: PythonEnvironment = {
-  executable: "/env/bin/python",
+  executable: path.resolve("/env/bin/python"),
   executableIdentity: { device: "1", inode: "2", size: "100", mtimeNs: "1", ctimeNs: "1" },
   version: "3.15.0",
-  packageRoot: "/env",
+  packageRoot: path.resolve("/env"),
   packageRootIdentity: { device: "1", inode: "3" },
   source: "configuration"
 };
