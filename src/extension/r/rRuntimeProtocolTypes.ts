@@ -22,10 +22,29 @@ import type {
   ValueCount
 } from "../../shared/protocol";
 import type {
-  RRuntimeRequestEnvelope,
-  RRuntimeRequest,
+  RCellsFoundResponse,
+  RClosedResponse,
+  RColumnValuesResponse,
+  RDataExportClosedResponse,
+  RDataExportedResponse,
+  RDatasetStatsClosedResponse,
+  RDatasetStatsCompleteResponse,
+  RDatasetStatsPendingResponse,
+  RDatasetStatsResponse,
   RDiagnosticCode,
-  RExportFormat
+  RExcelSheetsResponse,
+  RExportFormat,
+  RFindOrigin,
+  RFoundCell,
+  RLookupFileDescribedResponse,
+  RRunnableScriptResponse,
+  RRuntimeRequest,
+  RRuntimeRequestEnvelope,
+  RStepInspectionInfoResponse,
+  RSummaryClosedResponse,
+  RSummaryCompleteResponse,
+  RSummaryPendingResponse,
+  RSummaryResponse
 } from "../../shared/protocol.generated";
 
 export const R_KERNEL_MAX_REQUEST_BYTES = 16 * 1_024 * 1_024;
@@ -114,13 +133,8 @@ export interface RKernelDatasetStatsResult {
   readonly stats: DatasetStats;
 }
 
-export type RKernelFindOrigin = Readonly<{ row: number; column: RKernelColumnReference }>;
-export type RKernelFoundCell = Readonly<{
-  row: number;
-  column: RKernelColumnReference;
-  ordinal: number;
-  position?: number;
-}>;
+export type RKernelFindOrigin = DeepReadonly<RFindOrigin>;
+export type RKernelFoundCell = DeepReadonly<RFoundCell>;
 export interface RKernelFindQuery {
   readonly view: RKernelViewQuery;
   readonly query: string;
@@ -209,10 +223,7 @@ export interface RKernelPageResponse {
   readonly page: RFramePageContract;
 }
 
-export interface RKernelClosedResponse {
-  readonly kind: "closed";
-  readonly sessionId: string;
-}
+export type RKernelClosedResponse = Readonly<RClosedResponse>;
 
 export type RKernelStepPreviewResponse = RKernelStepPreviewResult & { readonly kind: "stepPreview" };
 export type RKernelRedoUpdatedResponse = RKernelStepPreviewResult & {
@@ -238,108 +249,34 @@ export interface RKernelDataExportChunkResponse {
   readonly bytes: number;
   readonly data: Uint8Array;
 }
-export interface RKernelSummaryPendingResponse {
-  readonly kind: "summaryPending";
-  readonly sessionId: string;
-  readonly summaryId: string;
-  readonly revision: number;
-}
-export interface RKernelSummaryCompleteResponse {
-  readonly kind: "summaryComplete";
-  readonly sessionId: string;
-  readonly summaryId: string;
-  readonly revision: number;
+export type RKernelSummaryPendingResponse = Readonly<RSummaryPendingResponse>;
+export type RKernelSummaryCompleteResponse = Readonly<Omit<RSummaryCompleteResponse, "summaries">> & {
   readonly summaries: readonly ColumnSummary[];
-}
-export interface RKernelSummaryClosedResponse {
-  readonly kind: "summaryClosed";
-  readonly sessionId: string;
-  readonly summaryId: string;
-}
-export interface RKernelDatasetStatsPendingResponse {
-  readonly kind: "datasetStatsPending";
-  readonly sessionId: string;
-  readonly statsId: string;
-  readonly revision: number;
-}
-export interface RKernelDatasetStatsCompleteResponse {
-  readonly kind: "datasetStatsComplete";
-  readonly sessionId: string;
-  readonly statsId: string;
-  readonly revision: number;
-  readonly totalRows: number;
-  readonly stats: DatasetStats;
-}
-export interface RKernelDatasetStatsClosedResponse {
-  readonly kind: "datasetStatsClosed";
-  readonly sessionId: string;
-  readonly statsId: string;
-}
-export interface RKernelExcelSheetsResponse {
-  readonly kind: "excelSheets";
-  readonly sessionId: string;
+};
+export type RKernelSummaryClosedResponse = Readonly<RSummaryClosedResponse>;
+export type RKernelDatasetStatsPendingResponse = Readonly<RDatasetStatsPendingResponse>;
+export type RKernelDatasetStatsCompleteResponse = Readonly<RDatasetStatsCompleteResponse>;
+export type RKernelDatasetStatsClosedResponse = Readonly<RDatasetStatsClosedResponse>;
+export type RKernelExcelSheetsResponse = Readonly<Omit<RExcelSheetsResponse, "sheets">> & {
   readonly sheets: readonly string[];
-}
-export interface RKernelSummaryResponse {
-  readonly kind: "summary";
-  readonly sessionId: string;
+};
+export type RKernelSummaryResponse = Readonly<Omit<RSummaryResponse, "summaries">> & {
   readonly summaries: readonly ColumnSummary[];
-}
-export interface RKernelDatasetStatsResponse {
-  readonly kind: "datasetStats";
-  readonly sessionId: string;
-  readonly totalRows: number;
-  readonly stats: DatasetStats;
-}
-export interface RKernelColumnValuesResponse {
-  readonly kind: "columnValues";
-  readonly sessionId: string;
-  readonly column: string;
+};
+export type RKernelDatasetStatsResponse = Readonly<RDatasetStatsResponse>;
+export type RKernelColumnValuesResponse = Readonly<Omit<RColumnValuesResponse, "values">> & {
   readonly values: readonly ValueCount[];
-  readonly hasMore: boolean;
-}
-export interface RKernelLookupFileDescribedResponse {
-  readonly kind: "lookupFileDescribed";
-  readonly sessionId: string;
+};
+export type RKernelLookupFileDescribedResponse = Readonly<Omit<RLookupFileDescribedResponse, "columns">> & {
   readonly columns: readonly Readonly<LookupFileColumn>[];
-  readonly rowCount: number;
-}
-export interface RKernelCellsFoundResponse {
-  readonly kind: "cellsFound";
-  readonly sessionId: string;
-  readonly matchCount: number;
+};
+export type RKernelCellsFoundResponse = Readonly<Omit<RCellsFoundResponse, "match">> & {
   readonly match?: RKernelFoundCell;
-}
-export interface RKernelStepInspectionInfoResponse {
-  readonly kind: "stepInspectionInfo";
-  readonly sessionId: string;
-  readonly revision: number;
-  readonly stepId: string;
-  readonly stepIndex: number;
-  readonly code: string;
-}
-export interface RKernelRunnableScriptResponse {
-  readonly kind: "runnableScript";
-  readonly sessionId: string;
-  readonly revision: number;
-  readonly code: string;
-}
-export interface RKernelDataExportedResponse {
-  readonly kind: "dataExported";
-  readonly sessionId: string;
-  readonly revision: number;
-  readonly exportId: string;
-  readonly format: RKernelExportFormat;
-  readonly rows: number;
-  readonly columns: number;
-  readonly bytes: number;
-}
-export interface RKernelDataExportClosedResponse {
-  readonly kind: "dataExportClosed";
-  readonly sessionId: string;
-  readonly revision: number;
-  readonly exportId: string;
-}
+};
+export type RKernelStepInspectionInfoResponse = Readonly<RStepInspectionInfoResponse>;
+export type RKernelRunnableScriptResponse = Readonly<RRunnableScriptResponse>;
+export type RKernelDataExportedResponse = Readonly<RDataExportedResponse>;
+export type RKernelDataExportClosedResponse = Readonly<RDataExportClosedResponse>;
 
 export type RKernelResponse =
   | RKernelSummaryPendingResponse

@@ -292,7 +292,7 @@ describe("notebook variable discovery", () => {
     notebookMocks.getKernel.mockResolvedValue(rKernel);
     notebookMocks.executeCode.mockImplementation((code) =>
       rDiscoveryOutputs(code, {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name, dataframeFlavor: "r.tibble" }]
       })
@@ -345,7 +345,7 @@ describe("notebook variable discovery", () => {
     notebookMocks.getKernel.mockResolvedValue(rNotebookKernel());
     notebookMocks.executeCode.mockImplementation((code) =>
       rDiscoveryOutputs(code, {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "sales_tbl", dataframeFlavor: "r.tibble" }]
       })
@@ -409,7 +409,7 @@ describe("notebook variable discovery", () => {
     notebookMocks.getKernel.mockResolvedValue(rNotebookKernel());
     notebookMocks.executeCode.mockImplementation((code) =>
       rDiscoveryOutputs(code, {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "sales_tbl", dataframeFlavor: "r.tibble" }]
       })
@@ -437,7 +437,7 @@ describe("notebook variable discovery", () => {
     notebookMocks.getKernel.mockResolvedValue(rNotebookKernel());
     notebookMocks.executeCode.mockImplementation((code) =>
       rDiscoveryOutputs(code, {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "sales_tbl", dataframeFlavor: "r.tibble" }]
       })
@@ -467,7 +467,7 @@ describe("notebook variable discovery", () => {
     notebookMocks.getKernel.mockResolvedValue(selectedKernel);
     notebookMocks.executeCode.mockImplementation((code) =>
       rDiscoveryOutputs(code, {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "sales_tbl", dataframeFlavor: "r.tibble" }]
       })
@@ -502,7 +502,7 @@ describe("notebook variable discovery", () => {
     notebookMocks.getKernel.mockResolvedValue(rNotebookKernel(disposeStatusListener));
     notebookMocks.executeCode.mockImplementation((code) =>
       rDiscoveryOutputs(code, {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "sales_tbl", dataframeFlavor: "r.tibble" }]
       })
@@ -539,7 +539,7 @@ describe("notebook variable discovery", () => {
     notebookMocks.getKernel.mockResolvedValue(rNotebookKernel(disposeStatusListener));
     notebookMocks.executeCode.mockImplementation((code) =>
       rDiscoveryOutputs(code, {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "sales_tbl", dataframeFlavor: "r.tibble" }]
       })
@@ -570,7 +570,7 @@ describe("notebook variable discovery", () => {
     notebookMocks.getKernel.mockResolvedValue(rNotebookKernel());
     notebookMocks.executeCode.mockImplementation((code) =>
       rDiscoveryOutputs(code, {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "sales_tbl", dataframeFlavor: "r.tibble" }]
       })
@@ -597,7 +597,7 @@ describe("notebook variable discovery", () => {
     notebookMocks.getKernel.mockResolvedValue(originalKernel);
     notebookMocks.executeCode.mockImplementation((code) =>
       rDiscoveryOutputs(code, {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "sales_tbl", dataframeFlavor: "r.tibble" }]
       })
@@ -631,14 +631,14 @@ describe("notebook variable discovery", () => {
     notebookMocks.executeCode
       .mockImplementationOnce((code) =>
         rDiscoveryOutputs(code, {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [{ name: "sales_tbl", dataframeFlavor: "r.tibble" }]
         })
       )
       .mockImplementationOnce((code) =>
         rDiscoveryOutputs(code, {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [changedVariable]
         })

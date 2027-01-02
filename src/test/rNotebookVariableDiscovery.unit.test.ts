@@ -26,7 +26,7 @@ describe("R notebook variable discovery", () => {
     expect(
       parseRNotebookVariableDiscoveryOutput(
         framed(MARKER, {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [
             { name: "z_tibble", dataframeFlavor: "r.tibble" },
@@ -48,9 +48,9 @@ describe("R notebook variable discovery", () => {
 
   it("rejects extra fields, repeated names, invalid flavors, invalid names, and oversized output", () => {
     const invalidPayloads: unknown[] = [
-      { protocolVersion: 1, truncated: false, variables: [], extra: true },
+      { protocolVersion: 5, truncated: false, variables: [], extra: true },
       {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [
           { name: "frame", dataframeFlavor: "r.data.frame" },
@@ -58,17 +58,17 @@ describe("R notebook variable discovery", () => {
         ]
       },
       {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "frame", dataframeFlavor: "r.grouped_df" }]
       },
       {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "frame\nname", dataframeFlavor: "r.data.frame" }]
       },
       {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "frame", dataframeFlavor: "r.data.frame", classes: ["data.frame"] }]
       }
@@ -202,7 +202,7 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
       const marker = discoveryMarker(code);
       return kernelOutput(
         framed(marker, {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [{ name: "orders", dataframeFlavor: "r.data.table" }]
         })
@@ -233,7 +233,7 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
     const firstKernel = rKernel(((code: string) =>
       kernelOutput(
         framed(discoveryMarker(code), {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [{ name: "frame", dataframeFlavor: "r.data.frame" }]
         })
@@ -257,7 +257,7 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
       const marker = discoveryMarker(code);
       return kernelOutput(
         framed(marker, {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [{ name: "orders", dataframeFlavor: "r.data.table" }]
         })
@@ -291,7 +291,7 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
     const controlled = controlledRKernel((code: string) =>
       kernelOutput(
         framed(discoveryMarker(code), {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [{ name: "orders", dataframeFlavor: "r.data.frame" }]
         })
@@ -318,7 +318,7 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
     const output = (code: string) =>
       kernelOutput(
         framed(discoveryMarker(code), {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [{ name: "orders", dataframeFlavor: "r.data.table" }]
         })
@@ -361,7 +361,7 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
     const selectedKernel = rKernel(((code: string) =>
       kernelOutput(
         framed(discoveryMarker(code), {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [
             {
@@ -388,7 +388,7 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
     const executeCode = vi.fn((code: string) =>
       kernelOutput(
         framed(discoveryMarker(code), {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [{ name: "frame", dataframeFlavor: "r.data.frame" }]
         })
@@ -421,7 +421,7 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
       execution += 1;
       return kernelOutput(
         framed(discoveryMarker(code), {
-          protocolVersion: 1,
+          protocolVersion: 5,
           truncated: false,
           variables: [
             {
@@ -449,7 +449,7 @@ cat("__CALLER_AND_SOURCE_OK__\\n")
     setWorkspaceState(true, document);
     const parsed = parseRNotebookVariableDiscoveryOutput(
       framed(MARKER, {
-        protocolVersion: 1,
+        protocolVersion: 5,
         truncated: false,
         variables: [{ name: "frame", dataframeFlavor: "r.data.frame" }]
       }),
@@ -554,7 +554,7 @@ async function* replacingKernelOutput(
         mime: "application/x.notebook.stream.stdout",
         data: Buffer.from(
           framed(discoveryMarker(code), {
-            protocolVersion: 1,
+            protocolVersion: 5,
             truncated: false,
             variables: [{ name: "frame", dataframeFlavor: "r.data.frame" }]
           }),

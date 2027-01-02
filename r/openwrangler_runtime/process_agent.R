@@ -21,7 +21,7 @@ document_root <- normalizePath(startup_values[[2L]], winslash = "/", mustWork = 
 response_root <- normalizePath(startup_values[[3L]], winslash = "/", mustWork = TRUE)
 export_root <- normalizePath(startup_values[[4L]], winslash = "/", mustWork = TRUE)
 
-protocol_version <- 1L
+protocol_version <- 5L
 maximum_request_bytes <- 16L * 1024L * 1024L
 maximum_response_bytes <- 17L * 1024L * 1024L
 maximum_ready_bytes <- 64L * 1024L
@@ -96,7 +96,7 @@ ready_path <- file.path(response_root, "ready.json")
 if (!requireNamespace("jsonlite", quietly = TRUE)) {
   atomic_write_raw(
     ready_path,
-    charToRaw('{"protocolVersion":1,"status":"error","message":"Open Wrangler requires the jsonlite R package."}')
+    charToRaw('{"protocolVersion":5,"status":"error","message":"Open Wrangler requires the jsonlite R package."}')
   )
   quit(save = "no", status = 1L, runLast = FALSE)
 }
@@ -104,7 +104,7 @@ if (!requireNamespace("jsonlite", quietly = TRUE)) {
 if (!requireNamespace("rlang", quietly = TRUE)) {
   atomic_write_raw(
     ready_path,
-    charToRaw('{"protocolVersion":1,"status":"error","message":"Open Wrangler requires the rlang R package."}')
+    charToRaw('{"protocolVersion":5,"status":"error","message":"Open Wrangler requires the rlang R package."}')
   )
   quit(save = "no", status = 1L, runLast = FALSE)
 }

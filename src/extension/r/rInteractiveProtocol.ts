@@ -1,11 +1,12 @@
 import type { BigIntStats } from "node:fs";
 import * as vscode from "vscode";
+import { PROTOCOL_VERSION } from "../../shared/protocol";
 import { isRecord } from "../../shared/runtimeGuards";
 import type { RProcessVariableDiscovery } from "./rProcessTransport";
 import { decodeRKernelResponseJson } from "./rRuntimeProtocol";
 import { decodeRTransportDiscoveryVariables, RKernelDiagnosticError } from "./rTransportSessionClient";
 
-export const INTERACTIVE_PROTOCOL_VERSION = 1;
+export const INTERACTIVE_PROTOCOL_VERSION = PROTOCOL_VERSION;
 const MAX_DISCOVERY_VARIABLES = 256;
 const MAX_VARIABLE_NAME_BYTES = 1_024;
 

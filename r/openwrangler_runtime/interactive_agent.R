@@ -1,6 +1,5 @@
 openwrangler_r_interactive_agent <- local({
-  protocol_version <- 1L
-  kernel_transport_version <- 5L
+  protocol_version <- 5L
   maximum_request_bytes <- 16L * 1024L * 1024L
   maximum_response_bytes <- 17L * 1024L * 1024L
   maximum_error_bytes <- 4096L
@@ -80,7 +79,7 @@ openwrangler_r_interactive_agent <- local({
         "in the active R session. Install it with install.packages('jsonlite').",
         '","recoverable":true}}'
       ),
-      kernel_transport_version,
+      protocol_version,
       request_id
     )
   }
@@ -155,7 +154,7 @@ openwrangler_r_interactive_agent <- local({
 
   error_response <- function(request_id, error) {
     encode_json(list(
-      protocolVersion = kernel_transport_version,
+      protocolVersion = protocol_version,
       requestId = request_id,
       response = list(
         kind = "error",
