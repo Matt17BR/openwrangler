@@ -88,10 +88,11 @@ def test_authority_rejects_bad_ranges_qualification_and_duplicate_names(
 
     reversed_range = copy.deepcopy(baseline)
     reversed_range["dependencies"][0]["minimumVersion"] = "2"
+    reversed_range["dependencies"][0]["maximumVersionExclusive"] = "2"
     invalid.append((reversed_range, "invalid_authority_range"))
 
     unbounded = copy.deepcopy(baseline)
-    unbounded["dependencies"][0]["maximumVersionExclusive"] = None
+    unbounded["dependencies"][0]["minimumVersion"] = None
     invalid.append((unbounded, "unbounded_authority_range"))
 
     unqualified_minimum = copy.deepcopy(baseline)
@@ -99,7 +100,7 @@ def test_authority_rejects_bad_ranges_qualification_and_duplicate_names(
     invalid.append((unqualified_minimum, "invalid_authority_qualification"))
 
     unsupported_python = copy.deepcopy(baseline)
-    unsupported_python["dependencies"][0]["qualification"]["qualifiedCases"][0]["pythonVersion"] = "3.15"
+    unsupported_python["dependencies"][0]["qualification"]["qualifiedCases"][0]["pythonVersion"] = "3.9"
     invalid.append((unsupported_python, "invalid_authority_qualification"))
 
     prerelease = copy.deepcopy(baseline)
@@ -219,7 +220,7 @@ def test_version_fields_share_the_runtime_guard_boundary(tmp_path: Path) -> None
 def test_python_package_metadata_matches_the_supported_range() -> None:
     metadata = tomllib.loads(authority.PYPROJECT_PATH.read_text(encoding="utf-8"))
     assert SpecifierSet(metadata["project"]["requires-python"]) == SpecifierSet(
-        f">={authority.SUPPORTED_PYTHON_MINIMUM},<{authority.SUPPORTED_PYTHON_MAXIMUM_EXCLUSIVE}"
+        f">={authority.SUPPORTED_PYTHON_MINIMUM}"
     )
 
 
@@ -279,14 +280,13 @@ def test_every_descriptor_uses_the_runtime_guard_pep440_rules() -> None:
             unsupported = ("0",)
         else:
             assert dependency.minimum_version is not None
-            assert dependency.maximum_version_exclusive is not None
             supported = (
                 dependency.minimum_version,
                 dependency.qualified_versions[-1],
             )
             unsupported = (
                 f"{dependency.minimum_version}rc1",
-                dependency.maximum_version_exclusive,
+                *((dependency.maximum_version_exclusive,) if dependency.maximum_version_exclusive is not None else ()),
                 *dependency.excluded_versions,
             )
         for version in supported:
@@ -301,13 +301,12 @@ def test_runtime_guard_accepts_only_bounded_stable_interior_exclusions() -> None
     assert dependency_guard._normalize_dependency(descriptor, code="invalid_request") == descriptor
 
     invalid_specs = (
-        "polars>=1.35.2,!=1.44.*,<2",
-        "polars>=1.35.2,!=1.35.2,<2",
-        "polars>=1.35.2,!=2,<2",
-        "polars>=1.35.2,!=1.44.0rc1,<2",
-        "polars>=1.35.2,!=1.44.0+local,<2",
-        "polars>=1.35.2,>1.40,!=1.44.0,<2",
-        "polars>=1.35.2," + ",".join(f"!=1.{minor}.0" for minor in range(36, 53)) + ",<2",
+        "polars>=1.35.2,!=1.44.*",
+        "polars>=1.35.2,!=1.35.2",
+        "polars>=1.35.2,!=1.44.0rc1",
+        "polars>=1.35.2,!=1.44.0+local",
+        "polars>=1.35.2,>1.40,!=1.44.0",
+        "polars>=1.35.2," + ",".join(f"!=1.{minor}.0" for minor in range(36, 53)),
     )
     for install_spec in invalid_specs:
         with pytest.raises(dependency_guard.GuardError, match="^invalid_request$"):
@@ -356,11 +355,11 @@ def _temporary_consumers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tup
     host = tmp_path / "pythonEnvironmentModel.ts"
     workflow = tmp_path / "cross-platform.yml"
     pyproject.write_text(
-        authority.PYPROJECT_PATH.read_text(encoding="utf-8").replace("polars>=1.35.2,!=1.44.0,<2", "polars>=0,<1", 1),
+        authority.PYPROJECT_PATH.read_text(encoding="utf-8").replace("polars>=1.35.2,!=1.44.0", "polars>=0,<1", 1),
         encoding="utf-8",
     )
     host.write_text(
-        authority.HOST_PATH.read_text(encoding="utf-8").replace("polars>=1.35.2,!=1.44.0,<2", "polars>=0,<1", 1),
+        authority.HOST_PATH.read_text(encoding="utf-8").replace("polars>=1.35.2,!=1.44.0", "polars>=0,<1", 1),
         encoding="utf-8",
     )
     workflow.write_text(

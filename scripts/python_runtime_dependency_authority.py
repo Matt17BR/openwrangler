@@ -55,7 +55,6 @@ _MODULE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
 _DISTRIBUTION = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,127})$")
 _PYTHON_MAJOR_MINOR = re.compile(r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$")
 SUPPORTED_PYTHON_MINIMUM = Version("3.10")
-SUPPORTED_PYTHON_MAXIMUM_EXCLUSIVE = Version("3.15")
 
 
 class AuthorityError(ValueError):
@@ -122,7 +121,8 @@ class Dependency:
             return f"=={self.exact_version}"
         constraints = [f">={self.minimum_version}"]
         constraints.extend(f"!={version}" for version in self.excluded_versions)
-        constraints.append(f"<{self.maximum_version_exclusive}")
+        if self.maximum_version_exclusive is not None:
+            constraints.append(f"<{self.maximum_version_exclusive}")
         return ",".join(constraints)
 
     @property
@@ -150,9 +150,9 @@ class Dependency:
             result["exactVersion"] = self.exact_version
         else:
             assert self.minimum_version is not None
-            assert self.maximum_version_exclusive is not None
             result["minimumVersion"] = self.minimum_version
-            result["maximumVersionExclusive"] = self.maximum_version_exclusive
+            if self.maximum_version_exclusive is not None:
+                result["maximumVersionExclusive"] = self.maximum_version_exclusive
         return result
 
 
@@ -214,7 +214,8 @@ def _python_major_minor(
         or version.is_postrelease
         or version.local is not None
         or len(version.release) != 2
-        or not SUPPORTED_PYTHON_MINIMUM <= version < SUPPORTED_PYTHON_MAXIMUM_EXCLUSIVE
+        or version.release[0] != 3
+        or version < SUPPORTED_PYTHON_MINIMUM
     ):
         _fail(code)
     return text, version
@@ -345,15 +346,14 @@ def load_authority(path: Path | None = None) -> tuple[Dependency, ...]:
             lower = upper = exact_version
             specifier = SpecifierSet(f"=={exact_text}")
         else:
-            if (
-                entry["minimumVersion"] is None
-                or entry["maximumVersionExclusive"] is None
-            ):
+            if entry["minimumVersion"] is None:
                 _fail("unbounded_authority_range")
             minimum_text, lower = _version(entry["minimumVersion"])
-            maximum_text, upper = _version(entry["maximumVersionExclusive"])
-            if lower >= upper:
-                _fail("invalid_authority_range")
+            upper: Version | None = None
+            if entry["maximumVersionExclusive"] is not None:
+                maximum_text, upper = _version(entry["maximumVersionExclusive"])
+                if lower >= upper:
+                    _fail("invalid_authority_range")
             raw_exclusions = entry.get("excludedVersions")
             if raw_exclusions is not None:
                 if (
@@ -369,7 +369,8 @@ def load_authority(path: Path | None = None) -> tuple[Dependency, ...]:
                         or excluded_version.is_prerelease
                         or excluded_version.is_devrelease
                         or excluded_version.local is not None
-                        or not lower < excluded_version < upper
+                        or excluded_version <= lower
+                        or (upper is not None and excluded_version >= upper)
                         or (
                             excluded_versions
                             and excluded_versions[-1] >= excluded_version
@@ -380,13 +381,13 @@ def load_authority(path: Path | None = None) -> tuple[Dependency, ...]:
                     excluded_versions.append(excluded_version)
             constraints = [f">={minimum_text}"]
             constraints.extend(f"!={version}" for version in excluded_texts)
-            constraints.append(f"<{maximum_text}")
+            if maximum_text is not None:
+                constraints.append(f"<{maximum_text}")
             specifier = SpecifierSet(",".join(constraints))
         if (
             lower.is_prerelease
             or lower.is_devrelease
-            or upper.is_prerelease
-            or upper.is_devrelease
+            or (upper is not None and (upper.is_prerelease or upper.is_devrelease))
         ):
             _fail("invalid_authority_version")
 
@@ -437,14 +438,16 @@ def load_authority(path: Path | None = None) -> tuple[Dependency, ...]:
             ):
                 _fail("invalid_authority_qualification")
         else:
-            assert maximum_text is not None
             if (
                 cohort_kind not in {"major", "minor"}
                 or qualified_versions[0] != lower
                 or _cohort_key(lower, cohort_kind)
                 != _cohort_key(qualified_versions[0], cohort_kind)
                 or not _cohorts_are_contiguous(qualified_versions, cohort_kind)
-                or upper != _next_cohort(qualified_versions[-1], cohort_kind)
+                or (
+                    upper is not None
+                    and upper != _next_cohort(qualified_versions[-1], cohort_kind)
+                )
             ):
                 _fail("invalid_authority_qualification")
 

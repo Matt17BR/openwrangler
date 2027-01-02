@@ -2859,7 +2859,10 @@ class PolarsEngine(DataFrameEngine):
             row_id = self._row_id_column(df)
             visible = df.drop(row_id) if row_id is not None else df
             try:
-                return visible.sql(query, table_name="df")
+                result = visible.sql(query, table_name="df")
+                if isinstance(result, pl.LazyFrame):
+                    result.collect_schema()
+                return result
             except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError) as error:
                 raise EngineError(f"Polars SQL query failed: {error}") from error
         if kind == "customCode":

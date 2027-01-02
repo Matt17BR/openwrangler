@@ -44,7 +44,7 @@ const PROFILE_LABELS = Object.freeze({
 const PROBE_SOURCE = [
   "import importlib",
   "import sys",
-  `if not ((3, 10) <= sys.version_info[:2] <= (3, 14)): raise SystemExit(${INTERPRETER_FAILURE_EXIT})`,
+  `if sys.version_info[:2] < (3, 10): raise SystemExit(${INTERPRETER_FAILURE_EXIT})`,
   "sys.path.insert(0, sys.argv.pop(1))",
   "for name in sys.argv[1:]:",
   "    try:",
@@ -183,7 +183,7 @@ function prerequisiteError(
     kind === "dependencies"
       ? `${PROFILE_LABELS[profile]} requires these modules in the selected interpreter: ${PROFILES[profile].join(", ")}. ` +
         "Install the prepared acceptance dependencies before running this command."
-      : `${PROFILE_LABELS[profile]} requires one existing absolute Python 3.10-3.14 interpreter. ` +
+      : `${PROFILE_LABELS[profile]} requires one existing absolute Python 3.10 or newer interpreter. ` +
         `Set ${override}, use an absolute setup-python pythonLocation or VIRTUAL_ENV, or prepare the repository .venv.`;
   const error = new Error(`${code}: ${detail}`);
   error.code = code;

@@ -122,7 +122,7 @@ describe("owned dependency installation", () => {
     });
     expect(existsSync(privateCwd)).toBe(true);
     if (process.platform !== "win32") expect(statSync(privateCwd).mode & 0o077).toBe(0);
-    expect(operation.requirements).toEqual(["pandas>=2.3.3,<4", "xlrd>=2.0.2,<3"]);
+    expect(operation.requirements).toEqual(["pandas>=2.3.3", "xlrd>=2.0.2"]);
     expect(operation.didSpawn()).toBe(false);
     expect(operation.didAuthorize()).toBe(false);
 
@@ -150,18 +150,18 @@ describe("owned dependency installation", () => {
           {
             importModule: "pandas",
             distribution: "pandas",
-            installSpec: "pandas>=2.3.3,<4",
+            installSpec: "pandas>=2.3.3",
             exactVersion: null,
             minimumVersion: "2.3.3",
-            maximumVersionExclusive: "4"
+            maximumVersionExclusive: null
           },
           {
             importModule: "xlrd",
             distribution: "xlrd",
-            installSpec: "xlrd>=2.0.2,<3",
+            installSpec: "xlrd>=2.0.2",
             exactVersion: null,
             minimumVersion: "2.0.2",
-            maximumVersionExclusive: "3"
+            maximumVersionExclusive: null
           }
         ]
       }

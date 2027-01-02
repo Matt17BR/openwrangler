@@ -45,8 +45,8 @@ The Pandas and Polars rows below are required for stable releases.
 ## Supported environments
 
 - Desktop VS Code (qualified on Linux, macOS, and Windows); Cursor is tested on Linux and remains experimental.
-- Python 3.10 to 3.14 with Pandas 2.x/3.x, Polars 1.x, and DuckDB 1.5.4+/2.0.x. Polars and DuckDB provide local large-data and SQL execution without a JVM.
-- R 4.4 and 4.5 with native `base`, `dplyr`, `data.table`, and `collapse` cleaning libraries.
+- Python 3.10 or newer with Pandas 2.x/3.x, Polars, and DuckDB. Polars and DuckDB provide local large-data and SQL execution without a JVM.
+- R 4.x (CI tests R 4.4 and 4.6) with native `base`, `dplyr`, `data.table`, and `collapse` cleaning libraries.
 - Workspace Trust is required for all runtime execution, package installation, custom code, SQL queries, and exports.
 
 ## Files and exports

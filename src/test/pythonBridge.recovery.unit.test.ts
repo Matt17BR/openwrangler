@@ -89,7 +89,7 @@ describe("PythonBridge dependency guard recovery", () => {
     const { internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({
-      missing: ["pandas>=2.3.3,<4", "xlrd>=2.0.2,<3"]
+      missing: ["pandas>=2.3.3", "xlrd>=2.0.2"]
     });
 
     await expect(
@@ -103,16 +103,14 @@ describe("PythonBridge dependency guard recovery", () => {
       {
         importModule: "pandas",
         distribution: "pandas",
-        installSpec: "pandas>=2.3.3,<4",
-        minimumVersion: "2.3.3",
-        maximumVersionExclusive: "4"
+        installSpec: "pandas>=2.3.3",
+        minimumVersion: "2.3.3"
       },
       {
         importModule: "xlrd",
         distribution: "xlrd",
-        installSpec: "xlrd>=2.0.2,<3",
-        minimumVersion: "2.0.2",
-        maximumVersionExclusive: "3"
+        installSpec: "xlrd>=2.0.2",
+        minimumVersion: "2.0.2"
       }
     ]);
   });

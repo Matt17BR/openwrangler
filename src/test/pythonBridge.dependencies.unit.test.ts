@@ -213,10 +213,10 @@ describe("PythonBridge dependency installation", () => {
   );
 
   it.each([
-    { name: "engine", requirements: ["duckdb>=1.5.4,<3"], modules: ["duckdb"], supporting: false },
+    { name: "engine", requirements: ["duckdb>=1.5.4"], modules: ["duckdb"], supporting: false },
     {
       name: "supporting packages",
-      requirements: ["pytz>=2026.3.post1,<2027"],
+      requirements: ["pytz>=2026.3.post1"],
       modules: ["pytz"],
       supporting: true
     }
@@ -257,7 +257,7 @@ describe("PythonBridge dependency installation", () => {
       const { bridge, internals, launchDependencyInstall } = createDependencyHarness();
       const source = remoteFileSource();
       vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({
-        missing: state === "ready" ? [] : ["pandas>=2.3.3,<4"]
+        missing: state === "ready" ? [] : ["pandas>=2.3.3"]
       });
       const warning = vi.spyOn(vscode.window, "showWarningMessage").mockResolvedValue(undefined);
 
@@ -265,7 +265,7 @@ describe("PythonBridge dependency installation", () => {
 
       expect(launchDependencyInstall).not.toHaveBeenCalled();
       expect(warning).toHaveBeenCalledTimes(state === "ready" ? 0 : 1);
-      if (state === "declined") expect(internals.lastMissingDependencies?.requirements).toEqual(["pandas>=2.3.3,<4"]);
+      if (state === "declined") expect(internals.lastMissingDependencies?.requirements).toEqual(["pandas>=2.3.3"]);
     }
   );
 
@@ -278,7 +278,7 @@ describe("PythonBridge dependency installation", () => {
     const action = bridge.installFileDependencies(remoteFileSource(), "pandas", { cancellation });
     await vi.waitFor(() => expect(pythonEnvironment.probeDependencies).toHaveBeenCalledOnce());
     cancellation.cancel();
-    probe.resolve({ missing: ["pandas>=2.3.3,<4"] });
+    probe.resolve({ missing: ["pandas>=2.3.3"] });
 
     await expect(action).resolves.toBe(false);
     expect(warning).not.toHaveBeenCalled();
@@ -311,7 +311,7 @@ describe("PythonBridge dependency installation", () => {
 
   it("refuses a source-bound install when its environment changes during confirmation", async () => {
     const { bridge, launchDependencyInstall } = createDependencyHarness();
-    vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: ["pandas>=2.3.3,<4"] });
+    vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: ["pandas>=2.3.3"] });
     const choice = deferred<"Install">();
     const warning = vi
       .spyOn(vscode.window, "showWarningMessage")
@@ -326,7 +326,7 @@ describe("PythonBridge dependency installation", () => {
 
   it("aborts a cancelled file install at READY without authorizing writes", async () => {
     const { bridge, raw, launchDependencyInstall } = createDependencyHarness();
-    vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: ["pandas>=2.3.3,<4"] });
+    vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: ["pandas>=2.3.3"] });
     vi.spyOn(vscode.window, "showWarningMessage").mockResolvedValue("Install" as never);
     const controlled = controlledDependencyInstall(undefined, true);
     launchDependencyInstall.mockReturnValue(controlled.operation);
@@ -1313,7 +1313,7 @@ describe("PythonBridge dependency installation", () => {
     const firstPreparation = internals.prepareRequest(request);
     const overlappingPreparation = internals.prepareRequest(request);
     await vi.waitFor(() => expect(pythonEnvironment.probeDependencies).toHaveBeenCalledOnce());
-    sharedProbe.resolve({ missing: ["polars>=1.35.2,!=1.44.0,<2"] });
+    sharedProbe.resolve({ missing: ["polars>=1.35.2,!=1.44.0"] });
     await expect(firstPreparation).resolves.toMatchObject({ kind: "error", code: "missing_dependencies" });
     await expect(overlappingPreparation).resolves.toMatchObject({
       kind: "error",

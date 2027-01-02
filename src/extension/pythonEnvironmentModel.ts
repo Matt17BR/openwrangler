@@ -22,58 +22,50 @@ const PYTHON_RUNTIME_DEPENDENCIES: Readonly<Record<PythonRuntimeDependencyId, Re
     polars: Object.freeze({
       importModule: "polars",
       distribution: "polars",
-      installSpec: "polars>=1.35.2,!=1.44.0,<2",
-      minimumVersion: "1.35.2",
-      maximumVersionExclusive: "2"
+      installSpec: "polars>=1.35.2,!=1.44.0",
+      minimumVersion: "1.35.2"
     }),
     duckdb: Object.freeze({
       importModule: "duckdb",
       distribution: "duckdb",
-      installSpec: "duckdb>=1.5.4,<3",
-      minimumVersion: "1.5.4",
-      maximumVersionExclusive: "3"
+      installSpec: "duckdb>=1.5.4",
+      minimumVersion: "1.5.4"
     }),
     pytz: Object.freeze({
       importModule: "pytz",
       distribution: "pytz",
-      installSpec: "pytz>=2026.3.post1,<2027",
-      minimumVersion: "2026.3.post1",
-      maximumVersionExclusive: "2027"
+      installSpec: "pytz>=2026.3.post1",
+      minimumVersion: "2026.3.post1"
     }),
     pandas: Object.freeze({
       importModule: "pandas",
       distribution: "pandas",
-      installSpec: "pandas>=2.3.3,<4",
-      minimumVersion: "2.3.3",
-      maximumVersionExclusive: "4"
+      installSpec: "pandas>=2.3.3",
+      minimumVersion: "2.3.3"
     }),
     pyarrow: Object.freeze({
       importModule: "pyarrow",
       distribution: "pyarrow",
-      installSpec: "pyarrow>=25,<26",
-      minimumVersion: "25",
-      maximumVersionExclusive: "26"
+      installSpec: "pyarrow>=25",
+      minimumVersion: "25"
     }),
     openpyxl: Object.freeze({
       importModule: "openpyxl",
       distribution: "openpyxl",
-      installSpec: "openpyxl>=3.1.5,<4",
-      minimumVersion: "3.1.5",
-      maximumVersionExclusive: "4"
+      installSpec: "openpyxl>=3.1.5",
+      minimumVersion: "3.1.5"
     }),
     xlrd: Object.freeze({
       importModule: "xlrd",
       distribution: "xlrd",
-      installSpec: "xlrd>=2.0.2,<3",
-      minimumVersion: "2.0.2",
-      maximumVersionExclusive: "3"
+      installSpec: "xlrd>=2.0.2",
+      minimumVersion: "2.0.2"
     }),
     fastexcel: Object.freeze({
       importModule: "fastexcel",
       distribution: "fastexcel",
-      installSpec: "fastexcel>=0.20.2,<1",
-      minimumVersion: "0.20.2",
-      maximumVersionExclusive: "1"
+      installSpec: "fastexcel>=0.20.2",
+      minimumVersion: "0.20.2"
     })
   });
 // END GENERATED PYTHON RUNTIME DEPENDENCIES
@@ -244,7 +236,7 @@ export function trustedPickleConversionDependencies(): PythonDependency[] {
 }
 
 export function isSupportedPythonVersion(major: number, minor: number): boolean {
-  return major === 3 && minor >= 10 && minor <= 14;
+  return major === 3 && minor >= 10;
 }
 
 const R_ONLY_FORMAT_EXTENSIONS = new Set(["rds", "rda", "rdata", "sav", "dta", "sas7bdat"]);

@@ -7,7 +7,7 @@
       "distribution": "polars",
       "exactVersion": null,
       "minimumVersion": "1.35.2",
-      "maximumVersionExclusive": "2",
+      "maximumVersionExclusive": null,
       "excludedVersions": ["1.44.0"],
       "pyprojectGroup": "runtime",
       "qualification": {
@@ -25,7 +25,7 @@
       "distribution": "duckdb",
       "exactVersion": null,
       "minimumVersion": "1.5.4",
-      "maximumVersionExclusive": "3",
+      "maximumVersionExclusive": null,
       "pyprojectGroup": "runtime",
       "qualification": {
         "cohortKind": "major",
@@ -42,7 +42,7 @@
       "distribution": "pytz",
       "exactVersion": null,
       "minimumVersion": "2026.3.post1",
-      "maximumVersionExclusive": "2027",
+      "maximumVersionExclusive": null,
       "pyprojectGroup": "runtime",
       "qualification": {
         "cohortKind": "major",
@@ -56,7 +56,7 @@
       "distribution": "pandas",
       "exactVersion": null,
       "minimumVersion": "2.3.3",
-      "maximumVersionExclusive": "4",
+      "maximumVersionExclusive": null,
       "pyprojectGroup": "runtime",
       "qualification": {
         "cohortKind": "major",
@@ -73,14 +73,14 @@
       "distribution": "pyarrow",
       "exactVersion": null,
       "minimumVersion": "25",
-      "maximumVersionExclusive": "26",
+      "maximumVersionExclusive": null,
       "pyprojectGroup": "runtime",
       "qualification": {
         "cohortKind": "major",
         "minimumStatus": "qualified",
         "qualifiedCases": [
           { "pythonVersion": "3.12", "version": "25.0.0" },
-          { "pythonVersion": "3.12", "version": "25.0.1" }
+          { "pythonVersion": "3.12", "version": "26.0.1" }
         ]
       }
     },
@@ -90,7 +90,7 @@
       "distribution": "openpyxl",
       "exactVersion": null,
       "minimumVersion": "3.1.5",
-      "maximumVersionExclusive": "4",
+      "maximumVersionExclusive": null,
       "pyprojectGroup": "runtime",
       "qualification": {
         "cohortKind": "major",
@@ -104,7 +104,7 @@
       "distribution": "xlrd",
       "exactVersion": null,
       "minimumVersion": "2.0.2",
-      "maximumVersionExclusive": "3",
+      "maximumVersionExclusive": null,
       "pyprojectGroup": "runtime",
       "qualification": {
         "cohortKind": "major",
@@ -118,7 +118,7 @@
       "distribution": "ipython",
       "exactVersion": null,
       "minimumVersion": "9.15.0",
-      "maximumVersionExclusive": "10",
+      "maximumVersionExclusive": null,
       "pyprojectGroup": "runtime",
       "qualification": {
         "cohortKind": "major",
@@ -141,7 +141,7 @@
       "distribution": "fastexcel",
       "exactVersion": null,
       "minimumVersion": "0.20.2",
-      "maximumVersionExclusive": "1",
+      "maximumVersionExclusive": null,
       "pyprojectGroup": "dev",
       "qualification": {
         "cohortKind": "major",

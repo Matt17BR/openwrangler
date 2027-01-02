@@ -1561,7 +1561,7 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
     const stderrHint = stderr ? ` Runtime stderr: ${stderr}` : "";
     return new Error(
       `Open Wrangler could not talk to its Python runtime (${reason}).${pathHint}${stderrHint} ` +
-        "Select a compatible Python 3.10-3.14 environment with the Open Wrangler: Change Runtime command."
+        "Select a compatible Python 3.10 or newer environment with the Open Wrangler: Change Runtime command."
     );
   }
 }
