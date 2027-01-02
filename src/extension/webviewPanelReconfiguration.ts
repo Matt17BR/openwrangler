@@ -19,7 +19,6 @@ import type {
   OpenWranglerBridge
 } from "./dataBridge";
 import { ImportCancelledError, promptImportOptions } from "./files/importOptions";
-import { dependencyGuardRecoveryGuidance } from "./pythonDependencyState";
 import { automaticBackends } from "./pythonEnvironmentModel";
 import { supportsRCsvImportOptions } from "./r/rProcessTransport";
 import { supportsRFileExecution } from "./r/rscriptPath";
@@ -540,7 +539,7 @@ export async function runBackendChange(
     await host.postImportResponse({
       kind: "error",
       code: retry ? "dependency_install_failed" : "bridge_error",
-      message: retry ? dependencyGuardRecoveryGuidance(error) : error instanceof Error ? error.message : String(error),
+      message: error instanceof Error ? error.message : String(error),
       recoverable: true,
       sessionId: host.sessionId
     });

@@ -582,7 +582,6 @@ export async function run(): Promise<void> {
     "openWrangler.changeRuntime",
     "openWrangler.clearRuntime",
     "openWrangler.installRuntimeDependencies",
-    "openWrangler.revalidateRuntimeDependencies",
     "openWrangler.startOperation",
     "openWrangler.applyStep",
     "openWrangler.discardStep",

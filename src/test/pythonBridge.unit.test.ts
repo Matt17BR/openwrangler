@@ -1,7 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { join } from "node:path";
 import * as vscode from "vscode";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ErrorResponse, OpenWranglerRequest, SessionBoundRequest, SessionSource } from "../shared/protocol";
 import * as pythonEnvironment from "../extension/pythonEnvironment";
 import { PythonBridge } from "../extension/pythonBridge";
@@ -24,7 +24,6 @@ import {
   openedFor,
   remoteFileSource,
   remoteSourceAt,
-  resetDependencyGuardMocks,
   setWorkspaceTrust,
   testExecutableIdentity,
   testExtensionContext,
@@ -43,19 +42,6 @@ vi.mock("../extension/pythonEnvironment", async (importOriginal) => {
     probeDependencies: vi.fn(),
     resolvePythonEnvironment: vi.fn()
   };
-});
-
-vi.mock("../extension/dependencyInstaller", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../extension/dependencyInstaller")>();
-  return {
-    ...actual,
-    startDependencyGuardStatus: vi.fn(),
-    startDependencyGuardValidation: vi.fn()
-  };
-});
-
-beforeEach(() => {
-  resetDependencyGuardMocks();
 });
 
 describe("PythonBridge remote source gating", () => {

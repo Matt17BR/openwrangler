@@ -92,11 +92,6 @@ export function registerRuntimeCommands(
       )
     );
     context.subscriptions.push(
-      vscode.commands.registerCommand("openWrangler.revalidateRuntimeDependencies", () =>
-        bridge.revalidateRuntimeDependencies()
-      )
-    );
-    context.subscriptions.push(
       vscode.commands.registerCommand("openWrangler.copyDiagnostics", async () => {
         const report = collectSanitizedDiagnostics(context, bridge, coordinator);
         await vscode.env.clipboard.writeText(report);

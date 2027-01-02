@@ -11,7 +11,6 @@ const runtimeMocks = vi.hoisted(() => ({
   disposedRegistrations: vi.fn(),
   disposalFailures: new Map<string, Error>(),
   installMissingDependencies: vi.fn(async () => false),
-  revalidateRuntimeDependencies: vi.fn(async () => false),
   clearRuntimeSelection: vi.fn(),
   updateSetting: vi.fn(async () => undefined),
   writeClipboardText: vi.fn(async (_text: string) => undefined)
@@ -71,8 +70,6 @@ describe("runtime dependency command", () => {
     runtimeMocks.disposalFailures.clear();
     runtimeMocks.installMissingDependencies.mockClear();
     runtimeMocks.installMissingDependencies.mockResolvedValue(false);
-    runtimeMocks.revalidateRuntimeDependencies.mockClear();
-    runtimeMocks.revalidateRuntimeDependencies.mockResolvedValue(false);
     runtimeMocks.clearRuntimeSelection.mockClear();
     runtimeMocks.updateSetting.mockClear();
     runtimeMocks.writeClipboardText.mockClear();
@@ -98,18 +95,6 @@ describe("runtime dependency command", () => {
     expect(runtimeMocks.installMissingDependencies.mock.calls[0]).toEqual([]);
   });
 
-  it("ignores arbitrary caller arguments and invokes dependency revalidation without arguments", async () => {
-    register();
-
-    const result = await command("openWrangler.revalidateRuntimeDependencies")("environment", "token", {
-      confirmed: true
-    });
-
-    expect(result).toBe(false);
-    expect(runtimeMocks.revalidateRuntimeDependencies).toHaveBeenCalledOnce();
-    expect(runtimeMocks.revalidateRuntimeDependencies.mock.calls[0]).toEqual([]);
-  });
-
   it("explicitly invalidates a changed runtime even if the configuration update emits no event", async () => {
     register();
 
@@ -132,7 +117,6 @@ describe("runtime dependency command", () => {
     const bridge = {
       clearRuntimeSelection: runtimeMocks.clearRuntimeSelection,
       installMissingDependencies: runtimeMocks.installMissingDependencies,
-      revalidateRuntimeDependencies: runtimeMocks.revalidateRuntimeDependencies,
       runtimeRunning: true,
       runtimeEnvironment: () => ({
         executable: "/Users/secret-user/private-venv/bin/python",
@@ -162,8 +146,7 @@ describe("runtime dependency command", () => {
     const context = { subscriptions: [] } as unknown as ExtensionContext;
     const bridge = {
       clearRuntimeSelection: runtimeMocks.clearRuntimeSelection,
-      installMissingDependencies: runtimeMocks.installMissingDependencies,
-      revalidateRuntimeDependencies: runtimeMocks.revalidateRuntimeDependencies
+      installMissingDependencies: runtimeMocks.installMissingDependencies
     } as unknown as PythonBridge;
 
     expect(() => registerRuntimeCommands(context, bridge)).toThrow("runtime registration failed");
@@ -183,8 +166,7 @@ describe("runtime dependency command", () => {
     const context = { subscriptions: [] } as unknown as ExtensionContext;
     const bridge = {
       clearRuntimeSelection: runtimeMocks.clearRuntimeSelection,
-      installMissingDependencies: runtimeMocks.installMissingDependencies,
-      revalidateRuntimeDependencies: runtimeMocks.revalidateRuntimeDependencies
+      installMissingDependencies: runtimeMocks.installMissingDependencies
     } as unknown as PythonBridge;
 
     const error = captureFailure(() => registerRuntimeCommands(context, bridge));
@@ -203,8 +185,7 @@ describe("runtime dependency command", () => {
 function register(): void {
   const bridge = {
     clearRuntimeSelection: runtimeMocks.clearRuntimeSelection,
-    installMissingDependencies: runtimeMocks.installMissingDependencies,
-    revalidateRuntimeDependencies: runtimeMocks.revalidateRuntimeDependencies
+    installMissingDependencies: runtimeMocks.installMissingDependencies
   } as unknown as PythonBridge;
   const context = { subscriptions: [] } as unknown as ExtensionContext;
   registerRuntimeCommands(context, bridge);

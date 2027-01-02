@@ -11,7 +11,7 @@ import {
   CONFIRMED_FILE_CONFIGURATIONS_STORAGE_KEY
 } from "../extension/files/confirmedFileConfigurations";
 import { ImportCancelledError, promptImportOptions } from "../extension/files/importOptions";
-import { DependencyGuardCommandError } from "../extension/dependencyGuardProtocol";
+import { DependencyInstallError } from "../extension/dependencyInstaller";
 
 import { persistenceKey } from "../extension/sessionPersistence";
 
@@ -628,10 +628,9 @@ describe("OpenWranglerPanel lifecycle and prompts", () => {
       recoverable: true
     };
     const request = vi.fn(async (): Promise<OpenWranglerResponse> => missing);
-    const executable = "/private/selected/environment/bin/python";
     const executeCommand = vi.spyOn(commands, "executeCommand");
     const installFileDependencies = vi.fn(async () => {
-      throw new DependencyGuardCommandError("install", "environment_inconsistent", executable);
+      throw new DependencyInstallError("pip check reported incompatible packages after installation.");
     });
     const harness = createPanelHarness({ request, installFileDependencies }, { delegateOpen: true });
     await harness.open();
@@ -645,13 +644,11 @@ describe("OpenWranglerPanel lifecycle and prompts", () => {
       {
         kind: "error",
         code: "dependency_install_failed",
-        message:
-          "The selected environment already has incompatible installed requirements. Repair it before installing Open Wrangler dependencies.",
+        message: "pip check reported incompatible packages after installation.",
         recoverable: true
       },
       { kind: "runtimeDependencyInstallState", busy: false }
     ]);
-    expect(JSON.stringify(harness.posted)).not.toContain(executable);
   });
 
   it("atomically publishes a successful live import reconfiguration and retains its source and revision", async () => {

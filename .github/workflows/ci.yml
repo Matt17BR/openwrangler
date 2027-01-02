@@ -331,7 +331,6 @@ jobs:
           python -m pytest -q
           python/tests/test_export_target.py
           python/tests/test_dependency_guard.py
-          python/tests/test_dependency_guard_exact_version.py
           python/tests/test_trusted_pickle_to_parquet.py::test_windows_source_fingerprint_matches_node_lstat
           python/tests/test_trusted_pickle_to_parquet.py::test_real_helper_job_kills_a_spawned_pickle_descendant
       - name: Windows DuckDB export, selected-file, and database contracts

@@ -47,34 +47,19 @@ workspace directories in the interpreter path with placeholders. Do not send a f
 
 ## Python runtime dependencies are missing or need revalidation
 
-**Symptom.** Open Wrangler lists packages required by the selected backend, or it reports that a previous dependency
-change did not finish cleanly and the environment must be checked before another runtime starts.
+**Symptom.** Open Wrangler lists packages required by the selected backend before opening a file.
 
-**Likely cause.** A normal missing-dependency result means the exact selected interpreter does not contain compatible
-versions of the packages required for this source and backend. A revalidation request means Open Wrangler recorded an
-interrupted or unconfirmed package change for that environment.
+**Likely cause.** The selected Python interpreter does not contain compatible versions of the packages required for
+this source and backend.
 
-The two recovery commands have different purposes:
-
-| Command                                            | Use it when                                                          | Effect                                                                                                                                                                                              |
-| -------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Open Wrangler: Install Runtime Dependencies**    | Open Wrangler has listed missing requirements for the current source | Shows the exact requirements and interpreter in a confirmation dialog, then installs them only if you choose **Install**                                                                            |
-| **Open Wrangler: Revalidate Runtime Dependencies** | Open Wrangler reports an interrupted or uncertain dependency change  | Waits for any package writer to finish, checks the recorded packages and versions, and clears the recovery marker only after a successful check; it does not install, remove, or overwrite packages |
-
-**Safe recovery.** For missing packages, review the interpreter and requirements in the installation dialog before
-confirming. You can instead install the listed requirements with your normal environment manager, using that same
-interpreter, and reopen the source. Missing dependency checks are not reused, so the next open checks the environment
-again. Run **Open Wrangler: Change Runtime** and re-enter that executable path when the interpreter rather than its
-packages changed.
-For an interrupted change, wait for any package manager still using the
-environment to finish, repair that environment with its normal tooling if necessary, and run **Open Wrangler:
-Revalidate Runtime Dependencies**. If the command cannot find an exact recovery target, reopen the affected source
-and try again. Do not remove Open Wrangler state or recovery markers manually.
+**Safe recovery.** Run **Open Wrangler: Install Runtime Dependencies** (or click **Install** from the error view) to
+review the exact interpreter and `pip install` command in a confirmation dialog before installing. You can instead
+install the listed requirements with your normal environment manager using that same interpreter and reopen the source.
+Run **Open Wrangler: Change Runtime** when you want to switch to a different interpreter.
 
 **What to include in a report.** Include the requirement names shown by Open Wrangler, the Python version, a sanitized
-interpreter path, which of the two commands you ran, and whether package installation was interrupted. Add only the
-shortest relevant excerpt from the Open Wrangler output channel. Do not attach pip configuration, credential files,
-proxy URLs, or an environment export.
+interpreter path, and the relevant excerpt from the Open Wrangler output channel. Do not attach pip configuration,
+credential files, proxy URLs, or an environment export.
 
 ## Jupyter variables or previews do not appear
 

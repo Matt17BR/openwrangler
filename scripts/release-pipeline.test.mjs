@@ -41,7 +41,6 @@ function makeMinimalVsix(manifest, previewProperty = "") {
       .filter((entry) => entry.startsWith("extension/r/openwrangler_runtime/"))
       .map((entry) => [entry, "x <- 1\n"]),
     ["extension/python/openwrangler_runtime/dependency_guard.py", "pass\n"],
-    ["extension/python/openwrangler_runtime/dependency_integrity.py", "pass\n"],
     ["extension/python/openwrangler_runtime/trusted_pickle_to_parquet.py", "pass\n"],
     ["extension/python/openwrangler_runtime/server.py", "pass\n"],
     ["extension/python/openwrangler_runtime/version.py", `__version__ = "${manifest.version}"\n`]

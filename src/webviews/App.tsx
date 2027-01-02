@@ -1018,8 +1018,7 @@ export function App() {
   if (foregroundError && !metadata) {
     const showPythonRuntimeAction =
       /\bpython\b|missing_dependencies|dependency|runtime/iu.test(foregroundError.message) ||
-      foregroundError.code === "missing_dependencies" ||
-      foregroundError.code === "dependency_guard_failed";
+      foregroundError.code === "missing_dependencies";
     return (
       <TerminalOpenErrorView
         message={foregroundError.message}

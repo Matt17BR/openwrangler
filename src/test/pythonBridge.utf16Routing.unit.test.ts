@@ -15,7 +15,6 @@ vi.mock("../extension/pythonEnvironment", async (importOriginal) => {
 });
 
 interface BridgeInternals {
-  dependencyGuardErrorForEnvironment(): Promise<undefined>;
   ensureProcess(request: OpenWranglerRequest): Promise<unknown>;
   prepareRequest(request: OpenWranglerRequest): Promise<OpenWranglerRequest | ErrorResponse>;
 }
@@ -74,7 +73,6 @@ describe("PythonBridge UTF-16 backend routing", () => {
     const source = remoteFileSource(encoding);
     const bridge = new PythonBridge(testExtensionContext());
     const internals = bridge as unknown as BridgeInternals;
-    vi.spyOn(internals, "dependencyGuardErrorForEnvironment").mockResolvedValue(undefined);
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: [] });
 

@@ -11,29 +11,25 @@ import type { BridgeRequestOptions, DatabaseExplorerDiscovery, DuckDBTableDiscov
 import { discoverDatabaseObjects as discoverDatabaseExplorerObjects } from "./files/databaseExplorerDiscovery";
 import { discoverDuckDBTableNames } from "./files/duckdbTableNames";
 import { discoverExcelSheetNames } from "./files/excelSheetNames";
-import type {
-  DependencyInstallOperation,
-  EnvironmentSelection,
-  MissingDependencies,
-  ProcessSelection,
-  RuntimeSlot,
-  TrustedPicklePreflightOwner,
-  TrustedPicklePythonPreflight
-} from "./pythonBridgeDependencies";
 import {
-  DetachedDependencyProbeError,
-  type PythonDependencyProbeRegistry,
   pythonEnvironmentIdentityKey,
-  pythonPackageEnvironmentKey
-} from "./pythonDependencyState";
+  pythonPackageEnvironmentKey,
+  type EnvironmentSelection,
+  type MissingDependencies,
+  type ProcessSelection,
+  type RuntimeSlot,
+  type TrustedPicklePreflightOwner,
+  type TrustedPicklePythonPreflight
+} from "./pythonBridgeDependencies";
 import {
   PythonEnvironmentApiBroker,
   PythonEnvironmentResolutionCancelledError,
   PythonEnvironmentResolutionSupersededError,
   resolvePythonEnvironment,
+  type DependencyProbe,
   type PythonEnvironment
 } from "./pythonEnvironment";
-import { trustedPickleConversionDependencies } from "./pythonEnvironmentModel";
+import { trustedPickleConversionDependencies, type PythonDependency } from "./pythonEnvironmentModel";
 import type { PythonSessionOwnership } from "./pythonSessionOwnership";
 
 export interface PythonBridgeDiscoveryHost {
@@ -41,8 +37,7 @@ export interface PythonBridgeDiscoveryHost {
   readonly output: vscode.OutputChannel;
   readonly environmentApiBroker: PythonEnvironmentApiBroker;
   readonly sessionOwnership: PythonSessionOwnership<RuntimeSlot>;
-  readonly dependencyProbes: PythonDependencyProbeRegistry;
-  readonly dependencyMutations: Map<string, DependencyInstallOperation>;
+  readonly dependencyMutations: Set<string>;
   readonly excelSheetReads: Set<AbortController>;
   readonly duckDBTableReads: Set<AbortController>;
   readonly trustedPicklePreflights: WeakMap<TrustedPicklePythonPreflight, TrustedPicklePreflightOwner>;
@@ -56,10 +51,10 @@ export interface PythonBridgeDiscoveryHost {
     readonly request: OpenWranglerRequest | ErrorResponse;
     readonly processSelection?: ProcessSelection;
   }>;
-  dependencyGuardErrorForEnvironment(
+  probeEnvironmentDependencies(
     environment: PythonEnvironment,
-    selection: EnvironmentSelection
-  ): Promise<ErrorResponse | undefined>;
+    dependencies: readonly PythonDependency[]
+  ): Promise<DependencyProbe>;
   withPythonEnvironmentReadLease<T>(environment: PythonEnvironment, run: () => Promise<T>): Promise<T>;
   isTrustedPicklePreflightOwnerCurrent(owner: TrustedPicklePreflightOwner): boolean;
   sourceResource(source: SessionSource): vscode.Uri | undefined;
@@ -193,25 +188,12 @@ async function runDatabaseDiscovery<Result>(
     } else {
       environment = await selection.promise;
       if (!isCurrent()) return undefined;
-      const mutation = host.dependencyMutations.get(pythonPackageEnvironmentKey(environment));
-      if (mutation) {
-        return {
-          kind: "error",
-          code: "runtime_selection_changed",
-          message: `Open Wrangler is updating dependencies in ${environment.executable}.`,
-          detail: "Wait for the confirmed install process to exit, then retry the request.",
-          recoverable: true
-        };
-      }
-      const dependencyGuardError = await host.dependencyGuardErrorForEnvironment(environment, selection);
-      if (dependencyGuardError) return dependencyGuardError;
-      if (!isCurrent()) return undefined;
       if (host.dependencyMutations.has(pythonPackageEnvironmentKey(environment))) {
         return {
           kind: "error",
           code: "runtime_selection_changed",
-          message: "The selected Python runtime changed while its metadata was being checked.",
-          detail: "Retry the request with the current Open Wrangler runtime selection.",
+          message: `Open Wrangler is updating dependencies in ${environment.executable}.`,
+          detail: "Wait for the install process to finish, then retry the request.",
           recoverable: true
         };
       }
@@ -343,15 +325,10 @@ export async function preflightTrustedPickleConversionWorkflow(
     if (host.dependencyMutations.has(pythonPackageEnvironmentKey(environment))) {
       throw new Error(`Open Wrangler is changing Python dependencies in ${environment.executable}.`);
     }
-    const guardError = await host.dependencyGuardErrorForEnvironment(environment, selection);
-    if (guardError) throw new Error([guardError.message, guardError.detail].filter(Boolean).join(" "));
-    if (!host.isCurrentEnvironmentSelection(selection)) throw new PythonEnvironmentResolutionSupersededError();
 
     const dependencies = trustedPickleConversionDependencies();
-    const probe = host.dependencyProbes.probe(environment, dependencies);
-    selection.dependencyKeys.add(probe.key);
-    const outcome = probe.result instanceof Promise ? await probe.result : probe.result;
-    if (!outcome.isCurrent() || !host.isCurrentEnvironmentSelection(selection)) {
+    const outcome = await host.probeEnvironmentDependencies(environment, dependencies);
+    if (!host.isCurrentEnvironmentSelection(selection)) {
       throw new PythonEnvironmentResolutionSupersededError();
     }
     if (host.dependencyMutations.has(pythonPackageEnvironmentKey(environment))) {
@@ -381,9 +358,6 @@ export async function preflightTrustedPickleConversionWorkflow(
     });
     host.trustedPicklePreflights.set(preflight, { selection, environment, missingTarget });
     return preflight;
-  } catch (error) {
-    if (error instanceof DetachedDependencyProbeError) throw new PythonEnvironmentResolutionSupersededError();
-    throw error;
   } finally {
     release();
   }

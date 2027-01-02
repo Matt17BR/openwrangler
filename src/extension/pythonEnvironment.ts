@@ -11,7 +11,7 @@ import type {
   Resource
 } from "@vscode/python-extension";
 import { getSetting } from "./configuration";
-import { startDependencyGuardProbe } from "./dependencyInstaller";
+import { probePythonDependencies } from "./dependencyInstaller";
 import { isFullyQualifiedPythonPath, resolvePythonCommandPath, resolvePythonExecutable } from "./pythonPath";
 import { isSupportedPythonVersion, type PythonDependency } from "./pythonEnvironmentModel";
 import { buildPythonProcessEnvironment } from "./pythonProcessEnvironment";
@@ -672,7 +672,7 @@ export async function probeDependencies(
   helperPath: string
 ): Promise<DependencyProbe> {
   if (dependencies.length === 0) return { missing: [] };
-  const result = await startDependencyGuardProbe(environment, dependencies, { helperPath }).completion;
+  const result = await probePythonDependencies(environment, dependencies, { helperPath });
   return classifyDependencyProbe(dependencies, result.supported);
 }
 

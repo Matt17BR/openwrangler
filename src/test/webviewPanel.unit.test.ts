@@ -2760,7 +2760,7 @@ describe("OpenWranglerPanel retained view state", () => {
             expect.objectContaining({
               kind: "error",
               code: "dependency_install_failed",
-              message: expect.stringContaining("recovered and validated")
+              message: "Installer failed."
             })
           );
         harness.posted.length = 0;

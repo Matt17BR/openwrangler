@@ -208,13 +208,12 @@ def test_version_fields_share_the_runtime_guard_boundary(tmp_path: Path) -> None
         }
         if accepted:
             dependency = authority.load_authority(path)[0]
-            assert dependency_guard._normalize_dependency(descriptor, code="invalid_request") == descriptor
+            assert dependency_guard._dependency_version_supported(descriptor, version)
             assert dependency.install_spec in authority._render_pyproject((dependency,), "runtime")
         else:
             with pytest.raises(authority.AuthorityError, match="^invalid_authority_text$"):
                 authority.load_authority(path)
-            with pytest.raises(dependency_guard.GuardError, match="^invalid_request$"):
-                dependency_guard._normalize_dependency(descriptor, code="invalid_request")
+            assert not dependency_guard._dependency_version_supported(descriptor, version)
 
 
 def test_python_package_metadata_matches_the_supported_range() -> None:
@@ -274,7 +273,6 @@ def test_python_310_ipython_branch_remains_package_and_workflow_only() -> None:
 def test_every_descriptor_uses_the_runtime_guard_pep440_rules() -> None:
     for dependency in authority.load_authority():
         descriptor = _guard_descriptor(dependency)
-        assert dependency_guard._normalize_dependency(descriptor, code="invalid_request") == descriptor
         if dependency.exact_version is not None:
             supported = (dependency.exact_version,)
             unsupported = ("0",)
@@ -293,24 +291,6 @@ def test_every_descriptor_uses_the_runtime_guard_pep440_rules() -> None:
             assert dependency_guard._dependency_version_supported(descriptor, version)
         for version in unsupported:
             assert not dependency_guard._dependency_version_supported(descriptor, version)
-
-
-def test_runtime_guard_accepts_only_bounded_stable_interior_exclusions() -> None:
-    dependency = next(item for item in authority.load_authority() if item.identifier == "polars")
-    descriptor = _guard_descriptor(dependency)
-    assert dependency_guard._normalize_dependency(descriptor, code="invalid_request") == descriptor
-
-    invalid_specs = (
-        "polars>=1.35.2,!=1.44.*",
-        "polars>=1.35.2,!=1.35.2",
-        "polars>=1.35.2,!=1.44.0rc1",
-        "polars>=1.35.2,!=1.44.0+local",
-        "polars>=1.35.2,>1.40,!=1.44.0",
-        "polars>=1.35.2," + ",".join(f"!=1.{minor}.0" for minor in range(36, 53)),
-    )
-    for install_spec in invalid_specs:
-        with pytest.raises(dependency_guard.GuardError, match="^invalid_request$"):
-            dependency_guard._normalize_dependency({**descriptor, "installSpec": install_spec}, code="invalid_request")
 
 
 def test_generation_markers_are_exact_ordered_lines() -> None:
@@ -405,7 +385,9 @@ def _import_qualified_module(dependency: authority.Dependency, version: str) -> 
     if Version(distribution.version) != Version(version):
         raise AssertionError("qualified_distribution_version_mismatch")
     module = importlib.import_module(dependency.import_module)
-    if not dependency_guard._distribution_owns_module(distribution, module):
+    module_file = getattr(module, "__file__", None)
+    dist_root = Path(os.path.realpath(str(distribution.locate_file(""))))
+    if not module_file or not Path(os.path.realpath(module_file)).is_relative_to(dist_root):
         raise AssertionError("qualified_module_not_distribution_owned")
     root_module = dependency.import_module.partition(".")[0]
     owners = importlib.metadata.packages_distributions().get(root_module, ())

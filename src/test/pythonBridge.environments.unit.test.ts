@@ -3,7 +3,6 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeRequestEnvelope, RuntimeResponseEnvelope, SessionSource } from "../shared/protocol";
-import { startDependencyGuardValidation } from "../extension/dependencyInstaller";
 import * as pythonEnvironment from "../extension/pythonEnvironment";
 import { PythonBridge } from "../extension/pythonBridge";
 import { requiredDependencies } from "../extension/pythonEnvironmentModel";
@@ -24,7 +23,6 @@ import {
   parseRuntimeWrites,
   remoteFileSource,
   remoteSourceAt,
-  resetDependencyGuardMocks,
   testEnvironmentSelection,
   testExecutableIdentity,
   testExtensionContext,
@@ -43,19 +41,6 @@ vi.mock("../extension/pythonEnvironment", async (importOriginal) => {
     probeDependencies: vi.fn(),
     resolvePythonEnvironment: vi.fn()
   };
-});
-
-vi.mock("../extension/dependencyInstaller", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../extension/dependencyInstaller")>();
-  return {
-    ...actual,
-    startDependencyGuardStatus: vi.fn(),
-    startDependencyGuardValidation: vi.fn()
-  };
-});
-
-beforeEach(() => {
-  resetDependencyGuardMocks();
 });
 
 describe("PythonBridge environment resource selection", () => {
@@ -269,7 +254,6 @@ describe("PythonBridge environment resource selection", () => {
       code: "missing_dependencies"
     });
     expect(discoverDuckDBTableNames).not.toHaveBeenCalled();
-    expect(startDependencyGuardValidation).not.toHaveBeenCalled();
   });
 
   it("aborts and discards DuckDB metadata when discovery is cancelled", async () => {
@@ -706,19 +690,12 @@ describe("PythonBridge environment resource selection", () => {
     vi.spyOn(vscode.workspace, "getWorkspaceFolder").mockImplementation((resource) =>
       resource.path.startsWith("/first/") ? firstFolder : secondFolder
     );
-    const { bridge, raw, internals } = createEnvironmentHarness();
+    const { raw, internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: [] });
     await internals.prepareRequest(openSessionRequest(remoteSourceAt("/first/data.csv")));
     const authorizedSelection = raw.environmentSelections.get(firstFolder.uri.toString(true));
     expect(authorizedSelection?.resolvedEnvironment).toEqual(environment);
-    Object.assign(bridge as object, {
-      dependencyInstallOperation: {
-        phase: "quiescing",
-        authorizationEpoch: 0,
-        authorizationSelection: authorizedSelection
-      }
-    });
 
     internals.handlePythonEnvironmentSelectionChange({
       id: "second-env",
@@ -728,8 +705,6 @@ describe("PythonBridge environment resource selection", () => {
     expect(internals.selectionEpoch).toBe(0);
     expect(internals.runtimeEpoch).toBe(0);
     expect(internals.environmentSelections.size).toBe(1);
-    expect(internals.dependencyProbes.diagnostics().completedCount).toBe(1);
-    expect(raw.dependencyAuthorizationEpoch).toBe(0);
 
     internals.handlePythonEnvironmentSelectionChange({
       id: "first-env",
@@ -739,8 +714,6 @@ describe("PythonBridge environment resource selection", () => {
     expect(internals.selectionEpoch).toBe(1);
     expect(internals.runtimeEpoch).toBe(0);
     expect(internals.environmentSelections.size).toBe(0);
-    expect(internals.dependencyProbes.diagnostics().completedCount).toBe(0);
-    expect(raw.dependencyAuthorizationEpoch).toBe(1);
   });
 
   it("treats an event URI in the same workspace folder as affecting sibling file selections", async () => {
@@ -762,7 +735,6 @@ describe("PythonBridge environment resource selection", () => {
 
     expect(internals.selectionEpoch).toBe(1);
     expect(internals.environmentSelections.size).toBe(0);
-    expect(internals.dependencyProbes.diagnostics().completedCount).toBe(0);
   });
 
   it("ignores Python extension events while an explicit Open Wrangler interpreter wins", async () => {
@@ -786,10 +758,9 @@ describe("PythonBridge environment resource selection", () => {
 
     expect(internals.selectionEpoch).toBe(0);
     expect(internals.environmentSelections.size).toBe(1);
-    expect(internals.dependencyProbes.diagnostics().completedCount).toBe(1);
   });
 
-  it("clears a stale install target after successful dependency resolution without discarding the probe cache", async () => {
+  it("clears a stale install target after successful dependency resolution", async () => {
     const source = remoteFileSource();
     const { internals } = createEnvironmentHarness();
     internals.lastMissingDependencies = missingDependencies(
@@ -806,10 +777,6 @@ describe("PythonBridge environment resource selection", () => {
     });
 
     expect(internals.lastMissingDependencies).toBeUndefined();
-    expect(internals.dependencyProbes.diagnostics().completedCount).toBe(1);
-    await internals.prepareRequest(openSessionRequest(source));
-    expect(pythonEnvironment.probeDependencies).toHaveBeenCalledOnce();
-    expect(internals.dependencyProbes.diagnostics().completedCount).toBe(1);
   });
 
   it("re-probes a missing-dependency diagnostic after an earlier target is cleared", async () => {
@@ -835,30 +802,7 @@ describe("PythonBridge environment resource selection", () => {
     expect(republished?.selection.key).toBe(source.uri);
   });
 
-  it("runs one deferred dependency probe for exact environments and descriptors across independent scopes", async () => {
-    const firstSource = remoteSourceAt("/single-flight/first.csv");
-    const secondSource = remoteSourceAt("/single-flight/second.csv");
-    const probe = deferred<{ missing: string[] }>();
-    const { raw, internals } = createEnvironmentHarness();
-    vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
-    vi.mocked(pythonEnvironment.probeDependencies).mockReturnValue(probe.promise);
-
-    const first = internals.prepareRequest(openSessionRequest(firstSource));
-    const second = internals.prepareRequest(openSessionRequest(secondSource));
-    await vi.waitFor(() => expect(pythonEnvironment.probeDependencies).toHaveBeenCalledOnce());
-
-    expect(raw.dependencyProbes.diagnostics()).toMatchObject({ inFlightCount: 1, completedCount: 0 });
-    probe.resolve({ missing: [] });
-
-    await expect(first).resolves.toMatchObject({ kind: "openSession", backend: "polars" });
-    await expect(second).resolves.toMatchObject({ kind: "openSession", backend: "polars" });
-    expect(raw.dependencyProbes.diagnostics()).toMatchObject({ inFlightCount: 0, completedCount: 1 });
-    expect([...raw.environmentSelections.get(firstSource.uri!)!.dependencyKeys]).toEqual([
-      ...raw.environmentSelections.get(secondSource.uri!)!.dependencyKeys
-    ]);
-  });
-
-  it("does not let a detached old completion overwrite newer cached or install state", async () => {
+  it("does not let a detached old completion overwrite newer install state", async () => {
     const source = remoteSourceAt("/single-flight/newer-state.csv");
     const staleProbe = deferred<{ missing: string[] }>();
     const currentProbe = deferred<{ missing: string[] }>();
@@ -884,44 +828,14 @@ describe("PythonBridge environment resource selection", () => {
     });
     const currentTarget = raw.lastMissingDependencies;
     const currentSelection = raw.environmentSelections.get(source.uri!);
-    const key = [...currentSelection!.dependencyKeys][0]!;
-    expect(raw.dependencyProbes.completedMissing(key)).toEqual(["polars"]);
 
     staleProbe.resolve({ missing: [] });
     await expect(stalePreparation).resolves.toMatchObject({
       kind: "error",
       code: "runtime_selection_changed"
     });
-    expect(raw.dependencyProbes.completedMissing(key)).toEqual(["polars"]);
     expect(raw.lastMissingDependencies).toBe(currentTarget);
     expect(raw.lastMissingDependencies?.selection).toBe(currentSelection);
-  });
-
-  it("makes every joined consumer stale when explicit invalidation lands after probe publication", async () => {
-    const firstSource = remoteSourceAt("/single-flight/post-resolution-first.csv");
-    const secondSource = remoteSourceAt("/single-flight/post-resolution-second.csv");
-    const probe = deferred<{ missing: string[] }>();
-    const { raw, internals } = createEnvironmentHarness();
-    vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
-    vi.mocked(pythonEnvironment.probeDependencies).mockReturnValue(probe.promise);
-
-    const first = internals.prepareRequest(openSessionRequest(firstSource));
-    const second = internals.prepareRequest(openSessionRequest(secondSource));
-    await vi.waitFor(() => expect(pythonEnvironment.probeDependencies).toHaveBeenCalledOnce());
-    const key = [...raw.environmentSelections.get(firstSource.uri!)!.dependencyKeys][0]!;
-    const missing = ["polars"];
-    const result = {
-      get missing(): string[] {
-        queueMicrotask(() => raw.dependencyProbes.invalidateKey(key));
-        return missing;
-      }
-    };
-    probe.resolve(result);
-
-    await expect(first).resolves.toMatchObject({ kind: "error", code: "runtime_selection_changed" });
-    await expect(second).resolves.toMatchObject({ kind: "error", code: "runtime_selection_changed" });
-    expect(raw.dependencyProbes.isEmpty).toBe(true);
-    expect(raw.lastMissingDependencies).toBeUndefined();
   });
 
   it("does not publish an old deferred probe after runtime selection is cleared", async () => {
@@ -946,7 +860,6 @@ describe("PythonBridge environment resource selection", () => {
       recoverable: true
     });
     expect(internals.lastMissingDependencies).toBeUndefined();
-    expect(internals.dependencyProbes.diagnostics().completedCount).toBe(0);
     expect(internals.selectionEpoch).toBe(1);
   });
 
@@ -975,7 +888,6 @@ describe("PythonBridge environment resource selection", () => {
     });
     expect(pythonEnvironment.probeDependencies).not.toHaveBeenCalled();
     expect(internals.lastMissingDependencies).toBeUndefined();
-    expect(internals.dependencyProbes.diagnostics().completedCount).toBe(0);
   });
 
   it("terminally invalidates a deferred environment resolution before shutdown awaits cleanup", async () => {
@@ -993,7 +905,6 @@ describe("PythonBridge environment resource selection", () => {
       pythonEnvironment.PythonEnvironmentResolutionDisposedError
     );
     expect(internals.environmentSelections.size).toBe(0);
-    expect(internals.dependencyProbes.diagnostics().completedCount).toBe(0);
     expect(internals.lastMissingDependencies).toBeUndefined();
 
     resolution.resolve(environment);
@@ -1003,11 +914,10 @@ describe("PythonBridge environment resource selection", () => {
     });
     expect(pythonEnvironment.probeDependencies).not.toHaveBeenCalled();
     expect(internals.environmentSelections.size).toBe(0);
-    expect(internals.dependencyProbes.diagnostics().completedCount).toBe(0);
     expect(internals.lastMissingDependencies).toBeUndefined();
   });
 
-  it("does not let a dependency probe republish cache or install state after shutdown", async () => {
+  it("does not let a dependency probe republish install state after shutdown", async () => {
     const source = remoteFileSource();
     const probe = deferred<{ missing: string[] }>();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
@@ -1017,9 +927,7 @@ describe("PythonBridge environment resource selection", () => {
 
     const preparation = internals.prepareRequest(openSessionRequest(source));
     await vi.waitFor(() => expect(pythonEnvironment.probeDependencies).toHaveBeenCalledOnce());
-    expect(internals.dependencyProbes.diagnostics().inFlightCount).toBe(1);
     await bridge.shutdown();
-    expect(internals.dependencyProbes.diagnostics().inFlightCount).toBe(0);
     probe.resolve({ missing: ["polars"] });
 
     await expect(preparation).resolves.toMatchObject({
@@ -1027,7 +935,6 @@ describe("PythonBridge environment resource selection", () => {
       code: "runtime_selection_changed"
     });
     expect(internals.environmentSelections.size).toBe(0);
-    expect(internals.dependencyProbes.isEmpty).toBe(true);
     expect(internals.lastMissingDependencies).toBeUndefined();
   });
 
@@ -1084,7 +991,6 @@ describe("PythonBridge environment resource selection", () => {
     await internals.prepareRequest(openSessionRequest(remoteSourceAt("/retention/deferred-peer-final.csv")));
     expect(raw.runtimeSlots.has(targetSource.uri!)).toBe(false);
     expect(raw.environmentSelections.has(targetSource.uri!)).toBe(false);
-    expect(raw.dependencyProbes.diagnostics().completedCount).toBe(2);
   });
 
   it("does not let a stale environment-resolution callback overwrite a same-key recreation", async () => {
@@ -1177,7 +1083,5 @@ describe("PythonBridge environment resource selection", () => {
     expect(raw.environmentSelections.get(source.uri!)).toBe(currentSelection);
     expect(currentSelection?.resolvedEnvironment).toEqual(currentEnvironment);
     expect(internals.lastMissingDependencies).toBeUndefined();
-    expect(raw.dependencyProbes.diagnostics().completedCount).toBe(1);
-    expect([...currentSelection!.dependencyKeys]).toEqual(raw.dependencyProbes.diagnostics().completedKeys);
   });
 });
