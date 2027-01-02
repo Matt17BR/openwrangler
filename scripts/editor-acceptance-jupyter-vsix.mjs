@@ -1,15 +1,4 @@
-import {
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  fsyncSync,
-  lstatSync,
-  openSync,
-  readSync,
-  rmSync,
-  writeSync
-} from "node:fs";
+import { copyFileSync, existsSync, lstatSync, rmSync } from "node:fs";
 import { SaxesParser } from "saxes";
 import { open as openZip } from "yauzl";
 
@@ -31,105 +20,40 @@ const INCOMPATIBLE_JUPYTER_ZEROMQ =
   "The real Jupyter-extension VSIX does not contain a compatible native ZeroMQ payload for this acceptance host.";
 const JUPYTER_VSIX_SNAPSHOT_RECEIPT = Symbol("openWranglerJupyterVsixSnapshotReceipt");
 
-export function sameImmutablePathSnapshot(current, expected) {
-  return (
-    current.dev === expected.dev &&
-    current.ino === expected.ino &&
-    current.mode === expected.mode &&
-    current.nlink === expected.nlink &&
-    current.size === expected.size &&
-    current.mtimeNs === expected.mtimeNs &&
-    current.ctimeNs === expected.ctimeNs &&
-    current.birthtimeNs === expected.birthtimeNs
-  );
-}
-
 export function stageJupyterExtensionAcceptanceVsix(source, destination) {
-  let sourceDescriptor;
-  let destinationDescriptor;
-  let destinationCreated = false;
-  let staged = false;
   try {
-    sourceDescriptor = openSync(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const sourceOpened = fstatSync(sourceDescriptor, { bigint: true });
+    const metadata = lstatSync(source);
     if (
-      !sourceOpened.isFile() ||
-      sourceOpened.isSymbolicLink() ||
-      sourceOpened.size <= 0n ||
-      sourceOpened.size > BigInt(JUPYTER_VSIX_MAX_BYTES)
+      !metadata.isFile() ||
+      metadata.isSymbolicLink() ||
+      metadata.size <= 0 ||
+      metadata.size > JUPYTER_VSIX_MAX_BYTES
     ) {
       throw new Error(INVALID_JUPYTER_VSIX);
     }
-
-    destinationDescriptor = openSync(
-      destination,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-      0o400
-    );
-    destinationCreated = true;
-    const buffer = Buffer.allocUnsafe(1024 * 1024);
-    let copied = 0n;
-    while (copied < sourceOpened.size) {
-      const remaining = sourceOpened.size - copied;
-      const requested = Number(remaining < BigInt(buffer.length) ? remaining : BigInt(buffer.length));
-      const bytesRead = readSync(sourceDescriptor, buffer, 0, requested, null);
-      if (bytesRead === 0) {
-        throw new Error(INVALID_JUPYTER_VSIX);
-      }
-      let written = 0;
-      while (written < bytesRead) {
-        const bytesWritten = writeSync(destinationDescriptor, buffer, written, bytesRead - written);
-        if (bytesWritten === 0) {
-          throw new Error(INVALID_JUPYTER_VSIX);
-        }
-        written += bytesWritten;
-      }
-      copied += BigInt(bytesRead);
-    }
-    fsyncSync(destinationDescriptor);
-    const sourceCompleted = fstatSync(sourceDescriptor, { bigint: true });
-    const destinationCompleted = fstatSync(destinationDescriptor, { bigint: true });
-    if (
-      !sameImmutablePathSnapshot(sourceCompleted, sourceOpened) ||
-      !destinationCompleted.isFile() ||
-      destinationCompleted.isSymbolicLink() ||
-      destinationCompleted.size !== sourceOpened.size ||
-      destinationCompleted.nlink !== 1n
-    ) {
-      throw new Error(INVALID_JUPYTER_VSIX);
-    }
-    staged = true;
+    copyFileSync(source, destination);
     return Object.freeze({
       [JUPYTER_VSIX_SNAPSHOT_RECEIPT]: true,
       path: destination,
-      metadata: destinationCompleted
+      size: metadata.size
     });
   } catch {
+    rmSync(destination, { force: true });
     throw new Error(INVALID_JUPYTER_VSIX);
-  } finally {
-    if (destinationDescriptor !== undefined) closeSync(destinationDescriptor);
-    if (sourceDescriptor !== undefined) closeSync(sourceDescriptor);
-    if (destinationCreated && !staged) {
-      rmSync(destination, { force: true });
-    }
   }
 }
 
 export function assertJupyterExtensionAcceptanceVsixSnapshot(receipt) {
-  if (
-    receipt?.[JUPYTER_VSIX_SNAPSHOT_RECEIPT] !== true ||
-    typeof receipt.path !== "string" ||
-    receipt.metadata === undefined
-  ) {
+  if (receipt?.[JUPYTER_VSIX_SNAPSHOT_RECEIPT] !== true || typeof receipt.path !== "string") {
     throw new Error(INVALID_JUPYTER_VSIX);
   }
   let current;
   try {
-    current = lstatSync(receipt.path, { bigint: true });
+    current = lstatSync(receipt.path);
   } catch {
     throw new Error(INVALID_JUPYTER_VSIX);
   }
-  if (current.isSymbolicLink() || !current.isFile() || !sameImmutablePathSnapshot(current, receipt.metadata)) {
+  if (current.isSymbolicLink() || !current.isFile() || current.size !== receipt.size) {
     throw new Error(INVALID_JUPYTER_VSIX);
   }
   return receipt.path;

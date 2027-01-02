@@ -3,16 +3,10 @@ import { closeSync, constants, fstatSync, mkdirSync, openSync, readSync, rmSync,
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import type { Browser, ElementHandle, Frame, Locator, Page } from "playwright-core";
+import type { ElementHandle, Frame, Locator, Page } from "playwright-core";
 import type { Jupyter, JupyterServerCollection } from "@vscode/jupyter-extension";
 import { OPEN_WRANGLER_MIME_V2 } from "../../shared/notebookOutput";
-import type {
-  ColumnReference,
-  FilterModel,
-  LiveGridPage,
-  OpenWranglerResponse,
-  SessionMetadata
-} from "../../shared/protocol";
+import type { FilterModel, OpenWranglerResponse, SessionMetadata } from "../../shared/protocol";
 import type { GridViewState } from "../../shared/viewState";
 import {
   activateReplaceableAcceptanceLocator,
@@ -41,6 +35,37 @@ import {
 import { notebookTab } from "./rendererProvenance";
 import { PACKAGED_NOTEBOOK_WORKBENCH_VIEWPORT } from "./screenshotEvidence";
 import { classifyRendererUrl } from "./webviewTargetOrdering";
+import {
+  GRID_COLUMN_WINDOW,
+  assertViewingDuckDbRelationCapabilities,
+  columnReference,
+  gridColumnDisplays,
+  withBoundedAcceptancePromise
+} from "./acceptanceShared";
+import { NOTEBOOK_RENDERER_TARGET_LIMIT, activateNotebookRendererButtonOnce } from "./notebookRendererProbes";
+import {
+  closeReleasedJupyterSessionTabs,
+  disposePackagedSessionPanel,
+  releasedJupyterSessionTabs
+} from "./packagedSessionPanelLifecycle";
+import {
+  OPEN_WRANGLER_WEBVIEW_DIAGNOSTIC_TARGET_LIMIT,
+  OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
+  OPEN_WRANGLER_WEBVIEW_TARGET_LIMIT,
+  assertOpenWranglerWebviewLifecycle,
+  openWranglerWebviewTargets,
+  rendererTargetDiagnostic
+} from "./webviewTargetProbes";
+import { clearReleasedJupyterScreenshotTransientUi } from "./workbenchLayout";
+import {
+  SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
+  WORKBENCH_DIAGNOSTIC_TIMEOUT_MS,
+  WORKBENCH_PLAYWRIGHT_TIMEOUT_MS,
+  boundedImportPromptDiagnostics,
+  connectToEditorWorkbench,
+  recordAcceptanceProgress,
+  waitFor
+} from "./workbenchUiProbes";
 import type { TestApi } from "./extensionHostTestApi";
 
 export interface NotebookRendererButton {
@@ -122,103 +147,16 @@ export interface ReleasedDuckDbRecoverySession {
 }
 
 export interface ReleasedJupyterHelpersDependencies {
-  readonly GRID_COLUMN_WINDOW: Readonly<{ columnOffset: number; columnLimit: number }>;
-  readonly NOTEBOOK_RENDERER_TARGET_LIMIT: number;
-  readonly OPEN_WRANGLER_WEBVIEW_DIAGNOSTIC_TARGET_LIMIT: number;
-  readonly OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS: number;
-  readonly OPEN_WRANGLER_WEBVIEW_TARGET_LIMIT: number;
-  readonly SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS: number;
-  readonly WORKBENCH_DIAGNOSTIC_TIMEOUT_MS: number;
-  readonly WORKBENCH_PLAYWRIGHT_TIMEOUT_MS: number;
-  readonly activateNotebookRendererButtonOnce: (
-    workbench: Page,
-    button: NotebookRendererButton,
-    immediatelyBeforeClick?: () => void
-  ) => Promise<void>;
-  readonly assertOpenWranglerWebviewLifecycle: (workbench: Page, browser: Browser | null) => void;
-  readonly assertViewingDuckDbRelationCapabilities: (
-    capabilities: SessionMetadata["capabilities"],
-    context: string
-  ) => void;
-  readonly boundedImportPromptDiagnostics: (page: Page) => Promise<ImportPromptDiagnostics>;
-  readonly clearReleasedJupyterScreenshotTransientUi: (workbench: Page) => Promise<void>;
-  readonly closeReleasedJupyterSessionTabs: () => Promise<void>;
-  readonly columnReference: (metadata: SessionMetadata, name: string) => ColumnReference;
-  readonly connectToEditorWorkbench: () => Promise<Page>;
-  readonly disposePackagedSessionPanel: (testing: TestApi, sessionId: string, description: string) => Promise<void>;
-  readonly gridColumnDisplays: (page: LiveGridPage, columnId: string) => string[];
-  readonly openWranglerWebviewTargets: (
-    workbench: Page,
-    browser: Browser | null,
-    limit: number
-  ) => Array<{
-    page: Page;
-    frame: Frame;
-    pageIndex: number;
-    frameIndex: number;
-    isWorkbenchPage: boolean;
-    isMainFrame: boolean;
-    protocol: string;
-    isWebview: boolean;
-    isOpenWranglerWebview: boolean;
-  }>;
   readonly prepareReleasedJupyterScreenshotWorkbench: (
     workbench: Page,
     notebook: vscode.NotebookDocument,
     notebookEditor: vscode.NotebookEditor,
     options?: { readonly isolateShowcaseCell?: boolean }
   ) => Promise<() => Promise<void>>;
-  readonly recordAcceptanceProgress: (checkpoint: string) => void;
-  readonly releasedJupyterSessionTabs: () => vscode.Tab[];
-  readonly rendererTargetDiagnostic: (
-    target: {
-      page: Page;
-      frame: Frame;
-      pageIndex: number;
-      frameIndex: number;
-      isWorkbenchPage: boolean;
-      isMainFrame: boolean;
-      protocol: string;
-      isWebview: boolean;
-      isOpenWranglerWebview: boolean;
-    },
-    detail: Record<string, boolean | number | string>
-  ) => Record<string, boolean | number | string>;
-  readonly waitFor: (
-    predicate: () => boolean,
-    timeoutMs: number,
-    expectation: string,
-    diagnostics?: () => string | Promise<string>
-  ) => Promise<void>;
 }
 
 export function createReleasedJupyterHelpers(deps: ReleasedJupyterHelpersDependencies) {
-  const {
-    GRID_COLUMN_WINDOW,
-    NOTEBOOK_RENDERER_TARGET_LIMIT,
-    OPEN_WRANGLER_WEBVIEW_DIAGNOSTIC_TARGET_LIMIT,
-    OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-    OPEN_WRANGLER_WEBVIEW_TARGET_LIMIT,
-    SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-    WORKBENCH_DIAGNOSTIC_TIMEOUT_MS,
-    WORKBENCH_PLAYWRIGHT_TIMEOUT_MS,
-    activateNotebookRendererButtonOnce,
-    assertOpenWranglerWebviewLifecycle,
-    assertViewingDuckDbRelationCapabilities,
-    boundedImportPromptDiagnostics,
-    clearReleasedJupyterScreenshotTransientUi,
-    closeReleasedJupyterSessionTabs,
-    columnReference,
-    connectToEditorWorkbench,
-    disposePackagedSessionPanel,
-    gridColumnDisplays,
-    openWranglerWebviewTargets,
-    prepareReleasedJupyterScreenshotWorkbench,
-    recordAcceptanceProgress,
-    releasedJupyterSessionTabs,
-    rendererTargetDiagnostic,
-    waitFor
-  } = deps;
+  const { prepareReleasedJupyterScreenshotWorkbench } = deps;
 
   async function closeExactReleasedPythonInteractiveWindow(interactive: vscode.NotebookDocument): Promise<void> {
     assertExactOpenNotebookDocument(interactive, "before closing the Python entry-point Interactive Window");
@@ -1451,24 +1389,6 @@ export function createReleasedJupyterHelpers(deps: ReleasedJupyterHelpersDepende
     throw new Error(
       `Timed out waiting for released-Jupyter session count ${expected}: ${JSON.stringify(testing.diagnostics())}`
     );
-  }
-
-  async function withBoundedAcceptancePromise<T>(
-    promise: Thenable<T>,
-    timeoutMs: number,
-    description: string
-  ): Promise<T> {
-    let timeout: NodeJS.Timeout | undefined;
-    try {
-      return await Promise.race([
-        Promise.resolve(promise),
-        new Promise<never>((_, reject) => {
-          timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${description}.`)), timeoutMs);
-        })
-      ]);
-    } finally {
-      if (timeout) clearTimeout(timeout);
-    }
   }
 
   async function waitForReleasedVariableSession(

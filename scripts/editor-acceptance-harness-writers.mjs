@@ -75,11 +75,7 @@ export function writeEditorAcceptanceHarness(directory) {
 	function publishProgressFile(targetPath, contents) {
 	  const temporaryPath = targetPath + "." + process.pid + "." + crypto.randomUUID() + ".tmp";
 	  try {
-	    fs.writeFileSync(temporaryPath, contents, { encoding: "utf8", flag: "wx", mode: 0o600 });
-	    const temporary = fs.lstatSync(temporaryPath, { bigint: true });
-	    if (!temporary.isFile() || temporary.isSymbolicLink() || temporary.nlink !== 1n) {
-	      throw new Error("The editor acceptance progress temporary is not exclusively owned.");
-	    }
+	    fs.writeFileSync(temporaryPath, contents, { encoding: "utf8", mode: 0o600 });
 	    fs.renameSync(temporaryPath, targetPath);
 	  } finally {
 	    try { fs.rmSync(temporaryPath, { force: true }); } catch {}

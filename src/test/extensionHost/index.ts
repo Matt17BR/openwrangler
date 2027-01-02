@@ -9,15 +9,16 @@ import * as vscode from "vscode";
 import type { Frame, Locator, Page } from "playwright-core";
 import type { PythonExtension } from "@vscode/python-extension";
 import { getSetting } from "../../extension/configuration";
-import { R_BRIDGE_CAPABILITIES } from "../../extension/r/rKernelBridgeContract";
-import type {
-  ColumnReference,
-  GridPage,
-  LiveGridPage,
-  FilterModel,
-  SessionMetadata,
-  SessionSource
-} from "../../shared/protocol";
+import type { ColumnReference, FilterModel, SessionSource } from "../../shared/protocol";
+import {
+  GRID_COLUMN_WINDOW,
+  RELEASED_JUPYTER_VARIABLE_DISCOVERY_TIMEOUT_MS,
+  RELEASED_R_SUPPORTED_OPERATIONS,
+  acceptanceProcessIsAlive,
+  assertViewingDuckDbRelationCapabilities,
+  columnReference,
+  textDocumentTab
+} from "./acceptanceShared";
 import { isRetiredRendererTarget, withAcceptanceOperationDeadline } from "./playwrightLifecycle";
 import { revealCodePreviewOperationLine, waitForCodePreview } from "./codePreview";
 import {
@@ -45,17 +46,22 @@ import { assertReleasedNativeREditorTooling as assertReleasedNativeREditorToolin
 import { createReleasedRVariableDiscovery } from "./releasedRVariableDiscovery";
 import { createReleasedREditingModeTransition } from "./releasedREditingModeTransition";
 import { createReleasedRJupyterExtensionJourney } from "./releasedRJupyterExtensionJourney";
-import { createPackagedExcelDependencyInstallJourney } from "./packagedExcelDependencyInstallJourney";
-import { createPackagedDailyCoreJourney } from "./packagedDailyCoreJourney";
+import { exercisePackagedExcelDependencyInstall } from "./packagedExcelDependencyInstallJourney";
+import { exercisePackagedDailyCore } from "./packagedDailyCoreJourney";
 import { createPackagedFirstUseInteractionJourney } from "./packagedFirstUseInteractionJourney";
-import { createPackagedReopenAndUndoJourney } from "./packagedReopenAndUndoJourney";
-import { createPackagedSessionPanelLifecycle } from "./packagedSessionPanelLifecycle";
+import { exercisePackagedReopenAndUndoJourney } from "./packagedReopenAndUndoJourney";
+import {
+  closeReleasedJupyterSessionTabs,
+  disposePackagedSessionPanel,
+  isOpenWranglerSessionTab,
+  releasedJupyterSessionTabs
+} from "./packagedSessionPanelLifecycle";
 import { createPackagedFileLaunchSurfaces } from "./packagedFileLaunchSurfaces";
 import { exercisePackagedDefaultEditors } from "./packagedDefaultEditors";
 import { createReleasedRRepresentativeEditingJourney } from "./releasedRRepresentativeEditing";
-import { createReleasedRPageBoundary } from "./releasedRPageBoundary";
-import { createReleasedRGridJourney } from "./releasedRGrid";
-import { createReleasedRDocumentGrid } from "./releasedRDocumentGrid";
+import { releasedRFirstVisibleRow, releasedRVisibleRows } from "./releasedRPageBoundary";
+import { exerciseReleasedRGridJourney } from "./releasedRGrid";
+import { exerciseReleasedRDocumentGrid } from "./releasedRDocumentGrid";
 import { createReleasedRDocumentSession } from "./releasedRDocumentSession";
 import { createReleasedRDocumentVariableInvoker } from "./releasedRDocumentVariable";
 import { createReleasedRDocumentJourney } from "./releasedRDocumentJourney";
@@ -66,9 +72,14 @@ import { createReleasedRInteractiveTerminalSupport } from "./releasedRInteractiv
 import { createReleasedRInteractiveTitleActions } from "./releasedRInteractiveTitleAction";
 import { createReleasedRRuntimeBinding } from "./releasedRRuntimeBinding";
 import { createReleasedRKernelLifecycle } from "./releasedRKernelLifecycleJourney";
-import { createReleasedROperationPicker } from "./releasedROperationPicker";
-import { createReleasedROperationPreviews } from "./releasedROperationPreviews";
-import { createReleasedRColumnActions } from "./releasedRColumnActions";
+import {
+  openReleasedROperationPicker,
+  reacquireAcknowledgedSessionApp,
+  releasedRSessionApp,
+  synchronizedSessionApp
+} from "./releasedROperationPicker";
+import { previewReleasedRDrop, previewReleasedRRename } from "./releasedROperationPreviews";
+import { applyReleasedRQuickSort, assertReleasedProfileStat } from "./releasedRColumnActions";
 import { createReleasedRDocumentMedia } from "./releasedRDocumentMedia";
 import { createReleasedRNativeFrameSessions } from "./releasedRNativeFrameSessions";
 import {
@@ -122,33 +133,22 @@ import {
   waitForVisibleEditorDialog
 } from "./workbenchUiProbes";
 import {
-  OPEN_WRANGLER_WEBVIEW_DIAGNOSTIC_TARGET_LIMIT,
   OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-  OPEN_WRANGLER_WEBVIEW_TARGET_LIMIT,
   acceptQuickPickOptionWithKeyboard,
   acceptSearchableExcelSheet,
   activeEditorTabDiagnostic,
   assertOpenWranglerWebviewLifecycle,
-  excelDependencyInstallDiagnostics,
   findCurrentOpenWranglerGridTarget,
-  openWranglerWebviewTargets,
-  rendererTargetDiagnostic,
   waitForExactSessionWebviewButton,
   waitForOpenWranglerGridTarget,
-  waitForOpenWranglerWebviewAction,
   waitForOpenWranglerWebviewButton
 } from "./webviewTargetProbes";
 import {
-  NOTEBOOK_RENDERER_TARGET_LIMIT,
-  activateNotebookRendererButtonOnce,
   observeNotebookRendererLoad,
   releasedNotebookRendererHostDiagnostics,
   waitForNotebookRendererButton
 } from "./notebookRendererProbes";
 
-const RELEASED_R_SUPPORTED_OPERATIONS = R_BRIDGE_CAPABILITIES.supportedOperations!;
-const GRID_COLUMN_WINDOW = { columnOffset: 0, columnLimit: 16 } as const;
-const RELEASED_JUPYTER_VARIABLE_DISCOVERY_TIMEOUT_MS = 120_000;
 const PACKAGED_FILE_ACTION_MEDIA_HEIGHT = 865;
 const RELEASED_JUPYTER_R_KERNEL_CELL = 0;
 const RELEASED_JUPYTER_R_SETUP_CELL = 1;
@@ -161,90 +161,9 @@ const RELEASED_R_CUSTOM_CODE = [
 ].join("\n");
 const PINNED_REAL_PYTHON_EXTENSION_VERSION = "2026.4.0";
 
-const exercisePackagedExcelDependencyInstall = createPackagedExcelDependencyInstallJourney({
-  OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-  SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-  WORKBENCH_OPERATION_TIMEOUT_MS,
-  WORKBENCH_PLAYWRIGHT_TIMEOUT_MS,
-  activeEditorTabDiagnostic,
-  assertOpenWranglerWebviewLifecycle,
-  closeVisibleWorkbenchPart,
-  connectToEditorWorkbench,
-  excelDependencyInstallDiagnostics,
-  findCurrentOpenWranglerGridTarget,
-  recordAcceptanceProgress,
-  waitFor,
-  waitForOpenWranglerWebviewAction,
-  waitForVisibleEditorDialog
-});
 // sample.csv has only four data rows and fits in the native editor grid, so
 // row zero is its only physically possible first visible row. The 80-row
 // import-reconfiguration scenario separately proves nonzero row restoration.
-
-function acceptanceProcessIsAlive(pid: number): boolean {
-  assert.ok(Number.isSafeInteger(pid) && pid > 0);
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ESRCH") return false;
-    if (code === "EPERM") return true;
-    throw error;
-  }
-}
-
-function columnReference(metadata: SessionMetadata, name: string): ColumnReference {
-  const column = metadata.schema.find((candidate) => candidate.name === name);
-  assert.ok(column, `Expected ${name} in the opened session schema.`);
-  return { id: column.id, name: column.name };
-}
-
-function gridColumnCells(page: LiveGridPage, columnId: string): GridPage["rows"][number]["values"] {
-  const position = page.columnIds.indexOf(columnId);
-  assert.notEqual(position, -1, `Expected projected page column ${columnId}.`);
-  return page.rows.map((row) => {
-    const value = row.values[position];
-    assert.ok(value, `Expected a cell for projected page column ${columnId}.`);
-    return value;
-  });
-}
-
-function gridColumnDisplays(page: LiveGridPage, columnId: string): string[] {
-  return gridColumnCells(page, columnId).map((value) => value.display);
-}
-
-const {
-  closeReleasedJupyterSessionTabs,
-  disposePackagedSessionPanel,
-  isOpenWranglerSessionTab,
-  releasedJupyterSessionTabs
-} = createPackagedSessionPanelLifecycle({ waitFor });
-
-const { openReleasedROperationPicker, reacquireAcknowledgedSessionApp, releasedRSessionApp, synchronizedSessionApp } =
-  createReleasedROperationPicker({
-    waitFor,
-    waitForOpenWranglerGridTarget
-  });
-
-const { previewReleasedRDrop, previewReleasedRRename } = createReleasedROperationPreviews({
-  openReleasedROperationPicker,
-  recordAcceptanceProgress,
-  releasedRSessionApp,
-  waitFor,
-  WORKBENCH_PLAYWRIGHT_TIMEOUT_MS
-});
-
-const { applyReleasedRQuickSort, assertReleasedProfileStat } = createReleasedRColumnActions({
-  assertOpenWranglerWebviewLifecycle,
-  openWranglerWebviewTargets,
-  releasedRSessionApp,
-  waitFor,
-  waitForLocatorText,
-  waitForOpenWranglerGridTarget,
-  OPEN_WRANGLER_WEBVIEW_TARGET_LIMIT,
-  WORKBENCH_OPERATION_TIMEOUT_MS
-});
 
 interface LoadedMediaCapture {
   readonly capturePackagedEditorScreenshots: (testing: TestApi, outputDirectory: string) => Promise<void>;
@@ -534,30 +453,7 @@ const {
   waitForStableReleasedJupyterSessionCount,
   withBoundedAcceptancePromise
 } = createReleasedJupyterHelpers({
-  GRID_COLUMN_WINDOW,
-  NOTEBOOK_RENDERER_TARGET_LIMIT,
-  OPEN_WRANGLER_WEBVIEW_DIAGNOSTIC_TARGET_LIMIT,
-  OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS,
-  OPEN_WRANGLER_WEBVIEW_TARGET_LIMIT,
-  SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS,
-  WORKBENCH_DIAGNOSTIC_TIMEOUT_MS,
-  WORKBENCH_PLAYWRIGHT_TIMEOUT_MS,
-  activateNotebookRendererButtonOnce,
-  assertOpenWranglerWebviewLifecycle,
-  assertViewingDuckDbRelationCapabilities,
-  boundedImportPromptDiagnostics,
-  clearReleasedJupyterScreenshotTransientUi,
-  closeReleasedJupyterSessionTabs,
-  columnReference,
-  connectToEditorWorkbench,
-  disposePackagedSessionPanel,
-  gridColumnDisplays,
-  openWranglerWebviewTargets,
-  prepareReleasedJupyterScreenshotWorkbench,
-  recordAcceptanceProgress,
-  releasedJupyterSessionTabs,
-  rendererTargetDiagnostic,
-  waitFor
+  prepareReleasedJupyterScreenshotWorkbench
 });
 
 const { exerciseReleasedJupyterExtension } = createReleasedJupyterExtension({
@@ -636,18 +532,6 @@ const exercisePackagedFirstUseInteractionJourney = createPackagedFirstUseInterac
   waitFor,
   waitForLocatorText,
   webviewDiscoveryTimeoutMs: OPEN_WRANGLER_WEBVIEW_DISCOVERY_TIMEOUT_MS
-});
-
-const exercisePackagedDailyCore = createPackagedDailyCoreJourney({
-  assertOpenWranglerTabBrandIcon,
-  connectToEditorWorkbench,
-  recordAcceptanceProgress,
-  waitFor,
-  waitForAutomaticDelimitedImport,
-  waitForNotebookRendererButton,
-  waitForOpenWranglerGridTarget,
-  withBoundedAcceptancePromise,
-  SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS
 });
 
 export async function run(): Promise<void> {
@@ -952,30 +836,6 @@ function ensureDeterministicDelimitedFixture(
   return fixture;
 }
 
-function assertViewingDuckDbRelationCapabilities(capabilities: SessionMetadata["capabilities"], context: string): void {
-  const { supportedOperations = [], ...flags } = capabilities;
-  assert.deepEqual(
-    flags,
-    {
-      editable: false,
-      lazy: false,
-      cancel: true,
-      exportCsv: false,
-      exportParquet: false,
-      exportJsonl: false,
-      exportExcel: false,
-      exportFeather: false,
-      find: true,
-      notebookInsert: true,
-      pairAnalysis: true,
-      dataHealth: true
-    },
-    context
-  );
-  assert.equal(supportedOperations.includes("sortRows"), true, context);
-  assert.equal(supportedOperations.includes("customCode"), false, context);
-}
-
 const {
   assertReleasedRPrivateLibrary,
   assertReleasedRRuntimeBinding,
@@ -1056,15 +916,6 @@ const {
   releasedJupyterQuickPickRow,
   releasedNotebookActionLabelEvidence,
   waitFor
-});
-
-const exercisePackagedReopenAndUndoJourney = createPackagedReopenAndUndoJourney({
-  recordAcceptanceProgress,
-  synchronizedSessionApp,
-  waitFor,
-  waitForAutomaticDelimitedImport,
-  waitForOpenWranglerGridTarget,
-  sessionOpenAcceptanceTimeoutMs: SESSION_OPEN_ACCEPTANCE_TIMEOUT_MS
 });
 
 const exercisePackagedFileLaunchSurfaces = createPackagedFileLaunchSurfaces({
@@ -1155,15 +1006,6 @@ const waitForReleasedRDocumentSession = createReleasedRDocumentSession({
   releasedJupyterSessionTabLabels: () => releasedJupyterSessionTabs().map((tab) => tab.label),
   visibleOpenWranglerPanelAlert,
   waitFor
-});
-
-const exerciseReleasedRDocumentGrid = createReleasedRDocumentGrid({
-  GRID_COLUMN_WINDOW,
-  applyReleasedRQuickSort,
-  assertReleasedProfileStat,
-  releasedRSessionApp,
-  waitFor,
-  waitForLocatorText
 });
 
 const exerciseReleasedRDocumentJourney = createReleasedRDocumentJourney({
@@ -1279,25 +1121,6 @@ async function openReleasedNativeQuartoPreview(workbench: Page, source: vscode.U
 async function releasedQuartoPreviewLocator(workbench: Page): Promise<Locator | undefined> {
   return findReleasedQuartoPreviewLocator(releasedWorkbenchFrames(workbench));
 }
-
-function textDocumentTab(uri: vscode.Uri): vscode.Tab | undefined {
-  return vscode.window.tabGroups.all
-    .flatMap((group) => group.tabs)
-    .find((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uri.toString());
-}
-
-const exerciseReleasedRGridJourney = createReleasedRGridJourney({
-  GRID_COLUMN_WINDOW,
-  applyReleasedRQuickSort,
-  assertReleasedProfileStat,
-  columnReference,
-  openWorkbenchContextMenu,
-  releasedRSessionApp,
-  waitFor,
-  waitForLocatorText
-});
-
-const { releasedRVisibleRows, releasedRFirstVisibleRow } = createReleasedRPageBoundary({ GRID_COLUMN_WINDOW });
 
 const exerciseReleasedRRepresentativeEditingJourney = createReleasedRRepresentativeEditingJourney({
   RELEASED_R_CUSTOM_CODE,

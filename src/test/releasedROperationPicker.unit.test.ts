@@ -1,7 +1,25 @@
 import type { Frame, Locator, Page } from "playwright-core";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { TestApi } from "./extensionHost/extensionHostTestApi";
-import { bindReleasedROperationDialog, createReleasedROperationPicker } from "./extensionHost/releasedROperationPicker";
+import {
+  bindReleasedROperationDialog,
+  openReleasedROperationPicker,
+  releasedRSessionApp,
+  synchronizedSessionApp
+} from "./extensionHost/releasedROperationPicker";
+import * as webviewTargetProbes from "./extensionHost/webviewTargetProbes";
+import * as workbenchUiProbes from "./extensionHost/workbenchUiProbes";
+
+vi.mock("./extensionHost/workbenchUiProbes", () => ({
+  waitFor: vi.fn()
+}));
+vi.mock("./extensionHost/webviewTargetProbes", () => ({
+  waitForOpenWranglerGridTarget: vi.fn()
+}));
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
 
 const sessionId = "11111111-1111-4111-8111-111111111111";
 
@@ -117,32 +135,30 @@ it.each([false, true])("does not acquire a late renderer after the picker deadli
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   const observations: Promise<void>[] = [];
   let first = true;
-  const observe = vi.fn((predicate: () => boolean, timeoutMs: number) => {
-    const pending = (async () => {
-      if (retry && first) {
-        first = false;
-        await wait(4_000);
-        throw new Error("The initial renderer was retired.");
-      }
-      await wait(timeoutMs);
-      if (!predicate()) throw new Error("The renderer was not published before its deadline.");
-    })();
-    observations.push(
-      pending.then(
-        () => undefined,
-        () => undefined
-      )
-    );
-    return pending;
-  });
-  const findTarget = vi.fn(async () => {
+  const observe = vi
+    .mocked(workbenchUiProbes.waitFor)
+    .mockImplementation((predicate: () => boolean, timeoutMs: number) => {
+      const pending = (async () => {
+        if (retry && first) {
+          first = false;
+          await wait(4_000);
+          throw new Error("The initial renderer was retired.");
+        }
+        await wait(timeoutMs);
+        if (!predicate()) throw new Error("The renderer was not published before its deadline.");
+      })();
+      observations.push(
+        pending.then(
+          () => undefined,
+          () => undefined
+        )
+      );
+      return pending;
+    });
+  const findTarget = vi.mocked(webviewTargetProbes.waitForOpenWranglerGridTarget).mockImplementation(async () => {
     throw new Error("A late renderer must not start browser acquisition.");
   });
-  const picker = createReleasedROperationPicker({
-    waitFor: observe,
-    waitForOpenWranglerGridTarget: findTarget
-  });
-  const pendingPicker = picker.openReleasedROperationPicker(testing, { waitForTimeout: wait } as Page, sessionId).then(
+  const pendingPicker = openReleasedROperationPicker(testing, { waitForTimeout: wait } as Page, sessionId).then(
     () => ({ at: Date.now(), error: undefined }),
     (error: unknown) => ({ at: Date.now(), error })
   );
@@ -186,15 +202,13 @@ it("keeps the direct acquisition budget and binds the naturally published receip
   } as unknown as TestApi;
   const app = { count: async () => 1 } as Locator;
   const frame = { locator: vi.fn(() => app) } as unknown as Frame;
-  const picker = createReleasedROperationPicker({
-    waitFor: async (predicate, timeoutMs) => {
-      expect(timeoutMs).toBe(30_000);
-      await publication;
-      expect(predicate()).toBe(true);
-    },
-    waitForOpenWranglerGridTarget: async () => ({ frame })
+  vi.mocked(workbenchUiProbes.waitFor).mockImplementation(async (predicate, timeoutMs) => {
+    expect(timeoutMs).toBe(30_000);
+    await publication;
+    expect(predicate()).toBe(true);
   });
-  const pending = picker.synchronizedSessionApp({} as Page, testing, sessionId, "The direct session must arrive.");
+  vi.mocked(webviewTargetProbes.waitForOpenWranglerGridTarget).mockImplementation(async () => ({ frame }) as never);
+  const pending = synchronizedSessionApp({} as Page, testing, sessionId, "The direct session must arrive.");
   const settled = pending.then(
     () => undefined,
     () => undefined
@@ -231,14 +245,11 @@ it.each([false, true])("observes the original session publication without repair
   } as unknown as TestApi;
   const app = { count: async () => 1 } as Locator;
   const frame = { locator: () => app } as unknown as Frame;
-  const dependencies = {
-    waitFor: async (predicate: () => boolean) => {
-      if (!predicate()) throw new Error("The original renderer revision did not arrive.");
-    },
-    waitForOpenWranglerGridTarget: async () => ({ frame })
-  };
-  const picker = createReleasedROperationPicker(dependencies);
-  const result = picker.releasedRSessionApp({} as Page, testing, sessionId, "The visible mutation result");
+  vi.mocked(workbenchUiProbes.waitFor).mockImplementation(async (predicate) => {
+    if (!predicate()) throw new Error("The original renderer revision did not arrive.");
+  });
+  vi.mocked(webviewTargetProbes.waitForOpenWranglerGridTarget).mockImplementation(async () => ({ frame }) as never);
+  const result = releasedRSessionApp({} as Page, testing, sessionId, "The visible mutation result");
   if (stale) await expect(result).rejects.toThrow("The original renderer revision did not arrive.");
   else await expect(result).resolves.toBe(app);
   expect(synchronizePanel).not.toHaveBeenCalled();

@@ -6,8 +6,8 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
-  opendirSync,
-  readSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   statSync,
@@ -713,13 +713,41 @@ function serializeBoundedFailure(failure) {
   return serialized;
 }
 
-function readEvidenceUtf8Source(descriptor, size, byteLimit) {
-  const bytes = Buffer.alloc(size);
-  let position = 0;
-  while (position < size) {
-    const count = readSync(descriptor, bytes, position, size - position, null);
-    if (count === 0) throw new EvidenceFileError("unreadable");
-    position += count;
+function readEvidenceUtf8Tail(path, canonicalProfile, byteLimit, sourceBudget) {
+  let descriptor;
+  try {
+    descriptor = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  } catch (error) {
+    if (error?.code === "ENOENT") throw new EvidenceFileError("missing");
+    if (error?.code === "ELOOP") throw new EvidenceFileError("not-regular");
+    throw new EvidenceFileError("unreadable");
+  }
+  let bytes;
+  try {
+    const metadata = fstatSync(descriptor);
+    if (!metadata.isFile()) {
+      throw new EvidenceFileError("not-regular");
+    }
+    let canonicalPath;
+    try {
+      canonicalPath = realpathSync(path);
+    } catch {
+      throw new EvidenceFileError("unreadable");
+    }
+    if (!isContainedPath(canonicalProfile, canonicalPath)) {
+      throw new EvidenceFileError("outside-profile");
+    }
+    if (metadata.size < 0 || metadata.size > MAX_EVIDENCE_SOURCE_BYTES) {
+      throw new EvidenceFileError("source-too-large");
+    }
+    sourceBudget.reserveScan(metadata.size);
+    try {
+      bytes = readFileSync(descriptor);
+    } catch {
+      throw new EvidenceFileError("unreadable");
+    }
+  } finally {
+    closeSync(descriptor);
   }
   let text;
   try {
@@ -729,36 +757,7 @@ function readEvidenceUtf8Source(descriptor, size, byteLimit) {
   }
   if (containsBinaryControl(text)) throw new EvidenceFileError("binary");
   if (containsPrivateKeyContainer(text)) throw new EvidenceFileError("private-key");
-  return { text, sourceBytes: size, truncated: size > byteLimit };
-}
-
-function readEvidenceUtf8Tail(path, canonicalProfile, byteLimit, sourceBudget) {
-  let descriptor;
-  try {
-    descriptor = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
-  } catch (error) {
-    if (error?.code === "ENOENT") throw new EvidenceFileError("missing");
-    if (error?.code === "ELOOP") throw new EvidenceFileError("not-regular");
-    throw new EvidenceFileError("unreadable");
-  }
-  try {
-    const opened = fstatSync(descriptor, { bigint: true });
-    if (!opened.isFile() || opened.nlink > 1n) {
-      throw new EvidenceFileError(opened.nlink > 1n ? "multiple-links" : "not-regular");
-    }
-    assertOpenEvidencePath(path, canonicalProfile, descriptor, opened);
-    if (opened.size < 0n || opened.size > BigInt(MAX_EVIDENCE_SOURCE_BYTES)) {
-      throw new EvidenceFileError("source-too-large");
-    }
-    const size = Number(opened.size);
-    if (!Number.isSafeInteger(size)) throw new EvidenceFileError("unreadable");
-    sourceBudget.reserveScan(size);
-    const retained = readEvidenceUtf8Source(descriptor, size, byteLimit);
-    assertOpenEvidencePath(path, canonicalProfile, descriptor, opened);
-    return retained;
-  } finally {
-    closeSync(descriptor);
-  }
+  return { text, sourceBytes: bytes.length, truncated: bytes.length > byteLimit };
 }
 
 function createEvidenceSourceBudget() {
@@ -781,156 +780,53 @@ function createEvidenceSourceBudget() {
   };
 }
 
-function assertCanonicalEvidenceContainment(path, canonicalProfile) {
-  let canonicalPath;
-  try {
-    canonicalPath = realpathSync(path);
-  } catch {
-    throw new EvidenceFileError("path-race");
-  }
-  if (!isContainedPath(canonicalProfile, canonicalPath)) throw new EvidenceFileError("outside-profile");
-}
-
-function assertOpenEvidencePath(path, canonicalProfile, descriptor, opened) {
-  let current;
-  try {
-    current = lstatSync(path, { bigint: true });
-  } catch {
-    throw new EvidenceFileError("path-race");
-  }
-  if (!current.isFile() || current.isSymbolicLink() || !sameFileIdentity(current, opened)) {
-    throw new EvidenceFileError("path-race");
-  }
-  if (!sameImmutableFileSnapshot(current, opened)) throw new EvidenceFileError("file-changed");
-  assertCanonicalEvidenceContainment(path, canonicalProfile);
-  const stillOpened = fstatSync(descriptor, { bigint: true });
-  if (!sameFileIdentity(stillOpened, opened)) throw new EvidenceFileError("path-race");
-  if (!sameImmutableFileSnapshot(stillOpened, opened)) throw new EvidenceFileError("file-changed");
-}
-
-function sameFileIdentity(left, right) {
-  return left.dev === right.dev && left.ino === right.ino;
-}
-
-function sameImmutableFileSnapshot(left, right) {
-  return (
-    sameFileIdentity(left, right) &&
-    left.mode === right.mode &&
-    left.nlink === right.nlink &&
-    left.size === right.size &&
-    left.mtimeNs === right.mtimeNs &&
-    left.ctimeNs === right.ctimeNs
-  );
-}
-
 function listProfileEntries(root, canonicalProfile, limit = MAX_MANIFEST_ENTRIES) {
   if (!existsSync(root)) return [];
   const entries = [];
   const pending = [resolve(root)];
   while (pending.length > 0 && entries.length < limit) {
-    const path = pending.pop();
-    const metadata = containedProfileEntry(path, canonicalProfile);
-    if (!metadata) continue;
-    if (metadata.snapshot.isSymbolicLink()) {
-      entries.push({ path, type: "symlink" });
+    const currentPath = pending.pop();
+    let metadata;
+    try {
+      metadata = lstatSync(currentPath);
+    } catch {
       continue;
     }
-    if (metadata.snapshot.isDirectory()) {
-      entries.push({ path, type: "directory" });
+    const containmentTarget = metadata.isSymbolicLink() ? dirname(currentPath) : currentPath;
+    let canonicalPath;
+    try {
+      canonicalPath = realpathSync(containmentTarget);
+    } catch {
+      continue;
+    }
+    if (!isPathAtOrInside(canonicalProfile, canonicalPath)) continue;
+    if (metadata.isSymbolicLink()) {
+      entries.push({ path: currentPath, type: "symlink" });
+      continue;
+    }
+    if (metadata.isDirectory()) {
+      entries.push({ path: currentPath, type: "directory" });
       const remainingSlots = Math.max(0, limit - entries.length - pending.length);
-      const children = readBoundedDirectoryChildren(path, canonicalProfile, metadata.snapshot, remainingSlots);
+      if (remainingSlots <= 0) continue;
+      let children;
+      try {
+        children = readdirSync(currentPath)
+          .sort((left, right) => right.localeCompare(left))
+          .slice(0, remainingSlots)
+          .map((name) => join(currentPath, name));
+      } catch {
+        continue;
+      }
       pending.push(...children);
       continue;
     }
     entries.push({
-      path,
-      type: metadata.snapshot.isFile() ? "file" : "special",
-      size: safeMetadataSize(metadata.snapshot.size)
+      path: currentPath,
+      type: metadata.isFile() ? "file" : "special",
+      size: Math.max(0, metadata.size)
     });
   }
   return entries;
-}
-
-function readBoundedDirectoryChildren(path, canonicalProfile, expected, limit) {
-  if (limit <= 0) return [];
-  let descriptor;
-  let directory;
-  try {
-    if (process.platform !== "linux") {
-      directory = opendirSync(path, { bufferSize: Math.min(32, limit) });
-      const current = containedProfileEntry(path, canonicalProfile);
-      if (!current || !sameImmutableFileSnapshot(current.snapshot, expected)) {
-        directory.closeSync();
-        return [];
-      }
-    } else {
-      descriptor = openSync(
-        path,
-        constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
-      );
-      const opened = fstatSync(descriptor, { bigint: true });
-      if (!opened.isDirectory() || !sameImmutableFileSnapshot(opened, expected)) {
-        closeSync(descriptor);
-        descriptor = undefined;
-        return [];
-      }
-      directory = opendirSync(`/proc/self/fd/${descriptor}`, { bufferSize: Math.min(32, limit) });
-    }
-  } catch {
-    if (descriptor !== undefined) closeSync(descriptor);
-    return [];
-  }
-  const children = [];
-  try {
-    let inspected = 0;
-    while (inspected < limit) {
-      const entry = directory.readSync();
-      if (entry === null) break;
-      inspected += 1;
-      const childPath = join(path, entry.name);
-      if (containedProfileEntry(childPath, canonicalProfile)) children.push(childPath);
-    }
-  } finally {
-    try {
-      directory.closeSync();
-    } finally {
-      if (descriptor !== undefined) closeSync(descriptor);
-    }
-  }
-  const current = containedProfileEntry(path, canonicalProfile);
-  if (!current || !sameImmutableFileSnapshot(current.snapshot, expected)) return [];
-  children.sort((left, right) => basename(right).localeCompare(basename(left)));
-  return children;
-}
-
-function containedProfileEntry(path, canonicalProfile) {
-  let initial;
-  try {
-    initial = lstatSync(path, { bigint: true });
-  } catch {
-    return undefined;
-  }
-  const containmentPath = initial.isSymbolicLink() ? dirname(path) : path;
-  let canonicalPath;
-  try {
-    canonicalPath = realpathSync(containmentPath);
-  } catch {
-    return undefined;
-  }
-  if (!isPathAtOrInside(canonicalProfile, canonicalPath)) return undefined;
-  let current;
-  try {
-    current = lstatSync(path, { bigint: true });
-  } catch {
-    return undefined;
-  }
-  if (!sameImmutableFileSnapshot(initial, current)) return undefined;
-  return { snapshot: current };
-}
-
-function safeMetadataSize(size) {
-  if (size < 0n) return 0;
-  return size > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(size);
 }
 
 function isAllowlistedEditorLog(path) {
