@@ -1205,7 +1205,7 @@ describe("App progressive profiling and view correlation", () => {
     expect(requestsOfKind("getDatasetStats")).toHaveLength(0);
   });
 
-  it("lets an immediate non-cancellable undo run before post-mutation profiling restarts", async () => {
+  it("cancels background profiling when an immediate non-cancellable undo runs after apply", async () => {
     render(<App />);
     dispatch({ kind: "sessionOpened", metadata: rCloneDraftMetadata, page: clonePage, summaries: [] });
     expect(await screen.findByRole("button", { name: "Header profiles" })).toHaveAttribute("aria-pressed", "true");
@@ -1214,65 +1214,62 @@ describe("App progressive profiling and view correlation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply step" }));
     expect(onlyRequest("applyDraft")).toBeDefined();
 
-    vi.useFakeTimers();
-    try {
-      postMessage.mockClear();
-      dispatch({
-        kind: "planUpdated",
-        action: "apply",
-        revision: 2,
-        metadata: rCloneAppliedMetadata,
-        page: clonePage,
-        code: "sales_copy <- sales"
-      });
+    postMessage.mockClear();
+    dispatch({
+      kind: "planUpdated",
+      action: "apply",
+      revision: 2,
+      metadata: rCloneAppliedMetadata,
+      page: clonePage,
+      code: "sales_copy <- sales"
+    });
 
-      expect(requestsOfKind("getSummary")).toHaveLength(0);
-      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-      expect(onlyRequest("undoStep")).toBeDefined();
-      act(() => vi.runOnlyPendingTimers());
-      expect(requestsOfKind("getSummary")).toHaveLength(0);
-    } finally {
-      vi.useRealTimers();
-    }
+    const startedSummaries = requestsOfKind("getSummary");
+    expect(startedSummaries.length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(onlyRequest("undoStep")).toBeDefined();
+    expect(
+      postMessage.mock.calls
+        .map(([message]) => message as { kind?: string; viewRequestIds?: string[] })
+        .some((message) => message.kind === "cancelViewRequests" && (message.viewRequestIds?.length ?? 0) > 0)
+    ).toBe(true);
   });
 
-  it("lets an immediate non-cancellable Redo run before post-Undo profiling restarts", async () => {
+  it("cancels background profiling when an immediate non-cancellable Redo runs after Undo", async () => {
     render(<App />);
     dispatch({ kind: "sessionOpened", metadata: rCloneAppliedMetadata, page: clonePage, summaries: [] });
     expect(await screen.findByRole("button", { name: "Header profiles" })).toHaveAttribute("aria-pressed", "true");
     await waitFor(() => expect(requestsOfKind("getSummary").length).toBeGreaterThan(0));
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(onlyRequest("undoStep")).toBeDefined();
-    vi.useFakeTimers();
-    try {
-      postMessage.mockClear();
-      dispatch({
-        kind: "planUpdated",
-        action: "undo",
+    postMessage.mockClear();
+    dispatch({
+      kind: "planUpdated",
+      action: "undo",
+      revision: 3,
+      metadata: {
+        ...rCloneAppliedMetadata,
         revision: 3,
-        metadata: {
-          ...rCloneAppliedMetadata,
-          revision: 3,
-          steps: [],
-          canRedo: true,
-          schema: metadata.schema,
-          shape: metadata.shape,
-          filteredShape: metadata.filteredShape
-        },
-        page,
-        code: "identity"
-      });
-      expect(requestsOfKind("getSummary")).toHaveLength(0);
-      fireEvent.click(screen.getByRole("button", { name: "Redo" }));
-      expect(onlyRequest("redoStep")).toMatchObject({ viewRequestId: expect.any(String) });
-      act(() => vi.runOnlyPendingTimers());
-      expect(requestsOfKind("getSummary")).toHaveLength(0);
-    } finally {
-      vi.useRealTimers();
-    }
+        steps: [],
+        canRedo: true,
+        schema: metadata.schema,
+        shape: metadata.shape,
+        filteredShape: metadata.filteredShape
+      },
+      page,
+      code: "identity"
+    });
+    expect(requestsOfKind("getSummary").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    expect(onlyRequest("redoStep")).toMatchObject({ viewRequestId: expect.any(String) });
+    expect(
+      postMessage.mock.calls
+        .map(([message]) => message as { kind?: string; viewRequestIds?: string[] })
+        .some((message) => message.kind === "cancelViewRequests" && (message.viewRequestIds?.length ?? 0) > 0)
+    ).toBe(true);
   });
 
-  it("keeps an explicit selected-column profile immediate during the post-mutation quiet period", async () => {
+  it("keeps an explicit selected-column profile immediate after a mutation", async () => {
     render(<App />);
     dispatch({ kind: "sessionOpened", metadata: rCloneDraftMetadata, page: clonePage, summaries: [] });
     fireEvent.click(await screen.findByRole("button", { name: "Apply step" }));
@@ -1286,11 +1283,27 @@ describe("App progressive profiling and view correlation", () => {
       page: clonePage,
       code: "sales_copy <- sales"
     });
-    expect(requestsOfKind("getSummary")).toHaveLength(0);
+    const summaryEnvelopes = postMessage.mock.calls
+      .map(([message]) => message as { kind?: string; priority?: string; request?: { kind?: string } })
+      .filter((message) => message.kind === "runtimeRequest" && message.request?.kind === "getSummary");
+    expect(summaryEnvelopes.length).toBeGreaterThan(0);
+    expect(summaryEnvelopes.every((message) => message.priority === "background")).toBe(true);
 
+    postMessage.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Inspector and filters" }));
-    await waitFor(() => expect(requestsOfKind("getSummary")).toHaveLength(1));
-    expect(onlyRuntimeEnvelope("getSummary").priority).toBe("interactive");
+    await waitFor(() =>
+      expect(
+        postMessage.mock.calls
+          .map(([message]) => message as { kind?: string; priority?: string; request?: { kind?: string } })
+          .some(
+            (message) =>
+              message.kind === "prioritizeViewRequest" ||
+              (message.kind === "runtimeRequest" &&
+                message.request?.kind === "getSummary" &&
+                message.priority === "interactive")
+          )
+      ).toBe(true)
+    );
   });
 
   it("requests exact stats only for an open drawer and never accepts stale stats", async () => {
