@@ -10,7 +10,6 @@ import type { RendererSynchronizationMessage } from "./appState";
 import { vscode } from "./vscodeApi";
 
 const gridViewStateDebounceMs = 100;
-const sessionSnapshotRetryDelaysMs = [250, 500, 1_000, 2_000, 4_000, 8_000] as const;
 
 export interface CommittedRendererSession {
   sessionId: string;
@@ -147,36 +146,13 @@ export function useRendererPresentationLifecycle(committedSession: CommittedRend
 
   useEffect(() => {
     if (acceptedSynchronization !== undefined) return;
-    let retryIndex = 0;
-    let retry: number | undefined;
-    const clearRetry = () => {
-      if (retry !== undefined) window.clearTimeout(retry);
-      retry = undefined;
-    };
-    const scheduleRetry = () => {
-      clearRetry();
-      if (document.visibilityState !== "visible" || retryIndex >= sessionSnapshotRetryDelaysMs.length) return;
-      retry = window.setTimeout(() => {
-        retry = undefined;
-        if (document.visibilityState !== "visible" || acceptedSynchronizationRef.current !== undefined) return;
-        vscode.postMessage({ kind: "requestSessionSnapshot" });
-        retryIndex += 1;
-        scheduleRetry();
-      }, sessionSnapshotRetryDelaysMs[retryIndex]);
-    };
     const restoreVisibleSnapshot = () => {
-      clearRetry();
-      retryIndex = 0;
       if (document.visibilityState === "visible" && acceptedSynchronizationRef.current === undefined) {
         vscode.postMessage({ kind: "requestSessionSnapshot" });
-        retryIndex = 1;
-        scheduleRetry();
       }
     };
     document.addEventListener("visibilitychange", restoreVisibleSnapshot);
-    scheduleRetry();
     return () => {
-      clearRetry();
       document.removeEventListener("visibilitychange", restoreVisibleSnapshot);
     };
   }, [acceptedSynchronization]);
