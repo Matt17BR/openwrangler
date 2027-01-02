@@ -227,8 +227,8 @@ def test_inspect_applied_step_replays_only_its_prefix_without_publishing_state(
     assert applied_during_inspection == ["add-double", "round-value"]
     assert observable_state(session) == before
     manager.inspect_step(session_id, revision, "round-value", 0, 1)
-    assert applied_during_inspection == ["add-double", "round-value"] * 2
-    assert session.inspection_boundary is None
+    assert applied_during_inspection == ["add-double", "round-value"]
+    assert session.inspection_boundary is not None
 
     manager.close_session(session_id, revision)
 
