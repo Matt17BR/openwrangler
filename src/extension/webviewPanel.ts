@@ -1035,6 +1035,14 @@ export class OpenWranglerPanel {
       return;
     }
 
+    if (decoded.kind === "changeRuntime") {
+      const updated = await vscode.commands.executeCommand<string | undefined>("openWrangler.changeRuntime");
+      if (updated !== undefined && !this.disposed && !this.sessionId) {
+        await this.open();
+      }
+      return;
+    }
+
     if (decoded.kind === "keepCopiedPlan") {
       await this.keepCopiedPlan();
       return;

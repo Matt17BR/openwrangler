@@ -134,9 +134,10 @@ export function dataSourceNodes(
   notebookVariables: NotebookLiveVariableSnapshot | undefined,
   rVariables: RLiveVariableSnapshot | undefined
 ): ViewNode[] {
+  const liveNodes = [...notebookLiveVariableNodes(notebookVariables), ...rLiveVariableNodes(rVariables)];
+  if (liveNodes.length === 0) return [];
   return [
-    ...notebookLiveVariableNodes(notebookVariables),
-    ...rLiveVariableNodes(rVariables),
+    ...liveNodes,
     new ViewNode("Open a data file", "Choose CSV, TSV, Parquet, Excel, or JSONL", "folder-opened", {
       command: "openWrangler.openPath",
       title: "Open a data file"

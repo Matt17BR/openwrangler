@@ -270,18 +270,18 @@ export function dependencyGuardRecoveryGuidance(reason: unknown): string {
   if (reason instanceof DependencyGuardCommandError) {
     switch (reason.code) {
       case "busy":
-        return "Another dependency guard currently owns this environment. Wait for it to finish, then retry.";
+        return "Another package installation or check is already running in this Python environment. Wait for it to finish, then retry.";
       case "malformed_state":
       case "invalid_request":
       case "internal_error":
-        return "The dependency recovery journal could not be verified. Inspect or restore the exact environment before retrying.";
+        return "Open Wrangler could not verify the package setup state for this Python environment. Revalidate or select another runtime, then retry.";
       case "validation_failed":
       case "pip_failed":
-        return "The selected environment did not satisfy the guarded dependency validation. Repair it, then retry.";
+        return "Package installation or validation failed in the selected Python environment (for example, an externally managed system Python or offline network). Select a virtual environment with Open Wrangler: Change Runtime, or repair the environment and retry.";
       case "environment_changed":
-        return "The executable or package environment changed since the dependency operation began. Select the intended runtime again.";
+        return "The Python executable or package environment changed during setup. Select the intended runtime again.";
       case "stale_or_missing_marker":
-        return "The dependency recovery marker changed before validation. Retry so Open Wrangler can inspect the exact environment again.";
+        return "The Python environment changed before validation finished. Retry so Open Wrangler can re-check it.";
       case "environment_inconsistent":
         return "The selected environment already has incompatible installed requirements. Repair it before installing Open Wrangler dependencies.";
       case "post_install_inconsistent":

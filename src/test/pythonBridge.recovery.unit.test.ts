@@ -357,8 +357,8 @@ describe("PythonBridge dependency guard recovery", () => {
   });
 
   it.each([
-    ["busy", /currently owns this environment/],
-    ["malformed_state", /journal could not be verified/],
+    ["busy", /already running in this Python environment/],
+    ["malformed_state", /could not verify the package setup state/],
     ["environment_changed", /environment changed/]
   ] as const)("fails closed for guard status %s", async (code, detailPattern) => {
     const { internals } = createEnvironmentHarness();

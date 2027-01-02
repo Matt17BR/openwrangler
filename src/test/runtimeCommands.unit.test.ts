@@ -18,7 +18,7 @@ const runtimeMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("vscode", () => ({
-  ConfigurationTarget: { Workspace: 2 },
+  ConfigurationTarget: { Global: 1, Workspace: 2 },
   version: "1.96.0",
   env: {
     appName: "Visual Studio Code",
@@ -29,7 +29,7 @@ vi.mock("vscode", () => ({
   },
   workspace: {
     isTrusted: true,
-    workspaceFolders: []
+    workspaceFolders: [{ uri: { fsPath: "/workspace" } }]
   },
   commands: {
     registerCommand: (id: string, handler: CommandHandler) => {
@@ -55,7 +55,8 @@ vi.mock("vscode", () => ({
 }));
 
 vi.mock("../extension/configuration", () => ({
-  getSetting: <T>(_key: string, fallback: T): T => fallback,
+  getSetting: <T>(key: string, fallback: T): T =>
+    key === "rscriptPath" ? ("/custom/Rscript" as unknown as T) : fallback,
   updateSetting: runtimeMocks.updateSetting
 }));
 
@@ -149,9 +150,11 @@ describe("runtime dependency command", () => {
 
     expect(runtimeMocks.writeClipboardText).toHaveBeenCalledWith(report);
     expect(report).toContain("- **Open Wrangler:** 2.10.0");
+    expect(report).toContain("rPath=configured (redacted)");
     expect(report).toContain("- **Active Python runtime:** 3.12.7 (source: python-extension, running: yes)");
     expect(report).not.toContain("secret-user");
     expect(report).not.toContain("private-venv");
+    expect(report).not.toContain("/custom/Rscript");
   });
 
   it("transactionally disposes every retained command when a later real registration throws", () => {

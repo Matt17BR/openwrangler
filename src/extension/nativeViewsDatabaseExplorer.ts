@@ -105,15 +105,7 @@ export class DatabaseExplorerTreeProvider implements vscode.TreeDataProvider<Dat
     if (this.disposed) return [];
     if (!element) {
       const entries = explorerDatabases(this.workspaceState);
-      return entries.length > 0
-        ? entries.map((entry) => new DatabaseRootNode(entry))
-        : [
-            new DatabaseMessageNode(
-              "No databases added",
-              "Use Open Database to browse a local DuckDB or SQLite database.",
-              "database"
-            )
-          ];
+      return entries.map((entry) => new DatabaseRootNode(entry));
     }
     if (element.kind === "databaseMessage") return [];
     if (element.kind === "databaseRoot") {

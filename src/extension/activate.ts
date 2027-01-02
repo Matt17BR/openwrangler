@@ -229,24 +229,37 @@ function initializeOwners(context: vscode.ExtensionContext): ExtensionOwners {
   track(trackSideBarViews(treeViews));
   track(vscode.workspace.registerTextDocumentContentProvider("openwrangler-code", nativeViews.codePreviewProvider()));
 
+  const extensionId = context.extension?.id || "Matt17BR.openwrangler";
+  const extensionPkg = context.extension?.packageJSON as { version?: unknown } | undefined;
+  const extensionVersion = typeof extensionPkg?.version === "string" ? extensionPkg.version : "unknown";
   track(
-    vscode.commands.registerCommand("openWrangler.openWalkthrough", () =>
-      vscode.commands.executeCommand("workbench.action.openWalkthrough", "Matt17BR.openwrangler#gettingStarted", false)
-    )
+    vscode.commands.registerCommand("openWrangler.openWalkthrough", async () => {
+      try {
+        await vscode.commands.executeCommand(
+          "workbench.action.openWalkthrough",
+          `${extensionId}#gettingStarted`,
+          false
+        );
+      } catch {
+        await vscode.commands.executeCommand("openWrangler.openSampleDataset");
+      }
+    })
   );
   track(
     vscode.commands.registerCommand("openWrangler.openSettings", () =>
-      vscode.commands.executeCommand("workbench.action.openSettings", "@ext:Matt17BR.openwrangler")
+      vscode.commands.executeCommand("workbench.action.openSettings", `@ext:${extensionId}`)
     )
   );
   track(
-    vscode.commands.registerCommand("openWrangler.reportIssue", () =>
-      vscode.env.openExternal(
+    vscode.commands.registerCommand("openWrangler.reportIssue", () => {
+      const appName = vscode.env.appName || "VS Code";
+      const body = `Open Wrangler: ${extensionVersion}\n${appName}: ${vscode.version}\nOS: ${process.platform}\n\nSteps to reproduce:\n`;
+      return vscode.env.openExternal(
         vscode.Uri.parse(
-          `https://github.com/Matt17BR/openwrangler/issues/new?title=${encodeURIComponent("Open Wrangler issue")}&body=${encodeURIComponent(`VS Code: ${vscode.version}\nOS: ${process.platform}\n\nSteps to reproduce:\n`)}`
+          `https://github.com/Matt17BR/openwrangler/issues/new?title=${encodeURIComponent("Open Wrangler issue")}&body=${encodeURIComponent(body)}`
         )
-      )
-    )
+      );
+    })
   );
 
   cellResults.start();
