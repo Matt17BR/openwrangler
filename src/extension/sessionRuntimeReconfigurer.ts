@@ -28,7 +28,6 @@ import {
 } from "./sessionPersistence";
 import { sessionOpenedResponseMismatch } from "./sessionResponseValidation";
 import {
-  persistenceUnavailableError,
   protocolError,
   publicMetadata,
   SessionResponseCommitter,
@@ -117,7 +116,6 @@ export class SessionRuntimeReconfigurer {
         response: SessionOpenedResponse;
         cleanupCandidate: () => Promise<void>;
         markCommitted: () => void;
-        unmarkCommitted: () => void;
       }
   > {
     const {
@@ -232,10 +230,6 @@ export class SessionRuntimeReconfigurer {
       markCommitted: () => {
         candidateCleanupAttempted = true;
         candidate = undefined;
-      },
-      unmarkCommitted: () => {
-        candidate = openedCandidate;
-        candidateCleanupAttempted = false;
       }
     };
   }
@@ -253,7 +247,6 @@ export class SessionRuntimeReconfigurer {
     applyAfterPublish?: () => void;
     cleanupCandidate: () => Promise<void>;
     markCommitted: () => void;
-    unmarkCommitted: () => void;
   }): Promise<OpenWranglerResponse | undefined> {
     const {
       session,
@@ -267,10 +260,9 @@ export class SessionRuntimeReconfigurer {
       staleCancelledResponse,
       applyAfterPublish,
       cleanupCandidate,
-      markCommitted,
-      unmarkCommitted
+      markCommitted
     } = params;
-    const persistenceResult = await this.responseCommitter.commitRuntimeReplacement(
+    const committed = this.responseCommitter.commitRuntimeReplacement(
       candidate,
       candidateRequest.source,
       () =>
@@ -281,20 +273,9 @@ export class SessionRuntimeReconfigurer {
         publishCandidate(session, candidate, candidateRequest, publicRevision);
         applyAfterPublish?.();
         markCommitted();
-        return () => {
-          if (!canRollbackReplacement(session, candidate, publicRevision, hooks)) return false;
-          restoreReplacement(session, previous);
-          unmarkCommitted();
-          return true;
-        };
       }
     );
-    if (persistenceResult.kind === "unavailable") {
-      if (persistenceResult.liveState === "committed") this.runtimeCleanup.track(previous.runtime, "retired runtime");
-      else await cleanupCandidate();
-      return persistenceUnavailableError(session.publicId, undefined, persistenceResult.liveState);
-    }
-    if (persistenceResult.kind === "stale") {
+    if (!committed) {
       const response = options?.cancellation?.isCancellationRequested
         ? staleCancelledResponse()
         : protocolError(
@@ -362,7 +343,7 @@ export class SessionRuntimeReconfigurer {
       hooks
     });
     if (!opened.ok) return opened.response;
-    const { candidate, cleanupCandidate, markCommitted, unmarkCommitted } = opened;
+    const { candidate, cleanupCandidate, markCommitted } = opened;
 
     const assertCandidateCurrent = (): void => {
       if (!hooks.isCurrent() || hooks.originMismatch(candidateRequest)) throw new ReconfigurationSupersededError();
@@ -410,8 +391,7 @@ export class SessionRuntimeReconfigurer {
         session.draftBaseView = undefined;
       },
       cleanupCandidate,
-      markCommitted,
-      unmarkCommitted
+      markCommitted
     });
     if (commitFailure) return commitFailure;
     return publicOpenedResponse(
@@ -469,7 +449,7 @@ export class SessionRuntimeReconfigurer {
       hooks
     });
     if (!opened.ok) return opened.response;
-    const { candidate, response, cleanupCandidate, markCommitted, unmarkCommitted } = opened;
+    const { candidate, response, cleanupCandidate, markCommitted } = opened;
     if (candidateRequest.source.kind === "file" && isFileDataBackend(response.metadata.backend)) {
       candidate.sourceSchema = structuredClone(previous.runtime.sourceSchema);
     }
@@ -581,8 +561,7 @@ export class SessionRuntimeReconfigurer {
         session.draftBaseView = undefined;
       },
       cleanupCandidate,
-      markCommitted,
-      unmarkCommitted
+      markCommitted
     });
     if (commitFailure) return commitFailure;
     return {
@@ -919,7 +898,7 @@ export class SessionRuntimeReconfigurer {
       onTransportFailure: recoverConfirmedRuntime
     });
     if (!opened.ok) return opened.response;
-    const { candidate, response, cleanupCandidate, markCommitted, unmarkCommitted } = opened;
+    const { candidate, response, cleanupCandidate, markCommitted } = opened;
     if (
       candidateRequest.source.kind === "file" &&
       (isFileDataBackend(response.metadata.backend) || response.metadata.backend === "r")
@@ -1039,8 +1018,7 @@ export class SessionRuntimeReconfigurer {
         else if (options?.backendPreference !== undefined) session.backendPreference = options.backendPreference;
       },
       cleanupCandidate,
-      markCommitted,
-      unmarkCommitted
+      markCommitted
     });
     if (commitFailure) return commitFailure;
     return publicOpenedResponse(
@@ -1075,69 +1053,12 @@ function runtimeState(session: RuntimeReconfigurationSession): RuntimeSessionSta
 
 interface RuntimeReplacementSnapshot {
   readonly runtime: RuntimeSessionState;
-  readonly publicRevision: number;
-  readonly openRequest: OpenSessionRequest;
-  readonly recoveryRequired: boolean;
-  readonly activeViewContextId: string | undefined;
-  readonly latestRequestedViewContextId: string | undefined;
-  readonly latestRequestedPageRequestId: string | undefined;
-  readonly committedPage: RuntimeReconfigurationSession["committedPage"];
-  readonly hadBackendPreference: boolean;
-  readonly backendPreference: DataBackend | undefined;
 }
 
 function replacementSnapshot(session: RuntimeReconfigurationSession): RuntimeReplacementSnapshot {
   return {
-    runtime: runtimeState(session),
-    publicRevision: session.publicRevision,
-    openRequest: session.openRequest,
-    recoveryRequired: session.recoveryRequired,
-    activeViewContextId: session.activeViewContextId,
-    latestRequestedViewContextId: session.latestRequestedViewContextId,
-    latestRequestedPageRequestId: session.latestRequestedPageRequestId,
-    committedPage: session.committedPage,
-    hadBackendPreference: Object.prototype.hasOwnProperty.call(session, "backendPreference"),
-    backendPreference: session.backendPreference
+    runtime: runtimeState(session)
   };
-}
-
-function canRollbackReplacement(
-  session: RuntimeReconfigurationSession,
-  candidate: RuntimeSessionState,
-  publicRevision: number,
-  hooks: RuntimeReconfigurationHooks
-): boolean {
-  return (
-    hooks.isCurrent() &&
-    session.runtimeId === candidate.runtimeId &&
-    session.runtimeRevision === candidate.runtimeRevision &&
-    session.publicRevision === publicRevision &&
-    session.metadata === candidate.metadata &&
-    session.viewState === candidate.viewState
-  );
-}
-
-function restoreReplacement(session: RuntimeReconfigurationSession, snapshot: RuntimeReplacementSnapshot): void {
-  session.delegate = snapshot.runtime.delegate;
-  session.runtimeId = snapshot.runtime.runtimeId;
-  session.runtimeRevision = snapshot.runtime.runtimeRevision;
-  session.publicRevision = snapshot.publicRevision;
-  session.openRequest = snapshot.openRequest;
-  session.sourceProtection = snapshot.runtime.sourceProtection;
-  session.sourceSchema = snapshot.runtime.sourceSchema;
-  session.metadata = snapshot.runtime.metadata;
-  session.code = snapshot.runtime.code;
-  session.draftPresentation = snapshot.runtime.draftPresentation;
-  session.draftBaseView = snapshot.runtime.draftBaseView;
-  session.viewChangeEpoch = snapshot.runtime.viewChangeEpoch;
-  session.viewState = snapshot.runtime.viewState;
-  session.recoveryRequired = snapshot.recoveryRequired;
-  session.activeViewContextId = snapshot.activeViewContextId;
-  session.latestRequestedViewContextId = snapshot.latestRequestedViewContextId;
-  session.latestRequestedPageRequestId = snapshot.latestRequestedPageRequestId;
-  session.committedPage = snapshot.committedPage;
-  if (snapshot.hadBackendPreference) session.backendPreference = snapshot.backendPreference;
-  else delete session.backendPreference;
 }
 
 function candidateShell(

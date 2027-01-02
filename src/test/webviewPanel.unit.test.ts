@@ -223,18 +223,7 @@ describe("OpenWranglerPanel retained view state", () => {
       }
     }
   );
-  it.each([
-    "runtime",
-    "staged save",
-    "final save",
-    "final save with layout",
-    "final save with queued page",
-    "failed final save",
-    "failed final save with layout",
-    "failed final save with queued page",
-    "restarted final save",
-    "disposed final save"
-  ] as const)("captures a coherent page and filter across %s", async (phase) => {
+  it("captures a coherent page and filter while a runtime page is in flight", async () => {
     const source = { kind: "file" as const, label: "sample.csv", path: "/workspace/sample.csv" };
     const nativeMetadata = { ...metadata, source };
     const changedPage: GridPage = {
@@ -253,19 +242,12 @@ describe("OpenWranglerPanel retained view state", () => {
     const entered = deferred<void>();
     const release = deferred<void>();
     const preparing = deferred<void>();
-    const releaseQueuedPage = deferred<void>();
     let holding = false;
-    let writes = 0;
     const stored = new Map<string, unknown>([[SESSION_STORAGE_KEY, {}]]);
     const state: vscode.Memento = {
       get: <T>(key: string, fallback?: T): T => (stored.get(key) as T | undefined) ?? (fallback as T),
       keys: () => [...stored.keys()],
       update: async (key, value) => {
-        if (holding && ++writes === (phase === "staged save" ? 1 : 2)) {
-          entered.resolve();
-          await release.promise;
-          if (phase.startsWith("failed final save")) throw new Error("Final save unavailable");
-        }
         stored.set(key, value);
       }
     };
@@ -275,8 +257,7 @@ describe("OpenWranglerPanel retained view state", () => {
         if (request.kind === "openSession") return { ...openedResponse, metadata: nativeMetadata };
         if (request.kind === "closeSession") return { kind: "sessionClosed", sessionId: request.sessionId };
         if (request.kind !== "getPage") throw new Error(`Unexpected ${request.kind}`);
-        if (request.viewRequestId === "queued-page") await releaseQueuedPage.promise;
-        if (phase === "runtime" && holding) {
+        if (holding) {
           entered.resolve();
           await release.promise;
         }
@@ -285,16 +266,10 @@ describe("OpenWranglerPanel retained view state", () => {
           revision: request.revision,
           viewRequestId: request.viewRequestId,
           metadata: { ...nativeMetadata, filterModel: request.filterModel },
-          page: request.viewRequestId === "queued-page" ? page : changedPage
+          page: changedPage
         };
       }
     });
-    const readPublication = bridge.getPagePublication!;
-    bridge.getPagePublication = (sessionId) => {
-      const id = readPublication(sessionId);
-      if (holding) preparing.resolve();
-      return id;
-    };
     const harness = createPanelHarness(bridge, {
       delegateOpen: true,
       source,
@@ -305,15 +280,11 @@ describe("OpenWranglerPanel retained view state", () => {
     });
     let pending: Promise<void> | undefined;
     let pull: Promise<void> | undefined;
-    let layout: Promise<void> | undefined;
-    let queuedPage: Promise<void> | undefined;
-    let restarted: Promise<void> | undefined;
     try {
       await harness.open();
       await harness.receive({ kind: "ready" });
       await acknowledgeLatestRendererSynchronization(harness);
       const initial = [...harness.posted].reverse().find(isSessionOpenedResponse)!;
-      const sessionId = initial.metadata.sessionId;
       const oldFilter = initial.metadata.filterModel;
       const changedFilter = {
         filters: [],
@@ -325,81 +296,30 @@ describe("OpenWranglerPanel retained view state", () => {
       pending = harness.receive(request);
       await entered.promise;
       harness.posted.length = 0;
-      const nextLayout = {
-        columnWidths: new Map([["c:0", 240]]),
-        selectedColumnId: "c:0",
-        viewport: { firstVisibleRow: 1, scrollLeft: 30 }
-      };
-      if (phase.endsWith("with layout")) layout = bridge.updateViewState?.(sessionId, nextLayout);
-      if (phase.endsWith("with queued page")) queuedPage = harness.receive(pageMessage("queued-page", "queued-view"));
       pull = harness.receive({ kind: "requestSessionSnapshot" });
       await preparing.promise;
-      const committed = phase !== "runtime" && phase !== "staged save";
-      if (committed) {
-        expect(harness.posted.some(isSessionOpenedResponse)).toBe(false);
-        expect(coordinator.activeSession()?.metadata.filterModel).toEqual(changedFilter);
-        if (phase === "disposed final save") harness.dispose();
-        if (phase === "restarted final save") restarted = harness.receive({ kind: "ready" });
-      } else {
-        await pull;
-        expect([...harness.posted].reverse().find(isSessionOpenedResponse)?.page).toEqual(page);
-        expect(coordinator.activeSession()?.metadata.filterModel).toEqual(oldFilter);
-      }
+      await pull;
+      expect([...harness.posted].reverse().find(isSessionOpenedResponse)?.page).toEqual(page);
+      expect(coordinator.activeSession()?.metadata.filterModel).toEqual(oldFilter);
       release.resolve();
       await pending;
-      await pull;
-      await restarted;
-      await layout;
-      if (phase === "disposed final save") {
-        expect(harness.posted.some(isSessionOpenedResponse)).toBe(false);
-        return;
-      }
       const snapshot = [...harness.posted].reverse().find(isSessionOpenedResponse)!;
-      const succeeds = committed && phase !== "failed final save";
-      expect(snapshot.page).toEqual(succeeds ? changedPage : page);
-      expect(snapshot.metadata.filterModel).toEqual(succeeds ? changedFilter : oldFilter);
-      expect(coordinator.activeSession()?.metadata.filterModel).toEqual(snapshot.metadata.filterModel);
-      if (phase.endsWith("with layout")) expect(bridge.getViewState?.(sessionId)).toEqual(nextLayout);
-      if (phase.startsWith("failed final save")) {
-        expect(harness.posted).toContainEqual(
-          expect.objectContaining({
-            kind: "error",
-            code: "persistence_unavailable",
-            viewRequestId: "changing-filter"
-          })
-        );
-        expect(panelPromptMocks.showWarningMessage).toHaveBeenCalledWith(
-          "Open Wrangler could not save workspace recovery state. The current session remains open, but recent changes may not survive an editor restart."
-        );
-      }
-      if (!committed)
-        expect(harness.posted).toContainEqual(
-          expect.objectContaining({
-            kind: "error",
-            code: "stale_response",
-            viewRequestId: "changing-filter"
-          })
-        );
+      expect(snapshot.page).toEqual(page);
+      expect(snapshot.metadata.filterModel).toEqual(oldFilter);
+      expect(coordinator.activeSession()?.metadata.filterModel).toEqual(oldFilter);
+      expect(harness.posted).toContainEqual(
+        expect.objectContaining({
+          kind: "error",
+          code: "stale_response",
+          viewRequestId: "changing-filter"
+        })
+      );
       await confirmLatestSnapshot(harness);
-      releaseQueuedPage.resolve();
-      await queuedPage;
-      if (queuedPage)
-        expect(harness.posted).toContainEqual(
-          expect.objectContaining({
-            kind: "error",
-            code: "stale_response",
-            viewRequestId: "queued-page"
-          })
-        );
     } finally {
       holding = false;
       release.resolve();
-      releaseQueuedPage.resolve();
-      await queuedPage;
       await pending;
       await pull;
-      await restarted;
-      await layout;
       harness.dispose();
       await coordinator.shutdown();
     }

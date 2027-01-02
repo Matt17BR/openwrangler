@@ -41,110 +41,6 @@ const step: TransformStep = {
 };
 
 describe("SessionResponseCommitter", () => {
-  it("retains the confirmed filter and epoch when a page becomes stale during persistence", async () => {
-    let stored: Record<string, unknown> = {};
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const update = vi.fn(async (_key: string, value: Record<string, unknown>) => {
-      stored = value;
-      if (update.mock.calls.length === 1) await held;
-    });
-    const persistence = new SessionPersistenceStore(memento(() => stored, update));
-    const committer = new SessionResponseCommitter(persistence);
-    const session = responseState({
-      viewChangeEpoch: 7,
-      activeViewContextId: "A",
-      latestRequestedViewContextId: "B",
-      latestRequestedPageRequestId: "page-B"
-    });
-    const request = pageRequest(session, "page-B", nonemptyFilter, 0);
-    const response = pageResponse(request, metadata({ filterModel: nonemptyFilter }), 0);
-    const callbacks = callbackSpies();
-    const pending = committer.commit(session, request, response, 0, emptyFilter, { viewContextId: "B" }, callbacks);
-    try {
-      await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
-      expect(session.metadata.filterModel).toEqual(emptyFilter);
-      session.latestRequestedViewContextId = "C";
-      session.latestRequestedPageRequestId = "page-C";
-      release();
-      await expect(pending).resolves.toMatchObject({
-        kind: "error",
-        code: "stale_response",
-        viewRequestId: "page-B",
-        message: "Ignored a page superseded while its viewing state was being saved."
-      });
-      expect(session.metadata.filterModel).toEqual(emptyFilter);
-      expect(session.viewChangeEpoch).toBe(7);
-      expect(session.activeViewContextId).toBe("A");
-      expect(callbacks.activate).not.toHaveBeenCalled();
-      expect(stored[persistenceKey(session.openRequest.source, "polars")]).toBeUndefined();
-    } finally {
-      release();
-      await pending;
-    }
-  });
-
-  it.each(["current", "runtime", "delegate", "open request", "source", "backend"] as const)(
-    "rejects a queued presentation when its original %s owner changes",
-    async (changedOwner) => {
-      const session = responseState();
-      const source = session.openRequest.source;
-      const otherSource = { ...source, path: "/workspace/presentation-blocker.csv" };
-      let stored: Record<string, unknown> = {};
-      let release!: () => void;
-      let entered!: () => void;
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const started = new Promise<void>((resolve) => {
-        entered = resolve;
-      });
-      const persistence = new SessionPersistenceStore(
-        memento(
-          () => stored,
-          async (_key, value) => {
-            stored = value;
-            if (value[persistenceKey(otherSource, "polars")]) {
-              entered();
-              await held;
-            }
-          }
-        )
-      );
-      const committer = new SessionResponseCommitter(persistence);
-      let current = true;
-      await committer.persistSession(session, () => current);
-      const previous = structuredClone(stored[persistenceKey(source, "polars")]);
-      const blocker = persistence.save(otherSource, "polars", () => ({
-        backend: "polars",
-        cleaning: { steps: [] },
-        view: session.viewState
-      }));
-      try {
-        await started;
-        const save = committer.persistSession(session, () => current);
-        if (changedOwner === "current") current = false;
-        if (changedOwner === "runtime") session.runtimeId = "replacement-runtime";
-        if (changedOwner === "delegate") session.delegate = { request: vi.fn() };
-        if (changedOwner === "open request") session.openRequest = { ...session.openRequest };
-        if (changedOwner === "source") session.openRequest.source = { ...source };
-        if (changedOwner === "backend") session.metadata = { ...session.metadata, backend: "duckdb" };
-        release();
-        await blocker;
-        await expect(save).resolves.toEqual({ kind: "stale" });
-        expect(stored[persistenceKey(source, "polars")]).toEqual(previous);
-      } finally {
-        release();
-        await blocker;
-        committer.releaseSession(session.publicId);
-        await persistence.releaseOwner(session.publicId);
-      }
-      expect(persistence.ownershipCardinality()).toEqual({ retainedOwners: 0, retainedKeys: 0, degradedKeys: 0 });
-    }
-  );
-
   it("clears only the matching confirmed empty Redo history without persisting it", async () => {
     const committer = new SessionResponseCommitter(new SessionPersistenceStore());
     const request: Extract<SessionBoundRequest, { kind: "redoStep" }> = {
@@ -279,6 +175,7 @@ describe("SessionResponseCommitter", () => {
         viewport: { firstVisibleRow: 100, scrollLeft: 19 }
       }
     });
+    await persistence.flush();
     expect(stored[persistenceKey(session.openRequest.source, "polars")]).toMatchObject({
       view: {
         filterModel,
@@ -288,12 +185,8 @@ describe("SessionResponseCommitter", () => {
     });
     expect(callbacks.activate).toHaveBeenCalledOnce();
     const key = persistenceKey(session.openRequest.source, "polars");
-    expect(writes).toHaveLength(2);
-    expect(writes[0]?.[key]).toHaveProperty("pendingCurrentCommit");
-    expect(
-      new SessionPersistenceStore(memento(() => writes[0] ?? {}, vi.fn())).load(session.openRequest.source, "polars")
-    ).toBeUndefined();
-    expect(writes[1]?.[key]).toEqual(stored[key]);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.[key]).toEqual(stored[key]);
 
     const stale = responseState({ latestRequestedPageRequestId: "newer-page" });
     await expect(
@@ -307,14 +200,22 @@ describe("SessionResponseCommitter", () => {
         callbackSpies()
       )
     ).resolves.toMatchObject({ kind: "error", code: "stale_response", viewRequestId: "current-page" });
-    expect(update).toHaveBeenCalledTimes(2);
+    await persistence.flush();
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
-  it("returns an actionable availability error without publishing a page after a persistence read failure", async () => {
+  it("commits live grid updates even when workspace storage is unavailable", async () => {
+    const failures: string[] = [];
     const persistence = new SessionPersistenceStore(
-      memento(() => {
-        throw Object.assign(new Error("cannot read /private/workspace/state.json"), { code: "EACCES" });
-      }, vi.fn())
+      memento(
+        () => {
+          throw new Error("storage offline");
+        },
+        vi.fn(async () => {
+          throw new Error("storage offline");
+        })
+      ),
+      (failure) => failures.push(failure.kind)
     );
     const committer = new SessionResponseCommitter(persistence);
     const filterModel: FilterModel = {
@@ -337,210 +238,13 @@ describe("SessionResponseCommitter", () => {
       { viewContextId: "current-view" },
       callbacks
     );
+    await persistence.flush();
 
-    expect(response).toEqual({
-      kind: "error",
-      code: "persistence_unavailable",
-      message:
-        "Open Wrangler could not save workspace recovery state, so the active session was left unchanged. Retry after workspace storage is available.",
-      recoverable: true,
-      sessionId: session.publicId,
-      viewRequestId: "current-page"
-    });
-    expect(JSON.stringify(response)).not.toContain("/private/workspace");
-    expect(session.metadata.filterModel).toEqual(emptyFilter);
-    expect(session.activeViewContextId).toBeUndefined();
-    expect(callbacks.activate).not.toHaveBeenCalled();
-  });
-
-  it.each(["stage", "read", "final"] as const)(
-    "restores a changed page after its persistence %s fails",
-    async (failurePoint) => {
-      let stored: Record<string, unknown> = {};
-      let reads = 0;
-      const update = vi.fn(async (_key: string, value: Record<string, unknown>) => {
-        const attempt = update.mock.calls.length;
-        if ((failurePoint === "stage" && attempt === 1) || (failurePoint === "final" && attempt === 2)) {
-          throw new Error(`${failurePoint} page persistence unavailable`);
-        }
-        stored = value;
-      });
-      const committer = new SessionResponseCommitter(
-        new SessionPersistenceStore(
-          memento(() => {
-            reads += 1;
-            if (failurePoint === "read" && reads === 2) throw new Error("page persistence read unavailable");
-            return stored;
-          }, update)
-        )
-      );
-      const filterModel: FilterModel = {
-        filters: [],
-        sort: [{ column: "value", direction: "desc", nulls: "last" }]
-      };
-      const session = responseState({
-        publicRevision: 4,
-        activeViewContextId: "old-view",
-        latestRequestedViewContextId: "next-view",
-        latestRequestedPageRequestId: "current-page"
-      });
-      const previousMetadata = session.metadata;
-      const previousViewState = session.viewState;
-      const callbacks = callbackSpies();
-      const request = pageRequest(session, "current-page", filterModel, 100);
-
-      await expect(
-        committer.commit(
-          session,
-          request,
-          pageResponse(request, metadata({ filterModel }), 240),
-          0,
-          emptyFilter,
-          { viewContextId: "next-view" },
-          callbacks
-        )
-      ).resolves.toMatchObject({ kind: "error", code: "persistence_unavailable" });
-
-      expect(session.publicRevision).toBe(4);
-      expect(session.activeViewContextId).toBe("old-view");
-      expect(session.metadata).toBe(previousMetadata);
-      expect(session.viewState).toBe(previousViewState);
-      expect(callbacks.activate).toHaveBeenCalledTimes(failurePoint === "final" ? 1 : 0);
-    }
-  );
-
-  it.each(["view", "draft receipt"] as const)(
-    "preserves a reentrant %s when final page persistence fails",
-    async (owner) => {
-      let stored: Record<string, unknown> = {};
-      const newerDraftBaseView = { filterModel: nonemptyFilter, schema: [...schema], viewChangeEpoch: 3 };
-      const session = responseState({
-        latestRequestedViewContextId: "current-view",
-        latestRequestedPageRequestId: "current-page"
-      });
-      const update = vi.fn(async (_key: string, value: Record<string, unknown>) => {
-        if (update.mock.calls.length === 2) {
-          if (owner === "view") {
-            session.latestRequestedPageRequestId = "newer-page";
-            session.viewState = {
-              ...session.viewState,
-              viewport: { ...session.viewState.viewport, scrollLeft: 999 }
-            };
-          } else {
-            session.draftBaseView = newerDraftBaseView;
-          }
-          throw new Error("final page persistence unavailable");
-        }
-        stored = value;
-      });
-      const committer = new SessionResponseCommitter(new SessionPersistenceStore(memento(() => stored, update)));
-      const filterModel: FilterModel = {
-        filters: [],
-        sort: [{ column: "value", direction: "desc", nulls: "last" }]
-      };
-      const request = pageRequest(session, "current-page", filterModel, 100);
-
-      const response = await committer.commit(
-        session,
-        request,
-        pageResponse(request, metadata({ filterModel }), 240),
-        0,
-        emptyFilter,
-        { viewContextId: "current-view" },
-        callbackSpies()
-      );
-
-      expect(response).toMatchObject({ kind: "error", code: "persistence_unavailable" });
-      expect(response).toHaveProperty(
-        "message",
-        "The page is active, but Open Wrangler could not save its workspace recovery state. Retry after workspace storage is available."
-      );
-      expect(session.latestRequestedPageRequestId).toBe(owner === "view" ? "newer-page" : "current-page");
-      if (owner === "view") expect(session.viewState.viewport.scrollLeft).toBe(999);
-      else expect(session.draftBaseView).toBe(newerDraftBaseView);
-      expect(session.metadata.filterModel).toEqual(filterModel);
-    }
-  );
-
-  it.each(["page", "preview"] as const)("restores confirmed state when %s publication rejects", async (kind) => {
-    let stored: Record<string, unknown> = {};
-    const update = vi.fn(async (_key: string, value: Record<string, unknown>) => {
-      stored = value;
-    });
-    const persistence = new SessionPersistenceStore(memento(() => stored, update));
-    const committer = new SessionResponseCommitter(persistence);
-    const filterModel: FilterModel = {
-      filters: [],
-      sort: [{ column: "value", direction: "desc", nulls: "last" }]
-    };
-    const draftBaseView = { filterModel: nonemptyFilter, schema: [...schema], viewChangeEpoch: 2 };
-    const session = responseState({
-      publicRevision: 4,
-      draftBaseView,
-      activeViewContextId: "old-view",
-      latestRequestedViewContextId: "next-view",
-      latestRequestedPageRequestId: "current-page"
-    });
-    const previousMetadata = session.metadata;
-    const previousViewState = session.viewState;
-    const previousViewChangeEpoch = session.viewChangeEpoch;
-    const request: SessionBoundRequest =
-      kind === "page"
-        ? pageRequest(session, "current-page", filterModel, 100)
-        : {
-            kind: "previewStep",
-            sessionId: session.publicId,
-            revision: 4,
-            step,
-            offset: 0,
-            limit: 10,
-            columnOffset: 0,
-            columnLimit: 1
-          };
-    const response: OpenWranglerResponse =
-      request.kind === "getPage"
-        ? pageResponse(request, metadata({ filterModel }), 240)
-        : {
-            kind: "stepPreview",
-            revision: 1,
-            metadata: metadata({ revision: 1, draftStep: step }),
-            page: gridPage(0, 10, 10),
-            diff: emptyDiff(),
-            warnings: [],
-            code: "# preview"
-          };
-    const callbackFailure = new Error("unexpected activation callback failure");
-    const callbacks = callbackSpies();
-    let publicationOwner = "confirmed";
-    vi.mocked(callbacks.activate).mockImplementation((registerRollback) => {
-      registerRollback?.(() => {
-        publicationOwner = "confirmed";
-      });
-      publicationOwner = "candidate";
-      if (kind === "preview") {
-        expect(session.draftBaseView).not.toBe(draftBaseView);
-        expect(session.draftBaseView?.schema).toBe(previousMetadata.schema);
-      }
-      throw callbackFailure;
-    });
-
-    await expect(
-      committer.commit(session, request, response, 0, emptyFilter, { viewContextId: "next-view" }, callbacks)
-    ).rejects.toBe(callbackFailure);
-
-    expect(session).toMatchObject({
-      publicRevision: 4,
-      runtimeRevision: 0,
-      activeViewContextId: "old-view"
-    });
-    expect(session.viewChangeEpoch).toBe(previousViewChangeEpoch);
-    expect(session.metadata).toBe(previousMetadata);
-    expect(session.viewState).toBe(previousViewState);
-    expect(session.draftBaseView).toBe(draftBaseView);
-    expect(publicationOwner).toBe("confirmed");
-    const key = persistenceKey(session.openRequest.source, "polars");
-    expect(stored[key]).toBeUndefined();
-    expect(persistence.load(session.openRequest.source, "polars")).toBeUndefined();
+    expect(response).toMatchObject({ kind: "page", metadata: { filterModel } });
+    expect(session.metadata.filterModel).toEqual(filterModel);
+    expect(session.activeViewContextId).toBe("current-view");
+    expect(callbacks.activate).toHaveBeenCalledOnce();
+    expect(failures).toContain("save");
   });
 
   it("returns a current ephemeral clipboard page without committing visible view state", async () => {
