@@ -11,12 +11,13 @@ Arrow IPC/Feather, read-only Delta Lake and Apache Iceberg, opt-in remote URLs, 
 
 Active release tracks:
 
-- **2.11** ([issue #2000](https://github.com/Matt17BR/openwrangler/issues/2000)): real bug fixes, true webview lazy
-  code-splitting and CSS trimming, cleaner Python and R generated code, single-pass runtime serialization, native R
-  protocol `v5` convergence, acceptance-harness slimming, and import/export ergonomics.
-- **3.x** ([issue #2001](https://github.com/Matt17BR/openwrangler/issues/2001)): larger product bets including
-  remote hosts, AI agent tools, interactive chart/distribution filtering, direct cell editing, and broader format
-  coverage.
+- **2.11** ([issue #2000](https://github.com/Matt17BR/openwrangler/issues/2000)): plain `.json` and compressed
+  `.gz`/`.zst` file opening, inline CSV import controls and bottom Excel sheet tabs, live auto-refresh with a
+  row/column delta pill, one-click Viewing-to-Editing promotion, per-file saved-plan restore, lazy `pl.LazyFrame`
+  codegen, native R `.rds` export, smaller lazy-loaded webview bundles, and cleaner Python and R generated code.
+- **3.x** ([issue #2001](https://github.com/Matt17BR/openwrangler/issues/2001)): remote hosts (SSH, Dev Containers,
+  WSL), `View()`/`ow()`/`%ow` live session helpers, debugger variable peeking, Pure SQL CTE export, warehouse and
+  geospatial support, AI agent tools, interactive chart filtering, and direct cell editing.
 
 ## Performance notes
 
@@ -27,13 +28,6 @@ Pandas, and native R. Rerun benchmarks only when opening or profiling paths chan
 
 ## Unscheduled proposals
 
-Broader backend coverage, additional dataframe engines, and remote or browser hosts require a concrete user workflow
-and evidence before entering a release milestone. Start with focused single-source operations before expanding source
-ownership. Historical ideas and closure reasons live in the
+Broader backend coverage, additional dataframe engines, and browser hosts require a concrete user workflow and
+evidence before entering a release milestone. Historical ideas and closure reasons live in the
 [archived product-expansion milestone](https://github.com/Matt17BR/openwrangler/milestone/13).
-
-## Keeping plans useful
-
-Each issue owns its scope, exclusions, acceptance criteria, and main cost. Milestones hold selected release work;
-deferred proposals stay open without a milestone. Use existing engine, session, and validation owners where they fit,
-and keep live execution and generated code in lockstep across every supporting engine.

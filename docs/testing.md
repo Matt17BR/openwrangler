@@ -26,7 +26,7 @@ OPEN_WRANGLER_R_KERNEL_CASE=numeric-portability Rscript r/tests/kernel_agent.R
 Rscript r/tests/generated_code_contract.R
 npm run test:r-contract
 
-# Local webview accessibility and functional harness (local only, requires Playwright)
+# Webview accessibility and functional harness (runs locally with Playwright and in CI on webview changes)
 npm run test:webview-acceptance
 ```
 

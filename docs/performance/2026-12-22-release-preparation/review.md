@@ -5,12 +5,10 @@ The measured package comes from source `447a6be0d1fac9912bb3e3c559636ab629b9852b
 `dcbd7d2c0d9b9ca2928e809ece649314debf8bbaaab3df1a486d6f17d3da2715`.
 It is a development VSIX, not a qualified release candidate. These observations do not qualify publication.
 
-The comparison repeats the public-UI fixtures and interaction boundaries of the
-[2026-09-19 release-preparation report](../2026-09-19-release-preparation/review.md), which in turn uses the
-[2026-09-17 synthetic fixtures](../2026-09-17-release-preparation/review.md#environment-and-input-data). Inputs have
-100,000 or one million rows and six columns. Microsoft Data Wrangler 1.24.3 was used only through public VS Code
-controls; its extension package contents were not inspected. Individual records identify input hashes, order,
-versions, power conditions and cleanup.
+The comparison repeats the public-UI fixtures and interaction boundaries of the archived 2026-09-19 report, which in
+turn used the synthetic fixtures from the archived 2026-09-17 run. Inputs have 100,000 or one million rows and six
+columns. Microsoft Data Wrangler 1.24.3 was used only through public VS Code controls; its extension package contents
+were not inspected. Individual records identify input hashes, order, versions, power conditions and cleanup.
 
 ## CSV files
 
@@ -34,8 +32,8 @@ path. Responsive grid ends after a new selection of ID 1 responds. The three hea
 are available in the rendered selected-column summary, including selecting `amount` and opening the native column
 profile drawer. Data Wrangler lower statistics below the 1280 by 900 fold are excluded without scrolling; the three
 measured headers are fully visible. Amount can finish before all three headers; profiles may compute during opening,
-so these are display-availability measurements. Other columns may still be profiling. See the
-[retained endpoint method](../2026-09-17-release-preparation/review.md#opening-csv-files-and-seeing-their-profiles).
+so these are display-availability measurements. Other columns may still be profiling, following the same endpoint
+method used in the archived 2026-09-17 run.
 
 Both Open Wrangler routes had lower medians at the reported endpoints than Data Wrangler in this cohort. The work
 differs: Data Wrangler also displays quartiles, kurtosis and skew. Matching statistics on this periodic fixture do not
@@ -67,8 +65,8 @@ Before each observation, **Run R Document** started a fresh R process, loaded th
 Opening starts at the `r_frame` picker choice and ends when selecting ID 1 responds. That interval excludes document
 execution, CSV parsing and native input validation. The second interval includes selecting `amount` and revealing
 its column profile, with the expected counts, numeric statistics and completed 20-bin distribution. Statistics can
-compute during opening, so the second interval measures display availability, not isolated profile computation. See
-the [retained method](../2026-09-17-release-preparation/review.md#opening-native-duckdb-r-and-spark-frames).
+compute during opening, so the second interval measures display availability, not isolated profile computation,
+following the same R-document method used in the archived 2026-09-17 run.
 
 The selected-profile medians are shorter than the previous R cohort's 1.35 and 1.46 seconds. Source, power conditions
 and collector changed between cohorts; this observation does not isolate a product speedup or establish a regression.
@@ -98,12 +96,10 @@ fixtures; it is separate from the public-UI six-column comparison and does not m
 
 ## Earlier cohorts remain separate
 
-The [2026-09-19 file and R report](../2026-09-19-release-preparation/review.md), [paired Python notebook and cleaning
-results](../2026-09-17-release-preparation/review.md#opening-and-cleaning-notebook-dataframes), and
-[DuckDB/Spark observations](../2026-09-17-release-preparation/review.md#opening-native-duckdb-r-and-spark-frames)
-remain attributed to their original sources. They have not been refreshed here. Their original failures, output
-differences, power conditions and raw observations remain in those reports and records. None contributes to the
-tables or benchmark summary above.
+The archived 2026-09-19 file and R report, paired Python notebook and cleaning results, and earlier DuckDB/Spark
+observations in git history remain attributed to their original sources. They have not been refreshed here. Their
+original failures, output differences, power conditions and raw observations remain in those archived records. None
+contributes to the tables or benchmark summary above.
 
 ## Environment and interpretation
 

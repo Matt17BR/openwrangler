@@ -78,29 +78,36 @@ _Search or browse cleaning operations, then configure the step._
 ## From data to code
 
 1. **Open a dataset.** Run **Open Wrangler: Open Sample Dataset** from the Command Palette (or the Data Sources welcome
-   view) to try the built-in sample table right away, or choose **Open in Open Wrangler** on any CSV, TSV, Parquet,
-   JSONL/NDJSON, or Excel file. You can also copy a CSV, TSV, Markdown pipe table, or JSON array of objects and run
-   **Open Wrangler: Open Table from Clipboard**.
+   view) to try the built-in 12-row sample table right away, or choose **Open in Open Wrangler** on any CSV, TSV,
+   Parquet, JSON array, JSONL/NDJSON (including `.gz` and `.zst` compressed text files), or Excel file. You can also
+   copy a CSV, TSV, Markdown pipe table, or JSON array of objects and run **Open Wrangler: Open Table from Clipboard**.
 2. **Preview a step.** Click **Add step**, pick **Drop missing rows** on **sales**, and click **Preview changes**.
-   Paris drops out of the preview, leaving Milan, Rome, and Berlin. Check the diff and generated code, then click
+   Paris and Prague drop out of the preview, leaving 10 rows. Check the diff and generated code, then click
    **Apply step** or **Discard**.
 3. **Keep the result and code.** Copy the code, save it as a reusable function (**Export Generated Script**) or a
    standalone CLI script (**Export Runnable Script**), or insert it into the notebook or R document that opened the
    data. Exports always write to a new file so source files stay untouched.
 
-For repeatable pipelines, save `.owplan.json` recipe files (**Export Recipe File** / **Open Recipe File**) or export a
-parameterized `.ipynb` or Quarto `.qmd` report (**Export Cleaning Report**). Generated `clean_data` functions in `.py`,
-`.R`, and notebook cells show an **Edit in Open Wrangler** CodeLens so you can reopen the visual steps and update the
-code in place.
+For repeatable pipelines, save `.owplan.json` recipe files (**Export Recipe File (.owplan.json)** / **Open Recipe File
+(.owplan.json)**) or export a parameterized `.ipynb` or Quarto `.qmd` report (**Export Cleaning Report**). Generated
+`clean_data` functions in `.py`, `.R`, and notebook cells show an **Edit in Open Wrangler** CodeLens so you can reopen
+the visual steps and update the code in place.
 
 Parquet, Excel, Arrow IPC/Feather, RDS/RData, and SPSS/Stata/SAS files open in Open Wrangler by default (change this
-any time with **Reopen Editor With...** or `workbench.editorAssociations`). Browse local DuckDB and SQLite databases in
-**Database Explorer**, open local **Delta Lake** and **Apache Iceberg** folders in Polars or DuckDB, or enable
-`openWrangler.allowRemoteSources` in trusted workspaces for read-only `https://`, `s3://`, and `gs://` URLs.
+any time with **Reopen Editor With...** or `workbench.editorAssociations`). CSV and TSV files show an inline import
+options bar (delimiter, header, skip rows, decimal separator, NA values, comments, row limit), and multi-sheet Excel
+workbooks show sheet tabs along the bottom bar. Browse local DuckDB and SQLite databases in **Database Explorer**, open
+local **Delta Lake** and **Apache Iceberg** folders in Polars or DuckDB, or enable `openWrangler.allowRemoteSources` in
+trusted workspaces for read-only `https://`, `s3://`, and `gs://` URLs.
 
-Files open in Editing mode unless `openWrangler.fileStartMode` is set to `viewing`. Switch a file between Pandas,
-Polars, DuckDB, and R from the toolbar engine picker at any time; Open Wrangler replays your confirmed steps in the new
-engine and asks before dropping any step that engine doesn't support.
+Files open in Editing mode unless `openWrangler.fileStartMode` is set to `viewing`, and editable files can switch
+between Viewing and Editing in place (clicking any Quick Transform, cell action, or **Promote** button promotes a
+Viewing tab to Editing automatically). When a watched file or notebook variable changes while no cleaning steps are
+active, Open Wrangler refreshes the view in place and shows a row/column delta pill with a **Freeze snapshot** toggle;
+when steps exist, a banner offers one-click **Reload & replay plan** or **Refresh variable**. Confirmed file plans are
+also remembered per file so you can restore them when reopening the same file. Switch a file between Pandas, Polars,
+DuckDB, and R from the toolbar engine picker at any time; Open Wrangler replays your confirmed steps in the new engine
+and asks before dropping any step that engine doesn't support.
 
 <a href="https://github.com/Matt17BR/openwrangler/blob/main/docs/images/readme/workbench-clean.gif"><img alt="Animated Open Wrangler demo teaching Transform by Example with live disambiguation, column and Polars code preview inside the dialog, applying the draft, and keeping generated Polars code in the Generated Code.py split editor" src="https://raw.githubusercontent.com/Matt17BR/openwrangler/main/docs/images/readme/workbench-clean.gif" width="960"></a>
 
@@ -136,9 +143,10 @@ _Notebook outputs preview dataframes inline and open directly in the full workbe
 Pandas and Polars notebook dataframes support the same viewing and cleaning workflow as files, generating a
 `clean_data(df)` function in the same library. DuckDB plans with Custom Code or SQL query also accept `connection=con`.
 
-- **DuckDB relations** support native cleaning, code generation, and export (except Custom Code). Keep the DuckDB
-  connection open and commit or roll back open transactions before cleaning or exporting.
-- **Polars LazyFrames** are collected in memory when opened so row positions stay stable.
+- **DuckDB relations** support native cleaning, code generation, and export (except Custom Code and Explode list). Keep
+  the DuckDB connection open and commit or roll back open transactions before cleaning or exporting.
+- **Polars LazyFrames** stay lazy on open and keep generated `clean_data(lf)` pipelines lazy when all steps support lazy
+  execution (only plans with opaque Python UDFs collect once in memory).
 
 See the
 [capture notes](https://github.com/Matt17BR/openwrangler/blob/main/docs/feature-parity.md#sessions-and-generated-code)
@@ -167,24 +175,25 @@ R terminal dataframe sessions on Linux are Preview, and Cursor support is experi
 
 ## Supported dataframes
 
-| Source                                                         | View                   | Cleaning and codegen                                 | Export                              |
-| -------------------------------------------------------------- | ---------------------- | ---------------------------------------------------- | ----------------------------------- |
-| Pandas files and live dataframes                               | Yes                    | Pandas Python                                        | CSV, Parquet, JSONL, Excel, Feather |
-| Polars files and live dataframes                               | Yes                    | Polars Python                                        | CSV, Parquet, JSONL, Excel, Feather |
-| Arrow IPC and Feather (`.arrow`, `.feather`)                   | Yes                    | Pandas or Polars Python                              | CSV, Parquet, JSONL, Excel, Feather |
-| DuckDB CSV / TSV / Parquet / JSON / JSONL                      | Yes                    | DuckDB Python                                        | CSV, Parquet, JSONL, Excel, Feather |
-| DuckDB tables and views                                        | Yes                    | Read-only                                            | Read-only                           |
-| SQLite tables (read-only)                                      | Yes                    | Read-only                                            | Read-only                           |
-| DuckDB notebook relations                                      | Yes                    | DuckDB Python (no Custom Code or Explode list)       | CSV, Parquet, JSONL, Excel, Feather |
-| R files, documents, live dataframes, RDS/RData, SPSS/Stata/SAS | Yes                    | Native R (`base`, `dplyr`, `data.table`, `collapse`) | CSV, Parquet, JSONL, Excel, Feather |
-| Local dataset folders and globs (Parquet, CSV, TSV)            | Yes                    | Polars, DuckDB, or native R                          | CSV, Parquet, JSONL, Excel, Feather |
-| Local Delta Lake and Apache Iceberg folders                    | Yes                    | Read-only                                            | Read-only                           |
-| Remote `https://`, `s3://`, and `gs://` URLs (opt-in)          | Yes (Polars or DuckDB) | Read-only                                            | Read-only                           |
+| Source                                                         | View                   | Cleaning and codegen                                 | Export                                   |
+| -------------------------------------------------------------- | ---------------------- | ---------------------------------------------------- | ---------------------------------------- |
+| Pandas files and live dataframes                               | Yes                    | Pandas Python                                        | CSV, Parquet, JSONL, Excel, Feather      |
+| Polars files and live dataframes                               | Yes                    | Polars Python                                        | CSV, Parquet, JSONL, Excel, Feather      |
+| Arrow IPC and Feather (`.arrow`, `.feather`)                   | Yes                    | Pandas or Polars Python                              | CSV, Parquet, JSONL, Excel, Feather      |
+| DuckDB CSV / TSV / Parquet / JSON / JSONL                      | Yes                    | DuckDB Python                                        | CSV, Parquet, JSONL, Excel, Feather      |
+| DuckDB tables and views                                        | Yes                    | Read-only                                            | Read-only                                |
+| SQLite tables (read-only)                                      | Yes                    | Read-only                                            | Read-only                                |
+| DuckDB notebook relations                                      | Yes                    | DuckDB Python (no Custom Code or Explode list)       | CSV, Parquet, JSONL, Excel, Feather      |
+| R files, documents, live dataframes, RDS/RData, SPSS/Stata/SAS | Yes                    | Native R (`base`, `dplyr`, `data.table`, `collapse`) | CSV, Parquet, JSONL, Excel, Feather, RDS |
+| Local dataset folders and globs (Parquet, CSV, TSV)            | Yes                    | Polars, DuckDB, or native R                          | CSV, Parquet, JSONL, Excel, Feather, RDS |
+| Local Delta Lake and Apache Iceberg folders                    | Yes                    | Read-only                                            | Read-only                                |
+| Remote `https://`, `s3://`, and `gs://` URLs (opt-in)          | Yes (Polars or DuckDB) | Read-only                                            | Read-only                                |
 
 Use **Database Explorer** to browse local DuckDB and SQLite tables, views, and row counts (close open database viewers
-before writing to the database). Use **Open Wrangler: Open Dataset Folder** or **Open Dataset by Glob** to read
-multi-file Parquet, CSV, or TSV folders as one table, including Hive-partitioned Parquet folders (`year=*/month=*`).
-Long reads can be cancelled, and slow Pandas reads on large files offer a one-click switch to Polars or DuckDB.
+before writing to the database). Use **Open Wrangler: Open Dataset Folder...** or **Open Wrangler: Open Dataset by
+Glob...** to read multi-file Parquet, CSV, or TSV folders as one table, including Hive-partitioned Parquet folders
+(`year=*/month=*`). Long reads can be cancelled, and slow Pandas reads on large files offer a one-click switch to
+Polars or DuckDB.
 
 ## Performance
 
@@ -210,7 +219,7 @@ for native R numbers, memory usage, and test setup.
   Wrangler stays inactive in Restricted Mode).
 - **Python 3.10 or newer** for Python engines. Missing packages are listed before Open Wrangler offers to install them.
   On Windows, notebooks need CPython 3.10.15+, 3.11.10+, 3.12.4+, or 3.13+.
-- **R 4.x** for native R workflows (no hard R version ceiling; CI tests R 4.4 and 4.6).
+- **R 4.x** for native R workflows (no hard R version ceiling; CI tests R 4.4 and the current R release).
 - Other VS Code-based desktop editors have limited coverage. Browser-hosted editors and Remote SSH are not yet
   supported.
 
